@@ -178,6 +178,8 @@ describe("HON-250: a toll-free number is set up without a test text", () => {
     const escape = (t: string) => t.replace(/'/g, "&#x27;");
     const tollFree = html("+18445550123", "US");
     expect(tollFree).toContain(escape(PICKER_CONSENT_WORDING_TOLL_FREE.testText));
+    expect(tollFree).toContain("from this number only after the carrier approves");
+    expect(tollFree).toContain("shared number or by email");
     expect(tollFree).not.toContain(escape(PICKER_CONSENT_WORDING.testText));
     expect(tollFree).not.toContain('name="testDestination"');
     const local = html("+14165550123", "CA");

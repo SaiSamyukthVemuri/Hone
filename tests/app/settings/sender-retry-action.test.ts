@@ -1,0 +1,60 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PICKER_IDLE } from "@/lib/sms/sender-picker-copy";
+
+const mocks = vi.hoisted(() => ({ actor: vi.fn(), recover: vi.fn(), connect: vi.fn(), read: vi.fn(), admin: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: mocks.actor }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ session: true }) }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: mocks.admin }));
+vi.mock("@/lib/sms/sender-status", () => ({ readOwnStudioSmsSender: mocks.read }));
+vi.mock("@/lib/sms/sender-setup-recovery", () => ({ readOwnSenderRecovery: mocks.recover }));
+vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: () => "fake", pickerConnect: mocks.connect }));
+vi.mock("@/lib/sms/provider", () => ({ fakeSmsProvisioningProvider: () => ({ name: "fake" }) }));
+
+const { retrySavedSenderNumberAction } = await import("@/app/(app)/settings/integrations/text-messaging/actions");
+const number = "+16045550102";
+const sid = `MG${"a".repeat(32)}`;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.actor.mockResolvedValue({ practitioner: { role: "owner", user_id: "owner" }, studio: { id: "studio", name: "Studio" } });
+  mocks.admin.mockReturnValue({});
+  mocks.read.mockResolvedValue({ ok: true, sender: { id: "sender" } });
+  mocks.recover.mockResolvedValue({ attempt: { method: "saved", country: "CA", phoneNumber: number }, messagingServiceSid: sid });
+  mocks.connect.mockResolvedValue({ ok: false, result: "failed", reason: "provider_timeout" });
+});
+
+describe("retry a saved sender", () => {
+  it("takes the matched phone and service from the server and uses a fresh test verification", async () => {
+    const form = new FormData();
+    form.set("country", "US");
+    form.set("phoneNumber", "+12125550123");
+    form.set("messagingServiceSid", `MG${"b".repeat(32)}`);
+    form.set("testDestination", "+16045550103");
+    form.set("testVerificationId", "fresh-proof");
+    await retrySavedSenderNumberAction(PICKER_IDLE, form);
+    expect(mocks.recover).toHaveBeenCalledExactlyOnceWith({}, { ok: true, sender: { id: "sender" } }, "studio", "owner");
+    expect(mocks.connect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ actor: expect.objectContaining({ studioId: "studio" }) }), expect.objectContaining({
+      country: "CA",
+      phoneNumber: number,
+      messagingServiceSid: sid,
+      testDestination: "+16045550103",
+      testVerificationId: "fresh-proof",
+    }));
+  });
+
+  it("fails closed when the owner cannot recover the saved attempt", async () => {
+    mocks.recover.mockResolvedValue(null);
+    const result = await retrySavedSenderNumberAction(PICKER_IDLE, new FormData());
+    expect(result.ok).toBe(false);
+    expect(mocks.connect).not.toHaveBeenCalled();
+  });
+
+  it("refuses a staff request before building the admin client", async () => {
+    mocks.actor.mockResolvedValue({ practitioner: { role: "staff", user_id: "user" }, studio: { id: "studio" } });
+    const result = await retrySavedSenderNumberAction(PICKER_IDLE, new FormData());
+    expect(result.ok).toBe(false);
+    expect(mocks.admin).not.toHaveBeenCalled();
+    expect(mocks.connect).not.toHaveBeenCalled();
+  });
+});

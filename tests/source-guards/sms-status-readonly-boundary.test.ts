@@ -72,9 +72,11 @@ describe("authority is the database's, not this module's", () => {
     const page = codeOnly(read(PAGE));
     expect(page).toContain("readOwnStudioSmsSender");
     expect(page).toMatch(/createClient\(\)\.then\(\(supabase\) =>\s*readOwnStudioSmsSender\(supabase, studio\.id\)/);
-    expect(page.match(/createAdminClient\(/g) ?? []).toHaveLength(2);
-    expect(page).toMatch(/readOwnSenderReading\(\s*createAdminClient\(\),\s*studio\.id,/);
-    expect(page).toMatch(/verificationOpen \? await createCustomerProfileStore\(createAdminClient\(\)\)\.read\(studio\.id\) : null/);
+    expect(page.match(/createAdminClient\(/g) ?? []).toHaveLength(1);
+    expect(page).toMatch(/const admin = createAdminClient\(\)/);
+    expect(page).toMatch(/readOwnSenderReading\(admin, studio\.id,/);
+    expect(page).toMatch(/readOwnSenderRecovery\(admin, smsRead, studio\.id, practitioner\.user_id\)/);
+    expect(page).toContain("verificationOpen ? await createCustomerProfileStore(admin).read(studio.id) : null");
     expect(page.indexOf("createAdminClient()")).toBeGreaterThan(page.indexOf('practitioner.role !== "owner"'));
     expect(page).not.toMatch(/createAdminClient\(\)\s*\.(from|rpc)\(/);
   });
@@ -90,6 +92,17 @@ describe("authority is the database's, not this module's", () => {
     expect(page).toMatch(/practitioner\.role !== "owner"/);
     expect(page).toMatch(/<OwnerOnlyNotice>/);
     expect(page).not.toMatch(/redirect\(/);
+  });
+  it("the recovery reader uses only the existing studio-scoped definer reads", () => {
+    const reader = codeOnly(read("lib/sms/sender-setup-recovery.ts"));
+    expect(reader).toContain('import "server-only"');
+    expect(reader).not.toContain("createAdminClient");
+    expect(reader).not.toMatch(/\.(insert|update|upsert|delete|from)\(/);
+    expect([...reader.matchAll(/\.rpc\(\s*"([a-z_]+)"/g)].map((m) => m[1])).toEqual([
+      "get_live_studio_sms_sender_registration_state",
+      "get_releasable_studio_sms_claim",
+    ]);
+    expect(codeOnly(read(PAGE))).toMatch(/resume=\{recovery\?\.attempt \?\? null\}/);
   });
 });
 describe("the card is a server component with nothing to press", () => {

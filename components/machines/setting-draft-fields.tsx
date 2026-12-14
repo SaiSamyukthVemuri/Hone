@@ -111,7 +111,7 @@ export function SettingDraftFields({
                   data-testid={`setting-group-${setting.id}-no-channels`}
                 >
                   No {profile.channels!.nativeLabel.toLowerCase()} recorded for this
-                  group. This is saved as no association — not as every{" "}
+                  group. This is saved as no association, not as every{" "}
                   {profile.channels!.nativeLabel.toLowerCase()}.
                 </span>
               )}
@@ -199,8 +199,8 @@ export function SettingDraftFields({
           data-testid="setting-draft-frozen"
         >
           These settings are held while the last save is confirmed. The values
-          cannot change until then, because the retry has to be the same save —
-          editing would make it a new one.
+          cannot change until then, because the retry has to be the same save.
+          Editing would make it a new one.
         </p>
       )}
 

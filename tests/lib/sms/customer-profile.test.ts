@@ -29,7 +29,7 @@ function memoryStore(initial: StudioCustomerProfile | null = null, recordResult?
     record: async (studioId, customerId, status) => {
       writes.push([studioId, customerId, status]);
       if (recordResult) return recordResult;
-      held = { customerProfileSid: customerId.slice(-34), customerId, status };
+      held = { updatedAt: "snapshot", customerProfileSid: customerId.slice(-34), customerId, status };
       return "recorded";
     },
   };
@@ -48,7 +48,7 @@ describe("a registered business's own profile, verified inside Hone", () => {
   });
   it.each(["draft", "rejected"] as const)("a %s profile is resumed by its own customer id, and nothing new is recorded", async (status) => {
     const provider = new FakeSmsProvisioningProvider();
-    const m = memoryStore({ customerProfileSid: SID, customerId: CUSTOMER, status });
+    const m = memoryStore({ updatedAt: "snapshot", customerProfileSid: SID, customerId: CUSTOMER, status });
     expect((await startCustomerProfile({ actor: OWNER, sender: WAITING, store: m.store, provider, env: ENV })).ok).toBe(true);
     expect(provider.profileInquiries[0]!.resumeCustomerId).toBe(CUSTOMER);
     expect(m.writes).toEqual([]);
@@ -59,7 +59,7 @@ describe("a registered business's own profile, verified inside Hone", () => {
     ["in_review", "in_review"],
   ] as const)("a %s profile cannot be reopened", async (status, reason) => {
     const provider = new FakeSmsProvisioningProvider();
-    const m = memoryStore({ customerProfileSid: SID, customerId: CUSTOMER, status });
+    const m = memoryStore({ updatedAt: "snapshot", customerProfileSid: SID, customerId: CUSTOMER, status });
     expect(await startCustomerProfile({ actor: OWNER, sender: WAITING, store: m.store, provider, env: ENV })).toEqual({ ok: false, reason });
     expect(provider.calls.customerProfileInquiry).toBe(0);
   });
@@ -95,11 +95,21 @@ describe("a registered business's own profile, verified inside Hone", () => {
   });
   it("checking the answer records the provider's status for the studio's own profile", async () => {
     const provider = new FakeSmsProvisioningProvider({ customerProfileStatuses: { [SID]: "approved" } });
-    const m = memoryStore({ customerProfileSid: SID, customerId: CUSTOMER, status: "in_review" });
+    const m = memoryStore({ updatedAt: "snapshot", customerProfileSid: SID, customerId: CUSTOMER, status: "in_review" });
     expect(await refreshCustomerProfile({ actor: OWNER, store: m.store, provider })).toEqual({ ok: true, status: "approved" });
     expect(m.writes).toEqual([[STUDIO, CUSTOMER, "approved"]]);
     expect(await refreshCustomerProfile({ actor: { ...OWNER, role: "practitioner" }, store: m.store, provider })).toEqual({ ok: false });
     expect(await refreshCustomerProfile({ actor: OWNER, store: memoryStore().store, provider })).toEqual({ ok: false });
+  });
+  it("uses the pre-request version and refuses a stale provider response", async () => {
+    const provider = new FakeSmsProvisioningProvider({ customerProfileStatuses: { [SID]: "pending_review" } });
+    const m = memoryStore({ updatedAt: "before", customerProfileSid: SID, customerId: CUSTOMER, status: "in_review" });
+    m.store.record = async (_, __, status, version) => {
+      expect(version).toBe("before");
+      expect(status).toBe("pending_review");
+      return "conflict";
+    };
+    expect(await refreshCustomerProfile({ actor: OWNER, store: m.store, provider })).toEqual({ ok: false });
   });
   it("every refusal and status has owner-facing words", () => {
     for (const r of ["not_owner", "no_waiting_number", "provisioning_off", "not_configured", "unavailable", "already_approved", "in_review", "record_failed"] as const) {
@@ -116,12 +126,12 @@ describe("the toll-free verification names the business's profile once it is app
   const env = { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "n@hone.test" };
   it("a registered business with an approved profile passes it", async () => {
     const starter = new FakeSmsProvisioningProvider();
-    const sid = approvedProfileSid({ customerProfileSid: SID, customerId: CUSTOMER, status: "approved" });
+    const sid = approvedProfileSid({ updatedAt: "snapshot", customerProfileSid: SID, customerId: CUSTOMER, status: "approved" });
     await startTollFreeVerification({ actor: OWNER, sender, starter, env, businessType: "business", approvedCustomerProfileSid: sid });
     expect(starter.inquiries[0]!.customerProfileSid).toBe(SID);
   });
   it("a profile not yet approved is not passed, and a sole proprietor never passes one", async () => {
-    expect(approvedProfileSid({ customerProfileSid: SID, customerId: CUSTOMER, status: "in_review" })).toBeNull();
+    expect(approvedProfileSid({ updatedAt: "snapshot", customerProfileSid: SID, customerId: CUSTOMER, status: "in_review" })).toBeNull();
     expect(approvedProfileSid("error")).toBeNull();
     const starter = new FakeSmsProvisioningProvider();
     await startTollFreeVerification({ actor: OWNER, sender, starter, env, businessType: "sole_proprietor", approvedCustomerProfileSid: SID });

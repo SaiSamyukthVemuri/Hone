@@ -37,7 +37,8 @@ alter table public.studio_sms_customer_profiles enable row level security;
 create or replace function public.record_studio_sms_customer_profile(
   p_studio_id   uuid,
   p_customer_id text,
-  p_status      text
+  p_status      text,
+  p_expected_updated_at timestamptz
 ) returns text
 language plpgsql
 security definer
@@ -48,6 +49,7 @@ declare
   v_sid    text;
   v_held   text;
   v_status text;
+  v_updated_at timestamptz;
 begin
   if p_studio_id is null
      or p_customer_id is null
@@ -63,7 +65,7 @@ begin
     return 'studio_not_found';
   end if;
 
-  select p.customer_profile_sid, p.status into v_held, v_status
+  select p.customer_profile_sid, p.status, p.updated_at into v_held, v_status, v_updated_at
     from public.studio_sms_customer_profiles p
    where p.studio_id = p_studio_id
      for update;
@@ -71,15 +73,21 @@ begin
     if v_held <> v_sid then
       return 'profile_changed';
     end if;
+    if p_expected_updated_at is distinct from v_updated_at then
+      return 'conflict';
+    end if;
     if v_status = p_status then
       return 'unchanged';
     end if;
     update public.studio_sms_customer_profiles p
-       set status = p_status, updated_at = now()
+       set status = p_status, updated_at = greatest(clock_timestamp(), v_updated_at + interval '1 microsecond')
      where p.studio_id = p_studio_id;
     return 'recorded';
   end if;
 
+  if p_expected_updated_at is not null then
+    return 'conflict';
+  end if;
   if exists (select 1 from public.studio_sms_customer_profiles p where p.customer_profile_sid = v_sid) then
     return 'profile_taken';
   end if;
@@ -100,11 +108,11 @@ revoke all on table public.studio_sms_customer_profiles from authenticated;
 revoke all on table public.studio_sms_customer_profiles from service_role;
 grant select on table public.studio_sms_customer_profiles to service_role;
 
-revoke execute on function public.record_studio_sms_customer_profile(uuid, text, text) from public;
-revoke execute on function public.record_studio_sms_customer_profile(uuid, text, text) from anon;
-revoke execute on function public.record_studio_sms_customer_profile(uuid, text, text) from authenticated;
-revoke execute on function public.record_studio_sms_customer_profile(uuid, text, text) from service_role;
-grant execute on function public.record_studio_sms_customer_profile(uuid, text, text) to service_role;
+revoke execute on function public.record_studio_sms_customer_profile(uuid, text, text, timestamptz) from public;
+revoke execute on function public.record_studio_sms_customer_profile(uuid, text, text, timestamptz) from anon;
+revoke execute on function public.record_studio_sms_customer_profile(uuid, text, text, timestamptz) from authenticated;
+revoke execute on function public.record_studio_sms_customer_profile(uuid, text, text, timestamptz) from service_role;
+grant execute on function public.record_studio_sms_customer_profile(uuid, text, text, timestamptz) to service_role;
 
 do $$
 begin
@@ -115,9 +123,9 @@ begin
      or has_table_privilege('service_role', 'public.studio_sms_customer_profiles', 'delete') then
     raise exception '0464 self-check: studio_sms_customer_profiles is readable or writable beyond service_role select';
   end if;
-  if has_function_privilege('authenticated', 'public.record_studio_sms_customer_profile(uuid, text, text)', 'execute')
-     or has_function_privilege('anon', 'public.record_studio_sms_customer_profile(uuid, text, text)', 'execute')
-     or not has_function_privilege('service_role', 'public.record_studio_sms_customer_profile(uuid, text, text)', 'execute') then
+  if has_function_privilege('authenticated', 'public.record_studio_sms_customer_profile(uuid, text, text, timestamptz)', 'execute')
+     or has_function_privilege('anon', 'public.record_studio_sms_customer_profile(uuid, text, text, timestamptz)', 'execute')
+     or not has_function_privilege('service_role', 'public.record_studio_sms_customer_profile(uuid, text, text, timestamptz)', 'execute') then
     raise exception '0464 self-check: record_studio_sms_customer_profile is callable beyond service_role';
   end if;
 end;

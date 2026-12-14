@@ -136,6 +136,7 @@ describe("sessions: original author and performer", () => {
       clientId: CLIENT,
       sessions: [session("s3", AUTHOR_A.id, VIEWER_B.id)] as never,
       practitioners: [AUTHOR_A, VIEWER_B] as never,
+      timeZone: "UTC",
     }));
     expect(html).toContain("Blair Viewer");
     expect(html).toContain("recorded by Avery Author");

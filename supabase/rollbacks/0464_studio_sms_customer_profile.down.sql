@@ -12,7 +12,7 @@ begin
 end;
 $$;
 
-drop function if exists public.record_studio_sms_customer_profile(uuid, text, text);
+drop function if exists public.record_studio_sms_customer_profile(uuid, text, text, timestamptz);
 drop table if exists public.studio_sms_customer_profiles;
 
 commit;

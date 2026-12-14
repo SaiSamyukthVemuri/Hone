@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -11,7 +11,10 @@ function files(dir: string): string[] {
 }
 const all = [...files("app"), ...files("lib"), ...files("components")].map((path) => ({ path, text: readFileSync(path, "utf8") }));
 const importers = (mod: string) =>
-  all.filter((f) => f.text.includes(`from "@/lib/${mod}"`) || f.text.includes(`from "../${mod.split("/").pop()}"`)).map((f) => f.path).sort();
+  all.filter((f) => f.text.includes(`from "@/lib/${mod}"`)
+    || f.text.includes(`from "../${basename(mod)}"`)
+    || (dirname(f.path) === `lib/${dirname(mod)}` && f.text.includes(`from "./${basename(mod)}"`))
+  ).map((f) => f.path).sort();
 describe("the waitlist re-consent stays on the waitlist", () => {
   it("the 0428 functions are named only in the store (and the two readers in the not-applied list, which may only read them as absent)", () => {
     const names = /["'](waitlist_sms_reconsent_entry|waitlist_sms_reconsent_state|begin_waitlist_sms_reconsent|record_waitlist_sms_reconsent|record_waitlist_sms_email_only)["']/;
@@ -19,8 +22,9 @@ describe("the waitlist re-consent stays on the waitlist", () => {
     const listed = /["'](begin_waitlist_sms_reconsent|record_waitlist_sms_reconsent|record_waitlist_sms_email_only)["']/;
     expect(listed.test(all.find((f) => f.path === "lib/sms/stack-objects.ts")!.text)).toBe(false);
   });
-  it("the store is imported only by the waitlist send paths and the re-consent logic", () => {
+  it("the store is imported only by the waitlist send paths, START read-back, and re-consent logic", () => {
     expect(importers("sms/waitlist-reconsent-store")).toEqual([
+      "lib/sms/start-reply-waitlist.ts",
       "lib/waitlist/delivery/join-ack-sms.ts",
       "lib/waitlist/delivery/sms.ts",
       "lib/waitlist/delivery/text-choice.ts",
@@ -30,7 +34,6 @@ describe("the waitlist re-consent stays on the waitlist", () => {
   it("the re-consent logic is imported only by its page, its actions and the two waitlist emails", () => {
     expect(importers("waitlist/sms-reconsent")).toEqual([
       "app/book/[slug]/waitlist-actions.ts",
-      "app/waitlist-texts/[token]/WaitlistTextsForm.tsx",
       "app/waitlist-texts/[token]/actions.ts",
       "app/waitlist-texts/[token]/page.tsx",
       "lib/waitlist/invite-to-book-adapter.ts",

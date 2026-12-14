@@ -30,7 +30,7 @@ export type DirectoryAggregates = {
 
 export type DirectoryClock = { nowIso: string; timeZone: string };
 
-export type DirectoryRow = DirectoryIdentityRow & {
+export type DirectoryRow = Omit<DirectoryIdentityRow, "searchNames"> & {
   next: NextAppointment;
   intake: IntakeState;
 };
@@ -98,7 +98,8 @@ export function buildDirectoryRows(
 ): DirectoryRow[] {
   const nextUnavailable = aggregates.nextAppointments === null;
   const intakeUnavailable = aggregates.intake === null;
-  return source.map((r) => {
+  return source.map((src) => {
+    const r = { id: src.id, displayName: src.displayName, pronouns: src.pronouns, email: src.email, phone: src.phone, archivedAt: src.archivedAt };
     const startsAt = aggregates.nextAppointments?.get(r.id);
     return {
       ...r,
@@ -148,7 +149,9 @@ export function queryDirectory(
   };
   if (blockedFilters.length > 0 || lastVisitBlocked) return { ...base, rows: [], total: 0 };
 
-  let set = rows.filter((r) => matchesDirectoryQuery(r, params.q));
+  const searchNames = new Map(source.map((r) => [r.id, r.searchNames]));
+  const searchable = (r: DirectoryRow) => ({ ...r, searchNames: searchNames.get(r.id) });
+  let set = rows.filter((r) => matchesDirectoryQuery(searchable(r), params.q));
   if (params.filters.includes("intake_review")) set = set.filter((r) => r.intake === "awaiting_review");
   if (params.filters.includes("no_upcoming")) set = set.filter((r) => r.next.state === "none");
   if (params.lastVisit === "none") {
@@ -186,7 +189,7 @@ export function queryDirectory(
       return tb - ta || compareById(a, b);
     });
   } else if (params.q.length > 0) {
-    const rank = new Map(set.map((r) => [r.id, directoryMatchRank(r, params.q)]));
+    const rank = new Map(set.map((r) => [r.id, directoryMatchRank(searchable(r), params.q)]));
     set.sort((a, b) => (rank.get(a.id)! - rank.get(b.id)!) || byName(a, b));
   } else {
     set.sort(byName);

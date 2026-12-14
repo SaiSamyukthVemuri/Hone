@@ -74,9 +74,10 @@ describe.runIf(!applied)("before 0409/0410 are applied: the real PostgREST answe
 });
 
 describe.runIf(!senderApplied)("before 0423 is applied (#1997, with or without 0409/0410): a studio keeps production's shared sender", () => {
-  it("the resolver reads as not applied and answers the shared sender, in both of production's forms, with the allowlist unset", async () => {
+  it("with the allowlist unset, both production transport forms use the configured shared number", async () => {
     expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM })).toEqual({ ok: true, source: "shared", messagingServiceSid: null, senderE164: SHARED_FROM });
-    expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, TWILIO_MESSAGING_SERVICE_SID: SERVICE })).toEqual({ ok: true, source: "shared", messagingServiceSid: SERVICE, senderE164: null });
+    expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, TWILIO_MESSAGING_SERVICE_SID: SERVICE })).toEqual({ ok: true, source: "shared", messagingServiceSid: SERVICE, senderE164: SHARED_FROM });
+    expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_MESSAGING_SERVICE_SID: SERVICE })).toEqual({ ok: false, reason: "no_active_sender" });
   });
   it("a SET allowlist still limits it, and a malformed one refuses (not applied never widens a set list)", async () => {
     expect(await resolveStudioSmsSender(admin, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, HONE_SMS_STUDIO_ALLOWLIST: T.studioId })).toEqual({ ok: false, reason: "no_active_sender" });
@@ -216,12 +217,13 @@ describe("every chain (CI): before 0423/0427, built in a rolled-back transaction
       });
     });
   }
-  it("the resolver reads as not applied and answers the shared sender, in both of production's forms, with the allowlist unset", async () => {
+  it("with the allowlist unset, both production transport forms use the configured shared number", async () => {
     await inRolledBackTx(async (q) => {
       await dropFunctions(q, SENDER_AND_PAUSE);
       const db = rpcOver(q) as never;
       expect(await resolveStudioSmsSender(db, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM })).toEqual({ ok: true, source: "shared", messagingServiceSid: null, senderE164: SHARED_FROM });
-      expect(await resolveStudioSmsSender(db, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, TWILIO_MESSAGING_SERVICE_SID: SERVICE })).toEqual({ ok: true, source: "shared", messagingServiceSid: SERVICE, senderE164: null });
+      expect(await resolveStudioSmsSender(db, S.studioId, { TWILIO_FROM_NUMBER: SHARED_FROM, TWILIO_MESSAGING_SERVICE_SID: SERVICE })).toEqual({ ok: true, source: "shared", messagingServiceSid: SERVICE, senderE164: SHARED_FROM });
+      expect(await resolveStudioSmsSender(db, S.studioId, { TWILIO_MESSAGING_SERVICE_SID: SERVICE })).toEqual({ ok: false, reason: "no_active_sender" });
     });
   });
   it("a SET allowlist still limits it, and a malformed one refuses (not applied never widens a set list)", async () => {

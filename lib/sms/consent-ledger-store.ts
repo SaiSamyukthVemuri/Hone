@@ -4,7 +4,7 @@ import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
 import { ledgerPhoneMode } from "./phone-hash";
 import { resolveStudioSmsSender } from "./studio-sender";
-import { rpcAcrossStackSignatures } from "./stack-objects";
+import { rpcAcrossStackSignatures, smsStackObjectAbsent } from "./stack-objects";
 import {
   SMS_CONSENT_PURPOSES,
   rowStopStands,
@@ -158,6 +158,26 @@ export async function readStopEventState(
     const d = data as Record<string, unknown>;
     if (typeof d.occurred_at !== "string" || typeof d.lifted !== "boolean") return { ok: false };
     return { ok: true, state: { occurredAt: d.occurred_at, lifted: d.lifted } };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export type StopHoldWrite = { ok: true; held: number } | { ok: false; notApplied?: true };
+
+export async function recordSmsStopHolds(
+  admin: SupabaseClient,
+  input: { messageSid: string | null; heldAt: string; clientIds: ReadonlyArray<string>; entryIds: ReadonlyArray<string> },
+): Promise<StopHoldWrite> {
+  try {
+    const { data, error } = await admin.rpc("record_sms_stop_holds", {
+      p_message_sid: input.messageSid,
+      p_held_at: input.heldAt,
+      p_client_ids: [...input.clientIds],
+      p_entry_ids: [...input.entryIds],
+    });
+    if (error) return smsStackObjectAbsent(error, "record_sms_stop_holds") ? { ok: false, notApplied: true } : { ok: false };
+    return typeof data === "number" ? { ok: true, held: data } : { ok: false };
   } catch {
     return { ok: false };
   }

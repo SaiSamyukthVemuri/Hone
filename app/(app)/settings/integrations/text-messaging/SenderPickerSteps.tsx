@@ -142,7 +142,7 @@ export function PickerConfirm({
       <input type="hidden" name="areaCode" value={areaCode ?? ""} />
       <p className="text-sm">
         Set up <strong>{candidate.formatted}</strong>
-        {place(candidate) ? ` (${place(candidate)})` : ""} as this studio&apos;s sending number. Texts to clients start only once the
+        {place(candidate) ? ` (${place(candidate)})` : ""} as this studio&apos;s sending number. Texts from this number start only once the
         carrier approves it.
       </p>
       <PickerCosts pricing={pricing} />

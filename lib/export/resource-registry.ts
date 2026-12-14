@@ -269,6 +269,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "probe_label",
       "pulse_delay_seconds",
       "deleted_at",
+      "block_areas_label",
     ],
     includedColumns: [
       "id",
@@ -308,7 +309,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     derivedHeaders: {
       block_primary_area: "session_blocks.primary_area, joined by block_id",
       block_side: "session_blocks.side, joined by block_id",
-      block_areas: "session_block_areas for the block, joined into one label by blockAreasLabel",
+      block_areas: "session_block_areas for the block as stored (for example Left upper_lip), joined with semicolons",
+      block_areas_label: "the same areas as readable labels (for example Left Upper lip), joined with semicolons; appended last so earlier columns keep their positions",
       block_custom_area_detail: "session_blocks.custom_area_detail, joined by block_id",
       probe_key: "session_blocks.probe_key, joined by block_id",
       probe_brand: "session_blocks.probe_brand, joined by block_id",
@@ -1071,7 +1073,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     ticket: "TRUTH-01B",
     tier: 1,
     reason:
-      "Folded into electrolysis_entries.csv as a semicolon-joined block_areas label, which is lossy and cannot be parsed back into rows.",
+      "Folded into electrolysis_entries.csv as two semicolon-joined columns, block_areas (stored values) and block_areas_label (readable labels). Both are lossy and cannot be parsed back into rows.",
   },
   services: {
     kind: "exported",
@@ -1718,6 +1720,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Platform-owned, append-only record (0423) of each run of the one-time keyed-hash backfill of sms_keyword_events: who ran it, when, the key id and a count. No studio_id, no phone number, no hash. It records the backfill; it is not an input to the send verdict.",
   },
+  sms_stop_holds: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned STOP holds from migration 0410. Each hold records the provider message id, a fallback stamp time, and the client or waitlist entry that stays blocked until the ledger records that STOP. No studio_id and no phone number. It is Hone's safety record, not studio data, and it is deleted with its client or entry.",
+  },
   email_outbound_messages: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -2041,6 +2049,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     fieldReviewRequired: true,
     reason:
       "A studio's current owner-confirmed texting name and HELP contact (an email address or phone number), with who confirmed it and when, live since migration 0429. Studio-owned configuration, so PENDING rather than EXCLUDED; field-review-required because sms_help_contact_confirmed_by is the Supabase auth user identifier. Read by the service role only; written only by record_studio_sms_sender_owner_consent. No export surface ships yet.",
+  },
+  studio_sms_customer_profiles: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Studio business verification state (0464). Review the status and dates separately from provider profile identifiers before export.",
   },
   studio_sms_sender_owner_consents: {
     kind: "pending",
