@@ -66,6 +66,15 @@ describe("the emailed portal signup link is public by exact shape", () => {
     },
   );
 });
+describe("the portal profile photo is admitted to the portal realm by exact path", () => {
+  const redirectsToLogin = (res: Response) => res.status >= 300 && res.status < 400 && new URL(res.headers.get("location") ?? "/", ORIGIN).pathname === "/login";
+  it("/portal/profile-photo reaches its own portal-session check", async () => {
+    expect(redirectsToLogin(await updateSession(req("/portal/profile-photo?v=1")))).toBe(false);
+  });
+  it.each(["/portal/profile-photox", "/portal/profile-photo/x"])("%s is NOT public", async (path) => {
+    expect(redirectsToLogin(await updateSession(req(path)))).toBe(true);
+  });
+});
 describe("Stripe webhook routes are public by EXACT path only", () => {
   const post = (path: string) => middleware(new NextRequest(new URL(path, ORIGIN), { method: "POST", body: "{}" }));
   const redirectsToLogin = (res: Response) => res.status >= 300 && res.status < 400 && new URL(res.headers.get("location") ?? "/", ORIGIN).pathname === "/login";

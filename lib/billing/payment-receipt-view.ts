@@ -39,6 +39,7 @@ type AttemptRow = CardReceiptRefundEvidence & CardReceiptTaxEvidence & {
 const PAYMENT_FIELDS = "id, client_id, charge_reason, amount_cents, currency, status, stripe_livemode, stripe_payment_intent_id, stripe_charge_id, charged_at, client_payment_method_id";
 const TAX_FIELDS = "tax_settings_id, tax_date, subtotal_cents, tax_cents";
 const CARD_TAX_FIELDS = `appointment_id, visit_bill_id, ${TAX_FIELDS}, receipt_bill:visit_bills!payment_charge_attempts_visit_bill_id_fkey(id, studio_id, appointment_id, currency, total_cents, ${TAX_FIELDS})`;
+const ATTEMPT_TAX_FIELDS = `appointment_id, visit_bill_id, ${TAX_FIELDS}`;
 const REFUND_FIELDS = "refund_status, refund_amount_cents, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id, receipt_refunds:payment_refunds!payment_refunds_attempt_id_fkey(id,currency,amount_cents,status), open_refund_reviews:payment_refund_reviews!payment_refund_reviews_attempt_id_fkey(id)";
 const REFUND_ROW_LIMIT = 500;
 
@@ -103,14 +104,14 @@ function buildViewDocument(attempt: ViewableAttempt, { client, studio }: NonNull
   return withRecordedCardTax(document, attempt, studioId);
 }
 
-function receiptAttempts(db: ReturnType<typeof createAdminClient>, { studioId, clientId, includeRefunds }: ReceiptScope) {
-  const columns = `${PAYMENT_FIELDS}, ${CARD_TAX_FIELDS}`;
-  const query = db
+function receiptAttempts(db: ReturnType<typeof createAdminClient>, { studioId, clientId, includeRefunds }: ReceiptScope, withBill = true) {
+  const columns = `${PAYMENT_FIELDS}, ${withBill ? CARD_TAX_FIELDS : ATTEMPT_TAX_FIELDS}`;
+  const attempts = db
     .from("payment_charge_attempts")
     .select<string, AttemptRow>(includeRefunds ? `${columns}, ${REFUND_FIELDS}` : columns)
     .eq("studio_id", studioId)
-    .eq("client_id", clientId)
-    .eq("receipt_bill.studio_id", studioId);
+    .eq("client_id", clientId);
+  const query = withBill ? attempts.eq("receipt_bill.studio_id", studioId) : attempts;
   if (!includeRefunds) return query;
   return query
     .eq("receipt_refunds.studio_id", studioId)
@@ -146,14 +147,16 @@ export async function loadPortalReceipt(attemptId: string): Promise<PaymentRecei
   const { studioId, clientId } = auth.session;
   const { getPortalIdentity } = await import("@/lib/portal/queries");
   if (!(await getPortalIdentity(studioId, clientId))) return { ok: false, reason: "not_authorized" };
-  return scopedReceipt(createAdminClient(), { viewer: { role: null }, studioId, clientId, attemptId, legalNameReader: async () => null });
+  // Security: service_role has no visit_bills grant, so a bill-linked charge fails closed.
+  return scopedReceipt(createAdminClient(), { viewer: { role: null }, studioId, clientId, attemptId, legalNameReader: async () => null }, false);
 }
 
 async function scopedReceipt(
   db: ReturnType<typeof createAdminClient>,
   args: Parameters<typeof loadPaymentReceiptView>[0],
+  withBill = true,
 ): Promise<PaymentReceiptViewResult> {
-  const { data: attemptRow, error: attemptError } = await receiptAttempts(db, args)
+  const { data: attemptRow, error: attemptError } = await receiptAttempts(db, args, withBill)
     .eq("id", args.attemptId)
     .maybeSingle();
   if (attemptError || !attemptRow) return { ok: false, reason: "not_found" };
