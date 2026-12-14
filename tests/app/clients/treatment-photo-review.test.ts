@@ -5,9 +5,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { photoDetailsFromRow } from "@/app/(app)/clients/[id]/images/photo-details";
 
 const upload = vi.hoisted(() => vi.fn<(form: FormData) => Promise<{ ok: true }>>().mockResolvedValue({ ok: true }));
+const saveDetails = vi.hoisted(() => vi.fn<() => Promise<{ ok: true }>>());
 vi.mock("@/app/(app)/clients/[id]/images/actions", () => ({
   uploadTreatmentImageAction: upload,
   getTreatmentImageSignedUrlAction: vi.fn(async () => ({ ok: true, url: "https://storage.invalid/full.jpg" })),
+  updateTreatmentImageDetailsAction: saveDetails,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const { PhotoUploadForm } = await import("@/app/(app)/clients/[id]/images/PhotoUploadForm");
@@ -33,7 +35,15 @@ afterEach(() => {
   host.remove();
   vi.unstubAllGlobals();
   upload.mockClear();
+  saveDetails.mockReset();
 });
+
+const galleryPhoto = {
+  id: "photo-a", clientScope: true, visitPhoto: false, captureStage: null, sessionDate: null,
+  createdAt: "2026-11-17T12:00:00Z", previewUrl: "https://storage.invalid/photo.jpg", thumbUrl: null,
+  scopeLabel: "Client photo", areaLabel: "Cheek · Left", note: null,
+  details: photoDetailsFromRow({ photo_area: "Cheek", photo_side: "left" }), history: null,
+};
 
 it.each(["before", "after"])("keeps a per-photo Unlabelled choice with a %s batch label", async (batchStage) => {
   vi.stubGlobal("URL", class extends URL {
@@ -73,14 +83,8 @@ it.each(["before", "after"])("keeps a per-photo Unlabelled choice with a %s batc
 });
 
 it("updates the open preview from refreshed gallery details, including a cleared label", async () => {
-  const original = {
-    id: "photo-a", clientScope: true, visitPhoto: false, captureStage: null, sessionDate: null,
-    createdAt: "2026-11-17T12:00:00Z", previewUrl: "https://storage.invalid/photo.jpg", thumbUrl: null,
-    scopeLabel: "Client photo", areaLabel: "Cheek · Left", note: null,
-    details: photoDetailsFromRow({ photo_area: "Cheek", photo_side: "left" }), history: null,
-  };
-  const view = (areaLabel: string | null) => createElement(TreatmentImagesManager, { clientId: "client-a", images: [{ ...original, areaLabel }] });
-  mount(view(original.areaLabel));
+  const view = (areaLabel: string | null) => createElement(TreatmentImagesManager, { clientId: "client-a", images: [{ ...galleryPhoto, areaLabel }] });
+  mount(view(galleryPhoto.areaLabel));
   await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="View larger treatment photo"]')!.click());
   const preview = () => host.querySelector('[role="dialog"]')!;
   expect(preview().textContent).toContain("Cheek · Left");
@@ -89,4 +93,37 @@ it("updates the open preview from refreshed gallery details, including a cleared
   expect(preview().textContent).not.toContain("Cheek · Left");
   act(() => root.render(view(null)));
   expect(preview().textContent).not.toMatch(/Jaw · Right|Cheek · Left/);
+});
+
+it("keeps the original opener focused when a pending preview note reaches the gallery", async () => {
+  let release!: () => void;
+  saveDetails.mockReturnValueOnce(new Promise((resolve) => { release = () => resolve({ ok: true }); }));
+  const view = (note: string | null, previewUrl: string) => createElement(TreatmentImagesManager, {
+    clientId: "client-a", images: [{ ...galleryPhoto, note, previewUrl, details: { ...galleryPhoto.details, note: note ?? "" } }],
+  });
+  mount(view(null, galleryPhoto.previewUrl));
+  const opener = host.querySelector<HTMLButtonElement>('button[aria-label="View larger treatment photo"]')!;
+  await act(async () => { opener.focus(); opener.click(); });
+  const dialog = host.querySelector('[role="dialog"]')!;
+  const edit = [...dialog.querySelectorAll("button")].find((button) => button.textContent === "Edit photo details");
+  expect(edit).toBeDefined();
+  act(() => edit!.click());
+  const note = dialog.querySelector("textarea")!;
+  const value = "Saved before preview close";
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(note, value);
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => dialog.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(saveDetails).toHaveBeenCalledWith({ clientId: "client-a", imageId: galleryPhoto.id,
+    details: { ...galleryPhoto.details, note: value } });
+  act(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement).toBe(opener);
+  const refreshed = "https://storage.invalid/renewed-photo.jpg";
+  await act(async () => release());
+  act(() => root.render(view(value, refreshed)));
+  expect(host.textContent).toContain(value);
+  expect(opener.querySelector("img")?.getAttribute("src")).toBe(refreshed);
+  expect(document.activeElement).toBe(opener);
 });
