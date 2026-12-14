@@ -62,6 +62,7 @@ vi.mock("@/lib/intake/queries", () => ({ generateIntakeLinkUrl: () => "https://e
 vi.mock("@/lib/booking/tokens", () => ({ generateCancellationToken: () => "synthetic-token" }));
 vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: h.heartbeat }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: h.alerts }));
+vi.mock("@/lib/reminders/appointment-reminder-claim", async (importOriginal) => (await import("../../../fixtures/reminder-claim-v2")).legacyEmailClaimAdapter(importOriginal as never));
 vi.mock("@/lib/email/send-appointment", () => ({
   claimEmailSendOutcome: h.claim,
   recordEmailResult: h.record,

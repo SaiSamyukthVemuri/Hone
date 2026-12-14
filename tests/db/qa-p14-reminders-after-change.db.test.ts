@@ -1,7 +1,7 @@
 // QA Phase 14 (independent QA, synthetic studio, no provider calls): a cancelled or moved appointment must leave
 // no reminder for a time that is no longer true, and the time that is true must still get its reminders.
-// The it.fails cases are the SMS-03 acceptance criteria (docs/13_BACKLOG_AND_DECISIONS.md): they pass while the known gap is
-// open and turn red when SMS-03 lands, which is the signal to change them to it(). Reminders are not queued ahead: the cron picks confirmed appointments whose start falls in a window and whose
+// The SMS-03 cases were it.fails while the gap was open; 0492 (SMS-03) closes it, so they are plain it() now.
+// Reminders are not queued ahead: the cron picks confirmed appointments whose start falls in a window and whose
 // per-channel *_sent_at column is still empty, and claims each one with claim_email_send / claim_reminder_sms_send.
 
 import { randomUUID } from "node:crypto";
@@ -92,7 +92,7 @@ describe("Phase 14: reminders after a cancel or a move", () => {
     expect(await smsClaim(a.id, "24h", start)).toBe("outside_window");
   });
 
-  it.fails("SMS-03 (open, accepted for P0 on 2026-10-08): moved after its 24h reminders went out, the new time can be reminded again on both channels", async () => {
+  it("SMS-03: moved after its 24h reminders went out, the new time can be reminded again on both channels", async () => {
     const start = Date.parse("2031-09-16T10:00:00Z");
     const a = await seedAppt(start);
     await markSent(a.id, "24h");
@@ -105,7 +105,7 @@ describe("Phase 14: reminders after a cancel or a move", () => {
     expect(await emailClaim(a.id, "24h")).toBe(true);
   });
 
-  it.fails("SMS-03 (open, accepted for P0 on 2026-10-08): moved after both 24h and 2h reminders, the 2h reminder for the new time is not lost either", async () => {
+  it("SMS-03: moved after both 24h and 2h reminders, the 2h reminder for the new time is not lost either", async () => {
     const start = Date.parse("2031-09-16T10:00:00Z");
     const a = await seedAppt(start);
     await markSent(a.id, "24h");
@@ -118,7 +118,7 @@ describe("Phase 14: reminders after a cancel or a move", () => {
     expect(await smsClaim(a.id, "2h", newStart)).toBe("claimed");
   });
 
-  it.fails("SMS-03 (open, accepted for P0 on 2026-10-08): three failed attempts at the old time do not block the reminder for the new time", async () => {
+  it("SMS-03: three failed attempts at the old time do not block the reminder for the new time", async () => {
     const start = Date.parse("2031-09-16T10:00:00Z");
     const a = await seedAppt(start);
     await adminQuery(`update public.appointments set sms_reminder_24h_send_attempts = 3, reminder_24h_send_attempts = 3 where id=$1`, [a.id]);

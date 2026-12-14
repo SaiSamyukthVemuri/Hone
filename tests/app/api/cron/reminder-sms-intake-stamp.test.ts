@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { claimRowV2 } from "../../../fixtures/reminder-claim-v2";
 
 // The phone-wide STOP read has its own test (tests/lib/sms/appointment-sms-phone-wide-stop.test.ts). Here no number is on it.
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
@@ -114,9 +115,10 @@ const h = vi.hoisted(() => {
     from: (table: string) => query(table),
     rpc: (fn: string, args: Record<string, unknown>) => {
       state.rpcs.push({ fn, args });
-      if (fn === "claim_reminder_sms_send") {
+      if (fn === "appointment_reminder_claim_is_current") return Promise.resolve({ data: true, error: null });
+      if (fn === "claim_appointment_reminder_v2") {
         if (state.claim === "error") return Promise.resolve({ data: null, error: { message: "connection refused" } });
-        return Promise.resolve({ data: [{ result: state.claim, starts_at: START }], error: null });
+        return Promise.resolve({ data: [claimRowV2({ result: state.claim, starts_at: START })], error: null });
       }
       if (fn === "begin_appointment_sms_message") {
         return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
@@ -201,7 +203,7 @@ async function run() {
   const res = await GET(new Request("https://hone.care/api/cron/appointment-reminders"));
   expect(res.status).toBe(200);
   const body = (await res.json()) as Record<string, Record<string, number>>;
-  const recorded = h.state.rpcs.filter((r) => r.fn === "record_sms_result").map((r) => r.args.p_success);
+  const recorded = h.state.rpcs.filter((r) => r.fn === "record_appointment_reminder_v2").map((r) => r.args.p_success);
   return { sms24: body.sms_reminder_24h!, recorded };
 }
 

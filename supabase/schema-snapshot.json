@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 318,
-    "last": "0477_visit_charge_claim_once.sql",
-    "sha256": "57fab183aa7768cd980f59b9628b28fb51e2aa51240ce48f5e9bc60bc2996c91"
+    "count": 319,
+    "last": "0492_appointment_reminder_generation.sql",
+    "sha256": "0459ef2340a0be708d7a3bc647a3ca7174d9f723c8330b649380a16fa016eca6"
   },
   "public": {
     "tables": [
@@ -11,6 +11,7 @@
       "appointment_audit",
       "appointment_payments",
       "appointment_policy_acknowledgements",
+      "appointment_reminder_deliveries",
       "appointment_settlements",
       "appointments",
       "audit_logs",
@@ -206,6 +207,7 @@
       "appointment_has_live_card_money",
       "appointment_participates_in_capacity",
       "appointment_quoted_amount_cents",
+      "appointment_reminder_claim_is_current",
       "appointment_settlement_lock_key",
       "appointment_settlements_append_only",
       "appointment_settlements_currency_from_jurisdiction",
@@ -243,6 +245,7 @@
       "capture_treatment_reading_change",
       "card_counts_toward_capacity",
       "check_claimed_payment_method_cleanup_safety",
+      "claim_appointment_reminder_v2",
       "claim_calendar_sync_op",
       "claim_conversion_delivery",
       "claim_email_provider_events",
@@ -518,6 +521,7 @@
       "read_waitlist_followup_status",
       "read_waitlist_followups",
       "reading_write_share_lock_block",
+      "rearm_appointment_reminders",
       "rebuild_blockout_reservations_for_studio_tz",
       "rebuild_recurring_break_occurrences_for_studio_tz",
       "receptionist_actor_id",
@@ -548,6 +552,7 @@
       "reconcile_refund_event",
       "reconcile_setup_intent_succeeded",
       "record_adjusted_appointment_settlement",
+      "record_appointment_reminder_v2",
       "record_appointment_settlement",
       "record_block_machine_identity",
       "record_calendar_sync_result",

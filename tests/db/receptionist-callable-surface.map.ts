@@ -291,6 +291,7 @@ export const NO_ROW: Record<string, string> = {
   appointment_audit: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   appointment_payments: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   appointment_policy_acknowledgements: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
+  appointment_reminder_deliveries: "No row on a fresh stack (0492 SMS-03; only a delivered appointment reminder writes one). Row-level security on, no policy, and every table grant revoked from anon, authenticated and service_role; only the SECURITY DEFINER reminder functions write it. Shown in tests/db/sms-03-reminder-generation.db.test.ts.",
   appointment_settlements: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   audit_logs: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   block_write_receipts: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",

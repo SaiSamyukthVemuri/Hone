@@ -49,6 +49,8 @@ const race = vi.hoisted(() => ({
   readError: false,
   intakeOnly: false,
   intakeEnabled: false,
+  showTreatmentTime: false,
+  treatmentContext: vi.fn(async () => ({ sessionCount: 0, totalMinutes: 0 })),
   intakeReads: [] as Array<{ data: { id: string; status: string } | null; error: { message: string } | null }>,
   freshMissing: false,
   readErrorWithData: false,
@@ -111,8 +113,14 @@ vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => { if (race.originThrown !== undefined) throw race.originThrown; return "https://example.invalid"; } }));
 vi.mock("@/lib/intake/queries", () => ({ generateIntakeLinkUrl: () => "https://example.invalid/intake/synthetic", stampIntakeLinkIssued: async () => undefined }));
 vi.mock("@/lib/booking/tokens", () => ({ generateCancellationToken: () => "synthetic-token" }));
+vi.mock("@/lib/treatment-time/client-first-name", () => ({ loadTreatmentTimeNameFields: async () => ({ name: "Synthetic" }) }));
+vi.mock("@/lib/treatment-time/queries", () => ({
+  buildTreatmentTimeLine: () => null,
+  getTreatmentTimeContextForEmail: race.treatmentContext,
+}));
 vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: race.heartbeat }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: race.alerts }));
+vi.mock("@/lib/reminders/appointment-reminder-claim", async (importOriginal) => (await import("../../../fixtures/reminder-claim-v2")).legacyEmailClaimAdapter(importOriginal as never));
 vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/email/send-appointment")>();
   const invokeClaim = async (original: Parameters<typeof actual.claimEmailSend>, richer = false) => {
@@ -152,6 +160,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           status: "confirmed", starts_at: race.start, reminder_24h_send_attempts: 0,
           studio: { id: "synthetic-studio", name: "Synthetic", timezone: "UTC",
             send_24h_reminders: !race.intakeOnly && !(skipped && reason === "toggle"), send_intake_reminders: race.intakeOnly || race.intakeEnabled,
+            show_treatment_time_to_clients: race.showTreatmentTime,
             send_24h_sms_reminders: !(skipped && reason === "toggle") },
           client: { name: "Synthetic", email: skipped && reason === "destination" ? null : "synthetic@example.invalid",
             phone: skipped && reason === "destination" ? null : "+15555550123",
@@ -231,6 +240,8 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     race.claimRpcMode = "normal"; race.claimRpc.mockClear();
     race.authority = "legacy"; race.probe.mockReset(); race.op.mockReset().mockResolvedValue({ kind: "held" });
     race.intakeEnabled = false;
+    race.showTreatmentTime = false;
+    race.treatmentContext.mockReset().mockResolvedValue({ sessionCount: 0, totalMinutes: 0 });
     race.intakeOnly = false; race.intakeReads = [];
     race.readError = false; race.freshMissing = false; race.readErrorWithData = false; race.incidentRead = "none"; race.incidentSqlState = "42703"; race.incidentThrown = undefined; race.incidentCoordinationError = undefined;
     race.backlog = null; race.sent.clear(); race.pages = [];
@@ -691,6 +702,59 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect((await GET(new Request("https://example.invalid"))).status).toBe(200);
     expect(race.claimRpc).toHaveBeenCalledTimes(1); expect(race.send).not.toHaveBeenCalled(); expect(race.record).not.toHaveBeenCalled();
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
+  });
+
+  it("SMS-03: a claim that a move superseded after the claim sends no email, releases the claim as unsent and completes the pass", async () => {
+    const { emailCurrency } = await import("../../../fixtures/reminder-claim-v2");
+    emailCurrency.answer = "superseded";
+    try {
+      expect((await GET(new Request("https://example.invalid"))).status).toBe(200);
+      expect(race.claimRpc).toHaveBeenCalledTimes(1);
+      expect(race.send).not.toHaveBeenCalled();
+      expect(race.record).toHaveBeenCalledWith(expect.anything(), "00000000-0000-4000-8000-000000000001", "reminder_24h", false);
+      expect(race.heartbeat).toHaveBeenCalledTimes(1);
+    } finally {
+      emailCurrency.answer = "current";
+    }
+  });
+
+  it("SMS-03: a move during the treatment-time lookup prevents dispatch and releases the claim", async () => {
+    const { emailCurrency } = await import("../../../fixtures/reminder-claim-v2");
+    const reading = Promise.withResolvers<void>();
+    const treatment = Promise.withResolvers<{ sessionCount: number; totalMinutes: number }>();
+    race.showTreatmentTime = true;
+    race.treatmentContext.mockImplementationOnce(() => {
+      reading.resolve();
+      return treatment.promise;
+    });
+    try {
+      const pending = GET(new Request("https://example.invalid"));
+      await reading.promise;
+      emailCurrency.answer = "superseded";
+      treatment.resolve({ sessionCount: 0, totalMinutes: 0 });
+
+      expect((await pending).status).toBe(200);
+      expect(race.treatmentContext).toHaveBeenCalledTimes(1);
+      expect(race.send).not.toHaveBeenCalled();
+      expect(race.record).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(), "00000000-0000-4000-8000-000000000001", "reminder_24h", false,
+      );
+    } finally {
+      emailCurrency.answer = "current";
+    }
+  });
+
+  it("SMS-03: an unreadable currency check sends no email and fails the run instead of reporting it healthy", async () => {
+    const { emailCurrency } = await import("../../../fixtures/reminder-claim-v2");
+    emailCurrency.answer = "unavailable";
+    try {
+      expect((await GET(new Request("https://example.invalid"))).status).toBe(500);
+      expect(race.send).not.toHaveBeenCalled();
+      expect(race.record).toHaveBeenCalledWith(expect.anything(), "00000000-0000-4000-8000-000000000001", "reminder_24h", false);
+      expect(race.heartbeat).not.toHaveBeenCalled();
+    } finally {
+      emailCurrency.answer = "current";
+    }
   });
 
   it("an unavailable second claim preserves the already-handled prefix without acknowledging that row", async () => {
