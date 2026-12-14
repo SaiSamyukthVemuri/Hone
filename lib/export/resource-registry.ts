@@ -267,6 +267,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "probe_label",
       "pulse_delay_seconds",
       "deleted_at",
+      "block_areas_label",
     ],
     includedColumns: [
       "id",
@@ -306,7 +307,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     derivedHeaders: {
       block_primary_area: "session_blocks.primary_area, joined by block_id",
       block_side: "session_blocks.side, joined by block_id",
-      block_areas: "session_block_areas for the block, joined into one label by blockAreasLabel",
+      block_areas: "session_block_areas for the block as stored (for example Left upper_lip), joined with semicolons",
+      block_areas_label: "the same areas as readable labels (for example Left Upper lip), joined with semicolons; appended last so earlier columns keep their positions",
       block_custom_area_detail: "session_blocks.custom_area_detail, joined by block_id",
       probe_key: "session_blocks.probe_key, joined by block_id",
       probe_brand: "session_blocks.probe_brand, joined by block_id",
@@ -1073,7 +1075,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     ticket: "TRUTH-01B",
     tier: 1,
     reason:
-      "Folded into electrolysis_entries.csv as a semicolon-joined block_areas label, which is lossy and cannot be parsed back into rows.",
+      "Folded into electrolysis_entries.csv as two semicolon-joined columns, block_areas (stored values) and block_areas_label (readable labels). Both are lossy and cannot be parsed back into rows.",
   },
   services: {
     kind: "exported",

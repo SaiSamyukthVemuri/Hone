@@ -70,6 +70,8 @@ const CLASSIFIED_NON_BEARER: ReadonlyArray<{ prefix: string; why: string }> = [
   { prefix: "/api/clients/[clientId]/images", why: "same route, nested; the segment is a treatment-image row id, authorised by the shared signer against the session's studio AND the client above it, never a credential" },
   { prefix: "/clients/[id]/sessions", why: "authenticated app route nested under a client; the segment is a session row id and the client id above it is equally not a credential" },
   { prefix: "/clients/[id]/receipts", why: "authenticated owner-only app route nested under a client (HON-140); the segment is a payment attempt row id, scoped by studio and client on read, and not a credential" },
+  { prefix: "/clients/[id]/receipts/recorded", why: "authenticated owner-only recorded-receipt download; the segment identifies the settlement or external-payment source" },
+  { prefix: "/clients/[id]/receipts/recorded/[source]", why: "same owner-only download, nested; the payment row id is verified against the signed-in studio and client before rendering" },
   { prefix: "/portal/documents", why: "client-portal PDF download (#2249) behind the hone_portal_session cookie; the segment is a fixed document kind (intake, consent or receipt), never a credential" },
   { prefix: "/portal/documents/[kind]", why: "same route, nested; the segment is the document's row id, read only when it belongs to the session's studio and client, with no-store responses, never a credential" },
   { prefix: "/e2e-fault", why: "E2E fault-injection harness, not a production surface" },

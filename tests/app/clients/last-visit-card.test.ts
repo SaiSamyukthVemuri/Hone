@@ -172,14 +172,11 @@ describe("BeforeToday remains a separate forward-looking prep card", () => {
     expect(OVERVIEW).toMatch(/<TreatmentIntelligenceCard/);
   });
 
-  it("the Sessions-tab 'Last treatment' card is untouched", () => {
-    // The additive Overview card does not remove or relabel the fuller
-    // Sessions-tab recap (which keeps its price + its own tests).
-    // The Sessions recap now lives in SessionsTab, titled per the approved design.
+  it("the Sessions tab keeps treatment history and the owner price disclosure separate from Overview", () => {
     const SESSIONS_TAB = readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8");
-    expect(SESSIONS_TAB).toMatch(/>Last charted treatment<\/h2>/);
-    expect(SESSIONS_TAB).toMatch(/No charted treatments yet\./);
-    expect(SESSIONS_TAB).toMatch(/` · Session price \$\{formatPrice/);
-    expect(PAGE).toMatch(/\{activeTab === "sessions" && \(\s*<SessionsTab/);
+    expect(SESSIONS_TAB).toMatch(/>Treatment timeline<\/h2>/);
+    expect(SESSIONS_TAB).toMatch(/No treatments recorded yet/);
+    expect(SESSIONS_TAB).toMatch(/isOwner && session\?\.price_paid_cents != null/);
+    expect(PAGE).toMatch(/\{sessionTimeline && \(\s*<SessionsTab/);
   });
 });

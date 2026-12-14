@@ -9,10 +9,13 @@ const INFO = read("components/session-performer-line.tsx");
 const TABBAR = read("lib/clients/profile-tabs.ts");
 const CAL = read("app/(app)/calendar/page.tsx");
 const DAY = read("app/(app)/calendar/DayColumn.tsx");
-describe("3. Last session shows per-area settings (shared component)", () => {
-  it("client page renders AreaSummaries (settings/probe/tolerance per area)", () => {
-    expect(readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8")).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
-    expect(PAGE).toMatch(/<SessionsTab[\s\S]*?lastTreatmentSummary=\{lastTreatmentSummary\}/);
+describe("3. The treatment timeline shows per-area settings", () => {
+  it("uses the recorded clinical summary for settings, probes and tolerance on each chart row", () => {
+    const tab = readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8");
+    expect(tab).toMatch(/buildLastSessionSummary\(\{ blocks, machineSetups, nextSessionNote: null \}\)/);
+    expect(tab).toMatch(/area\.settingsLine, area\.probeLine/);
+    expect(tab).toMatch(/area\.toleranceLine, area\.reactionLine/);
+    expect(PAGE).toMatch(/<SessionsTab[\s\S]*?blocksBySession=\{blocksBySession\}/);
     const SUM = read("components/last-session-summary.tsx");
     expect(SUM).toMatch(/Settings/);
     expect(SUM).toMatch(/Probe/);
