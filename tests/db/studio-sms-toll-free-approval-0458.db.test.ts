@@ -196,7 +196,7 @@ describe("review P1: a STOP on the shared number carries over to a toll-free num
     T = await seedStudio("hon219-tf-carry");
     studios.push(T);
   });
-  const setUp = async (q: UserQuery) => {
+  const setUp = async (q: UserQuery, delivery: "delivered" | "unknown" = "delivered") => {
     const shared = randomNanpTestNumber("555");
     const client = randomNanpTestNumber("555");
     await q(`select public.register_sms_platform_number($1, null, 'ops-handle')`, [shared]);
@@ -204,8 +204,8 @@ describe("review P1: a STOP on the shared number carries over to a toll-free num
     await q(`set local session_replication_role = replica`);
     await q(
       `insert into public.sms_outbound_messages (studio_id, purpose, waitlist_entry_id, status, provider_message_sid)
-       values ($1, 'waitlist_join_acknowledgement', gen_random_uuid(), 'delivered', $2)`,
-      [T.studioId, SID()],
+       values ($1, 'waitlist_join_acknowledgement', gen_random_uuid(), $2, $3)`,
+      [T.studioId, delivery, delivery === "delivered" ? SID() : null],
     );
     await q(`set local session_replication_role = origin`);
     const e = ev("844555");
@@ -236,9 +236,9 @@ describe("review P1: a STOP on the shared number carries over to a toll-free num
     };
     return { e, client, shared, registerAs, carried, blocked };
   };
-  it("pending carries nothing; approval carries the standing STOP, which then blocks the toll-free number", async () => {
+  it.each(["delivered", "unknown"] as const)("after %s delivery, approval carries the standing STOP and pending approval does not", async (delivery) => {
     await inTx(async (q) => {
-      const t = await setUp(q);
+      const t = await setUp(q, delivery);
       await t.registerAs("pending");
       expect(await t.carried()).toBe(0);
       await t.registerAs("approved");

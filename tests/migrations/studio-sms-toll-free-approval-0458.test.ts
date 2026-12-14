@@ -85,15 +85,16 @@ describe("0458 a toll-free number is approved by its toll-free verification", ()
     expect(strip(after)).toBe(strip(before));
   });
 
-  it("keeps the appointment-claim evidence used by 0427 on apply and rollback", () => {
+  it("keeps appointment claims and ambiguous waitlist delivery evidence from 0427 on apply and rollback", () => {
     const historyGate = (sql: string) => {
       const carry = fn(sql, "sms_carry_shared_stops");
-      const start = carry.indexOf("if not exists (select 1 from public.sms_outbound_messages");
+      const start = carry.lastIndexOf("if not exists (", carry.indexOf("from public.sms_outbound_messages"));
       expect(start).toBeGreaterThan(-1);
       return carry.slice(start, carry.indexOf("end if;", start));
     };
     const gate = historyGate(V0427);
     expect(gate).toContain("from public.appointments a where a.studio_id = v_studio");
+    expect(gate).toContain("m.status = 'unknown'");
     expect(historyGate(UP)).toBe(gate);
     expect(historyGate(DOWN)).toBe(gate);
   });
