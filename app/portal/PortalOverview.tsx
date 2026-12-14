@@ -151,7 +151,7 @@ export function PortalAppointments({ upcoming, studioName, timezone, title, desc
 
 export function PortalOverview(props: OverviewProps) {
   const { presentation, formsDue, unreadCount, hasTasks, signedFormsCount, preview } = props;
-  const featured = formsDue > 0 ? "tasks" : "appointments";
+  const featured = formsDue > 0 || props.intakeStatus === "outstanding" ? "tasks" : "appointments";
   const sections = presentation.sections.filter(section => section.visible);
   const first = sections.find(section => section.id === featured);
   const ordered = first ? [first, ...sections.filter(section => section !== first)] : sections;

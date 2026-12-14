@@ -59,6 +59,29 @@ describe("V6 'Before your visit' list", () => {
   });
 });
 
+describe("V6 treatment forms row counts consent forms only", () => {
+  it("reports no treatment form due when the health intake is the only open task", () => {
+    const html = render({ intakeStatus: "outstanding", hasTasks: true, formsDue: 0, signedFormsCount: 2 });
+    expect(html).toContain("Action needed");
+    expect(html).toContain("Complete your history before your visit.");
+    expect(html).toMatch(/data-task="forms"[\s\S]*2 completed forms/);
+    expect(html).not.toContain("form to complete");
+    expect(html).not.toMatch(/<a[^>]*>Review forms/);
+  });
+
+  it("still puts the task list first when only the health intake is open", () => {
+    const html = render({ intakeStatus: "outstanding", hasTasks: true, formsDue: 0 });
+    expect(html).toContain("No upcoming appointments");
+    expect(html.indexOf('data-task="intake"')).toBeLessThan(html.indexOf("No upcoming appointments"));
+  });
+
+  it("is passed the unsigned consent count without the intake added", () => {
+    const page = readFileSync("app/portal/page.tsx", "utf8");
+    expect(page).toContain("formsDue={unsignedConsentTemplates.length}");
+    expect(page).not.toMatch(/formsDue=\{[^}]*hasIntakeAction/);
+  });
+});
+
 describe("V6 shortcut cards", () => {
   it("sit in their own grid that keeps two columns on a phone", () => {
     expect(render()).toContain('data-testid="portal-shortcuts"');

@@ -925,7 +925,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         expiresAt={session.expiresAt}
         initialView={(await searchParams)?.view}
         upcoming={upcoming}
-        formsDue={unsignedConsentTemplates.length + Number(hasIntakeAction)}
+        formsDue={unsignedConsentTemplates.length}
         signedFormsCount={consentFormsUnavailable ? null : signedConsentTemplates.length}
         unreadCount={unreviewedMessages.length}
         hasTasks={hasNeedsYou}
