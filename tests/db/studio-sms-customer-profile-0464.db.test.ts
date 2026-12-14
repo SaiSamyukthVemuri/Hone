@@ -15,10 +15,10 @@ const asService = <T>(fn: (q: UserQuery) => Promise<T>): Promise<T> =>
     return fn(q);
   });
 const table = async (q: UserQuery) => (await q(`select to_regclass('public.studio_sms_customer_profiles') as t`)).rows[0].t;
-const record = async (studioId: string | null, id: string | null, status: string | null) =>
-  (await asService((q) => q(`select public.record_studio_sms_customer_profile($1, $2, $3) as r`, [studioId, id, status]))).rows[0].r as string;
+const record = async (studioId: string | null, id: string | null, status: string | null, version: string | null = null) =>
+  (await asService((q) => q(`select public.record_studio_sms_customer_profile($1, $2, $3, $4) as r`, [studioId, id, status, version]))).rows[0].r as string;
 const row = async (studioId: string) =>
-  (await asRole("service_role", (q) => q(`select customer_profile_sid, customer_id, status from public.studio_sms_customer_profiles where studio_id = $1`, [studioId]))).rows[0];
+  (await asRole("service_role", (q) => q(`select customer_profile_sid, customer_id, status, updated_at::text as version from public.studio_sms_customer_profiles where studio_id = $1`, [studioId]))).rows[0];
 
 let A: SeededStudio, B: SeededStudio;
 const SID_A = bu();
@@ -36,7 +36,7 @@ describe("0464: a studio's own secondary customer profile", () => {
   it("no browser role reads the table or calls the writer, and service_role cannot write the table directly", async () => {
     for (const role of ["anon", "authenticated"] as const) {
       await expect(asRole(role, (q) => q(`select * from public.studio_sms_customer_profiles`))).rejects.toThrow(/permission denied/);
-      await expect(asRole(role, (q) => q(`select public.record_studio_sms_customer_profile(null, null, null)`))).rejects.toThrow(/permission denied/);
+      await expect(asRole(role, (q) => q(`select public.record_studio_sms_customer_profile(null, null, null, null)`))).rejects.toThrow(/permission denied/);
     }
     await expect(
       asRole("service_role", (q) =>
@@ -54,9 +54,11 @@ describe("0464: a studio's own secondary customer profile", () => {
 
   it("records the profile, then each new status once", async () => {
     expect(await record(A.studioId, customerId(SID_A), "draft")).toBe("recorded");
-    expect(await row(A.studioId)).toEqual({ customer_profile_sid: SID_A, customer_id: customerId(SID_A), status: "draft" });
-    expect(await record(A.studioId, customerId(SID_A), "draft")).toBe("unchanged");
-    expect(await record(A.studioId, customerId(SID_A), "approved")).toBe("recorded");
+    expect(await row(A.studioId)).toEqual({ version: expect.any(String), customer_profile_sid: SID_A, customer_id: customerId(SID_A), status: "draft" });
+    const version = (await row(A.studioId)).version;
+    expect(await record(A.studioId, customerId(SID_A), "draft", version)).toBe("unchanged");
+    expect(await record(A.studioId, customerId(SID_A), "approved", version)).toBe("recorded");
+    expect(await record(A.studioId, customerId(SID_A), "pending_review", version)).toBe("conflict");
     expect((await row(A.studioId)).status).toBe("approved");
   });
 

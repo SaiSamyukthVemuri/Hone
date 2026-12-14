@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 327,
-    "last": "0464_studio_sms_customer_profile.sql",
-    "sha256": "a14b08cc1c31c30eb4f0529ac2ffe83bf013f9c53ede7532e4bf7528aedf3b70"
+    "count": 329,
+    "last": "0477_visit_charge_claim_once.sql",
+    "sha256": "e482a9b52b82af741f765121a06067d1adb069708cfeae47aea4586f98707095"
   },
   "public": {
     "tables": [
@@ -111,6 +111,7 @@
       "sms_outbound_messages",
       "sms_platform_numbers",
       "sms_shared_stop_carries",
+      "sms_stop_holds",
       "stripe_account_provisioning_attempts",
       "stripe_charge_attempts",
       "stripe_customer_provisioning_attempts",
@@ -598,6 +599,7 @@
       "record_sms_keyword",
       "record_sms_provider_stop",
       "record_sms_result",
+      "record_sms_stop_holds",
       "record_stripe_account_jurisdiction",
       "record_studio_export_audit_governed",
       "record_studio_sms_campaign_binding",
@@ -742,6 +744,7 @@
       "sms_platform_numbers_guard",
       "sms_send_permission_facts",
       "sms_stop_event_state",
+      "sms_stop_holds_guard",
       "sms_trimmable_whitespace",
       "snapshot_appointment_buffer",
       "soft_delete_session",
@@ -819,6 +822,7 @@
       "validate_schedule_scope",
       "visit_bill_supersede",
       "visit_bills_guard",
+      "visit_card_money_elsewhere",
       "visit_external_payments_guard",
       "visit_payment_position",
       "visit_payment_refusal",
@@ -834,6 +838,7 @@
       "waitlist_sms_reconsent_entry",
       "waitlist_sms_reconsent_guard",
       "waitlist_sms_reconsent_state",
+      "waitlist_sms_texts_agreement_sender",
       "waitlist_start_reply_entries",
       "waive_appointment_fee",
       "whole_session_copy_source_descriptor",

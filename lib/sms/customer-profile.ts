@@ -7,11 +7,11 @@ import {
 } from "@/lib/sms/provider/types";
 import { verifiableTollFreeNumber } from "@/lib/sms/toll-free-verification";
 
-export type StudioCustomerProfile = { customerProfileSid: string; customerId: string; status: CustomerProfileStatus };
+export type StudioCustomerProfile = { updatedAt: string; customerProfileSid: string; customerId: string; status: CustomerProfileStatus };
 
 export type CustomerProfileStore = {
   read(studioId: string): Promise<StudioCustomerProfile | null | "error">;
-  record(studioId: string, customerId: string, status: CustomerProfileStatus): Promise<string>;
+  record(studioId: string, customerId: string, status: CustomerProfileStatus, expectedUpdatedAt: string | null): Promise<string>;
 };
 
 const STATUSES: readonly CustomerProfileStatus[] = ["draft", "pending_review", "in_review", "approved", "rejected"];
@@ -21,20 +21,21 @@ export function createCustomerProfileStore(admin: SupabaseClient): CustomerProfi
     async read(studioId) {
       const { data, error } = await admin
         .from("studio_sms_customer_profiles")
-        .select("customer_profile_sid, customer_id, status")
+        .select("customer_profile_sid, customer_id, status, updated_at")
         .eq("studio_id", studioId)
         .maybeSingle();
       if (error) return "error";
       if (!data) return null;
       const status = STATUSES.find((s) => s === data.status);
-      if (!status || !PROFILE_SID.test(data.customer_profile_sid) || !CUSTOMER_ID.test(data.customer_id)) return "error";
-      return { customerProfileSid: data.customer_profile_sid, customerId: data.customer_id, status };
+      if (!status || !data.updated_at || !PROFILE_SID.test(data.customer_profile_sid) || !CUSTOMER_ID.test(data.customer_id)) return "error";
+      return { updatedAt: data.updated_at, customerProfileSid: data.customer_profile_sid, customerId: data.customer_id, status };
     },
-    async record(studioId, customerId, status) {
+    async record(studioId, customerId, status, expectedUpdatedAt) {
       const { data, error } = await admin.rpc("record_studio_sms_customer_profile", {
         p_studio_id: studioId,
         p_customer_id: customerId,
         p_status: status,
+        p_expected_updated_at: expectedUpdatedAt,
       });
       return error || typeof data !== "string" ? "error" : data;
     },
@@ -78,7 +79,7 @@ export async function startCustomerProfile(input: {
   });
   if (!out.ok) return { ok: false, reason: "unavailable" };
   if (!existing) {
-    const written = await input.store.record(input.actor.studioId, out.session.customerId, "draft");
+    const written = await input.store.record(input.actor.studioId, out.session.customerId, "draft", null);
     if (written !== "recorded" && written !== "unchanged") return { ok: false, reason: "record_failed" };
   }
   return { ok: true, sessionId: out.session.inquiryId, sessionToken: out.session.sessionToken };
@@ -94,7 +95,7 @@ export async function refreshCustomerProfile(input: {
   if (!existing || existing === "error") return { ok: false };
   const read = await input.provider.readCustomerProfile({ customerProfileSid: existing.customerProfileSid });
   if (!read.ok || read.status === null) return { ok: false };
-  const written = await input.store.record(input.actor.studioId, existing.customerId, read.status);
+  const written = await input.store.record(input.actor.studioId, existing.customerId, read.status, existing.updatedAt);
   if (written !== "recorded" && written !== "unchanged") return { ok: false };
   return { ok: true, status: read.status };
 }

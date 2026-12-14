@@ -213,6 +213,15 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/dashboard/prep-memory/route.ts": {
     GET: "staff",
   },
+  "app/(app)/clients/[id]/receipts/[attemptId]/download/route.ts": {
+    GET: "owner(self)",
+  },
+  "app/(app)/clients/[id]/receipts/recorded/[source]/[paymentId]/download/route.ts": {
+    GET: "owner(self)",
+  },
+  "app/(app)/clients/[id]/receipts/download/route.ts": {
+    POST: "owner(self)",
+  },
   "app/(app)/financials/analytics/clients/export.csv/route.ts": {
     GET: "owner(self)",
   },
@@ -248,6 +257,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     getDashboardCheckoutQuoteAction: "owner(self)",
     getDashboardCheckoutStateAction: "owner(self)",
     getQuickCheckoutContextAction: "owner(self)",
+    openCheckoutChartAction: "owner(self)",
   },
   "app/(app)/records/actions.ts": {
     addSterileItemRecordAction: "staff",
@@ -350,6 +360,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     searchSenderNumbersAction: "owner?(context)",
     selectSenderNumberAction: "owner?(context)",
     connectSenderNumberAction: "owner?(context)",
+    retrySavedSenderNumberAction: "owner?(context)",
     sendTestNumberCodeAction: "owner?(context)",
     checkTestNumberCodeAction: "owner?(context)",
     startTollFreeVerificationAction: "owner(self)+admin",
@@ -592,9 +603,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     confirmTextConsentFormAction: "not_staff(token_link)+admin",
   },
   "app/waitlist-texts/[token]/actions.ts": {
-    requestWaitlistTextsCodeAction: "not_staff(token_link)+admin",
-    confirmWaitlistTextsAction: "not_staff(token_link)+admin",
-    chooseWaitlistEmailOnlyAction: "not_staff(token_link)+admin",
+    submitWaitlistTextsAction: "not_staff(token_link)+admin",
   },
   "app/manage/[token]/actions.ts": {
     fetchAppointmentForManageAction: "not_staff(token_link)+admin",
@@ -756,6 +765,7 @@ export const RPC_NAMES: readonly string[] = [
   "record_sms_delivery_status",
   "record_sms_keyword",
   "record_sms_provider_stop",
+  "record_sms_stop_holds",
   "record_sms_result",
   "record_stripe_account_jurisdiction",
   "record_studio_export_audit_governed",
@@ -797,6 +807,7 @@ export const RPC_NAMES: readonly string[] = [
   "get_payment_refund_failure_reviews",
   "resolve_approved_studio_sms_sender",
   "get_live_studio_sms_sender_registration_state",
+  "get_releasable_studio_sms_claim",
   "record_studio_sms_campaign_binding",
   "record_studio_sms_customer_profile",
   "record_studio_sms_sender_registration",
@@ -871,6 +882,7 @@ export const RPC_NAMES: readonly string[] = [
   "waitlist_retention_health",
   "waitlist_sms_reconsent_entry",
   "waitlist_sms_reconsent_state",
+  "waitlist_sms_texts_agreement_sender",
   "waitlist_start_reply_entries",
   "waive_appointment_fee",
   "whole_session_copy_source_descriptor",
@@ -1007,6 +1019,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_sms_delivery_status: "--sD",
   record_sms_keyword: "--sD",
   record_sms_provider_stop: "--sD",
+  record_sms_stop_holds: "--sD",
   record_sms_result: "--sD",
   record_stripe_account_jurisdiction: "--sD",
   record_studio_export_audit_governed: "--sD",
@@ -1022,6 +1035,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_waitlist_sms_email_only: "--sD",
   waitlist_sms_reconsent_entry: "--sD",
   waitlist_sms_reconsent_state: "--sD",
+  waitlist_sms_texts_agreement_sender: "--sD",
   waitlist_start_reply_entries: "--sD",
   record_welcome_email_result: "--sD",
   redeem_and_book_waitlist_invitation: "--sD",
@@ -1045,6 +1059,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   get_payment_refund_failure_reviews: "-u-D",
   resolve_approved_studio_sms_sender: "--sD",
   get_live_studio_sms_sender_registration_state: "--sD",
+  get_releasable_studio_sms_claim: "--sD",
   record_studio_sms_campaign_binding: "--sD",
   record_studio_sms_customer_profile: "--sD",
   record_studio_sms_sender_registration: "--sD",

@@ -15,7 +15,8 @@ import { TollFreeVerification } from "./TollFreeVerification";
 import { BusinessProfile } from "./BusinessProfile";
 import { createCustomerProfileStore, customerProfileStatusLine } from "@/lib/sms/customer-profile";
 import { TOLL_FREE_E164 } from "@/lib/sms/provider/types";
-import { pickerVisibility, resumableAttempt } from "@/lib/sms/sender-picker-copy";
+import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
+import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { senderPricing } from "@/lib/sms/sender-pricing";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import {
@@ -33,15 +34,20 @@ export default async function TextMessagingSetupPage() {
     readOwnStudioSmsSender(supabase, studio.id),
   );
 
-  const reading = smsRead.ok
-    ? await readOwnSenderReading(
-        createAdminClient(),
-        studio.id,
-        smsRead.sender?.status === "active" || smsRead.sender?.status === "awaiting_verification" ? smsRead.sender.phone_number : null,
-      )
-    : { approval: "unknown" as const, texting: "none" as const, reason: null };
-  const view = presentSenderStatus(smsRead, reading.approval, reading.texting, reading.reason);
-  const visibility = pickerVisibility(view.tone, pickerProviderKind(process.env));
+  const provider = pickerProviderKind(process.env);
+  const admin = createAdminClient();
+  const [reading, recovery] = await Promise.all([
+    smsRead.ok
+      ? readOwnSenderReading(admin, studio.id, smsRead.sender?.status === "active" || smsRead.sender?.status === "awaiting_verification" ? smsRead.sender.phone_number : null)
+      : { approval: "unknown" as const, texting: "none" as const, reason: null },
+    provider && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
+  ]);
+  const status = presentSenderStatus(smsRead, reading.approval, reading.texting, reading.reason);
+  const view = status.status === "provisioning" && recovery
+    ? { ...status, headline: "Setup can be resumed", detail: "The previous setup attempt stopped before finishing." }
+    : status;
+  const visibility = pickerVisibility(view.tone, provider, recovery !== null);
+  const recoveryUnavailable = view.status === "error" && !recovery && provider !== null;
   const tollFree = smsRead.ok && smsRead.sender?.phone_number && TOLL_FREE_E164.test(smsRead.sender.phone_number) ? smsRead.sender : null;
   const verificationOpen =
     tollFree !== null &&
@@ -49,7 +55,7 @@ export default async function TextMessagingSetupPage() {
     (tollFree.status === "awaiting_verification" ||
       (tollFree.status === "active" && (reading.approval === "rejected" || reading.approval === "needs_changes")));
   const canSubmitVerification = ["not_filed", "needs_changes", "rejected", "unknown"].includes(reading.approval);
-  const profile = verificationOpen ? await createCustomerProfileStore(createAdminClient()).read(studio.id) : null;
+  const profile = verificationOpen ? await createCustomerProfileStore(admin).read(studio.id) : null;
   const profileStatus = profile && profile !== "error" ? profile.status : null;
 
   return (
@@ -74,14 +80,17 @@ export default async function TextMessagingSetupPage() {
         />
       ) : null}
       {verificationOpen ? <TollFreeVerification canSubmit={canSubmitVerification} /> : null}
-      {visibility === "picker" ? <SenderPicker
+      {recoveryUnavailable && view.recovery === "retry" && (
+        <p className="text-sm">Hone could not load the saved setup. Reload to try again.</p>
+      )}
+      {!recoveryUnavailable && (visibility === "picker" ? <SenderPicker
           pricing={senderPricing(process.env)}
-          resume={resumableAttempt(smsRead)}
+          resume={recovery?.attempt ?? null}
           identityPrefill={{
             displayName: studio.name && studio.name.trim().length <= 30 ? studio.name.trim() : null,
             helpContact: studio.postcare_contact_email ?? null,
           }}
-        /> : <PickerUnavailableNotice visibility={visibility} />}
+        /> : <PickerUnavailableNotice visibility={visibility} />)}
     </section>
   );
 }

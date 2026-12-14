@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createProvisioningStore } from "@/lib/sms/provisioning-store";
 import { createOwnerConsentRecorder } from "@/lib/sms/owner-consent";
@@ -30,7 +31,7 @@ import {
 import { pickerMessage, testCodeMessage, type PickerActionState, type TestCodeState } from "@/lib/sms/sender-picker-copy";
 import { syncStudioCampaignBinding } from "@/lib/sms/campaign-binding-sync";
 import { readOwnSenderReading } from "@/lib/sms/sender-approval-read";
-import { createClient } from "@/lib/supabase/server";
+import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
 import { startTollFreeVerification, verificationStartMessage } from "@/lib/sms/toll-free-verification";
 import {
@@ -42,7 +43,9 @@ import {
 } from "@/lib/sms/customer-profile";
 
 
-async function context(): Promise<PickerContext | PickerActionState> {
+type ActionContext = PickerContext & { admin: ReturnType<typeof createAdminClient> };
+
+async function context(): Promise<ActionContext | PickerActionState> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner" || !practitioner.user_id) {
     return { ok: false, message: pickerMessage({ ok: false, reason: "not_owner" }) };
@@ -50,6 +53,7 @@ async function context(): Promise<PickerContext | PickerActionState> {
   const kind = pickerProviderKind(process.env);
   const admin = createAdminClient();
   return {
+    admin,
     actor: { role: practitioner.role, userId: practitioner.user_id, studioId: studio.id, studioName: studio.name },
     env: process.env,
     provider: kind === "live" ? twilioProvisioningProvider : kind === "fake" ? fakeSmsProvisioningProvider() : null,
@@ -126,10 +130,37 @@ export async function selectSenderNumberAction(_prev: PickerActionState, form: F
 export async function connectSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
   const ctx = await context();
   if (!("actor" in ctx)) return ctx;
-  const out = await pickerConnect(ctx, {
+  return connectNumber(ctx, form, {
     country: text(form, "country"),
     phoneNumber: text(form, "phoneNumber"),
     messagingServiceSid: text(form, "messagingServiceSid"),
+  });
+}
+
+export async function retrySavedSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
+  const ctx = await context();
+  if (!("actor" in ctx)) return ctx;
+  if (!ctx.provider) return { ok: false, message: pickerMessage({ ok: false, reason: "not_available" }) };
+  const { studioId, userId } = ctx.actor;
+  const read = await readOwnStudioSmsSender(await createClient(), studioId);
+  const recovery = await readOwnSenderRecovery(ctx.admin, read, studioId, userId);
+  if (!recovery?.messagingServiceSid) {
+    return { ok: false, message: "This sender setup is no longer available to retry. Reload to see its current status." };
+  }
+  return connectNumber(ctx, form, {
+    country: recovery.attempt.country,
+    phoneNumber: recovery.attempt.phoneNumber,
+    messagingServiceSid: recovery.messagingServiceSid,
+  });
+}
+
+async function connectNumber(
+  ctx: PickerContext,
+  form: FormData,
+  number: { country: string; phoneNumber: string; messagingServiceSid: string },
+): Promise<PickerActionState> {
+  const out = await pickerConnect(ctx, {
+    ...number,
     testDestination: text(form, "testDestination"),
     testVerificationId: text(form, "testVerificationId"),
     consent: consent(form),

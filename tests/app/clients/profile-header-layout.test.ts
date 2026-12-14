@@ -19,9 +19,12 @@ describe("profile header (HON-69 phase 1)", () => {
 });
 describe("overview shape", () => {
   const OVERVIEW = PAGE.slice(PAGE.indexOf('{activeTab === "overview" && ('), PAGE.indexOf('{activeTab === "messages"'));
-  it("stat strip, then pinned notes beside Remember today, then allergies, then a main column and a supporting column", () => {
-    const marks = ["<VisitSummary", 'data-testid="profile-memory-row"', "{pinnedNotesCard}", "<RememberToday", "Allergies", 'data-testid="profile-overview-grid"', "<LastVisitCard", '<aside aria-label="Supporting client information"', "<NeedsAttention", "Client info", "<ConsentSignaturesCard", "<ClinicalNotesSummary"];
+  it("stats above the tabs; Overview: pinned notes beside Remember for today, then the main column and the supporting column", () => {
+    expect(PAGE.indexOf("<VisitSummary")).toBeLessThan(PAGE.indexOf("<ProfileTabBar"));
+    expect(OVERVIEW).not.toContain("<VisitSummary");
+    const marks = ['data-testid="profile-overview-grid"', 'data-testid="profile-memory-row"', "{pinnedNotesCard}", "<RememberToday", "<LastVisitCard", "<TreatmentIntelligenceCard", '<aside aria-label="Supporting client information"', "<ClinicalCautionBox", "<NeedsAttention", "<ClientInformationPanel", "<HealthFormsSummary", "<ClinicalNotesSummary"];
     const at = marks.map((m) => OVERVIEW.indexOf(m));
+    expect(at[0], marks[0]).toBeGreaterThan(-1);
     for (let i = 1; i < at.length; i++) expect(at[i], marks[i]).toBeGreaterThan(at[i - 1]!);
   });
   it("private warnings never reach the overview or the header", () => {

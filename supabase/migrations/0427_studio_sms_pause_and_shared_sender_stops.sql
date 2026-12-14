@@ -293,7 +293,8 @@ begin
   end if;
   -- The canonical spelling of the Messaging Service id: MG + lowercase hex, whatever case the operator typed.
   v_mg := case when p_messaging_service_sid is null then null else 'MG' || lower(substr(p_messaging_service_sid, 3)) end;
-  -- One registration at a time (an operator command): two concurrent calls cannot both see an identity as new.
+  -- Studio sender writes take a row-exclusive table lock before their trigger checks the platform list.
+  lock table public.studio_sms_senders in share mode;
   lock table public.sms_platform_numbers in share row exclusive mode;
   -- EACH supplied identity is checked on its own: a known service never hides a new number, or the reverse.
   v_phone_new := p_phone_e164 is not null and not exists (
@@ -508,8 +509,8 @@ comment on function public.studio_sms_shared_fallback_refused(uuid) is
 -- platform number is copied to the new number: same phone, same time, source carried_from_shared. It then blocks the new number like
 -- a STOP sent to it, and only a START to the new number lifts it; a separate consent withdrawal is untouched. The copy is written in
 -- the same transaction as the approval, so if it fails the approval fails and the studio sends nothing (fail closed).
--- Only a studio that texted before this approval carries: before its own number is approved every text it sent left from the shared
--- number. A studio that never texted never used the shared number, and a STOP sent to Hone's number never reaches its sender. Another
+-- Carry when the provider ledger or an appointment SMS claim shows the studio may have texted before approval. Before approval,
+-- those texts use the shared number. A studio with no such send evidence does not inherit the shared number's STOPs. Another
 -- studio's sender is never touched. A STOP to the shared number already lifted by a START to it is not standing, so nothing carries;
 -- a STOP to the shared number after the move stays the shared number's. The carry runs once per sender and number, at the move: a
 -- marker row is written with it, so a later campaign-binding refresh or re-approval carries nothing, neither a later shared-number
@@ -550,7 +551,17 @@ begin
   if not found then
     return 0;
   end if;
-  if not exists (select 1 from public.sms_outbound_messages m where m.studio_id = v_studio and m.provider_message_sid is not null) then
+  -- Appointment sends claim the appointment even when the outbound delivery ledger cannot record a row.
+  -- A claimed waitlist message can be in flight, and an unknown delivery may have reached Twilio.
+  if not exists (
+       select 1 from public.sms_outbound_messages m where m.studio_id = v_studio
+         and (m.provider_message_sid is not null or m.status = 'unknown'
+           or (m.status = 'claimed' and m.purpose in ('waitlist_invitation', 'waitlist_join_acknowledgement')))
+     )
+     and not exists (
+       select 1 from public.appointments a where a.studio_id = v_studio
+         and greatest(a.sms_confirmation_send_attempts, a.sms_reminder_24h_send_attempts, a.sms_reminder_2h_send_attempts) > 0
+     ) then
     return 0;
   end if;
   -- Keyword writers wait, so no STOP or START on the shared number lands between the read and the copy.

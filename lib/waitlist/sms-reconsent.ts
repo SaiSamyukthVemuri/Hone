@@ -11,7 +11,7 @@ import {
   recordEmailOnly,
   recordReconsent,
 } from "@/lib/sms/waitlist-reconsent-store";
-import { generateWaitlistReconsentToken, verifyWaitlistReconsentToken } from "@/lib/sms/waitlist-reconsent-token";
+import { generateWaitlistReconsentToken, signWaitlistReconsentSender, verifyWaitlistReconsentToken } from "@/lib/sms/waitlist-reconsent-token";
 import type { VerificationContextResolver } from "@/lib/waitlist/mobile-verification-flow";
 import type { MobileVerificationPromote } from "@/lib/waitlist/mobile-verification-server";
 import {
@@ -53,7 +53,7 @@ async function resolveLink(db: Db, readStudio: StudioReader, token: string, now:
 }
 
 export type LoadedWaitlistReconsent =
-  | { state: "ready"; studioId: string; studioName: string; senderNumber: string; lastFour: string }
+  | { state: "ready"; studioId: string; studioName: string; senderNumber: string; senderProof: string; lastFour: string }
   | { state: "unavailable" };
 
 export async function loadWaitlistReconsent(db: Db, readStudio: StudioReader, token: string, now: Date): Promise<LoadedWaitlistReconsent> {
@@ -63,23 +63,30 @@ export async function loadWaitlistReconsent(db: Db, readStudio: StudioReader, to
   const s = await readReconsentState(db, { studioId: r.studioId, entryId: r.entryId, nonceHash: r.nonceHash });
   if (!s.ok || s.nonceUsed || s.paused) return { state: "unavailable" };
   const e164 = normalizePhoneForSms(r.storedPhone) as string;
-  return { state: "ready", studioId: r.studioId, studioName: r.studioName, senderNumber: r.senderNumber, lastFour: e164.slice(-4) };
+  return {
+    state: "ready",
+    studioId: r.studioId,
+    studioName: r.studioName,
+    senderNumber: r.senderNumber,
+    senderProof: signWaitlistReconsentSender(token, r.senderNumber, WAITLIST_SMS_RECONSENT_VERSION),
+    lastFour: e164.slice(-4),
+  };
 }
 
-export function reconsentStartResolver(db: Db, readStudio: StudioReader, now: Date): VerificationContextResolver {
+export function reconsentStartResolver(db: Db, readStudio: StudioReader, now: Date, shownSender: string): VerificationContextResolver {
   return async (authorization) => {
     const r = await resolveLink(db, readStudio, authorization.capability, now);
-    if (!r || r.studioId !== authorization.studioId) return null;
+    if (!r || r.studioId !== authorization.studioId || r.senderNumber !== shownSender) return null;
     const begun = await beginReconsent(db, { studioId: r.studioId, entryId: r.entryId, phone: r.storedPhone, nonceHash: r.nonceHash });
     if (begun !== "ok") return null;
     return { entryId: r.entryId, studioId: r.studioId, storedPhone: r.storedPhone };
   };
 }
 
-export function reconsentCheckResolver(db: Db, readStudio: StudioReader, now: Date): VerificationContextResolver {
+export function reconsentCheckResolver(db: Db, readStudio: StudioReader, now: Date, shownSender: string): VerificationContextResolver {
   return async (authorization) => {
     const r = await resolveLink(db, readStudio, authorization.capability, now);
-    if (!r || r.studioId !== authorization.studioId) return null;
+    if (!r || r.studioId !== authorization.studioId || r.senderNumber !== shownSender) return null;
     return { entryId: r.entryId, studioId: r.studioId, storedPhone: r.storedPhone };
   };
 }
@@ -143,6 +150,7 @@ type StepDeps = {
 };
 type StartFlow = typeof import("@/lib/waitlist/mobile-verification-flow").runStartMobileVerification;
 type CheckFlow = typeof import("@/lib/waitlist/mobile-verification-flow").runCheckMobileVerification;
+type TextAgreementInput = { ticked: boolean; renderedVersion: unknown; renderedSender: unknown; senderProof: unknown };
 
 function stepPreconditions(input: { ticked: boolean; renderedVersion: unknown }): ReconsentStepResult | null {
   if (!input.ticked) return { ok: false, reason: "not_ticked" };
@@ -150,21 +158,26 @@ function stepPreconditions(input: { ticked: boolean; renderedVersion: unknown })
   return null;
 }
 
-function claimedStudio(token: string, now: Date): string {
+function verifySenderAgreement(token: string, input: TextAgreementInput, now: Date): { studioId: string; sender: string } | null {
+  const { renderedSender: sender, senderProof: proof } = input;
+  if (typeof sender !== "string" || sender.length === 0 || sender.length >= 24) return null;
+  if (typeof proof !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(proof)) return null;
   const v = verifyWaitlistReconsentToken(token, now);
-  return v.ok ? v.studioId : "unknown";
+  return v.ok && v.senderProofMatches(sender, WAITLIST_SMS_RECONSENT_VERSION, proof) ? { studioId: v.studioId, sender } : null;
 }
 
 export async function requestWaitlistReconsentCode(
   deps: StepDeps & { runStart: StartFlow },
   token: string,
-  input: { ticked: boolean; renderedVersion: unknown },
+  input: TextAgreementInput,
 ): Promise<ReconsentStepResult> {
   const pre = stepPreconditions(input);
   if (pre) return pre;
+  const agreement = verifySenderAgreement(token, input, deps.now);
+  if (!agreement) return { ok: false, reason: "stale_page" };
   const out = await deps.runStart(
-    { capability: token, studioId: claimedStudio(token, deps.now) },
-    reconsentStartResolver(deps.db, deps.readStudio, deps.now),
+    { capability: token, studioId: agreement.studioId },
+    reconsentStartResolver(deps.db, deps.readStudio, deps.now, agreement.sender),
     deps.headers,
   );
   if (!out.ok && out.code === "rate_limited") return { ok: false, reason: "rate_limited" };
@@ -174,19 +187,20 @@ export async function requestWaitlistReconsentCode(
 export async function confirmWaitlistReconsentCode(
   deps: StepDeps & { runCheck: CheckFlow },
   token: string,
-  input: { ticked: boolean; renderedVersion: unknown; renderedSender: unknown; code: unknown },
+  input: TextAgreementInput & { code: unknown },
 ): Promise<ReconsentStepResult> {
   const pre = stepPreconditions(input);
   if (pre) return pre;
-  if (typeof input.renderedSender !== "string" || input.renderedSender.length === 0) return { ok: false, reason: "stale_page" };
   if (typeof input.code !== "string" || !/^\s*\d{4,10}\s*$/.test(input.code)) return { ok: false, reason: "failed" };
+  const agreement = verifySenderAgreement(token, input, deps.now);
+  if (!agreement) return { ok: false, reason: "stale_page" };
   const out = await deps.runCheck(
-    { capability: token, studioId: claimedStudio(token, deps.now) },
+    { capability: token, studioId: agreement.studioId },
     input.code,
-    reconsentCheckResolver(deps.db, deps.readStudio, deps.now),
+    reconsentCheckResolver(deps.db, deps.readStudio, deps.now, agreement.sender),
     deps.headers,
     undefined,
-    reconsentPromote(deps.db, deps.readStudio, token, deps.now, input.renderedSender),
+    reconsentPromote(deps.db, deps.readStudio, token, deps.now, agreement.sender),
   );
   if (out.ok) return { ok: true };
   return { ok: false, reason: out.code === "rate_limited" ? "rate_limited" : "failed" };

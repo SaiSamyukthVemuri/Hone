@@ -37,7 +37,7 @@ describe("getAppointmentsForClientProfile scope + shape", () => {
     const fn = helperBlock();
     expect(fn).toMatch(/\.in\(\s*["']appointment_id["']\s*,\s*apptIds\s*\)/);
     expect(fn).toMatch(
-      /\.select\(\s*["']id, started_at, modality, appointment_id["']\s*\)/,
+      /\.select\(\s*["']id, started_at, modality, appointment_id, session_blocks\(deleted_at\), electrolysis_entries\(deleted_at\), laser_entries\(deleted_at\)["']\s*\)/,
     );
   });
   it("filters out soft-deleted sessions when building the linked-session map", () => {

@@ -10,8 +10,8 @@ const C = stripComments(UP);
 const flat = C.replace(/\s+/g, " ");
 
 describe("0464 a studio's own Twilio secondary customer profile", () => {
-  it("is the repository maximum, one file, and opens its own transaction with lock_timeout inside it, up and down", () => {
-    expect(isRepoMax("0464")).toBe(true);
+  it("is unique under the 0477 repository maximum, and opens its own transaction with lock_timeout inside it, up and down", () => {
+    expect(isRepoMax("0477")).toBe(true);
     expect(countVersion("0464")).toBe(1);
     for (const f of [UP, DOWN]) {
       expect(f).toMatch(/^begin;$/m);
@@ -21,8 +21,8 @@ describe("0464 a studio's own Twilio secondary customer profile", () => {
   });
 
   it("the writer is revoked from all four roles by name and granted to service_role only", () => {
-    expect(revokedRoles(C, "record_studio_sms_customer_profile", "uuid,text,text")).toEqual(REQUIRED_REVOKES);
-    expect(grantedRoles(C, "record_studio_sms_customer_profile", "uuid,text,text")).toEqual(["service_role"]);
+    expect(revokedRoles(C, "record_studio_sms_customer_profile", "uuid,text,text,timestamptz")).toEqual(REQUIRED_REVOKES);
+    expect(grantedRoles(C, "record_studio_sms_customer_profile", "uuid,text,text,timestamptz")).toEqual(["service_role"]);
     expect(C).not.toMatch(BLANKET_FUNCTION_GRANT);
   });
 
@@ -63,7 +63,7 @@ describe("0464 a studio's own Twilio secondary customer profile", () => {
     expect(DOWN).toContain("0464 down refused: a studio holds a customer profile");
     expect(DOWN.indexOf("0464 down refused")).toBeLessThan(DOWN.indexOf("drop "));
     expect(stripComments(DOWN).match(/^drop .*;$/gm)).toEqual([
-      "drop function if exists public.record_studio_sms_customer_profile(uuid, text, text);",
+      "drop function if exists public.record_studio_sms_customer_profile(uuid, text, text, timestamptz);",
       "drop table if exists public.studio_sms_customer_profiles;",
     ]);
   });

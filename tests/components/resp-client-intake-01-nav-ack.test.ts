@@ -10,15 +10,34 @@ const codeOnly = (source: string) =>
 const PROFILE = "app/(app)/clients/[id]/page.tsx";
 const INTAKE = "app/(app)/clients/[id]/intake/page.tsx";
 const HISTORY = "app/(app)/clients/[id]/intake/IntakeHistoryList.tsx";
-const ALL = [PROFILE, INTAKE, HISTORY] as const;
+// The profile's tab bodies moved into their own files under _profile/tabs.
+const PHOTOS_TAB = "app/(app)/clients/[id]/_profile/tabs/PhotosTab.tsx";
+const BILLING_TAB = "app/(app)/clients/[id]/_profile/tabs/BillingTab.tsx";
+const HEALTH_TAB = "app/(app)/clients/[id]/_profile/tabs/HealthTab.tsx";
+const MESSAGES_TAB = "app/(app)/clients/[id]/_profile/tabs/MessagesTab.tsx";
+const SESSIONS_TAB = "app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx";
+const TABS = [PHOTOS_TAB, BILLING_TAB, HEALTH_TAB, MESSAGES_TAB, SESSIONS_TAB] as const;
+const ALL = [PROFILE, INTAKE, HISTORY, ...TABS] as const;
 const CONVERTED = [
   { file: PROFILE, href: "/sessions/new`", label: "Opening new session…", count: 1 },
   { file: PROFILE, href: "?tab=notes`", label: "Opening consultation…", count: 1 },
-  { file: PROFILE, href: "/intake`", label: "Opening intake…", count: 3 },
-  { file: PROFILE, href: "/sessions/${lastTreatment.id}`", label: "Opening session…", count: 1 },
-  { file: PROFILE, href: "/images`", label: "Opening treatment photos…", count: 1 },
+  { file: HEALTH_TAB, href: "/intake`", label: "Opening intake…", count: 2 },
+  { file: HEALTH_TAB, href: "?tab=notes`", label: "Opening consultation…", count: 2 },
+  { file: HEALTH_TAB, href: "/edit`", label: "Opening the client editor…", count: 1 },
+  { file: MESSAGES_TAB, href: "/edit`", label: "Opening the client editor…", count: 1 },
+  { file: MESSAGES_TAB, href: "?tab=health`", label: "Opening Health & Forms…", count: 1 },
+  { file: SESSIONS_TAB, href: "chartHref", label: "Opening session…", count: 1 },
+  { file: SESSIONS_TAB, href: "receiptViewHref", label: "Opening the receipt…", count: 1 },
+  { file: SESSIONS_TAB, href: "?tab=photos&photo_session=", label: "Opening session photos…", count: 1 },
+  { file: SESSIONS_TAB, href: "/calendar/${appointment.id}`", label: "Opening the appointment…", count: 1 },
+  { file: SESSIONS_TAB, href: "pageHref", label: "Opening treatment timeline page…", count: 2 },
+  { file: PHOTOS_TAB, href: "?tab=photos`", label: "Opening all photos…", count: 1 },
+  { file: PHOTOS_TAB, href: "imagesHref", label: "Opening older photos…", count: 1 },
+  { file: BILLING_TAB, href: "?view=history`", label: "Opening the statement…", count: 2 },
   { file: PROFILE, href: "/edit`", label: "Opening the client editor…", count: 2 },
   { file: PROFILE, href: "?view=history`", label: "Opening the statement…", count: 1 },
+  { file: PROFILE, href: "&note=consultation#clinical-notes-consultation`", label: "Opening a consultation note…", count: 1 },
+  { file: PROFILE, href: "/clinical-notes/print`", label: "Opening the printable notes…", count: 1 },
   { file: INTAKE, href: "/clients/${id}`", label: "Opening client…", count: 2 },
   { file: HISTORY, href: "?intake=${row.id}`", label: "Opening intake version…", count: 1 },
 ] as const;
@@ -46,7 +65,7 @@ describe("RESP-CLIENT-INTAKE-01: every converted control uses the shipped leaf",
 });
 describe("RESP-CLIENT-INTAKE-01: the two raw anchors are gone", () => {
   it("neither converted file routes an in-app URL through a raw <a>", () => {
-    for (const file of [PROFILE, HISTORY]) {
+    for (const file of [PROFILE, HISTORY, ...TABS]) {
       const code = codeOnly(read(file));
       const rawInternal = [
         ...code.matchAll(/<a\b[^>]*?href=\{?[`"]\/[^`"]*/g),
@@ -54,11 +73,12 @@ describe("RESP-CLIENT-INTAKE-01: the two raw anchors are gone", () => {
       expect(rawInternal, `${file} still has a raw internal <a>`).toEqual([]);
     }
   });
-  it("the client profile keeps its ONE legitimate raw anchor — tel:", () => {
+  it("the client profile has no raw anchor; its contact links (mailto:, tel:) live in Client information", () => {
     const code = codeOnly(read(PROFILE));
-    expect(code).toContain("telHref(");
-    const anchors = code.match(/<a\b/g) ?? [];
-    expect(anchors).toHaveLength(1);
+    expect(code.match(/<a\b/g) ?? []).toHaveLength(0);
+    const info = codeOnly(read("app/(app)/clients/[id]/_profile/ClientInformationPanel.tsx"));
+    expect(info).toContain("telHref(");
+    for (const m of info.matchAll(/<a\b[^>]*?href=\{([^}]*)\}/g)) expect(m[1]).toMatch(/^`mailto:|^telHref\(/);
   });
 });
 describe("RESP-CLIENT-INTAKE-01: the slice did not grow", () => {

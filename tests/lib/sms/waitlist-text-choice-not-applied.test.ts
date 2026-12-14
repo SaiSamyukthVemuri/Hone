@@ -14,7 +14,7 @@ const STATE_PARAMS = "p_entry_id, p_nonce_hash, p_studio_id";
 const ENTRY_ROW = { entry_id: "e1", phone: "+16475550123", sms_consent: true };
 type Answer = { data: unknown; error: unknown };
 const db = (entry: Answer, state: Answer = { data: { paused: false, nonce_used: false, email_only: false }, error: null }) => ({
-  rpc: (fn: string) => Promise.resolve(fn === "waitlist_sms_reconsent_entry" ? entry : state),
+  rpc: (fn: string) => Promise.resolve(fn === "waitlist_sms_reconsent_entry" ? entry : fn === "waitlist_sms_texts_agreement_sender" ? { data: null, error: null } : state),
 });
 const read = (d: ReturnType<typeof db>) => waitlistTextChoiceReader(d, { studioId: "s1", entryId: "e1" })();
 
