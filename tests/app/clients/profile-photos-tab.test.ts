@@ -17,6 +17,9 @@ vi.mock("@/app/(app)/clients/[id]/images/PhotoManagementControls", () => ({
   PhotoManagementControls: ({ photo }: { photo: { id: string; note: string | null } }) =>
     createElement("section", { "data-photo": photo.id }, photo.note),
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const savePhoto = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
+vi.mock("@/app/(app)/clients/[id]/images/actions", () => ({ updateTreatmentImageDetailsAction: savePhoto }));
 const recoveryCalls: Array<{ imageId: string; thumbUrl: string | null }> = [];
 vi.mock("@/lib/images/use-grid-photo-recovery", () => ({
   // A full-size image (no thumbnail) gets a "#recovered" marker, so a dialog image that bypasses the
@@ -133,7 +136,9 @@ describe("the Photos tab matches the reference", () => {
     expect(first.querySelector("h3")!.textContent).toBe("Chin");
     expect(first.querySelector("time")!.textContent).toBe("Oct 14, 2026");
     expect(first.textContent).toContain("Baseline documentation");
-    expect([...first.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Select for compare", "Open"]);
+    expect(first.querySelector('button[aria-label="Edit Chin from Oct 14, 2026"] svg')).toBeTruthy();
+    expect(first.textContent).toContain("Select for compare");
+    expect(first.textContent).toContain("Open");
     expect(cards()[2]!.querySelector("h3")!.textContent).toBe("Client photo");
     expect(cards()[2]!.querySelector("p")).toBeNull();
   });
@@ -149,6 +154,23 @@ describe("the Photos tab matches the reference", () => {
     expect(cards().map((c) => c.querySelector("time")!.textContent)).toEqual(["Dec 12, 2026"]);
     click(chip("All"));
     expect(cards()).toHaveLength(3);
+  });
+
+  it("edits from a card without loading the full image and respects locked sessions", async () => {
+    mount({ ...DATA, photos: [{ ...DATA.photos[0]!, visitPhoto: false }, ...DATA.photos.slice(1)] });
+    expect(cards()[0]!.querySelector('button[aria-label^="Edit "]')).toBeNull();
+    const pencil = cards()[1]!.querySelector('button[aria-label^="Edit "]')!;
+    click(pencil);
+    const dialog = cards()[1]!.querySelector('dialog[aria-label="Edit photo details"]')!;
+    expect(dialog.querySelector("img")).toBeNull();
+    expect(dialog.querySelector("textarea")!.value).toBe("Progress documentation");
+    click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!);
+    expect(savePhoto).not.toHaveBeenCalled();
+    expect(dialog.querySelector("form")).toBeNull();
+    click(pencil);
+    await act(async () => { dialog.querySelector("form")!.requestSubmit(); });
+    expect(savePhoto).toHaveBeenCalledWith(expect.objectContaining({ imageId: "p2", clientId: "c1" }));
+    expect(dialog.querySelector("form")).toBeNull();
   });
 
   it("Open shows the full photo in a dialog", () => {

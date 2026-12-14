@@ -7,7 +7,7 @@ import { validateTreatmentImageUpload } from "@/lib/images/treatment-images";
 import { runUploadBatch, selectUploads, type SelectedUpload, type UploadFileResult } from "@/lib/images/upload-batch";
 import { canLabelPhotoAttachment } from "./photo-context";
 import { uploadTreatmentImageAction } from "./actions";
-import { PhotoDetailsFields } from "./PhotoDetailsFields";
+import { PhotoDetailsFields, PhotoTextFields } from "./PhotoDetailsFields";
 import { photoDetailsFromRow, type PhotoDetails } from "./photo-details";
 
 export type SessionAttachOption = {
@@ -56,6 +56,7 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
   const [uploading, setUploading] = useState(false);
   const [fileResults, setFileResults] = useState<UploadFileResult[]>([]);
   const [retryPending, setRetryPending] = useState(false);
+  const [firstDraft, setFirstDraft] = useState(() => photoDetailsFromRow({}));
   const [detailsByUpload, setDetailsByUpload] = useState<Record<string, UploadPhotoDetails>>({});
 
   const hasSessions = sessionOptions.length > 0;
@@ -68,11 +69,15 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
   const canLabelUpload = canLabelPhotoAttachment(contextKind, ctxSession);
 
   function onPick(e: ChangeEvent<HTMLInputElement>) {
+    const picked = selectUploads(Array.from(e.target.files ?? []), () => crypto.randomUUID());
+    const first = picked[0];
+    if (!first) return;
     setError(null);
     setFileResults([]);
     setRetryPending(false);
-    setSelectedFiles(selectUploads(Array.from(e.target.files ?? []), () => crypto.randomUUID()));
-    setDetailsByUpload({});
+    setSelectedFiles(picked);
+    setDetailsByUpload(firstDraft.title || firstDraft.note ? { [first.uploadId]: { ...firstDraft, kind: undefined } } : {});
+    setFirstDraft(photoDetailsFromRow({}));
     e.currentTarget.value = "";
   }
 
@@ -272,6 +277,12 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
             </p>
           )}
 
+          {selectedFiles.length === 0 && (
+            <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2" disabled={uploading}>
+              <legend className="mb-2 text-xs text-fg-muted">Optional details for the first photo. You can edit each image before attaching.</legend>
+              <PhotoTextFields value={firstDraft} onChange={setFirstDraft} />
+            </fieldset>
+          )}
           {selectedFiles.length > 0 && (
             <div className="space-y-2" role="list" aria-label="Selected photos">
               {selectedFiles.map(({ file, uploadId }) => (
@@ -284,24 +295,21 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
                       Remove
                     </Button>
                   </div>
-                  <details className="mt-2">
-                    <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium" aria-label={`Photo details for ${file.name}`}>Photo details</summary>
-                    <fieldset disabled={uploading}>
-                      <legend className="sr-only">Details for {file.name}</legend>
-                      <PhotoDetailsFields
-                        value={{ ...(detailsByUpload[uploadId] ?? photoDetailsFromRow({})), kind: detailsByUpload[uploadId]?.kind ?? "" }}
-                        onChange={(details) => setDetailsByUpload((current) => ({
-                          ...current, [uploadId]: { ...details, kind: current[uploadId]?.kind },
-                        }))}
-                        uploadKind={{
-                          value: detailsByUpload[uploadId]?.kind,
-                          onChange: (kind) => setDetailsByUpload((current) => ({
-                            ...current, [uploadId]: { ...(current[uploadId] ?? photoDetailsFromRow({})), kind },
-                          })),
-                        }}
-                      />
-                    </fieldset>
-                  </details>
+                  <fieldset className="mt-3 min-w-0" disabled={uploading}>
+                    <legend className="sr-only">Details for {file.name}</legend>
+                    <PhotoDetailsFields
+                      value={{ ...(detailsByUpload[uploadId] ?? photoDetailsFromRow({})), kind: detailsByUpload[uploadId]?.kind ?? "" }}
+                      onChange={(details) => setDetailsByUpload((current) => ({
+                        ...current, [uploadId]: { ...details, kind: current[uploadId]?.kind },
+                      }))}
+                      uploadKind={{
+                        value: detailsByUpload[uploadId]?.kind,
+                        onChange: (kind) => setDetailsByUpload((current) => ({
+                          ...current, [uploadId]: { ...(current[uploadId] ?? photoDetailsFromRow({})), kind },
+                        })),
+                      }}
+                    />
+                  </fieldset>
                 </div>
               ))}
             </div>

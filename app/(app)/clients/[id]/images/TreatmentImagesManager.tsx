@@ -22,7 +22,7 @@ import { CaptureStageControl } from "./CaptureStageControl";
 import { PhotoUploadForm, photoSessionDateLabel, type SessionAttachOption } from "./PhotoUploadForm";
 import { GridPhoto } from "./GridPhoto";
 import { formatStudioDate } from "@/lib/clients/last-visit";
-import { PhotoDetailsEditor } from "./PhotoDetailsEditor";
+import { PhotoCardEdit, PhotoDetailsEditor } from "./PhotoDetailsEditor";
 import { PHOTO_TYPES, type HistoricalPhotoDetails, type PhotoDetails } from "./photo-details";
 
 type Row = {
@@ -165,14 +165,25 @@ export function TreatmentImagesManager({
                 key={img.id}
                 className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800"
               >
-                <GridPhoto
-                  key={img.id}
-                  clientId={clientId}
-                  imageId={img.id}
-                  previewUrl={img.previewUrl}
-                  thumbUrl={img.thumbUrl}
-                  onOpen={() => openPreview(img)}
-                />
+                <div className="relative">
+                  <GridPhoto
+                    key={img.id}
+                    clientId={clientId}
+                    imageId={img.id}
+                    previewUrl={img.previewUrl}
+                    thumbUrl={img.thumbUrl}
+                    onOpen={() => openPreview(img)}
+                  />
+                  {(img.clientScope || img.visitPhoto || img.history) && (
+                    <PhotoCardEdit
+                      clientId={clientId}
+                      imageId={img.id}
+                      details={img.details}
+                      history={img.history}
+                      label={img.details.title || img.areaLabel || img.scopeLabel}
+                    />
+                  )}
+                </div>
                 <div>
                   <CapturedPhotoDetails details={img.details} showKind={!img.visitPhoto} />
                   {img.sessionDate ? (
