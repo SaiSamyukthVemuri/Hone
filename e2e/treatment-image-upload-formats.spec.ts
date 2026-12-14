@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import sharp from "sharp";
-import { seedE2eStudio, seedE2eClient, sql } from "./helpers/seed";
+import { seedE2eStudio, seedE2eClient, seedE2eClientWithPreviousAreas, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { E2E_SUPABASE_URL } from "./helpers/local-env";
 test.use({ bypassCSP: true });
@@ -97,4 +97,54 @@ test("JPEG, PNG and WebP upload; SVG and HEIF are refused and store nothing", as
   const after = await counts(clientId);
   expect(after.rows).toBe(3);
   expect(after.objects).toBeGreaterThanOrEqual(3);
+});
+
+test("uploads from the profile, filters, opens, compares side by side and clears", async ({ page }) => {
+  const seed = await seedE2eStudio();
+  const { clientId } = await seedE2eClientWithPreviousAreas(seed);
+  await loginAsOwner(page, seed);
+  const png = await sharp({ create: { width: 800, height: 600, channels: 3, background: { r: 120, g: 110, b: 100 } } }).png().toBuffer();
+  await page.goto(`/clients/${clientId}?tab=photos`);
+  await page.getByTestId("profile-tab-top").getByRole("button", { name: "Add photo" }).click();
+  const upload = page.getByRole("dialog", { name: "Add photo" });
+  await expect(upload).toBeVisible();
+  await upload.getByLabel("Choose treatment images").setInputFiles(
+    [0, 1, 2].map((i) => ({ name: `synthetic-${i}.png`, mimeType: "image/png", buffer: png })),
+  );
+  await upload.getByRole("button", { name: "Attach 3 images" }).click();
+  await expect(upload.getByText(/^✓ Uploaded/)).toHaveCount(3, { timeout: 90_000 });
+  await upload.getByRole("button", { name: "Close" }).click();
+  await expect(upload).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`/clients/${clientId}\\?tab=photos$`));
+  const cards = page.getByTestId("photo-card");
+  await expect(cards).toHaveCount(3, { timeout: 20_000 });
+  // No consent record for this synthetic client: like the images page, no consent line is shown.
+  await expect(page.getByTestId("photos-consent")).toHaveCount(0);
+
+  const chips = page.getByRole("group", { name: "Show photos" });
+  await chips.getByRole("button", { name: "Before" }).click();
+  await expect(chips.getByRole("button", { name: "Before" })).toHaveAttribute("aria-pressed", "true");
+  await expect(cards).toHaveCount(0);
+  await chips.getByRole("button", { name: "All" }).click();
+  await expect(cards).toHaveCount(3);
+
+  await cards.nth(0).getByRole("button", { name: /^Open client photo from/ }).click();
+  const preview = page.getByRole("dialog", { name: /^Client photo ·/ });
+  await expect(preview.locator("img")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const compare = page.getByTestId("photos-compare");
+  await expect(compare).toHaveText("Compare photos (0/2)");
+  await expect(compare).toBeDisabled();
+  await cards.nth(0).getByRole("button", { name: "Select for compare" }).click();
+  await cards.nth(1).getByRole("button", { name: "Select for compare" }).click();
+  await expect(compare).toHaveText("Compare photos (2/2)");
+  await expect(cards.nth(2).getByRole("button", { name: "Select for compare" })).toBeDisabled();
+  await compare.click();
+  const dialog = page.getByTestId("photos-compare-dialog");
+  await expect(dialog.locator("img")).toHaveCount(2);
+  await expect(dialog).toContainText("Display only. Nothing is saved.");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(compare).toHaveText("Compare photos (0/2)");
 });
