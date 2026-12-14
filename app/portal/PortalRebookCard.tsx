@@ -222,7 +222,7 @@ export function PortalRebookCard({
           You&rsquo;re booked.
         </h3>
         <p className="text-[14px]" style={{ color: "#3F3F3F" }}>
-          {done.serviceName} —{" "}
+          {done.serviceName} ·{" "}
           <span data-testid="portal-rebook-confirmed-when">
             {new Date(done.startsAt).toLocaleString(undefined, {
               timeZone: timezone,

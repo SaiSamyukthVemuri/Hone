@@ -129,26 +129,24 @@ describe("HON-10 row 3: the client overview shows an uncharted visit's plan", ()
   // The Sessions tab body moved into SessionsTab; page.tsx mounts it.
   const tab = readFileSync(path.resolve(__dirname, "../../../app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx"), "utf8");
   it("page.tsx mounts SessionsTab on the Sessions tab with the pre-client plan", () => {
-    expect(page).toMatch(/\{activeTab === "sessions" && \(\s*<SessionsTab[\s\S]*?preClientWatchPlan=\{preClientWatchPlan\}/);
+    expect(page).toMatch(/\{sessionTimeline && \(\s*<SessionsTab[\s\S]*?preClientWatchPlan=\{preClientWatchPlan\}/);
   });
-  const unavailable = tab.indexOf('testId="sessions-last-treatment-unavailable"');
-  const cardGuard = tab.search(
-    /\) : lastTreatment \|\|\s*\(preClientWatchPlan &&\s*hasFromLastVisitContent\(preClientWatchPlan\)\) \? \(/,
-  );
-  const innerElse = tab.search(/\) : \(\s*<p[^>]*>No charted treatments yet\.<\/p>\s*\)\}/);
+  const unavailable = tab.indexOf('testId="sessions-treatment-timeline-unavailable"');
+  const empty = tab.indexOf('<ProfilePanel title="No treatments recorded yet"');
   const band = tab.indexOf("<FromLastVisitForToday");
-  it("the card opens for a plan-only history, not only for a charted treatment", () => {
-    expect(cardGuard).toBeGreaterThan(0);
+  it("a plan-only history can display the watch and plan above the timeline", () => {
+    expect(tab).toMatch(/preClientWatchPlan && hasFromLastVisitContent\(preClientWatchPlan\) && <FromLastVisitForToday/);
+    expect(band).toBeGreaterThan(0);
+    expect(band).toBeLessThan(empty);
   });
-  it("inside it, an uncharted history still says 'No charted treatments yet.' (true) before the band", () => {
-    expect(innerElse).toBeGreaterThan(cardGuard);
-    expect(band).toBeGreaterThan(innerElse);
+  it("the empty timeline is guarded by read availability", () => {
+    expect(tab).toMatch(/: !clinicalHistoryUnavailable && \(\s*<ProfilePanel title="No treatments recorded yet"/);
   });
   it("the band is still rendered exactly once on the Sessions tab", () => {
     expect(tab.match(/<FromLastVisitForToday/g)?.length).toBe(1);
   });
   it("the unavailable check still comes first (a failed read is never 'nothing charted')", () => {
     expect(unavailable).toBeGreaterThan(0);
-    expect(unavailable).toBeLessThan(cardGuard);
+    expect(unavailable).toBeLessThan(empty);
   });
 });
