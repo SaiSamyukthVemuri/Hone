@@ -13,8 +13,8 @@ const EV_B = ev("+15555550402");
 const SHARED = "+15555550499";
 const senderIds = new Map<string, string>();
 const studios: SeededStudio[] = [];
-async function seedSender(s: SeededStudio, e: Ev) {
-  const r = await adminQuery(
+async function seedSender(s: SeededStudio, e: Ev, q: UserQuery = adminQuery) {
+  const r = await q(
     `insert into public.studio_sms_senders
        (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
         messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
@@ -263,6 +263,33 @@ describe("Hone's own sending identity can never become a studio sender (Privacy 
     expect(await register(null, null)).toBe("invalid_input");
     expect(await register("not-a-number", null)).toBe("invalid_input");
   });
+  it("serializes platform registration with a concurrent studio sender write", async () => {
+    const studio = await seedStudio("hon93-platform-concurrent-studio");
+    studios.push(studio);
+    const candidate = ev(fresh());
+    await adminTx(async (q) => {
+      await seedSender(studio, candidate, q);
+      await expect(adminTx(async (other) => {
+        await other("set local lock_timeout = '250ms'");
+        return other("select public.register_sms_platform_number($1, $2, 'ops-handle')", [candidate.phone, candidate.msgSid]);
+      })).rejects.toMatchObject({ code: "55P03" });
+    });
+    expect(await register(candidate.phone, candidate.msgSid)).toBe("registered_held_by_studio");
+
+    const nextStudio = await seedStudio("hon93-platform-concurrent-register");
+    studios.push(nextStudio);
+    const next = ev(fresh());
+    await adminTx(async (q) => {
+      const row = (await q("select public.register_sms_platform_number($1, $2, 'ops-handle') as r", [next.phone, next.msgSid])).rows[0];
+      expect(row.r.result).toBe("registered");
+      await expect(adminTx(async (other) => {
+        await other("set local lock_timeout = '250ms'");
+        await seedSender(nextStudio, next, other);
+      })).rejects.toMatchObject({ code: "55P03" });
+    });
+    await expect(seedSender(nextStudio, next)).rejects.toMatchObject({ code: "23514" });
+  });
+
   describe("each supplied identity is listed, whatever the other's state", () => {
     it("both new: both listed", async () => {
       const [p, m] = [fresh(), freshMg()];
@@ -648,6 +675,23 @@ describe("Sam 11 Dec 2026: a STOP carries over when a studio moves from the shar
       await setStatus(q, own.id, "pending");
       await setStatus(q, own.id, "verified");
       expect(await blocked(q, C, client, own.phone)).toBe(false);
+    });
+  });
+  it("carries the STOP when appointment SMS was claimed but no delivery row was saved", async () => {
+    await inTx(async (q) => {
+      const sh = await shared(q);
+      const client = randomNanpTestNumber("555");
+      const apptId = (await q(
+        `insert into public.appointments
+           (studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, status, cancellation_token_hash)
+         values ($1,$2,$3,now() + interval '1 day',now() + interval '1 day 1 hour',60,'confirmed',$4) returning id`,
+        [C.studioId, C.practitionerId, C.clientId, randomUUID().replace(/-/g, "").repeat(2)],
+      )).rows[0]!.id;
+      expect((await q(`select public.claim_sms_send($1, 'confirmation') as claimed`, [apptId])).rows[0]!.claimed).toBe(true);
+      expect((await q(`select count(*)::int as n from public.sms_outbound_messages where studio_id = $1`, [C.studioId])).rows[0]!.n).toBe(0);
+      await keyword(q, sh, client, "stop");
+      const own = await approve(q, C);
+      expect(await blocked(q, C, client, own.phone)).toBe(true);
     });
   });
   it("review P2: the carry runs once, at the move; a shared-number STOP after the move is not copied on the next binding refresh", async () => {

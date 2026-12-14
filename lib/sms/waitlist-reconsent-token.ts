@@ -16,6 +16,18 @@ const b64 = (buf: Buffer) => buf.toString("base64").replace(/\+/g, "-").replace(
 const unb64 = (s: string) => Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4), "base64");
 const mac = (data: string, key: string) => b64(createHmac("sha256", key).update(data).digest());
 const phoneTag = (phoneE164: string, key: string) => mac(`${DOMAIN}phone:${phoneE164}`, key);
+const senderTag = (key: string, token: string, sender: string, version: string) =>
+  mac(`${DOMAIN}rendered-sender:${JSON.stringify([token, sender, version])}`, key);
+
+function signaturesMatch(expected: string, given: string): boolean {
+  const a = Buffer.from(expected);
+  const b = Buffer.from(given);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function signWaitlistReconsentSender(token: string, senderNumber: string, wordingVersion: string): string {
+  return senderTag(secret(), token, senderNumber, wordingVersion);
+}
 
 export function generateWaitlistReconsentToken(input: { studioId: string; entryId: string; phoneE164: string; issuedAt: Date }): string {
   const key = secret();
@@ -39,6 +51,7 @@ export type WaitlistReconsentVerify =
       expiresAt: Date;
       nonceHash: Buffer;
       phoneMatches: (phoneE164: string) => boolean;
+      senderProofMatches: (senderNumber: string, wordingVersion: string, proof: string) => boolean;
     }
   | { ok: false; error: "malformed" | "bad_signature" | "expired" };
 
@@ -51,9 +64,7 @@ export function verifyWaitlistReconsentToken(token: string, now: Date = new Date
   } catch {
     return { ok: false, error: "bad_signature" };
   }
-  const expected = Buffer.from(mac(DOMAIN + parts[0], key));
-  const given = Buffer.from(parts[1]);
-  if (expected.length !== given.length || !timingSafeEqual(expected, given)) return { ok: false, error: "bad_signature" };
+  if (!signaturesMatch(mac(DOMAIN + parts[0], key), parts[1])) return { ok: false, error: "bad_signature" };
   let p: Payload;
   try {
     p = JSON.parse(unb64(parts[0]).toString("utf8")) as Payload;
@@ -81,10 +92,7 @@ export function verifyWaitlistReconsentToken(token: string, now: Date = new Date
     entryId: p.n,
     expiresAt,
     nonceHash: createHash("sha256").update(`${DOMAIN}nonce:${p.r}`).digest(),
-    phoneMatches: (phoneE164: string) => {
-      const a = Buffer.from(phoneTag(phoneE164, key));
-      const b = Buffer.from(p.p);
-      return a.length === b.length && timingSafeEqual(a, b);
-    },
+    phoneMatches: (phoneE164: string) => signaturesMatch(phoneTag(phoneE164, key), p.p),
+    senderProofMatches: (senderNumber, wordingVersion, proof) => signaturesMatch(senderTag(key, token, senderNumber, wordingVersion), proof),
   };
 }

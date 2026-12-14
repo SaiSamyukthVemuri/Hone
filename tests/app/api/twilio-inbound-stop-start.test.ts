@@ -35,6 +35,9 @@ const h = vi.hoisted(() => ({
   senders: {} as Record<string, string | "fail">,
   notAllowlisted: new Set<string>(),
   waitlistRows: [] as Array<Record<string, unknown>>,
+  waitlistTextDisabled: false,
+  waitlistAgreementError: false,
+  waitlistDetailQueries: [] as Array<{ studio: unknown; phone: unknown; columns: string }>,
   waitlistArgs: [] as Array<Record<string, unknown>>,
   waitlistError: false,
   helpStudio: null as string | null,
@@ -72,6 +75,34 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     return {
       from(table: string) {
         h.calls.push(`from:${table}`);
+        if (table === "studios") {
+          const b = {
+            select: () => b,
+            eq: () => b,
+            maybeSingle: () => Promise.resolve({ data: { send_waitlist_invitation_sms: !h.waitlistTextDisabled }, error: null }),
+          };
+          return b;
+        }
+        if (table === "new_client_waitlist_entries") {
+          const filters = new Map<string, unknown>();
+          let columns = "";
+          let after = "";
+          const b = {
+            select: (selected: string) => { columns = selected; return b; },
+            eq: (field: string, value: unknown) => { filters.set(field, value); return b; },
+            not: () => b,
+            order: () => b,
+            gt: (_field: string, value: string) => { after = value; return b; },
+            limit: (count: number) => {
+              const studio = filters.get("studio_id");
+              const phone = filters.get("phone");
+              h.waitlistDetailQueries.push({ studio, phone, columns });
+              const rows = h.waitlistRows.filter((row) => row.studio_id === studio && row.phone === phone && String(row.id) > after);
+              return Promise.resolve({ data: rows.slice(0, count), error: null });
+            },
+          };
+          return b;
+        }
         const b = table === "clients" ? { ...clientSource.query() } : page();
         if (table === "clients") {
           const scanSelect = b.select as (cols: string) => unknown;
@@ -112,6 +143,18 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         if (fn === "waitlist_start_reply_entries") {
           h.waitlistArgs.push(args);
           return Promise.resolve(h.waitlistError ? { data: null, error: { code: "XX" } } : { data: h.waitlistRows, error: null });
+        }
+        if (fn === "waitlist_sms_reconsent_entry") {
+          const row = h.waitlistRows.find((r) => r.id === args.p_entry_id && r.studio_id === args.p_studio_id);
+          return Promise.resolve({ data: row ? [{ entry_id: row.id, phone: row.phone, sms_consent: row.sms_consent_at !== null }] : [], error: null });
+        }
+        if (fn === "waitlist_sms_reconsent_state") {
+          const row = h.waitlistRows.find((r) => r.id === args.p_entry_id && r.studio_id === args.p_studio_id);
+          return Promise.resolve({ data: { paused: false, nonce_used: false, email_only: row?.email_only === true }, error: null });
+        }
+        if (fn === "waitlist_sms_texts_agreement_sender") {
+          const row = h.waitlistRows.find((r) => r.id === args.p_entry_id && r.studio_id === args.p_studio_id);
+          return Promise.resolve({ data: row?.agreement_sender ?? null, error: h.waitlistAgreementError ? { code: "XX" } : null });
         }
         if (fn === "sms_help_studio_for_number") {
           return Promise.resolve({ data: h.helpStudio ? [{ studio_name: h.helpStudio, display_name: null, help_contact: null }] : [], error: null });
@@ -189,6 +232,9 @@ beforeEach(() => {
   h.purposesByStudio = {};
   h.senders = { s1: TO };
   h.waitlistRows = [];
+  h.waitlistTextDisabled = false;
+  h.waitlistAgreementError = false;
+  h.waitlistDetailQueries = [];
   h.waitlistArgs = [];
   h.waitlistError = false;
   h.helpStudio = null;
@@ -327,7 +373,7 @@ describe("a STOP the ledger could not record holds every row with the number (Co
     h.holdError = true;
     const res = await say("STOP", "SMhold2");
     expect(res.status).toBe(500);
-    expect(h.alerts).toEqual([expect.objectContaining({ severity: "critical", event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold2", held: null, studio_ids: ["s1", "s2"] } })]);
+    expect(h.alerts).toEqual([expect.objectContaining({ severity: "critical", event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold2", held: null, studio_ids: ["s1", "s2"], fallback_stamp_at: h.stamps[0].sms_opted_out_at } })]);
     noPhone(h.alerts);
   });
   it("the ledger write AND the client scan fail: no silent empty list; the entries are held, 500, and the alert is critical", async () => {
@@ -338,7 +384,7 @@ describe("a STOP the ledger could not record holds every row with the number (Co
     expect(res.status).toBe(500);
     expect(h.holdArgs).toEqual([expect.objectContaining({ p_message_sid: "SMhold3", p_client_ids: [], p_entry_ids: ["p-lifted"] })]);
     expect(h.alerts).toEqual([
-      expect.objectContaining({ severity: "critical", event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold3", held: 1, studio_ids: ["s1"], client_scan_failed: true } }),
+      expect.objectContaining({ severity: "critical", event: "twilio_inbound_stop_record_failed", safeDetails: { twilio_message_sid: "SMhold3", held: 1, studio_ids: ["s1"], client_scan_failed: true, fallback_stamp_at: h.holdArgs[0].p_held_at } }),
     ]);
     noPhone(h.alerts);
   });
@@ -349,7 +395,7 @@ describe("a STOP the ledger could not record holds every row with the number (Co
     const res = await say("STOP", "SMhold4");
     expect(res.status).toBe(500);
     expect(h.alerts).toEqual([
-      expect.objectContaining({ severity: "critical", safeDetails: { twilio_message_sid: "SMhold4", held: 2, studio_ids: ["s1", "s2"], prospect_scan_failed: true } }),
+      expect.objectContaining({ severity: "critical", safeDetails: { twilio_message_sid: "SMhold4", held: 2, studio_ids: ["s1", "s2"], prospect_scan_failed: true, fallback_stamp_at: h.holdArgs[0].p_held_at } }),
     ]);
     noPhone(h.alerts);
   });
@@ -676,7 +722,10 @@ describe("START reply (Sam, 7 Dec 2026): it says exactly what the START turned b
   const STOP_AT = "2026-12-01T10:00:00Z";
   const lifted = { sender: TO, last_stop_at: STOP_AT, last_start_at: "2026-12-05T10:00:00Z" };
   const AGREED = { sms_consent_at: "2026-12-01T10:00:00Z", sms_opted_out_at: null, mobile_verified_at: null };
-  const entry = (extra: Record<string, unknown> = {}) => ({ studio_id: "s1", phone: "(647) 555-1234", ...AGREED, email_only: false, ...extra });
+  const entry = (extra: Record<string, unknown> = {}) => ({
+    id: "e1", studio_id: "s1", phone: "(647) 555-1234", ...AGREED,
+    sms_consent_text_version: "waitlist_sms_operational_v2", email_only: false, ...extra,
+  });
   const client = {
     studio_id: "s1",
     sms_consent_at: "2026-11-01T00:00:00Z",
@@ -766,6 +815,40 @@ describe("START reply (Sam, 7 Dec 2026): it says exactly what the START turned b
   it("a waitlist entry without agreed texts, or another phone's entry, is not counted", async () => {
     h.waitlistRows = [entry({ sms_consent_at: null }), entry({ phone: "+16475559999" })];
     expect(await reply()).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+  it("a legacy timestamp without wording does not qualify as consent", async () => {
+    h.waitlistRows = [entry({ sms_consent_text_version: null })];
+    expect(await reply()).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+    expect(h.waitlistDetailQueries).not.toHaveLength(0);
+    for (const query of h.waitlistDetailQueries) {
+      expect(query).toEqual({
+        studio: "s1", phone: "(647) 555-1234", columns: "id, sms_consent_at, sms_opted_out_at, sms_consent_text_version",
+      });
+    }
+  });
+  it("when the waitlist text setting is off, START can restore appointments but not waitlist texts", async () => {
+    h.waitlistRows = [entry()];
+    h.waitlistTextDisabled = true;
+    h.phoneRows = [client];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    const xml = await reply();
+    expect(xml).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
+    expect(xml).not.toContain("waitlist");
+  });
+  it("an agreement for another sender cannot qualify this number's START", async () => {
+    h.waitlistRows = [entry({ agreement_sender: "+16045550999" })];
+    const xml = await reply();
+    expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+    expect(xml).not.toContain("waitlist");
+  });
+  it("an agreement naming this number can qualify a different eligible entry for the same phone", async () => {
+    h.waitlistRows = [entry({ agreement_sender: "+16045550999" }), entry({ id: "e2", agreement_sender: TO })];
+    expect(await reply()).toContain(`<Message>${startWaitlistResumedReply("Glow Studio")}</Message>`);
+  });
+  it("agreement read failure makes START stay silent", async () => {
+    h.waitlistRows = [entry()];
+    h.waitlistAgreementError = true;
+    expect(await reply()).not.toContain("<Message>");
   });
   it("a paused studio: its waitlist texts are skipped, so the reply never says they are back on", async () => {
     h.waitlistRows = [entry()];
