@@ -3,7 +3,7 @@
   "migrations": {
     "count": 325,
     "last": "0477_visit_charge_claim_once.sql",
-    "sha256": "00211c24d5de4d2f24de48d0a315ef404872c469eda22961e4abb82f4754613c"
+    "sha256": "2f2a522babe71a6bafab2208b417d2c98fbd08b89e027f67ec41a52ea4d57418"
   },
   "public": {
     "tables": [
