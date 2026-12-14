@@ -716,6 +716,33 @@ describe("Sam 11 Dec 2026: a STOP carries over when a studio moves from the shar
       expect(await blocked(q, C, client, sh)).toBe(true);
     });
   });
+  it("preserves a shared STOP when the studio switches numbers before a waitlist claim settles", async () => {
+    await inTx(async (q) => {
+      const sh = await shared(q);
+      const client = randomNanpTestNumber("555");
+      await q(`select set_config('hone.admission_mode_studio_id', $1, true)`, [C.studioId]);
+      await q(
+        `update public.studios set new_client_admission_mode = 'waitlist',
+           new_client_admission_mode_set_at = now(), send_waitlist_invitation_sms = true where id = $1`,
+        [C.studioId],
+      );
+      const signup = (await q(
+        `select * from public.join_new_client_waitlist_with_phone_and_sms_answer($1, 'Waitlist client', $2, $3, false, true)`,
+        [C.studioId, `switch-${randomUUID()}@example.com`, client],
+      )).rows[0]!;
+      expect(signup.entry_id).toBeTruthy();
+      const claim = (await q(`select * from public.claim_waitlist_join_ack_sms($1, $2)`, [C.studioId, signup.entry_id])).rows[0]!;
+      expect(claim.result).toBe("claimed");
+      expect((await q(`select status, provider_message_sid from public.sms_outbound_messages where id = $1`, [claim.message_id])).rows[0]).toEqual({
+        status: "claimed", provider_message_sid: null,
+      });
+
+      expect(await keyword(q, sh, client, "stop")).toBe("recorded");
+      const own = await approve(q, C);
+      expect(await blocked(q, C, client, own.phone)).toBe(true);
+      expect(await blocked(q, C, client, sh)).toBe(true);
+    });
+  });
   it("review P2: the carry runs once, at the move; a shared-number STOP after the move is not copied on the next binding refresh", async () => {
     await inTx(async (q) => {
       const sh = await shared(q);
