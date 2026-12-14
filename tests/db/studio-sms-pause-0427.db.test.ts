@@ -694,6 +694,28 @@ describe("Sam 11 Dec 2026: a STOP carries over when a studio moves from the shar
       expect(await blocked(q, C, client, own.phone)).toBe(true);
     });
   });
+  it.each([
+    ["waitlist_join_acknowledgement", "unknown", true],
+    ["waitlist_invitation", "unknown", true],
+    ["waitlist_invitation", "refused", false],
+  ])("carries a shared STOP after %s with delivery status %s only if the message might have reached Twilio", async (purpose, status, carries) => {
+    await inTx(async (q) => {
+      const sh = await shared(q);
+      const client = randomNanpTestNumber("555");
+      await q(`set local session_replication_role = replica`);
+      await q(
+        `insert into public.sms_outbound_messages (studio_id, purpose, waitlist_entry_id, waitlist_invitation_id, status)
+         values ($1, $2, case when $2 = 'waitlist_join_acknowledgement' then gen_random_uuid() end,
+                        case when $2 = 'waitlist_invitation' then gen_random_uuid() end, $3)`,
+        [C.studioId, purpose, status],
+      );
+      await q(`set local session_replication_role = origin`);
+      expect(await keyword(q, sh, client, "stop")).toBe("recorded");
+      const own = await approve(q, C);
+      expect(await blocked(q, C, client, own.phone)).toBe(carries);
+      expect(await blocked(q, C, client, sh)).toBe(true);
+    });
+  });
   it("review P2: the carry runs once, at the move; a shared-number STOP after the move is not copied on the next binding refresh", async () => {
     await inTx(async (q) => {
       const sh = await shared(q);
