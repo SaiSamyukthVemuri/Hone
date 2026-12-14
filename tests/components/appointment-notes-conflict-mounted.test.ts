@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppointmentNotesEditor } from '@/app/(app)/calendar/AppointmentNotesEditor';
+
+const { save, load, refresh } = vi.hoisted(() => ({
+  save: vi.fn(), load: vi.fn(), refresh: vi.fn(),
+}));
+vi.mock('@/app/(app)/calendar/appointment-repair-actions', () => ({
+  setAppointmentNotesAction: save,
+  loadLatestAppointmentNotesAction: load,
+}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+
+const appointmentId = 'c0d8c6b8-da6a-4a05-a756-6f138d8c1336';
+
+let host: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+async function render(notes: string | null) {
+  await act(async () => root.render(createElement(AppointmentNotesEditor, { appointmentId, notes })));
+}
+function button(label: string) {
+  const match = [...host.querySelectorAll('button')].find((item) => item.textContent === label);
+  if (!match) throw new Error(`Missing button ${label}`);
+  return match;
+}
+function textarea() {
+  const input = host.querySelector('textarea');
+  if (!input) throw new Error('Missing notes editor');
+  return input;
+}
+async function click(label: string) {
+  await act(async () => button(label).click());
+}
+async function type(value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(textarea(), value);
+    textarea().dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+describe('appointment note editing across a refresh or concurrent save', () => {
+  it('keeps the snapshot and draft until the editor reviews and accepts the current saved notes', async () => {
+    save.mockResolvedValueOnce({ ok: false, code: 'notes_changed', error: 'These notes changed.' });
+    save.mockResolvedValueOnce({ ok: true });
+    load.mockResolvedValueOnce({ ok: true, notes: 'Colleague’s saved notes' });
+    await render('Opening snapshot  ');
+    await click('Edit');
+    await type('My draft');
+    await render('Newer background props');
+    await click('Save notes');
+    expect(save).toHaveBeenNthCalledWith(1, { appointmentId, notes: 'My draft', expectedNotes: 'Opening snapshot  ' });
+    expect(textarea().value).toBe('My draft');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('These notes changed.');
+    expect(load).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(button('Save notes').disabled).toBe(true);
+    await click('Load latest saved notes');
+    expect(load).toHaveBeenCalledExactlyOnceWith(appointmentId);
+    expect(host.textContent).toContain('Colleague’s saved notes');
+    expect(textarea().value).toBe('My draft');
+    expect(button('Save notes').disabled).toBe(true);
+    await click('Use latest notes as base');
+    expect(save).toHaveBeenCalledTimes(1);
+    await type('My draft with colleague’s changes');
+    await render('Even newer background props');
+    await click('Save notes');
+    expect(save).toHaveBeenNthCalledWith(2, { appointmentId, notes: 'My draft with colleague’s changes', expectedNotes: 'Colleague’s saved notes' });
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the draft on a failed reload and preserves an explicitly reviewed null snapshot', async () => {
+    save.mockResolvedValueOnce({ ok: false, code: 'notes_changed', error: 'These notes changed.' });
+    save.mockResolvedValueOnce({ ok: true });
+    load.mockResolvedValueOnce({ ok: false, error: 'Could not load notes.' });
+    load.mockResolvedValueOnce({ ok: true, notes: null });
+    await render('Initial notes');
+    await click('Edit');
+    await type('Keep this draft');
+    await click('Save notes');
+    await click('Load latest saved notes');
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('Could not load notes.');
+    expect(textarea().value).toBe('Keep this draft');
+    expect(button('Save notes').disabled).toBe(true);
+    await click('Load latest saved notes');
+    expect(host.textContent).toContain('No notes are currently saved.');
+    await click('Use latest notes as base');
+    await click('Save notes');
+    expect(save).toHaveBeenNthCalledWith(2, { appointmentId, notes: 'Keep this draft', expectedNotes: null });
+  });
+});
