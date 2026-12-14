@@ -25,7 +25,8 @@
 --     quiet hours are still checked by the same code paths as before.
 --   * Legacy claims and records are retained for confirmations, intake reminders, and rollback.
 --
--- ORDER: migration-first with appointment reminder workers paused and drained through the new application deploy.
+-- ORDER: apply this BEFORE the application change ships
+-- Pause and drain appointment reminder workers through the new application deploy.
 -- The old reminder RPCs have no start time or claim token in their result call and cannot account for this generation safely.
 -- Out of scope here: the intake reminders (7d, 3d) keep their slots across a move, as before.
 

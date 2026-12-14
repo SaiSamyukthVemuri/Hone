@@ -3,7 +3,7 @@
   "migrations": {
     "count": 319,
     "last": "0492_appointment_reminder_generation.sql",
-    "sha256": "0459ef2340a0be708d7a3bc647a3ca7174d9f723c8330b649380a16fa016eca6"
+    "sha256": "ef31bdc5dbfb4562aff758ee4224437b68410cd546b8ae7995b8c8d6d7db53a1"
   },
   "public": {
     "tables": [
