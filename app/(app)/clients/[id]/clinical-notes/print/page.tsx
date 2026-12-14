@@ -1,3 +1,4 @@
+import { displayArea } from "@/lib/sessions/display-area";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
@@ -103,7 +104,7 @@ export default async function ClinicalNotesPrintPage({
                   </p>
                   {kind === "skin_hair_analysis" && note.areas.length > 0 && (
                     <p className="mt-1 text-[11px] text-neutral-600 dark:text-neutral-400">
-                      Areas: {note.areas.join(", ")}
+                      Areas: {note.areas.map(displayArea).join(", ")}
                     </p>
                   )}
                 </li>

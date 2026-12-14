@@ -4,7 +4,7 @@ import { monthRange } from "@/lib/finance/statement-period";
 import { offDocumentMoneyNotice } from "@/lib/finance/statement-directory";
 import { FEE_ITEM_STATE_LABEL, VISIT_STATE_LABEL, balanceText } from "@/lib/finance/statement-screen";
 
-export const STATEMENT_NOT_AN_INVOICE = "Statement — not an invoice";
+export const STATEMENT_NOT_AN_INVOICE = "Statement (not an invoice)";
 
 export const CSV_BOM = "﻿";
 
