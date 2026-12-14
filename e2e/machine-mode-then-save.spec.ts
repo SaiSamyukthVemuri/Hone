@@ -48,8 +48,8 @@ async function seedStudio() {
   await sql(`insert into public.session_blocks (id, studio_id, session_id, sort_order, mode, energy_level, primary_area) values ($1,$2,$3,1,'thermo',7,'Upper lip')`, [randomUUID(), seed.studioId, oldSession]);
   return { seed, member, clientId, senior, junior };
 }
-const entryHairs = async (blockId: string) =>
-  (await sql<{ hairs_treated: number | null }>(`select hairs_treated from public.electrolysis_entries where block_id=$1 order by created_at limit 1`, [blockId]))[0]?.hairs_treated ?? null;
+const entryNote = async (blockId: string) =>
+  (await sql<{ comments: string | null }>(`select comments from public.electrolysis_entries where block_id=$1 order by created_at limit 1`, [blockId]))[0]?.comments ?? null;
 const keyOf = async (blockId: string) =>
   (await sql<{ k: string | null }>(`select machine_mode_key as k from public.session_blocks where id=$1`, [blockId]))[0]!.k;
 const CONFLICT = /changed elsewhere/i;
@@ -105,9 +105,9 @@ for (const which of ["senior", "junior"] as const) {
       const { blockId } = await savedArea(page, s);
       await page.getByTestId(`machine-mode-${second}`).click({ timeout: T });
       await expect.poll(() => keyOf(blockId), { timeout: T }).toBe(second);
-      await page.getByLabel("Hairs treated", { exact: true }).fill("321");
+      await page.getByTestId("additional-notes").fill("Synthetic note 321");
       await page.getByTestId("save-treatment-area").click({ timeout: T });
-      await expect.poll(() => entryHairs(blockId), { timeout: T }).toBe(321);
+      await expect.poll(() => entryNote(blockId), { timeout: T }).toBe("Synthetic note 321");
       await expect(page.getByText(CONFLICT)).toHaveCount(0);
       await page.reload();
       await page.getByTestId(`edit-area-${blockId}`).click({ timeout: T });
@@ -115,7 +115,7 @@ for (const which of ["senior", "junior"] as const) {
       await expect.poll(() => keyOf(blockId), { timeout: T }).toBe(first);
       await page.getByTestId("save-treatment-area").click({ timeout: T });
       await expect(page.getByText(CONFLICT)).toHaveCount(0);
-      expect(await entryHairs(blockId)).toBe(321);
+      expect(await entryNote(blockId)).toBe("Synthetic note 321");
     });
     test("F-1: recording a setting value on the saved area, then Save settings block, shows no conflict and keeps the typed value", async ({ page }) => {
       const s = await seedStudio();
@@ -131,9 +131,9 @@ for (const which of ["senior", "junior"] as const) {
       }
       await page.getByTestId("machine-reading-save").click({ timeout: T });
       await expect(page.getByTestId("machine-reading-saved")).toBeVisible({ timeout: T });
-      await page.getByLabel("Hairs treated", { exact: true }).fill("321");
+      await page.getByTestId("additional-notes").fill("Synthetic note 321");
       await page.getByTestId("save-treatment-area").click({ timeout: T });
-      await expect.poll(() => entryHairs(blockId), { timeout: T }).toBe(321);
+      await expect.poll(() => entryNote(blockId), { timeout: T }).toBe("Synthetic note 321");
       await expect(page.getByText(CONFLICT)).toHaveCount(0);
     });
     async function pickThenRecordReading(page: Page, blockId: string) {
@@ -156,9 +156,9 @@ for (const which of ["senior", "junior"] as const) {
       const s = await seedStudio();
       const { blockId } = await savedArea(page, s);
       await pickThenRecordReading(page, blockId);
-      await page.getByLabel("Hairs treated", { exact: true }).fill("321");
+      await page.getByTestId("additional-notes").fill("Synthetic note 321");
       await page.getByTestId("save-treatment-area").click({ timeout: T });
-      await expect.poll(() => entryHairs(blockId), { timeout: T }).toBe(321);
+      await expect.poll(() => entryNote(blockId), { timeout: T }).toBe("Synthetic note 321");
       await expect(page.getByText(CONFLICT)).toHaveCount(0);
       expect(await keyOf(blockId)).toBe(second);
     });
@@ -179,9 +179,9 @@ for (const which of ["senior", "junior"] as const) {
       await page.getByTestId("cancel-treatment-area").click({ timeout: T });
       await expect(page.getByTestId("cancel-treatment-area")).toHaveCount(0, { timeout: T });
       await page.getByTestId(`edit-area-${blockId}`).click({ timeout: T });
-      await page.getByLabel("Hairs treated", { exact: true }).fill("321");
+      await page.getByTestId("additional-notes").fill("Synthetic note 321");
       await page.getByTestId("save-treatment-area").click({ timeout: T });
-      await expect.poll(() => entryHairs(blockId), { timeout: T }).toBe(321);
+      await expect.poll(() => entryNote(blockId), { timeout: T }).toBe("Synthetic note 321");
       await expect(page.getByText(CONFLICT)).toHaveCount(0);
     });
     test("P-1 NEGATIVE CONTROL: a genuine edit from a second tab BETWEEN the reading and the block Save is still refused", async ({ page, context }) => {
@@ -191,13 +191,13 @@ for (const which of ["senior", "junior"] as const) {
       const other = await context.newPage();
       await other.goto(`/clients/${s.clientId}/sessions/${sessionId}`);
       await other.getByTestId(`edit-area-${blockId}`).click({ timeout: T });
-      await other.getByLabel("Hairs treated", { exact: true }).fill("111");
+      await other.getByTestId("additional-notes").fill("Synthetic note 111");
       await other.getByTestId("save-treatment-area").click({ timeout: T });
-      await expect.poll(() => entryHairs(blockId), { timeout: T }).toBe(111);
-      await page.getByLabel("Hairs treated", { exact: true }).fill("222");
+      await expect.poll(() => entryNote(blockId), { timeout: T }).toBe("Synthetic note 111");
+      await page.getByTestId("additional-notes").fill("Synthetic note 222");
       await settleServerActions(page, () => page.getByTestId("save-treatment-area").click({ timeout: T }));
       await expect(page.getByText(CONFLICT).first()).toBeVisible({ timeout: T });
-      expect(await entryHairs(blockId), "the other tab's value stands").toBe(111);
+      expect(await entryNote(blockId), "the other tab's value stands").toBe("Synthetic note 111");
     });
     test("NEGATIVE CONTROL: a genuine edit from a second tab still conflicts, with or without a mode click in between", async ({ page, context }) => {
       const s = await seedStudio();
@@ -205,21 +205,21 @@ for (const which of ["senior", "junior"] as const) {
       const other = await context.newPage();
       await other.goto(`/clients/${s.clientId}/sessions/${sessionId}`);
       await other.getByTestId(`edit-area-${blockId}`).click({ timeout: T });
-      await other.getByLabel("Hairs treated", { exact: true }).fill("111");
+      await other.getByTestId("additional-notes").fill("Synthetic note 111");
       await other.getByTestId("save-treatment-area").click({ timeout: T });
-      await expect.poll(() => entryHairs(blockId), { timeout: T }).toBe(111);
-      await page.getByLabel("Hairs treated", { exact: true }).fill("222");
+      await expect.poll(() => entryNote(blockId), { timeout: T }).toBe("Synthetic note 111");
+      await page.getByTestId("additional-notes").fill("Synthetic note 222");
       await page.getByTestId("save-treatment-area").click({ timeout: T });
       await expect(page.getByText(CONFLICT).first()).toBeVisible({ timeout: T });
-      expect(await entryHairs(blockId)).toBe(111);
+      expect(await entryNote(blockId)).toBe("Synthetic note 111");
       await settleServerActions(page, () => page.getByTestId(`machine-mode-${second}`).click({ timeout: T }));
       await expect(page.getByText(CONFLICT).first()).toBeVisible({ timeout: T });
       expect(await keyOf(blockId), "the stale tab's mode click was refused, not written").toBe(first);
-      await page.getByLabel("Hairs treated", { exact: true }).fill("333");
+      await page.getByTestId("additional-notes").fill("Synthetic note 333");
       await settleServerActions(page, () => page.getByTestId("save-treatment-area").click({ timeout: T }));
       await expect(page.getByText(CONFLICT).first()).toBeVisible({ timeout: T });
       expect(await keyOf(blockId), "the stored mode after the final conflict").toBe(first);
-      expect(await entryHairs(blockId)).toBe(111);
+      expect(await entryNote(blockId)).toBe("Synthetic note 111");
     });
   });
 }

@@ -80,7 +80,7 @@ for (const device of [
         await expect(page.getByText("Energy level (EL)")).toHaveCount(0);
         await expect(page.getByText("Units of lye (UL)")).toHaveCount(0);
         await expect(page.getByText("Probe", { exact: true })).toHaveCount(1);
-        await expect(page.getByText("Hairs treated")).toHaveCount(1);
+        await expect(page.getByText("Hairs treated")).toHaveCount(0);
         await expect(page.getByTestId("save-status")).toHaveAttribute("data-state", "unsaved");
         await noOverflow(page);
         await page.getByTestId("save-treatment-area").click({ timeout: T });
