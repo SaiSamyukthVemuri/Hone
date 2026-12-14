@@ -70,15 +70,15 @@
 .previousSettings[open] { grid-column: 1 / -1; }
 .previousSettings[open] > summary svg { transform: rotate(180deg); }
 .previousBody { margin-top: .5rem; }
-[data-charting-view="new"] .chartBody > #chart-treatment { order: 3; }
-[data-charting-view="new"] .chartBody > #chart-photos { order: 4; }
+[data-charting-view="new"] .chartBody > :global(#chart-treatment) { order: 3; }
+[data-charting-view="new"] .chartBody > :global(#chart-photos) { order: 4; }
 [data-charting-view="new"] .chartBody > .consult { order: 5; }
 [data-charting-view="new"] .chartBody > [data-testid="new-view-step-4"], [data-charting-view="new"] .chartBody > [data-testid="finish-section-hint"] { order: 6; }
 [data-charting-view="new"] .chartBody > [data-testid="finish-section-hint"] { margin-top: -.75rem; }
-[data-charting-view="new"] .chartBody > #chart-next { order: 7; }
-[data-charting-view="new"] .chartBody > #finish-appointment { order: 8; }
+[data-charting-view="new"] .chartBody > :global(#chart-next) { order: 7; }
+[data-charting-view="new"] .chartBody > :global(#finish-appointment) { order: 8; }
 [data-charting-view="new"] .chartBody > .paymentDue { order: 9; }
-[data-charting-view="new"] .editor > #session-payment { order: 10; }
+[data-charting-view="new"] .editor > :global(#session-payment) { order: 10; }
 [data-charting-view="new"] .editor > .dangerZone { order: 11; }
 [data-charting-view="new"] .chartBody > .actions { order: 12; }
 [data-charting-view="new"] .editor :is(section, [data-testid^="new-view-step-"]) { scroll-margin-top: .75rem; }
