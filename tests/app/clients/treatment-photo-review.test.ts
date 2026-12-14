@@ -6,10 +6,12 @@ import { photoDetailsFromRow } from "@/app/(app)/clients/[id]/images/photo-detai
 
 const upload = vi.hoisted(() => vi.fn<(form: FormData) => Promise<{ ok: true }>>().mockResolvedValue({ ok: true }));
 const saveDetails = vi.hoisted(() => vi.fn<() => Promise<{ ok: true }>>());
+const saveStage = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
 vi.mock("@/app/(app)/clients/[id]/images/actions", () => ({
   uploadTreatmentImageAction: upload,
   getTreatmentImageSignedUrlAction: vi.fn(async () => ({ ok: true, url: "https://storage.invalid/full.jpg" })),
   updateTreatmentImageDetailsAction: saveDetails,
+  setTreatmentImageCaptureStageAction: saveStage,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 const { PhotoUploadForm } = await import("@/app/(app)/clients/[id]/images/PhotoUploadForm");
@@ -36,6 +38,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   upload.mockClear();
   saveDetails.mockReset();
+  saveStage.mockClear();
 });
 
 const galleryPhoto = {
@@ -126,4 +129,15 @@ it("keeps the original opener focused when a pending preview note reaches the ga
   expect(host.textContent).toContain(value);
   expect(opener.querySelector("img")?.getAttribute("src")).toBe(refreshed);
   expect(document.activeElement).toBe(opener);
+});
+
+it("offers Clear label for a visit photo set to Other in the details editor", async () => {
+  mount(createElement(TreatmentImagesManager, { clientId: "client-a", images: [{
+    ...galleryPhoto, clientScope: false, visitPhoto: true, captureStage: "other",
+    details: { ...galleryPhoto.details, kind: "other" },
+  }] }));
+  const control = host.querySelector('[data-testid="capture-stage"]')!;
+  expect(control.querySelector('[data-testid="capture-stage-badge"]')?.textContent).toBe("Other");
+  await act(async () => control.querySelector<HTMLButtonElement>('[data-stage-button="clear"]')!.click());
+  expect(saveStage).toHaveBeenCalledWith({ imageId: galleryPhoto.id, clientId: "client-a", stage: null });
 });

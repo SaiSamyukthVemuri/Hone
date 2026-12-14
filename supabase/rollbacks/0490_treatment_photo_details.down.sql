@@ -11,6 +11,23 @@ begin
   end if;
 end;
 $$;
+do $migration$
+declare
+  authority regprocedure := pg_catalog.to_regprocedure('public.set_treatment_image_capture_stage(uuid,uuid,text)');
+  predecessor text;
+  definition text;
+begin
+  select p.prosrc, pg_catalog.pg_get_functiondef(p.oid) into predecessor, definition
+  from pg_catalog.pg_proc p where p.oid = authority and p.prosecdef;
+  if pg_catalog.md5(predecessor) is distinct from 'de9c2b7eb4bc19fb3fe8c82837196e9b' then
+    raise exception '0490 rollback: expected gallery-aware photo label authority' using errcode = '23514';
+  end if;
+  execute replace(definition,
+    E'     set capture_stage = p_stage,\n         gallery_stage = case when t.session_id is null then t.gallery_stage end',
+    '     set capture_stage = p_stage');
+end;
+$migration$;
+
 drop function public.create_treatment_image_with_details(uuid,uuid,uuid,uuid,text,text,text,text,bigint,text,text,text,text,date,text);
 drop function public.set_treatment_image_details(uuid,uuid,text,text,text,text,date,text);
 drop table public.treatment_photo_gallery_details;

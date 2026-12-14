@@ -118,4 +118,21 @@ revoke all on function public.create_treatment_image_with_details(uuid,uuid,uuid
 grant execute on function public.set_treatment_image_details(uuid,uuid,text,text,text,text,date,text) to authenticated;
 grant execute on function public.create_treatment_image_with_details(uuid,uuid,uuid,uuid,text,text,text,text,bigint,text,text,text,text,date,text) to authenticated;
 
+-- A visit label change supersedes Other in the same authorized write.
+do $migration$
+declare
+  authority regprocedure := pg_catalog.to_regprocedure('public.set_treatment_image_capture_stage(uuid,uuid,text)');
+  predecessor text;
+  definition text;
+begin
+  select p.prosrc, pg_catalog.pg_get_functiondef(p.oid) into predecessor, definition
+  from pg_catalog.pg_proc p where p.oid = authority and p.prosecdef;
+  if pg_catalog.md5(predecessor) is distinct from 'c020cdcbbe2d4431f6b8694e52057516' then
+    raise exception '0490: expected 0232 photo label authority' using errcode = '23514';
+  end if;
+  execute replace(definition, '     set capture_stage = p_stage',
+    E'     set capture_stage = p_stage,\n         gallery_stage = case when t.session_id is null then t.gallery_stage end');
+end;
+$migration$;
+
 commit;

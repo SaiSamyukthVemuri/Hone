@@ -482,6 +482,7 @@ export async function setTreatmentImageCaptureStageAction(input: {
       return { ok: false, error: "Treatment photo not found." };
     }
     revalidatePath(`/clients/${input.clientId}/images`);
+    revalidatePath(`/clients/${input.clientId}`);
     return { ok: true };
   } catch {
     return { ok: false, error: "Could not update the photo label." };

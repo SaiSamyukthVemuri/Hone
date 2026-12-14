@@ -1,4 +1,5 @@
 import { TREATMENT_NOTE_MAX_LENGTH } from "./note-constants";
+import { treatmentPhotoAreaLabel, type SessionBlockAreaInput } from "./photo-context";
 
 export const PHOTO_TITLE_MAX_LENGTH = 120;
 export const PHOTO_AREA_MAX_LENGTH = 80;
@@ -93,8 +94,15 @@ export function photoDetailsArgs(raw: Record<keyof PhotoDetails, unknown>) {
   return { data: { p_title: title || null, p_note: note || null, p_area: area || null, p_side: side || null, p_taken_on: takenOn || null, p_kind: kind || null } };
 }
 
-export function photoAreaDescription(details: PhotoDetails, fallback: string | null): string | null {
-  if (!details.area && !details.side) return fallback;
-  const area = details.area || fallback;
-  return [area, details.side ? PHOTO_SIDES[details.side] : null].filter(Boolean).join(" · ");
+export function photoAreaDescription(
+  details: PhotoDetails,
+  sessionBlockId: string | null,
+  block: SessionBlockAreaInput,
+  { includeScope = false }: { includeScope?: boolean } = {},
+): string | null {
+  const area = details.area || treatmentPhotoAreaLabel(sessionBlockId, block, {
+    omitLaterality: Boolean(details.side),
+    includeScope,
+  });
+  return [area, details.side ? PHOTO_SIDES[details.side] : null].filter(Boolean).join(" · ") || null;
 }

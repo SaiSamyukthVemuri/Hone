@@ -9,7 +9,7 @@ import { loadPhotoSessions } from "../../images/photo-sessions";
 import { type SessionAttachOption } from "../../images/PhotoUploadForm";
 import { formatStudioDate } from "@/lib/clients/last-visit";
 import { signTreatmentImageUrl } from "../../images/sign-treatment-image";
-import { treatmentPhotoAreaLabel, type SessionBlockAreaInput } from "../../images/photo-context";
+import type { SessionBlockAreaInput } from "../../images/photo-context";
 import { photoAreaDescription, photoPresentationDetails, type HistoricalPhotoDetails, type PhotoDetails, type PhotoDetailsRow } from "../../images/photo-details";
 
 export const PHOTOS_TAB_LIMIT = 24;
@@ -96,7 +96,6 @@ export async function loadPhotosTabData(args: {
         ? { ...rawBlock, structured_areas: m.session_block_id ? (areas.get(m.session_block_id) ?? []) : [] }
         : null;
       const session = Array.isArray(m.sessions) ? (m.sessions[0] ?? null) : (m.sessions ?? null);
-      const area = treatmentPhotoAreaLabel(m.session_block_id, block);
       const { details, history } = photoPresentationDetails(m, session?.record_status);
       const fallbackAt = session?.started_at ?? m.created_at;
       const takenAt = details.takenOn || fallbackAt;
@@ -111,7 +110,7 @@ export async function loadPhotosTabData(args: {
         captureStage: details.kind || null,
         takenAt,
         dateLabel: details.takenOn ? formatStudioDate(`${details.takenOn}T00:00:00Z`, "UTC") : formatStudioDate(fallbackAt, args.timeZone),
-        areaLabel: photoAreaDescription(details, area ? area.replace(/^Treatment area: /, "") : null),
+        areaLabel: photoAreaDescription(details, m.session_block_id, block),
         note: details.note || history?.note || null,
         previewUrl: original.ok ? original.url : null,
         thumbUrl: thumb && thumb.ok ? thumb.url : null,

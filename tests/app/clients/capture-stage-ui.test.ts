@@ -2,6 +2,7 @@ import { canLabelPhotoAttachment } from "@/app/(app)/clients/[id]/images/photo-c
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { revalidatePath } from "next/cache";
 const ROOT = process.cwd();
 const DIR = "app/(app)/clients/[id]/images";
 const read = (f: string) => readFileSync(join(ROOT, DIR, f), "utf8");
@@ -71,6 +72,7 @@ function uploadForm(extra: Record<string, string>): FormData {
 beforeEach(() => {
   rpcResult = { data: "img-1", error: null };
   rpcCalls.length = 0;
+  vi.mocked(revalidatePath).mockClear();
 });
 describe("0232 action: setTreatmentImageCaptureStageAction", () => {
   it("sets, changes and clears through the 0232 command", async () => {
@@ -80,6 +82,8 @@ describe("0232 action: setTreatmentImageCaptureStageAction", () => {
     expect(rpcCalls.map((c) => c.params.p_stage)).toEqual(["before", "after", null]);
     expect(rpcCalls.every((c) => c.name === "set_treatment_image_capture_stage")).toBe(true);
     expect(rpcCalls[0].params).toEqual({ p_image_id: "img-1", p_client_id: "c-1", p_stage: "before" });
+    expect(revalidatePath).toHaveBeenLastCalledWith("/clients/c-1");
+    expect(revalidatePath).toHaveBeenCalledWith("/clients/c-1/images");
   });
   it("refuses any other value BEFORE reaching the database", async () => {
     const res = await setTreatmentImageCaptureStageAction({
@@ -140,7 +144,7 @@ describe("0232 UI: the tile control", () => {
     expect(page).toMatch(
       /visitPhoto:\s+m\.session_id != null &&\s+session != null &&\s+session\?\.record_status !== "finalized" &&\s+session\?\.record_status !== "void",/,
     );
-    expect(page).toMatch(/captureStage: m\.capture_stage \?\? null,/);
+    expect(page).toMatch(/captureStage: details\.kind \|\| null,/);
     expect(mgr).toMatch(
       /<CaptureStageControl clientId=\{clientId\} imageId=\{img\.id\} visitPhoto=\{img\.visitPhoto\} stage=\{img\.captureStage\} \/>/,
     );
