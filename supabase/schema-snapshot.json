@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 318,
-    "last": "0477_visit_charge_claim_once.sql",
-    "sha256": "57fab183aa7768cd980f59b9628b28fb51e2aa51240ce48f5e9bc60bc2996c91"
+    "count": 319,
+    "last": "0493_calendar_keep_booked_buffers.sql",
+    "sha256": "3088572437d892a281d9c1e7e8afebae6168745f330eb335ec2552d1cb78093d"
   },
   "public": {
     "tables": [
@@ -200,6 +200,7 @@
       "apply_block_machine_identity",
       "appointment_actor_role",
       "appointment_audit_derive_trusted_fields",
+      "appointment_block_buffer_conflict",
       "appointment_buffer_conflict",
       "appointment_has_blocking_dependents",
       "appointment_has_blocking_settlement",
