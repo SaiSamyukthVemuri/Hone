@@ -214,4 +214,17 @@ test("keeps independent photo details, edits a stored photo and compares by capt
   await expect(comparison.locator("figure").first()).toContainText("Compare swelling");
   await expect(comparison.locator("figure").last()).toContainText("Follow-up cheek");
   await expect(comparison.getByText("Cheek · Left", { exact: false })).toHaveCount(2);
+  await comparison.getByRole("button", { name: "Close" }).click();
+  const remove = page.getByRole("button", { name: "Delete Follow-up cheek from Nov 17, 2026" });
+  await remove.click();
+  const confirmation = page.getByRole("dialog", { name: "Delete photo" });
+  await confirmation.getByRole("button", { name: "Cancel" }).click();
+  await expect(remove).toBeVisible();
+  await remove.click();
+  await confirmation.getByRole("button", { name: "Delete photo", exact: true }).click();
+  await expect(cards.filter({ hasText: "Follow-up cheek" })).toHaveCount(0);
+  await expect(page.getByTestId("photos-compare")).toContainText("1/2");
+  await page.reload();
+  await expect(cards.filter({ hasText: "Baseline cheek" })).toBeVisible();
+  await expect(cards.filter({ hasText: "Follow-up cheek" })).toHaveCount(0);
 });

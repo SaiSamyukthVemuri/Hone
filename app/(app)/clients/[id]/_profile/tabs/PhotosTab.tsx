@@ -7,6 +7,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, LEAF_CONTROL_PRESS, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { useGridPhotoRecovery } from "@/lib/images/use-grid-photo-recovery";
 import type { PhotosTabData, ProfilePhoto } from "./photos-data";
+import { DeletePhotoButton } from "../../images/DeletePhotoButton";
 import { PhotoCardEdit } from "../../images/PhotoDetailsEditor";
 import { PhotoManagementControls } from "../../images/PhotoManagementControls";
 import { PhotoUploadForm } from "../../images/PhotoUploadForm";
@@ -133,6 +134,7 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
     setUploadOpen(false);
   }
   const imagesHref = `/clients/${clientId}/images`;
+  const deselect = (id: string) => setSelected((ids) => ids.filter((item) => item !== id));
   const pair = selected
     .map((id) => data.photos.find((p) => p.id === id))
     .filter((p): p is ProfilePhoto => p !== undefined)
@@ -287,7 +289,7 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
                   </div>
                   {p.details.title && p.areaLabel && <p className="mt-1 break-words text-xs text-fg-muted">{p.areaLabel}</p>}
                   {p.note && <p className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-xs text-fg-muted">{p.note}</p>}
-                  <div className="mt-2 flex items-center justify-between gap-2">
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-1">
                     <button
                       type="button"
                       aria-pressed={selected.includes(p.id)}
@@ -305,6 +307,15 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
                     >
                       Open
                     </button>
+                    {!p.history && (!p.sessionId || p.visitPhoto) && (
+                      <DeletePhotoButton
+                        clientId={clientId}
+                        imageId={p.id}
+                        label={`${photoTitle(p)} from ${p.dateLabel}`}
+                        thumbnail={p.thumbUrl}
+                        onDeleted={() => deselect(p.id)}
+                      />
+                    )}
                   </div>
                 </div>
               </li>
@@ -374,7 +385,7 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
               key={open.id}
               clientId={clientId}
               photo={open}
-              onArchive={closePhoto}
+              onArchive={() => { deselect(open.id); closePhoto(); }}
             />
           </div>
         )}

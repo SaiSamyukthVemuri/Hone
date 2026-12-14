@@ -18,8 +18,9 @@ vi.mock("@/app/(app)/clients/[id]/images/PhotoManagementControls", () => ({
     createElement("section", { "data-photo": photo.id }, photo.note),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+const archivePhoto = vi.hoisted(() => vi.fn());
 const savePhoto = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
-vi.mock("@/app/(app)/clients/[id]/images/actions", () => ({ updateTreatmentImageDetailsAction: savePhoto }));
+vi.mock("@/app/(app)/clients/[id]/images/actions", () => ({ updateTreatmentImageDetailsAction: savePhoto, archiveTreatmentImageAction: archivePhoto }));
 const recoveryCalls: Array<{ imageId: string; thumbUrl: string | null }> = [];
 vi.mock("@/lib/images/use-grid-photo-recovery", () => ({
   // A full-size image (no thumbnail) gets a "#recovered" marker, so a dialog image that bypasses the
@@ -195,6 +196,44 @@ describe("compare two photos (owner decision 12 Dec 2026)", () => {
   const compareBtn = () => q('[data-testid="photos-compare"]') as HTMLButtonElement;
   const selectBtn = (i: number) =>
     [...cards()[i]!.querySelectorAll("button")].find((b) => /Select for compare|Selected/.test(b.textContent ?? ""))! as HTMLButtonElement;
+
+  it("confirms the exact photo and clears only its selection on success", async () => {
+    mount();
+    click(selectBtn(0));
+    click(selectBtn(1));
+    const card = cards()[1]!;
+    const remove = card.querySelector('button[aria-label="Delete Chin from Dec 11, 2026"]')!;
+    click(remove);
+    const dialog = card.querySelector<HTMLDialogElement>("dialog[aria-label='Delete photo']")!;
+    expect(dialog.textContent).toContain("Chin from Dec 11, 2026");
+    expect(dialog.querySelector("img")?.getAttribute("src")).toBe("https://storage.invalid/p2-thumb.jpg");
+    dialog.close = () => dialog.dispatchEvent(new Event("close"));
+    click(dialog.querySelector("button")!);
+    expect(card.querySelector("dialog[aria-label='Delete photo']")).toBeNull();
+    expect(archivePhoto).not.toHaveBeenCalled();
+    expect(compareBtn().textContent).toContain("2/2");
+    click(remove);
+    const confirm = card.querySelector<HTMLButtonElement>("dialog[aria-label='Delete photo'] button:last-child")!;
+    archivePhoto.mockResolvedValueOnce({ ok: false, error: "Unable to archive" });
+    await act(async () => { confirm.click(); });
+    expect(card.querySelector('[role="alert"]')?.textContent).toBe("Unable to archive");
+    expect(compareBtn().textContent).toContain("2/2");
+    archivePhoto.mockResolvedValueOnce({ ok: true });
+    await act(async () => { confirm.click(); });
+    expect(archivePhoto).toHaveBeenLastCalledWith({ imageId: "p2", clientId: "c1" });
+    expect(compareBtn().textContent).toContain("1/2");
+    expect(selectBtn(0).getAttribute("aria-pressed")).toBe("true");
+    expect(card.querySelector("dialog[aria-label='Delete photo']")).toBeNull();
+  });
+
+  it("does not offer deletion for locked or historical photos", () => {
+    const original = DATA.photos[0]!;
+    mount({ ...DATA, photos: [
+      { ...original, visitPhoto: false },
+      { ...original, id: "historical", visitPhoto: false, history: { annotation: original.details, note: "Original", stage: "before" } },
+    ] });
+    expect(q('button[aria-label^="Delete "]')).toBeNull();
+  });
 
   it("starts at Compare (0/2), disabled", () => {
     mount();

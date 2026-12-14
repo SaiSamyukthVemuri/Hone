@@ -6,12 +6,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { useRouter } from "next/navigation";
+import { DeletePhotoButton } from "./DeletePhotoButton";
 import { FormattedDateTime } from "@/components/formatted-date-time";
-import {
-  getTreatmentImageSignedUrlAction,
-  archiveTreatmentImageAction,
-} from "./actions";
+import { getTreatmentImageSignedUrlAction } from "./actions";
 import { PhotoNoteEditor } from "./PhotoNoteEditor";
 import { Button } from "@/components/ui/button";
 import { createPhotoPreviewController, type PhotoPreviewState } from "@/lib/images/photo-preview-controller";
@@ -84,9 +81,6 @@ export function TreatmentImagesManager({
   portraitImageId?: string | null;
   portraitEnabled?: boolean;
 }) {
-  const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [modal, setModal] = useState<Row | null>(null);
   const [preview, setPreview] = useState<PhotoPreviewState | null>(null);
   const previewOpener = useRef<HTMLElement | null>(null);
@@ -124,18 +118,6 @@ export function TreatmentImagesManager({
     void previewRequests.current?.open(img.id);
   }
 
-  async function onArchive(id: string) {
-    setError(null);
-    setBusyId(id);
-    const res = await archiveTreatmentImageAction({ imageId: id, clientId });
-    setBusyId(null);
-    if (!res.ok) {
-      setError(res.error);
-      return;
-    }
-    router.refresh();
-  }
-
   return (
     <div ref={galleryFocusRef} tabIndex={-1} role="region" aria-label="Treatment photos" className="flex flex-col gap-6">
       <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
@@ -149,7 +131,6 @@ export function TreatmentImagesManager({
         <PhotoUploadForm clientId={clientId} sessionOptions={sessionOptions} />
       </section>
 
-      {error && <p role="status" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       {images.length === 0 ? (
         <div className="rounded-lg border border-dashed border-neutral-300 p-8 text-center dark:border-neutral-700">
           <p className="text-sm font-medium">No treatment photos yet</p>
@@ -226,16 +207,14 @@ export function TreatmentImagesManager({
                   >
                     View larger
                   </Button>
-                  {!img.history && <Button
-                    variant="quiet"
-                    size="sm"
-                    onClick={() => onArchive(img.id)}
-                    pending={busyId === img.id}
-                    busyLabel="Archiving…"
-                    className="underline"
-                  >
-                    Archive
-                  </Button>}
+                  {!img.history && (img.clientScope || img.visitPhoto) && (
+                    <DeletePhotoButton
+                      clientId={clientId}
+                      imageId={img.id}
+                      thumbnail={img.thumbUrl}
+                      label={`${img.details.title || img.areaLabel || img.scopeLabel} from ${photoSessionDateLabel(img.createdAt)}`}
+                    />
+                  )}
                 </div>
               </div>
             );
