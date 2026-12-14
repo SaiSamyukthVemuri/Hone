@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 const example = readFileSync(".env.local.example", "utf8");
+const deployment = readFileSync("docs/10_DEPLOYMENT_AND_ENV.md", "utf8");
 describe(".env.local.example matches the shared-sender rule (docs/10_DEPLOYMENT_AND_ENV.md mirrors it)", () => {
-  it("no variable but the allowlist turns the shared sender off, and the allowlist fails closed (HON-93, 12 Dec)", () => {
-    expect(example).not.toMatch(/shared sender is off/i);
+  it("requires a shared From and verifies that the optional service owns that sender", () => {
     expect(example).not.toMatch(/TWILIO_MESSAGING_SERVICE_SID UNSET/);
-    expect(example).toMatch(/through TWILIO_MESSAGING_SERVICE_SID when it is set \(no From\)/);
+    expect(example).toMatch(/from TWILIO_FROM_NUMBER \(E\.164\)\. When TWILIO_MESSAGING_SERVICE_SID is set,\s*#\s*that exact number must belong to its sender pool/i);
+    expect(deployment).toMatch(/The shared sender requires `TWILIO_FROM_NUMBER`/);
+    expect(deployment).toMatch(/verify that the same number is in that service's Sender Pool before deployment/);
     expect(example).toMatch(/Unset, empty or malformed means nobody\s*#\s*\(fails closed\); production requires it/);
     expect(example).not.toMatch(/HONE_SMS_STUDIO_ALLOWLIST is optional/);
     expect(example).toMatch(/^HONE_SMS_SHARED_SENDER_COUNTRIES=$/m);

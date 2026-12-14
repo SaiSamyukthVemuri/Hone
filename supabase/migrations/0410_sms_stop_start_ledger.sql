@@ -130,19 +130,20 @@ create trigger sms_inbound_receipts_truncate_guard before truncate on public.sms
   for each statement execute function public.sms_keyword_events_guard();
 
 -- STOP HOLDS (Codex 4900936200). A STOP whose ledger write failed must still block, even on a row that already carries an older (lifted)
--- STOP stamp, which 0211 keeps terminal. One row per held client or waitlist row; no number is stored (the rows carry it, and a hold goes
--- with its row on erasure). Released by nothing: a hold stops counting when the ledger holds a STOP with the same MessageSid.
+-- STOP stamp, which 0211 keeps terminal. Keep each distinct fallback stamp time per MessageSid and held row because a retry can stamp
+-- a row the first attempt could only hold. A hold stores no number and goes with its row on erasure. It stops counting when the ledger
+-- holds a STOP with the same MessageSid.
 create table if not exists public.sms_stop_holds (
   id          uuid primary key default gen_random_uuid(),
   message_sid text check (message_sid is null or message_sid ~ '^[A-Za-z0-9]{2,64}$'),
-  -- the time the route stamped the held rows with, so a stamp it wrote is explained once the ledger records this MessageSid
+  -- the fallback attempt's stamp time explains a row stamp once the ledger records this MessageSid
   held_at     timestamptz not null,
   client_id   uuid references public.clients (id) on delete cascade,
   entry_id    uuid references public.new_client_waitlist_entries (id) on delete cascade,
   created_at  timestamptz not null default pg_catalog.clock_timestamp(),
   constraint sms_stop_holds_one_row_check check ((client_id is null) <> (entry_id is null)),
-  constraint sms_stop_holds_client_unique unique (message_sid, client_id),
-  constraint sms_stop_holds_entry_unique unique (message_sid, entry_id)
+  constraint sms_stop_holds_client_unique unique (message_sid, client_id, held_at),
+  constraint sms_stop_holds_entry_unique unique (message_sid, entry_id, held_at)
 );
 create index if not exists sms_stop_holds_client_idx on public.sms_stop_holds (client_id) where client_id is not null;
 create index if not exists sms_stop_holds_entry_idx on public.sms_stop_holds (entry_id) where entry_id is not null;
@@ -247,7 +248,7 @@ end;
 $$;
 
 -- The fallback when record_sms_keyword fails for a STOP: holds the given client and waitlist rows under the STOP's MessageSid, at the time
--- the route stamps them with. Idempotent per (MessageSid, row). Returns the number of holds written. Lifts nothing.
+-- the route stamps them with. Idempotent per (MessageSid, row, stamp time). Returns the number of holds written. Lifts nothing.
 create or replace function public.record_sms_stop_holds(
   p_message_sid text,
   p_held_at     timestamptz,

@@ -264,19 +264,33 @@ describe("(c) an approved sender wins over the shared sender", () => {
   });
 });
 
-describe("(e) review P1: a deploy that has TWILIO_MESSAGING_SERVICE_SID set keeps the shared sender, in production's own form", () => {
+describe("(e) a Messaging Service keeps the exact shared sender throughout consent and delivery", () => {
   const ENV_SERVICE = `MG${"e".repeat(32)}`;
   beforeEach(() => {
     process.env.TWILIO_MESSAGING_SERVICE_SID = ENV_SERVICE;
   });
-  it("a studio with no sender row sends through the env Messaging Service with no From, exactly as production does today", async () => {
-    expect(await resolveStudioSmsSender(admin, LISTED)).toEqual({ ok: true, source: "shared", messagingServiceSid: ENV_SERVICE, senderE164: null });
+  it("posts the configured From alongside the service so the provider cannot select another number", async () => {
+    expect(await resolveStudioSmsSender(admin, LISTED)).toEqual({ ok: true, source: "shared", messagingServiceSid: ENV_SERVICE, senderE164: SHARED_FROM });
     expect(await reminder(LISTED)).toMatchObject({ ok: true });
     expect(await invitation(LISTED)).toMatchObject({ state: "accepted" });
     expect(sentFrom()).toEqual([
-      { from: null, service: ENV_SERVICE },
-      { from: null, service: ENV_SERVICE },
+      { from: SHARED_FROM, service: ENV_SERVICE },
+      { from: SHARED_FROM, service: ENV_SERVICE },
     ]);
+  });
+  it("refuses an unidentified From with a service instead of letting the provider choose", async () => {
+    delete process.env.TWILIO_FROM_NUMBER;
+    expect(await resolveStudioSmsSender(admin, LISTED)).toEqual({ ok: false, reason: "no_active_sender" });
+    expect(await reminder(LISTED)).toMatchObject({ ok: false });
+    expect(await invitation(LISTED)).toMatchObject({ state: "skipped" });
+    expect(posts).toHaveLength(0);
+  });
+  it("blocks both delivery paths if a configured From disagrees with the historical STOP scope", async () => {
+    legacyRead = { data: { sender: "+16045550199" }, error: null };
+    expect(await resolveStudioSmsSender(admin, LISTED)).toEqual({ ok: false, reason: "no_active_sender" });
+    expect(await reminder(LISTED)).toMatchObject({ ok: false });
+    expect(await invitation(LISTED)).toMatchObject({ state: "skipped" });
+    expect(posts).toHaveLength(0);
   });
   it("a studio with an approved row still sends from its own row, never from the env Messaging Service", async () => {
     senderRead = { data: [STUDIO_ROW], error: null };

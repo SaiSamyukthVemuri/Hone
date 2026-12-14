@@ -47,7 +47,7 @@ const KEYS = ["TWILIO_MESSAGING_SERVICE_SID", "TWILIO_FROM_NUMBER", "HONE_SMS_ST
 beforeEach(() => {
   for (const k of KEYS) saved[k] = process.env[k];
   process.env.TWILIO_MESSAGING_SERVICE_SID = SERVICE;
-  delete process.env.TWILIO_FROM_NUMBER;
+  process.env.TWILIO_FROM_NUMBER = SHARED_NUMBER;
   process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -66,8 +66,12 @@ describe("START to the shared Messaging Service's verified number reads back as 
   it("a START to any other number does not claim this studio resumes", async () => {
     expect(await readTextingResumes(admin({ legacySender: SHARED_NUMBER }), PHONE, OTHER_NUMBER)).toEqual({ ok: true, resumes: false, stillBlocked: false });
   });
-  it("with no verified number on record, it does not claim a resume", async () => {
+  it("with no configured From, it does not claim a resume", async () => {
+    delete process.env.TWILIO_FROM_NUMBER;
     expect(await readTextingResumes(admin({ legacySender: null }), PHONE, SHARED_NUMBER)).toEqual({ ok: true, resumes: false, stillBlocked: false });
+  });
+  it("does not claim a resume when historical STOPs belong to a different From", async () => {
+    expect(await readTextingResumes(admin({ legacySender: OTHER_NUMBER }), PHONE, SHARED_NUMBER)).toEqual({ ok: true, resumes: false, stillBlocked: false });
   });
   it("an unreadable verified number fails closed", async () => {
     expect(await readTextingResumes(admin({ legacySender: SHARED_NUMBER, legacyFails: true }), PHONE, SHARED_NUMBER)).toEqual({ ok: false });

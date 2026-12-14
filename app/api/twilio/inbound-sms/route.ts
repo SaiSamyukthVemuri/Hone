@@ -354,6 +354,7 @@ export async function POST(req: Request): Promise<Response> {
         safeDetails: {
           twilio_message_sid: messageSid,
           held: hold.ok ? hold.held : null,
+          ...(holdIncomplete ? { fallback_stamp_at: optedAt } : {}),
           studio_ids: [...new Set([...studioIdsForPhone(clientCandidates, from), ...studioIdsForPhone(prospectCandidates, from)])].sort(),
           ...(clientScanFailed ? { client_scan_failed: true } : {}),
           ...(prospectScanFailed ? { prospect_scan_failed: true } : {}),

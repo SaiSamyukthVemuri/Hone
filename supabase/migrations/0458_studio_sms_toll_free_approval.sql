@@ -304,7 +304,12 @@ begin
   if not found then
     return 0;
   end if;
-  if not exists (select 1 from public.sms_outbound_messages m where m.studio_id = v_studio and m.provider_message_sid is not null) then
+  -- Appointment sends claim the appointment even when the outbound delivery ledger cannot record a row.
+  if not exists (select 1 from public.sms_outbound_messages m where m.studio_id = v_studio and m.provider_message_sid is not null)
+     and not exists (
+       select 1 from public.appointments a where a.studio_id = v_studio
+         and greatest(a.sms_confirmation_send_attempts, a.sms_reminder_24h_send_attempts, a.sms_reminder_2h_send_attempts) > 0
+     ) then
     return 0;
   end if;
   -- Keyword writers wait, so no STOP or START on the shared number lands between the read and the copy.
