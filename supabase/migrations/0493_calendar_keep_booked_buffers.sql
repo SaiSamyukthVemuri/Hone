@@ -4,7 +4,7 @@
 -- validation and writes while keeping existing appointment-spacing overrides.
 -- Actual overlap still uses the per-resource exclusion. No appointment rows,
 -- booked buffers, reservation intervals or grants on existing commands change.
--- ORDER: deploy-first-compatible. Existing app paths already handle buffer conflicts.
+-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)
 begin;
 set local lock_timeout = '5s';
 

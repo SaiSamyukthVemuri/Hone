@@ -3,7 +3,7 @@
   "migrations": {
     "count": 319,
     "last": "0493_calendar_keep_booked_buffers.sql",
-    "sha256": "3088572437d892a281d9c1e7e8afebae6168745f330eb335ec2552d1cb78093d"
+    "sha256": "02d76c526c657e5949c0d5846269f3e1b5a60c6471cd7fd2f8a7f962b54734f4"
   },
   "public": {
     "tables": [
