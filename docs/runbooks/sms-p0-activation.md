@@ -160,7 +160,7 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
 
 - **Production must have:**
   - `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`;
-  - the shared sender exactly as today: `TWILIO_MESSAGING_SERVICE_SID` (sends with no From) or, when it is unset, `TWILIO_FROM_NUMBER`. Neither variable turns the shared sender off;
+  - `TWILIO_FROM_NUMBER` is the approved shared number. When `TWILIO_MESSAGING_SERVICE_SID` is set, verify before deploying that its Twilio Sender Pool contains the exact number Willow currently uses. Supply both on the same target. Messages carry both values, and Hone checks STOP against that number. Keep the existing deployment if the number, membership or historical STOP sender differs. A missing usable number refuses shared sending;
   - **`HONE_SMS_STUDIO_ALLOWLIST`** is optional (#1997): unset or empty keeps every studio on the shared sender, as today. Set it only to narrow the shared sender to listed studios; a malformed value refuses everyone and raises a critical ops alert;
     - **Planned value (pending the owner's approval of the env change):** only the studio ids approved for the shared number (today: the one studio texting), and nothing else, set on the Production target after the #1997 deploy (before it, the deployed code ignores the variable). Every other studio with no approved number of its own then sends no text and cannot silently share the shared number.
     - **Read-back after setting it:** the value is non-empty; every comma-separated entry is a 36-character UUID; no quotes, spaces, trailing comma or other characters; it is on Production only (Preview stays unset); and the listed ids match the studios approved for the shared number, including every studio a read-only query shows texting in the last 30 days. One bad entry refuses every studio. Then confirm one reminder from that studio is recorded sent, not skipped `no_approved_sender`;
@@ -271,6 +271,13 @@ Since Roadmap v1.25 (operator decision D4(2), 2026-10-08), `prospectMayReceiveSm
 - **STOP.** It is phone-wide and terminal, and reaches prospect rows through the inbound route. Since 0208 the sender also re-reads it phone-wide just before texting, so a row created after the STOP is covered; a failed read is `skipped` / `suppression_check_failed`.
 - **Phone validation.** A number that does not normalise is recorded `skipped` / `invalid_phone` and never tried.
 - **The production fence.** Previews and other non-production deployments record `skipped` / `non_production_deployment`.
+- **Quiet hours (owner decision, 13 Dec 2026).** Texts leave only between 8 AM and 9 PM in the studio's own timezone.
+  - Reminders move into the window or are skipped.
+  - A waitlist invitation issued outside the window goes by **email only**, immediately as always. Its text is recorded
+    `skipped` / `quiet_hours` and is never sent later, so the invitation's 48-hour clock is unchanged. A studio with no usable
+    timezone is treated as quiet.
+  - Booking confirmations and waitlist join acknowledgements stay immediate: they answer the client's own action.
+  - A link-free morning text for an invitation still valid is a planned follow-up, not built.
 
 **Accepted residual.** Nobody proves the number reaches the person. A mistyped number, or a join that pairs someone's name and email with a phone the submitter controls, receives the invitation text and its booking link. STOP ends it.
 
@@ -339,6 +346,29 @@ select waitlist_entry_id, count(*) from public.sms_outbound_messages
 
 - **`ops_alerts`:** `sms_delivery_failed` (one per undelivered/failed message) and `sms_send_failed` (a send gave up: refused, ambiguous, or out of attempts).
 - **Heartbeat:** the admin page's reminder heartbeat carries the SMS attempted/succeeded/failed counts.
+
+### A STOP Hone could not record (`twilio_inbound_stop_record_failed`)
+
+- **Warning:** the STOP was not written to the ledger, but every client and waitlist row with that number was held. Those rows stay
+  blocked on every sender. The route answered 500; when Twilio's retry records the STOP, the hold gives way to it. No action.
+- **Critical (paged):** the STOP was not recorded **and** the hold failed, or a client or waitlist scan failed, so some row with that
+  number may still be textable. The alert carries the inbound MessageSid, the request's `fallback_stamp_at`, and the studio ids whose
+  rows matched (empty when the scan failed). It never carries the phone. Act the same day:
+  1. In the Twilio console (Monitor → Messaging logs), open the MessageSid and read the sender's number. Do not copy it into a
+     ticket, alert or chat.
+  2. Read the client and waitlist-entry ids with that number (read-only), in the alert's studios, or in every studio when the
+     alert says a scan failed.
+  3. With the owner's per-change approval for a production write, hold them:
+     `select public.record_sms_stop_holds('<MessageSid>', '<fallback_stamp_at>', array[<client ids>]::uuid[], array[<entry ids>]::uuid[]);`
+     Use the exact fallback stamp time so a later ledger retry can account for that row stamp. If an older alert lacks this field,
+     use the timestamp confirmed for that MessageSid, or keep the row stopped and escalate the missing provenance. The writer is
+     service role only. The hold stays in force until the ledger records the STOP. START alone cannot release an unresolved hold.
+  4. Reply to the alert with the counts held, never ids or the phone.
+- **Twilio retry.** By default Twilio retries an inbound webhook only when it cannot connect, not on a 500. Each inbound URL must
+  carry the connection override `#rc=3&rp=ct,5xx` (up to 3 retries, on connection failure or 5xx). Twilio leaves the fragment out
+  of the signature, so validation is unchanged. Set it on the shared number's (or its Messaging Service's) "A message comes in"
+  URL in the Twilio console. A studio sender the picker provisions gets it automatically (`lib/sms/sender-picker.ts`), and adopting
+  an existing Messaging Service requires its inbound URL to carry it.
 
 ## 7. Rollback
 

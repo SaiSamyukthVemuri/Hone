@@ -143,6 +143,13 @@ describe("register_sms_platform_number appends each missing identity", () => {
   it("serialises registrations so two concurrent calls cannot both add the same identity", () => {
     expect(fn()).toContain("lock table public.sms_platform_numbers in share row exclusive mode;");
   });
+  it("waits for studio sender writers before checking which studio holds an identity", () => {
+    const f = fn();
+    const writers = f.indexOf("lock table public.studio_sms_senders in share mode;");
+    expect(writers).toBeGreaterThan(-1);
+    expect(writers).toBeLessThan(f.indexOf("lock table public.sms_platform_numbers"));
+    expect(writers).toBeLessThan(f.indexOf("v_held :="));
+  });
   it("keeps the same input refusals", () => {
     expect(fn()).toContain("p_phone_e164 !~ '^\\+[1-9][0-9]{7,14}$'");
     expect(fn()).toContain("p_messaging_service_sid !~ '^MG[0-9a-fA-F]{32}$'");
@@ -169,5 +176,17 @@ describe("Messaging Service ids are compared case-blind", () => {
   it("the studio-sender refusal compares lower() on both sides", () => {
     expect(trig()).toContain("lower(x.messaging_service_sid) = lower(new.messaging_service_sid)");
     expect(trig()).not.toMatch(/x\.messaging_service_sid = new\.messaging_service_sid/);
+  });
+});
+
+describe("0427 carries shared STOP history even when an appointment send had no delivery ledger row", () => {
+  it("uses the appointment claim in addition to the provider message ID", () => {
+    const at = UP.indexOf("create or replace function public.sms_carry_shared_stops(p_sender_id uuid)");
+    const carry = UP.slice(at, UP.indexOf("$$;", at));
+    expect(carry).toContain("m.provider_message_sid is not null");
+    expect(carry).toContain("from public.appointments a where a.studio_id = v_studio");
+    for (const smsType of ["confirmation", "reminder_24h", "reminder_2h"]) {
+      expect(carry).toContain(`a.sms_${smsType}_send_attempts`);
+    }
   });
 });

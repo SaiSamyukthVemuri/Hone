@@ -1,7 +1,7 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 const FULL_ROW = {
-  id: "c1", studio_id: "studio-1", name: "Visible Name", pronouns: "they/them",
+  id: "c1", studio_id: "studio-1", name: "Zachary Quill", preferred_name: "Mia Bern", pronouns: "they/them",
   phone: "+1 555 0100", email: "visible@example.test", address: "SENTINEL-address",
   date_of_birth: "SENTINEL-dob", sms_phone: "SENTINEL-sms-phone",
   fitzpatrick_type: 4, skin_notes: "SENTINEL-skin", allergies: "SENTINEL-allergies",
@@ -57,12 +57,14 @@ describe("DAT-001 /clients hands its components only what it renders", () => {
     const data = results!.props.data as { rows: Array<Record<string, unknown>>; total: number };
     expect(data.total).toBe(1);
     expect(Object.keys(data.rows[0]).sort()).toEqual([
-      "archivedAt", "displayName", "email", "id", "intake", "nameOnFile", "next", "phone", "pronouns",
+      "archivedAt", "displayName", "email", "id", "intake", "next", "phone", "pronouns",
     ]);
     expect(data.rows[0]).toMatchObject({
-      id: "c1", displayName: "Visible Name", pronouns: "they/them",
+      id: "c1", displayName: "Mia Bern", pronouns: "they/them",
       phone: "+1 555 0100", email: "visible@example.test",
     });
     expect(JSON.stringify(results!.props)).not.toContain("SENTINEL");
+    expect(JSON.stringify(results!.props)).not.toContain("Zachary");
+    expect(JSON.stringify(results!.props)).not.toContain("Quill");
   });
 });

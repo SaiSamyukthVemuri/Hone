@@ -326,3 +326,35 @@ describe("Sam 11 Dec 2026: the join acknowledgement follows the per-number STOP 
     expect(await send()).toEqual({ state: "accepted" });
   });
 });
+
+describe("the join acknowledgement is an immediate reply to the client's own action, so quiet hours do not hold it (owner, 13 Dec)", () => {
+  for (const at of ["2026-10-09T03:00:00.000Z", "2026-10-08T10:30:00.000Z"]) {
+    it(`sends at ${at} (night in Toronto and Vancouver)`, async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(at));
+      try {
+        expect(await send()).toEqual({ state: "accepted" });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  }
+});
+
+describe("a texts agreement covers only the number it named (Codex P2, #2015)", () => {
+  const sendWith = (agreementSender: string) =>
+    sendWaitlistJoinAckSms({
+      admin: admin(),
+      studio: { id: "studio-1", name: "Willow" },
+      entryId: "entry-1",
+      textChoice: async () => ({ ok: true, emailOnly: false, agreementSender }),
+    });
+  it("an agreement naming another number: no text, recorded skipped (no_consent)", async () => {
+    expect(await sendWith("+15550002222")).toEqual({ state: "skipped", reason: "no_consent" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("an agreement naming the number the studio sends from now: sent", async () => {
+    expect((await sendWith(TEST_STUDIO_SENDER.phone_number)).state).toBe("accepted");
+  });
+});

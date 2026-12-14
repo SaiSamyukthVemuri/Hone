@@ -2,7 +2,7 @@
 -- 0428: HON-93 waitlist text re-consent after a STOP (client-driven, phone-verified, one studio).
 -- ===========================================================================
 --
--- WHY. A STOP stops waitlist texts phone-wide (lib/sms/phone-suppression-lookup.ts). Sam, 7 Dec 2026: a STOP stays suppressed; nothing
+-- WHY. A STOP stops waitlist texts from the number it was sent to (per number, 0427; lib/sms/phone-suppression-lookup.ts). Sam, 7 Dec 2026: a STOP stays suppressed; nothing
 -- here lifts it. Only a real START (provider inbound, 0427 ledger) to a studio's number lifts that number's suppression, in the
 -- application's sender-scoped read. A Verify code never restores consent and is never sent to a suppressed number.
 --
@@ -198,12 +198,14 @@ end;
 $$;
 
 -- What an inbound START to this number did to waitlist texts (Sam, 7 Dec 2026: the START reply says exactly what happened). The studio
--- is the one holding exactly one ACTIVE sender with this number (as sms_help_studio_for_number). One row per open entry with a number;
--- the application matches the number (one TypeScript law) and reads the STOP ledger itself. The entry's consent and row opt-out times
+-- is the one holding exactly one ACTIVE sender with this number (as sms_help_studio_for_number). One row per open entry whose number
+-- is the replying phone, matched here by sms_normalized_phone (the parity twin of normalizePhoneForSms) so PostgREST's row cap never
+-- drops the sender's own entries (review P2); the application reads the STOP ledger itself. The entry's consent and row opt-out times
 -- go to the application, which judges them with the one rule waitlist delivery uses (review P2: a START reply must say what delivery
 -- will do). email_only: the entry's latest choice. No STOP fact.
 create or replace function public.waitlist_start_reply_entries(
-  p_sender text
+  p_sender text,
+  p_phone  text
 ) returns table (studio_id uuid, phone text, sms_consent_at timestamptz, sms_opted_out_at timestamptz, email_only boolean)
 language sql
 stable
@@ -223,6 +225,7 @@ as $$
     from public.new_client_waitlist_entries e
    where e.phone is not null
      and e.status not in ('removed', 'converted')
+     and public.sms_normalized_phone(e.phone) = public.sms_normalized_phone(p_phone)
      and e.studio_id = (
            select (pg_catalog.array_agg(s.studio_id))[1]
              from public.studio_sms_senders s
@@ -487,11 +490,11 @@ revoke execute on function public.record_waitlist_sms_email_only(uuid, uuid, tex
 revoke execute on function public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text) from service_role;
 grant execute on function public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text) to service_role;
 
-revoke execute on function public.waitlist_start_reply_entries(text) from public;
-revoke execute on function public.waitlist_start_reply_entries(text) from anon;
-revoke execute on function public.waitlist_start_reply_entries(text) from authenticated;
-revoke execute on function public.waitlist_start_reply_entries(text) from service_role;
-grant execute on function public.waitlist_start_reply_entries(text) to service_role;
+revoke execute on function public.waitlist_start_reply_entries(text, text) from public;
+revoke execute on function public.waitlist_start_reply_entries(text, text) from anon;
+revoke execute on function public.waitlist_start_reply_entries(text, text) from authenticated;
+revoke execute on function public.waitlist_start_reply_entries(text, text) from service_role;
+grant execute on function public.waitlist_start_reply_entries(text, text) to service_role;
 
 comment on function public.waitlist_sms_reconsent_state(uuid, uuid, bytea) is
   'HON-93 (0428). {paused, nonce_used, email_only} for one studio''s waitlist and one entry; no STOP fact. Read only by the waitlist send paths, the waitlist emails and the choice page; never by the appointment verdict. service_role only.';
@@ -501,8 +504,8 @@ comment on function public.record_waitlist_sms_reconsent(uuid, uuid, text, jsonb
   'HON-93 (0428). Writes a texts choice to waitlist_sms_reconsent_events after the provider approved the code: compare-and-set on the stored number, single use per link, refuses when a STOP arrived after the code was requested. Lifts no STOP. service_role only.';
 comment on function public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text) is
   'HON-93 (0428). Writes an email-only choice to waitlist_sms_reconsent_events from the signed link: compare-and-set on the stored number, single use per link. Never an opt-out stamp. service_role only.';
-comment on function public.waitlist_start_reply_entries(text) is
-  'HON-93 (0428). For the START reply only: the open waitlist entries (studio, number, consent and row opt-out times for the delivery rule, latest choice email only) of the studio holding exactly one active sender with this number. No STOP fact. service_role only.';
+comment on function public.waitlist_start_reply_entries(text, text) is
+  'HON-93 (0428). For the START reply only: the open waitlist entries with the replying number (studio, number, consent and row opt-out times for the delivery rule, latest choice email only) of the studio holding exactly one active sender with this number. No STOP fact. service_role only.';
 
 -- ---------------------------------------------------------------------------
 -- In-file self-check
@@ -519,7 +522,7 @@ begin
     'public.begin_waitlist_sms_reconsent(uuid, uuid, jsonb, text[], text, bytea)',
     'public.record_waitlist_sms_reconsent(uuid, uuid, text, jsonb, text[], text, bytea, text, text)',
     'public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text)',
-    'public.waitlist_start_reply_entries(text)'] loop
+    'public.waitlist_start_reply_entries(text, text)'] loop
     foreach v_role in array array['anon', 'authenticated'] loop
       if has_function_privilege(v_role, v_fn, 'execute') then
         raise exception '0428 self-check: % can execute %', v_role, v_fn using errcode = 'check_violation';

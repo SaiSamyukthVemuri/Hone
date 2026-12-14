@@ -10,22 +10,24 @@ import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 
-function unavailableReason(state: AppointmentPaymentState, card: CardOnFileStatus | null | undefined) {
-  return state === "no_session"
+type CheckoutLive = { paymentState: AppointmentPaymentState; cardOnFile: CardOnFileStatus | null | undefined; chartOpenable: boolean };
+
+function unavailableReason({ paymentState, cardOnFile: card, chartOpenable }: CheckoutLive) {
+  return paymentState === "no_session" && !chartOpenable
     ? "A treatment chart is needed for card checkout."
     : card === "no_card"
-      ? "This client has no saved card."
-      : card === "unavailable"
-        ? "Card status could not be verified."
-        : undefined;
+    ? "This client has no saved card."
+    : card === "unavailable"
+      ? "Card status could not be verified."
+      : undefined;
 }
 
 const isNewPayment = (state: AppointmentPaymentState) => state === "chargeable" || state === "no_session";
 const RECHECK_MS = 5000;
 
-function defaultMethod(state: AppointmentPaymentState, card: CardOnFileStatus | null | undefined): CheckoutMethod | null {
-  if (state === "no_session" || card === "no_card") return "paid_e_transfer";
-  return card === "card_on_file" ? "stripe" : null;
+function defaultMethod(live: CheckoutLive): CheckoutMethod | null {
+  if ((live.paymentState === "no_session" && !live.chartOpenable) || live.cardOnFile === "no_card") return "paid_e_transfer";
+  return live.cardOnFile === "card_on_file" ? "stripe" : null;
 }
 
 export function DashboardCheckoutEntry({
@@ -34,6 +36,7 @@ export function DashboardCheckoutEntry({
   status,
   paymentState,
   cardOnFile,
+  chartOpenable = false,
   visitLabel,
   buttonClassName,
   children,
@@ -43,6 +46,7 @@ export function DashboardCheckoutEntry({
   status: "confirmed" | "completed";
   paymentState: AppointmentPaymentState;
   cardOnFile?: CardOnFileStatus | null;
+  chartOpenable?: boolean;
   children: ReactNode;
   visitLabel?: string;
   buttonClassName?: string;
@@ -52,7 +56,7 @@ export function DashboardCheckoutEntry({
   const [feeDraft, setFeeDraft] = useState<CheckoutFeeDraft | undefined>();
   const [currency, setCurrency] = useState<PaymentCurrency | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
-  const [fresh, setFresh] = useState<{ paymentState: AppointmentPaymentState; cardOnFile: CardOnFileStatus | null } | null>(null);
+  const [fresh, setFresh] = useState<CheckoutLive | null>(null);
   const quoteRequest = useRef(0);
   const methodChosen = useRef(false);
   const readInFlight = useRef<number | null>(null);
@@ -61,9 +65,9 @@ export function DashboardCheckoutEntry({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [chosen, setChosen] = useState(false);
   const newPayment = isNewPayment(paymentState);
-  const live = fresh && isNewPayment(fresh.paymentState) ? fresh : { paymentState, cardOnFile };
+  const live: CheckoutLive = fresh && isNewPayment(fresh.paymentState) ? fresh : { paymentState, cardOnFile, chartOpenable };
   const existingOutcome = paymentState === "settled_owing" || paymentState === "refunded_full";
-  const stripeUnavailable = unavailableReason(live.paymentState, live.cardOnFile);
+  const stripeUnavailable = unavailableReason(live);
   unavailableNow.current = Boolean(stripeUnavailable);
 
   const readFresh = useCallback((request: number) => {
@@ -72,9 +76,9 @@ export function DashboardCheckoutEntry({
     return getDashboardCheckoutStateAction(appointmentId).then(state => {
       if (request !== quoteRequest.current || !state || !isNewPayment(state.paymentState)) return;
       setFresh(state);
-      if (!methodChosen.current && unavailableNow.current && !unavailableReason(state.paymentState, state.cardOnFile)) setAnnounce(true);
-      setMethod(prev => !methodChosen.current || (prev === "stripe" && unavailableReason(state.paymentState, state.cardOnFile))
-        ? defaultMethod(state.paymentState, state.cardOnFile)
+      if (!methodChosen.current && unavailableNow.current && !unavailableReason(state)) setAnnounce(true);
+      setMethod(prev => !methodChosen.current || (prev === "stripe" && unavailableReason(state))
+        ? defaultMethod(state)
         : prev);
     }).catch(() => {
     }).finally(() => { if (readInFlight.current === request) readInFlight.current = null; });
@@ -119,7 +123,7 @@ export function DashboardCheckoutEntry({
     if (!newPayment) {
       setMethod(null);
     } else {
-      setMethod(defaultMethod(paymentState, cardOnFile));
+      setMethod(defaultMethod({ paymentState, cardOnFile, chartOpenable }));
     }
   }
 

@@ -21,8 +21,8 @@ const guardTransitions = (sql: string) => {
 };
 
 describe("0463 a toll-free number waits for its verification outside the lease, and starts on its approval", () => {
-  it("is the repository maximum, one file, and opens its own transaction with lock_timeout inside it, up and down", () => {
-    expect(isRepoMax("0463")).toBe(true);
+  it("is unique under the 0477 repository maximum, and opens its own transaction with lock_timeout inside it, up and down", () => {
+    expect(isRepoMax("0477")).toBe(true);
     expect(countVersion("0463")).toBe(1);
     for (const f of [UP, DOWN]) {
       expect(f).toMatch(/^begin;$/m);

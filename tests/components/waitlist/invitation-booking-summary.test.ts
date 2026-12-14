@@ -25,7 +25,7 @@ describe("the summary on the page", () => {
     expect(html).toContain("is not counted as booked");
     expect(value(html, "declined")).toBe("3");
     expect(value(html, "expired")).toBe("4");
-    expect(html).toContain("Released — reason not recorded");
+    expect(html).toContain("Released without a recorded reason");
   });
   it("email opens and booking-page visits read Not tracked, and are not numbers", () => {
     const html = render();

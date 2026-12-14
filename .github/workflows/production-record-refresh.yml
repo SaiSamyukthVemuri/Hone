@@ -1,0 +1,247 @@
+# Production record refresh (Sam, 2026-12-13). Opens and maintains the ONE
+# batched record refresh PR, so the canonical guard's A7 bound (8 covered merges,
+# 72h) is never reached on main.
+#
+# A refresh is due at 6 receipt-covered merges after the recorded HEAD, or once
+# the oldest has waited 48h of wall-clock time. The record itself is written by
+# scripts/production-record/refresh.mjs from git alone; no model, no tokens.
+# Behaviour is tested in tests/scripts/production-record-refresh.test.ts.
+#
+# Runs on every push to main (to count merges), every 6 hours (to catch the
+# 48h lag on a quiet day) and by hand (dry_run publishes nothing). It never
+# runs on a pull request and never runs code from one: it checks out main.
+#
+# What it may do, and nothing else:
+#   - force-push (with lease) the one branch automation/production-record-refresh
+#   - open, retitle, re-describe or close the one PR from that branch into main
+# It never merges, approves, labels, comments, changes settings or touches any
+# other branch. The PR goes through branch protection, required checks and the
+# routine merge process like any record PR. Pushes and PRs made with a GitHub App
+# token DO start CI, which the workflow's own token would not.
+#
+# Credential: the FOURTH sanctioned one (CLAUDE.md section 5), pinned in
+# tests/ci/ci-config.test.ts. The GitHub App's private key is handed to exactly
+# two steps through one env entry each. Each mints its own short-lived
+# installation token scoped to this repository and to the permissions it needs:
+# the read step asks for contents, pull_requests and statuses READ, the publish
+# step for contents and pull_requests WRITE. Neither step runs repository code;
+# the node steps between them hold no credential, and the publish step re-reads
+# the open PR from GitHub rather than trusting a file they could have written.
+# Until the App is set up the
+# workflow plans, verifies and reports, and publishes nothing.
+#
+# Cost: about one runner-minute per run when nothing is due (checkout with full
+# history and one node script). When a refresh is due, add `npm ci` and the two
+# record suites, about three minutes. The refresh PR itself is record-only, so
+# PR CI runs only its docs and record lanes.
+name: Production record refresh
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Plan, render and verify, but push nothing and open no PR"
+        type: boolean
+        default: true
+
+# One run at a time, never cancelled: a cancelled publish could leave the
+# branch and the PR disagreeing. A queued run re-reads everything anyway.
+concurrency:
+  group: production-record-refresh
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    name: production record refresh
+    if: ${{ github.repository == 'SaiSamyukthVemuri/Hone' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      REFRESH_BRANCH: automation/production-record-refresh
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: main
+          # The batch, the receipts and the guard all read history.
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "24.22.1"
+          cache: "npm"
+
+      - name: Plan
+        id: plan
+        run: |
+          OUT="$RUNNER_TEMP/record-refresh"
+          mkdir -p "$OUT"
+          set +e
+          node scripts/production-record/refresh.mjs plan --out "$OUT/plan.json"
+          code=$?
+          set -e
+          if [ "$code" = 3 ]; then
+            echo "::error title=Record refresh needs a person::$(node -p 'require(process.argv[1]).blocked' "$OUT/plan.json")"
+            exit 1
+          fi
+          exit "$code"
+
+      - name: Read GitHub facts
+        id: read
+        env:
+          RECORD_REFRESH_APP_ID: ${{ vars.RECORD_REFRESH_APP_ID }}
+          RECORD_REFRESH_APP_KEY: ${{ secrets.RECORD_REFRESH_APP_KEY }}
+          REPO: ${{ github.repository }}
+        run: |
+          OUT="$RUNNER_TEMP/record-refresh"
+          set -euo pipefail
+          if [ -z "${RECORD_REFRESH_APP_KEY}" ] || [ -z "${RECORD_REFRESH_APP_ID}" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo '{"configured":false,"pr":null,"branch_head":null,"statuses":{}}' > "$OUT/facts.json"
+            echo "::notice title=Record refresh not set up::The GitHub App is not configured, so nothing will be published."
+            exit 0
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+          API="${GITHUB_API_URL:-https://api.github.com}"
+          b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          now=$(date +%s)
+          header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
+          payload=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "$RECORD_REFRESH_APP_ID" | b64url)
+          sig=$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign <(printf '%s\n' "$RECORD_REFRESH_APP_KEY") | b64url)
+          jwt="$header.$payload.$sig"
+          inst=$(curl -fsS -H "Authorization: Bearer $jwt" -H "Accept: application/vnd.github+json" "$API/repos/$REPO/installation" | jq -r .id)
+          token=$(jq -n --arg repo "${REPO#*/}" '{repositories:[$repo],permissions:{contents:"read",pull_requests:"read",statuses:"read"}}' \
+            | curl -fsS -X POST -H "Authorization: Bearer $jwt" -H "Accept: application/vnd.github+json" --data-binary @- "$API/app/installations/$inst/access_tokens" | jq -r .token)
+          echo "::add-mask::$token"
+          get() { curl -fsS -H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json" "$API/$1"; }
+          # The one open refresh PR, if any, and the branch head (a closed PR can leave it behind).
+          pr=$(get "repos/$REPO/pulls?state=open&base=main&head=${REPO%%/*}:$REFRESH_BRANCH&per_page=10" | jq -c 'if length == 0 then null else (sort_by(.number) | .[0] | {number, head: .head.sha}) end')
+          branch_head=$(get "repos/$REPO/git/matching-refs/heads/$REFRESH_BRANCH" | jq -r --arg r "refs/heads/$REFRESH_BRANCH" '[.[] | select(.ref == $r) | .object.sha][0] // ""')
+          if [ -n "$branch_head" ]; then
+            git -c core.hooksPath=/dev/null -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$token" | base64 -w0)" \
+              fetch --no-tags --quiet origin "+refs/heads/$REFRESH_BRANCH:refs/remotes/origin/$REFRESH_BRANCH"
+          fi
+          # The newest Vercel commit status of every merge in the batch.
+          statuses='{}'
+          for sha in $(jq -r '.batch[].sha' "$OUT/plan.json"); do
+            s=$(get "repos/$REPO/commits/$sha/statuses?per_page=100" | jq -c '[.[] | select(.context == "Vercel")][0] // null | if . == null then null else {state, updated_at} end')
+            statuses=$(jq -c --arg k "$sha" --argjson v "$s" '. + (if $v == null then {} else {($k): $v} end)' <<<"$statuses")
+          done
+          jq -n --argjson pr "$pr" --arg bh "$branch_head" --argjson st "$statuses" \
+            '{configured:true, pr:$pr, branch_head:(if $bh == "" then null else $bh end), statuses:$st}' > "$OUT/facts.json"
+
+      - name: Decide
+        id: decide
+        run: |
+          OUT="$RUNNER_TEMP/record-refresh"
+          set +e
+          node scripts/production-record/refresh.mjs action --plan "$OUT/plan.json" --facts "$OUT/facts.json" --out "$OUT/action.json"
+          code=$?
+          set -e
+          action=$(node -p 'require(process.argv[1]).action' "$OUT/action.json")
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+          echo "$action: $(node -p 'require(process.argv[1]).reason' "$OUT/action.json")"
+          if [ "$code" = 3 ]; then
+            echo "::error title=Record refresh needs a person::$(node -p 'require(process.argv[1]).reason' "$OUT/action.json")"
+            exit 1
+          fi
+          exit "$code"
+
+      - name: Render the refresh
+        id: render
+        if: ${{ steps.decide.outputs.action == 'create' || steps.decide.outputs.action == 'update' }}
+        run: |
+          OUT="$RUNNER_TEMP/record-refresh"
+          node scripts/production-record/refresh.mjs render --plan "$OUT/plan.json" --facts "$OUT/facts.json" --decision "$OUT/action.json" --out-dir "$OUT"
+          rendered=$(node -p 'require(process.argv[1]).rendered' "$OUT/render.json")
+          echo "rendered=$rendered" >> "$GITHUB_OUTPUT"
+          if [ "$rendered" != "true" ]; then
+            echo "::notice title=Record refresh deferred::$(node -p 'require(process.argv[1]).reason' "$OUT/render.json")"
+            exit 0
+          fi
+          git add -A docs/production
+          git -c user.name="production-record-refresh" -c user.email="production-record-refresh@users.noreply.github.com" \
+            commit --quiet --file "$OUT/commit-message.txt"
+          git show --stat HEAD
+
+      - name: Install dependencies
+        if: ${{ steps.render.outputs.rendered == 'true' }}
+        run: npm ci
+
+      # The oracle. Nothing is published unless the guard passes, in enforce
+      # mode, on the exact tree the PR will carry.
+      - name: Verify with the canonical guard
+        if: ${{ steps.render.outputs.rendered == 'true' }}
+        run: npx vitest run tests/docs/canonical-production-facts.test.ts tests/ci/pr-release-receipt.test.ts
+        env:
+          CANONICAL_FRESHNESS: enforce
+
+      - name: Publish
+        if: ${{ steps.read.outputs.configured == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run) && (steps.render.outputs.rendered == 'true' || steps.decide.outputs.action == 'close') }}
+        env:
+          RECORD_REFRESH_APP_ID: ${{ vars.RECORD_REFRESH_APP_ID }}
+          RECORD_REFRESH_APP_KEY: ${{ secrets.RECORD_REFRESH_APP_KEY }}
+          REPO: ${{ github.repository }}
+          ACTION: ${{ steps.decide.outputs.action }}
+        run: |
+          OUT="$RUNNER_TEMP/record-refresh"
+          set -euo pipefail
+          API="${GITHUB_API_URL:-https://api.github.com}"
+          b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          now=$(date +%s)
+          header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
+          payload=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "$RECORD_REFRESH_APP_ID" | b64url)
+          sig=$(printf '%s.%s' "$header" "$payload" | openssl dgst -sha256 -sign <(printf '%s\n' "$RECORD_REFRESH_APP_KEY") | b64url)
+          jwt="$header.$payload.$sig"
+          inst=$(curl -fsS -H "Authorization: Bearer $jwt" -H "Accept: application/vnd.github+json" "$API/repos/$REPO/installation" | jq -r .id)
+          token=$(jq -n --arg repo "${REPO#*/}" '{repositories:[$repo],permissions:{contents:"write",pull_requests:"write"}}' \
+            | curl -fsS -X POST -H "Authorization: Bearer $jwt" -H "Accept: application/vnd.github+json" --data-binary @- "$API/app/installations/$inst/access_tokens" | jq -r .token)
+          echo "::add-mask::$token"
+          auth=(-H "Authorization: Bearer $token" -H "Accept: application/vnd.github+json")
+          # Installed dependencies and the test run came after the read step, so the PR
+          # number is taken from GitHub again, never from a file alone: this step
+          # can only ever touch the one open PR from the refresh branch.
+          number=$(jq -r '.pr.number // ""' "$OUT/facts.json")
+          open=$(curl -fsS "${auth[@]}" "$API/repos/$REPO/pulls?state=open&base=main&head=${REPO%%/*}:$REFRESH_BRANCH&per_page=10" | jq -r 'sort_by(.number) | .[0].number // ""')
+          if [ "$open" != "$number" ]; then
+            echo "::error title=Record refresh changed under this run::The open refresh PR was #${number:-none} when read and is #${open:-none} now. Nothing was published; the next run redoes it."
+            exit 1
+          fi
+          if [ "$ACTION" = close ]; then
+            jq -n --arg reason "$(jq -r .reason "$OUT/action.json")" \
+              '{state:"closed", body:("Closed by the production record refresh workflow: " + $reason)}' \
+              | curl -fsS -X PATCH "${auth[@]}" --data-binary @- "$API/repos/$REPO/pulls/$number" > /dev/null
+            echo "Closed #$number"
+            exit 0
+          fi
+          # Lease on the branch head the read step saw ("" = must not exist), so
+          # a concurrent writer makes this run fail instead of being overwritten.
+          # No hook runs: the git config carries the token to any child process.
+          lease=$(jq -r '.branch_head // ""' "$OUT/facts.json")
+          outside=$(git diff --name-only HEAD~1 HEAD | grep -v '^docs/production/' || true)
+          if [ -n "$outside" ]; then
+            echo "::error title=Record refresh touches more than the record::$outside"
+            exit 1
+          fi
+          git -c core.hooksPath=/dev/null -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$token" | base64 -w0)" \
+            push --no-verify --force-with-lease="refs/heads/$REFRESH_BRANCH:$lease" origin "HEAD:refs/heads/$REFRESH_BRANCH"
+          title=$(cat "$OUT/pr-title.txt")
+          if [ -n "$number" ]; then
+            jq -n --arg t "$title" --rawfile b "$OUT/pr-body.md" '{title:$t, body:$b}' \
+              | curl -fsS -X PATCH "${auth[@]}" --data-binary @- "$API/repos/$REPO/pulls/$number" > /dev/null
+            echo "Updated #$number"
+          else
+            created=$(jq -n --arg t "$title" --rawfile b "$OUT/pr-body.md" --arg h "$REFRESH_BRANCH" \
+              '{title:$t, body:$b, head:$h, base:"main", maintainer_can_modify:true}' \
+              | curl -fsS -X POST "${auth[@]}" --data-binary @- "$API/repos/$REPO/pulls" | jq -r .html_url)
+            echo "Opened $created"
+          fi
