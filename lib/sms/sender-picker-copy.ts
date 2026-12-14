@@ -1,5 +1,3 @@
-import type { SenderRead } from "./sender-status";
-
 export const PICKER_CONSENT_VERSION = "sms_sender_owner_consent_v2";
 export const PICKER_CONSENT_WORDING = {
   testText: "Send one test text from this number to the mobile number I entered, which is my own. Message and data rates may apply.",
@@ -10,8 +8,10 @@ export const PICKER_CONSENT_WORDING = {
 export function pickerVisibility(
   tone: string,
   provisioning: "live" | "fake" | null,
+  canResume = false,
 ): "picker" | "already_has_sender" | "in_progress" | "unavailable" | "provisioning_off" {
   if (tone === "live") return "already_has_sender";
+  if (canResume) return provisioning === null ? "provisioning_off" : "picker";
   if (tone === "working") return "in_progress";
   if (tone !== "none" && tone !== "retired" && tone !== "attention") return "unavailable";
   return provisioning === null ? "provisioning_off" : "picker";
@@ -25,14 +25,7 @@ export type PickerActionState =
 
 export const PICKER_IDLE: PickerActionState = { ok: true, message: null };
 
-export type PickerResume = { phoneNumber: string; country: string; areaCode: string | null };
-
-export function resumableAttempt(read: SenderRead): PickerResume | null {
-  if (!read.ok || !read.sender) return null;
-  const s = read.sender;
-  if (s.status !== "error" || !s.phone_number || (s.country !== "US" && s.country !== "CA")) return null;
-  return { phoneNumber: s.phone_number, country: s.country, areaCode: s.requested_area_code };
-}
+export type PickerResume = { phoneNumber: string; country: "US" | "CA"; areaCode: string | null; method: "saved" | "claimed" };
 
 const WAITING_FOR_APPROVAL = {
   none: "Your studio's texts will start once the carrier approves this number. Until then no texts are sent to clients.",

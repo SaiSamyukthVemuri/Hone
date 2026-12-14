@@ -2,13 +2,14 @@
 export const WAITLIST_SMS_RECONSENT_VERSION = "waitlist_sms_reconsent_v4";
 export const WAITLIST_SMS_RECONSENT_VERSION_FIELD = "waitlist_sms_reconsent_version";
 export const WAITLIST_SMS_RECONSENT_SENDER_FIELD = "waitlist_sms_reconsent_sender";
+export const WAITLIST_SMS_RECONSENT_SENDER_PROOF_FIELD = "waitlist_sms_reconsent_sender_proof";
 
 export function waitlistSmsReconsentLabel(studio: string, senderNumber: string): string {
   return `Yes, ${studio} may text me from ${senderNumber} about its waitlist, and about any appointment it offers me from it.`;
 }
 
 export function waitlistTextsStartStep(studio: string, senderNumber: string): string {
-  return `Tick the box below and ask for a code. We never text a code to a phone that has ever replied STOP, even after a START: if you ever did, text START to ${senderNumber} to get ${studio}'s texts again, or choose email only.`;
+  return `Tick the box below and ask for a code. We never text a code to a phone that has ever replied STOP, even after a START. If you previously stopped ${studio}'s waitlist texts and still want them, text START to ${senderNumber}. You can also choose email only.`;
 }
 
 export function waitlistSmsReconsentDisclosure(studio: string, senderNumber: string): readonly string[] {
@@ -25,7 +26,7 @@ export function waitlistSmsReconsentWording(studio: string, senderNumber: string
 }
 
 export function waitlistSmsCodeRequestedMessage(senderNumber: string): string {
-  return `If this number can get texts from us, a code is on its way. We never text a code to a phone that has ever replied STOP; text START to ${senderNumber} to get texts again, or choose email only.`;
+  return `If a code arrives, enter it here. We never send a code to a phone that has ever replied STOP. If you previously stopped waitlist texts, you can text START to ${senderNumber}, or choose email only.`;
 }
 
 export function waitlistEmailOnlyWording(studio: string): string {

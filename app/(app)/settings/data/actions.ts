@@ -51,7 +51,7 @@ import {
 import { mergeReactionIntoChips } from "@/lib/observation-chips";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import {
-  blockAreasLabel,
+  exportBlockAreaColumns,
   type BlockArea,
   type Laterality,
 } from "@/lib/sessions/block-areas";
@@ -622,6 +622,9 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
   const electRows = mapExportRows(filteredElectrolysis, (rows) =>
     (rows as unknown as ElectRow[]).map((e) => {
       const b = e.block_id ? blocksById.get(e.block_id) : undefined;
+      const blockAreas = b
+        ? exportBlockAreaColumns(areasByBlock.get(b.id) ?? null, { primary_area: b.primary_area, side: b.side })
+        : { block_areas: null, block_areas_label: null };
       return {
         ...e,
         pulse_count: isNativeMachineBlock(b) ? null : e.pulse_count,
@@ -632,12 +635,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
         ).join("; "),
         block_primary_area: b?.primary_area ?? null,
         block_side: b?.side ?? null,
-        block_areas: b
-          ? blockAreasLabel(areasByBlock.get(b.id) ?? null, {
-              primary_area: b.primary_area,
-              side: b.side,
-            })?.replace(/ · /g, "; ") ?? null
-          : null,
+        block_areas: blockAreas.block_areas,
         block_custom_area_detail: b?.custom_area_detail ?? null,
         probe_key: b?.probe_key ?? null,
         probe_brand: b?.probe_brand ?? null,
@@ -647,6 +645,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
         probe_size_value: b?.probe_size_value ?? null,
         probe_length: b?.probe_length ?? null,
         probe_label: b?.probe_label ?? null,
+        block_areas_label: blockAreas.block_areas_label,
       };
     }),
   );

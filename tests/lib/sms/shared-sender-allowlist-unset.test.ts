@@ -79,7 +79,7 @@ const sendAll = async (studioId: string) => {
     studio: s as never, client: client as never, manageUrlFor: () => null,
   });
   const invitation = await sendWaitlistInvitationSms({
-    admin: admin(), studio: s, invitationId: "inv-1", invitationUrl: "https://hone.care/invitation/x", sleep: () => Promise.resolve(),
+    admin: admin(), studio: s, invitationId: "inv-1", invitationUrl: "https://hone.care/invitation/x", sleep: () => Promise.resolve(), nowMs: Date.parse("2026-10-08T19:00:00.000Z"),
   });
   const joinAck = await sendWaitlistJoinAckSms({ admin: admin(), studio: s, entryId: "entry-1", sleep: () => Promise.resolve() });
   return { reminder, invitation, joinAck };
@@ -94,11 +94,13 @@ describe("allowlist unset: a studio on the shared sender keeps texting (no stric
     expect(r.joinAck.state).toBe("accepted");
     expect(forms().map((f) => f.get("From"))).toEqual([SHARED_FROM, SHARED_FROM, SHARED_FROM]);
   });
-  it("Messaging Service form (production's): all three go through the service with no From", async () => {
+  it("Messaging Service form: all three include the service and the registered From", async () => {
     process.env.TWILIO_MESSAGING_SERVICE_SID = SERVICE;
     const r = await sendAll(STUDIO);
     expect([r.reminder.ok, r.invitation.state, r.joinAck.state]).toEqual([true, "accepted", "accepted"]);
-    expect(forms().map((f) => [f.get("MessagingServiceSid"), f.get("From")])).toEqual([[SERVICE, null], [SERVICE, null], [SERVICE, null]]);
+    expect(forms().map((f) => [f.get("MessagingServiceSid"), f.get("From")])).toEqual([
+      [SERVICE, SHARED_FROM], [SERVICE, SHARED_FROM], [SERVICE, SHARED_FROM],
+    ]);
   });
   it("control: the value OPS will set (this studio's id only) keeps this studio and silences another studio with no number of its own", async () => {
     process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO;

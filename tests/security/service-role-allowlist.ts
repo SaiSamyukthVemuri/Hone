@@ -50,6 +50,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "rpcAcrossStackSignatures(admin, \"studio_sms_pause_state\", [{ p_studio_id: studioId }])",
   },
   {
+    path: "lib/billing/appointment-card-guard.ts",
+    purpose: "HON-255: read a visit's card charge attempts (and its charts, deleted ones included) so a second card charge, or deleting a chart that holds card money, is refused.",
+    why: "Read-only. Called only after the owner-gated prepare action, the session-payment executor, or the delete action has resolved the studio server-side and proved the session is visible. A deleted chart's payment must still be seen, and a staff practitioner deleting a chart has no RLS read on payment attempts. Every query is scoped by the server-derived studio id and by the appointment or session id; it writes nothing and returns only a verdict.",
+    scopeGuard: ".eq(\"studio_id\", args.studioId)",
+  },
+  {
     path: "lib/portal/presentation-server.ts",
     purpose: "Render only published client portal copy, or the owner's classic-portal choice, for one studio.",
     why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only that studio's published copy and classic flag; service_role cannot select the draft column.",
@@ -65,14 +71,14 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/(app)/settings/integrations/text-messaging/actions.ts",
     purpose:
       "HON-93 (e) owner number picker: the sole application caller of 0191's claim / lease / finalize / fail commands, through createProvisioningStore.",
-    why: "0191's provisioning commands are `security definer` with EXECUTE granted to service_role ALONE, so no browser role reaches them. Every action resolves the studio and the acting practitioner server-side via getCurrentPractitionerWithStudio() and refuses a non-owner before any provider or database call; the form supplies a country, an area code, a number, a Messaging Service id and the owner's own test number, never a studio_id, user_id or role. The claim re-derives membership AND owner role from (studio_id, user_id) and keeps one live sender per studio. The admin client is passed only to createProvisioningStore, to createOwnerConsentRecorder (0429's record_studio_sms_sender_owner_consent, service_role only, which re-derives the active owner and stores no phone number; a failed write refuses the claim) and, after a successful setup with the LIVE provider only, to syncStudioCampaignBinding for the same server-derived studio id (HON-93 slice 3: a read of the live sender and a checked_at-guarded record_studio_sms_campaign_binding write, or for a toll-free number (HON-219) an updated_at-guarded record_studio_sms_sender_registration write, service_role only); it is never returned. This file performs no table DML.",
+    why: "0191 grants provisioning commands to service_role only. Every action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The claim re-derives the active owner and keeps one live sender per studio. A saved setup retry rereads the matching sender through the owner's session and the service-only registration snapshot. It uses the stored service ID server-side and runs the existing adoption checks and test text. The same studio scope applies to 0429 consent and verification. Successful live setup runs the campaign check, which uses checked_at-guarded campaign evidence or the updated_at-guarded toll-free registration write. This file performs no table DML.",
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
     path: "app/(app)/settings/integrations/text-messaging/page.tsx",
     purpose:
       "HON-93 slice 4: whether the owner's active number is APPROVED, from 0423's resolve_approved_studio_sms_sender, so the card never says a number is sending while its carrier campaign is pending.",
-    why: "0423 joins the service-only campaign bindings and is granted to service_role ALONE, so no session client can ask it. The page calls requirePractitionerWithStudio() and refuses a non-owner before any read; the sender row the card shows is still read through the owner's own session client. The admin client is used once, as resolveStudioSmsSender(createAdminClient(), studio.id) for the server-derived studio id, and only the derived approved / pending / unknown reaches the page. No table read or write.",
+    why: "The page calls requirePractitionerWithStudio() and refuses non-owners before reading the sender through the owner's session. The admin reader uses the server-derived studio for the approval verdict and reconciles recovery with the same sender row. The 0226 read rechecks the owner and returns the bound number of an unfinished claim. The page passes the safe recovery fields to the picker and keeps the service ID server-side. The admin client executes only definer reads.",
     scopeGuard: "requirePractitionerWithStudio",
   },
   {
@@ -832,8 +838,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "lib/billing/payment-receipt-view.ts",
-    purpose: "HON-140: read one succeeded card attempt and its studio, client and card last four to show the receipt in Hone, read-only.",
-    why: "Same reads the receipt sender makes (the attempt, card and studio rows are not member-readable in full). The loader refuses any viewer whose server-derived role is not owner before its first read, scopes the attempt by id, studio_id and client_id, and writes nothing.",
+    purpose: "Read-only receipt documents for individual card attempts and receipt periods.",
+    why: "Both loaders require an owner before reading. The single view scopes the attempt by id, studio and client. The period view reads attempts under owner RLS in the same scope. Identity and card last-four lookups are scoped to the studio and client, plus Stripe mode for cards. Neither loader writes.",
     scopeGuard: '.eq("studio_id", args.studioId)',
   },
   {

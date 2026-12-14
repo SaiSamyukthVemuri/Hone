@@ -349,8 +349,8 @@ describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happe
       sms_consent_at: r.sms_consent_at?.toISOString() ?? null,
       sms_opted_out_at: r.sms_opted_out_at?.toISOString() ?? null,
     }) === null;
-  const read = async (q: UserQuery, sender: string) =>
-    (await q(`select * from public.waitlist_start_reply_entries($1)`, [sender])).rows as Row[];
+  const read = async (q: UserQuery, sender: string, phone = PHONE) =>
+    (await q(`select * from public.waitlist_start_reply_entries($1, $2)`, [sender, phone])).rows as Row[];
   const verify = async (q: UserQuery, id: string) => {
     await q(`set local session_replication_role = replica`);
     await q(`update public.new_client_waitlist_entries set mobile_verified_at = now() where id = $1`, [id]);
@@ -368,7 +368,8 @@ describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happe
       await q(`update public.new_client_waitlist_entries set status = 'removed', removed_at = now(), removed_by_practitioner_id = $2 where id = $1`, [removed, A.practitionerId]);
       await q(`set local session_replication_role = origin`);
       await entry(q, B);
-      const rows = await read(q, OWN_SENDER.A);
+      const rows: Row[] = [];
+      for (const phone of [PHONE, "+16045550612", "+16045550613", "+16045550614"]) rows.push(...(await read(q, OWN_SENDER.A, phone)));
       expect(rows.every((r) => r.studio_id === A.studioId)).toBe(true);
       const byPhone = Object.fromEntries(rows.map((r) => [r.phone, r]));
       expect(byPhone[PHONE]).toMatchObject({ email_only: false });
@@ -382,6 +383,33 @@ describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happe
       expect((await read(q, OWN_SENDER.A)).find((r) => r.phone === PHONE)).toMatchObject({ email_only: true });
     });
   });
+  it("only the replying phone's entries, matched as delivery normalizes it", async () => {
+    await rolledBack(async (q) => {
+      await entry(q, A, "(604) 555-0611");
+      await entry(q, A, "+16045550612");
+      const rows = await read(q, OWN_SENDER.A, PHONE);
+      expect(rows.map((r) => r.phone)).toEqual(["(604) 555-0611"]);
+      expect(await read(q, OWN_SENDER.A, "not a phone")).toEqual([]);
+    });
+  });
+  it("1001 other open entries at the studio: the replying phone's entry is still found, inside PostgREST's 1000-row cap (review P2)", async () => {
+    await rolledBack(async (q) => {
+      await q(`set local session_replication_role = replica`);
+      await q(
+        `insert into public.new_client_waitlist_entries
+           (id, studio_id, name, email, phone, status, source, joined_at, joined_at_provenance, sms_consent_at, sms_consent_source, sms_consent_text_version)
+         select gen_random_uuid(), $1, 'Cap Row', 'cap-' || g || '@harness.local', '+1604556' || lpad(g::text, 4, '0'), 'waiting',
+                'public_booking', now() - interval '2 days', 'form', now() - interval '2 days', 'public_form', 'waitlist_sms_operational_v2'
+           from generate_series(1, 1001) g`,
+        [A.studioId],
+      );
+      await q(`set local session_replication_role = origin`);
+      await entry(q, A);
+      const rows = (await q(`select * from public.waitlist_start_reply_entries($1, $2) limit 1000`, [OWN_SENDER.A, PHONE])).rows as Row[];
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ studio_id: A.studioId, phone: PHONE, email_only: false });
+    });
+  });
   it("a number no studio holds, or the shared number: nothing", async () => {
     await rolledBack(async (q) => {
       await entry(q, A);
@@ -391,7 +419,7 @@ describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happe
   });
   it("service_role only", async () => {
     for (const role of ["anon", "authenticated"]) {
-      const r = await adminQuery(`select has_function_privilege($1, 'public.waitlist_start_reply_entries(text)', 'execute') as ok`, [role]);
+      const r = await adminQuery(`select has_function_privilege($1, 'public.waitlist_start_reply_entries(text, text)', 'execute') as ok`, [role]);
       expect(r.rows[0].ok, role).toBe(false);
     }
   });

@@ -572,7 +572,7 @@ describe("an obsolete setup is rendered from the RECORDING, never from today's c
 // ---------------------------------------------------------------------------
 describe("a stored machine that cannot be used says so", () => {
   const WHY =
-    "Room 1 demo was taken out of service. Choose a replacement — nothing is selected for you.";
+    "Room 1 demo was taken out of service. Choose a replacement. Nothing is selected for you.";
   // DATABASE_PERSISTENCE deliberately: with NO_PERSISTENCE the status line
   // takes its "no. <reason>" branch and never prints "nothing yet" at all, so
   // the assertions below would hold whatever the component did. The control at

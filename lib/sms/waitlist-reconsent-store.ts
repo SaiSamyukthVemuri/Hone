@@ -156,7 +156,14 @@ export async function recordEmailOnly(
   }
 }
 
-export type WaitlistTextChoice = { ok: true; emailOnly: boolean } | { ok: false };
+export type WaitlistTextChoice = { ok: true; emailOnly: boolean; agreementSender?: string } | { ok: false };
+
+async function readTextsAgreementSender(db: Db, scope: { studioId: string; entryId: string }): Promise<{ ok: true; sender: string | null } | { ok: false }> {
+  const { data, error } = await db.rpc("waitlist_sms_texts_agreement_sender", { p_studio_id: scope.studioId, p_entry_id: scope.entryId });
+  if (error && smsStackObjectAbsent(error as never, "waitlist_sms_texts_agreement_sender")) return { ok: true, sender: null };
+  if (error || (data !== null && typeof data !== "string")) return { ok: false };
+  return { ok: true, sender: data };
+}
 
 export function waitlistTextChoiceReader(
   db: Db,
@@ -170,6 +177,9 @@ export function waitlistTextChoiceReader(
       if (!entry) return { ok: false };
       const s = await readReconsentState(db, { studioId: scope.studioId, entryId: entry.entryId });
       if (!s.ok) return s.notApplied ? { ok: true, emailOnly: false } : { ok: false };
-      return { ok: true, emailOnly: s.emailOnly };
+      if (s.emailOnly) return { ok: true, emailOnly: true };
+      const agreed = await readTextsAgreementSender(db, { studioId: scope.studioId, entryId: entry.entryId });
+      if (!agreed.ok) return { ok: false };
+      return agreed.sender === null ? { ok: true, emailOnly: false } : { ok: true, emailOnly: false, agreementSender: agreed.sender };
     })().catch((): WaitlistTextChoice => ({ ok: false }));
 }

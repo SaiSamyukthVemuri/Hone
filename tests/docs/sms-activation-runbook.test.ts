@@ -74,3 +74,18 @@ describe("rolling back past #2015 after 0428: the precondition is the operator p
     for (const text of [row(), rollback()]) expect(text).toContain("refused (55000)");
   });
 });
+
+describe("a STOP Hone could not record has a retry and a manual step", () => {
+  it("names the inbound URL's 5xx retry override and the critical alert's by-hand hold", () => {
+    expect(RUNBOOK).toContain("#rc=3&rp=ct,5xx");
+    expect(RUNBOOK).toMatch(/Critical \(paged\)[\s\S]*record_sms_stop_holds\('<MessageSid>'/);
+  });
+});
+
+describe("quiet hours cover waitlist invitations, not confirmations or join texts", () => {
+  it("says an invitation in quiet hours is email only, never texted later, and names the skip", () => {
+    expect(RUNBOOK).toMatch(/A waitlist invitation issued outside the window goes by \*\*email only\*\*/);
+    expect(RUNBOOK).toContain("`skipped` / `quiet_hours` and is never sent later");
+    expect(RUNBOOK).toMatch(/Booking confirmations and waitlist join acknowledgements stay immediate/);
+  });
+});
