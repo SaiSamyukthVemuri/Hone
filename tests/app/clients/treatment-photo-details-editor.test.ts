@@ -23,7 +23,9 @@ it("opens an independent editable note on a finalized photo and displays the ori
     act(() => host.querySelector("button")?.click());
     const note = host.querySelector("textarea")!;
     expect(note.value).toBe("");
-    const photoType = [...host.querySelectorAll("select")].find((select) => select.closest("label")?.textContent?.startsWith("Photo type"))!;
+    const selects = [...host.querySelectorAll("select")];
+    expect(selects.map((select) => select.labels?.[0]?.textContent)).toEqual(["Photo type", "Side"]);
+    const photoType = selects.find((select) => select.labels?.[0]?.textContent === "Photo type")!;
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(note, "Gallery note\nSecond line");
       note.dispatchEvent(new Event("input", { bubbles: true }));

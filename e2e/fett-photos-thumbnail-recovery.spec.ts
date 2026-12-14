@@ -517,9 +517,11 @@ test("grid preview opener keeps focus when note refresh commits after close", as
   };
   await page.route(pattern, handler);
   try {
-    await dialog.getByRole("button", { name: "Add note", exact: true }).click();
-    await dialog.getByPlaceholder("Add a note for this photo…").fill(note);
-    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    const edit = dialog.getByRole("button", { name: "Edit photo details", exact: true });
+    await expect(edit).toBeVisible({ timeout: T });
+    await edit.click();
+    await dialog.getByLabel("Internal notes", { exact: true }).fill(note);
+    await dialog.getByRole("button", { name: "Save details", exact: true }).click();
     await expect.poll(() => heldNote, { timeout: T }).toBe(true);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
