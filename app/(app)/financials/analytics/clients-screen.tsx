@@ -73,11 +73,11 @@ const COLUMNS: ReadonlyArray<{ key: string; label: string; sort?: ClientSort; al
   { key: "followup", label: "Follow-up" },
 ];
 
-function followUp(r: ClientsTableRow): string {
+export function followUp(r: ClientsTableRow): string {
   const parts: string[] = [];
   if (r.hasNextBooking === false) parts.push("No next booking");
   if (r.beyondUsual === true) parts.push("Beyond usual interval");
-  return parts.length ? parts.join(", ") : r.hasNextBooking === null ? "Not available" : "—";
+  return parts.length ? parts.join(", ") : r.hasNextBooking === null ? "Not available" : "None";
 }
 
 export function ClientsScreen({ view, params, clients, notices, practitionerOptions, format }: ClientsScreenProps) {
