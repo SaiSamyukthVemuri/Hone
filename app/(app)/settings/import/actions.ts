@@ -249,8 +249,7 @@ export async function confirmImportAction(
     .select("id")
     .single();
   if (reviewedBatchId && batchErr?.code === "23505") {
-    // Only the request that clears this confirmed rollback may retry the insert.
-    // The existing audit trigger retains the void and its reversal.
+    // Constraint: only the request that clears this confirmed rollback may retry; the audit trigger keeps the void.
     const retry = await supabase
       .from("import_batches")
       .update({ voided_at: null, voided_by: null, void_reason: null })
@@ -297,8 +296,7 @@ export async function confirmImportAction(
     .insert(clientInserts)
     .select("id, name, email, phone, date_of_birth");
   if (clientErr || !createdClients) {
-    // These SQLSTATE classes confirm the entire INSERT statement rolled back.
-    // For transport and unknown errors it may have committed without a response.
+    // Constraint: only SQLSTATE classes 22, 23 and 40 prove the INSERT rolled back; others may have committed.
     const rolledBack = /^(22|23|40)[0-9A-Z]{3}$/.test(clientErr?.code ?? "");
     if (!rolledBack) {
       return { ok: false, error: "Could not confirm whether clients were imported. Check the client list before retrying or contact support." };
