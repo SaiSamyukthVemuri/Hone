@@ -107,7 +107,8 @@ describe("production portal renderer", () => {
     expect(overview).toContain("1 form to complete");
     expect(overview).not.toContain("1 completed form");
   });
-  it("distinguishes an unsigned treatment consent from a signed current version", async () => {
+  it.each([false, true])("distinguishes an unsigned treatment consent from a signed current version (classic=%s)", async (classic) => {
+    data.presentation = classic ? null : defaultPortalPresentation();
     const signed = await show("records");
     expect(signed).toContain("Signed current version");
     expect(signed).not.toContain("Review and sign");
