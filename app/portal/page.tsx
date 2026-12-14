@@ -890,30 +890,28 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
       <PortalDocuments kind={kind} studioId={session.studioId} clientId={session.clientId} />
     </Suspense>
   );
+  const signedTreatmentConsents = signedConsentTemplates.filter((t) => t.treatmentState === "signed");
+  const signedTreatmentConsentSummary = signedTreatmentConsents.length > 0 && (
+    <section className="rounded-xl border border-line bg-surface p-5">
+      <h3 className="font-serif text-xl">Current treatment consent</h3>
+      <ul className="mt-2 divide-y divide-line">
+        {signedTreatmentConsents.map((template) => (
+          <li key={template.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+            <span>{template.title}</span>
+            <span>{TREATMENT_CONSENT_STATUS_LABEL.signed} · v{template.version}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
   if (presentation) {
-    const signedTreatmentConsents = signedConsentTemplates.filter((t) => t.treatmentState === "signed");
     return (
       <PortalHomeLayout
         presentation={presentation}
         profile={profile}
         notifications={notifications}
         openHold={openHold}
-        forms={<>
-          {signedTreatmentConsents.length > 0 && (
-            <section className="rounded-xl border border-line bg-surface p-5">
-              <h3 className="font-serif text-xl">Current treatment consent</h3>
-              <ul className="mt-2 divide-y divide-line">
-                {signedTreatmentConsents.map((template) => (
-                  <li key={template.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
-                    <span>{template.title}</span>
-                    <span>{TREATMENT_CONSENT_STATUS_LABEL.signed} · v{template.version}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-          {documents("forms")}
-        </>}
+        forms={<>{signedTreatmentConsentSummary}{documents("forms")}</>}
         receipts={documents("receipts")}
         recentVisits={recentVisits}
         repeatService={repeatService}
@@ -970,6 +968,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
           {care}
           {records}
           {payment}
+          {signedTreatmentConsentSummary}
           {documents("forms")}
           {documents("receipts")}
           {profile}
