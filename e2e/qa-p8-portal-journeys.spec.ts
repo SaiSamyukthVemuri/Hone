@@ -75,10 +75,11 @@ test.describe("QA Phase 8 portal journeys", () => {
     await expect(page.locator("select[name=referral_source]")).toHaveCount(0);
   });
 
-  test("new client verifies once and saves independent choices when confirming", async ({ page }) => {
+  test("new client verifies once and saves independent choices when confirming", async ({ page, baseURL }) => {
     const seed = await seedE2eStudio();
     await sql(`update public.studios set booking_steps_v6_enabled = true, send_confirmation_sms = false where id = $1`, [seed.studioId]);
-    const email = `qa-p8-new-${randomUUID().slice(0, 8)}@harness.local`;
+    const email = process.env.HONE_E2E_PORTAL_SIGNUP_MAILBOX;
+    if (!email || !baseURL) throw new Error("The isolated signup mailbox and app origin are required.");
 
     await page.goto(`/book/${seed.slug}`);
     await page.getByRole("button", { name: /new client/i }).click();
@@ -92,14 +93,15 @@ test.describe("QA Phase 8 portal journeys", () => {
     await page.getByRole("button", { name: "Continue with email" }).click();
     await expect(page.getByRole("heading", { name: "Check your email", exact: true })).toBeVisible();
 
-    let link = "";
-    await expect.poll(() => {
-      const rec = readResendLedger(mark, { to: email }).find((r) => (r.hrefs ?? []).some((h) => h.includes("/portal/signup/")));
-      link = rec?.hrefs?.find((h) => h.includes("/portal/signup/")) ?? "";
-      return link;
-    }, { timeout: 20_000 }).not.toBe("");
-    await page.goto(new URL(link).pathname);
-    await page.getByRole("button", { name: /continue/i }).click();
+    const acceptedMail = () => readResendLedger(mark, { to: email }).filter((mail) => mail.mode === "success");
+    await expect.poll(() => acceptedMail().length, { timeout: 20_000 }).toBe(1);
+    const hrefs = acceptedMail()[0]?.hrefs ?? [];
+    expect(hrefs.length, "one signup link in the accepted synthetic email").toBe(1);
+    const link = new URL(hrefs[0]);
+    expect(link.origin, "signup targets the isolated application").toBe(baseURL);
+    expect(/^\/portal\/signup\/[A-Za-z0-9_-]{43}$/.test(link.pathname)).toBe(true);
+    await page.goto(link.pathname);
+    await page.getByRole("button", { name: "Continue booking", exact: true }).click();
     await expect(page).toHaveURL(/\/visit\/finish\?hold=/, { timeout: 20_000 });
 
     const clients = await sql<{ id: string; n: number }>(
@@ -126,7 +128,7 @@ test.describe("QA Phase 8 portal journeys", () => {
         where a.studio_id = $1 and a.client_id = $2`, [seed.studioId, clientId],
     )).toEqual([{ sms: true, referral_source: "instagram", marketing: false }]);
 
-    await page.goto(new URL(link).pathname);
+    await page.goto(link.pathname);
     await page.getByRole("button", { name: "Continue booking" }).click();
     await expect(page.getByRole("heading", { name: /already been used|used/i }), "a sign-up link works once").toBeVisible();
   });

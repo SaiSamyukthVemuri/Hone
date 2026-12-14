@@ -124,6 +124,12 @@ test.describe("Portal V6 booking steps", () => {
       expect(rows).toEqual([{ status: "confirmed", notes: note }]);
       const consumed = await sql<{ n: number }>(`select count(*)::int n from public.public_booking_holds where client_id = $1 and consumed_at is not null`, [clientId]);
       expect(consumed[0].n).toBe(1);
+      await expect(page.getByRole("link", { name: "Manage this visit" })).toHaveAttribute("href", /\/manage\//);
+      if (vp.name === "desktop") {
+        await page.getByRole("link", { name: "Go to my portal" }).click();
+        await expect(page.getByTestId("studio-portal")).toBeVisible();
+        await expect(page.getByTestId("portal-open-hold")).toHaveCount(0);
+      }
     });
   }
 

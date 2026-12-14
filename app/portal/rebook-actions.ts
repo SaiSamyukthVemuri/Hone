@@ -5,6 +5,7 @@ import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-n
 import { notificationClientName } from "@/lib/notifications/client-name";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { requirePortalSessionForAction } from "@/lib/portal/session";
 import {
@@ -800,9 +801,14 @@ export async function bookAnotherAppointmentAction(
   }
 
   await postCommit("portal_rebook_revalidate_threw", undefined, () => {
-    revalidatePath("/portal");
-    revalidatePath("/calendar");
-    revalidatePath("/calendar/upcoming");
+    const revalidateBookingViews = () => {
+      revalidatePath("/portal");
+      revalidatePath("/calendar");
+      revalidatePath("/calendar/upcoming");
+    };
+    // Constraint: A same-response refresh sees the consumed hold and unmounts the confirmation.
+    if (stepsRequired) after(revalidateBookingViews);
+    else revalidateBookingViews();
   });
 
   const selfServicePolicy = clientSelfServicePolicyFromStudio(studio);

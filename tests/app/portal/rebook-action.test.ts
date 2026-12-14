@@ -18,6 +18,7 @@ const INACTIVE_SERVICE = "77777777-7777-4777-8777-777777777777";
 const OTHER_LOCAL_SERVICE = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const PRACTITIONER_ID = "88888888-8888-4888-8888-888888888888";
 const APPOINTMENT_ID = "99999999-9999-4999-8999-999999999999";
+const HOLD_ID = "12121212-1212-4121-8121-121212121212";
 const SLUG = "waitlisted-studio";
 const FREE_CONSULT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const PAID_CONSULT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -43,6 +44,7 @@ const smsCalls: Array<{
 }> = [];
 const throwIn = new Set<string>();
 const revalidated: string[] = [];
+const postResponse: Array<() => void | Promise<void>> = [];
 let scannedDates: string[] = [];
 const rangeCalls: Array<{ dates: string[]; durationMinutes: number }> = [];
 const scenario = {
@@ -218,7 +220,21 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
     return { data: rows, error: null };
   }
   if (table === "public_booking_holds") {
-    return { data: [], error: null };
+    if (f.id !== HOLD_ID || f.studio_id !== SESSION_STUDIO || f.client_id !== SESSION_CLIENT) {
+      return { data: [], error: null };
+    }
+    return {
+      data: {
+        id: HOLD_ID, studio_id: SESSION_STUDIO, client_id: SESSION_CLIENT,
+        service_id: SERVICE_ID, practitioner_id: PRACTITIONER_ID,
+        starts_at: START_ISO, ends_at: new Date(START.getTime() + 45 * 60_000).toISOString(),
+        expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
+      },
+      error: null,
+    };
+  }
+  if (table === "client_intake_forms" && f.studio_id === SESSION_STUDIO && f.client_id === SESSION_CLIENT) {
+    return { data: { responses: {} }, error: null };
   }
   if (table === "appointments") {
     if (scenario.historyReadError) return { data: null, error: scenario.historyReadError };
@@ -330,7 +346,7 @@ const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string, args: Record<string, unknown>) => {
     rpcs.push({ fn, args });
-    if (fn !== "create_public_appointment") return { data: null, error: null };
+    if (fn !== "create_public_appointment" && fn !== "confirm_public_booking_hold") return { data: null, error: null };
     if (scenario.commandError) return { data: null, error: scenario.commandError };
     const created = scenario.commandResult === "created";
     return {
@@ -359,6 +375,9 @@ vi.mock("@/lib/portal/session", () => ({
       ? { ok: true as const, session: s }
       : { ok: false as const, code: "session_expired" as const, error: expired };
   },
+}));
+vi.mock("next/server", () => ({
+  after: (task: () => void | Promise<void>) => { postResponse.push(task); },
 }));
 vi.mock("next/cache", () => ({
   revalidatePath: (path: string) => {
@@ -518,6 +537,7 @@ beforeEach(() => {
   scannedDates = [];
   smsCalls.length = 0;
   revalidated.length = 0;
+  postResponse.length = 0;
   throwIn.clear();
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
   Object.assign(scenario, {
@@ -968,6 +988,37 @@ describe("the portal confirmation follows the studio's cancel/reschedule flags",
     }
   }
 });
+describe("booking confirmation route revalidation", () => {
+  const paths = ["/portal", "/calendar", "/calendar/upcoming"];
+
+  it("returns a held booking and its management link before revalidating the now-consumed finish page", async () => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    const out = await bookAnotherAppointmentAction(form({ holdId: HOLD_ID, notes: "Synthetic proof" }));
+    expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID, manageUrl: expect.stringMatching(/\/manage\//) });
+    expect(rpcs.filter((rpc) => rpc.fn === "confirm_public_booking_hold")).toEqual([expect.objectContaining({
+      args: expect.objectContaining({ p_hold_id: HOLD_ID, p_client_id: SESSION_CLIENT, p_notes: "Synthetic proof" }),
+    })]);
+    expect(revalidated).toEqual([]);
+    expect(postResponse).toHaveLength(1);
+    await postResponse[0]();
+    expect(revalidated).toEqual(paths);
+  });
+
+  it("does not revalidate failed held bookings and keeps the existing immediate legacy refresh", async () => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    scenario.commandResult = "time_unavailable";
+    expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }))).toMatchObject({ ok: false, code: "slot_taken" });
+    expect(revalidated).toEqual([]);
+    expect(postResponse).toHaveLength(0);
+
+    scenario.policyFlags = {};
+    scenario.commandResult = "created";
+    expect(await bookAnotherAppointmentAction(form())).toMatchObject({ ok: true });
+    expect(revalidated).toEqual(paths);
+    expect(postResponse).toHaveLength(0);
+  });
+});
+
 describe("a committed booking survives every downstream failure", () => {
   it("reports `disabled` when the studio switched confirmations off", async () => {
     scenario.sendConfirmationEmails = false;
