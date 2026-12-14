@@ -1,196 +1,255 @@
 import type { ComponentProps } from "react";
 import { ClientAppointmentTimeline } from "@/components/client-appointment-timeline";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
-import { formatStudioDateTime } from "@/lib/clients/last-visit";
-import {
-  AreaSummaries,
-  FromLastVisitForToday,
-  hasFromLastVisitContent,
-} from "@/components/last-session-summary";
+import { FromLastVisitForToday, hasFromLastVisitContent } from "@/components/last-session-summary";
 import { PendingLink } from "@/components/pending-link";
-import { PROFILE_PANEL } from "@/components/profile-panel";
-import { ElectrolysisEntryRow, LaserEntryRow } from "@/components/entry-row";
-import { SessionTimeline } from "@/components/session-timeline";
+import { PROFILE_TEXT_ACTION, ProfilePanel } from "@/components/profile-panel";
+import { ElectrolysisEntryList, LaserEntryList } from "@/components/session-timeline";
 import { TreatmentTimeCard } from "@/components/treatment-time-card";
-import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
-import type { LastSessionSummary } from "@/lib/sessions/clinical-summary";
-import type { ElectrolysisEntry, LaserEntry, Session } from "@/lib/types/database";
+import { buttonClasses } from "@/components/ui/button";
+import { CONTROL_COMPACT_FINE_POINTER, FOCUS_RING, cx } from "@/components/ui/control-base";
+import { formatReceiptAmount } from "@/lib/billing/receipt-document";
+import { receiptViewHref } from "@/lib/billing/receipt-view-href";
+import { formatTimeForStudio, type TimeFormat } from "@/lib/booking/tz";
+import { formatStudioDate } from "@/lib/clients/last-visit";
+import { apilusModalityLabel } from "@/lib/constants";
+import { buildLastSessionSummary, type ClinicalSummaryBlock, type LastSessionSummary } from "@/lib/sessions/clinical-summary";
+import type { MachineSetupRead } from "@/lib/sessions/machine-setup-line";
+import { reactionLabelsFromChips } from "@/lib/sessions/reaction-unified";
+import { sessionPerformerName, sessionRecordedByName, type AttributionPractitioner } from "@/lib/supabase/queries";
+import { formatMinutes } from "@/lib/treatment-time/format";
+import type { TimelineAttachments, TimelinePage, TimelineRow } from "./session-timeline-data";
 
-type LastTreatment = Pick<Session, "id" | "started_at" | "modality" | "price_paid_cents"> & {
-  electrolysis_entries: ElectrolysisEntry[];
-  laser_entries: LaserEntry[];
-};
-
-export type SessionsTabProps = {
+type Props = {
   clientId: string;
   timeZone: string;
+  timeFormat: TimeFormat;
   isOwner: boolean;
   formatPrice: (cents: number) => string;
   treatmentTime: ComponentProps<typeof TreatmentTimeCard>;
   clinicalHistoryUnavailable: boolean;
-  lastTreatment: LastTreatment | null;
-  lastTreatmentPerformer: string | null;
-  lastTreatmentSummary: LastSessionSummary | null;
-  newestSessionId: string | null;
   preClientWatchPlan: LastSessionSummary | null;
-  appointmentTimeline: ComponentProps<typeof ClientAppointmentTimeline>["rows"];
-  walkIns: ComponentProps<typeof SessionTimeline>["sessions"];
-  attributionRoster: ComponentProps<typeof SessionTimeline>["practitioners"];
+  timeline: TimelinePage;
+  attachments: TimelineAttachments | null;
+  blocksBySession: ReadonlyMap<string, readonly ClinicalSummaryBlock[]>;
+  machineSetups: ReadonlyMap<string, MachineSetupRead>;
+  attributionRoster: ReadonlyArray<AttributionPractitioner>;
 };
 
-export function SessionsTab({
-  clientId,
-  timeZone,
-  isOwner,
-  formatPrice,
-  treatmentTime,
-  clinicalHistoryUnavailable,
-  lastTreatment,
-  lastTreatmentPerformer,
-  lastTreatmentSummary,
-  newestSessionId,
-  preClientWatchPlan,
-  appointmentTimeline,
-  walkIns,
-  attributionRoster,
-}: SessionsTabProps) {
+const SESSION_STATUS = {
+  draft: { label: "Draft", classes: "bg-amber-100 text-amber-950 dark:bg-amber-950/60 dark:text-amber-200" },
+  finalized: { label: "Finalized", classes: "bg-emerald-100 text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-200" },
+  void: { label: "Voided", classes: "bg-surface-sunken text-fg-muted" },
+  needsCharting: { label: "Needs charting", classes: "bg-amber-100 text-amber-950 dark:bg-amber-950/60 dark:text-amber-200" },
+} as const;
+
+const TIMELINE_TEXT_ACTION = cx(PROFILE_TEXT_ACTION, CONTROL_COMPACT_FINE_POINTER);
+
+function unique(values: Array<string | null | undefined>): string[] {
+  const cleaned = values.flatMap((value) => value?.trim() || []);
+  return [...new Set(cleaned)];
+}
+
+function Fact({ label, lines, fallback }: { label: string; lines: string[]; fallback: string }) {
   return (
-    <div data-testid="profile-sessions-tab" className="flex w-full min-w-0 flex-col gap-5">
-      <div className="flex min-w-0 flex-col gap-5">
-        <TreatmentTimeCard {...treatmentTime} />
-
-        <section data-testid="sessions-last-treatment" className={cx(PROFILE_PANEL, "flex flex-col")}>
-          <div className="mb-4 min-w-0">
-            <h2 className="text-lg font-semibold tracking-tight text-fg">Last charted treatment</h2>
-            <p className="mt-0.5 text-xs leading-snug text-fg-muted">What we did last time</p>
-          </div>
-          {clinicalHistoryUnavailable ? (
-            <ClinicalUnavailableNotice testId="sessions-last-treatment-unavailable" />
-          ) : lastTreatment ||
-            (preClientWatchPlan &&
-              hasFromLastVisitContent(preClientWatchPlan)) ? (
-            <div className="flex flex-col">
-              {lastTreatment ? (
-                <>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-fg-muted">
-                    <span>{formatStudioDateTime(lastTreatment.started_at, timeZone)}</span>
-                    {lastTreatmentPerformer && <span>· {lastTreatmentPerformer}</span>}
-                    <span className="rounded-full bg-surface-sunken px-2 py-0.5 text-[11px] capitalize text-fg">{lastTreatment.modality}</span>
-                    {isOwner && lastTreatment.price_paid_cents != null &&
-                      ` · Session price ${formatPrice(lastTreatment.price_paid_cents)}`}
-                  </div>
-                  {lastTreatment.id !== newestSessionId && (
-                    <p className="mt-1 text-xs text-fg-muted">
-                      Most recent charted treatment. A newer session has no
-                      treatment details yet.
-                    </p>
-                  )}
-                  {lastTreatmentSummary &&
-                  lastTreatmentSummary.areas.length > 0 ? (
-                    <div className="mt-3">
-                      <AreaSummaries summary={lastTreatmentSummary} />
-                    </div>
-                  ) : (
-                    <LastSessionEntries
-                      modality={lastTreatment.modality}
-                      electrolysisEntries={lastTreatment.electrolysis_entries}
-                      laserEntries={lastTreatment.laser_entries}
-                    />
-                  )}
-                  <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
-                    <PendingLink
-                      href={`/clients/${clientId}/sessions/${lastTreatment.id}`}
-                      pendingLabel="Opening session…"
-                      className={cx("inline-flex items-center min-h-[44px] min-w-[44px] text-[13px] font-medium text-fg", TEXT_LINK_FEEDBACK)}
-                    >
-                      Open session <span aria-hidden className="ml-1">↗</span>
-                    </PendingLink>
-                  </div>
-                </>
-              ) : (
-                <p className="text-sm text-fg-muted">No charted treatments yet.</p>
-              )}
-              {preClientWatchPlan &&
-                hasFromLastVisitContent(preClientWatchPlan) && (
-                  <div className="-mx-4 -mb-4 mt-4 md:-mx-5 md:-mb-[18px]">
-                    <FromLastVisitForToday
-                      summary={preClientWatchPlan}
-                      attached
-                    />
-                  </div>
-                )}
-            </div>
-          ) : (
-            <p className="text-sm text-fg-muted">No charted treatments yet.</p>
-          )}
-        </section>
-
-        <ClientAppointmentTimeline clientId={clientId} rows={appointmentTimeline} />
-
-        {walkIns.length > 0 && (
-          <details data-testid="sessions-without-appointment" className="group/walkins py-[9px]">
-            <summary className="flex min-h-[44px] cursor-pointer list-none items-center [&::-webkit-details-marker]:hidden">
-              <h2 className="text-[13px] font-semibold text-fg">
-                <span aria-hidden className="mr-1 inline-block text-fg-muted transition-transform group-open/walkins:rotate-90">▸</span>
-                Sessions without an appointment ({walkIns.length})
-              </h2>
-            </summary>
-            <div className="mt-3">
-              <SessionTimeline
-                clientId={clientId}
-                sessions={walkIns}
-                practitioners={attributionRoster}
-                timeZone={timeZone}
-              />
-            </div>
-          </details>
-        )}
-      </div>
+    <div className="min-w-0">
+      <dt className="mb-1 text-[11px] font-medium text-fg-muted">{label}</dt>
+      <dd className="text-sm leading-snug text-fg [overflow-wrap:anywhere]">
+        {lines.length > 0 ? lines.map((line) => <span className="block" key={line}>{line}</span>) : fallback}
+      </dd>
     </div>
   );
 }
 
-function LastSessionEntries({
-  modality,
-  electrolysisEntries,
-  laserEntries,
-}: {
-  modality: "electrolysis" | "laser";
-  electrolysisEntries: ElectrolysisEntry[];
-  laserEntries: LaserEntry[];
-}) {
-  if (modality === "electrolysis") {
-    if (electrolysisEntries.length === 0) {
-      return null;
-    }
-    const sorted = [...electrolysisEntries].sort(
-      (a, b) =>
-        new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
-    );
-    return (
-      <ul className="mt-4 flex flex-col gap-2">
-        {sorted.map((e) => (
-          <li key={e.id}>
-            <ElectrolysisEntryRow entry={e} />
-          </li>
-        ))}
-      </ul>
-    );
-  }
-  if (laserEntries.length === 0) {
-    return null;
-  }
-  const sorted = [...laserEntries].sort(
-    (a, b) =>
-      new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+function TreatmentRow({ row, props }: { row: TimelineRow; props: Props }) {
+  const { clientId, timeZone, timeFormat, attributionRoster, blocksBySession, machineSetups, attachments, isOwner } = props;
+  const { session, appointment } = row;
+  const blocks = session ? blocksBySession.get(session.id) ?? [] : [];
+  const legacyEntries = session?.electrolysis_entries.filter((entry) => !entry.block_id) ?? [];
+  const laserEntries = session?.laser_entries ?? [];
+  const summary = buildLastSessionSummary({ blocks, machineSetups, nextSessionNote: null });
+  const areaNames = unique([
+    ...summary.areas.map((area) => area.name),
+    ...legacyEntries.flatMap((entry) => entry.areas?.length ? entry.areas : [entry.area]),
+    ...laserEntries.map((entry) => entry.zone),
+  ]);
+  const settings = unique([
+    ...summary.areas.map((area) => {
+      const line = [area.settingsLine, area.probeLine].filter(Boolean).join(" · ");
+      return line && summary.areas.length > 1 ? `${area.name} · ${line}` : line;
+    }),
+    ...legacyEntries.map((entry) => [
+      entry.apilus_modality ? apilusModalityLabel(entry.apilus_modality) : null,
+      entry.energy_level != null ? `EL ${entry.energy_level}` : null,
+      entry.machine_frequency,
+    ].filter(Boolean).join(" · ")),
+    ...laserEntries.map(({ equipment_params }) => {
+      const { fluence, pulse_width, spot_size } = equipment_params ?? {};
+      return [
+        typeof fluence === "string" && fluence ? `Fluence ${fluence}` : null,
+        typeof pulse_width === "string" && pulse_width ? `Pulse ${pulse_width}` : null,
+        typeof spot_size === "string" && spot_size ? `Spot ${spot_size}` : null,
+      ].filter(Boolean).join(" · ");
+    }),
+  ]);
+  const responses = unique([
+    ...summary.areas.map((area) => {
+      const response = [area.toleranceLine, area.reactionLine].filter(Boolean).join(" · ");
+      return response && summary.areas.length > 1 ? `${area.name} · ${response}` : response;
+    }),
+    ...legacyEntries.flatMap((entry) => reactionLabelsFromChips(entry.observation_chips)),
+    ...laserEntries.flatMap((entry) => [entry.observation_notes, entry.ejection_results]),
+  ]);
+  const timed = [...blocks, ...legacyEntries].flatMap(({ minutes_performed }) =>
+    minutes_performed !== null && Number.isFinite(minutes_performed) && minutes_performed >= 0 ? [minutes_performed] : [],
   );
+  const started = Date.parse(row.started_at);
+  const actualMinutes = elapsedMinutes(row.started_at, session?.ended_at);
+  const scheduledMinutes = elapsedMinutes(appointment?.starts_at, appointment?.ends_at);
+  const duration = timed.length > 0 ? formatMinutes(timed.reduce((sum, minutes) => sum + minutes, 0))
+    : actualMinutes !== null ? formatMinutes(actualMinutes)
+      : scheduledMinutes !== null ? `${formatMinutes(scheduledMinutes)} scheduled` : null;
+  const attribution = session ?? (appointment?.practitioner_id ? {
+    practitioner_id: appointment.practitioner_id, performed_by_practitioner_id: null,
+  } : null);
+  const performer = attribution ? sessionPerformerName(attribution, attributionRoster) : null;
+  const recorder = session ? sessionRecordedByName(session, attributionRoster) : null;
+  const modality = session?.modality ?? appointment?.service_modality;
+  const kind = modality === "electrolysis" ? "Electrolysis" : modality === "laser" ? "Laser" : null;
+  const title = appointment?.service_name ?? kind ?? "Treatment appointment";
+  const status = SESSION_STATUS[session?.record_status ?? (session ? "draft" : "needsCharting")];
+  const chartHref = session ? `/clients/${clientId}/sessions/${session.id}`
+    : `/clients/${clientId}/sessions/new?appointment_id=${encodeURIComponent(row.id)}`;
+  const chartLabel = session ? session.record_status === "draft" ? "Resume chart" : "Open chart" : "Chart session";
+  const attachmentCount = session && attachments?.photos ? attachments.photos.get(session.id) ?? 0 : null;
+  const appointmentId = session?.appointment_id ?? appointment?.id;
+  const cardPayments = session && isOwner ? attachments?.payments?.cards?.get(session.id) ?? [] : [];
+  const visitPayments = row.showVisitPayments && appointmentId && isOwner ? attachments?.payments?.visits?.get(appointmentId) ?? [] : [];
+  const unavailablePayments = isOwner && ((session && attachments?.payments?.cards === null)
+    || (row.showVisitPayments && attachments?.payments?.visits === null));
+  const recordedPrice = isOwner && session?.price_paid_cents != null ? props.formatPrice(session.price_paid_cents) : null;
+  const entryCount = (session?.electrolysis_entries.length ?? 0) + laserEntries.length;
+  const clinicalFallback = props.clinicalHistoryUnavailable ? "Unavailable" : "Not recorded";
+
   return (
-    <ul className="mt-4 flex flex-col gap-2">
-      {sorted.map((e) => (
-        <li key={e.id}>
-          <LaserEntryRow entry={e} />
-        </li>
-      ))}
-    </ul>
+    <li data-testid="session-timeline-row" className="grid min-w-0 gap-2 sm:grid-cols-[112px_minmax(0,1fr)] sm:gap-4">
+      <div className="flex items-baseline gap-2 sm:flex-col sm:gap-0 sm:pt-4">
+        <time dateTime={row.started_at} className="text-sm font-semibold text-fg">{formatStudioDate(row.started_at, timeZone)}</time>
+        {Number.isFinite(started) && <span className="text-xs text-fg-muted">{formatTimeForStudio(new Date(started), timeZone, timeFormat)}</span>}
+      </div>
+      <article className="min-w-0 overflow-hidden rounded-lg border border-line bg-surface">
+        <header className="flex flex-wrap items-start justify-between gap-2 px-4 py-3.5">
+          <div className="min-w-0">
+            <h3 className="text-base font-semibold leading-tight text-fg [overflow-wrap:anywhere]">{title}</h3>
+            <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-fg-muted">
+              {kind && kind !== title && <span>{kind}</span>}
+              {duration && <span className="whitespace-nowrap">{duration}</span>}
+              {performer && <span>{performer}</span>}
+              {recorder && <span>Recorded by {recorder}</span>}
+            </p>
+            {session?.record_origin === "legacy" && (
+              <p className="mt-1 text-xs text-fg-muted">
+                Legacy record{session.legacy_classification === "ambiguous" ? " · Completion unverified" : ""}
+              </p>
+            )}
+          </div>
+          <span className={cx("rounded-full px-2.5 py-1 text-xs font-medium", status.classes)}>{status.label}</span>
+        </header>
+        {session && (
+          <dl className="grid gap-3 border-t border-line px-4 py-3.5 md:grid-cols-2 xl:grid-cols-3">
+            <Fact label="Treatment areas" lines={areaNames.length ? [areaNames.join(" · ")] : []} fallback={clinicalFallback} />
+            <Fact label="Machine settings" lines={settings} fallback={clinicalFallback} />
+            <Fact label="Treatment response" lines={responses} fallback={clinicalFallback} />
+          </dl>
+        )}
+        {session && entryCount > 0 && (
+          <details className="border-t border-line px-4">
+            <summary className={cx("min-h-[44px] cursor-pointer py-3 text-xs font-medium text-fg-muted", FOCUS_RING)}>
+              Recorded entries ({entryCount})
+            </summary>
+            <div className="pb-3">
+              {session.modality === "electrolysis" ? <ElectrolysisEntryList entries={session.electrolysis_entries} />
+                : <LaserEntryList entries={session.laser_entries} />}
+            </div>
+          </details>
+        )}
+        {(cardPayments.length > 0 || visitPayments.length > 0 || unavailablePayments || recordedPrice) && (
+          <div className="border-t border-line px-4 py-2 text-sm" data-testid="session-timeline-payments">
+            {[...cardPayments, ...visitPayments].map((payment) => (
+              <div key={payment.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-fg-muted">{payment.label}</span>
+                {payment.amount && <span className="whitespace-nowrap font-medium tabular-nums text-fg">
+                  {formatReceiptAmount(payment.amount.cents, payment.amount.currency)}
+                </span>}
+                {payment.receiptId && session && (
+                  <PendingLink href={receiptViewHref(clientId, payment.receiptId, session.id)} className={TIMELINE_TEXT_ACTION} pendingLabel="Opening the receipt…">View receipt</PendingLink>
+                )}
+              </div>
+            ))}
+            {cardPayments.length === 0 && visitPayments.length === 0 && recordedPrice && (
+              <p className="py-2 text-fg-muted">Recorded session price <span className="font-medium text-fg">{recordedPrice}</span></p>
+            )}
+            {unavailablePayments && <p className="py-2 text-xs text-fg-muted">Some payment details are unavailable.</p>}
+          </div>
+        )}
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-3">
+            {session && attachmentCount !== null && attachmentCount > 0 && (
+              <PendingLink href={`/clients/${clientId}?tab=photos&photo_session=${encodeURIComponent(session.id)}`} className={TIMELINE_TEXT_ACTION} pendingLabel="Opening session photos…">
+                {attachmentCount} {attachmentCount === 1 ? "photo" : "photos"}
+              </PendingLink>
+            )}
+            {session && attachmentCount === 0 && <span className="text-xs text-fg-muted">No photos</span>}
+            {session && attachmentCount === null && <span className="text-xs text-fg-muted">Photo count unavailable</span>}
+            {appointment?.postcare_email_sent_at && (
+              <span className="text-xs text-fg-muted">
+                Postcare sent {formatStudioDate(appointment.postcare_email_sent_at, timeZone)}
+                {appointment.postcare_email_send_attempts > 1 ? ` · ${appointment.postcare_email_send_attempts} attempts` : ""}
+              </span>
+            )}
+          </div>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {appointment && <PendingLink href={`/calendar/${appointment.id}`} className={TIMELINE_TEXT_ACTION} pendingLabel="Opening the appointment…">Open appointment</PendingLink>}
+            <PendingLink href={chartHref} className={buttonClasses({ variant: "secondary", className: CONTROL_COMPACT_FINE_POINTER })} pendingLabel="Opening session…">{chartLabel}</PendingLink>
+          </div>
+        </footer>
+      </article>
+    </li>
+  );
+}
+
+function elapsedMinutes(start: string | null | undefined, end: string | null | undefined): number | null {
+  const started = Date.parse(start ?? "");
+  const ended = Date.parse(end ?? "");
+  return Number.isFinite(started) && ended > started ? Math.round((ended - started) / 60_000) : null;
+}
+
+export function SessionsTab(props: Props) {
+  const { clientId, treatmentTime, timeline, clinicalHistoryUnavailable, preClientWatchPlan } = props;
+  const pageHref = (page: number) => `/clients/${clientId}?tab=sessions&sessions_page=${page}#sessions-timeline-heading`;
+  return (
+    <div data-testid="profile-sessions-tab" className="flex w-full min-w-0 flex-col gap-5">
+      <TreatmentTimeCard {...treatmentTime} />
+      {preClientWatchPlan && hasFromLastVisitContent(preClientWatchPlan) && <FromLastVisitForToday summary={preClientWatchPlan} />}
+      <section aria-labelledby="sessions-timeline-heading" data-testid="sessions-treatment-timeline" className="grid min-w-0 gap-3">
+        <h2 id="sessions-timeline-heading" className="text-lg font-semibold tracking-tight text-fg">Treatment timeline</h2>
+        {clinicalHistoryUnavailable && <ClinicalUnavailableNotice testId="sessions-treatment-timeline-unavailable" />}
+        {timeline.rows.length > 0 ? (
+          <ol className="grid gap-3.5">{timeline.rows.map((row) => <TreatmentRow key={row.session ? `chart:${row.id}` : `visit:${row.id}`} row={row} props={props} />)}</ol>
+        ) : !clinicalHistoryUnavailable && (
+          <ProfilePanel title="No treatments recorded yet" />
+        )}
+        {timeline.pages > 1 && (
+          <nav aria-label="Treatment timeline pages" className="flex flex-wrap items-center justify-between gap-2 text-xs text-fg-muted">
+            <span>Page {timeline.page} of {timeline.pages}</span>
+            <div className="flex flex-wrap gap-2">
+              {timeline.page > 1 && <PendingLink className={buttonClasses({ variant: "secondary" })} href={pageHref(timeline.page - 1)} pendingLabel="Opening treatment timeline page…">Newer visits</PendingLink>}
+              {timeline.page < timeline.pages && <PendingLink className={buttonClasses({ variant: "secondary" })} href={pageHref(timeline.page + 1)} pendingLabel="Opening treatment timeline page…">Earlier visits</PendingLink>}
+            </div>
+          </nav>
+        )}
+      </section>
+      {timeline.otherAppointments.length > 0 && <ClientAppointmentTimeline clientId={clientId} rows={timeline.otherAppointments} />}
+    </div>
   );
 }

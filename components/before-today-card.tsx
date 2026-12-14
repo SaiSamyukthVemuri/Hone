@@ -1,3 +1,4 @@
+import { displayArea } from "@/lib/sessions/display-area";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SectionLabel } from "@/components/ui/section-label";
@@ -239,7 +240,7 @@ function ImportedMemoryBlock({ importedMemory }: { importedMemory: ImportedMemor
                   <span>· {m.dateLabel}</span>
                   {m.treatmentAreaText && (
                     <span className="font-medium text-neutral-700 dark:text-neutral-300">
-                      · Imported area: {m.treatmentAreaText}
+                      · Imported area: {displayArea(m.treatmentAreaText)}
                     </span>
                   )}
                 </div>

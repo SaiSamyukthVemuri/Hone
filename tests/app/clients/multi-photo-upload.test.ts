@@ -4,7 +4,7 @@ import path from "node:path";
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
-const MGR = read("app/(app)/clients/[id]/images/TreatmentImagesManager.tsx");
+const MGR = read("app/(app)/clients/[id]/images/PhotoUploadForm.tsx");
 const ACTION =
   read("app/(app)/clients/[id]/images/actions.ts") + "\n" + read("app/(app)/clients/[id]/images/sign-treatment-image.ts");
 describe("UI: multi-select + per-file processing (no all-or-nothing, no silent loss)", () => {
