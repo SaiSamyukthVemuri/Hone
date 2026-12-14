@@ -227,10 +227,11 @@ begin
     return 0;
   end if;
   -- Appointment sends claim the appointment even when the outbound delivery ledger cannot record a row.
-  -- An unknown delivery may have reached Twilio before its response was lost.
+  -- A claimed waitlist message can be in flight, and an unknown delivery may have reached Twilio.
   if not exists (
        select 1 from public.sms_outbound_messages m where m.studio_id = v_studio
-         and (m.provider_message_sid is not null or m.status = 'unknown')
+         and (m.provider_message_sid is not null or m.status = 'unknown'
+           or (m.status = 'claimed' and m.purpose in ('waitlist_invitation', 'waitlist_join_acknowledgement')))
      )
      and not exists (
        select 1 from public.appointments a where a.studio_id = v_studio
