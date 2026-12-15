@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { refreshTollFreeVerificationAction, startTollFreeVerificationAction } from "./actions";
@@ -13,6 +13,13 @@ const TwilioComplianceEmbed = dynamic(
 
 type Session = { sessionId: string; sessionToken: string };
 
+const verificationPath = "/settings/integrations/text-messaging";
+const subscribe = () => () => {};
+function hasVerificationDocument() {
+  const request = performance.getEntriesByType("navigation")[0];
+  return request ? new URL(request.name).pathname === verificationPath : true;
+}
+
 const PATHWAYS = [
   { value: "sole_proprietor", label: "I work for myself (sole proprietor)" },
   { value: "business", label: "My studio is a registered business" },
@@ -20,6 +27,7 @@ const PATHWAYS = [
 
 export function TollFreeVerification({ canSubmit }: { canSubmit: boolean }) {
   const router = useRouter();
+  const direct = useSyncExternalStore(subscribe, hasVerificationDocument, () => true);
   const [pathway, setPathway] = useState<string>("");
   const [session, setSession] = useState<Session | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -57,7 +65,9 @@ export function TollFreeVerification({ canSubmit }: { canSubmit: boolean }) {
   return (
     <div data-testid="toll-free-verification" className="flex flex-col gap-4 rounded-lg border border-line p-5">
       <h3 className="text-sm font-semibold">Verify the toll-free number</h3>
-      {canSubmit ? (
+      {canSubmit && !direct ? (
+        <a className="underline" href={verificationPath}>Open the secure verification page</a>
+      ) : canSubmit ? (
         <>
           <p className="text-sm">
             Carriers approve a toll-free number before it can text clients. Answer a few questions about your studio here; Hone
