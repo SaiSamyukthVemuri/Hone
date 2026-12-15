@@ -73,8 +73,10 @@ export async function checkFirstVisitCard(setupIntentId: string): Promise<"pendi
   try {
     const scope = await getFirstVisitCapability();
     if (!scope) return "rejected";
+    const config = await loadFirstVisitCardConfig(scope.studioId);
+    if (config.kind !== "ready") return "rejected";
     const admin = createAdminClient();
-    const attempt = await admin.from("first_visit_card_attempts").select("hold_id,stripe_account_id,stripe_livemode")
+    const attempt = await admin.from("first_visit_card_attempts").select("hold_id,stripe_livemode")
       .eq("hold_id", scope.holdId).eq("studio_id", scope.studioId).eq("client_id", scope.clientId)
       .eq("stripe_livemode", inferStripeLivemode()).eq("setup_intent_id", setupIntentId).maybeSingle();
     if (attempt.error) return "pending";
@@ -88,7 +90,7 @@ export async function checkFirstVisitCard(setupIntentId: string): Promise<"pendi
       .eq("event_type", "setup_intent.succeeded").not("processed_at", "is", null)
       .eq("payload_summary->>terminalRejection", "true")
       .eq("payload_summary->>setupIntentId", setupIntentId)
-      .eq("payload_summary->>stripeAccountId", attempt.data.stripe_account_id)
+      .eq("payload_summary->>stripeAccountId", config.stripeAccountId)
       .eq("payload_summary->>stripeLivemode", String(attempt.data.stripe_livemode))
       .limit(1);
     return !rejected.error && rejected.data?.length ? "rejected" : "pending";
