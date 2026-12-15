@@ -133,12 +133,11 @@ export function DashboardCheckoutEntry({
     : finalCents;
   const freeVisit = feeDraft?.referenceCents === 0;
   const reviewCard = method === "stripe" && !freeVisit && finalCents !== 0;
+  const reviewWaiver = !freeVisit && (method === "waived" || finalCents === 0);
   const reviewCardLabel = finalCents === null
     ? "Finish visit and review card charge"
     : `Finish visit and review card charge · ${formatMoney(finalCents, currency)}`;
-  const confirmLabel = method === "waived" || finalCents === 0
-    ? "Confirm fee waiver"
-    : method === "still_owes" ? "Record amount owed"
+  const confirmLabel = method === "still_owes" ? "Record amount owed"
     : confirmationCents === null ? "Confirm payment" : `Confirm payment · ${formatMoney(confirmationCents, currency)}`;
 
   return (
@@ -151,7 +150,7 @@ export function DashboardCheckoutEntry({
           buttonClassName={buttonClassName}
           checkout={newPayment || existingOutcome ? {
             visitLabel,
-            confirmLabel: reviewCard ? reviewCardLabel : undefined,
+            confirmLabel: reviewWaiver ? "Finish visit and review fee waiver" : reviewCard ? reviewCardLabel : undefined,
             onOpen: openCheckout,
             onCancel: () => { ++quoteRequest.current; setDialogOpen(false); },
             onCompleted: () => {
@@ -181,7 +180,10 @@ export function DashboardCheckoutEntry({
                   disabled={busy}
                   stripeUnavailable={stripeUnavailable}
                 />
-                {!reviewCard && <button
+                {reviewWaiver && <p role="status" className="mt-3 text-sm text-neutral-700 dark:text-neutral-300">
+                  Confirm the waiver on the next screen. No payment is taken here.
+                </p>}
+                {!reviewCard && !reviewWaiver && <button
                   type="button"
                   disabled
                   className="mt-4 min-h-[44px] cursor-not-allowed rounded-md border border-neutral-300 px-4 text-sm opacity-60 dark:border-neutral-700"

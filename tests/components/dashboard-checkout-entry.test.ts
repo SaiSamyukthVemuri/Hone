@@ -124,6 +124,34 @@ describe("checkout for a confirmed dashboard visit", () => {
       referenceCents: 9000, finalFee: "75.50", received: "50.25", reason: "Agreed visit fee",
     });
   });
+  it.each(["explicit waiver", "zero final fee"] as const)("offers one clear next action for %s and leaves settlement for review", async outcome => {
+    loadQuote.mockResolvedValue({ referenceCents: 9000, currency: "cad" });
+    complete.mockResolvedValue({ ok: true });
+    await render("confirmed", past, "chargeable", "no_card");
+    await click("Checkout");
+    if (outcome === "explicit waiver") {
+      await click("Fee waived");
+    } else {
+      const input = host.querySelector<HTMLInputElement>('[data-testid="checkout-final-fee"]')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "0.00");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    expect(host.textContent).toContain("Confirm the waiver on the next screen. No payment is taken here.");
+    expect([...host.querySelectorAll("button")].some(b => b.textContent === "Confirm fee waiver")).toBe(false);
+    expect(button("Finish visit and review fee waiver").disabled).toBe(false);
+    expect(complete).not.toHaveBeenCalled();
+    expect(checkout()).toBeNull();
+    await click("Finish visit and review fee waiver");
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect([...complete.mock.calls[0][0].entries()]).toEqual([["appointment_id", appointmentId]]);
+    expect(checkout()?.getAttribute("data-appointment")).toBe(appointmentId);
+    expect(checkout()?.getAttribute("data-method")).toBe(outcome === "explicit waiver" ? "waived" : "paid_e_transfer");
+    if (outcome === "zero final fee") {
+      expect(JSON.parse(checkout()!.getAttribute("data-draft")!).finalFee).toBe("0.00");
+    }
+  });
   it("honours a fresh zero quote even if the cached roster showed a chargeable visit", async () => {
     loadQuote.mockResolvedValue({ referenceCents: 0, currency: "cad" });
     complete.mockResolvedValue({ ok: true });
@@ -148,8 +176,9 @@ describe("checkout for a confirmed dashboard visit", () => {
     await click("Still owes");
     expect(button("Record amount owed").disabled).toBe(true);
     await click("Fee waived");
-    expect(button("Confirm fee waiver").disabled).toBe(true);
-    await click("Finish visit");
+    expect([...host.querySelectorAll("button")].some(b => b.textContent === "Confirm fee waiver")).toBe(false);
+    expect(button("Finish visit and review fee waiver").disabled).toBe(false);
+    await click("Finish visit and review fee waiver");
     expect(host.querySelector('[role="alertdialog"]')?.textContent).toContain("Could not complete.");
     expect(refresh).not.toHaveBeenCalled();
     expect(checkout()).toBeNull();

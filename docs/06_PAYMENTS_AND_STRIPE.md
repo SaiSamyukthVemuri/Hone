@@ -215,7 +215,7 @@ Change amount never copies the abandoned amount into the shared checkout fee dra
 
 Record only: the catalog comment on 0187's settlement retire function says it is the only cancellation path for a session-payment attempt. That is no longer true; `cancelReadySessionPaymentAction` is a second `ready -> cancelled` writer, and it does not take the appointment settlement advisory lock. Both writers only move `ready` to `cancelled`, so the race is harmless. 0187 is applied and frozen, so its comment is not edited.
 
-On the dashboard, the card handoff reads **Finish visit and review card charge · $Z**, where $Z is the Final fee entered in the dialog.
+On the dashboard, the card handoff reads **Finish visit and review card charge · $Z**, where $Z is the Final fee entered in the dialog. Selecting **Fee waived** or reducing a positive booked fee to zero shows **Finish visit and review fee waiver** instead. The first step completes the visit only. Confirm the waiver and enter any required reason in the next checkout dialog. No payment is collected by finishing the visit.
 
 ```
 client opens /portal -> "Add card" entry
