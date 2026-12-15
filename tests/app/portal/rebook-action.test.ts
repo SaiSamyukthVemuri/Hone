@@ -1257,11 +1257,21 @@ describe("studio-managed appointments close portal booking", () => {
   });
 });
 describe("portal slots at a capacity studio come from eligible practitioners", () => {
-  it("asks the shared loader for the Any available union of the booked service", async () => {
-    scenario.policyFlags = { practitioner_capacity_enabled: true };
+  it("asks the shared loader for the Any available union where the hold confirms it", async () => {
+    scenario.policyFlags = { practitioner_capacity_enabled: true, booking_steps_v6_enabled: true };
     const out = await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
     expect(out.ok).toBe(true);
     expect(rangeCalls.at(-1)).toMatchObject({ capacity: true, anyAvailableServiceId: SERVICE_ID });
+    await loadPortalRebookNextAvailableAction({ serviceId: SERVICE_ID, fromDate: todayInTz(scenario.timezone) });
+    expect(rangeCalls.at(-1)).toMatchObject({ capacity: true, anyAvailableServiceId: SERVICE_ID });
+  });
+  it("keeps studio-wide slots for the legacy flow, whose confirmation rechecks studio-wide", async () => {
+    scenario.policyFlags = { practitioner_capacity_enabled: true };
+    const out = await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
+    expect(out.ok).toBe(true);
+    expect(rangeCalls.at(-1)?.anyAvailableServiceId).toBeNull();
+    await loadPortalRebookNextAvailableAction({ serviceId: SERVICE_ID, fromDate: todayInTz(scenario.timezone) });
+    expect(rangeCalls.at(-1)?.anyAvailableServiceId).toBeNull();
   });
   it("keeps studio-wide hours when capacity is off", async () => {
     await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });

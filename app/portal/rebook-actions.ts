@@ -252,6 +252,14 @@ async function resolvePortalService(
   return { ok: true, service };
 }
 
+// Constraint: the union is offered only where confirmation resolves it under the hold lock.
+function holdPathServiceId(
+  ctx: { studio: Studio; scopedFirstVisit: boolean },
+  serviceId: string,
+): string | null {
+  return ctx.studio.booking_steps_v6_enabled === true || ctx.scopedFirstVisit ? serviceId : null;
+}
+
 function publicStudioShape(studio: Studio) {
   return {
     id: studio.id,
@@ -289,7 +297,7 @@ export async function loadPortalRebookSlotsAction(params: {
     bufferMinutes: studio.buffer_minutes,
     serviceDurationMinutes: service.service.default_duration_minutes,
     practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
-    anyAvailableServiceId: service.service.id,
+    anyAvailableServiceId: holdPathServiceId(resolved.ctx, service.service.id),
   }, [params.date]);
   if (!range.ok) {
     logRebookError("portal_rebook_slot_read_failed", { studioId: studio.id });
@@ -335,7 +343,7 @@ export async function loadPortalRebookNextAvailableAction(params: {
       bufferMinutes: studio.buffer_minutes,
       serviceDurationMinutes: service.service.default_duration_minutes,
       practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
-      anyAvailableServiceId: service.service.id,
+      anyAvailableServiceId: holdPathServiceId(resolved.ctx, service.service.id),
     },
     dates,
     new Date(),
