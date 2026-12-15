@@ -62,6 +62,7 @@ import { isConsultationService } from "@/lib/booking/consultation";
 import { loadOpenHold, otherClientsHoldReservations } from "@/lib/booking/holds";
 import { dueTodayLine } from "@/lib/booking/visit-display";
 import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
+import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
 import { MARKETING_CONSENT_FIELD, parseMarketingConsent } from "@/lib/booking/marketing-consent";
@@ -717,11 +718,14 @@ export async function bookAnotherAppointmentAction(
     });
   }
 
-  const intake = await postCommit<{ id: string; url: string } | null>(
-    "portal_rebook_intake_threw",
-    null,
-    () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin }),
-  );
+  // Constraint: a studio that does not ask for the intake online gets no intake link or request.
+  const intake = parseBookingIntakePolicy(studio.booking_intake_policy) === "not_requested"
+    ? null
+    : await postCommit<{ id: string; url: string } | null>(
+        "portal_rebook_intake_threw",
+        null,
+        () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin }),
+      );
 
   const sendClientConfirmation = async (): Promise<ConfirmationEmailStatus> => {
     let status: ConfirmationEmailStatus = "disabled";

@@ -33,7 +33,8 @@ const reads: Read[] = [];
 const rpcs: Rpc[] = [];
 const emails: Array<{ kind: string; to: string }> = [];
 const practitionerRow: { display_name: string | null; email: string } = { display_name: "Chloe", email: "chloe@studio.test" };
-const confirmationPayloads: Array<{ practitionerDisplayName: string | null }> = [];
+const confirmationPayloads: Array<{ practitionerDisplayName: string | null; intakeUrl?: string | null }> = [];
+let intakesIssued = 0;
 const notifications: Array<{ clientId: string; appointmentId: string }> = [];
 const slotCalls: Array<{ dateStr: string; durationMinutes: number }> = [];
 const smsCalls: Array<{
@@ -69,7 +70,7 @@ const scenario = {
   studioReadError: null as { code: string } | null,
   studioMissing: false,
   sendConfirmationEmails: true,
-  policyFlags: {} as Record<string, boolean>,
+  policyFlags: {} as Record<string, boolean | string>,
   admissionMode: null as string | null,
   admissionSetAt: null as string | null,
   admissionReadError: null as { code: string } | null,
@@ -466,6 +467,7 @@ vi.mock("@/lib/sms/send-appointment", () => ({
 vi.mock("@/lib/intake/queries", () => ({
   ensureIntakeForClient: async () => {
     if (throwIn.has("intake")) throw new TypeError("intake blew up");
+    intakesIssued += 1;
     return { id: "intake-1", url: "https://studio.example.test/intake/abc" };
   },
 }));
@@ -474,9 +476,9 @@ vi.mock("@/lib/treatment-time/queries", () => ({
   getTreatmentTimeContextForEmail: async () => ({ sessionCount: 0, totalMinutes: 0 }),
 }));
 vi.mock("@/lib/email/send-appointment", () => ({
-  sendBookingConfirmationToClient: async (p: { clientEmail: string; practitionerDisplayName: string | null }) => {
+  sendBookingConfirmationToClient: async (p: { clientEmail: string; practitionerDisplayName: string | null; intakeUrl: string | null }) => {
     if (throwIn.has("confirmation_email")) throw new TypeError("sender blew up");
-    confirmationPayloads.push({ practitionerDisplayName: p.practitionerDisplayName });
+    confirmationPayloads.push({ practitionerDisplayName: p.practitionerDisplayName, intakeUrl: p.intakeUrl });
     emails.push({ kind: "client_confirmation", to: p.clientEmail });
     return scenario.confirmationEmailOk
       ? { ok: true }
@@ -528,6 +530,7 @@ const commits = () => rpcs.filter((r) => r.fn === "create_public_appointment");
 beforeEach(() => {
   reads.length = 0;
   confirmationPayloads.length = 0;
+  intakesIssued = 0;
   practitionerRow.display_name = "Chloe";
   practitionerRow.email = "chloe@studio.test";
   rpcs.length = 0;
@@ -1396,5 +1399,20 @@ describe("Portal V6 visit pricing", () => {
   it("keeps time selection available and suppresses the list price when custom pricing cannot be checked", async () => {
     scenario.pricingReadError = { code: "XX000" };
     expect(await week()).toMatchObject({ ok: true, dueLine: "$0 due today" });
+  });
+});
+describe("HON-142: a studio that does not ask for the intake online", () => {
+  it("issues no intake and sends no intake link in the confirmation", async () => {
+    scenario.policyFlags = { booking_intake_policy: "not_requested" };
+    const out = await bookAnotherAppointmentAction(form());
+    expect(out.ok).toBe(true);
+    expect(intakesIssued).toBe(0);
+    expect(confirmationPayloads.map((p) => p.intakeUrl)).toEqual([null]);
+  });
+  it("control: after booking still issues the intake link", async () => {
+    scenario.policyFlags = { booking_intake_policy: "after_booking" };
+    await bookAnotherAppointmentAction(form());
+    expect(intakesIssued).toBe(1);
+    expect(confirmationPayloads.map((p) => p.intakeUrl)).toEqual(["https://studio.example.test/intake/abc"]);
   });
 });
