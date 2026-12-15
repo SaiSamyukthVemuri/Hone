@@ -28,7 +28,7 @@ vi.mock("@/lib/booking/required-steps", () => ({ loadPendingBookingSteps: async 
 vi.mock("@/lib/intake/queries", () => ({ ensureIntakeForClient: state.issue }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.test" }));
 vi.mock("@/lib/consent/sign-consent-form", () => ({ recordConsentSignature: vi.fn() }));
-vi.mock("@/app/intake/[token]/actions", () => ({ submitIntakeAction: state.submit }));
+vi.mock("@/app/intake/[token]/actions", () => ({ submitBookingIntakeAction: state.submit }));
 vi.mock("@/app/portal/rebook-actions", () => ({ bookAnotherAppointmentAction: state.book }));
 
 function submittedForm(intakeId: string, revision = "7") {

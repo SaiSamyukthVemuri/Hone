@@ -2,6 +2,7 @@
 
 import { studioAnswerError } from "@/lib/intake/studio-questions";
 import { isDeepStrictEqual } from "node:util";
+import { requireBookingAccessForAction } from "@/lib/booking/booking-access";
 
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -34,6 +35,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { readClientNameFields } from "@/lib/notifications/client-name";
 import { clientDisplayName } from "@/lib/clients/identity";
 
+const BOOKING_SESSION_ENDED = "Your session has ended. Please sign in again to finish booking.";
 const INTAKE_GENERIC_ERROR =
   "We couldn't save your intake. Please refresh and try again.";
 
@@ -143,11 +145,28 @@ export async function saveIntakeStepAction(payload: {
   });
 }
 
-export async function submitIntakeAction(payload: {
+type SubmitIntakePayload = {
   token: string;
   expectedRevision?: unknown;
   responses: Record<string, unknown>;
-}): Promise<SaveResult> {
+};
+
+export async function submitIntakeAction(payload: SubmitIntakePayload): Promise<SaveResult> {
+  return submitIntake(createAdminClient(), payload, null);
+}
+
+export async function submitBookingIntakeAction(payload: SubmitIntakePayload): Promise<SaveResult> {
+  const access = await requireBookingAccessForAction(BOOKING_SESSION_ENDED);
+  if (!access.ok) return { ok: false, error: access.error };
+  const owner = { studioId: access.session.studioId, clientId: access.session.clientId };
+  return submitIntake(createAdminClient(), payload, owner);
+}
+
+async function submitIntake(
+  admin: ReturnType<typeof createAdminClient>,
+  payload: SubmitIntakePayload,
+  booking: { studioId: string; clientId: string } | null,
+): Promise<SaveResult> {
   if (!payload.token) return { ok: false, error: "Missing token." };
 
   const gate = await limitTokenRoute({
@@ -163,7 +182,6 @@ export async function submitIntakeAction(payload: {
   const expectedRevision = intakeRevision(payload.expectedRevision);
   if (expectedRevision === null) return { ok: false, code: "conflict", error: INTAKE_CONFLICT };
 
-  const admin = createAdminClient();
   const { data: existing, error: lookupErr } = await admin
     .from("client_intake_forms")
     .select("id, status, responses, studio_id, client_id, revision, questionnaire_snapshot")
@@ -177,6 +195,9 @@ export async function submitIntakeAction(payload: {
   if (!existing) return { ok: false, error: "Intake not found." };
   if (existing.status === "submitted" || existing.status === "reviewed") {
     return { ok: false, code: "terminal", error: INTAKE_TERMINAL };
+  }
+  if (booking && (existing.studio_id !== booking.studioId || existing.client_id !== booking.clientId)) {
+    return { ok: false, error: INTAKE_TOKEN_INVALID };
   }
 
   const catalogue = questionnaireForRow(existing.questionnaire_snapshot);
@@ -219,6 +240,7 @@ export async function submitIntakeAction(payload: {
     responses: merged,
     respondedAtIso: new Date().toISOString(),
     storedResponses: existing.responses as Record<string, unknown> | null,
+    scope: booking ? "booking" : "intake",
   });
   if (!consent.ok) return { ok: false, error: consent.error };
   if (consent.record) {

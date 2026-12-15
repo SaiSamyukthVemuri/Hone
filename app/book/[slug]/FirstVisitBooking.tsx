@@ -162,7 +162,23 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     setError(null);
   }
 
+  function showDate(next: string) {
+    if (next !== date) setPicked(null);
+    setDate(next);
+  }
+
+  function showWeek(next: string) {
+    setPicked(null);
+    setWeekStart(next < minDate ? minDate : next);
+  }
+
+  function showMonth(next: string) {
+    setPicked(null);
+    setMonthAnchor(next);
+  }
+
   function changeView(next: CalendarView) {
+    if (next !== view) setPicked(null);
     setView(next);
     if (next === "month") setMonthAnchor(date);
     else setWeekStart(date < minDate ? minDate : date);
@@ -305,22 +321,22 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
 
         {view === "week" ? (
           <div className="flex items-center gap-2">
-            <button type="button" aria-label="Previous week" disabled={weekStart <= minDate} onClick={() => setWeekStart(addDays(weekStart, -7) < minDate ? minDate : addDays(weekStart, -7))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">‹</button>
+            <button type="button" aria-label="Previous week" disabled={weekStart <= minDate} onClick={() => showWeek(addDays(weekStart, -7))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">‹</button>
             <div className="grid flex-1 grid-cols-7 gap-1">
               {weekDays.map((d) => (
-                <button key={d} type="button" aria-pressed={d === date} onClick={() => setDate(d)} className={`flex min-h-14 flex-col items-center justify-center rounded-md border text-[13px] ${d === date ? "border-fg font-semibold" : "border-line"} ${openDates.has(d) ? "" : "text-fg-muted"}`}>
+                <button key={d} type="button" aria-pressed={d === date} onClick={() => showDate(d)} className={`flex min-h-14 flex-col items-center justify-center rounded-md border text-[13px] ${d === date ? "border-fg font-semibold" : "border-line"} ${openDates.has(d) ? "" : "text-fg-muted"}`}>
                   <span>{dayLabel(d, { weekday: "short" })}</span>
                   <span>{dayOfMonth(d)}</span>
                 </button>
               ))}
             </div>
-            <button type="button" aria-label="Next week" disabled={addDays(weekStart, 7) > maxDate} onClick={() => setWeekStart(addDays(weekStart, 7))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">›</button>
+            <button type="button" aria-label="Next week" disabled={addDays(weekStart, 7) > maxDate} onClick={() => showWeek(addDays(weekStart, 7))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">›</button>
           </div>
         ) : (
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
-              <button type="button" aria-label="Previous month" disabled={!canShowPreviousMonth(monthAnchor, minDate)} onClick={() => setMonthAnchor(previousMonth(monthAnchor))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">‹</button>
-              <button type="button" aria-label="Next month" disabled={!canShowNextMonth(monthAnchor, maxDate)} onClick={() => setMonthAnchor(nextMonth(monthAnchor))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">›</button>
+              <button type="button" aria-label="Previous month" disabled={!canShowPreviousMonth(monthAnchor, minDate)} onClick={() => showMonth(previousMonth(monthAnchor))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">‹</button>
+              <button type="button" aria-label="Next month" disabled={!canShowNextMonth(monthAnchor, maxDate)} onClick={() => showMonth(nextMonth(monthAnchor))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">›</button>
             </div>
             <div className="grid grid-cols-7 gap-1" role="grid" aria-label={monthYearLabel(monthAnchor)}>
               {monthCells(monthAnchor).map(({ date: d, inMonth }) => {
@@ -333,7 +349,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
                     disabled={!open}
                     aria-selected={d === date}
                     aria-label={`${dayLabel(d, { weekday: "long", month: "long", day: "numeric" })}${open ? "" : ", no times"}`}
-                    onClick={() => setDate(d)}
+                    onClick={() => showDate(d)}
                     className={`min-h-11 rounded-md text-sm ${inMonth ? "" : "invisible"} ${d === date ? "bg-fg text-white" : open ? "border border-line font-semibold" : "text-fg-muted"}`}
                   >
                     {dayOfMonth(d)}

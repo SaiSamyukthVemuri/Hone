@@ -11,7 +11,7 @@ import { finishBooking } from "@/lib/booking/finish-booking";
 import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 import { verifyIntakeToken } from "@/lib/intake/tokens";
 import { INTAKE_CONFLICT } from "@/lib/intake/revision";
-import { submitIntakeAction } from "@/app/intake/[token]/actions";
+import { submitBookingIntakeAction } from "@/app/intake/[token]/actions";
 import { bookAnotherAppointmentAction, type PortalRebookResult } from "@/app/portal/rebook-actions";
 
 export type FinishBookingResult = PortalRebookResult | { ok: false; error: string; intakeSaved?: boolean };
@@ -77,7 +77,7 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
         if (current?.id !== proof.intake_id || current.status !== "in_progress") {
           return { ok: false, error: INTAKE_CONFLICT };
         }
-        const r = await submitIntakeAction({ token: intakeToken, expectedRevision: intakeRevision, responses: intakeResponses ?? {} });
+        const r = await submitBookingIntakeAction({ token: intakeToken, expectedRevision: intakeRevision, responses: intakeResponses ?? {} });
         return r.ok ? { ok: true } : { ok: false, error: r.error };
       },
       sign: async (owed) => {

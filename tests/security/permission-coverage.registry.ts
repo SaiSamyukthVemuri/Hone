@@ -617,6 +617,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/intake/[token]/actions.ts": {
     saveIntakeStepAction: "not_staff(token_link)+admin",
     submitIntakeAction: "not_staff(token_link)+admin",
+    submitBookingIntakeAction: "not_staff(token_link)+admin",
   },
   "app/invitation/[token]/actions.ts": {
     loadInvitationAction: "not_staff(token_link)",

@@ -93,7 +93,7 @@ export default async function FinishPage({
   if (steps.steps.intake) {
     const issued = await ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin: getRequiredAppOrigin() });
     const token = issued?.url.split("/intake/")[1] ?? null;
-    intake = token ? await loadIntakeForToken(token) : { ok: false, error: "Your intake couldn't be opened. Please contact the studio." };
+    intake = token ? await loadIntakeForToken(token, "booking") : { ok: false, error: "Your intake couldn't be opened. Please contact the studio." };
   }
   const policy = [studio.cancellation_policy_text, studio.no_show_policy_text].map((t) => (t ?? "").trim()).filter(Boolean).join("\n\n");
 
