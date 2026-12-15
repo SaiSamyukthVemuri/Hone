@@ -1,11 +1,15 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, useSyncExternalStore } from "react";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
 import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
 import { confirmTextConsentFormAction } from "./actions";
 
+// Constraint: A native POST from this no-referrer page has a null origin and is rejected.
+const subscribeToNothing = () => () => {};
+
 export function TextConsentForm({ token, studioName }: { token: string; studioName: string }) {
+  const hydrated = useSyncExternalStore(subscribeToNothing, () => true, () => false);
   const [checked, setChecked] = useState(false);
   const [result, formAction, pending] = useActionState(confirmTextConsentFormAction, null);
   if (result?.ok) {
@@ -30,7 +34,7 @@ export function TextConsentForm({ token, studioName }: { token: string; studioNa
           {result.error}
         </p>
       )}
-      <button type="submit" disabled={pending} className="self-start rounded-md bg-[#0A0A0A] px-5 py-3 text-[15px] font-medium text-white disabled:opacity-60">
+      <button type="submit" disabled={!hydrated || pending} className="self-start rounded-md bg-[#0A0A0A] px-5 py-3 text-[15px] font-medium text-white disabled:opacity-60">
         {pending ? "Saving…" : "Save my choice"}
       </button>
     </form>
