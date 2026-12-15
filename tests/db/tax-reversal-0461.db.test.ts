@@ -164,6 +164,25 @@ describe("0461 a failed card refund restores the bill and its tax split exactly"
     expect(split(await liveBill(s))).toEqual({ total: 7700, subtotal: 7000, tax: 700 });
   });
 
+  it("restored sale tax can be returned on cash collected against a zero-tax bill version", async () => {
+    const s = await visit(1000);
+    await taxed(s, 100);
+    const first = await pay(s, 451);
+    const attempt = await card(s, 50);
+    await refund(s, { external: first }, 451, "price_reduction");
+    const pending = await refund(s, { attempt }, 50, "price_reduction");
+    const second = await pay(s, 450);
+    expect((await fail(pending.refund_id)).result).toBe("failed");
+    const last = await refund(s, { external: second }, 450, "price_reduction");
+    expect(await reversed(last.refund_id)).toBe(1);
+    const { rows } = await adminQuery(
+      `select b.total_cents, b.tax_cents, sale.tax_cents as original_tax
+       from public.visit_external_payments p join public.visit_bills b on b.id = p.bill_id
+       join public.visit_bills sale on sale.studio_id = b.studio_id and sale.appointment_id = b.appointment_id
+         and sale.supersedes_id is null where p.id = $1`, [second]);
+    expect(rows).toEqual([{ total_cents: 500, tax_cents: 0, original_tax: 1 }]);
+  });
+
   it("a failure out of order never takes a step below zero, and the visit still ends on exactly the recorded tax", async () => {
     const s = await visit(1000);
     await taxed(s, 5000);
