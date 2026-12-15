@@ -349,7 +349,7 @@ describe("the client profile preserves both session_blocks read errors", () => {
       /const \{ data: recentBlocks, error: recentBlocksError \} =/,
     );
     expect(PAGE_CODE).toMatch(
-      /if \(recentBlocksError\) \{[\s\S]{0,400}?clinicalHistoryUnavailable = true;/,
+      /if \(recentBlocksError \|\| \(recentBlocks\?\.length \?\? 0\) >= 1000\) \{[\s\S]{0,400}?clinicalHistoryUnavailable = true;/,
     );
   });
   it("reads the intelligence blocks through the chunked reader and flags a failed read", () => {
@@ -375,7 +375,7 @@ describe("the client profile preserves both session_blocks read errors", () => {
     // The Sessions block moved into SessionsTab; page.tsx hands it the same flag.
     expect(PAGE_CODE).toMatch(/<SessionsTab[\s\S]*?clinicalHistoryUnavailable=\{clinicalHistoryUnavailable\}/);
     expect(read("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx")).toMatch(
-      /\{clinicalHistoryUnavailable \? \(\s*<ClinicalUnavailableNotice/,
+      /\{clinicalHistoryUnavailable && <ClinicalUnavailableNotice/,
     );
   });
   it("logs classification only — never clinical text or the raw message", () => {
@@ -387,14 +387,17 @@ describe("the client profile preserves both session_blocks read errors", () => {
     expect(logger).not.toMatch(/\.message/);
     expect(logger).not.toMatch(/client\.|client_id|caution|notes|email|name/);
   });
-  it("does not add a query or widen the reads", () => {
+  it("shares the existing block query between the Overview recap and the visible Sessions page", () => {
     expect(PAGE_CODE.match(/\.from\("session_blocks"\)/g)?.length).toBe(1);
     expect(PAGE_CODE.match(/readProfileIntelligenceBlocks</g)?.length).toBe(1);
     const INTEL_CODE = codeOnly(read("lib/clients/profile-intelligence-blocks.ts"));
     expect(INTEL_CODE.match(/\.from\("session_blocks"\)/g)?.length).toBe(1);
     expect(PAGE_CODE).toMatch(
-      /if \(needsLastTreatment && recentSessions\.length > 0\) \{/,
+      /if \(needsLastTreatment && summarySessionIds\.length > 0\) \{/,
     );
+    expect(PAGE_CODE).toMatch(/const sessionTimeline = needsSessionsData \? planSessionTimeline/);
+    expect(PAGE_CODE).toMatch(/\.in\("session_id", summarySessionIds\)/);
+    expect(PAGE_CODE).toMatch(/summarySessionIds = \[\.\.\.new Set\(\[\.\.\.recentSessions\.map[\s\S]{0,90}?visibleTimelineSessionIds/);
     // The charted-sessions stat sits above the tabs, so the intelligence read serves every tab.
     expect(PAGE_CODE).toMatch(/if \(sessions\.length > 0\) \{/);
     expect(PAGE_CODE).not.toMatch(/service_role|createServiceClient/);

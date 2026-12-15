@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 const add = vi.hoisted(() => ({ fn: vi.fn(), load: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({ loadMachineSetupContext: add.load }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ addElectrolysisEntryAction: add.fn }));
-import { createElement, act, useRef, type ReactElement } from "react";
+import { createElement, act, useRef, useState, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { ChartingVisitSaveProvider, VisitSaveControl, useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import { ChartingVisitDraftProvider } from "@/components/charting-visit-draft";
@@ -48,7 +48,7 @@ describe("Save visit runs each section's own save, in order, never forcing anyth
     await click();
     expect(res("a")!.getAttribute("data-status")).toBe("failed");
     expect(res("a")!.textContent).not.toContain("Could not save.");
-    expect(res("a")!.textContent).toContain("see the message on that section");
+    expect(res("a")!.textContent).toContain("See the message on that section");
     expect(res("b")!.getAttribute("data-status")).toBe("saved");
   });
   it("a saver that THROWS is an UNKNOWN result (never \"did not save\"), and the next section still runs", async () => {
@@ -56,7 +56,7 @@ describe("Save visit runs each section's own save, in order, never forcing anyth
     await mount(createElement(Section, { id: "a", label: "A", saver: async () => { throw new Error("x"); } }), createElement(Section, { id: "b", label: "B", saver: next }));
     await click();
     expect(res("a")!.getAttribute("data-status")).toBe("unknown");
-    expect(res("a")!.textContent).toContain("Result unknown — check the section");
+    expect(res("a")!.textContent).toContain("Result unknown. Check the section");
     expect(next).toHaveBeenCalledTimes(1);
   });
   it("a double click calls each section exactly once, and the button is disabled while running", async () => {
@@ -92,7 +92,7 @@ describe("Save visit runs each section's own save, in order, never forcing anyth
     const gone = vi.fn(async (): Promise<SaveOutcome> => ({ status: "saved" }));
     let hide!: () => void;
     function Pair() {
-      const [show, setShow] = (require("react") as typeof import("react")).useState(true);
+      const [show, setShow] = useState(true);
       hide = () => setShow(false);
       return createElement("div", null, createElement(Section, { id: "a", label: "A", saver: async (): Promise<SaveOutcome> => { hide(); return { status: "saved" }; } }), show ? createElement(Section, { id: "b", label: "B", saver: gone }) : null);
     }
@@ -175,7 +175,7 @@ describe("with the REAL forms", () => {
     expect(reported, "the browser's own validation message is shown on the invalid path").toHaveBeenCalledTimes(1);
     expect(add.fn, "nothing is sent").not.toHaveBeenCalled();
     expect(res("pass:b1")!.getAttribute("data-status")).toBe("failed");
-    expect(res("pass:b1")!.textContent).toContain("see the message on that section");
+    expect(res("pass:b1")!.textContent).toContain("See the message on that section");
     expect(host!.textContent, "the message is on the section").toContain("Check the highlighted fields");
     await act(async () => { set.call(intensity, "100"); intensity.dispatchEvent(new Event("input", { bubbles: true })); });
     add.fn.mockResolvedValueOnce({ ok: true, entryId: "e1" } as never);
