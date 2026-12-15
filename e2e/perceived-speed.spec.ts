@@ -331,7 +331,7 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
     await expect(liveRegion).toHaveText("Opening client…");
 
     // Accessible name survives; the control neither moves nor resizes.
-    await expect(cta).toHaveAccessibleName(/consultation notes/i);
+    await expect(cta).toHaveAccessibleName("Notes");
     expect(await cta.boundingBox()).toEqual(resting);
 
     // The transition has not committed, so the URL has not moved.
