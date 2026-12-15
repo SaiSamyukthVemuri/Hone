@@ -75,11 +75,11 @@ test.describe("QA Phase 8 portal journeys", () => {
     await expect(page.locator("select[name=referral_source]")).toHaveCount(0);
   });
 
-  test("new client verifies once and saves independent choices when confirming", async ({ page, baseURL }) => {
+  test("HON-142: a new client books inline with no email step and saves independent choices when confirming", async ({ page }) => {
     const seed = await seedE2eStudio();
     await sql(`update public.studios set booking_steps_v6_enabled = true, send_confirmation_sms = false where id = $1`, [seed.studioId]);
     const email = process.env.HONE_E2E_PORTAL_SIGNUP_MAILBOX;
-    if (!email || !baseURL) throw new Error("The isolated signup mailbox and app origin are required.");
+    if (!email) throw new Error("The isolated synthetic mailbox is required.");
 
     await page.goto(`/book/${seed.slug}`);
     await page.getByRole("button", { name: /new client/i }).click();
@@ -90,22 +90,12 @@ test.describe("QA Phase 8 portal journeys", () => {
     await page.getByLabel(/email/i).first().fill(email);
     await page.getByLabel(/phone/i).first().fill("4165550142");
     const mark = markResendLedger();
-    await page.getByRole("button", { name: "Continue with email" }).click();
-    await expect(page.getByRole("heading", { name: "Check your email", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continue with email" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Continue to intake" }).click();
+    await expect(page, "the intake comes before confirmation, with no email step").toHaveURL(/\/visit\/finish\?hold=/, { timeout: 20_000 });
 
-    const acceptedMail = () => readResendLedger(mark, { to: email }).filter((mail) => mail.mode === "success");
-    await expect.poll(() => acceptedMail().length, { timeout: 20_000 }).toBe(1);
-    const hrefs = acceptedMail()[0]?.hrefs ?? [];
-    expect(hrefs.length, "one signup link in the accepted synthetic email").toBe(1);
-    const link = new URL(hrefs[0]);
-    expect(link.origin, "signup targets the isolated application").toBe(baseURL);
-    expect(/^\/portal\/signup\/[A-Za-z0-9_-]{43}$/.test(link.pathname)).toBe(true);
-    await page.goto(link.pathname);
-    await page.getByRole("button", { name: "Continue booking", exact: true }).click();
-    await expect(page).toHaveURL(/\/visit\/finish\?hold=/, { timeout: 20_000 });
-
-    const clients = await sql<{ id: string; n: number }>(
-      `select id, (select count(*)::int from public.clients c2 where c2.studio_id = $1 and c2.normalized_email = $2) n from public.clients where studio_id = $1 and normalized_email = $2`,
+    const clients = await sql<{ id: string }>(
+      `select id from public.clients where studio_id = $1 and normalized_email = $2`,
       [seed.studioId, email],
     );
     expect(clients.length, "exactly one client for the address").toBe(1);
@@ -128,9 +118,8 @@ test.describe("QA Phase 8 portal journeys", () => {
         where a.studio_id = $1 and a.client_id = $2`, [seed.studioId, clientId],
     )).toEqual([{ sms: true, referral_source: "instagram", marketing: false }]);
 
-    await page.goto(link.pathname);
-    await page.getByRole("button", { name: "Continue booking" }).click();
-    await expect(page.getByRole("heading", { name: /already been used|used/i }), "a sign-up link works once").toBeVisible();
+    const signupLinks = readResendLedger(mark, { to: email }).flatMap((mail) => mail.hrefs ?? []).filter((href) => href.includes("/portal/signup/"));
+    expect(signupLinks, "no sign-up email interrupts the first booking").toEqual([]);
   });
 
   test("hold expiry: a client who comes back after 20 minutes is told the time was released, and nothing is booked", async ({ page }) => {
