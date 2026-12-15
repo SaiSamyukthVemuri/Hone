@@ -155,6 +155,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     entryId: "settings-reminders",
   },
   {
+    page: "/settings/booking/window",
+    label: "New-client intake form",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-booking-intake-policy",
+  },
+  {
     page: "/settings/booking/link",
     label: "New clients",
     role: "owner",
@@ -472,6 +479,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     role: "owner",
     decision: "searchable",
     entryId: "settings-payments",
+  },
+  {
+    page: "/settings/payments/taxes",
+    label: "Rate (%)",
+    role: "owner",
+    decision: "excluded",
+    reason: "Only studios in the taxes rollout can see this field. Global Search cannot check the studio rollout.",
   },
   {
     page: "/settings/payments/card-on-file",

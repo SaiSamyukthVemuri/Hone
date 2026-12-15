@@ -3,8 +3,8 @@
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import {
-  CheckoutFeeFields, WaiverFeeFields, checkoutDraftAmount, isReceivedMethod, useCheckoutFeeDraft, waivedVisitData,
-  writeFeeAdjustment, type CheckoutFeeDraft,
+  CheckoutFeeFields, WaiverFeeFields, waivedVisitData, checkoutDraftAmount, checkoutReceivedCents, checkoutTaxedFinalCents, isReceivedMethod,
+  useCheckoutFeeDraft, writeFeeAdjustment, type CheckoutFeeDraft,
 } from "@/components/checkout-fee-fields";
 import { useRouter } from "next/navigation";
 import {
@@ -22,6 +22,7 @@ import {
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { formatCadFromCents } from "@/lib/billing/cad-amount";
 import { settlementCoverage } from "@/lib/billing/settlement-coverage";
+import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
 type Props = {
   initialMethod?: CheckoutMethod;
@@ -43,6 +44,7 @@ type Props = {
   settledQuotedCents?: number | null;
   settledSubtotalCents?: number | null;
   defaultAmountCents?: number | null;
+  saleTax?: AppointmentSaleTax | null;
   onRecorded?: () => void | Promise<void>;
 };
 
@@ -66,6 +68,7 @@ export function AppointmentSettlementControls({
   settledQuotedCents = null,
   settledSubtotalCents = null,
   defaultAmountCents = null,
+  saleTax = null,
   onRecorded,
 }: Props) {
   const router = useRouter();
@@ -75,8 +78,8 @@ export function AppointmentSettlementControls({
   );
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState<string>(
-    defaultAmountCents !== null && defaultAmountCents >= 0
-      ? (defaultAmountCents / 100).toFixed(2)
+    defaultAmountCents !== null && defaultAmountCents >= 0 && saleTax?.kind !== "refused"
+      ? ((saleTax ? taxedTotalCents(defaultAmountCents, saleTax) : defaultAmountCents) / 100).toFixed(2)
       : "",
   );
   const [note, setNote] = useState("");
@@ -89,7 +92,12 @@ export function AppointmentSettlementControls({
   const zeroWaiver = Boolean(draft && finalCents === 0);
   const waiverSelected = !settledMethod && (open === "waived" || zeroWaiver);
   useEffect(() => { onWaiverSelected?.(waiverSelected); }, [onWaiverSelected, waiverSelected]);
-  const receivedCents = draft ? checkoutDraftAmount(draft.received ?? draft.finalFee) : parseAmountToCents(amount);
+  const taxRefusal = saleTax?.kind === "refused" ? saleTax.message : null;
+  const dueCents = draft ? checkoutTaxedFinalCents(draft, saleTax) : null;
+  const receivedCents = draft ? checkoutReceivedCents(draft, saleTax) : parseAmountToCents(amount);
+  const defaultTaxLine = !draft && defaultAmountCents !== null && defaultAmountCents > 0 && saleTax
+    ? formatSaleTaxLine(saleTaxBreakdown(defaultAmountCents, saleTax))
+    : null;
 
   if (settledMethod) {
     return (
@@ -169,8 +177,13 @@ export function AppointmentSettlementControls({
       return;
     }
     const operation = method;
-    const cents = draft && !isReceivedMethod(operation) ? finalCents : receivedCents;
-    if (isReceivedMethod(operation) && (cents === 0 || (cents !== null && finalCents !== null && cents > finalCents))) {
+    if (taxRefusal) {
+      setError(taxRefusal);
+      return;
+    }
+    const cents = draft && operation === "still_owes" ? dueCents
+      : draft && !isReceivedMethod(operation) ? finalCents : receivedCents;
+    if (isReceivedMethod(operation) && (cents === 0 || (cents !== null && dueCents !== null && cents > dueCents))) {
       setError("Enter a positive amount received up to the final fee. Choose Still owes if nothing was received.");
       return;
     }
@@ -244,7 +257,7 @@ export function AppointmentSettlementControls({
               : <p role="status" className="text-sm">The original fee could not be confirmed. Reopen checkout before waiving it.</p>
           ) : draft ? (
             <CheckoutFeeFields draft={draft} onChange={changeDraft} currency={currency}
-              showReceived={isReceivedMethod(open)} disabled={pending} />
+              showReceived={isReceivedMethod(open)} disabled={pending} saleTax={saleTax} />
           ) : <label className="text-xs text-neutral-700 dark:text-neutral-300">
             {open === "still_owes" ? "Amount still owed" : "Amount collected"}
             <input
@@ -255,6 +268,12 @@ export function AppointmentSettlementControls({
               onChange={(e) => setAmount(e.target.value)}
               className="mt-1 block w-40 rounded-md border border-neutral-300 px-2 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
             />
+            {defaultTaxLine && (
+              <span data-testid="checkout-tax-breakdown" className="mt-1 block">{defaultTaxLine}</span>
+            )}
+            {taxRefusal && (
+              <span data-testid="checkout-tax-refused" role="status" className="mt-1 block text-amber-800 dark:text-amber-300">{taxRefusal}</span>
+            )}
           </label>}
           {open !== "waived" && !zeroWaiver && <label className="text-xs text-neutral-700 dark:text-neutral-300">
             Note (optional, kept internal)
@@ -271,7 +290,7 @@ export function AppointmentSettlementControls({
           <div>
             <button
               type="button"
-              disabled={pending}
+              disabled={pending || (taxRefusal !== null && open !== "waived" && !zeroWaiver)}
               data-testid={`settlement-confirm-${open}`}
               onClick={() => submit(open)}
               className="inline-flex min-h-[44px] items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"

@@ -122,6 +122,7 @@ describe("census integrity — every audited control is still real", () => {
       "/settings/forms/postcare",
       "/settings/forms/cancellation-policy",
       "/settings/payments/setup",
+      "/settings/payments/taxes",
       "/settings/payments/card-on-file",
       "/settings/payments/fees",
       "/settings/integrations/google-calendar",
@@ -226,11 +227,11 @@ describe("anchors keep sibling controls distinct", () => {
     }
     expect(views.size).toBeGreaterThanOrEqual(8);
   });
-  it("all nine Booking controls resolve to a Booking view, link or window", () => {
+  it("all ten Booking controls resolve to a Booking view, link or window", () => {
     const booking = searchable.filter((c) =>
       c.page.startsWith("/settings/booking/"),
     );
-    expect(booking).toHaveLength(9);
+    expect(booking).toHaveLength(10);
     for (const control of booking) {
       const href = ENTRY_BY_ID.get(control.entryId!)!.href;
       expect(href, control.label).toBe(control.page);

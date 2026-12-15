@@ -236,6 +236,7 @@ export function QuickCheckoutModal({
                 settledAmountCents={ctx.settlement.settledAmountCents}
                 settledQuotedCents={ctx.settlement.settledQuotedCents}
                 settledSubtotalCents={ctx.settlement.settledSubtotalCents ?? null}
+                saleTax={ctx.settlement.saleTax ?? null}
                 defaultAmountCents={ctx.settlement.quotedAmountCents}
                 onRecorded={refetchAfterSettlement}
               />
@@ -299,6 +300,7 @@ export function QuickCheckoutModal({
               settledAmountCents={ctx.settlement.settledAmountCents}
                 settledQuotedCents={ctx.settlement.settledQuotedCents}
               settledSubtotalCents={ctx.settlement.settledSubtotalCents ?? null}
+              saleTax={ctx.settlement.saleTax ?? null}
               settlementQuotedAmountCents={ctx.settlement.quotedAmountCents}
               canRecordSettlement={ctx.settlement.canRecord}
               onSettlementRecorded={refetchAfterSettlement}

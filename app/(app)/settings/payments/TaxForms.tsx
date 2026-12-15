@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import type { TaxCardRow } from "@/lib/billing/tax/settings-card";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
@@ -111,7 +112,7 @@ export function ServiceTaxSelect({ serviceId, name, decided, taxId, taxes }: {
   name: string;
   decided: boolean;
   taxId: string | null;
-  taxes: ReadonlyArray<{ id: string; label: string }>;
+  taxes: readonly TaxCardRow[];
 }) {
   const router = useRouter();
   const stored = taxId ?? (decided ? NOT_TAXED : "");
@@ -120,7 +121,7 @@ export function ServiceTaxSelect({ serviceId, name, decided, taxId, taxes }: {
   const [pending, startTransition] = useTransition();
 
   return (
-    <span className="flex flex-col gap-1">
+    <span className="flex min-w-0 max-w-full flex-col gap-1">
       <select
         aria-label={`Tax for ${name}`}
         value={value}
@@ -146,7 +147,11 @@ export function ServiceTaxSelect({ serviceId, name, decided, taxId, taxes }: {
       >
         {!decided && <option value="" disabled>Choose…</option>}
         <option value={NOT_TAXED}>Not taxed</option>
-        {taxes.map((tax) => <option key={tax.id} value={tax.id}>{tax.label}</option>)}
+        {taxes.map((tax) => (
+          <option key={tax.id} value={tax.id}>
+            {tax.label} ({tax.rate}){tax.starts && ` · ${tax.starts}`}
+          </option>
+        ))}
       </select>
       {error && <span role="alert" className="text-sm text-danger-fg">{error}</span>}
     </span>
