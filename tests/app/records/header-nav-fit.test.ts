@@ -27,12 +27,12 @@ describe("header fit", () => {
   it("the page heading still says Record Keeping", () => {
     expect(RECORDS_PAGE).toMatch(/>\s*\n?\s*Record Keeping\s*\n?\s*<\/h1>/);
   });
-  it("Business is an OWNER-ONLY menu on both breakpoints, listing Capacity, Statements and Analytics", () => {
+  it("Business is an OWNER-ONLY menu on both breakpoints, listing Statements and Analytics", () => {
     const MOBILE = read("app/(app)/MobileMenu.tsx");
     const LIST = read("lib/nav/business-menu.ts");
     expect(LAYOUT).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu \/>\}/);
     expect(MOBILE).toMatch(/role === "owner" && \(\s*<div role="group"[\s\S]*?BUSINESS_MENU_ITEMS\.map/);
-    expect(LIST).toContain('href: "/dashboard/capacity", label: "Capacity"');
+    expect(LIST).not.toContain('href: "/dashboard/capacity", label: "Capacity"');
     expect(LIST).toContain('href: "/financials/statement", label: "Statements"');
     expect(LIST).toContain('href: "/financials/analytics", label: "Analytics"');
     for (const [name, src] of [

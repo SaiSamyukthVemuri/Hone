@@ -1,5 +1,6 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { useState, useTransition } from "react";
 
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -405,7 +406,7 @@ function PlanCard({
               className="rounded-full border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
               title="Treatment area"
             >
-              {area}
+              {displayArea(area)}
             </span>
           ))}
         </div>

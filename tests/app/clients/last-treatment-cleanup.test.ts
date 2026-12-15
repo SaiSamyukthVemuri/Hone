@@ -120,25 +120,23 @@ describe("pickLastTreatment: most recent session with actual treatment details",
   });
 });
 
-describe("Last treatment card (Sessions tab)", () => {
-  it("the heading is Last treatment and the page wires the helper", () => {
-    // Approved design (Hone-Clients-Phase-1) titles the Sessions card "Last charted treatment";
-    // the card now lives in SessionsTab. It must still never regress to "Last session".
-    expect(SESSIONS_TAB).toMatch(/>Last charted treatment<\/h2>/);
+describe("Treatment timeline and Overview's last treatment", () => {
+  it("the timeline has its own heading and Overview retains the last-treatment selector", () => {
+    expect(SESSIONS_TAB).toMatch(/>Treatment timeline<\/h2>/);
     expect(SESSIONS_TAB).not.toMatch(/>Last session<\/h2>/);
     expect(PAGE).not.toMatch(/>Last session<\/h2>/);
     expect(PAGE).toMatch(/pickLastTreatment\(recentSessions, blocksBySession\)/);
   });
 
   it("blocks are read across the recent sessions, not just sessions[0]", () => {
-    expect(PAGE).toMatch(/\.in\(\s*"session_id",\s*recentSessions\.map/);
+    expect(PAGE).toMatch(/recentSessions\.map\(\(session\) => session\.id\), \.\.\.visibleTimelineSessionIds/);
+    expect(PAGE).toMatch(/\.in\("session_id", summarySessionIds\)/);
   });
 
-  it("a newer uncharted session is called out, not allowed to blank the card", () => {
-    expect(SESSIONS_TAB).toMatch(/Most recent charted treatment/);
+  it("drafts have a distinct timeline action while Overview still looks past a newer void record", () => {
+    expect(SESSIONS_TAB).toMatch(/record_status === "draft" \? "Resume chart" : "Open chart"/);
     expect(PAGE).toMatch(/const newestSession = pickNewestNonVoidSession\(sessionsByRecency\)/);
-    expect(SESSIONS_TAB).toMatch(/lastTreatment\.id !== newestSessionId/);
-    expect(PAGE).toMatch(/newestSessionId=\{newestSession\?\.id \?\? null\}/);
+    expect(PAGE).toMatch(/isLatestSession=\{lastTreatment\?\.id === newestSession\?\.id\}/);
     for (const src of [PAGE, SESSIONS_TAB]) expect(src).not.toMatch(/lastTreatment\??\.id [!=]== sessions\[0\]\?\.id/);
   });
 
@@ -154,22 +152,22 @@ describe("Last treatment card (Sessions tab)", () => {
     expect(pickNewestNonVoidSession([{ ...treated, record_status: "finalized" }])?.id).toBe("treated");
   });
 
-  it("empty state says no charted treatments yet; 'No entries logged' is gone", () => {
-    expect(SESSIONS_TAB).toMatch(/No charted treatments yet\./);
+  it("empty timeline says no treatments recorded yet", () => {
+    expect(SESSIONS_TAB).toMatch(/No treatments recorded yet/);
     for (const src of [PAGE, SESSIONS_TAB]) expect(src).not.toMatch(/No entries logged/);
   });
 
-  it("the card shows date, modality, performer, per-area summary, watch/plan, and Open", () => {
-    expect(SESSIONS_TAB).toMatch(/formatStudioDateTime\(lastTreatment\.started_at, timeZone\)/);
-    expect(SESSIONS_TAB).toMatch(/\{lastTreatment\.modality\}/);
-    expect(SESSIONS_TAB).toMatch(/\{lastTreatmentPerformer && /);
-    expect(PAGE).toMatch(/lastTreatmentPerformer=\{lastTreatmentPerformer\}/);
-    expect(SESSIONS_TAB).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
+  it("shows each chart date, modality, performer, area summary, watch plan and direct chart link", () => {
+    expect(SESSIONS_TAB).toMatch(/formatStudioDate\(row\.started_at, timeZone\)/);
+    expect(SESSIONS_TAB).toMatch(/session\?\.modality/);
+    expect(SESSIONS_TAB).toMatch(/sessionPerformerName\(attribution, attributionRoster\)/);
+    expect(PAGE).toMatch(/attributionRoster=\{attributionRoster\}/);
+    expect(SESSIONS_TAB).toMatch(/buildLastSessionSummary\(\{ blocks, machineSetups, nextSessionNote: null \}\)/);
     expect(SESSIONS_TAB).toMatch(
       /<FromLastVisitForToday[\s\S]{0,40}summary=\{preClientWatchPlan\}/,
     );
     expect(SESSIONS_TAB).toMatch(
-      /href=\{`\/clients\/\$\{clientId\}\/sessions\/\$\{lastTreatment\.id\}`\}/,
+      /`\/clients\/\$\{clientId\}\/sessions\/\$\{session\.id\}`/,
     );
     expect(PAGE).toMatch(/<SessionsTab[\s\S]*?clientId=\{client\.id\}/);
     // Settings / Probe / Tolerance / Watch / Plan all come from the
