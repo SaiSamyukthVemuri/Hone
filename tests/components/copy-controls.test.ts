@@ -6,6 +6,7 @@ const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CopyButton } = await import("@/components/copy-button");
 const { BookingLinkCard } = await import("@/app/(app)/settings/booking/BookingLinkCard");
+const { ClientInformationPanel } = await import("@/app/(app)/clients/[id]/_profile/ClientInformationPanel");
 const { copyText } = await import("@/lib/clipboard/copy-text");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const mounts: HTMLElement[] = [];
@@ -33,6 +34,37 @@ describe("copyText", () => {
     expect(await copyText("x")).toBe(false);
     setClipboard(undefined);
     expect(await copyText("x")).toBe(false);
+  });
+});
+describe("client profile phone copy", () => {
+  const phone = "+1 (416) 555-0101";
+  const panel = (number: string | null) => render(createElement(ClientInformationPanel, {
+    clientId: "synthetic-client", phone: number, email: null, address: null,
+    birthday: null, pronouns: null, emergencyContactName: null, emergencyContactPhone: null,
+  }));
+  it("keeps click-to-call and copies the exact number with a separate control", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    setClipboard({ writeText });
+    const h = panel(phone);
+    expect(h.querySelector('a[href="tel:+14165550101"]')?.textContent).toBe(phone);
+    const button = h.querySelector<HTMLButtonElement>('button[aria-label="Copy phone number"]')!;
+    expect(button).not.toBeNull();
+    await act(async () => { button.click(); });
+    expect(writeText).toHaveBeenCalledWith(phone);
+    expect(button.textContent).toBe("Copied");
+  });
+  it("offers a selectable number if clipboard permission is denied", async () => {
+    setClipboard({ writeText: () => Promise.reject(new Error("denied")) });
+    const h = panel(phone);
+    await act(async () => { h.querySelector<HTMLButtonElement>('button[aria-label="Copy phone number"]')!.click(); });
+    await flush();
+    const field = h.querySelector<HTMLInputElement>('input[readonly]')!;
+    expect(field.value).toBe(phone);
+    expect(field.selectionEnd).toBe(phone.length);
+    expect(h.textContent).toContain("Couldn’t copy");
+  });
+  it("does not show a copy action for missing contact data", () => {
+    expect(panel(null).querySelector('button[aria-label="Copy phone number"]')).toBeNull();
   });
 });
 describe("booking-link copy control (reference)", () => {
