@@ -28,6 +28,9 @@ describe("the waitlist text choice carries the number a texts agreement named (C
   it("a texts agreement: its number comes back with the choice", async () => {
     expect(await read(db({ data: "+16045550100", error: null }))).toEqual({ ok: true, emailOnly: false, agreementSender: "+16045550100" });
   });
+  it("an email-only change after the state check vetoes the send in the final choice snapshot", async () => {
+    expect(await read(db({ data: "email_only", error: null }))).toEqual({ ok: true, emailOnly: true });
+  });
   it("no texts agreement: no number", async () => {
     expect(await read(db({ data: null, error: null }))).toEqual({ ok: true, emailOnly: false });
   });

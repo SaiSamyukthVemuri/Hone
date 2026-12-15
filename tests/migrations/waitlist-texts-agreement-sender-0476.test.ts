@@ -26,7 +26,7 @@ describe("0476 up", () => {
     expect(code(UP)).not.toMatch(/\b(insert|update|delete|truncate|alter table|create table|drop)\b/i);
   });
   it("answers the latest choice's number only when that choice is texts", () => {
-    expect(code(UP)).toContain("case when latest.choice = 'texts' then latest.sender_e164 end");
+    expect(code(UP)).toContain("case when latest.choice = 'texts' then latest.sender_e164 else 'email_only' end");
     expect(code(UP)).toContain("order by r.verified_at desc, r.id desc");
   });
   it("leaves 0428 untouched", () => {
