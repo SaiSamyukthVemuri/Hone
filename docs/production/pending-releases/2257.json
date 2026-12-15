@@ -3,9 +3,10 @@
   "runtime": true,
   "migrations": [
     "supabase/migrations/0470_booking_steps_and_holds.sql",
-    "supabase/migrations/0471_first_visit_inline_booking.sql"
+    "supabase/migrations/0471_first_visit_inline_booking.sql",
+    "supabase/migrations/0495_first_visit_returning_client_link.sql"
   ],
   "release_receipt": "01-ops/2257-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The visit, finish and portal pages call the hold, step-check and confirm functions and read the booking_steps_v6_enabled and awaiting_first_booking columns that 0470 creates, and the booking page, portal session lookup and settings read the booking policy, session scope and pending-email columns and call start_first_visit_booking that 0471 creates, so 0470 and 0471 are applied before the merge deploys. Every 0471 default keeps today's behaviour, the feature stays off per studio until the flag is set, and the sign-up retention function is read-only with no job."
+  "deploy_before_apply_reason": "The visit, finish and portal pages call the hold, step-check and confirm functions and read the booking_steps_v6_enabled and awaiting_first_booking columns that 0470 creates, and the booking page, portal session lookup and settings read the booking policy, session scope and pending-email columns and call start_first_visit_booking that 0471 creates, so 0470 and 0471 are applied before the merge deploys. Every 0471 default keeps today's behaviour, the feature stays off per studio until the flag is set, and the sign-up retention function is read-only with no job. Portal sign-in calls link_first_visit_to_verified_client and the portal booking context and client page read the first_visit_match_client_id and first_visit_linked_client_id columns that 0495 creates, so 0495 is applied with them; it needs 0471 applied first."
 }

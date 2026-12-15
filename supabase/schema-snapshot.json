@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 325,
-    "last": "0477_visit_charge_claim_once.sql",
-    "sha256": "c7826408cb6ed587a97c5d73a0391d2ec667d0b62307c6338651325c0f571c18"
+    "count": 326,
+    "last": "0495_first_visit_returning_client_link.sql",
+    "sha256": "2eba2094824c90537da18f7a7934f8aa3cc57769096e998d17be7d1e701d1122"
   },
   "public": {
     "tables": [
@@ -302,6 +302,7 @@
       "client_personal_notes_set_studio_id",
       "clients_clear_awaiting_first_booking",
       "clients_erase_waitlist_decline_answers",
+      "clients_first_visit_match",
       "clients_identity_guard",
       "clients_portrait_integrity",
       "clients_portrait_pointer_frozen",
@@ -449,6 +450,7 @@
       "join_new_client_waitlist_with_sms_answer",
       "keep_waitlist_withdrawal",
       "latest_setup_for_client",
+      "link_first_visit_to_verified_client",
       "link_invited_membership",
       "link_waitlist_followup_appointment",
       "list_dismissed_attention",

@@ -99,6 +99,7 @@ import {
 } from "./treatment-plans-actions";
 import { updateClientPersonalNotesAction } from "./personal-notes-actions";
 import { getClientPersonalNotes } from "@/lib/clients/personal-notes-queries";
+import { firstVisitMatchFor } from "@/lib/clients/first-visit-match";
 import { ClientPersonalNotesEditor } from "@/components/client-personal-notes-editor";
 import {
   addClinicalNoteAction,
@@ -228,6 +229,7 @@ export default async function ClientCheatSheetPage({
 
   const { client, pricing, sessions, practitioners, attributionRoster } = data;
   const clientDisplay = clientDisplayName(client);
+  const firstVisitMatch = firstVisitMatchFor(client);
   const sessionsByRecency = orderByRecency(sessions);
   const newestSession = pickNewestNonVoidSession(sessionsByRecency);
   const today = todayInTz(studio.timezone);
@@ -774,6 +776,20 @@ export default async function ClientCheatSheetPage({
                   <span> · First treated {formatStudioDate(firstTreated, studio.timezone)}</span>
                 )}
               </p>
+              {firstVisitMatch && (
+                <p data-testid="client-first-visit-match" className="mt-1 text-xs text-fg-muted">
+                  {firstVisitMatch.linked
+                    ? "This first-visit booking moved to the client who signed in with its email. "
+                    : "Possible existing client: this first-visit booking used an email that belongs to another client. It moves there when they sign in to the portal. "}
+                  <PendingLink
+                    href={`/clients/${firstVisitMatch.clientId}`}
+                    pendingLabel="Opening client…"
+                    className="font-medium text-fg underline"
+                  >
+                    Open that client
+                  </PendingLink>
+                </p>
+              )}
               {isOwner && sessionsWithPrice > 0 && (
                 <p className="mt-0.5 text-xs text-fg-muted">
                   <span className="font-medium text-fg">

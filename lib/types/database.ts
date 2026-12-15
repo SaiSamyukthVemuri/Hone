@@ -538,6 +538,9 @@ export type Client = {
   normalized_email: string | null;
   pending_email?: string | null;
   first_visit_isolated_at?: string | null;
+  first_visit_match_client_id?: string | null;
+  first_visit_linked_client_id?: string | null;
+  first_visit_linked_at?: string | null;
 
   portrait_image_id: string | null;
 };
