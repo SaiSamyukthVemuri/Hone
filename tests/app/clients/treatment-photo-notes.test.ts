@@ -10,6 +10,7 @@ const codeOnly = (src: string) =>
     .join("\n");
 const ACTIONS = read("app/(app)/clients/[id]/images/actions.ts");
 const MANAGER = read("app/(app)/clients/[id]/images/TreatmentImagesManager.tsx");
+const EDITOR = read("app/(app)/clients/[id]/images/PhotoNoteEditor.tsx");
 const MANAGER_CODE = codeOnly(MANAGER);
 const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
 const TYPES = read("lib/types/database.ts");
@@ -71,16 +72,16 @@ describe("types + query carry practitioner_note (read-only)", () => {
 });
 describe("note UI on card + modal", () => {
   it("PhotoNoteEditor shows the note text + Add note / Edit note", () => {
-    expect(MANAGER).toMatch(/function PhotoNoteEditor/);
-    expect(MANAGER).toMatch(/\{note \? "Edit note" : "Add note"\}/);
-    expect(MANAGER).toMatch(/whitespace-pre-wrap break-words text-xs/);
+    expect(EDITOR).toMatch(/function PhotoNoteEditor/);
+    expect(EDITOR).toMatch(/\{note \? "Edit note" : "Add note"\}/);
+    expect(EDITOR).toMatch(/whitespace-pre-wrap break-words text-xs/);
   });
   it("has an inline textarea editor with Save / Cancel calling the action", () => {
-    expect(MANAGER).toMatch(/<textarea/);
-    expect(MANAGER).toMatch(/maxLength=\{TREATMENT_NOTE_MAX_LENGTH\}/);
-    expect(MANAGER).toMatch(/updateTreatmentImageNoteAction\(\{/);
-    expect(MANAGER).toMatch(/Saving…|Save/);
-    expect(MANAGER).toMatch(/onClick=\{cancel\}/);
+    expect(EDITOR).toMatch(/<textarea/);
+    expect(EDITOR).toMatch(/maxLength=\{TREATMENT_NOTE_MAX_LENGTH\}/);
+    expect(EDITOR).toMatch(/updateTreatmentImageNoteAction\(\{/);
+    expect(EDITOR).toMatch(/Saving…|Save/);
+    expect(EDITOR).toMatch(/onClick=\{cancel\}/);
   });
   it("renders the editor on BOTH the card and the modal", () => {
     const uses = MANAGER.match(/<PhotoNoteEditor/g) ?? [];

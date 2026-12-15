@@ -38,15 +38,16 @@ describe("Billing is owner-only on the server (card, authorization, pricing)", (
     expect(PAGE.indexOf("redirect(`/clients/")).toBeLessThan(PAGE.indexOf('startPerfSpan("client-profile.domain")'));
     expect(PAGE.indexOf("redirect(`/clients/")).toBeLessThan(PAGE.indexOf("getClientById("));
   });
-  it("the one session price on Sessions renders only from a price the loader returned (null for a non-owner)", () => {
-    // The Sessions body moved into SessionsTab; the sessions block mounts it with the owner flag.
-    expect(tabBlock('{activeTab === "sessions" && (')).toMatch(/^\{activeTab === "sessions" && \(\s*<SessionsTab[\s\S]*?isOwner=\{isOwner\}/);
+  it("recorded session prices and payment lookup both require the owner role", () => {
+    expect(tabBlock('{sessionTimeline && (')).toMatch(/^\{sessionTimeline && \(\s*<SessionsTab[\s\S]*?isOwner=\{isOwner\}/);
     expect(readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8")).toMatch(
-      /isOwner && lastTreatment\.price_paid_cents != null &&\s*` · Session price/,
+      /isOwner && session\?\.price_paid_cents != null/,
     );
+    expect(read("app/(app)/clients/[id]/_profile/tabs/session-timeline-data.ts")).toMatch(/owner \? loadCardPayments/);
+    expect(read("app/(app)/clients/[id]/_profile/tabs/session-timeline-data.ts")).toMatch(/owner \? loadVisitPayments/);
   });
   it("no billing control is rendered on any other tab", () => {
-    for (const open of ['{activeTab === "overview" && (', '{activeTab === "messages" && (', '{activeTab === "sessions" && (']) {
+    for (const open of ['{activeTab === "overview" && (', '{activeTab === "messages" && (', '{sessionTimeline && (']) {
       const b = tabBlock(open);
       expect(b, open).not.toMatch(/<PaymentMethodCard|<AddPricingForm|lifetimeCents/);
     }
