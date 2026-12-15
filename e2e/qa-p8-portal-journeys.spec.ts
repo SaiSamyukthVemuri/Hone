@@ -109,7 +109,7 @@ test.describe("QA Phase 8 portal journeys", () => {
     const policy = page.getByLabel(/I accept the studio's booking policy/);
     if (await policy.count()) await policy.check();
     await page.getByLabel("Type your name to sign").fill("QA P8 New Client");
-    await page.getByRole("button", { name: "Sign & confirm booking" }).click();
+    await page.getByRole("button", { name: "Confirm appointment" }).click();
     await expect(page.getByRole("heading", { name: "You're booked." })).toBeVisible();
     expect(await sql(
       `select c.sms_consent_at is not null as sms, a.referral_source, b.marketing_analytics_consent as marketing
