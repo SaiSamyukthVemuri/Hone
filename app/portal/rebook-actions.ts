@@ -30,7 +30,7 @@ import {
   hashAppointmentToken,
 } from "@/lib/booking/appointment-token";
 import type { ConfirmationEmailStatus } from "@/lib/booking/confirmation-presentation";
-import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
+import { clientOnlineBookingDisabledMessage, clientSelfServicePolicyFromStudio, studioManagesAppointments } from "@/lib/booking/client-self-service-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { ensureIntakeForClient } from "@/lib/intake/queries";
 import {
@@ -62,6 +62,7 @@ import { isConsultationService } from "@/lib/booking/consultation";
 import { loadOpenHold, otherClientsHoldReservations } from "@/lib/booking/holds";
 import { dueTodayLine } from "@/lib/booking/visit-display";
 import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
+import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
 import { MARKETING_CONSENT_FIELD, parseMarketingConsent } from "@/lib/booking/marketing-consent";
@@ -112,6 +113,7 @@ const HOLD_SLOT_CODES = new Set([
   "invalid_time",
   "not_a_public_slot",
   "slot_held",
+  "no_practitioner_available",
 ]);
 
 function logRebookError(event: string, detail: Record<string, unknown>) {
@@ -195,6 +197,10 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
       studioId,
     });
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+  }
+  // Constraint: studio-managed booking refuses holds and confirmation, first-visit sessions included.
+  if (studioManagesAppointments(studioRow)) {
+    return refuse("portal_disabled", clientOnlineBookingDisabledMessage((studioRow as { name?: string | null }).name));
   }
 
   const bookable = await getPortalBookingReadiness(studioId);
@@ -717,11 +723,14 @@ export async function bookAnotherAppointmentAction(
     });
   }
 
-  const intake = await postCommit<{ id: string; url: string } | null>(
-    "portal_rebook_intake_threw",
-    null,
-    () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin }),
-  );
+  // Constraint: a studio that does not ask for the intake online gets no intake link or request.
+  const intake = parseBookingIntakePolicy(studio.booking_intake_policy) === "not_requested"
+    ? null
+    : await postCommit<{ id: string; url: string } | null>(
+        "portal_rebook_intake_threw",
+        null,
+        () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin }),
+      );
 
   const sendClientConfirmation = async (): Promise<ConfirmationEmailStatus> => {
     let status: ConfirmationEmailStatus = "disabled";

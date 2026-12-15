@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
+import { studioManagesAppointments } from "@/lib/booking/client-self-service-policy";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
 import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
 import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
@@ -28,7 +29,7 @@ const SLOT_TAKEN = "That time was just taken. Please choose another.";
 const NO_CLIENT = "00000000-0000-0000-0000-000000000000";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const SLOT_REFUSALS = new Set(["time_unavailable", "outside_availability", "studio_closed", "invalid_time", "not_a_public_slot", "slot_held"]);
+const SLOT_REFUSALS = new Set(["time_unavailable", "outside_availability", "studio_closed", "invalid_time", "not_a_public_slot", "slot_held", "no_practitioner_available"]);
 
 export type FirstVisitPractitioner = { id: string; name: string };
 export type FirstVisitDays = { ok: true; days: { date: string; slots: Slot[] }[] } | { ok: false; error: string };
@@ -47,7 +48,8 @@ function clientIp(h: Headers): string | null {
 
 async function firstVisitStudio(slug: string) {
   const studio = await getStudioBySlug(slug);
-  if (!studio || studio.booking_steps_v6_enabled !== true) return null;
+  // Constraint: a studio that manages appointments itself takes no online first visits.
+  if (!studio || studio.booking_steps_v6_enabled !== true || studioManagesAppointments(studio)) return null;
   return studio;
 }
 

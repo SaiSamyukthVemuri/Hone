@@ -228,10 +228,32 @@ beforeAll(async () => {
      values ($1, encode(sha256(gen_random_uuid()::text::bytea), 'hex'), $2, 'Synthetic Portal Signup', now() + interval '20 minutes')`,
     [A.studioId, `portal-signup-${A.studioId}@harness.local`],
   );
-  await adminQuery(
+  const hold = await adminQuery(
     `insert into public.public_booking_holds (studio_id, client_id, service_id, practitioner_id, starts_at, ends_at, expires_at)
-     values ($1, $2, $3, $4, now() + interval '5 days', now() + interval '5 days 30 minutes', now() + interval '20 minutes')`,
+     values ($1, $2, $3, $4, now() + interval '5 days', now() + interval '5 days 30 minutes', now() + interval '20 minutes') returning id`,
     [A.studioId, A.clientId, serviceId, A.practitionerId],
+  );
+  // Exercise actual read and mutation denial for an occupied card binding.
+  const template = await adminQuery(
+    `insert into public.consent_form_templates (studio_id,title,body,form_type,version,status,is_live)
+     values ($1,'Test','Body','card_authorization',1,'active',true) returning id`, [A.studioId],
+  );
+  const signature = await adminQuery(
+    `insert into public.client_consent_signatures
+     (studio_id,client_id,template_id,template_title_snapshot,template_body_snapshot,template_version,template_hash,signature_name,response)
+     values ($1,$2,$3,'Test','Body',1,encode(sha256(convert_to($4,'UTF8')),'hex'),'Test Client','accepted') returning id`,
+    [A.studioId, A.clientId, template.rows[0].id, "Test\n---\nBody\n---\n1"],
+  );
+  const account = "acct_" + randomUUID().replaceAll("-", "");
+  const settings = await adminQuery(
+    `insert into public.studio_payment_settings
+     (studio_id,stripe_account_id,stripe_account_status,stripe_charges_enabled,stripe_payouts_enabled,stripe_livemode)
+     values ($1,$2,'enabled',true,true,false) returning id`, [A.studioId, account],
+  );
+  await adminQuery(
+    `insert into public.first_visit_card_attempts (hold_id,studio_id,client_id,signature_id,settings_id,account_digest,stripe_livemode)
+     values ($1,$2,$3,$4,$5,sha256(convert_to($6,'UTF8')),false)`,
+    [hold.rows[0].id, A.studioId, A.clientId, signature.rows[0].id, settings.rows[0].id, account],
   );
   await adminQuery(
     `insert into public.appointments (id, studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, status, cancellation_token_hash)
@@ -425,7 +447,7 @@ describe("F3: tables that hold a row are tried for read, update and delete; empt
     );
     const tables = await publicTables();
     expect(tables.length, "the catalog lists the public tables").toBeGreaterThan(40);
-    const withRows = (await Promise.all(["clients", "appointments", "sessions", "practitioners", "services"].map(async (t) => Number((await adminQuery(`select count(*)::int as n from public."${t}" where studio_id = $1`, [A.studioId])).rows[0].n)))).every((n) => n > 0);
+    const withRows = (await Promise.all(["clients", "appointments", "sessions", "practitioners", "services", "first_visit_card_attempts", "client_consent_signatures", "consent_form_templates", "studio_payment_settings"].map(async (t) => Number((await adminQuery(`select count(*)::int as n from public."${t}" where studio_id = $1`, [A.studioId])).rows[0].n)))).every((n) => n > 0);
     expect(withRows, "non-vacuity: the studio has rows in the core tables").toBe(true);
     const findings: string[] = [];
     const insertCols = new Map<string, string[]>();
