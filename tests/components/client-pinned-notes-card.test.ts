@@ -71,7 +71,7 @@ describe("HON-44: the Edit and Remove controls follow the role and the author (t
       expect(html).toContain("Latex allergy");
       expect(html).not.toContain('aria-label="Edit pinned note"');
       expect(html).not.toContain('aria-label="Remove pinned note"');
-      expect(html).toContain('aria-label="New pinned note"');
+      expect(html).toMatch(/<\/span> Add note<\/button>/);
     }
   });
 });

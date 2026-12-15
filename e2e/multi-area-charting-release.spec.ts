@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
+import JSZip from "jszip";
 import {
   seedE2eStudio,
   seedE2eDraftElectrolysisSession,
@@ -7,6 +9,7 @@ import {
   getSessionBlockAreas,
   getSessionBlockProbeLots,
   bumpSessionBlockUpdatedAt,
+  sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 test.use({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
@@ -63,7 +66,13 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
     await expect(input).toHaveValue("460941", { timeout: T });
     await expect(page.getByTestId("probe-lot-linked")).toBeVisible();
   });
+  const pass = async () => (await sql<{ areas: string[]; comments: string | null }>(
+    `select areas, comments from public.electrolysis_entries
+     where session_id = $1 and deleted_at is null order by created_at, id limit 1`,
+    [sessionId],
+  ))[0];
   await test.step("save → atomic write: both areas + laterality + probe snapshot", async () => {
+    await page.getByTestId("additional-notes").fill("Original multi-area note");
     await page.getByTestId("save-treatment-area").click();
     await expect
       .poll(async () => (await getSessionBlockAreas(sessionId)).join(","), { timeout: T })
@@ -73,6 +82,10 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
         timeout: T,
       })
       .toBe("460941");
+    await expect.poll(pass, { timeout: T }).toEqual({
+      areas: ["Cheeks", "Sideburns"],
+      comments: "Original multi-area note",
+    });
   });
   await test.step("reload charting → both areas + laterality + probe are shown", async () => {
     await openCharting();
@@ -92,6 +105,36 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
     await expect(
       page.getByText("Right Sideburns", { exact: false }).first(),
     ).toBeVisible();
+  });
+  await test.step("correct a note and reopen the saved pass without dropping an area", async () => {
+    await openCharting();
+    await page.getByTestId(/^edit-area-/).first().click();
+    await page.getByTestId("additional-notes").fill("Corrected multi-area note");
+    await page.getByTestId("save-treatment-area").click();
+    await expect.poll(pass, { timeout: T }).toEqual({
+      areas: ["Cheeks", "Sideburns"],
+      comments: "Corrected multi-area note",
+    });
+    await page.reload();
+    await expect(page.getByText("Left Cheeks", { exact: false }).first()).toBeVisible({ timeout: T });
+    await expect(page.getByText("Right Sideburns", { exact: false }).first()).toBeVisible();
+    await page.getByTestId(/^edit-area-/).first().click();
+    await expect(page.getByTestId("additional-notes")).toHaveValue("Corrected multi-area note");
+  });
+  await test.step("download the studio export and verify the saved pass's own areas", async () => {
+    await page.goto("/settings/data");
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: T }),
+      page.getByRole("button", { name: "Export data", exact: true }).click(),
+    ]);
+    const archive = await JSZip.loadAsync(await readFile(await download.path()));
+    const file = archive.file("electrolysis_entries.csv");
+    expect(file).not.toBeNull();
+    const csv = await file!.async("string");
+    const [header, ...lines] = csv.trimEnd().split(/\r?\n/);
+    const fields = header.split(",");
+    const row = lines.map((line) => line.split(",")).find((cells) => cells[fields.indexOf("session_id")] === sessionId);
+    expect(row?.[fields.indexOf("areas")]).toBe("Cheeks; Sideburns");
   });
   await test.step("edit → remove Sideburns → save → Sideburns gone everywhere", async () => {
     await openCharting();

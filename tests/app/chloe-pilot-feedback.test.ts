@@ -48,11 +48,10 @@ describe("1. mobile search input does not trigger iOS zoom", () => {
   });
 });
 
-describe("2. client sections: stable select on phones", () => {
-  it("the select carries every section the viewer may open and reflects the active one", () => {
-    expect(TABBAR).toMatch(/value=\{active\}/);
-    expect(TABBAR).toMatch(/onChange=\{\(e\) => pick\(e\.target\.value as ProfileTab\)\}/);
-    expect(TABBAR).toMatch(/\{TABS\.map\(\(tab\) => \(\s*\n?\s*<option/);
+describe("2. client sections: one contained tab row at every width (the approved profile design replaces the phone select)", () => {
+  it("the row carries every section the viewer may open and marks the active one", () => {
+    expect(TABBAR).toMatch(/aria-current=\{isActive \? "page" : undefined\}/);
+    expect(TABBAR).toMatch(/onClick=\{\(\) => pick\(tab\.value\)\}/);
     for (const label of [
       "Overview",
       "Sessions",
@@ -66,15 +65,11 @@ describe("2. client sections: stable select on phones", () => {
     }
   });
 
-  it("select is 16px-safe and touch sized; tab row hidden on phones", () => {
-    const select = TABBAR.slice(
-      TABBAR.indexOf("<select"),
-      TABBAR.indexOf("</select>"),
-    );
-    expect(select).toMatch(/text-base/);
-    expect(select).toMatch(/min-h-\[44px\]/);
-    expect(TABBAR).toMatch(/md:hidden/);
-    expect(TABBAR).toMatch(/hidden gap-x-5[^"]*md:flex/);
+  it("tabs are touch sized and scroll inside their own row on phones, never wrapping", () => {
+    expect(TABBAR).not.toMatch(/<select/);
+    expect(TABBAR).toMatch(/min-h-\[44px\]/);
+    expect(TABBAR).toMatch(/data-testid="profile-tab-row"\s*className="flex gap-x-5 overflow-x-auto whitespace-nowrap/);
+    expect(TABBAR).not.toMatch(/flex-wrap/);
   });
 
   it("same pick() navigation for both controls; no business logic", () => {
@@ -234,7 +229,7 @@ describe("safety", () => {
   it("e2e coverage exists for the fixes", () => {
     const spec = read("e2e/mobile-ux.spec.ts");
     expect(spec).toMatch(/fontSize/);
-    expect(spec).toMatch(/selectOption/);
+    expect(spec).toMatch(/getByRole\("tablist", \{ name: "Client profile sections" \}\)/);
     expect(spec).toMatch(/Done, back to client/);
     const core = read("e2e/core-memory-loop.spec.ts");
     expect(core).toMatch(/Procedure records|procedure record for one client/);

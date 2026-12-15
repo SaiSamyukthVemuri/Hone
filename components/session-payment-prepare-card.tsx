@@ -36,6 +36,7 @@ import { OWNER_ONLY_AMOUNT_ERROR } from "@/lib/billing/checkout-final-amount";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PendingLink } from "@/components/pending-link";
 import { receiptViewHref } from "@/lib/billing/receipt-view-href";
+import { isServerActionTransportFailure } from "@/lib/reliability/server-action-transport";
 import {
   derivePaymentSummary,
   REFUND_REVIEW_HEADING,
@@ -654,6 +655,7 @@ function AttemptStatusPanel({
 
 // Constraint: Confirm ignores clicks briefly after it appears, so a double click cannot charge.
 const CONFIRM_ARMING_DELAY_MS = 500;
+const LOST_ANSWER = "The connection dropped before Stripe's answer reached this page.";
 
 function ReadyPanel({
   attempt,
@@ -881,7 +883,16 @@ function ReadyPanel({
                   fd.set("confirm_charge", "true");
                   fd.set("expected_currency", attempt.currency ?? "");
                   startExecuteTransition(async () => {
-                    const r = await executeAction(fd);
+                    let r: Awaited<ReturnType<typeof executeAction>>;
+                    try {
+                      r = await executeAction(fd);
+                    } catch (error) {
+                      if (!isServerActionTransportFailure(error)) throw error;
+                      setExecuteError(`${LOST_ANSWER} Refresh to see whether the charge went through before you charge again.`);
+                      returnFocusToRun.current = true;
+                      setConfirmExecute(false);
+                      return;
+                    }
                     if (r.ok) {
                       setExecuteSuccess({
                         paymentIntentId: r.stripePaymentIntentId,
@@ -1116,7 +1127,14 @@ function ReceiptSubPanel({
                 fd.set("session_id", sessionId);
                 fd.set("client_id", clientId);
                 startTransition(async () => {
-                  const r = await sendReceiptAction(fd);
+                  let r: SendReceiptResult;
+                  try {
+                    r = await sendReceiptAction(fd);
+                  } catch (error) {
+                    if (!isServerActionTransportFailure(error)) throw error;
+                    setError("The connection dropped before the receipt answer reached this page. Refresh to see whether it was sent.");
+                    return;
+                  }
                   if (r.ok) {
                     setLocalSent({ emailTo: r.emailTo });
                     return;
@@ -1301,7 +1319,15 @@ function RefundSubPanel({
                     fd.set("client_id", clientId);
                     fd.set("expected_currency", attempt.currency ?? "");
                     startTransition(async () => {
-                      const r = await refundAction(fd);
+                      let r: Awaited<ReturnType<RefundAction>>;
+                      try {
+                        r = await refundAction(fd);
+                      } catch (error) {
+                        if (!isServerActionTransportFailure(error)) throw error;
+                        setError(`${LOST_ANSWER} Refresh to see whether the refund went through before you refund again.`);
+                        setConfirming(false);
+                        return;
+                      }
                       if (r.ok) {
                         setLocalRefunded({
                           stripeRefundId: r.stripeRefundId,

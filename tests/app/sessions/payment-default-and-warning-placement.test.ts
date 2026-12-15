@@ -11,45 +11,32 @@ const SESSION_PAGE = read(
 const SUMMARY = read("components/last-session-summary.tsx");
 const CARD = read("components/session-payment-prepare-card.tsx");
 const RESOLVER = read("lib/billing/session-payment-amount.ts");
-describe("From last visit box is attached to the Last treatment card", () => {
-  const headingIdx = PAGE.indexOf(">Last treatment</h2>");
-  const cardRegion = PAGE.slice(
-    headingIdx,
-    PAGE.indexOf("<ClientAppointmentTimeline", headingIdx),
-  );
-  it("renders inside the card as a flush footer band (attached variant)", () => {
-    expect(cardRegion).toMatch(
-      /<FromLastVisitForToday[\s\S]{0,120}attached/,
-    );
-    expect(cardRegion).toMatch(/-mx-5 -mb-5 mt-4/);
-    expect(SUMMARY).toMatch(
-      /attached\s*\?\s*"rounded-b-lg border-t border-blue-200/,
-    );
+describe("From last visit remains available beside the treatment timeline", () => {
+  const TAB = read("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx");
+  const headingIdx = TAB.indexOf(">Treatment timeline</h2>");
+  const watch = TAB.indexOf("<FromLastVisitForToday");
+  it("the timeline exists and page.tsx mounts it with the plan", () => {
+    expect(headingIdx).toBeGreaterThan(0);
+    expect(PAGE).toMatch(/\{sessionTimeline && \(\s*<SessionsTab[\s\S]*?preClientWatchPlan=\{preClientWatchPlan\}/);
   });
-  it("appears after the area summaries and before the card closes", () => {
-    const areas = cardRegion.indexOf("<AreaSummaries");
-    const box = cardRegion.indexOf("<FromLastVisitForToday");
-    expect(areas).toBeGreaterThan(-1);
-    expect(box).toBeGreaterThan(areas);
+  it("shows watch and plan following treatment time, before the treatment timeline", () => {
+    expect(watch).toBeGreaterThan(TAB.indexOf("<TreatmentTimeCard"));
+    expect(watch).toBeLessThan(headingIdx);
+    expect(TAB).toMatch(/<FromLastVisitForToday summary=\{preClientWatchPlan\} \/>/);
   });
   it("is omitted cleanly when there is no watch/plan content", () => {
-    expect(cardRegion).toMatch(/hasFromLastVisitContent\(preClientWatchPlan\)/);
+    expect(TAB).toMatch(/preClientWatchPlan && hasFromLastVisitContent\(preClientWatchPlan\) && <FromLastVisitForToday/);
     expect(SUMMARY).toMatch(
       /if \(!hasFromLastVisitContent\(summary\)\) \{\s*\n\s*return null;/,
     );
   });
   it("renders exactly once on the Sessions tab (no duplicate warning/plan box)", () => {
-    const sessionsTab = PAGE.slice(
-      PAGE.indexOf('{activeTab === "sessions"'),
-      PAGE.indexOf('{activeTab === "treatment"'),
-    );
-    expect(sessionsTab.match(/<FromLastVisitForToday/g)?.length).toBe(1);
+    expect(TAB.match(/<FromLastVisitForToday/g)?.length).toBe(1);
+    expect(PAGE.match(/<FromLastVisitForToday/g) ?? []).toHaveLength(0);
   });
-  it("also renders for the legacy entries fallback, so a plan note is not dropped", () => {
-    const entries = cardRegion.indexOf("<LastSessionEntries");
-    const box = cardRegion.indexOf("<FromLastVisitForToday");
-    expect(entries).toBeGreaterThan(-1);
-    expect(box).toBeGreaterThan(entries);
+  it("historical entries remain separate from the watch and plan", () => {
+    expect(TAB).toMatch(/<ElectrolysisEntryList entries=\{session\.electrolysis_entries\}/);
+    expect(TAB).toMatch(/<LaserEntryList entries=\{session\.laser_entries\}/);
   });
   it("old area-level caution data still feeds the Watch lines", () => {
     const helper = read("lib/sessions/clinical-summary.ts");

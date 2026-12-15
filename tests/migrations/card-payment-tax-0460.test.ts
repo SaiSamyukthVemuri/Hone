@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, REQUIRED_REVOKES, grantedRoles, normalizeSql, revokedRoles } from "./helpers/grant-posture";
-import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion, versionsAbove } from "./helpers/migration-state";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0460")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0460_card_payment_tax.down.sql", "utf8");
@@ -22,8 +22,12 @@ describe("0460 card payment tax", () => {
     }
   });
 
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0460")).toBe(true);
+  it("orders the tax migration after its prerequisites and before the charge claim", () => {
+    expect(countVersion("0442")).toBe(1);
+    expect(countVersion("0446")).toBe(1);
+    expect(versionsAbove("0442")).toContain("0446");
+    expect(versionsAbove("0446")).toContain("0460");
+    expect(versionsAbove("0460")).toContain("0477");
   });
 
   it.each(FUNCTIONS)("%s is revoked from all four roles by name and granted to service_role only", (fn, args) => {

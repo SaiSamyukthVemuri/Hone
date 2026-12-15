@@ -113,3 +113,26 @@ export async function readCurrentIntake(
   }
   return null;
 }
+
+type CountQuery = {
+  eq: (c: string, v: string) => CountQuery;
+  is: (c: string, v: null) => CountQuery;
+  not: (c: string, op: string, v: null) => CountQuery;
+} & PromiseLike<{ count: number | null; error: unknown }>;
+export type DirectoryCountSupabase = {
+  from: (t: string) => { select: (cols: string, o: { count: "exact"; head: true }) => CountQuery };
+};
+
+export async function readDirectoryCount(
+  supabase: DirectoryCountSupabase,
+  studioId: string,
+  archived: boolean,
+): Promise<number | null> {
+  try {
+    const base = supabase.from("clients").select("id", { count: "exact", head: true }).eq("studio_id", studioId);
+    const res = await (archived ? base.not("archived_at", "is", null) : base.is("archived_at", null));
+    return res.error || typeof res.count !== "number" ? null : res.count;
+  } catch {
+    return null;
+  }
+}

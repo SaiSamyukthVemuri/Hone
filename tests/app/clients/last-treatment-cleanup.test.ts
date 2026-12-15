@@ -35,6 +35,7 @@ const PERFORMER_LINE = read("components/session-performer-line.tsx");
 const BANNER = read("components/treatment-plan-banner.tsx");
 const ATTACHMENT = read("components/treatment-plan-attachment.tsx");
 const BIRTHDAY = read("components/client-birthday-card.tsx");
+const SESSIONS_TAB = readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8");
 const SUMMARY = read("components/last-session-summary.tsx");
 
 // ---------------------------------------------------------------------------
@@ -119,22 +120,24 @@ describe("pickLastTreatment: most recent session with actual treatment details",
   });
 });
 
-describe("Last treatment card (Sessions tab)", () => {
-  it("the heading is Last treatment and the page wires the helper", () => {
-    expect(PAGE).toMatch(/>Last treatment<\/h2>/);
+describe("Treatment timeline and Overview's last treatment", () => {
+  it("the timeline has its own heading and Overview retains the last-treatment selector", () => {
+    expect(SESSIONS_TAB).toMatch(/>Treatment timeline<\/h2>/);
+    expect(SESSIONS_TAB).not.toMatch(/>Last session<\/h2>/);
     expect(PAGE).not.toMatch(/>Last session<\/h2>/);
     expect(PAGE).toMatch(/pickLastTreatment\(recentSessions, blocksBySession\)/);
   });
 
   it("blocks are read across the recent sessions, not just sessions[0]", () => {
-    expect(PAGE).toMatch(/\.in\(\s*"session_id",\s*recentSessions\.map/);
+    expect(PAGE).toMatch(/recentSessions\.map\(\(session\) => session\.id\), \.\.\.visibleTimelineSessionIds/);
+    expect(PAGE).toMatch(/\.in\("session_id", summarySessionIds\)/);
   });
 
-  it("a newer uncharted session is called out, not allowed to blank the card", () => {
-    expect(PAGE).toMatch(/Most recent charted treatment/);
+  it("drafts have a distinct timeline action while Overview still looks past a newer void record", () => {
+    expect(SESSIONS_TAB).toMatch(/record_status === "draft" \? "Resume chart" : "Open chart"/);
     expect(PAGE).toMatch(/const newestSession = pickNewestNonVoidSession\(sessionsByRecency\)/);
-    expect(PAGE).toMatch(/lastTreatment\.id !== newestSession\?\.id/);
-    expect(PAGE).not.toMatch(/lastTreatment\??\.id [!=]== sessions\[0\]\?\.id/);
+    expect(PAGE).toMatch(/isLatestSession=\{lastTreatment\?\.id === newestSession\?\.id\}/);
+    for (const src of [PAGE, SESSIONS_TAB]) expect(src).not.toMatch(/lastTreatment\??\.id [!=]== sessions\[0\]\?\.id/);
   });
 
   it("a newer void row never announces an uncharted visit, but a live empty draft does", () => {
@@ -149,22 +152,24 @@ describe("Last treatment card (Sessions tab)", () => {
     expect(pickNewestNonVoidSession([{ ...treated, record_status: "finalized" }])?.id).toBe("treated");
   });
 
-  it("empty state says no charted treatments yet; 'No entries logged' is gone", () => {
-    expect(PAGE).toMatch(/No charted treatments yet\./);
-    expect(PAGE).not.toMatch(/No entries logged/);
+  it("empty timeline says no treatments recorded yet", () => {
+    expect(SESSIONS_TAB).toMatch(/No treatments recorded yet/);
+    for (const src of [PAGE, SESSIONS_TAB]) expect(src).not.toMatch(/No entries logged/);
   });
 
-  it("the card shows date, modality, performer, per-area summary, watch/plan, and Open", () => {
-    expect(PAGE).toMatch(/<FormattedDateTime iso=\{lastTreatment\.started_at\}/);
-    expect(PAGE).toMatch(/\{lastTreatment\.modality\}/);
-    expect(PAGE).toMatch(/lastTreatmentPerformer/);
-    expect(PAGE).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
-    expect(PAGE).toMatch(
+  it("shows each chart date, modality, performer, area summary, watch plan and direct chart link", () => {
+    expect(SESSIONS_TAB).toMatch(/formatStudioDate\(row\.started_at, timeZone\)/);
+    expect(SESSIONS_TAB).toMatch(/session\?\.modality/);
+    expect(SESSIONS_TAB).toMatch(/sessionPerformerName\(attribution, attributionRoster\)/);
+    expect(PAGE).toMatch(/attributionRoster=\{attributionRoster\}/);
+    expect(SESSIONS_TAB).toMatch(/buildLastSessionSummary\(\{ blocks, machineSetups, nextSessionNote: null \}\)/);
+    expect(SESSIONS_TAB).toMatch(
       /<FromLastVisitForToday[\s\S]{0,40}summary=\{preClientWatchPlan\}/,
     );
-    expect(PAGE).toMatch(
-      /href=\{`\/clients\/\$\{client\.id\}\/sessions\/\$\{lastTreatment\.id\}`\}/,
+    expect(SESSIONS_TAB).toMatch(
+      /`\/clients\/\$\{clientId\}\/sessions\/\$\{session\.id\}`/,
     );
+    expect(PAGE).toMatch(/<SessionsTab[\s\S]*?clientId=\{client\.id\}/);
     // Settings / Probe / Tolerance / Watch / Plan all come from the
     // shared summary components the card renders.
     expect(SUMMARY).toMatch(/Settings/);
@@ -277,48 +282,32 @@ describe("Client info birthday row", () => {
     expect(BIRTHDAY).not.toMatch(/Used only for practitioner reminders/);
   });
 
-  it("birthday, emergency contact, and address are sibling rows in one card", () => {
-    const card = PAGE.slice(
-      PAGE.indexOf("Client info"),
-      PAGE.lastIndexOf("Pricing"),
-    );
-    const birthday = card.indexOf("<ClientBirthdayCard");
-    const emergency = card.indexOf("Emergency contact");
-    const address = card.indexOf("Address");
-    expect(birthday).toBeGreaterThan(-1);
-    expect(emergency).toBeGreaterThan(birthday);
-    expect(address).toBeGreaterThan(emergency);
-    // The row uses the same label style as its siblings.
-    expect(BIRTHDAY).toMatch(
-      /uppercase tracking-wider text-neutral-500">\s*Birthday/,
-    );
+  it("birthday and emergency contact are sibling rows in Client information; address sits with the contact lines", () => {
+    const INFO = readFileSync("app/(app)/clients/[id]/_profile/ClientInformationPanel.tsx", "utf8");
+    const call = PAGE.slice(PAGE.indexOf("<ClientInformationPanel"), PAGE.indexOf("<HealthFormsSummary"));
+    expect(call).toMatch(/<ClientBirthdayCard\s+variant="row"/);
+    expect(INFO.indexOf("{birthday}")).toBeGreaterThan(-1);
+    expect(INFO.indexOf("Emergency contact")).toBeGreaterThan(INFO.indexOf("{birthday}"));
+    expect(INFO.indexOf("address")).toBeGreaterThan(-1);
+    expect(BIRTHDAY).toMatch(/<dt className="text-fg-muted">Birthday<\/dt>/);
   });
 
   it("one Edit affordance for the card; the row keeps no inline editor", () => {
-    const card = PAGE.slice(
-      PAGE.indexOf("Client info"),
-      PAGE.lastIndexOf("Pricing"),
-    );
-    expect(card).toMatch(/\/clients\/\$\{client\.id\}\/edit/);
+    const INFO = readFileSync("app/(app)/clients/[id]/_profile/ClientInformationPanel.tsx", "utf8");
+    expect(INFO).toMatch(/\/clients\/\$\{clientId\}\/edit/);
     expect(BIRTHDAY).not.toMatch(/<form/);
     expect(BIRTHDAY).not.toMatch(/birthday_year/);
-    // The display still surfaces a stored real year.
     expect(BIRTHDAY).toMatch(/realYear/);
   });
 
-  it("overview order holds: pinned notes, allergies, skin, client info", () => {
+  it("overview order holds: pinned notes, then the caution, then client information, then consultation", () => {
     const overview = PAGE.slice(
       PAGE.indexOf('{activeTab === "overview"'),
       PAGE.indexOf('{activeTab === "messages"'),
     );
-    const pinned = overview.indexOf("{pinnedNotesCard}");
-    const allergies = overview.indexOf("Allergies");
-    const skin = overview.indexOf(">\n              Skin");
-    const info = overview.indexOf("Client info");
-    expect(pinned).toBeGreaterThan(-1);
-    expect(allergies).toBeGreaterThan(pinned);
-    expect(skin).toBeGreaterThan(allergies);
-    expect(info).toBeGreaterThan(skin);
+    const at = ["{pinnedNotesCard}", "<ClinicalCautionBox", "<ClientInformationPanel", "<ClinicalNotesSummary"].map((m) => overview.indexOf(m));
+    expect(at[0]).toBeGreaterThan(-1);
+    for (let k = 1; k < at.length; k++) expect(at[k]).toBeGreaterThan(at[k - 1]!);
   });
 });
 

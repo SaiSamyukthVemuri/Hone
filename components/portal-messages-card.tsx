@@ -9,6 +9,8 @@ import type { PortalMessageReplyForPractitioner } from "@/lib/portal-messages/re
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { useReturnFocus } from "@/components/use-return-focus";
 import { PORTAL_MESSAGES_OFF_NOTE } from "@/lib/booking/client-self-service-policy";
+import { PROFILE_PANEL } from "@/components/profile-panel";
+import { cx } from "@/components/ui/control-base";
 
 const SUBJECT_MAX = 160;
 const BODY_MAX = 5000;
@@ -136,13 +138,13 @@ export function PortalMessagesCard({
   const archivedMessages = messages.filter((m) => m.archived_at != null);
 
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-      <div className="flex items-start justify-between gap-3">
-        <div>
+    <section data-testid="portal-messages-card" className={cx(PROFILE_PANEL, "flex flex-col gap-4")}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
           <h2
             ref={headingRef}
             tabIndex={-1}
-            className="text-sm font-medium uppercase tracking-wider text-neutral-500 outline-hidden"
+            className="text-lg font-semibold tracking-tight text-fg outline-hidden"
           >
             Portal messages
             {unseenReplyCount > 0 && (
@@ -154,7 +156,8 @@ export function PortalMessagesCard({
               </span>
             )}
           </h2>
-          <p className="mt-1 min-w-0 [overflow-wrap:anywhere] text-xs text-neutral-500">
+          <p className="mt-0.5 text-xs leading-snug text-fg-muted">Private client conversation</p>
+          <p className="mt-1 min-w-0 [overflow-wrap:anywhere] text-xs text-fg-muted">
             One-way secure notes to {clientName}. Shown in their portal;
             the email notification does not include the message text.
             Clients can reply inline; you can respond by sending a new
@@ -294,9 +297,14 @@ export function PortalMessagesCard({
       />
 
       {activeMessages.length === 0 && archivedMessages.length === 0 ? (
-        <p className="text-xs italic text-neutral-500">
-          No portal messages yet.
-        </p>
+        <div data-testid="portal-messages-empty" className="grid min-h-[160px] content-center justify-items-center gap-2 px-5 py-8 text-center text-fg-muted">
+          <svg aria-hidden viewBox="0 0 24 24" className="size-5 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:1.65]">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="m3 7 9 6 9-6" />
+          </svg>
+          <h3 className="text-sm font-semibold text-fg">No messages yet</h3>
+          <p className="text-xs">No portal messages yet. Messages will appear here when you send one or the client replies.</p>
+        </div>
       ) : (
         <ul className="flex flex-col gap-3">
           {activeMessages.map((m) => (
