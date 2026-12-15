@@ -830,10 +830,19 @@ export default async function ClientCheatSheetPage({
             </PendingLink>
           </div>
         </div>
-        <p className="mt-3 text-[11px] leading-snug text-fg-muted md:text-xs">
-          Log session is for walk-ins. For booked appointments, chart from the
-          appointment row in Sessions.
-        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3">
+          <p className="min-w-0 flex-1 text-[11px] leading-snug text-fg-muted md:text-xs">
+            Log session is for walk-ins. For booked appointments, chart from the
+            appointment row in Sessions.
+          </p>
+          <PendingLink
+            href={`/clients/${client.id}/edit#client-archive`}
+            pendingLabel="Opening client archive settings…"
+            className={PROFILE_TEXT_ACTION}
+          >
+            {client.archived_at ? "Unarchive client" : "Archive client"}
+          </PendingLink>
+        </div>
       </section>
 
       <div className="mt-4 md:mt-[18px]">
