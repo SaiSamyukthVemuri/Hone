@@ -1,5 +1,6 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { buttonClasses } from "@/components/ui/button";
 import { cx } from "@/components/ui/control-base";
 import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -352,7 +353,7 @@ function KindCard({
         <div key={d.key.target} className="rounded-md border border-neutral-300 p-3 text-xs" data-testid="note-draft-orphan">
           <p className="font-medium">{DRAFT_COPY.olderNote}</p>
           <pre className="whitespace-pre-wrap">{shown(d).body ?? ""}</pre>
-          {areaEnabled && shown(d).areas && shown(d).areas!.length > 0 && <p>Areas: {shown(d).areas!.join(", ")}</p>}
+          {areaEnabled && shown(d).areas && shown(d).areas!.length > 0 && <p>Areas: {shown(d).areas!.map(displayArea).join(", ")}</p>}
           {shown(d).occurred_at && <p>Date: {shown(d).occurred_at}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} className="min-h-[44px] px-2 font-medium underline" onClick={() => setConfirmOrphan(d)}>{DRAFT_COPY.discard}</button>
@@ -444,7 +445,7 @@ function NoteBlock({
               key={area}
               className="rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
             >
-              {area}
+              {displayArea(area)}
             </span>
           ))}
         </div>
