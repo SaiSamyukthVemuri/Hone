@@ -537,6 +537,7 @@ export type Client = {
   sms_opt_out_source: "twilio_stop" | "practitioner" | null;
   normalized_email: string | null;
   pending_email?: string | null;
+  first_visit_isolated_at?: string | null;
 
   portrait_image_id: string | null;
 };
