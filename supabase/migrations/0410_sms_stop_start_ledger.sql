@@ -337,6 +337,7 @@ as $$
       select jsonb_agg(jsonb_build_object(
                'sender', k.sender_e164, 'last_stop_at', k.last_stop_at, 'last_start_at', k.last_start_at,
                -- the pair's latest STOP has no later START, by SEQUENCE
+               'start_after_known_stops', coalesce(k.start_seq > k.latest_known_stop_seq, false),
                'stop_stands', k.stop_seq is not null and (k.start_seq is null or k.start_seq < k.stop_seq),
                -- a START on this sender later than the client row's stamp (microseconds; a tie is not later)
                'start_after_row_stamp', coalesce(k.last_start_at > p_row_stop_at, false),
@@ -344,6 +345,7 @@ as $$
                'stop_wrote_row_stamp', coalesce(k.wrote_row_stamp, false)))
         from (
           select s.sender_e164,
+                 max(max(s.seq) filter (where s.kind = 'stop' and s.sender_e164 is not null)) over () as latest_known_stop_seq,
                  max(s.seq) filter (where s.kind = 'stop')          as stop_seq,
                  max(s.seq) filter (where s.kind = 'start')         as start_seq,
                  max(s.occurred_at) filter (where s.kind = 'stop')  as last_stop_at,
