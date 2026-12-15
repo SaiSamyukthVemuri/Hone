@@ -47,7 +47,7 @@ const throwIn = new Set<string>();
 const revalidated: string[] = [];
 const postResponse: Array<() => void | Promise<void>> = [];
 let scannedDates: string[] = [];
-const rangeCalls: Array<{ dates: string[]; durationMinutes: number }> = [];
+const rangeCalls: Array<{ dates: string[]; durationMinutes: number; capacity?: boolean; anyAvailableServiceId?: string | null }> = [];
 const scenario = {
   session: {
     id: "session-1",
@@ -420,13 +420,15 @@ vi.mock("@/lib/booking/public-slot-range", async () => {
   return {
     loadPublicSlotsByDate: async (
       _admin: unknown,
-      ctx: { serviceDurationMinutes: number },
+      ctx: { serviceDurationMinutes: number; practitionerCapacityEnabled?: boolean; anyAvailableServiceId?: string | null },
       dates: readonly string[],
     ) => {
       scannedDates = [...dates];
       rangeCalls.push({
         dates: [...dates],
         durationMinutes: ctx.serviceDurationMinutes,
+        capacity: ctx.practitionerCapacityEnabled,
+        anyAvailableServiceId: ctx.anyAvailableServiceId,
       });
       if (scenario.rangeReadFails) {
         return { ok: false, error: "Availability could not be read." };
@@ -1252,6 +1254,18 @@ describe("studio-managed appointments close portal booking", () => {
     const out = await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
     expect(out).toMatchObject({ ok: false, code: "portal_disabled" });
     expect(rangeCalls).toHaveLength(0);
+  });
+});
+describe("portal slots at a capacity studio come from eligible practitioners", () => {
+  it("asks the shared loader for the Any available union of the booked service", async () => {
+    scenario.policyFlags = { practitioner_capacity_enabled: true };
+    const out = await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
+    expect(out.ok).toBe(true);
+    expect(rangeCalls.at(-1)).toMatchObject({ capacity: true, anyAvailableServiceId: SERVICE_ID });
+  });
+  it("keeps studio-wide hours when capacity is off", async () => {
+    await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
+    expect(rangeCalls.at(-1)?.capacity).toBe(false);
   });
 });
 describe("the public-readiness gate applies to every portal action", () => {

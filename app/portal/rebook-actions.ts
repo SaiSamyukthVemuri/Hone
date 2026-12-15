@@ -284,6 +284,8 @@ export async function loadPortalRebookSlotsAction(params: {
     publicBookingHorizonMonths: studio.public_booking_horizon_months,
     bufferMinutes: studio.buffer_minutes,
     serviceDurationMinutes: service.service.default_duration_minutes,
+    practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
+    anyAvailableServiceId: service.service.id,
   }, [params.date]);
   if (!range.ok) {
     logRebookError("portal_rebook_slot_read_failed", { studioId: studio.id });
@@ -328,6 +330,8 @@ export async function loadPortalRebookNextAvailableAction(params: {
       publicBookingHorizonMonths: studio.public_booking_horizon_months,
       bufferMinutes: studio.buffer_minutes,
       serviceDurationMinutes: service.service.default_duration_minutes,
+      practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
+      anyAvailableServiceId: service.service.id,
     },
     dates,
     new Date(),
@@ -381,6 +385,8 @@ export async function loadPortalVisitWeekAction(params: {
       publicBookingHorizonMonths: studio.public_booking_horizon_months,
       bufferMinutes: studio.buffer_minutes,
       serviceDurationMinutes: service.service.default_duration_minutes,
+      practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
+      anyAvailableServiceId: service.service.id,
     },
     dates,
     new Date(),
