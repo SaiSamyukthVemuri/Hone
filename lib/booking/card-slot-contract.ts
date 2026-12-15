@@ -6,6 +6,8 @@ export type FirstVisitCardFieldHandle = {
 
 export type FirstVisitCardFieldProps = {
   policy: Exclude<BookingCardPolicy, "disabled">;
+  stripeAccountId: string;
+  publishableKey: string;
   disabled: boolean;
   onChange(state: { selected: boolean; complete: boolean }): void;
 };

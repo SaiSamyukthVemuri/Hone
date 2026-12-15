@@ -19,6 +19,19 @@ alter table public.studios
     constraint studios_booking_intake_policy_check
     check (booking_intake_policy in ('before_confirmation', 'after_booking', 'not_requested'));
 
+-- A studio that already requires a card on file keeps that rule for first visits.
+-- The studio-wide null-mode row wins, as in get_studio_payment_settings_display.
+update public.studios s
+   set booking_card_policy = 'required'
+ where coalesce(
+         (select ph.require_card_on_file
+            from public.studio_payment_settings ph
+           where ph.studio_id = s.id and ph.stripe_livemode is null),
+         (select bool_or(m.require_card_on_file)
+            from public.studio_payment_settings m
+           where m.studio_id = s.id and m.stripe_livemode is not null),
+         false);
+
 -- Null keeps the 0470 rule for the form: due before booking unless it is a card
 -- authorization (the card step) or a photo consent (always optional).
 alter table public.consent_form_templates

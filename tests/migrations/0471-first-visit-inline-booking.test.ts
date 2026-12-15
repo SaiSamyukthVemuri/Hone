@@ -31,6 +31,7 @@ describe("0471 first-visit inline booking", () => {
 
   it("defaults every studio and session to today's behaviour", () => {
     expect(sql).toMatch(/booking_card_policy text not null default 'disabled'/);
+    expect(sql).toMatch(/set booking_card_policy = 'required'[\s\S]*ph\.require_card_on_file[\s\S]*stripe_livemode is null[\s\S]*bool_or\(m\.require_card_on_file\)/);
     expect(sql).toMatch(/booking_intake_policy text not null default 'before_confirmation'/);
     expect(sql).toMatch(/scope text not null default 'full'/);
     expect(sql).toMatch(/check \(\(scope = 'booking'\) = \(booking_hold_id is not null\)\)/);

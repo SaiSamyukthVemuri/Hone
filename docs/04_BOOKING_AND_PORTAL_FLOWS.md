@@ -70,7 +70,7 @@ Owner settings, all defaulting to today's behaviour:
 
 - **Intake** (`studios.booking_intake_policy`, Booking settings): before confirmation, after booking, or not asked online.
 - **Each consent form** (`consent_form_templates.booking_requirement`, Consent forms): before booking, after booking in the portal, or not part of booking. Card authorization belongs to the card step and photo consent is never required to book.
-- **Card on file** (`studios.booking_card_policy`): disabled until the card field from the payments work lands. `booking_card_requirement_met` is the only gate; with `required`, the studio needs a live card authorization form or no first visit can be booked.
+- **Card on file** (`studios.booking_card_policy`): disabled until the card field from the payments work lands, except that a studio which already required a card on file (`studio_payment_settings.require_card_on_file`, the studio-wide row first) starts at `required`. `booking_card_requirement_met` is the only gate; with `required`, the studio needs a live card authorization form or no first visit can be booked.
 
 Outstanding forms use one rule everywhere (`lib/consent/outstanding-forms.ts`): a form is done once it was accepted at its current text, either signed or inside the submitted intake. Card authorization keeps its version rule and an earlier photo-consent answer still counts. Booking, confirmation and the portal checklist therefore agree. Tests: `tests/lib/consent/outstanding-forms.test.ts`, `tests/lib/booking/first-visit.test.ts`, `tests/db/first-visit-inline-booking.db.test.ts`.
 
