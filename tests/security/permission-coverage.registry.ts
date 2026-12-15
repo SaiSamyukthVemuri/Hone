@@ -542,6 +542,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/cron/materialize-recurring-breaks/route.ts": {
     GET: "not_staff(cron)+admin",
   },
+  "app/api/cron/drain-profile-photo-deletions/route.ts": {
+    GET: "not_staff(cron)",
+  },
   "app/api/cron/lead-alerts/route.ts": {
     GET: "not_staff(cron)",
   },
@@ -629,6 +632,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     fetchNextAvailableDateAction: "not_staff(public_booking)+admin",
     publicBookAppointmentAction: "not_staff(public_booking)+admin",
   },
+  "app/book/[slug]/signup-actions.ts": {
+    requestBookingSignupAction: "not_staff(public_booking)+admin",
+  },
+  "app/book/[slug]/visit/finish/actions.ts": {
+    finishBookingAction: "not_staff(public_booking)+admin",
+  },
   "app/book/[slug]/waitlist-actions.ts": {
     submitNewClientBookingWaitlistAction: "not_staff(public_booking)",
   },
@@ -664,6 +673,28 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/monitoring/route.ts": {
     POST: "not_staff(telemetry)",
   },
+  // Portal V6 (#2249): only an active owner saves the studio's intake questions; the service-role write is scoped to
+  // the owner's own studio and guarded by the revision it read.
+  "app/(app)/settings/forms/intake-preview/actions.ts": {
+    saveStudioQuestions: "owner(self)+admin",
+  },
+  // Portal V6 (#2249): the client acts from the hone_portal_session cookie, never a staff session; each action scopes
+  // its service-role reads and writes to the session's studio and client.
+  "app/portal/documents/[kind]/[id]/route.ts": {
+    GET: "not_staff(portal)+admin",
+  },
+  "app/portal/notification-actions.ts": {
+    saveReminderChoice: "not_staff(portal)+admin",
+  },
+  "app/portal/profile-actions.ts": {
+    saveProfile: "not_staff(portal)+admin",
+  },
+  "app/portal/profile-photo-actions.ts": {
+    changeProfilePhoto: "not_staff(portal)+admin",
+  },
+  "app/portal/profile-photo/route.ts": {
+    GET: "not_staff(portal)",
+  },
   "app/portal/consent-actions.ts": {
     signConsentFormAction: "not_staff(portal)+admin",
   },
@@ -685,6 +716,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     loadPortalRebookSlotsAction: "not_staff(portal)+admin",
     loadPortalRebookNextAvailableAction: "not_staff(portal)+admin",
     bookAnotherAppointmentAction: "not_staff(portal)+admin",
+    loadPortalVisitWeekAction: "not_staff(portal)+admin",
+    holdPortalSlotAction: "not_staff(portal)+admin",
+    releasePortalHoldAction: "not_staff(portal)+admin",
+  },
+  "app/portal/signup/[token]/actions.ts": {
+    verifyPortalSignupAction: "not_staff(portal)+admin",
   },
   "app/portal/verify/[token]/actions.ts": {
     verifyPortalMagicLinkAction: "not_staff(portal)+admin",
@@ -702,6 +739,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "portal_edit_profile",
+  "portal_identification_photo",
+  "pending_client_id_photo_object_deletions",
+  "ack_client_id_photo_object_deletion",
   "create_studio_tax",
   "end_studio_tax",
   "withdraw_studio_tax",
@@ -955,6 +996,10 @@ export const RPC_NAMES: readonly string[] = [
   // under the owner lock paid provisioning holds.
   "freeze_studio_welcome_email",
   "hone_admin_invite_studio_owner",
+  "consume_portal_signup_link",
+  "create_public_booking_hold",
+  "release_public_booking_hold",
+  "confirm_public_booking_hold",
 ];
 
 // The real EXECUTE privileges of every database command above, read from a migrated database by
@@ -970,6 +1015,10 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  portal_edit_profile: "--sD",
+  portal_identification_photo: "--sD",
+  pending_client_id_photo_object_deletions: "--sD",
+  ack_client_id_photo_object_deletion: "--sD",
   create_studio_tax: "-u-D",
   edit_studio_portal_presentation: "-u-D",
   acknowledge_waitlist_times_feedback: "--sD",
@@ -979,6 +1028,10 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   save_client_note_draft: "-u-D",
   set_studio_tax_service_choice: "-u-D",
   sweep_client_note_drafts: "--sD",
+  consume_portal_signup_link: "--sD",
+  create_public_booking_hold: "--sD",
+  release_public_booking_hold: "--sD",
+  confirm_public_booking_hold: "--sD",
   upsert_client_budget_context: "-u-I",
   add_electrolysis_pass: "-u-D",
   admin_accept_pending_invitation: "--sD,--sD",

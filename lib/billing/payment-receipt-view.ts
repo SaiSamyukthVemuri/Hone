@@ -39,6 +39,7 @@ type AttemptRow = CardReceiptRefundEvidence & CardReceiptTaxEvidence & {
 const PAYMENT_FIELDS = "id, client_id, charge_reason, amount_cents, currency, status, stripe_livemode, stripe_payment_intent_id, stripe_charge_id, charged_at, client_payment_method_id";
 const TAX_FIELDS = "tax_settings_id, tax_date, subtotal_cents, tax_cents";
 const CARD_TAX_FIELDS = `appointment_id, visit_bill_id, ${TAX_FIELDS}, receipt_bill:visit_bills!payment_charge_attempts_visit_bill_id_fkey(id, studio_id, appointment_id, currency, total_cents, ${TAX_FIELDS})`;
+const ATTEMPT_TAX_FIELDS = `appointment_id, visit_bill_id, ${TAX_FIELDS}`;
 const REFUND_FIELDS = "refund_status, refund_amount_cents, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id, receipt_refunds:payment_refunds!payment_refunds_attempt_id_fkey(id,currency,amount_cents,status), open_refund_reviews:payment_refund_reviews!payment_refund_reviews_attempt_id_fkey(id)";
 const REFUND_ROW_LIMIT = 500;
 
@@ -103,14 +104,14 @@ function buildViewDocument(attempt: ViewableAttempt, { client, studio }: NonNull
   return withRecordedCardTax(document, attempt, studioId);
 }
 
-function receiptAttempts(db: ReturnType<typeof createAdminClient>, { studioId, clientId, includeRefunds }: ReceiptScope) {
-  const columns = `${PAYMENT_FIELDS}, ${CARD_TAX_FIELDS}`;
-  const query = db
+function receiptAttempts(db: ReturnType<typeof createAdminClient>, { studioId, clientId, includeRefunds }: ReceiptScope, withBill = true) {
+  const columns = `${PAYMENT_FIELDS}, ${withBill ? CARD_TAX_FIELDS : ATTEMPT_TAX_FIELDS}`;
+  const attempts = db
     .from("payment_charge_attempts")
     .select<string, AttemptRow>(includeRefunds ? `${columns}, ${REFUND_FIELDS}` : columns)
     .eq("studio_id", studioId)
-    .eq("client_id", clientId)
-    .eq("receipt_bill.studio_id", studioId);
+    .eq("client_id", clientId);
+  const query = withBill ? attempts.eq("receipt_bill.studio_id", studioId) : attempts;
   if (!includeRefunds) return query;
   return query
     .eq("receipt_refunds.studio_id", studioId)
@@ -136,8 +137,26 @@ export async function loadPaymentReceiptView(args: ReceiptScope & {
 }): Promise<PaymentReceiptViewResult> {
   if (args.viewer.role !== "owner") return { ok: false, reason: "not_authorized" };
 
-  const supabase = await createSignedInClient();
-  const { data: attemptRow, error: attemptError } = await receiptAttempts(supabase, args)
+  return scopedReceipt(await createSignedInClient(), args);
+}
+
+export async function loadPortalReceipt(attemptId: string): Promise<PaymentReceiptViewResult> {
+  const { requirePortalSessionForAction } = await import("@/lib/portal/session");
+  const auth = await requirePortalSessionForAction("Sign in again to view your receipt.");
+  if (!auth.ok) return { ok: false, reason: "not_authorized" };
+  const { studioId, clientId } = auth.session;
+  const { getPortalIdentity } = await import("@/lib/portal/queries");
+  if (!(await getPortalIdentity(studioId, clientId))) return { ok: false, reason: "not_authorized" };
+  // Security: service_role has no visit_bills grant, so a bill-linked charge fails closed.
+  return scopedReceipt(createAdminClient(), { viewer: { role: null }, studioId, clientId, attemptId, legalNameReader: async () => null }, false);
+}
+
+async function scopedReceipt(
+  db: ReturnType<typeof createAdminClient>,
+  args: Parameters<typeof loadPaymentReceiptView>[0],
+  withBill = true,
+): Promise<PaymentReceiptViewResult> {
+  const { data: attemptRow, error: attemptError } = await receiptAttempts(db, args, withBill)
     .eq("id", args.attemptId)
     .maybeSingle();
   if (attemptError || !attemptRow) return { ok: false, reason: "not_found" };
@@ -149,7 +168,7 @@ export async function loadPaymentReceiptView(args: ReceiptScope & {
 
   let last4: string | null = null;
   if (attempt.client_payment_method_id) {
-    const { data: cardRow } = await admin
+    const { data: cardRow, error: cardError } = await admin
       .from("client_payment_methods")
       .select("last4")
       .eq("id", attempt.client_payment_method_id)
@@ -157,6 +176,7 @@ export async function loadPaymentReceiptView(args: ReceiptScope & {
       .eq("client_id", attempt.client_id)
       .eq("stripe_livemode", attempt.stripe_livemode)
       .maybeSingle();
+    if (cardError) return { ok: false, reason: "not_viewable" };
     const raw = (cardRow?.last4 as string | null | undefined)?.trim();
     last4 = raw ? raw : null;
   }

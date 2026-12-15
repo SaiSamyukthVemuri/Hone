@@ -182,7 +182,14 @@ export function createFakeResendTransport(): MinimalEmailTransport {
           ? { hrefs: extractLedgerHrefs(html, text).filter((link) =>
               /^http:\/\/localhost:\d+\/portal\/verify\/[A-Za-z0-9_-]{43}$/.test(link)) }
           : {};
-        recordFakeResendSend({ t: new Date().toISOString(), pid: process.pid, mode, to: ledgerRecipients(to), subject, ...recoveryMail, ...bodies });
+        const signupMail = mode === "success" && typeof to === "string" && isHarnessRecipient(to)
+          && to === process.env.HONE_E2E_PORTAL_SIGNUP_MAILBOX && fakeResendLedgerPath()
+          ? { hrefs: extractLedgerHrefs(html, text).filter((link) =>
+              /^http:\/\/localhost:\d+\/portal\/signup\/[A-Za-z0-9_-]{43}$/.test(link)) }
+          : {};
+        recordFakeResendSend({
+          t: new Date().toISOString(), pid: process.pid, mode, to: ledgerRecipients(to), subject, ...recoveryMail, ...signupMail, ...bodies,
+        });
         if (mode === "hold") {
           await new Promise((resolve) => setTimeout(resolve, HOLD_MS));
           return { data: { id: FAKE_MESSAGE_ID }, error: null };

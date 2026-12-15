@@ -5,6 +5,7 @@ import {
   buildDaySlots,
   filterFutureSlots,
   pickDayWindow,
+  protectedIntervals,
   reservationWindowStartUtc,
   type ReservationExclusion,
   type SlotPackingOptions,
@@ -146,6 +147,7 @@ export async function loadPublicSlotsByDate(
   now: Date = new Date(),
   opts: {
     stopAfterFirstMatch?: boolean;
+    blockingHolds?: readonly ReservationRow[];
   } = {},
 ): Promise<PublicSlotsByDateResult> {
   const tz = ctx.timezone;
@@ -172,7 +174,7 @@ export async function loadSlotsForAuthorizedDates(
   ctx: Omit<PublicRangeContext, "publicBookingHorizonMonths">,
   sorted: readonly string[],
   now: Date,
-  opts: { stopAfterFirstMatch?: boolean; packing?: SlotPackingOptions } = {},
+  opts: { stopAfterFirstMatch?: boolean; packing?: SlotPackingOptions; blockingHolds?: readonly ReservationRow[] } = {},
 ): Promise<{ ok: true; byDate: { date: string; slots: Slot[] }[] } | { ok: false; error: string }> {
   if (sorted.length === 0) return { ok: true, byDate: [] };
   const tz = ctx.timezone;
@@ -239,12 +241,14 @@ export async function loadSlotsForAuthorizedDates(
     ends_on: string;
   }>;
   const reservations = (reservationRes.data ?? []) as ReservationRow[];
+  const holds = protectedIntervals(opts.blockingHolds ?? [], 0);
 
   const overrideByDate = new Map(overrides.map((o) => [o.effective_date, o]));
   const defaultByDow = new Map(defaults.map((d) => [d.day_of_week, d]));
 
   const duration = ctx.serviceDurationMinutes;
   const buffer = Math.max(0, ctx.bufferMinutes ?? 0);
+  const bufferMs = buffer * 60_000;
 
   const byDate: Array<{ date: string; slots: Slot[] }> = [];
   for (const dateStr of sorted) {
@@ -273,7 +277,7 @@ export async function loadSlotsForAuthorizedDates(
       );
     });
 
-    const daySlots = filterFutureSlots(
+    const futureSlots = filterFutureSlots(
       buildDaySlots({
         dateStr,
         tz,
@@ -287,6 +291,12 @@ export async function loadSlotsForAuthorizedDates(
       }),
       now,
     );
+    // Constraint: Hold ends already include the studio buffer, and each candidate needs its own.
+    const daySlots = holds.length === 0 ? futureSlots : futureSlots.filter((slot) => {
+      const start = Date.parse(slot.start);
+      const end = Date.parse(slot.end) + bufferMs;
+      return !holds.some((hold) => start < hold.end && end > hold.start);
+    });
 
     if (daySlots.length > 0) {
       byDate.push({ date: dateStr, slots: daySlots });

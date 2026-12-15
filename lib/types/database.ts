@@ -56,6 +56,7 @@ export type Studio = {
     | 11
     | 12;
   public_practitioner_choice_enabled?: boolean;
+  booking_steps_v6_enabled?: boolean;
   birthday_reminder_color: BirthdayReminderColor;
   postcare_aftercare_text: string | null;
   postcare_warning_signs_text: string | null;
@@ -526,6 +527,7 @@ export type Client = {
   created_by: string | null;
   archived_at: string | null;
   archived_by: string | null;
+  awaiting_first_booking: boolean;
   sms_consent_at: string | null;
   sms_consent_source: "public_booking" | "practitioner" | "import" | null;
   sms_opted_out_at: string | null;

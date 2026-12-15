@@ -134,7 +134,8 @@ export async function fetchPublicSlotsAction(params: {
   slug: string;
   serviceId: string;
   date: string;
-}): Promise<{ ok: true; slots: Slot[] } | { ok: false; error: string }> {
+  week?: boolean;
+}): Promise<{ ok: true; slots: Slot[]; days?: { date: string; slots: Slot[] }[] } | { ok: false; error: string }> {
   const slotGate = await limitPublicSlots({
     headers: await headers(),
     slug: params.slug,
@@ -180,6 +181,27 @@ export async function fetchPublicSlotsAction(params: {
 
   try {
     throwIfSlotReadFaulted(params.slug);
+    if (params.week === true) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(params.date) ||
+          !Number.isFinite(Date.parse(params.date)) || addDays(params.date, 0) !== params.date) {
+        return { ok: false, error: "Choose a valid date." };
+      }
+      const dates = Array.from({ length: 7 }, (_, i) => addDays(params.date, i))
+        .filter((day) => day <= horizon.maxDateStr);
+      const range = await loadPublicSlotsByDate(admin, {
+        studioId: studio.id,
+        timezone: studio.timezone,
+        publicBookingHorizonMonths: studio.public_booking_horizon_months,
+        bufferMinutes: studio.buffer_minutes,
+        serviceDurationMinutes: service.default_duration_minutes,
+      }, dates);
+      if (!range.ok) return { ok: false, error: PUBLIC_BOOKING_GENERIC_ERROR };
+      const days = range.scanned.map((date) => ({
+        date,
+        slots: range.byDate.find((d) => d.date === date)?.slots ?? [],
+      }));
+      return { ok: true, slots: days[0]?.slots ?? [], days };
+    }
     const slots = await getAvailableSlots(
       admin,
       {
@@ -302,6 +324,7 @@ export type PublicBookResult =
       error: string;
       code?:
         | "slot_taken"
+        | "booking_steps_required"
         | typeof NEW_CLIENT_WAITLIST_REFUSAL_CODE
         | typeof NEW_CLIENT_ADMISSION_REFUSAL_CODE
         | "invitation_refused"
@@ -371,14 +394,18 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const studio = await getStudioBySlug(slug);
   if (!studio) return { ok: false, error: "Studio not found." };
   if (studioManagesAppointments(studio)) return { ok: false, error: clientOnlineBookingDisabledMessage(studio.name) };
+  const invitationToken = trimmed(formData.get("invitation_token"));
+  const invitationCapability = trimmed(formData.get("invitation_capability"));
+  // Security: on V6 only a new client with both invitation halves continues, to the exact-slot check below.
+  if (studio.booking_steps_v6_enabled === true && !(clientType === "new" && invitationToken && invitationCapability)) {
+    return { ok: false, code: "booking_steps_required", error: "This studio's booking process has changed. Open the studio's booking page to continue." };
+  }
 
   const clientSelfService = clientSelfServicePolicyFromStudio(studio);
   if (clientType === "existing" && !clientSelfService.portal) {
     return { ok: false, error: clientOnlineBookingDisabledMessage(studio.name) };
   }
 
-  const invitationToken = trimmed(formData.get("invitation_token"));
-  const invitationCapability = trimmed(formData.get("invitation_capability"));
   let invitationAuth: BookingAuthorization | null = null;
 
   const invitationPresented = Boolean(invitationToken) || Boolean(invitationCapability);
@@ -431,6 +458,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
           : "invitation_refused",
       };
     }
+  }
+  if (studio.booking_steps_v6_enabled === true && invitationAuth?.kind !== "authorized") {
+    return { ok: false, code: "booking_steps_required", error: "This studio's booking process has changed. Open the studio's booking page to continue." };
   }
 
   const start = new Date(startsAtRaw);

@@ -141,6 +141,8 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
 const authorizeCalls: unknown[] = [];
 let authorizeResult: "authorized" | "scope_refused" = "authorized";
 let consumeRefused = false;
+let v6StepsEnabled = false;
+let consumeCalls = 0;
 vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/waitlist-invitation")>();
@@ -157,13 +159,15 @@ vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
         invitation: { invitationId: "inv-1", entryId: "entry-1" },
       } as never;
     }),
-    consumeInvitationForBooking: vi.fn(async () =>
-      consumeRefused
+    consumeInvitationForBooking: vi.fn(async () => {
+      consumeCalls += 1;
+      return consumeRefused
         ? ({ kind: "capability_refused" } as never)
         : {
       kind: "redeemed",
       studioId: STUDIO_ID,
       entryId: "entry-1",
+    };
     }),
   };
 });
@@ -189,6 +193,7 @@ vi.mock("@/lib/booking/queries", () => ({
     send_confirmation_emails: true,
     show_treatment_time_to_clients: false,
     notify_practitioner_on_new_booking: false,
+    booking_steps_v6_enabled: v6StepsEnabled,
   }),
 }));
 vi.mock("@/lib/booking/slots", () => ({
@@ -263,6 +268,8 @@ beforeEach(() => {
   authorizeCalls.length = 0;
   authorizeResult = "authorized";
   consumeRefused = false;
+  v6StepsEnabled = false;
+  consumeCalls = 0;
   logged.length = 0;
   errSpy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logged.push(a.map(String).join(" ")); });
 });
@@ -449,5 +456,57 @@ describe("a booking that asks for texts needs a Canadian or US number", () => {
   it("the same number books when texts are not asked for", async () => {
     const r = await publicBookAppointmentAction(form({ phone: "+44 7700 900123" }));
     expect(r.ok).toBe(true);
+  });
+});
+describe("a waitlist invitation on a studio with the V6 booking steps on", () => {
+  beforeEach(() => {
+    v6StepsEnabled = true;
+    scenario.rpcResult = "created_and_converted";
+  });
+  afterEach(() => vi.unstubAllEnvs());
+  it.each([["1"], [""]])("WAITLIST_BOOKING_COMMAND=%j: a valid invitation books its offered time through one redemption", async (flag) => {
+    vi.stubEnv("WAITLIST_BOOKING_COMMAND", flag);
+    const r = await publicBookAppointmentAction(invitedForm());
+    expect(r, JSON.stringify(r)).toMatchObject({ ok: true });
+    expect(authorizeCalls).toHaveLength(1);
+    expect(authorizeCalls[0]).toMatchObject({ rawToken: "raw-token", requestedServiceId: SERVICE_ID });
+    expect((authorizeCalls[0] as { requestedStartsAt: Date }).requestedStartsAt.toISOString()).toBe(START_ISO);
+    if (flag === "1") {
+      expect(rpcCalls).toEqual(["redeem_and_book_waitlist_invitation"]);
+      expect(consumeCalls).toBe(0);
+    } else {
+      expect(consumeCalls).toBe(1);
+      expect(rpcCalls).toEqual(["create_public_appointment_for_new_client"]);
+    }
+  });
+  it("an invitation that does not cover the requested time is refused before any write", async () => {
+    vi.stubEnv("WAITLIST_BOOKING_COMMAND", "1");
+    authorizeResult = "scope_refused";
+    const r = await publicBookAppointmentAction(invitedForm());
+    expect(r).toMatchObject({ ok: false, code: "invitation_refused" });
+    expect(consumeCalls).toBe(0);
+    expectNothingMutated();
+  });
+  it("a second use of a spent invitation books nothing", async () => {
+    vi.stubEnv("WAITLIST_BOOKING_COMMAND", "1");
+    scenario.rpcResult = "redeem_already_redeemed";
+    const r = await publicBookAppointmentAction(invitedForm());
+    expect(r.ok).toBe(false);
+    expect(rpcCalls).toEqual(["redeem_and_book_waitlist_invitation"]);
+    expect(confirmationEmails).toEqual([]);
+    expect(conversions).toEqual([]);
+  });
+  it.each([
+    ["no invitation", {}],
+    ["only the token", { invitation_token: "raw-token" }],
+    ["only the capability", { invitation_capability: "cap-under-test" }],
+    ["an existing-client form", { ...INVITED, client_type: "existing" }],
+  ] as Array<[string, Record<string, string>]>)("%s still goes to the booking steps, untouched", async (_label, extra) => {
+    vi.stubEnv("WAITLIST_BOOKING_COMMAND", "1");
+    const r = await publicBookAppointmentAction(form(extra));
+    expect(r).toMatchObject({ ok: false, code: "booking_steps_required" });
+    expect(authorizeCalls).toEqual([]);
+    expect(consumeCalls).toBe(0);
+    expectNothingMutated();
   });
 });

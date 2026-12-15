@@ -18,6 +18,9 @@ export const resend = apiKey ? new Resend(apiKey) : null;
 export const FROM_ADDRESS = "Hone <hello@hone.care>";
 
 export function getResendTransport(): MinimalEmailTransport | null {
+  if (process.env.KAPPA_OWNER_ACCEPTANCE === "true") {
+    return { emails: { send: async (args) => (await import("./kappa-inbox")).inboxTransport.emails.send(args) } };
+  }
   if (isE2eFakeResendEnabled()) {
     return createFakeResendTransport();
   }

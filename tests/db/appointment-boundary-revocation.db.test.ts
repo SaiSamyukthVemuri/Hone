@@ -872,6 +872,7 @@ describe("0172 — no trigger or function drift", () => {
         order by g.tgname`,
     );
     expect(apptTriggers.rows.map((x) => x.tgname as string)).toEqual([
+      "appointments_clear_awaiting_first_booking", // 0470: clears the Portal signup workflow marker for this client.
       "appointments_enforce_buffer_trg",
       // B6 / 0175: refuses illegal lifecycle edges. Writes no audit row.
       "appointments_enforce_transition_trg",

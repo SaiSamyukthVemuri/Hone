@@ -1,5 +1,6 @@
 "use server";
 
+import { studioAnswerError } from "@/lib/intake/studio-questions";
 import { isDeepStrictEqual } from "node:util";
 
 import { headers } from "next/headers";
@@ -114,6 +115,9 @@ export async function saveIntakeStepAction(payload: {
     ...responses,
   };
 
+  const studioError = studioAnswerError(merged, catalogue.steps);
+  if (studioError) return { ok: false, error: studioError };
+
   const invalidYesNo = findInvalidChoiceAnswers(merged, catalogue.steps).filter(
     (key) => Object.hasOwn(responses, key)
       && !isDeepStrictEqual(responses[key], (existing.responses as Record<string, unknown> | null)?.[key])
@@ -187,6 +191,9 @@ export async function submitIntakeAction(payload: {
     ...((existing.responses as Record<string, unknown>) ?? {}),
     ...responses,
   };
+
+  const studioError = studioAnswerError(merged, catalogue.steps);
+  if (studioError) return { ok: false, error: studioError };
 
   const missing = findMissingRequiredAnswers(merged, catalogue.steps);
   if (missing.length > 0) {

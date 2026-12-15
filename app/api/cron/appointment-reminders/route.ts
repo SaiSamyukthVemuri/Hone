@@ -1,3 +1,4 @@
+import { loadReminderChoices } from "@/lib/portal/reminder-preferences";
 import { NextResponse } from "next/server";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -205,6 +206,12 @@ async function sendReminderViaOperation(
   stats: EmailRunStats,
 ): Promise<"claim_unavailable" | void> {
   const emailType: ClaimableEmailType = opts.kind === "24h" ? "reminder_24h" : "reminder_2h";
+  const preferences = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
+  if (!preferences) return "claim_unavailable";
+  if (!preferences[`email_${opts.kind}`]) {
+    stats.skipped += 1;
+    return;
+  }
   const result = await sendAppointmentReminderOperation(admin, appt.studio_id, appt.id, emailType);
   if (result.kind === "unavailable") return "claim_unavailable";
   if (result.kind === "held") { stats.skipped += 1; return; }
@@ -268,6 +275,12 @@ async function sendReminderPass(opts: {
     }
   }
 
+  const preferences = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
+  if (!preferences) return "claim_unavailable";
+  if (!preferences[`email_${opts.kind}`]) {
+    stats.skipped += 1;
+    return;
+  }
   const claimOutcome = await claimEmailSendOutcome(admin, appt.id, emailType);
   if (claimOutcome === "unavailable") return "claim_unavailable";
   const claimed = claimOutcome === "claimed";
@@ -539,6 +552,12 @@ async function sendSmsReminderPass(opts: {
     return;
   }
 
+  const preferences = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
+  if (!preferences) return "claim_unavailable";
+  if (!preferences[`sms_${opts.kind}`]) {
+    stats.skipped += 1;
+    return;
+  }
   const sendFn =
     opts.kind === "24h"
       ? send24hReminderSmsToClient

@@ -5,11 +5,13 @@ import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-n
 import { notificationClientName } from "@/lib/notifications/client-name";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { requirePortalSessionForAction } from "@/lib/portal/session";
 import {
   getPortalBookableServices,
   getPortalBookingReadiness,
+  getPortalBookingQuote,
   pickPortalBookableService,
   type PortalBookableService,
 } from "@/lib/portal/queries";
@@ -21,7 +23,7 @@ import {
   isWithinPublicBookingHorizon,
   maxPublicBookingHorizonDays,
 } from "@/lib/booking/horizon";
-import { addDays, localTimeString12h, localDateString, todayInTz } from "@/lib/booking/tz";
+import { addDays, localTimeString12h, localDateString, todayInTz, utcInstantFromLocal } from "@/lib/booking/tz";
 import {
   generateAppointmentToken,
   hashAppointmentToken,
@@ -49,10 +51,20 @@ import {
   PORTAL_REBOOK_SESSION_EXPIRED,
   PORTAL_REBOOK_SLOT_TAKEN,
   PORTAL_REBOOK_STUDIO_UNAVAILABLE,
+  PORTAL_BOOKING_HOLD_EXPIRED,
+  PORTAL_BOOKING_NEW_CLIENTS_CLOSED,
+  PORTAL_BOOKING_STEPS_PENDING,
   type PortalRebookRefusalCode,
 } from "@/lib/portal/rebook-copy";
 import type { Studio } from "@/lib/types/database";
+import { isConsultationService } from "@/lib/booking/consultation";
+import { loadOpenHold, otherClientsHoldReservations } from "@/lib/booking/holds";
+import { dueTodayLine } from "@/lib/booking/visit-display";
+import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
+import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
+import { MARKETING_CONSENT_FIELD, parseMarketingConsent } from "@/lib/booking/marketing-consent";
+import { parseReferralSource, type ReferralSourceValue } from "@/lib/booking/referral-source";
 
 type Refusal = { ok: false; error: string; code: PortalRebookRefusalCode };
 
@@ -83,6 +95,23 @@ export type PortalRebookResult =
     }
   | Refusal;
 
+export type PortalVisitWeekResult =
+  | { ok: true; days: { date: string; slots: Slot[] }[]; dueLine: string }
+  | Refusal;
+
+export type PortalHoldResult =
+  | { ok: true; holdId: string; startsAt: string; expiresAt: string }
+  | Refusal;
+
+const HOLD_SLOT_CODES = new Set([
+  "time_unavailable",
+  "outside_availability",
+  "studio_closed",
+  "invalid_time",
+  "not_a_public_slot",
+  "slot_held",
+]);
+
 function logRebookError(event: string, detail: Record<string, unknown>) {
   console.error(
     JSON.stringify({ event, ...detail, timestamp: new Date().toISOString() }),
@@ -98,6 +127,7 @@ type PortalBookingContext = {
   clientPhone: string | null;
   clientSmsConsentAt: string | null;
   clientSmsOptedOutAt: string | null;
+  firstVisit: boolean;
 };
 
 async function resolvePortalBookingContext(): Promise<
@@ -115,7 +145,7 @@ async function resolvePortalBookingContext(): Promise<
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at`)
+      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at, awaiting_first_booking`)
       .eq("id", clientId)
       .eq("studio_id", studioId)
       .maybeSingle(),
@@ -129,6 +159,7 @@ async function resolvePortalBookingContext(): Promise<
     sms_consent_at: string | null;
     sms_opted_out_at: string | null;
     archived_at: string | null;
+    awaiting_first_booking?: boolean | null;
   } | null;
   if (clientErr) {
     logRebookError("portal_rebook_client_lookup_failed", {
@@ -174,6 +205,7 @@ async function resolvePortalBookingContext(): Promise<
       clientPhone: (clientRow.phone as string | null) ?? null,
       clientSmsConsentAt: (clientRow.sms_consent_at as string | null) ?? null,
       clientSmsOptedOutAt: (clientRow.sms_opted_out_at as string | null) ?? null,
+      firstVisit: clientRow.awaiting_first_booking === true,
     },
   };
 }
@@ -182,6 +214,7 @@ async function resolvePortalService(
   studioId: string,
   clientId: string,
   serviceId: string,
+  firstVisit = false,
 ): Promise<{ ok: true; service: PortalBookableService } | Refusal> {
   const services = await getPortalBookableServices(studioId, clientId);
   if (services == null) {
@@ -189,7 +222,7 @@ async function resolvePortalService(
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
   }
   const service = pickPortalBookableService(services, serviceId);
-  if (!service) {
+  if (!service || (firstVisit && !isConsultationService(service))) {
     return refuse("service_unavailable", PORTAL_REBOOK_SERVICE_UNAVAILABLE);
   }
   return { ok: true, service };
@@ -291,6 +324,118 @@ export async function loadPortalRebookNextAvailableAction(params: {
   return { ok: true, date: range.byDate[0]?.date ?? null };
 }
 
+export async function loadPortalVisitWeekAction(params: {
+  serviceId: string;
+  weekStart: string;
+}): Promise<PortalVisitWeekResult> {
+  const resolved = await resolvePortalBookingContext();
+  if (!resolved.ok) return resolved;
+  const { studio, clientId } = resolved.ctx;
+  if (studio.booking_steps_v6_enabled !== true) return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(params.weekStart) || addDays(params.weekStart, 0) !== params.weekStart) {
+    return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+  }
+  const service = await resolvePortalService(studio.id, clientId, params.serviceId, resolved.ctx.firstVisit);
+  if (!service.ok) return service;
+
+  const dates = Array.from({ length: 7 }, (_, i) => addDays(params.weekStart, i));
+  const admin = createAdminClient();
+  const buffer = Math.max(0, studio.buffer_minutes ?? 0);
+  const [busy, quote] = await Promise.all([
+    otherClientsHoldReservations(admin, {
+      studioId: studio.id,
+      viewerClientId: clientId,
+      fromIso: new Date(utcInstantFromLocal(dates[0]!, "00:00", studio.timezone).getTime() - (24 * 60 + buffer) * 60_000).toISOString(),
+      toIso: new Date(utcInstantFromLocal(dates[6]!, "00:00", studio.timezone).getTime() + 36 * 3600 * 1000).toISOString(),
+      bufferMinutes: buffer,
+    }),
+    getPortalBookingQuote(admin, { studioId: studio.id, clientId, serviceId: service.service.id, studioTimezone: studio.timezone }),
+  ]);
+  if (!busy.ok) return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+
+  const range = await loadPublicSlotsByDate(
+    admin,
+    {
+      studioId: studio.id,
+      timezone: studio.timezone,
+      publicBookingHorizonMonths: studio.public_booking_horizon_months,
+      bufferMinutes: studio.buffer_minutes,
+      serviceDurationMinutes: service.service.default_duration_minutes,
+    },
+    dates,
+    new Date(),
+    { blockingHolds: busy.rows },
+  );
+  if (!range.ok) {
+    logRebookError("portal_visit_week_read_failed", { studioId: studio.id });
+    return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+  }
+  return {
+    ok: true,
+    dueLine: quote.ok ? quote.dueLine : dueTodayLine(null),
+    days: range.scanned.map((date) => ({
+      date,
+      slots: range.byDate.find((d) => d.date === date)?.slots ?? [],
+    })),
+  };
+}
+
+export async function holdPortalSlotAction(formData: FormData): Promise<PortalHoldResult> {
+  const resolved = await resolvePortalBookingContext();
+  if (!resolved.ok) return resolved;
+  const { studio, clientId } = resolved.ctx;
+  if (studio.booking_steps_v6_enabled !== true) {
+    return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+  }
+  const serviceId = trimmed(formData.get("serviceId"));
+  const start = new Date(trimmed(formData.get("startsAt")));
+  if (!serviceId || Number.isNaN(start.getTime())) {
+    return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+  }
+  const service = await resolvePortalService(studio.id, clientId, serviceId, resolved.ctx.firstVisit);
+  if (!service.ok) return service;
+
+  const { data, error } = await createAdminClient().rpc("create_public_booking_hold", {
+    p_studio_id: studio.id,
+    p_client_id: clientId,
+    p_service_id: serviceId,
+    p_starts_at: start.toISOString(),
+    p_practitioner_id: null,
+  });
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { result: string; hold_id: string | null; starts_at: string | null; expires_at: string | null }
+    | null;
+  if (error || !row) {
+    logRebookError("portal_hold_failed", { studioId: studio.id, code: failureCode(error, null, "no_result") });
+    return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+  }
+  if (row.result === "created" && row.hold_id && row.starts_at && row.expires_at) {
+    return { ok: true, holdId: row.hold_id, startsAt: row.starts_at, expiresAt: row.expires_at };
+  }
+  if (HOLD_SLOT_CODES.has(row.result)) return refuse("slot_taken", PORTAL_REBOOK_SLOT_TAKEN);
+  if (row.result === "outside_horizon") return refuse("outside_window", PORTAL_REBOOK_OUTSIDE_WINDOW);
+  if (row.result === "invalid_service") return refuse("service_unavailable", PORTAL_REBOOK_SERVICE_UNAVAILABLE);
+  if (row.result === "new_client_admission_refused") return refuse("new_clients_closed", PORTAL_BOOKING_NEW_CLIENTS_CLOSED);
+  logRebookError("portal_hold_refused", { studioId: studio.id, code: row.result });
+  return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+}
+
+export async function releasePortalHoldAction(formData: FormData): Promise<{ ok: boolean }> {
+  const access = await requirePortalSessionForAction(PORTAL_REBOOK_SESSION_EXPIRED);
+  if (!access.ok) return { ok: false };
+  const holdId = trimmed(formData.get("holdId"));
+  if (!holdId) return { ok: false };
+  const { data, error } = await createAdminClient().rpc("release_public_booking_hold", {
+    p_hold_id: holdId,
+    p_client_id: access.session.clientId,
+  });
+  if (error) {
+    logRebookError("portal_hold_release_failed", { code: dbErrorCode(error) });
+    return { ok: false };
+  }
+  return { ok: data === true };
+}
+
 export async function bookAnotherAppointmentAction(
   formData: FormData,
 ): Promise<PortalRebookResult> {
@@ -307,9 +452,22 @@ export async function bookAnotherAppointmentAction(
     clientSmsOptedOutAt,
   } = resolved.ctx;
 
-  const serviceId = trimmed(formData.get("serviceId"));
-  const startsAtRaw = trimmed(formData.get("startsAt"));
+  const stepsRequired = studio.booking_steps_v6_enabled === true;
+  const holdId = trimmed(formData.get("holdId"));
+  let serviceId = trimmed(formData.get("serviceId"));
+  let startsAtRaw = trimmed(formData.get("startsAt"));
   const notes = nullable(formData.get("notes"));
+  if (stepsRequired) {
+    if (!holdId) return refuse("steps_pending", PORTAL_BOOKING_STEPS_PENDING);
+    const held = await loadOpenHold(createAdminClient(), { studioId: studio.id, clientId, holdId });
+    if (!held.ok) return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+    if (!held.hold) return refuse("hold_expired", PORTAL_BOOKING_HOLD_EXPIRED);
+    const steps = await loadPendingBookingSteps(studio.id, clientId);
+    if (!steps.ok) return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+    if (!steps.steps.complete) return refuse("steps_pending", PORTAL_BOOKING_STEPS_PENDING);
+    serviceId = held.hold.serviceId;
+    startsAtRaw = held.hold.startsAt;
+  }
   if (!serviceId || !startsAtRaw) {
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
   }
@@ -331,12 +489,39 @@ export async function bookAnotherAppointmentAction(
     return refuse("slot_taken", PORTAL_REBOOK_SLOT_TAKEN);
   }
 
-  const service = await resolvePortalService(studio.id, clientId, serviceId);
+  const service = await resolvePortalService(studio.id, clientId, serviceId, resolved.ctx.firstVisit);
   if (!service.ok) return service;
 
   const admin = createAdminClient();
 
-  try {
+  let referralSource: ReferralSourceValue | null = null;
+  let marketingConsent: boolean | null = null;
+  let smsPhone: string | null = null;
+  if (stepsRequired && resolved.ctx.firstVisit) {
+    try {
+      referralSource = parseReferralSource(formData.get("referral_source"));
+    } catch {
+      return refuse("unavailable", "Please choose a referral option from the list or leave it blank.");
+    }
+    const marketing = formData.get(MARKETING_CONSENT_FIELD);
+    if (marketing === "true" || marketing === "false") {
+      marketingConsent = parseMarketingConsent(marketing);
+    }
+    const smsFingerprint = formData.get("sms_phone_fingerprint");
+    if (smsFingerprint !== null) {
+      const currentFingerprint = await firstBookingSmsFingerprint(admin, {
+        phone: clientPhone,
+        sms_consent_at: clientSmsConsentAt,
+        sms_opted_out_at: clientSmsOptedOutAt,
+      });
+      if (!currentFingerprint || currentFingerprint !== smsFingerprint) {
+        return refuse("unavailable", "We couldn't verify the phone for text consent. Reload the page or leave the box unchecked.");
+      }
+      smsPhone = clientPhone;
+    }
+  }
+
+  if (!stepsRequired) try {
     const slots = await getAvailableSlots(
       admin,
       publicStudioShape(studio),
@@ -364,18 +549,25 @@ export async function bookAnotherAppointmentAction(
   }
 
   const appointmentToken = generateAppointmentToken();
-  const { data: rpcRows, error: rpcErr } = await admin.rpc(
-    "create_public_appointment",
-    {
-      p_studio_id: studio.id,
-      p_client_id: clientId,
-      p_service_id: serviceId,
-      p_starts_at: start.toISOString(),
-      p_cancellation_token_hash: hashAppointmentToken(appointmentToken),
-      p_notes: notes,
-      p_referral_source: null,
-    },
-  );
+  const { data: rpcRows, error: rpcErr } = stepsRequired
+    ? await admin.rpc("confirm_public_booking_hold", {
+        p_hold_id: holdId,
+        p_client_id: clientId,
+        p_cancellation_token_hash: hashAppointmentToken(appointmentToken),
+        p_notes: notes,
+        p_referral_source: referralSource,
+        p_first_visit_sms_phone: smsPhone,
+        p_first_visit_marketing_consent: marketingConsent,
+      })
+    : await admin.rpc("create_public_appointment", {
+        p_studio_id: studio.id,
+        p_client_id: clientId,
+        p_service_id: serviceId,
+        p_starts_at: start.toISOString(),
+        p_cancellation_token_hash: hashAppointmentToken(appointmentToken),
+        p_notes: notes,
+        p_referral_source: null,
+      });
 
   const commandRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
   const commandResult = (commandRow?.result as string | undefined) ?? null;
@@ -399,6 +591,12 @@ export async function bookAnotherAppointmentAction(
         code: failureCode(rpcErr, commandResult),
       });
       return refuse("slot_taken", PORTAL_REBOOK_SLOT_TAKEN);
+    }
+    if (commandResult === "new_client_admission_refused") {
+      return refuse("new_clients_closed", PORTAL_BOOKING_NEW_CLIENTS_CLOSED);
+    }
+    if (commandResult === "hold_expired" || commandResult === "hold_released" || commandResult === "hold_consumed" || commandResult === "hold_not_found") {
+      return refuse("hold_expired", PORTAL_BOOKING_HOLD_EXPIRED);
     }
     if (commandResult === "outside_horizon") {
       return refuse("outside_window", PORTAL_REBOOK_OUTSIDE_WINDOW);
@@ -569,7 +767,7 @@ export async function bookAnotherAppointmentAction(
       studio,
       client: {
         phone: clientPhone,
-        sms_consent_at: clientSmsConsentAt,
+        sms_consent_at: (commandRow?.first_visit_sms_consent_at as string | null | undefined) ?? clientSmsConsentAt,
         sms_opted_out_at: clientSmsOptedOutAt,
       },
       intakeUrl: intake?.url ?? null,
@@ -603,9 +801,14 @@ export async function bookAnotherAppointmentAction(
   }
 
   await postCommit("portal_rebook_revalidate_threw", undefined, () => {
-    revalidatePath("/portal");
-    revalidatePath("/calendar");
-    revalidatePath("/calendar/upcoming");
+    const revalidateBookingViews = () => {
+      revalidatePath("/portal");
+      revalidatePath("/calendar");
+      revalidatePath("/calendar/upcoming");
+    };
+    // Constraint: A same-response refresh sees the consumed hold and unmounts the confirmation.
+    if (stepsRequired) after(revalidateBookingViews);
+    else revalidateBookingViews();
   });
 
   const selfServicePolicy = clientSelfServicePolicyFromStudio(studio);

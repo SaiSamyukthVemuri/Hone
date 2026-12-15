@@ -264,9 +264,9 @@ export async function BookingView({
                 },
                 {
                   value: "closed",
-                  label: "Not accepting new clients",
+                  label: "Returning clients only",
                   consequence:
-                    "Your booking page says you aren\u2019t taking new clients. They can\u2019t book and can\u2019t join a waitlist.",
+                    "Only existing clients can book. Your booking page tells new clients you aren\u2019t taking them, with no waitlist.",
                 },
               ] as const
             ).map((opt) => (

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { getCurrentPortalSessionState } from "@/lib/portal/session";
+import { PortalLoginForm } from "@/app/portal/login/LoginForm";
+import { notFound, redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { clientSelfServicePolicyFromStudio, studioManagesAppointments, clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
@@ -88,6 +90,15 @@ export default async function PublicBookingPage({
   });
   const showAdmissionAwareForm = surface !== "setup_notice";
 
+  const portalEnabled = clientSelfServicePolicyFromStudio(studio).portal;
+  const canSignIn = bookable && portalEnabled && !studioManagesAppointments(studio);
+  if (canSignIn) {
+    const access = await getCurrentPortalSessionState({ recordVisit: false });
+    if (access.kind === "active" && access.session.studioId === studio.id) {
+      redirect(studio.booking_steps_v6_enabled === true ? `/book/${studio.slug}/visit` : "/portal?view=booking");
+    }
+  }
+
   const today = todayInTz(studio.timezone);
   const horizon = horizonRangeInStudioTz(
     studio.timezone,
@@ -103,12 +114,12 @@ export default async function PublicBookingPage({
       }}
       className="min-h-screen font-[var(--font-inter)]"
     >
-      <section className="px-6 py-20 md:px-12 lg:px-16">
-        <div className="mx-auto max-w-[760px] flex flex-col gap-10">
+      <section className="px-4 py-9 md:px-12 md:py-14 lg:px-16">
+        <div className="mx-auto max-w-[860px] flex flex-col gap-10">
           <div>
             <EyebrowCaption>Book an appointment</EyebrowCaption>
             <h1
-              className="font-[var(--font-fraunces)] mt-8 text-[44px] font-bold leading-[0.95] md:text-[64px]"
+              className="font-[var(--font-fraunces)] mt-4 text-[40px] font-bold leading-[0.95] md:text-[56px]"
               style={{ letterSpacing: "-0.03em" }}
             >
               {studio.name}
@@ -133,7 +144,10 @@ export default async function PublicBookingPage({
               studioName={studio.name}
               structurallyBookable={bookable}
               newClientAdmission={admissionMode}
-              clientPortalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
+              clientPortalEnabled={portalEnabled}
+              returningLogin={canSignIn ? <PortalLoginForm studioSlug={studio.slug} /> : null}
+              timeZone={studio.timezone}
+              stepsFirst={studio.booking_steps_v6_enabled === true}
               studioAddress={studio.address ?? null}
               services={services}
               defaultDate={today}

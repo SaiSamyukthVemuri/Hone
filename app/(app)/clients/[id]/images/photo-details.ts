@@ -58,7 +58,9 @@ export function photoPresentationDetails(row: PhotoDetailsRow, recordStatus: str
   if (recordStatus !== "finalized" && recordStatus !== "void") return { details: original, history: null };
   const relation = row.treatment_photo_gallery_details;
   const gallery = Array.isArray(relation) ? relation[0] : relation;
-  const annotation = photoDetailsFromRow({ ...gallery, practitioner_note: gallery?.gallery_note });
+  const annotation = gallery
+    ? photoDetailsFromRow({ ...gallery, practitioner_note: gallery.gallery_note })
+    : photoDetailsFromRow({ gallery_stage: original.kind });
   return {
     details: {
       title: annotation.title || original.title,
@@ -66,7 +68,7 @@ export function photoPresentationDetails(row: PhotoDetailsRow, recordStatus: str
       area: annotation.area || original.area,
       side: annotation.side || original.side,
       takenOn: annotation.takenOn || original.takenOn,
-      kind: annotation.kind || original.kind,
+      kind: annotation.kind,
     },
     history: { annotation, note: original.note, stage: row.capture_stage ?? null },
   };

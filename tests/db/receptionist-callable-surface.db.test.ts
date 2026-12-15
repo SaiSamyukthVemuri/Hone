@@ -224,6 +224,16 @@ beforeAll(async () => {
   apptId = randomUUID();
   serviceId = (await adminQuery(`insert into public.services (studio_id, name, default_duration_minutes, active, modality) values ($1,'Probe service',30,true,'electrolysis') returning id`, [A.studioId])).rows[0].id as string;
   await adminQuery(
+    `insert into public.client_portal_signup_links (studio_id, token_hash, email_normalized, full_name, expires_at)
+     values ($1, encode(sha256(gen_random_uuid()::text::bytea), 'hex'), $2, 'Synthetic Portal Signup', now() + interval '20 minutes')`,
+    [A.studioId, `portal-signup-${A.studioId}@harness.local`],
+  );
+  await adminQuery(
+    `insert into public.public_booking_holds (studio_id, client_id, service_id, practitioner_id, starts_at, ends_at, expires_at)
+     values ($1, $2, $3, $4, now() + interval '5 days', now() + interval '5 days 30 minutes', now() + interval '20 minutes')`,
+    [A.studioId, A.clientId, serviceId, A.practitionerId],
+  );
+  await adminQuery(
     `insert into public.appointments (id, studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, status, cancellation_token_hash)
      values ($1,$2,$3,$4, now() + interval '3 days', now() + interval '3 days 1 hour', 60, 'confirmed', encode(sha256(gen_random_uuid()::text::bytea), 'hex'))`,
     [apptId, A.studioId, A.practitionerId, A.clientId],
@@ -251,6 +261,17 @@ beforeAll(async () => {
   await adminQuery(`insert into public.hone_subscription_notices (attempt_id, invoice_id, kind) values ($1,$2,'receipt')`, [attemptId, `in_surf_${attemptId.slice(0, 8)}`]);
   // 0430: studio A's owed Welcome to Hone email, so a receptionist's read, update and delete refusal is SHOWN on a real row.
   await adminQuery(`insert into public.studio_welcome_emails (studio_id, plan, source) values ($1,'studio','paid') on conflict (studio_id) do nothing`, [A.studioId]);
+  await adminQuery(
+    `insert into public.client_profile_changes (studio_id, client_id, fields, changed_by, portal_session_id)
+     values ($1,$2,array['preferred_name'],'client_portal',$3)`, [A.studioId, A.clientId, randomUUID()],
+  );
+  await adminQuery(
+    `insert into public.client_reminder_preferences (studio_id, client_id, reminder, enabled)
+     values ($1,$2,'email_24h',false)`, [A.studioId, A.clientId],
+  );
+  await adminQuery(
+    `insert into public.studio_intake_questions (studio_id, questions) values ($1,'[]'::jsonb)`, [A.studioId],
+  );
   ids.recA = await authUser("surf-rec-a");
   ids.recB = await authUser("surf-rec-b");
   ids.inactive = await authUser("surf-rec-off");
