@@ -100,8 +100,12 @@ test.describe("phone width, many photos", () => {
     const seed = await seedE2eStudio();
     const { clientId } = await seedE2eClient(seed);
     await loginAsOwner(page, seed);
-    await uploadPhotos(page, clientId, 8);
-
+    const count = 12;
+    await uploadPhotos(page, clientId, count);
+    await page.evaluate(() => {
+      history.scrollRestoration = "manual";
+      window.scrollTo(0, 0);
+    });
     await page.reload();
     await page.waitForLoadState("load");
     // At least one cell must still be DEFERRED (lazy) at this point, or the
@@ -111,13 +115,13 @@ test.describe("phone width, many photos", () => {
 
     // Sit past the 60 s TTL without scrolling, then bring every cell into view.
     await page.waitForTimeout(65_000);
-    for (let i = 0; i < 10; i++) {
-      await page.evaluate(() => window.scrollBy(0, 900)); // mouse.wheel does not exist in mobile WebKit
+    for (let i = 0; i < count; i++) {
+      await page.locator(CELL).nth(i).scrollIntoViewIfNeeded();
       await page.waitForTimeout(300);
     }
     await expect
       .poll(async () => (await cells(page)).filter((c) => c.rendered).length, { timeout: T })
-      .toBe(8);
+      .toBe(count);
     expect((await cells(page)).every((c) => c.stage === "thumb")).toBe(true);
     await expect(page.getByText("Image not available")).toHaveCount(0);
   });
@@ -249,7 +253,7 @@ test("PAGE-WIDE: while a re-mint hangs, a note save on the same page still compl
     await expect.poll(() => remints.count(), { timeout: T }).toBeGreaterThanOrEqual(1);
     const note = `synthetic note ${Date.now()}`;
     await page.getByRole("button", { name: "Add note" }).click();
-    await page.locator("textarea").fill(note);
+    await page.getByPlaceholder("Add a note for this photo…", { exact: true }).fill(note);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     // A server action queued behind a hung one would never get here.
     await expect
