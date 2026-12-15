@@ -17,7 +17,7 @@ per-rollout closeouts: [0155](../runbooks/0155-probe-inventory-linkage-rollout.m
 
 ## Current state (2026-12-14, after the verified 0477 apply)
 
-> **CURRENT RELATIONSHIP** The repository is ahead of hosted `0477` with `0481` pending. The pending row below lists files still absent from production. Versions `0455` through `0476` remain unhosted and are declared in the `0477` entry of `hosted_out_of_order`. Any later application below the maximum requires its own approved out-of-order package.
+> **CURRENT RELATIONSHIP** Repo > hosted. Production is at `0477` and `0481` is pending. The pending row below lists files still absent from production. Versions `0455` through `0476` remain unhosted and are declared in the `0477` entry of `hosted_out_of_order`. Any later application below the maximum requires its own approved out-of-order package.
 
 | Field | Value |
 |---|---|
