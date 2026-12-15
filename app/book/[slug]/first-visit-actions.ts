@@ -139,6 +139,7 @@ export async function firstVisitSlotsAction(params: {
       serviceDurationMinutes: service.default_duration_minutes,
       practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
       practitionerId: params.practitionerId,
+      anyAvailableServiceId: service.id,
     },
     dates,
     new Date(),
