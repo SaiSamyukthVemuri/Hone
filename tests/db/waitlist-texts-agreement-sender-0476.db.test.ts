@@ -63,12 +63,12 @@ describe("0476: the number a waitlist texts agreement named (Codex P2, #2015)", 
       expect(await read(q, A, e)).toBe(NUMBER_B);
     });
   });
-  it("the latest choice is email only: null, whatever an earlier texts agreement named", async () => {
+  it("the latest choice is email only: explicit suppression, whatever an earlier texts agreement named", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
       await choose(q, A, e, "texts", NUMBER_A);
       await choose(q, A, e, "email_only", NUMBER_A);
-      expect(await read(q, A, e)).toBeNull();
+      expect(await read(q, A, e)).toBe("email_only");
     });
   });
   it("another studio's view of the entry: null", async () => {
