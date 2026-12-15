@@ -6,7 +6,6 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { assertSessionForClient } from "@/lib/sessions/session-lineage";
 import { SessionLineageError } from "@/lib/sessions/session-lineage";
 import { findProbeOptionByKey } from "@/lib/probes";
-import { normalizeChips } from "@/lib/observation-chips";
 import { INITIAL_SAVE_UNRESOLVED } from "@/lib/machines/pending-setup";
 import {
   isDefinitiveDatabaseAnswer,
@@ -29,20 +28,8 @@ import type {
 } from "@/lib/machines/machine-queries";
 import { resolveProbeInventorySelection } from "@/lib/record-keeping/probe-inventory-validation";
 import { validateTreatmentArea } from "@/lib/sessions/area-validation";
-import {
-  isLaterality,
-  deriveLegacyProjection,
-  type BlockArea,
-  type Laterality,
-} from "@/lib/sessions/block-areas";
-import {
-  isNumbingStatus,
-  isReactionType,
-  isToleranceRating,
-  normalizeNumbingNotes,
-  type NumbingStatus,
-  type ReactionType,
-} from "@/lib/sessions/clinical-response";
+import { areaDetailColumn, normalizeClinicalResponse, normalizeAreaSet, normalizedComments, normalizedChips, trimmedOrNull, type AreaSetInput } from "@/lib/sessions/area-normalize";
+import { deriveLegacyProjection } from "@/lib/sessions/block-areas";
 import {
   PULSE_COUNT_DEFAULT,
   PULSE_COUNT_MAX,
@@ -76,64 +63,6 @@ const SIDE_VALUES: ReadonlyArray<SessionBlockSide> = [
 ];
 function isSide(v: string): v is SessionBlockSide {
   return (SIDE_VALUES as ReadonlyArray<string>).includes(v);
-}
-
-type ClinicalResponseInput = {
-  toleranceRating?: number | null;
-  reactionType?: string | null;
-  reactionNotes?: string | null;
-  cautionForNextSession?: boolean;
-  cautionNote?: string | null;
-  numbingStatus?: string | null;
-  numbingNotes?: string | null;
-};
-
-type ClinicalResponseColumns = {
-  tolerance_rating: number | null;
-  reaction_type: ReactionType | null;
-  reaction_notes: string | null;
-  caution_for_next_session: boolean;
-  caution_note: string | null;
-  numbing_status: NumbingStatus | null;
-  numbing_notes: string | null;
-};
-
-function normalizeClinicalResponse(
-  input: ClinicalResponseInput,
-):
-  | { ok: true; columns: ClinicalResponseColumns }
-  | { ok: false; error: string } {
-  const rating = input.toleranceRating ?? null;
-  if (rating !== null && !isToleranceRating(rating)) {
-    return {
-      ok: false,
-      error: "Tolerance rating must be a whole number from 1 to 5.",
-    };
-  }
-  const reaction = input.reactionType || null;
-  if (reaction !== null && !isReactionType(reaction)) {
-    return { ok: false, error: "Pick a skin response from the list." };
-  }
-  const reactionNotes = input.reactionNotes?.trim() || null;
-  const cautionNote = input.cautionNote?.trim() || null;
-  const cautionFlag = Boolean(input.cautionForNextSession) || cautionNote !== null;
-  const numbing = input.numbingStatus || null;
-  if (numbing !== null && !isNumbingStatus(numbing)) {
-    return { ok: false, error: "Pick a numbing option from the list." };
-  }
-  const numbingNotes = normalizeNumbingNotes(numbing, input.numbingNotes);
-  return {
-    ok: true,
-    columns: {
-      tolerance_rating: rating,
-      reaction_type: reaction,
-      reaction_notes: reactionNotes,
-      caution_for_next_session: cautionFlag,
-      caution_note: cautionNote,
-      numbing_status: numbing,
-      numbing_notes: numbingNotes,
-    },
-  };
 }
 
 type StructuredArea = {
@@ -175,35 +104,6 @@ function normalizeStructuredArea(input: {
   const custom_area_detail = rawDetail.length === 0 ? null : rawDetail;
 
   return { ok: true, value: { primary_area, side, custom_area_detail } };
-}
-
-const AREA_MAX = 60;
-
-export type AreaSetInput = ReadonlyArray<{ area?: string | null; laterality?: string | null }>;
-
-function normalizeAreaSet(
-  input: AreaSetInput,
-): { ok: true; value: BlockArea[] } | { ok: false; error: string } {
-  const out: BlockArea[] = [];
-  const seen = new Set<string>();
-  for (const raw of input) {
-    const area = (raw.area ?? "").trim();
-    if (area.length === 0) continue;
-    if (area.length > AREA_MAX) {
-      return { ok: false, error: `Treatment area must be ${AREA_MAX} characters or fewer.` };
-    }
-    const lat = raw.laterality ?? "";
-    if (!isLaterality(lat)) {
-      return { ok: false, error: "Choose a side for every selected area." };
-    }
-    const key = area.toLowerCase() + ":" + lat;
-    if (seen.has(key)) {
-      return { ok: false, error: `"${area}" is selected twice with the same side.` };
-    }
-    seen.add(key);
-    out.push({ area, laterality: lat as Laterality });
-  }
-  return { ok: true, value: out };
 }
 
 type ProbeColumns = {
@@ -722,16 +622,6 @@ function readingsPresent(r: EntryReadingsInput): boolean {
   );
 }
 
-function normalizedComments(r: EntryReadingsInput): string | null {
-  return typeof r.comments === "string" && r.comments.trim().length > 0
-    ? r.comments.trim()
-    : null;
-}
-
-function normalizedChips(r: EntryReadingsInput): string[] {
-  return normalizeChips(r.observationChips);
-}
-
 const NOTHING_SAVED = "Nothing was saved.";
 function rangeText(label: string, min: number, max?: number, whole?: boolean): string {
   const range = max !== undefined ? `between ${min} and ${max}` : `${min} or more`;
@@ -846,6 +736,8 @@ export type CreateAreaWithEntryInput = {
   side?: string | null;
   customAreaDetail?: string | null;
   areaIsCustom?: boolean;
+  blockName?: string | null;
+  blockNotes?: string | null;
   areas?: AreaSetInput;
   readings?: EntryReadingsInput;
   toleranceRating?: number | null;
@@ -929,7 +821,7 @@ export async function createTreatmentAreaWithEntryAction(
       ? null
       : areaCheck.value.primary_area;
   const blockSide = proj ? proj.side : areaRows ? null : areaCheck.value.side;
-  const blockCustomDetail = areaRows ? null : areaCheck.value.custom_area_detail;
+  const blockCustomDetail = areaDetailColumn(areaRows, areaCheck.value.custom_area_detail);
 
   const readings = input.readings ?? {};
   const area = blockPrimaryArea;
@@ -990,7 +882,8 @@ export async function createTreatmentAreaWithEntryAction(
       p_client_id: input.clientId,
       p_block: blockFields,
       p_block_extra: {
-        block_notes: null,
+        block_name: trimmedOrNull(input.blockName),
+        block_notes: trimmedOrNull(input.blockNotes),
         probe_inventory_item_id: inv.probeInventoryItemId,
       },
       p_areas: (areaRows ?? []).map((a, i) => ({
@@ -1029,6 +922,11 @@ export async function createTreatmentAreaWithEntryAction(
     (!withSetup && typeof input.createKey === "string" && input.createKey.length >= 8 && !isCanonicalRetryKey(input.createKey))
   ) {
     return { ok: false, error: NON_CANONICAL_KEY_MESSAGE };
+  }
+  for (const k of [withSetup ? input.initialSetup!.idempotencyKey : null, input.createKey]) {
+    if (typeof k === "string" && k.startsWith("mpx-convert-") && !/^mpx-convert-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(-g\d+)?$/i.test(k)) {
+      return { ok: false, error: NON_CANONICAL_KEY_MESSAGE };
+    }
   }
   const bareKey =
     !withSetup && typeof input.createKey === "string" && input.createKey.length >= 8
@@ -1279,7 +1177,7 @@ export async function updateTreatmentAreaWithEntryAction(
       ? null
       : areaCheck.value.primary_area;
   const blockSide = proj ? proj.side : areaRows ? null : areaCheck.value.side;
-  const blockCustomDetail = areaRows ? null : areaCheck.value.custom_area_detail;
+  const blockCustomDetail = areaDetailColumn(areaRows, areaCheck.value.custom_area_detail);
 
   const readings = input.readings ?? {};
   const area = blockPrimaryArea;

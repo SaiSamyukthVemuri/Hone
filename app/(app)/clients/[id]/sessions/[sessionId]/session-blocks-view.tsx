@@ -35,7 +35,8 @@ import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { BlockSetupForm } from "./block-setup-form";
 import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
 import { finishCarriedSplit, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
-import { pendingMultiplexConversions } from "@/lib/machines/multiplex-convert";
+import { pendingMultiplexConversions, type ConvertClaim } from "@/lib/machines/multiplex-convert";
+import { EARLIER_READINGS_TITLE, EARLIER_READINGS_UNAVAILABLE, earlierReadingGroups, type EarlierReadings } from "@/lib/machines/multiplex-earlier-readings";
 import { SimplifiedEntryForm } from "./simplified-entry-form";
 import { RemovePassButton } from "@/components/remove-pass-button";
 import { RemoveAreaButton } from "@/components/remove-area-button";
@@ -90,6 +91,9 @@ type Props = {
   defaultPrimaryArea?: string | null;
   defaultMachineFrequency?: string | null;
   multiplexOffer?: { deviceId: string } | null;
+  convertClaims?: ReadonlyArray<ConvertClaim>;
+  convertClaimsOk?: boolean;
+  earlierReadings?: { ok: boolean; byNewId: Record<string, EarlierReadings> };
   openMachineForNewArea?: boolean;
   machineSwitches?: StudioMachineSettings | null;
   probeLotSuggestions?: ProbeLotSuggestions;
@@ -108,6 +112,9 @@ export function SessionBlocksView({
   defaultPrimaryArea = null,
   defaultMachineFrequency = null,
   multiplexOffer = null,
+  convertClaims = [],
+  convertClaimsOk = false,
+  earlierReadings = { ok: true, byNewId: {} },
   openMachineForNewArea = false,
   machineSwitches = null,
   priorProbe,
@@ -117,7 +124,9 @@ export function SessionBlocksView({
 }: Props) {
   const [adding, setAdding] = useState(false);
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
-  const pendingConversions = pendingMultiplexConversions(blocks);
+  const pendingConversions = pendingMultiplexConversions(blocks, convertClaims, convertClaimsOk);
+  const stillPending = new Set(pendingConversions.values());
+  const switchedTarget = (id: string) => convertClaimsOk && convertClaims.some((c) => c.newId === id) && !stillPending.has(id);
 
   useEffect(() => {
     if (!autoEditBlockId || typeof window === "undefined") return;
@@ -129,6 +138,8 @@ export function SessionBlocksView({
 
   return (
     <div className="flex flex-col gap-6">
+      {
+}
       <SessionTreatmentTime blocks={blocks} />
       {blocks.map((block) => (
         <BlockSection
@@ -146,6 +157,8 @@ export function SessionBlocksView({
           pendingTwinId={pendingConversions.get(block.id) ?? null}
           disabledInSettings={disabledInSettings(block, machineSwitches)}
           pendingTwin={blocks.find((b) => b.id === pendingConversions.get(block.id)) ?? null}
+          earlier={switchedTarget(block.id) ? (earlierReadings.byNewId[block.id] ?? null) : null}
+          earlierUnavailable={switchedTarget(block.id) && !earlierReadings.ok}
         />
       ))}
 
@@ -212,8 +225,12 @@ function BlockSection({
   multiplexConvertOffer = null,
   pendingTwinId = null,
   pendingTwin = null,
+  earlier = null,
+  earlierUnavailable = false,
   disabledInSettings: markedDisabled = false,
 }: {
+  earlier?: EarlierReadings | null;
+  earlierUnavailable?: boolean;
   disabledInSettings?: boolean;
   pendingTwinId?: string | null;
   pendingTwin?: Props["blocks"][number] | null;
@@ -308,7 +325,7 @@ function BlockSection({
         const split = finishCarriedSplit(block, entriesSorted, pendingTwin, pendingTwin?.electrolysis_entries ?? []);
         const groups = legacyReadingGroups(block, entriesSorted);
         return (
-          <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} twinBlockId={pendingTwinId} carried={split.carried} groups={split.history.length > 0 ? [{ title: "Values the MultiPlex area does not hold", rows: split.history }, ...groups] : groups} passCount={legacyPassCount(entriesSorted)} />
+          <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} legacyUpdatedAt={block.updated_at} legacyPassIds={entriesSorted.filter((e) => !e.deleted_at).map((e) => e.id)} twinBlockId={pendingTwinId} carried={split.carried} groups={split.history.length > 0 ? [{ title: "Values the MultiPlex area does not hold", rows: split.history }, ...groups] : groups} passCount={legacyPassCount(entriesSorted.filter((e) => !e.deleted_at))} />
         );
       })()}
       {editing ? (
@@ -318,7 +335,7 @@ function BlockSection({
           previousBlock={null}
           block={block}
           firstEntry={entriesSorted[0] ?? null}
-          allEntries={entriesSorted}
+          livePassIds={entriesSorted.filter((e) => !e.deleted_at).map((e) => e.id)}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
           initialAreas={resolveBlockAreas(block.structured_areas ?? [], {
@@ -331,6 +348,8 @@ function BlockSection({
       ) : (
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-3">
+            {
+}
             <div className="flex flex-col gap-0.5">
               <SectionLabel size="caption">
                 {title.placeholder ? "Area not recorded" : "Recorded area"}
@@ -382,6 +401,8 @@ function BlockSection({
             </p>
           )}
 
+          {
+}
           {(() => {
             const numbing = numbingDisplay(
               block.numbing_status,
@@ -400,6 +421,8 @@ function BlockSection({
             );
           })()}
 
+          {
+}
           {block.tolerance_rating != null && (
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
               <span className="text-neutral-500">Client tolerance: </span>
@@ -440,6 +463,7 @@ function BlockSection({
             </p>
           )}
 
+          {}
           {isNativeMachineBlock(block) && nativeReadings[block.id] ? (
             <MachineRecordedSetups
               readings={nativeReadings[block.id]!.readings}
@@ -527,6 +551,35 @@ function BlockSection({
             </button>
           )}
         </>
+      )}
+      {(earlier || earlierUnavailable) && <EarlierReadingsSection blockId={block.id} earlier={earlier} />}
+    </section>
+  );
+}
+
+function EarlierReadingsSection({ blockId, earlier }: { blockId: string; earlier: EarlierReadings | null }) {
+  const groups = earlier ? earlierReadingGroups(earlier) : [];
+  return (
+    <section data-testid={`earlier-readings-${blockId}`} aria-label={EARLIER_READINGS_TITLE} className="flex flex-col gap-3 rounded-md border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900">
+      <h4 className="text-sm font-semibold">{EARLIER_READINGS_TITLE}</h4>
+      {!earlier ? (
+        <p className="text-sm text-amber-700 dark:text-amber-400">{EARLIER_READINGS_UNAVAILABLE}</p>
+      ) : groups.length === 0 ? (
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">No readings were recorded on the earlier area.</p>
+      ) : (
+        groups.map((g) => (
+          <div key={g.title} className="flex flex-col gap-1">
+            <h5 className="text-sm font-medium">{g.title}</h5>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm text-neutral-700 dark:text-neutral-300">
+              {g.rows.map((r, i) => (
+                <div key={`${r.label}-${i}`} className="contents">
+                  <dt className="text-neutral-500 dark:text-neutral-400">{r.label}</dt>
+                  <dd>{r.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))
       )}
     </section>
   );
