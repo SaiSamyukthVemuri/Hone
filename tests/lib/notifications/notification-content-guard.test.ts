@@ -122,7 +122,7 @@ function resolvedDeclarations(code: string, calls: string[]): string[] {
     for (const name of [...wanted]) {
       if (done.has(name) || RESERVED.has(name)) continue;
       done.add(name);
-      const esc = name.replace(/\$/g, "\\$");
+      const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       for (const m of code.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${esc}\\b[^=;]*=`, "g"))) {
         const stmt = statement(code, m.index ?? 0);
         if (/\.from\(|\.select\(|\.rpc\(/.test(stmt)) continue;

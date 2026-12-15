@@ -48,6 +48,7 @@ import { Donut, HBars, LineChart } from "./charts";
 
 export const OVERVIEW_PATH = "/financials/analytics";
 export const CLIENTS_PATH = "/financials/analytics/clients";
+export const SOURCES_PATH = "/financials/analytics/sources";
 const PERIOD_LABELS: Record<string, string> = { month_to_date: "Month to date", previous_month: "Previous month", year_to_date: "Year to date", custom: "Custom range" };
 
 export type OverviewScreenProps = {
@@ -166,8 +167,9 @@ export function Controls({ params, options, action = OVERVIEW_PATH, hidden = [] 
   );
 }
 
-export function Tabs({ current = "Overview", query = "" }: { current?: "Overview" | "Clients" | "Waitlist"; query?: string }) {
-  const href = (t: string): string | null => (t === "Overview" ? `${OVERVIEW_PATH}${query}` : t === "Clients" ? `${CLIENTS_PATH}${query}` : t === "Waitlist" ? "/financials/analytics/waitlist" : null);
+export function Tabs({ current = "Overview", query = "" }: { current?: "Overview" | "Clients" | "Sources" | "Waitlist"; query?: string }) {
+  const href = (t: string): string | null =>
+    t === "Overview" ? `${OVERVIEW_PATH}${query}` : t === "Clients" ? `${CLIENTS_PATH}${query}` : t === "Sources" ? `${SOURCES_PATH}${query}` : t === "Waitlist" ? "/financials/analytics/waitlist" : null;
   return (
     <div className="space-y-1">
       <ul className="inline-flex flex-wrap gap-1 rounded-xl bg-surface-sunken p-1 text-sm" aria-label="Analytics sections">

@@ -2,12 +2,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-// Migration 0115: remove authenticated hard-delete authority on treatment
-// passes (electrolysis_entries / laser_entries) so removals go only through the
-// audited soft-delete UPDATE path (0114 / PR #391). Carries the repo-max
-// tripwire (moved here from the 0114 test) plus the migration's guarantees.
-// The behavioral proof (member DELETE blocked, soft-delete UPDATE still works,
-// cross-studio still blocked) lives in tests/db/clinical-delete-posture.db.test.ts.
+// 0115: authenticated hard-delete of treatment passes is removed; removals go only through the audited soft-delete UPDATE.
+// Behaviour (member DELETE blocked, soft-delete UPDATE works, cross-studio blocked) is proved in tests/db/clinical-delete-posture.db.test.ts.
 
 const MIGRATIONS_DIR = path.resolve(__dirname, "../../supabase/migrations");
 const FILE = "0115_entry_hard_delete_hardening.sql";
@@ -25,7 +21,6 @@ describe("0115 — number", () => {
         .filter(Boolean)
         .map((m) => Number((m as RegExpExecArray)[1])),
     );
-    // 0115 is no longer newest (0116 dropped the raw calendar-feed token).
     expect(maxNum).toBeGreaterThanOrEqual(115);
     expect(FILE).toMatch(/^0115_/);
   });

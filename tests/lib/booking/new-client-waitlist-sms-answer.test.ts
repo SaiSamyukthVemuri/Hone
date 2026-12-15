@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   NEW_CLIENT_WAITLIST_SMS_ANSWER_REQUIRED,
+  NEW_CLIENT_WAITLIST_SMS_CA_US_ONLY,
   NEW_CLIENT_WAITLIST_SMS_NEEDS_PHONE,
   WAITLIST_SMS_PHONE_MIN_DIGITS,
   validateWaitlistSmsAnswer,
@@ -47,12 +48,22 @@ describe("validateWaitlistSmsAnswer", () => {
     }
   });
   it("Yes is accepted for a number the sender can text", () => {
-    for (const phone of ["+1 (416) 555-0100", "4165550100", "1 604 555 0199", "604-555-0199", "+44 7700 900123"]) {
+    for (const phone of ["+1 (416) 555-0100", "4165550100", "1 604 555 0199", "604-555-0199", "+1 212 555 0100"]) {
       expect(normalizePhoneForSms(phone), `precondition: the sender accepts ${phone}`).not.toBeNull();
       expect(validateWaitlistSmsAnswer({ answer: true, phone }), phone).toEqual({
         ok: true,
         smsConsent: true,
       });
+    }
+  });
+  it("Yes is refused, with its own message, for a number outside Canada and the US", () => {
+    for (const phone of ["+44 7700 900123", "+1 876 555 0100", "809 555 0100", "+1 671 555 0100", "+1 800 555 0100"]) {
+      expect(normalizePhoneForSms(phone), `precondition: ${phone} is well formed`).not.toBeNull();
+      expect(validateWaitlistSmsAnswer({ answer: true, phone }), phone).toEqual({
+        ok: false,
+        error: NEW_CLIENT_WAITLIST_SMS_CA_US_ONLY,
+      });
+      expect(validateWaitlistSmsAnswer({ answer: false, phone }), phone).toEqual({ ok: true, smsConsent: false });
     }
   });
   it("the database's floor stays a backstop that every accepted Yes clears", () => {

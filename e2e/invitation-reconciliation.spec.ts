@@ -6,6 +6,7 @@ import {
   insertPendingInvite,
   insertEvidenceMembership,
   insertMembershipInStudio,
+  sql,
 } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
@@ -17,6 +18,14 @@ async function signIn(page: Page, email: string): Promise<void> {
   await page.getByRole("button", { name: /send magic link/i }).click();
   const link = await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen });
   await page.goto(link);
+}
+async function invitationAndMembership(studioId: string, address: string, userId: string) {
+  const [invite] = await sql<{ status: string }>(
+    `select status from public.pending_invitations where studio_id = $1 and lower(email) = lower($2)`,
+    [studioId, address],
+  );
+  const members = await sql(`select 1 from public.practitioners where studio_id = $1 and user_id = $2`, [studioId, userId]);
+  return { invite: invite?.status, members: members.length };
 }
 function email(prefix: string): string {
   return `${prefix}-${randomUUID().slice(0, 8)}@harness.local`;
@@ -47,7 +56,7 @@ test.describe("invitation reconciliation — existing accounts", () => {
     await page.getByRole("button", { name: /Join .* as/ }).click();
     await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
   });
-  test("valid current-version evidence: reconciles automatically, no consent screen", async ({
+  test("consent given at another studio is not reused: the new studio still asks (HON-212)", async ({
     page,
   }) => {
     const owner = email("recon2");
@@ -56,10 +65,11 @@ test.describe("invitation reconciliation — existing accounts", () => {
     const studio = await insertBareStudio("recon2-target");
     await insertPendingInvite(studio.studioId, owner);
     await signIn(page, owner);
-    await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
-    await expect(page).not.toHaveURL(/\/accept-invitation/);
+    await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
+    await expect(page.getByText(studio.name).first()).toBeVisible();
+    expect(await invitationAndMembership(studio.studioId, owner, userId)).toEqual({ invite: "pending", members: 0 });
   });
-  test("one-studio user added to a second: chooser appears, nothing auto-selected", async ({
+  test("one-studio user added to a second: accepts explicitly, then the chooser appears, nothing auto-selected", async ({
     page,
   }) => {
     const owner = email("recon3");
@@ -68,12 +78,14 @@ test.describe("invitation reconciliation — existing accounts", () => {
     const studio = await insertBareStudio("recon3-target");
     await insertPendingInvite(studio.studioId, owner);
     await signIn(page, owner);
-    await page.waitForURL(/\/no-access\?reason=multiple-studios/, {
-      timeout: 30_000,
-    });
+    await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
+    expect(await invitationAndMembership(studio.studioId, owner, userId)).toEqual({ invite: "pending", members: 0 });
+    await page.getByLabel(/I agree to the current/).check();
+    await page.getByRole("button", { name: /Join .* as/ }).click();
     await expect(
       page.getByRole("heading", { name: "Choose a studio" }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 30_000 });
+    expect(await invitationAndMembership(studio.studioId, owner, userId)).toEqual({ invite: "accepted", members: 1 });
   });
   test("conflicting membership: safe support message, no raw error text", async ({
     page,
@@ -113,5 +125,37 @@ test.describe("invitation reconciliation — existing accounts", () => {
     await expect(
       page.getByText(/contact the studio or Hone support/i),
     ).toBeVisible();
+  });
+  test("HON-212: invited by two studios, the person chooses one; the other stays pending", async ({
+    page,
+  }) => {
+    const invitedEmail = email("recon8");
+    const userId = await createLocalAuthUser(invitedEmail);
+    const first = await insertBareStudio("recon8-a");
+    const second = await insertBareStudio("recon8-b");
+    await insertPendingInvite(first.studioId, invitedEmail);
+    await insertPendingInvite(second.studioId, invitedEmail);
+    await signIn(page, invitedEmail);
+    await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
+    await expect(page.getByText(first.name)).toBeVisible();
+    await expect(page.getByText(second.name)).toBeVisible();
+    await expect(page.getByText(/contact the studio/i)).toHaveCount(0);
+    await page.getByRole("radio", { name: new RegExp(second.name) }).check();
+    await page.getByLabel(/I agree to the current/).check();
+    await page.getByRole("button", { name: `Join ${second.name} as practitioner` }).click();
+    await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
+    const rows = await sql<{ studio_id: string; status: string }>(
+      `select studio_id, status from public.pending_invitations where lower(email) = lower($1)`,
+      [invitedEmail],
+    );
+    expect(Object.fromEntries(rows.map((r) => [r.studio_id, r.status]))).toEqual({
+      [first.studioId]: "pending",
+      [second.studioId]: "accepted",
+    });
+    await page.context().clearCookies();
+    await signIn(page, invitedEmail);
+    await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
+    await expect(page.getByRole("button", { name: `Join ${first.name} as practitioner` })).toBeVisible();
+    expect(await invitationAndMembership(first.studioId, invitedEmail, userId)).toEqual({ invite: "pending", members: 0 });
   });
 });

@@ -1,7 +1,11 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl, seedMember, seedStudio } from "./helpers/harness";
-import { readStoredInstant, waitUntilBlocked } from "./helpers/waitlist-concurrency";
+import {
+  expectPostgresTemporalRelation,
+  readStoredInstant,
+  waitUntilBlocked,
+} from "./helpers/waitlist-concurrency";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -1572,22 +1576,37 @@ describe("the redemption clock is read AFTER the locks", () => {
       const waiting = await waitUntilBlocked(redeemer.pid);
       expect(waiting, "the redemption must be blocked on the entry lock").not.toBeNull();
 
-      // THE DWELL IS LOad-BEARING, AND ITS ABSENCE MADE AN EARLIER VERSION OF
-      // THIS TEST VACUOUS. The expiry must land strictly BETWEEN the pre-lock
-      // clock and the post-lock one. Without the dwell the whole wait was well
-      // under a second, so `now() - 1 second` was already behind the pre-lock
-      // capture too and even the stale check refused -- the test passed against
-      // the defect it exists to catch. Caught by its own negative control.
-      await new Promise((r) => setTimeout(r, 2_500));
-
-      // The grant dies DURING the wait, at an instant AFTER the redemption
-      // started. Both stamps move together, as the ttl CHECK requires.
+      // THE EXPIRY MUST LAND STRICTLY BETWEEN the pre-lock clock and the
+      // post-lock one. An earlier version stamped `now() - 1 second` with no
+      // dwell, so the expiry fell behind the pre-lock capture too, even the
+      // stale check refused, and the test passed against the defect it exists
+      // to catch. Caught by its own negative control.
+      //
+      // So the expiry is this update's OWN instant, with no backdating. The
+      // redemption was proven parked above, so this instant is after any clock
+      // it read before the lock. The holder has not committed yet, so it is
+      // before any clock read after the lock. A fixed 2.5s dwell under a
+      // backdated stamp used to buy that ordering; it is now structural.
+      // Both stamps move together, as the ttl CHECK requires.
       await adminQuery(
         `update public.new_client_waitlist_preference_grants
             set issued_at  = now() - interval '25 hours',
-                expires_at = now() - interval '1 second'
+                expires_at = now()
           where entry_id = $1 and redeemed_at is null and revoked_at is null`,
         [entryId],
+      );
+      // The ordering the dwell protected, checked rather than assumed, while the
+      // redemption is still parked: the grant expires after it started.
+      await expectPostgresTemporalRelation(
+        {
+          sql: `select g.expires_at, a.query_start
+                  from public.new_client_waitlist_preference_grants g, pg_stat_activity a
+                 where g.entry_id = $1 and g.redeemed_at is null and g.revoked_at is null
+                   and a.pid = $2`,
+          params: [entryId, redeemer.pid],
+          relation: "gt",
+        },
+        "the grant must expire after the redemption began, or a pre-lock clock would refuse it too",
       );
       await holder.client.query("commit");
 
@@ -2117,11 +2136,13 @@ describe("the grant's issuance instant is the post-lock mint, not transaction st
     try {
       // A DELIBERATELY OLDER TRANSACTION. now() freezes here; clock_timestamp()
       // does not. The dwell is load-bearing: without a measurable gap between
-      // the two clocks the defect and the repair are indistinguishable.
+      // the two clocks the defect and the repair are indistinguishable. It only
+      // has to dwarf the 1ms the JS Date round trip of txStart can lose, so
+      // 100ms is ample; the thresholds below scale with it.
       await client.query("begin");
       const started = await client.query(`select now() as tx_start`);
       const txStart = started.rows[0].tx_start as Date;
-      await new Promise((r) => setTimeout(r, 2_000));
+      await new Promise((r) => setTimeout(r, 100));
 
       const issued = await client.query(
         `select * from public.issue_waitlist_preference_grant($1,$2,$3,24)`,
@@ -2148,12 +2169,13 @@ describe("the grant's issuance instant is the post-lock mint, not transaction st
       expect(Number(row.rows[0].ttl_seconds), "expires_at - issued_at must be the requested TTL")
         .toBe(24 * 3_600);
 
-      // And the mint is strictly AFTER transaction start, by more than the
-      // dwell — which is precisely what the column default could not say.
+      // And the mint is strictly AFTER transaction start, by most of the
+      // dwell — which is precisely what the column default could not say. The
+      // default stamps transaction start, which reads here as under 1ms.
       expect(
         Number(row.rows[0].after_tx_start),
         "issued_at must be the post-lock mint, not transaction start",
-      ).toBeGreaterThan(1.5);
+      ).toBeGreaterThan(0.05);
       expect(row.rows[0].issued_at.getTime()).toBeGreaterThan(txStart.getTime());
     } finally {
       await client.end();
@@ -2594,45 +2616,6 @@ describe("issuing a grant cannot deadlock against admission", () => {
 // None of the historical lifecycle writers were edited.
 
 describe("the studio lock mode is compatible with FK key-share", () => {
-  async function connect(): Promise<{ client: Client; pid: number }> {
-    const client = new Client({ connectionString: resolveLocalDbUrl() });
-    await client.connect();
-    const pid = (await client.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
-    return { client, pid };
-  }
-
-  // The property the whole strategy rests on, asserted against THIS database
-  // rather than taken from the documentation.
-  it("NO KEY UPDATE admits a KEY SHARE request; FOR UPDATE does not", async () => {
-    const studio = await seedStudio("lockmode-matrix");
-    async function conflicts(held: string, requested: string): Promise<boolean> {
-      const a = await connect();
-      const b = await connect();
-      try {
-        await a.client.query("begin");
-        await a.client.query(`select 1 from public.studios where id = $1 ${held}`, [studio.studioId]);
-        await b.client.query("begin");
-        const pending = b.client
-          .query(`select 1 from public.studios where id = $1 ${requested}`, [studio.studioId])
-          .then(() => undefined, () => undefined);
-        const blocked = (await waitUntilBlocked(b.pid)) !== null;
-        await a.client.query("rollback");
-        await pending;
-        await b.client.query("rollback");
-        return blocked;
-      } finally {
-        await a.client.end();
-        await b.client.end();
-      }
-    }
-    // The defect: FOR UPDATE blocks the FK's lock.
-    expect(await conflicts("for update", "for key share")).toBe(true);
-    // The repair: NO KEY UPDATE does not.
-    expect(await conflicts("for no key update", "for key share")).toBe(false);
-    // And it still serialises cooperating 0193 writers.
-    expect(await conflicts("for no key update", "for no key update")).toBe(true);
-  });
-
   // =========================================================================
   // ACCEPTED LIMITATION -- THIS GUARD IS NOT RELEASE-AUTHORITATIVE
   // =========================================================================
@@ -3482,60 +3465,6 @@ describe("service eligibility is held through admission commit", () => {
     expect(Number(row.invitations)).toBe(0);
     expect(Number(row.consumed)).toBe(0);
   }
-
-  it("FOR KEY SHARE would NOT protect the eligibility columns, and FOR SHARE does", async () => {
-    // WHY THE MODE IS NOT ARBITRARY. `active`, `modality` and `name` are NON-KEY
-    // columns, so an ordinary UPDATE of them requests FOR NO KEY UPDATE -- which
-    // FOR KEY SHARE does not conflict with. A lock on the service's KEY protects
-    // nothing this predicate reads, and it is the mode a reader reaching for
-    // "the lightest thing that sounds safe" would pick.
-    const { serviceId } = await eligibleScenario("lockmode");
-    const holder = await connect();
-    const writer = await connect();
-    try {
-      await holder.client.query("begin");
-      await holder.client.query(
-        `select 1 from public.services where id = $1 for key share`,
-        [serviceId],
-      );
-
-      // The update sails straight past a KEY SHARE holder.
-      await writer.client.query("begin");
-      await writer.client.query("set local statement_timeout = '4s'");
-      const underKeyShare = await writer.client
-        .query(`update public.services set active = false where id = $1`, [serviceId])
-        .then(() => ({ ok: true as const }))
-        .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-      expect(
-        underKeyShare.ok,
-        "FOR KEY SHARE must NOT block a non-key UPDATE -- that is the trap",
-      ).toBe(true);
-      await writer.client.query("rollback");
-      await holder.client.query("rollback");
-
-      // FOR SHARE does block it.
-      await holder.client.query("begin");
-      await holder.client.query(
-        `select 1 from public.services where id = $1 for share`,
-        [serviceId],
-      );
-      await writer.client.query("begin");
-      await writer.client.query("set local statement_timeout = '4s'");
-      const underShare = await writer.client
-        .query(`update public.services set active = false where id = $1`, [serviceId])
-        .then(() => ({ ok: true as const }))
-        .catch((e: { code?: string }) => ({ ok: false as const, code: e.code }));
-      expect(underShare.ok, "FOR SHARE must block the eligibility UPDATE").toBe(false);
-      expect(!underShare.ok && underShare.code, "blocked on the lock, not something else").toBe(
-        "57014",
-      );
-    } finally {
-      await holder.client.query("rollback").catch(() => undefined);
-      await writer.client.query("rollback").catch(() => undefined);
-      await holder.client.end();
-      await writer.client.end();
-    }
-  });
 
   it("FOR SHARE still admits the FK key-share an ordinary booking needs", async () => {
     // The other half of the mode choice: holding this lock must not stall

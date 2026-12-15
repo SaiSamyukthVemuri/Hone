@@ -51,7 +51,7 @@ describe("pillar + feature pages", () => {
       });
 
       it("uses the shared metadata helper for its own path", () => {
-        expect(scan).toMatch(new RegExp(`marketingMetadata\\("${p.path.replace(/\//g, "\\/")}"\\)`));
+        expect(scan).toMatch(new RegExp(`marketingMetadata\\("${p.path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"\\)`));
       });
 
       it("has the truthful walkthrough CTA and internal links", () => {

@@ -22,6 +22,8 @@ import { isCanonicalRetryKey, NON_CANONICAL_KEY_MESSAGE } from "@/lib/machines/r
 import { guardXcellRollout, submissionReceiptLookup } from "@/lib/machines/xcell-rollout-guard";
 import { validateSubmittedReadings } from "@/lib/machines/validate-submitted-readings";
 import { catalogueForRuntime } from "@/lib/machines/synthetic-profile";
+import { gatedProfilesFor, offerPublishedModesOnly } from "@/lib/machines/published-offer";
+import { modesRequiredToRegister } from "@/lib/machines/listable-profiles";
 import {
   isMissingCommand,
   MACHINE_CHOICE_NOT_STORABLE_YET,
@@ -33,7 +35,10 @@ import {
 } from "@/lib/machines/legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
-import { xcellMultiplexRoute, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
+import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
+import { readStudioMachineSettings, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
+import { applyEnabledMachines } from "@/lib/machines/enabled-machines";
+import type { Preselect } from "@/lib/machines/preselect";
 import { listUnspecifiedMachines, unspecifiedDeviceFor } from "@/lib/machines/unspecified-machine";
 import {
   restoreSelectionFromRecordedSetup,
@@ -124,6 +129,7 @@ export type MachineSetupContext = {
   restoredSelection: RestoredSelection | null;
   legacyMachine: LegacyMachineOffer | null;
   multiplexRoute: XcellMultiplexRoute | null;
+  defaultMachine: Preselect;
 };
 
 const ANONYMOUS: MachineSetupContext = {
@@ -146,7 +152,23 @@ const ANONYMOUS: MachineSetupContext = {
   restoredSelection: null,
   legacyMachine: null,
   multiplexRoute: null,
+  defaultMachine: null,
 };
+
+async function offeredCatalogue(db: MachineDb, profileIds: readonly string[]): Promise<MachineProfile[]> {
+  const catalogue = [...catalogueForRuntime()];
+  const reads = await Promise.all(
+    gatedProfilesFor(catalogue, profileIds).map(async (p) => {
+      try {
+        const published = await publishedModesFor(db, p.profileId, p.version);
+        return [p.profileId, published.ok ? published.value : null] as const;
+      } catch {
+        return [p.profileId, null] as const;
+      }
+    }),
+  );
+  return offerPublishedModesOnly(catalogue, new Map(reads));
+}
 
 export async function loadMachineSetupContext(input: {
   clientId: string;
@@ -161,9 +183,8 @@ export async function loadMachineSetupContext(input: {
   await assertSessionForClient(scope.studioId, input.clientId, input.sessionId);
 
   const db = await machineDb();
-  const catalogue = [...catalogueForRuntime()];
-
   const inventory = await listStudioDevices(db, scope.studioId);
+  const catalogue = await offeredCatalogue(db, inventory.devices.map((d) => d.profileId));
 
   let remembered: MachineSetupContext["remembered"] = null;
   let rememberedUnavailable: MachineSetupContext["rememberedUnavailable"] = null;
@@ -254,6 +275,17 @@ export async function loadMachineSetupContext(input: {
   }
 
   let multiplexRoute: XcellMultiplexRoute | null = null;
+  let switches: StudioMachineSettings | null = null;
+  try {
+    const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
+    switches = await readStudioMachineSettings(scope.studioId, studioMachineRpc);
+  } catch {
+    switches = null;
+  }
+  const xcellSwitch: XcellModelSwitch = switches ? { available: true, enabled: switches.enabled.includes(XCELL_PUR_PROFILE_ID) } : { available: false };
+  if (xcellSwitch.available && xcellSwitch.enabled && !legacyMachine) legacyMachine = legacyMachineOffer(catalogue);
+  const xcellOffForNewArea = xcellSwitch.available && !xcellSwitch.enabled && !input.blockId;
+  if (xcellOffForNewArea) legacyMachine = null;
   let rolloutUnavailable = false;
   let rolloutOff = false;
   let registeredUnitAllowed = false;
@@ -279,15 +311,27 @@ export async function loadMachineSetupContext(input: {
     const placeholders = await listUnspecifiedMachines(db, scope.studioId);
     unspecifiedUnits = placeholders.ok ? placeholders.value : [];
     const savedUnitId = input.blockId ? await blockStoredUnitId(db, input.blockId, input.sessionId) : null;
-    multiplexRoute = xcellMultiplexRoute({
-      savedUnitId,
-      legacyOffered: legacyMachine !== null,
-      registeredUnitAllowed,
-      catalogue,
-      devices: inventory.devices,
-      unspecifiedUnits,
-      studioId: scope.studioId,
-      publishedModes: published && published.ok ? published.value : null,
+    let clientLastUnitId: string | null = null;
+    if (xcellSwitch.available && xcellSwitch.enabled) {
+      try {
+        clientLastUnitId = (await readClientLastMachine(input.clientId))?.deviceId ?? null;
+      } catch {
+        clientLastUnitId = null;
+      }
+    }
+    multiplexRoute = resolveXcellMultiplexOffer({
+      switchState: xcellSwitch,
+      clientLastUnitId,
+      route: {
+        savedUnitId,
+        legacyOffered: legacyMachine !== null,
+        registeredUnitAllowed,
+        catalogue,
+        devices: inventory.devices,
+        unspecifiedUnits,
+        studioId: scope.studioId,
+        publishedModes: published && published.ok ? published.value : null,
+      },
     });
   } catch {
     multiplexRoute = null;
@@ -333,14 +377,27 @@ export async function loadMachineSetupContext(input: {
     }
   }
 
-  const offered = withholdXcellUnits({ rollout: rolloutUnavailable ? "unavailable" : rolloutOff ? "off" : "available", devices: inventory.devices, remembered, suggestedMachine, restoredSelection, clientLastMachine });
+  const offered = withholdXcellUnits({ rollout: rolloutUnavailable ? "unavailable" : rolloutOff || xcellOffForNewArea ? "off" : "available", devices: inventory.devices, remembered, suggestedMachine, restoredSelection, clientLastMachine });
+
+  const selectableIds = new Set(selectableDevices(scope, offered.devices, catalogue).map((x) => x.device.deviceId));
+  const enabledOnly = applyEnabledMachines({
+    settings: switches,
+    creating: !input.blockId,
+    devices: offered.devices,
+    legacyOffered: legacyMachine !== null,
+    remembered: offered.remembered,
+    suggestedMachine: offered.suggestedMachine,
+    clientLastMachine: offered.clientLastMachine,
+    isSelectable: (d) => selectableIds.has(d.deviceId),
+  });
+  if (!enabledOnly.legacyOffered) legacyMachine = null;
 
   return {
     scope,
-    devices: routeUnit ? [...offered.devices, routeUnit] : offered.devices,
+    devices: routeUnit ? [...enabledOnly.devices, routeUnit] : enabledOnly.devices,
     inventoryReason: rolloutUnavailable ? ROLLOUT_UNAVAILABLE_MESSAGE : inventory.reason,
     rolloutNotice: rolloutUnavailable ? ROLLOUT_UNAVAILABLE_MESSAGE : null,
-    remembered: offered.remembered,
+    remembered: enabledOnly.remembered,
     rememberedUnavailable,
     persistence,
     catalogue,
@@ -350,11 +407,12 @@ export async function loadMachineSetupContext(input: {
     priorSetupUnavailable,
     recordedSetupUnavailable,
     unitNames,
-    suggestedMachine: offered.suggestedMachine,
+    suggestedMachine: enabledOnly.suggestedMachine,
     restoredSelection: offered.restoredSelection,
     legacyMachine,
     multiplexRoute,
-    clientLastMachine: offered.clientLastMachine,
+    clientLastMachine: enabledOnly.clientLastMachine,
+    defaultMachine: enabledOnly.defaultMachine,
   };
 }
 
@@ -558,8 +616,8 @@ export async function registerMachineAction(input: {
   if (!published.ok) {
     return { ok: false, code: "rejected", error: published.error };
   }
-  const wanted = activeModes(profile).map((m) => m.key);
-  const missing = wanted.filter((m) => !published.value.includes(m));
+  const wanted = modesRequiredToRegister(profile, published.value);
+  const missing = wanted.length === 0 ? activeModes(profile).map((m) => m.key) : wanted.filter((m) => !published.value.includes(m));
   if (missing.length > 0) {
     return {
       ok: false,
@@ -649,7 +707,7 @@ export async function recordReadingsAction(input: {
   });
   if (!rolloutOk.ok) return { ok: false, code: "rejected", error: rolloutOk.error };
 
-  const profile = currentProfile(catalogueForRuntime(), device.profileId);
+  const profile = currentProfile(await offeredCatalogue(db, [device.profileId]), device.profileId);
   const mode = profile
     ? activeModes(profile).find((m) => m.key === input.modeKey)
     : undefined;
@@ -766,7 +824,7 @@ export async function recordSetupSubmissionAction(input: {
   });
   if (!rolloutOk.ok) return { ok: false, code: "rejected", error: rolloutOk.error };
 
-  const profile = currentProfile(catalogueForRuntime(), device.profileId);
+  const profile = currentProfile(await offeredCatalogue(db, [device.profileId]), device.profileId);
   const mode = profile
     ? activeModes(profile).find((m) => m.key === input.modeKey)
     : undefined;
@@ -891,7 +949,7 @@ export async function listSelectableForCaller(): Promise<
   if (!scope) return [];
   const db = await machineDb();
   const inventory = await listStudioDevices(db, scope.studioId);
-  return selectableDevices(scope, inventory.devices, catalogueForRuntime()).map(
+  return selectableDevices(scope, inventory.devices, await offeredCatalogue(db, inventory.devices.map((d) => d.profileId))).map(
     ({ device, profile }) => ({
       deviceId: device.deviceId,
       displayName: device.displayName,

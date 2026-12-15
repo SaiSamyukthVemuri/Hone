@@ -1406,6 +1406,21 @@ of them returns anything at all**. Confirm `your name`, `calendar color`,
 Search adds no permission — every control it offers was already reachable from
 that practitioner's own Settings tabs. Live payments unchanged.
 
+## Getting started hides once setup is complete (HON-108, no migration)
+
+- The completion check runs only when an owner opens the account menu, the
+  mobile menu or search. Page loads do not run it, and staff never trigger it.
+- With an owner whose studio has finished every detectable setup step, open the
+  account menu and the mobile menu: Getting Started is gone and Settings is
+  still there. Open search with an empty box: the Getting Started shortcut is
+  gone, and typing "getting" still finds the page.
+- With an incomplete studio, or when the check fails, the entry and the
+  shortcut still show.
+- Settings shows owners a permanent "Getting started" link whatever the
+  completion state, so the checklist can always be reopened. Staff do not see
+  it in Settings, because they cannot do setup; their search is unchanged.
+- Finish a step, then reopen a menu: each open re-reads, so no reload is needed.
+
 ## Quick gates a reviewer can run
 
 GitHub Actions CI (PR #154) runs the full validation suite on every PR. The local equivalent is:

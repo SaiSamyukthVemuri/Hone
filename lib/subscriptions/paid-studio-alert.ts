@@ -1,4 +1,4 @@
-import { escapeHtml } from "@/lib/email/markdown-lite";
+import { escapeHtml } from "@/lib/email/escape-html";
 import type { SignupAlertMessage, SignupAlertSummary } from "@/lib/platform-alerts/signup-alert";
 import { PLANS, parsePlanKey } from "./plans";
 import type { PaidInvoiceCommand } from "./paid-signup";

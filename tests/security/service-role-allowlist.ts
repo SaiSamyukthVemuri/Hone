@@ -20,6 +20,12 @@ export type ServiceRoleAllowlistEntry = {
 
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
+    path: "lib/supabase/invitation-destination.ts",
+    purpose: "Preserve an explicit studio purchase when the buyer has only team invitations.",
+    why: "Invitees cannot read team rows through RLS before acceptance. The check uses the verified signed-in address, returns only a routing decision for that account, and reads only one existing operator-origin invitation ID.",
+    scopeGuard: "user.id !== userId",
+  },
+  {
     path: "app/api/cron/subscription-emails/route.ts",
     purpose: "Send the due sandbox billing notice to the configured test inbox.",
     why: "The authenticated scheduler claims one notice, rechecks its invoice and recipient, and records provider acceptance under the same lease.",
@@ -64,6 +70,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Tell /no-access that an owner's payment was bound (0424) to the studio the operator made first, so it stops waiting and sends them to accept the owner invitation.",
     why: "hone_owner_signup_state is service_role only (0424). The page asks it only about the signed-in user's own verified email, and only when that user's one pending invitation (my_pending_invitation, row-scoped) is an owner's; it returns booleans and counts, never another account's data.",
     scopeGuard: "hone_owner_signup_state",
+  },
+  {
+    path: "lib/billing/appointment-card-guard.ts",
+    purpose: "HON-255: read a visit's card charge attempts (and its charts, deleted ones included) so a second card charge, or deleting a chart that holds card money, is refused.",
+    why: "Read-only. Called only after the owner-gated prepare action, the session-payment executor, or the delete action has resolved the studio server-side and proved the session is visible. A deleted chart's payment must still be seen, and a staff practitioner deleting a chart has no RLS read on payment attempts. Every query is scoped by the server-derived studio id and by the appointment or session id; it writes nothing and returns only a verdict.",
+    scopeGuard: ".eq(\"studio_id\", args.studioId)",
   },
   {
     path: "lib/portal/presentation-server.ts",
@@ -467,6 +479,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "platform_rollout_enabled_for",
   },
   {
+    path: "lib/billing/tax/settings-card-server.ts",
+    purpose: "Settings → Payment setup's per-request read of whether studio taxes (HON-137) are switched on for the owner's own studio, to decide whether to show the read-only Taxes card.",
+    why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the page derived from the signed-in owner. It runs only after the owner check, is read-only and fails closed; the taxes themselves are read with the owner's session under RLS.",
+    scopeGuard: "platform_rollout_enabled_for",
+  },
+  {
     path: "lib/rollouts/charting-rollout.ts",
     purpose: "The server's per-request read of whether a studio is enabled for xCell MultiPlex and New view.",
     why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the CALLER derived from its own authenticated scope. It is read-only, never cached, and fails closed.",
@@ -517,7 +535,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(auth)/accept-invitation/actions.ts",
     purpose: "Authoritative invitation-acceptance adapter (existing-user onboarding).",
-    why: "The user is being provisioned and has no practitioner session yet; the acceptance command admin_accept_pending_invitation is service-role ONLY (browser roles revoked). The adapter validates the current-policy checkbox and resolves the user from the verified session (auth.getUser), then passes ONLY that session user id — the command self-derives the email + policy versions and accepts nothing else from the browser.",
+    why: "The user is being provisioned and has no practitioner session yet; the acceptance command admin_accept_pending_invitation is service-role ONLY (browser roles revoked). The adapter validates the current-policy checkbox and resolves the user from the verified session (auth.getUser), then passes ONLY that session user id, plus, for the HON-212 chooser and the single-invitation form, an invitation id that must be among the session user's own invitations (my_pending_invitations) — the command self-derives the email + policy versions, refuses an id for any other address or an expired one, and accepts no email, studio or role from the browser.",
     scopeGuard: "auth.getUser",
   },
   {
@@ -620,6 +638,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     // than continuing to vouch for a justification that is no longer true.
     why: "Unauthenticated public surface: there is no session to satisfy RLS, and `authenticated` holds SELECT only on new_client_waitlist_entries while `anon` and `service_role` hold NOTHING on the table (0185), so no client role can write it at all. The action resolves the studio server-side from the public slug (getStudioBySlug), re-derives the waitlist gate from the SERVER-RESOLVED slug, and passes that studio.id as the command's tenant argument; the browser supplies only a lookup slug and bounded contact fields. join_new_client_waitlist is service_role-only (EXECUTE revoked from public/anon/authenticated), validates and normalizes its own input, owns the studio-scoped duplicate rule atomically, and writes exactly one table. 0208's wrapper is service_role-only by the same revoke-by-name pattern; it refuses an unanswered SMS question, adds nothing to the guarded join's authority, and stamps consent (public_form, v1, its own clock) only on an entry that join has just created, never on an existing one.",
     scopeGuard: "join_new_client_waitlist_with_phone_and_sms_answer",
+  },
+  {
+    path: "lib/booking/page-review.ts",
+    purpose: "Public booking page robots: is this self-serve studio's page still awaiting an operator review (0437, AUD1878-07)?",
+    why: "Session-less public page with no RLS identity; studio_booking_page_reviews is service-role only (0437). It reads one boolean-like column for the studio named by the page's own slug and returns only noindex or nothing.",
+    scopeGuard: ".eq(\"studios.slug\", slug)",
+  },
+  {
+    path: "app/admin/studios/[id]/booking-page-review.tsx",
+    purpose: "Operator-only admin console surface (booking page review state, 0437).",
+    why: "No practitioner session; gated by requirePlatformAdmin in the component itself and on the page. studio_booking_page_reviews is service-role only (0437).",
+    scopeGuard: "requirePlatformAdmin",
   },
   {
     path: "app/book/[slug]/page.tsx",

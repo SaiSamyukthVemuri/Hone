@@ -4,6 +4,7 @@ import { apilusModalityLabel } from "@/lib/constants";
 import { toleranceLabel } from "@/lib/sessions/clinical-response";
 import { unifiedReactionLabels } from "@/lib/sessions/reaction-unified";
 import { orderByRecency } from "@/lib/sessions/charted-session";
+import { machineSetupLine, type MachineSetupRead } from "@/lib/sessions/machine-setup-line";
 
 export type ClinicalSummaryBlock = Pick<
   SessionBlock,
@@ -23,6 +24,7 @@ export type ClinicalSummaryBlock = Pick<
   | "caution_for_next_session"
   | "caution_note"
 > & {
+  id?: string;
   structured_areas?: ReadonlyArray<SessionBlockArea> | null;
   observation_chips_list?: ReadonlyArray<unknown>;
 };
@@ -33,6 +35,10 @@ export type AreaSummary = {
   probeLine: string | null;
   toleranceLine: string | null;
   reactionLine: string | null;
+  mode: string | null;
+  technique: string | null;
+  intensity: string | null;
+  machineSetup?: MachineSetupRead;
 };
 
 export type LastSessionSummary = {
@@ -93,20 +99,30 @@ function reactionLine(block: ClinicalSummaryBlock): string | null {
 export function buildLastSessionSummary(input: {
   blocks: ClinicalSummaryBlock[];
   nextSessionNote: string | null;
+  machineSetups?: ReadonlyMap<string, MachineSetupRead>;
 }): LastSessionSummary {
+  const machineSetupFor = (b: ClinicalSummaryBlock) =>
+    b.id !== undefined ? input.machineSetups?.get(b.id) : undefined;
   const blocks = [...input.blocks].sort(
     (a, b) => a.sort_order - b.sort_order,
   );
 
   const areas: AreaSummary[] = blocks.map((b, i) => ({
     name: areaName(b, i),
-    settingsLine: settingsLine(b),
+    settingsLine: (() => {
+      const setup = machineSetupFor(b);
+      return setup ? machineSetupLine(setup, b.minutes_performed) : settingsLine(b);
+    })(),
     probeLine: trimmedOrNull(b.probe_label),
     toleranceLine:
       typeof b.tolerance_rating === "number"
         ? `${b.tolerance_rating}/5 - ${toleranceLabel(b.tolerance_rating)}`
         : null,
     reactionLine: reactionLine(b),
+    mode: b.mode && MODE_LABELS[b.mode] ? MODE_LABELS[b.mode] : null,
+    technique: b.apilus_modality ? apilusModalityLabel(b.apilus_modality) : null,
+    intensity: b.energy_level !== null && b.energy_level !== undefined ? `EL ${b.energy_level}` : null,
+    ...(machineSetupFor(b) ? { machineSetup: machineSetupFor(b) } : {}),
   }));
 
   const watchLines: string[] = [];

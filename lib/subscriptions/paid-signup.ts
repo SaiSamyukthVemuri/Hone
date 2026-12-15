@@ -125,7 +125,7 @@ export async function acceptBillingInvoice(
   if (
     invoice.reason === "subscription_create" &&
     paid &&
-    ["active", "past_due", "unpaid"].includes(subscription.status)
+    ["active", "past_due", "unpaid", "canceled"].includes(subscription.status)
   )
     kind = "initial_paid";
   else if (invoice.reason === "subscription_cycle" && paid)

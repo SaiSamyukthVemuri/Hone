@@ -17,17 +17,17 @@ export function createCheckoutFeeDraft(referenceCents: number): CheckoutFeeDraft
   return { referenceCents, finalFee: centsToAmountInputValue(referenceCents), received: null, reason: "" };
 }
 
-export function splitBillFeeFields(draft: CheckoutFeeDraft | undefined, quoteCents: number):
+export function splitBillFeeFields(draft: CheckoutFeeDraft | undefined, quoteCents: number, purpose = "splitting this payment"):
   | { ok: true; fields: { reference_fee_cents: string; final_amount_dollars?: string; adjustment_reason?: string } }
   | { ok: false; message: string } {
   const seen = { reference_fee_cents: String(quoteCents) };
   if (!draft) return { ok: true, fields: seen };
-  if (draft.referenceCents !== quoteCents) return { ok: false, message: "The booked fee changed. Review the current fee before splitting." };
+  if (draft.referenceCents !== quoteCents) return { ok: false, message: `The booked fee changed. Review the current fee before ${purpose}.` };
   const finalCents = checkoutDraftAmount(draft.finalFee);
-  if (finalCents === null) return { ok: false, message: "Enter a valid fee before splitting this payment." };
+  if (finalCents === null) return { ok: false, message: `Enter a valid fee before ${purpose}.` };
   if (finalCents === quoteCents) return { ok: true, fields: seen };
   const reason = draft.reason.trim();
-  if (!reason) return { ok: false, message: "Add a reason for the changed fee before splitting this payment." };
+  if (!reason) return { ok: false, message: `Add a reason for the changed fee before ${purpose}.` };
   return { ok: true, fields: { ...seen, final_amount_dollars: (finalCents / 100).toFixed(2), adjustment_reason: reason } };
 }
 

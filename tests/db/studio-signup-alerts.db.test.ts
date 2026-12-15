@@ -105,11 +105,11 @@ describe("what makes an alert owed", () => {
     expect(await row(studio)).toMatchObject({ status: "pending", attempts: 0 });
   });
 
-  it("an owner invitation linked automatically at sign-in (reconciliation) owes one too", async () => {
+  it("sign-in reconciliation never links an owner invitation (0447), so it owes nothing until acceptance", async () => {
     const elsewhere = await bareStudio("evidence");
     const target = await bareStudio("target");
     const owner = await newAuthUser("recon");
-    // Current-version acceptance evidence from another studio lets reconciliation link without a consent screen.
+    // Even current-version acceptance evidence from another studio no longer lets reconciliation link (0447).
     await adminQuery(
       `insert into public.practitioners (studio_id, user_id, display_name, email, role, active,
          terms_accepted_at, terms_version, privacy_accepted_at, privacy_version)
@@ -117,7 +117,9 @@ describe("what makes an alert owed", () => {
       [elsewhere, owner.id, owner.email],
     );
     await invite(target, owner.email, "owner");
-    expect((await reconcile(owner.id)).status).toBe("linked");
+    expect((await reconcile(owner.id)).status).toBe("acceptance_required");
+    expect(await row(target)).toBeNull();
+    expect((await accept(owner.id)).status).toBe("linked");
     expect(await row(target)).toMatchObject({ status: "pending" });
     // A practitioner membership never owes one.
     expect(await row(elsewhere)).toBeNull();

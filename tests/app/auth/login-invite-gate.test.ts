@@ -7,7 +7,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.test" }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, delete: () => {} }) }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, delete: () => {} }), headers: async () => new Headers() }));
 import { requestPractitionerMagicLinkAction } from "@/app/(auth)/login/actions";
 function otpCall() {
   return h.signInWithOtp.mock.calls[0]?.[0] as { email: string; options: { shouldCreateUser: boolean } } | undefined;

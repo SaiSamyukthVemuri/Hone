@@ -2,8 +2,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // /no-access with self-serve checkout on (HON-70, Sam's rules of 6 Dec 2026).
-//  1. A receptionist always follows their role-specific invitation and Front Desk journey and is NEVER offered owner signup or payment,
-//     whatever the state of their receptionist row (active, ended, refused) or invitation (pending). A user with no studio still gets the form.
+//  1. A receptionist always follows their Front Desk journey and is NEVER offered owner signup or payment, whatever the state of their
+//     receptionist row (active, ended, refused). A pending receptionist invitation no longer blocks (Sam, 7 Dec, AUD1878-06; see below).
+//     A user with no studio still gets the form.
 //     The page reads only the signed-in user's own rows: studio_receptionists (self select, 0216) and my_pending_invitation() (0141).
 //  2. 0424 binds a first payment to the studio the operator already made for this owner (a pending OWNER invitation). The owner has no
 //     membership until they accept it, so the page stops "confirming" and sends them to /accept-invitation.
@@ -67,6 +68,15 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import NoAccessPage from "@/app/(auth)/no-access/page";
+const textOf = (html: string): string => {
+  let previous = "";
+  let text = html;
+  while (text !== previous) {
+    previous = text;
+    text = text.replace(/<[^>]*>/g, "");
+  }
+  return text;
+};
 
 const render = async (params: Record<string, string> = {}) =>
   renderToStaticMarkup(await NoAccessPage({ searchParams: Promise.resolve(params) }));
@@ -85,7 +95,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-describe("with self-serve checkout on, a receptionist never sees the paid-signup form", () => {
+describe("with self-serve checkout on, an active receptionist never sees the paid-signup form", () => {
   it("an active receptionist with the desk on: no form, and the way into the desk", async () => {
     S.rows = [row(true)];
     const html = await render({ plan: "solo" });
@@ -101,21 +111,25 @@ describe("with self-serve checkout on, a receptionist never sees the paid-signup
     expect(html).toContain("front desk account");
   });
 
-  it("a receptionist whose row has ended: no form", async () => {
+  it("a former receptionist can buy their own studio without regaining front-desk access", async () => {
     S.rows = [row(false)];
-    expect(await render()).not.toMatch(PURCHASE);
+    const html = await render({ plan: "solo" });
+    expect(html).toMatch(PURCHASE);
+    expect(html).not.toContain('href="/desk"');
   });
 
-  it("a pending receptionist invitation (not yet joined, or refused by the Front Desk gate): no form", async () => {
+  // Sam, 7 Dec (AUD1878-06): a pending invitation does not block a purchase; buying cancels it (0437). Any owner can
+  // invite any address, so an invitation alone is not proof of an active receptionist membership.
+  it("a pending receptionist invitation: the form, with a note that buying cancels the invitation", async () => {
     S.invitation = { status: "ok", role: "receptionist", studio_name: "Twin Studio" };
     const html = await render({ plan: "solo" });
-    expect(html).not.toMatch(PURCHASE);
-    expect(html).toContain("front desk invitation");
+    expect(html).toMatch(PURCHASE);
+    expect(html).toContain("front desk invitation from a studio; buying your own studio cancels it");
   });
 
-  it("several pending invitations, one of which may be a receptionist's: no form", async () => {
+  it("several pending invitations, one of which may be a receptionist's: the form, and the signup command decides", async () => {
     S.invitation = { status: "ambiguous" };
-    expect(await render({ plan: "solo" })).not.toMatch(PURCHASE);
+    expect(await render({ plan: "solo" })).toMatch(PURCHASE);
   });
 
   it("a failed read never opens the form", async () => {
@@ -138,7 +152,7 @@ describe("with self-serve checkout on, a receptionist never sees the paid-signup
     expect(box).toMatch(/type="checkbox"/);
     expect(box).toMatch(/required/);
     expect(box).not.toMatch(/checked/);
-    expect(form.replace(/<[^>]+>/g, "")).toContain("I agree to the current Terms of Service and Privacy Policy.");
+    expect(textOf(form)).toContain("I agree to the current Terms of Service and Privacy Policy.");
     expect(form).toContain('href="/terms"');
     expect(form).toContain('href="/privacy"');
   });

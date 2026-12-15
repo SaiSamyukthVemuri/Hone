@@ -212,9 +212,25 @@ describe("Stage H — dashboard batch state maps correctly + bounded (no N+1)", 
     };
     const paid = await mk({ appointmentStatus: "completed", withSession: true, attempt: "succeeded", withCard: true, withTemplate: true, withSignature: true, connect: "enabled" });
     const processing = await mk({ appointmentStatus: "completed", withSession: true, attempt: "pending_stripe", withCard: true, withTemplate: true, withSignature: true, connect: "enabled" });
-    const refunded = await mk({ appointmentStatus: "completed", withSession: true, attempt: "refunded", withCard: true, withTemplate: true, withSignature: true, connect: "enabled" });
-    const created = [base, paid, processing, refunded];
+    const charged = { appointmentStatus: "completed", withSession: true, attempt: "succeeded", withCard: true, withTemplate: true, withSignature: true, connect: "enabled" } as const;
+    const legacyRefund = await mk({ ...charged, attempt: "refunded" });
+    const fullRefund = await mk(charged);
+    const partRefund = await mk(charged);
+    const inFlight = await mk(charged);
+    const providerFailed = await mk(charged);
+    const created = [base, paid, processing, legacyRefund, fullRefund, partRefund, inFlight, providerFailed];
     try {
+      const setRefund = (s: { sessionId?: string }, cols: string, params: unknown[]) =>
+        adminQuery(
+          `update public.payment_charge_attempts set ${cols}
+            where charge_reason='session_payment' and session_id = $1`,
+          [s.sessionId, ...params],
+        );
+      const refundId = () => `re_test_e2e_${Math.random().toString(36).slice(2)}`;
+      await setRefund(fullRefund, "refund_status='succeeded', stripe_refund_status='succeeded', stripe_refund_id=$2, refund_amount_cents=amount_cents, refunded_at=now()", [refundId()]);
+      await setRefund(partRefund, "refund_status='succeeded', stripe_refund_status='succeeded', stripe_refund_id=$2, refund_amount_cents=amount_cents - 1000, refunded_at=now()", [refundId()]);
+      await setRefund(inFlight, "refund_status='pending_stripe', stripe_refund_status='pending', stripe_refund_id=$2, refund_amount_cents=amount_cents", [refundId()]);
+      await setRefund(providerFailed, "refund_status='failed', stripe_refund_status='failed', stripe_refund_id=$2, refund_amount_cents=amount_cents", [refundId()]);
       const apptIds = created.map((c) => c.appointmentId);
       let queryCount = 0;
       const sessions = await adminQuery(
@@ -224,17 +240,37 @@ describe("Stage H — dashboard batch state maps correctly + bounded (no N+1)", 
       queryCount++;
       const sessionIds = sessions.rows.map((r: { id: string }) => r.id);
       const attempts = await adminQuery(
-        `select session_id, status, refund_status from public.payment_charge_attempts
+        `select session_id, status, refund_status, amount_cents, refund_amount_cents,
+                stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id
+           from public.payment_charge_attempts
           where charge_reason='session_payment' and session_id = any($1)`,
         [sessionIds],
       );
       queryCount++;
+      type Attempt = {
+        status: string;
+        refund_status: string | null;
+        amount_cents: number | null;
+        refund_amount_cents: number | null;
+        stripe_refund_status: string | null;
+        stripe_refund_id: string | null;
+        cumulative_full_refund_verified: boolean;
+      };
       const apptForSession = new Map(sessions.rows.map((r: { id: string; appointment_id: string }) => [r.id, r.appointment_id]));
-      const byAppt = new Map<string, Array<{ status: string; refund_status: string | null }>>();
-      for (const a of attempts.rows as Array<{ session_id: string; status: string; refund_status: string | null }>) {
+      const byAppt = new Map<string, Attempt[]>();
+      for (const a of attempts.rows as Array<Omit<Attempt, "cumulative_full_refund_verified"> & { session_id: string; stripe_charge_refund_event_id: string | null }>) {
         const ap = apptForSession.get(a.session_id) as string;
         const b = byAppt.get(ap) ?? [];
-        b.push({ status: a.status, refund_status: a.refund_status });
+        b.push({
+          status: a.status,
+          refund_status: a.refund_status,
+          amount_cents: a.amount_cents,
+          refund_amount_cents: a.refund_amount_cents,
+          stripe_refund_status: a.stripe_refund_status,
+          stripe_refund_id: a.stripe_refund_id,
+          cumulative_full_refund_verified:
+            typeof a.stripe_charge_refund_event_id === "string" && a.stripe_charge_refund_event_id.length > 0,
+        });
         byAppt.set(ap, b);
       }
       const hasSession = new Set(sessions.rows.map((r: { appointment_id: string }) => r.appointment_id));
@@ -243,7 +279,12 @@ describe("Stage H — dashboard batch state maps correctly + bounded (no N+1)", 
       expect(state(base.appointmentId)).toBe("chargeable");
       expect(state(paid.appointmentId)).toBe("paid");
       expect(state(processing.appointmentId)).toBe("processing");
-      expect(state(refunded.appointmentId)).toBe("refunded");
+      expect(state(fullRefund.appointmentId)).toBe("refunded_full");
+      expect(state(partRefund.appointmentId)).toBe("refunded");
+      expect(state(inFlight.appointmentId)).toBe("refund_pending");
+      expect(state(providerFailed.appointmentId)).toBe("refund_needs_review");
+      // Constraint: HON-159; a succeeded refund with no recorded amount is unclear on the card, so the row reads needs review too.
+      expect(state(legacyRefund.appointmentId)).toBe("refund_needs_review");
       expect(queryCount).toBe(2);
       expect(studioId).toBeTruthy();
     } finally {

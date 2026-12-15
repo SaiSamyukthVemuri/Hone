@@ -1,65 +1,23 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
-import { Redis } from "@upstash/redis";
-import type { LockAcquire, ReconcileCoordinator, ReconcileLock } from "./reconcile";
+import type { ReconcileCoordinator, ReconcileLock } from "./reconcile";
+import { createOwnershipLock, ownershipRedisFromEnv, writeWhileOwned, type OwnershipRedis } from "./upstash";
 
-export type LockRedis = {
-  get(key: string): Promise<unknown>;
-  set(key: string, value: string, opts: { nx: true; ex: number }): Promise<unknown>;
-  eval(script: string, keys: string[], args: (string | number)[]): Promise<unknown>;
-};
+export type LockRedis = OwnershipRedis;
 
-export const RECONCILE_LOCK_TTL_SECONDS = 120;
-
-const KEY_PREFIX = "gcal_reconcile:lock:";
+const RECONCILE_LOCK_TTL_SECONDS = 120;
 
 export function reconcileLockKey(studioId: string): string {
-  return `${KEY_PREFIX}${studioId}`;
+  return `gcal_reconcile:lock:${studioId}`;
 }
-const lockKey = reconcileLockKey;
 
-const RELEASE_LUA =
-  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
-const RENEW_LUA =
-  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end";
+type LockOpts = { ttlSeconds?: number; newToken?: () => string };
 
-export function createReconcileLock(
-  redis: LockRedis | null,
-  opts: { ttlSeconds?: number; newToken?: () => string } = {},
-): ReconcileLock {
-  const ttlSeconds = Math.max(1, Math.floor(opts.ttlSeconds ?? RECONCILE_LOCK_TTL_SECONDS));
-  const newToken = opts.newToken ?? (() => randomUUID());
-
+export function createReconcileLock(redis: LockRedis | null, opts: LockOpts = {}): ReconcileLock {
+  const lock = createOwnershipLock(redis, { ttlSeconds: opts.ttlSeconds ?? RECONCILE_LOCK_TTL_SECONDS, newToken: opts.newToken });
   return {
-    async acquire(studioId: string): Promise<LockAcquire> {
-      if (!redis) return { ok: false, reason: "unavailable" };
-      const token = newToken();
-      try {
-        const r = await redis.set(lockKey(studioId), token, { nx: true, ex: ttlSeconds });
-        if (r === "OK") return { ok: true, token };
-        return { ok: false, reason: "held" };
-      } catch {
-        return { ok: false, reason: "unavailable" };
-      }
-    },
-
-    async release(studioId: string, token: string): Promise<void> {
-      if (!redis) return;
-      try {
-        await redis.eval(RELEASE_LUA, [lockKey(studioId)], [token]);
-      } catch {
-      }
-    },
-
-    async renew(studioId: string, token: string): Promise<boolean> {
-      if (!redis) return false;
-      try {
-        const r = await redis.eval(RENEW_LUA, [lockKey(studioId)], [token, ttlSeconds * 1000]);
-        return r === 1 || r === "1";
-      } catch {
-        return false;
-      }
-    },
+    acquire: (studioId) => lock.acquire(reconcileLockKey(studioId)),
+    release: (studioId, token) => lock.release(reconcileLockKey(studioId), token),
+    renew: (studioId, token) => lock.renew(reconcileLockKey(studioId), token),
   };
 }
 
@@ -69,48 +27,17 @@ export const RECONCILE_STUDIO_CURSOR_KEY = "gcal_reconcile:studio_cursor";
 export const RECONCILE_DEAD_ALERT_LOCK_KEY = "gcal_reconcile:dead_alerts:lock";
 export const RECONCILE_DEAD_ALERT_CURSOR_KEY = "gcal_reconcile:dead_alerts:cursor";
 
-const CURSOR_WRITE_LUA =
-  "if redis.call('get', KEYS[1]) == ARGV[1] then redis.call('set', KEYS[2], ARGV[2]); return 1 else return 0 end";
-const CURSOR_CLEAR_LUA =
-  "if redis.call('get', KEYS[1]) == ARGV[1] then redis.call('del', KEYS[2]); return 1 else return 0 end";
-
 export function createReconcileCoordinator(
   redis: LockRedis | null,
-  opts: { ttlSeconds?: number; newToken?: () => string; lockKey?: string; cursorKey?: string } = {},
+  opts: LockOpts & { lockKey?: string; cursorKey?: string } = {},
 ): ReconcileCoordinator {
-  const ttlSeconds = Math.max(1, Math.floor(opts.ttlSeconds ?? RECONCILE_LOCK_TTL_SECONDS));
-  const newToken = opts.newToken ?? (() => randomUUID());
+  const lock = createOwnershipLock(redis, { ttlSeconds: opts.ttlSeconds ?? RECONCILE_LOCK_TTL_SECONDS, newToken: opts.newToken });
   const K = opts.lockKey ?? RECONCILE_COORDINATOR_LOCK_KEY;
   const C = opts.cursorKey ?? RECONCILE_STUDIO_CURSOR_KEY;
-
   return {
-    async acquire() {
-      if (!redis) return { ok: false as const, reason: "unavailable" as const };
-      const token = newToken();
-      try {
-        const r = await redis.set(K, token, { nx: true, ex: ttlSeconds });
-        if (r === "OK") return { ok: true as const, token };
-        return { ok: false as const, reason: "held" as const };
-      } catch {
-        return { ok: false as const, reason: "unavailable" as const };
-      }
-    },
-    async release(token: string) {
-      if (!redis) return;
-      try {
-        await redis.eval(RELEASE_LUA, [K], [token]);
-      } catch {
-      }
-    },
-    async renew(token: string) {
-      if (!redis) return false;
-      try {
-        const r = await redis.eval(RENEW_LUA, [K], [token, ttlSeconds * 1000]);
-        return r === 1 || r === "1";
-      } catch {
-        return false;
-      }
-    },
+    acquire: () => lock.acquire(K),
+    release: (token) => lock.release(K, token),
+    renew: (token) => lock.renew(K, token),
     async readCursor() {
       if (!redis) return { ok: false as const };
       try {
@@ -120,44 +47,20 @@ export function createReconcileCoordinator(
         return { ok: false as const };
       }
     },
-    async writeCursor(token: string, cursor: string | null) {
-      if (!redis) return false;
-      try {
-        if (cursor === null) {
-          const r = await redis.eval(CURSOR_CLEAR_LUA, [K, C], [token]);
-          return r === 1 || r === "1";
-        }
-        const r = await redis.eval(CURSOR_WRITE_LUA, [K, C], [token, cursor]);
-        return r === 1 || r === "1";
-      } catch {
-        return false;
-      }
-    },
-  };
-}
-
-function getLockRedis(): LockRedis | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
-  const client = new Redis({ url, token });
-  return {
-    get: (key) => client.get(key),
-    set: (key, value, o) => client.set(key, value, o),
-    eval: (script, keys, args) => client.eval(script, keys, args),
+    writeCursor: (token, cursor) => writeWhileOwned(redis, K, token, C, cursor),
   };
 }
 
 export function createUpstashReconcileLock(): ReconcileLock {
-  return createReconcileLock(getLockRedis());
+  return createReconcileLock(ownershipRedisFromEnv());
 }
 
 export function createUpstashReconcileCoordinator(): ReconcileCoordinator {
-  return createReconcileCoordinator(getLockRedis());
+  return createReconcileCoordinator(ownershipRedisFromEnv());
 }
 
 export function createUpstashReconcileDeadAlertCoordinator(): ReconcileCoordinator {
-  return createReconcileCoordinator(getLockRedis(), {
+  return createReconcileCoordinator(ownershipRedisFromEnv(), {
     lockKey: RECONCILE_DEAD_ALERT_LOCK_KEY,
     cursorKey: RECONCILE_DEAD_ALERT_CURSOR_KEY,
   });

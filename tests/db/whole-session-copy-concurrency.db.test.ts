@@ -8,6 +8,7 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+import { cancelOnceBlocked } from "./helpers/waitlist-concurrency";
 let a: SeededStudio;
 beforeAll(async () => {
   a = await seedStudio("wsc-conc");
@@ -222,13 +223,19 @@ describe("copy_session_setup — source is locked against concurrent edits", () 
       await holder.query("select id from public.session_blocks where id = $1 for update", [blockId]);
       const editor = new Client({ connectionString: resolveLocalDbUrl() });
       await editor.connect();
-      await editor.query("set statement_timeout = '800ms'");
-      let code = "";
-      try {
-        await editor.query("update public.session_blocks set energy_level = 5 where id = $1", [blockId]);
-      } catch (e) {
-        code = (e as { code?: string }).code ?? "";
-      }
+      // Seen parked, then cancelled (57014), instead of waiting out an 800ms
+      // timeout, which stays only as a hang guard. The holder sits idle and
+      // never waits on the editor, so no 40P01 can arise either way.
+      await editor.query("set statement_timeout = '10s'");
+      const editorPid = (await editor.query("select pg_backend_pid() as pid")).rows[0].pid as number;
+      const edit = editor
+        .query("update public.session_blocks set energy_level = 5 where id = $1", [blockId])
+        .then(
+          () => "",
+          (e: { code?: string }) => e.code ?? "",
+        );
+      await cancelOnceBlocked(editorPid, "the source edit never waited on the held block");
+      const code = await edit;
       expect(code).toBe("57014");
       expect(code).not.toBe("40P01");
       await editor.end();

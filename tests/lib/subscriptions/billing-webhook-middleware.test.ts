@@ -10,7 +10,10 @@ import { NextRequest } from "next/server";
 const member = vi.hoisted(() => ({ signedIn: false, owner: false, paused: false }));
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user: member.signedIn ? {id: "user",email:"owner@example.test"} : null } }) },
+    auth: {
+      getUser: async () => ({ data: { user: member.signedIn ? {id: "user",email:"owner@example.test"} : null } }),
+      getClaims: async () => ({ data: member.signedIn ? { claims: { sub: "user", email: "owner@example.test" } } : null, error: null }),
+    },
     from: () => ({ select: () => ({ eq: () => ({ eq: async () => ({ data: [{studio_id:"studio"}] }) }) }) }),
     rpc: async (fn: string) => ({data:member.owner ? {status:"canceled"} : null}),
   }),

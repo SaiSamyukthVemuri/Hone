@@ -20,8 +20,11 @@ describe("1. Messages tab actually opens", () => {
 });
 describe("2. Last Session carries cautions + next-visit context", () => {
   it("client page renders watch/plan via FromLastVisitForToday and per-area summaries", () => {
-    expect(PAGE).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
-    expect(PAGE).toMatch(/<FromLastVisitForToday[\s\S]{0,40}summary=\{preClientWatchPlan\}/);
+    // The Sessions card moved into SessionsTab, which page.tsx mounts with the same summaries.
+    const SESSIONS_TAB = readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8");
+    expect(SESSIONS_TAB).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
+    expect(SESSIONS_TAB).toMatch(/<FromLastVisitForToday[\s\S]{0,40}summary=\{preClientWatchPlan\}/);
+    expect(PAGE).toMatch(/<SessionsTab[\s\S]*?lastTreatmentSummary=\{lastTreatmentSummary\}[\s\S]*?preClientWatchPlan=\{preClientWatchPlan\}/);
     expect(SUM).toMatch(/Watch:<\/span>/);
     expect(SUM).toMatch(/Plan:<\/span>/);
     expect(SUM).toMatch(/Tolerance/);
@@ -60,17 +63,18 @@ describe("4. session header", () => {
     expect(INFO).toMatch(/performer/i);
   });
 });
-describe("5. Client info card", () => {
-  it("one card holds birthday + emergency + address with an Edit link", () => {
-    const card = PAGE.slice(PAGE.indexOf(">\n                Client info"), PAGE.indexOf("Pricing moved to the end"));
-    expect(card).toMatch(/ClientBirthdayCard/);
+describe("5. Client information card", () => {
+  it("one card holds contact, birthday and emergency contact with an Edit link", () => {
+    const card = readFileSync("app/(app)/clients/[id]/_profile/ClientInformationPanel.tsx", "utf8");
+    expect(card).toMatch(/title="Client information"/);
     expect(card).toMatch(/Emergency contact/);
-    expect(card).toMatch(/Address/);
-    expect(PAGE).toMatch(/Client info\s*<\/h2>[\s\S]{0,400}\/edit/);
+    expect(card).toMatch(/address/);
+    expect(card).toMatch(/\/clients\/\$\{clientId\}\/edit/);
+    expect(PAGE).toMatch(/<ClientInformationPanel[\s\S]{0,800}<ClientBirthdayCard\s+variant="row"/);
   });
-  it("overview order: pinned, allergies, skin, client info", () => {
+  it("overview order: pinned, remember, then the supporting column's caution before client information", () => {
     const o = PAGE.slice(PAGE.indexOf('{activeTab === "overview"'), PAGE.indexOf('{activeTab === "messages"'));
-    const idx = [o.indexOf("{pinnedNotesCard}"), o.indexOf("Allergies"), o.indexOf(">\n              Skin"), o.indexOf("Client info")];
+    const idx = [o.indexOf("{pinnedNotesCard}"), o.indexOf("<RememberToday"), o.indexOf("<ClinicalCautionBox"), o.indexOf("<ClientInformationPanel"), o.indexOf("<HealthFormsSummary")];
     for (let i = 1; i < idx.length; i++) expect(idx[i]).toBeGreaterThan(idx[i - 1]);
   });
 });

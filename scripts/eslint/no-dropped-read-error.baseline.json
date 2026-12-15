@@ -73,9 +73,6 @@
   "app/(auth)/no-access/actions.ts": [
     "switchStudioAction { data: membership } from(\"practitioners\")"
   ],
-  "app/admin/rollouts/page.tsx": [
-    "RolloutsPage { data: studios } from(\"studios\")"
-  ],
   "app/admin/studios/new/page.tsx": [
     "loadCreated { data: invitation } from(\"pending_invitations\")",
     "loadCreated { data: studio } from(\"studios\")"
@@ -188,7 +185,6 @@
   ],
   "lib/record-keeping/queries.ts": [
     "getLatestProbeLotByProbeKey { data } from(\"session_blocks\")",
-    "getLatestProbeLotSuggestion { data } from(\"record_keeping_sterile_items\")",
     "getProbeLotInventory { data } from(\"record_keeping_sterile_items\")",
     "getProbeLotSuggestions { data } from(\"session_blocks\")"
   ],

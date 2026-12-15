@@ -11,7 +11,8 @@ const CAL = read("app/(app)/calendar/page.tsx");
 const DAY = read("app/(app)/calendar/DayColumn.tsx");
 describe("3. Last session shows per-area settings (shared component)", () => {
   it("client page renders AreaSummaries (settings/probe/tolerance per area)", () => {
-    expect(PAGE).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
+    expect(readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8")).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
+    expect(PAGE).toMatch(/<SessionsTab[\s\S]*?lastTreatmentSummary=\{lastTreatmentSummary\}/);
     const SUM = read("components/last-session-summary.tsx");
     expect(SUM).toMatch(/Settings/);
     expect(SUM).toMatch(/Probe/);
@@ -42,15 +43,19 @@ describe("6. Messages tab", () => {
     expect(TABBAR).toMatch(/\{ value: "messages", label: "Messages" \}/);
     const overview = PAGE.slice(PAGE.indexOf('{activeTab === "overview"'), PAGE.indexOf('{activeTab === "messages"'));
     expect(overview).not.toMatch(/<PortalMessagesCard/);
-    expect(PAGE.slice(PAGE.indexOf('{activeTab === "messages"'))).toMatch(/<PortalMessagesCard/);
+    expect(PAGE).not.toMatch(/<PortalMessagesCard/);
+    const messagesBlock = PAGE.slice(PAGE.indexOf('{activeTab === "messages"'));
+    expect(messagesBlock).toMatch(/^\{activeTab === "messages" && \(\s*<MessagesTab/);
+    const tab = readFileSync("app/(app)/clients/[id]/_profile/tabs/MessagesTab.tsx", "utf8");
+    expect(tab).toMatch(/<PortalMessagesCard \{\.\.\.portalMessages\} \/>/);
   });
 });
 describe("7. overview order", () => {
-  it("pinned notes, then allergies, then skin", () => {
+  it("pinned notes, then the allergy caution, then consultation & skin", () => {
     const o = PAGE.slice(PAGE.indexOf('{activeTab === "overview"'), PAGE.indexOf('{activeTab === "messages"'));
     const pinned = o.indexOf("{pinnedNotesCard}");
-    const allergies = o.indexOf("Allergies");
-    const skin = o.indexOf(">\n              Skin\n            </h2>") >= 0 ? o.indexOf(">\n              Skin\n            </h2>") : o.indexOf("Skin");
+    const allergies = o.indexOf("<ClinicalCautionBox text={client.allergies}");
+    const skin = o.indexOf("<ClinicalNotesSummary");
     expect(pinned).toBeGreaterThan(-1);
     expect(allergies).toBeGreaterThan(pinned);
     expect(skin).toBeGreaterThan(allergies);

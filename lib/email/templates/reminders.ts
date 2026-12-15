@@ -9,15 +9,7 @@ import {
 } from "@/lib/email/templates/intake-reminder";
 import { clientPreheader, withPreheader, withTextPreheader } from "@/lib/email/preheader";
 import { withReference } from "@/lib/email/subject-reference";
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
+import { escapeHtml } from "@/lib/email/escape-html";
 
 function dayLabel(d: Date, tz: string): string {
   return new Intl.DateTimeFormat("en-US", {

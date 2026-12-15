@@ -30,9 +30,13 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Security: token checked locally; loadRequestIdentity re-verifies with getUser() before data reads.
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const claims = claimsData?.claims;
+  const user =
+    claims && typeof claims.sub === "string" && claims.sub !== ""
+      ? { id: claims.sub, email: typeof claims.email === "string" ? claims.email : null }
+      : null;
 
   const { pathname } = request.nextUrl;
   const isPublicRoute =

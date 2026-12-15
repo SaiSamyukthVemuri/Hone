@@ -8,7 +8,7 @@ import { seedE2eClientWithPreviousAreas, seedE2eIntake, seedE2eStudio, sql } fro
 //   pressed : (mouse button held) differs from BOTH rest and hover
 //   focus   : reached by Tab, it draws a ring (box-shadow) that rest does not
 // Reached states (one synthetic client, signed in as the owner): the Overview tab with a SUBMITTED intake and a charted past session (the "<- Clients" back link, the header
-// "Edit", "+ Log session", "Add skin & hair analysis", the Client info "Edit"), the Health tab ("View intake"), the Photos tab ("Open treatment photos") and the Sessions tab ("Open session").
+// "Edit client", "+ Log session", "Add skin & hair analysis", the Client info "Edit"), the Health tab ("View intake"), the Photos tab ("Open treatment photos") and the Sessions tab ("Open session").
 // Not covered: "View statement" (the statements area is being changed elsewhere), the emergency-contact phone link (plain text), and the "View intake" links of the
 // in-progress and reviewed intake states (the same class list as the submitted one).
 // Every control here is a LINK: every press is released off the control, so nothing is followed; the page's address is read back unchanged, and the client, intake and
@@ -16,7 +16,24 @@ import { seedE2eClientWithPreviousAreas, seedE2eIntake, seedE2eStudio, sql } fro
 // Each state is read after the 120-180ms transition has settled, or a half-finished hover would differ from the held press by itself.
 
 const T = 20_000;
-const SETTLE = 400;
+// Two frames let the input's :hover/:active start its transition; then every finite transition on the element or an ancestor (colour is inherited) is waited out.
+const settled = (l: Locator) =>
+  l.evaluate(async (el) => {
+    const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
+    void getComputedStyle(el).backgroundColor;
+    await frame();
+    await frame();
+    for (let round = 0; round < 20; round++) {
+      const moving = document.getAnimations().filter((a) => {
+        const effect = a.effect as KeyframeEffect | null;
+        if (!effect?.target?.contains(el) || a.playState !== "running") return false;
+        return effect.getComputedTiming().endTime !== Infinity;
+      });
+      if (moving.length === 0) return;
+      await Promise.all(moving.map((a) => a.finished.catch(() => undefined)));
+    }
+    throw new Error("still animating after 20 rounds");
+  });
 const look = (l: Locator) =>
   l.evaluate((e) => {
     const c = getComputedStyle(e);
@@ -26,14 +43,14 @@ const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
 
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
-  await page.waitForTimeout(SETTLE);
+  await settled(row);
   const rest = await look(row);
   await row.hover();
-  await page.waitForTimeout(SETTLE);
+  await settled(row);
   const hover = await look(row);
   expect(hover, `${label}: hover differs from rest`).not.toBe(rest);
   await page.mouse.down();
-  await page.waitForTimeout(SETTLE);
+  await settled(row);
   const pressed = await look(row);
   await page.mouse.move(1, 1); // release off the control: a press that ends elsewhere is not a click
   await page.mouse.up();
@@ -76,16 +93,18 @@ const OVERVIEW: Target = {
   ready: (page) => page.getByRole("link", { name: "+ Log session" }),
   links: (page) => [
     ["← Clients", page.getByRole("link", { name: "← Clients" })],
-    ["Edit (header)", page.getByRole("link", { name: "Edit", exact: true }).first()],
+    ["Edit client (header)", page.getByRole("link", { name: "Edit client", exact: true })],
     ["+ Log session", page.getByRole("link", { name: "+ Log session" })],
     ["Add skin & hair analysis", page.getByRole("link", { name: "Add skin & hair analysis" })],
-    ["Edit (Client info)", page.getByRole("link", { name: "Edit", exact: true }).nth(1)],
+    ["Edit (Client info)", page.getByRole("link", { name: "Edit", exact: true }).first()],
   ],
 };
 const HEALTH: Target = {
   path: (id) => `/clients/${id}?tab=health`,
-  ready: (page) => page.getByRole("link", { name: "View intake" }),
-  links: (page) => [["View intake", page.getByRole("link", { name: "View intake" })]],
+  ready: (page) => page.getByTestId("profile-tab-top").getByRole("link", { name: "View intake" }),
+  links: (page) => [
+    ["View intake (tab heading)", page.getByTestId("profile-tab-top").getByRole("link", { name: "View intake" })],
+  ],
 };
 const PHOTOS: Target = {
   path: (id) => `/clients/${id}?tab=photos`,

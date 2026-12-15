@@ -191,10 +191,10 @@ describe("pickPreClientWatchPlanSource", () => {
 });
 describe("Sessions tab wiring", () => {
   it("the band renders the pre-client context, attached, exactly once", () => {
-    const tab = CLIENT_PAGE.slice(
-      CLIENT_PAGE.indexOf('{activeTab === "sessions"'),
-      CLIENT_PAGE.indexOf('{activeTab === "treatment"'),
-    );
+    // The Sessions tab body moved into SessionsTab; page.tsx mounts it with the pre-client plan.
+    const tab = readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8");
+    expect(CLIENT_PAGE).toMatch(/\{activeTab === "sessions" && \(\s*<SessionsTab[\s\S]*?preClientWatchPlan=\{preClientWatchPlan\}/);
+    expect(CLIENT_PAGE.match(/<FromLastVisitForToday/g) ?? []).toHaveLength(0);
     expect(CLIENT_PAGE).toMatch(
       /pickPreClientWatchPlanSource\(\s*\n?\s*recentSessions/,
     );

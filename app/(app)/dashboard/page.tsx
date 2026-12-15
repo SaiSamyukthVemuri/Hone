@@ -15,9 +15,11 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
+import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 import {
   getAppointmentPaymentStates,
   isBilledVisit,
+  refundReviewedNote,
   type AppointmentPaymentState,
 } from "@/lib/billing/appointment-payment-state";
 import { timed } from "@/lib/observability/perf-timing";
@@ -111,6 +113,7 @@ import {
   buildTodayWorkflow,
   todayWorkflowByAppointment,
   type TodayCharting,
+  todayChartingState,
   type TodayIntake,
   type TodayWorkflowInput,
   type TodayWorkflowItem,
@@ -502,13 +505,7 @@ export default async function DashboardPage({
     (appt) => {
       const preview = beforeTodayPreviews.get(appt.id) ?? null;
       const linked = sessionByAppointment.get(appt.id) ?? null;
-      const charting: TodayCharting = linked
-        ? linked.hasChartedArea
-          ? "charted"
-          : "started"
-        : appt.status === "completed"
-          ? "needs"
-          : "none";
+      const charting: TodayCharting = todayChartingState(linked, appt.status);
       const intakeStatus = intakeByClient.get(appt.client_id) ?? null;
       const intake: TodayIntake = intakeStatus ?? "none";
       return {
@@ -720,6 +717,7 @@ export default async function DashboardPage({
                   linkedSession={sessionByAppointment.get(appt.id) ?? null}
                   paymentState={paymentStates.get(appt.id) ?? "unavailable"}
                   billed={isBilledVisit(paymentStates, appt.id)}
+                  refundReviewedNote={refundReviewedNote(paymentStates, appt.id)}
                   isOwner={isOwner}
                   portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
                   historyAsked={viewingToday}
@@ -838,6 +836,7 @@ function AppointmentRow({
   linkedSession,
   paymentState,
   billed,
+  refundReviewedNote,
   isOwner,
   portalEnabled,
   prepSummary,
@@ -859,6 +858,7 @@ function AppointmentRow({
   linkedSession: { sessionId: string; hasChartedArea: boolean } | null;
   paymentState: AppointmentPaymentState;
   billed: boolean;
+  refundReviewedNote: string | null;
   isOwner: boolean;
   prepSummary: DashboardPrepSummary;
   historyAsked: boolean;
@@ -1028,9 +1028,11 @@ function AppointmentRow({
               status={appt.status}
               paymentState={paymentState}
               billed={billed}
+              refundReviewedNote={refundReviewedNote}
               dashboardStartsAt={appt.starts_at}
               dashboardVisitLabel={[clientLabel, serviceName, time].filter(Boolean).join(" · ")}
               dashboardCardOnFile={cardOnFile}
+              dashboardChartOpenable={checkoutChartOpenable({ clientId: appt.client_id, practitionerId: appt.practitioner?.id, modality: appt.service?.modality }, viewerId)}
               buttonClassName={VISIT_ACTION_CLASS}
             />
           ) : null}

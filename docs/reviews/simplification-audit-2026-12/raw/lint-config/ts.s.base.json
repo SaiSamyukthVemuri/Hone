@@ -1,0 +1,1 @@
+{"extends":"<repo>/tsconfig.json","compilerOptions":{"incremental":false},"include":["<repo>/next-env.d.ts","<repo>/types/**/*.ts","<repo>/lib/billing/**/*.ts","<repo>/lib/booking/**/*.ts"]}

@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
 
-// HON-123 / HON-122 (Privacy condition on #1827). The free-text fields of the split-payments ledger are owner-written and can hold anything:
+// The free-text fields of the split-payments ledger are owner-written and can hold anything:
 //   payment_refunds.reason, visit_external_payments.note, visit_bills.fee_adjustment_reason (and the void reason stored with a transfer).
 // They are shown to the owner only. This pins, over the source, that none reaches a log line, an ops alert, Stripe metadata, a receipt or an email, and that the
 // set of files allowed to read these tables is exactly the reviewed one, so a new reader must be reviewed on purpose.

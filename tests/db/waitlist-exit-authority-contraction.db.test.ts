@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, closePool, resolveLocalDbUrl, seedStudio } from "./helpers/harness";
-import { expectBlockedOn } from "./helpers/waitlist-concurrency";
+import { expectBlockedOn, parkedOrSettled } from "./helpers/waitlist-concurrency";
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 const CLOSE = `select public.close_unbooked_new_client_waitlist_invitation($1,$2,$3) as r`;
@@ -293,7 +293,9 @@ describe("B — FINDINGS 1 AND 2: the exit does not depend on appointments", () 
       const pending = exiter
         .query(CLOSE, [f.studioId, p.entryId, f.userId])
         .then((r) => r.rows[0].r as string);
-      await new Promise((r) => setTimeout(r, 1_200));
+      // Poll until the exit has parked or finished, in place of a fixed 1.2s;
+      // the assertions below still decide what it parked on.
+      await parkedOrSettled(exitPid, pending);
       const w = await observer.query(
         `select wait_event_type, pg_blocking_pids(pid) as blockers
            from pg_stat_activity where pid = $1`,

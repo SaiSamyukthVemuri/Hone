@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 
 import { execSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { buildPlan, changedFiles } from "./ci-plan.mjs";
+
+const TYPECHECK = fileURLToPath(new URL("./typecheck-incremental.mjs", import.meta.url));
 
 const PLAN_ONLY = process.argv.includes("--plan");
 
@@ -45,7 +48,7 @@ if (c.docs_only) {
     addAuto("CI classifier + workflow config", "npx vitest run tests/ci/", "CI configuration changed");
   }
   if (c.application || c.payment || c.google_calendar) {
-    addAuto("typecheck", "npx tsc --noEmit", "TypeScript changed");
+    addAuto("typecheck", `"${process.execPath}" "${TYPECHECK}"`, "TypeScript changed");
   }
   if (c.payment) {
     addAuto("payment unit regressions", "npx vitest run payment stripe checkout manual-fee refund tests/lib/billing/", "payment paths changed");

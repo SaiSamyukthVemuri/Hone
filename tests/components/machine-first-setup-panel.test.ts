@@ -264,13 +264,19 @@ describe("the connected wrapper makes NO request until asked", () => {
       .split("\n")
       .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
       .join("\n");
-    // An effect is how the regression got in. HON-8 allows exactly ONE, and
+    // An effect is how the regression got in. HON-8 allows exactly ONE such effect, and
     // only for an area that already carries a SAVED machine (migration 0301):
     // a reopened area opens on its machine instead of an empty "Choose
     // machine". Every other charting path still makes no request on mount.
     // Two more, and neither makes a request on mount. The TOKEN effect acts only on a token the host minted for a MultiPlex CLICK and returns at once
     // without one (a saved area and "Choose machine" never mint it); the PRESENCE effect only tells the host the panel is mounted or gone. Both pinned below.
-    expect((code.match(/useEffect\(/g) ?? []).length).toBe(3);
+    // A fourth (0435) opens the panel ONCE on mount, and only when the HOST asks with `openOnMount` on a NEW area (no block id):
+    // a studio whose machine switches apply shows its default machine without a click. Off by default, so every other path is unchanged.
+    expect((code.match(/useEffect\(/g) ?? []).length).toBe(4);
+    const mountOpen = code.slice(code.lastIndexOf("useEffect(", code.indexOf("if (openOnMount")), code.indexOf("}, []);", code.indexOf("if (openOnMount")));
+    expect(mountOpen, "the open-on-mount effect was not found").toContain('if (openOnMount && !blockId && state === "idle" && ctx === null) void open();');
+    expect(mountOpen, "the open-on-mount effect returns a cleanup").not.toMatch(/return\s*(\(\)|\w+)?\s*(=>|;|\()/);
+    expect(code).toContain("openOnMount = false,");
     const tokenEffect = code.slice(code.indexOf("const loadTokenRef"), code.indexOf("}, [multiplexLoadToken]);"));
     expect(tokenEffect).toContain("if (multiplexLoadToken === null) return;");
     expect(tokenEffect).toContain("ctx.multiplexRoute");
@@ -950,6 +956,19 @@ describe("the machine dropdown", () => {
     ).toBeLessThan(text.indexOf("Fixture Panel"));
   });
 
+  it("shows a unit named after its model only once in the picker and chosen summary", () => {
+    const device = { ...DEVICE, displayName: "Fixture Panel" };
+    const html = render({
+      scope: SCOPE,
+      devices: [device],
+      catalogue: CAT,
+      initialDeviceId: device.deviceId,
+    });
+    expect(html).toMatch(/<option[^>]*value="room-9"[^>]*>Fixture Panel<\/option>/);
+    const summary = html.split('data-testid="machine-chosen"')[1].split("</p>")[0];
+    expect(summary.match(/Fixture Panel/g)).toHaveLength(1);
+  });
+
   it("EXCLUDES a retired unit, which selectableDevices already filters", () => {
     // Asserted here rather than trusted: the dropdown is a new consumer of
     // that filter, and a dropdown built from the raw device list would offer a
@@ -1228,7 +1247,12 @@ describe("the owner hint says what to send for an unlisted model", () => {
   it("renders EXACTLY the shared owner-input wording after the ownership sentence", () => {
     const inner = owner.match(/data-testid="machine-owner-hint"[^>]*>([\s\S]*?)<\/p>/);
     expect(inner, "the owner hint is not rendered").toBeTruthy();
-    const text = inner![1]!.replace(/<!--.*?-->/g, "").replace(/\s+/g, " ").trim();
+    let text = inner![1]!;
+    for (let markup = ""; markup !== text; ) {
+      markup = text;
+      text = markup.replace(/<!--[\s\S]*?--!?>/g, "");
+    }
+    text = text.replace(/\s+/g, " ").trim();
     expect(text).toBe(`You own this studio, so you can register its machines. ${OWNER_INPUT_REQUEST}`);
   });
 

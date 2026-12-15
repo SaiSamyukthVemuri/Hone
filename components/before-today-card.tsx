@@ -1,7 +1,9 @@
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SectionLabel } from "@/components/ui/section-label";
-import { FormattedDateTime } from "@/components/formatted-date-time";
+import { PROFILE_PANEL, ProfilePanelHeading } from "@/components/profile-panel";
+import { cx } from "@/components/ui/control-base";
+import { formatStudioDate } from "@/lib/clients/last-visit";
 import type { BeforeToday } from "@/lib/sessions/before-today";
 import {
   IMPORTED_PROVENANCE_NOTE,
@@ -16,12 +18,77 @@ function Chip({ children }: { children: React.ReactNode }) {
   );
 }
 
+export function RememberToday({
+  briefing,
+  className,
+  timeZone,
+}: {
+  briefing: BeforeToday;
+  className?: string;
+  timeZone: string;
+}) {
+  return (
+    <div data-testid="remember-today" className={cx("flex min-w-0 flex-col gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SectionLabel
+          as="h3"
+          tone="inherit"
+          className="inline-flex items-center gap-1.5 font-semibold text-info-fg dark:text-blue-300"
+        >
+          <BookmarkIcon />
+          Remember for today
+        </SectionLabel>
+        <span className="text-[11px] text-info-fg/80 dark:text-blue-300/80">Next-visit reminder</span>
+      </div>
+      <div className="flex flex-col gap-1 text-sm text-blue-950 dark:text-blue-100">
+        {briefing.unavailable ? (
+          <ClinicalUnavailableNotice testId="remember-today-unavailable" />
+        ) : !briefing.hasHistory ? (
+          <p className="text-blue-900/70 dark:text-blue-200/70">
+            No next-visit reminder yet. It comes from the last charted treatment.
+          </p>
+        ) : briefing.remember.hasNotes ? (
+          <>
+            {briefing.remember.watchLines.map((line) => (
+              <p key={line} className="break-words">
+                <span className="font-medium">Watch:</span> {line}
+              </p>
+            ))}
+            {briefing.remember.plan && (
+              <p className="whitespace-pre-wrap break-words">
+                <span className="font-medium">For next visit:</span>{" "}
+                {briefing.remember.plan}
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-blue-900/70 dark:text-blue-200/70">
+            No watch or plan notes recorded from the last treatment.
+          </p>
+        )}
+      </div>
+      {!briefing.unavailable && briefing.remember.hasNotes && briefing.remember.sourceStartedAt && (
+        <p data-testid="remember-today-source" className="mt-auto text-[11px] text-info-fg/80 dark:text-blue-300/80">
+          From the previous treatment ·{" "}
+          <time dateTime={briefing.remember.sourceStartedAt}>{formatStudioDate(briefing.remember.sourceStartedAt, timeZone)}</time>
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function BeforeTodayCard({
   briefing,
   importedMemory,
+  showRemember = true,
+  showReminders = true,
+  timeZone,
 }: {
+  timeZone: string;
   briefing: BeforeToday;
   importedMemory?: ImportedMemoryList;
+  showRemember?: boolean;
+  showReminders?: boolean;
 }) {
   const last = briefing.lastTreated;
   const setup = briefing.setup;
@@ -42,7 +109,7 @@ export function BeforeTodayCard({
       {briefing.unavailable ? (
         <div className="flex flex-col gap-4">
           <ClinicalUnavailableNotice testId="before-today-unavailable" />
-          {briefing.reminders.length > 0 && (
+          {showReminders && briefing.reminders.length > 0 && (
             <div>
               <SectionLabel size="caption" as="h3">Client record reminders</SectionLabel>
               <ul className="mt-1 list-disc pl-5 text-sm text-neutral-700 dark:text-neutral-300">
@@ -62,36 +129,7 @@ export function BeforeTodayCard({
         />
       ) : (
         <div className="flex flex-col gap-4">
-          <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-900 dark:bg-blue-950/40">
-            <SectionLabel
-              as="h3"
-              tone="inherit"
-              className="text-blue-800 dark:text-blue-300"
-            >
-              Remember today
-            </SectionLabel>
-            <div className="mt-1.5 flex flex-col gap-1 text-sm text-blue-950 dark:text-blue-100">
-              {briefing.remember.hasNotes ? (
-                <>
-                  {briefing.remember.watchLines.map((line) => (
-                    <p key={line} className="break-words">
-                      <span className="font-medium">Watch:</span> {line}
-                    </p>
-                  ))}
-                  {briefing.remember.plan && (
-                    <p className="whitespace-pre-wrap break-words">
-                      <span className="font-medium">For next visit:</span>{" "}
-                      {briefing.remember.plan}
-                    </p>
-                  )}
-                </>
-              ) : (
-                <p className="text-blue-900/70 dark:text-blue-200/70">
-                  No watch or plan notes recorded from the last treatment.
-                </p>
-              )}
-            </div>
-          </div>
+          {showRemember && <RememberToday briefing={briefing} timeZone={timeZone} />}
 
           {last && (
             <div>
@@ -105,7 +143,7 @@ export function BeforeTodayCard({
                 ) : (
                   <span className="text-neutral-400">Area not recorded</span>
                 )}{" "}
-                · <FormattedDateTime iso={last.startedAt} format="date" />
+                · <time dateTime={last.startedAt}>{formatStudioDate(last.startedAt, timeZone)}</time>
               </p>
               {setup?.areaName && (
                 <p className="mt-1.5 text-xs text-neutral-500">
@@ -156,26 +194,34 @@ export function BeforeTodayCard({
             )}
           </div>
 
-          <div>
-            <SectionLabel size="caption" as="h3">Record reminders</SectionLabel>
-            {briefing.reminders.length === 0 ? (
-              <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-                Procedure record looks complete based on recorded fields.
-              </p>
-            ) : (
-              <ul className="mt-1 list-disc pl-5 text-sm text-neutral-700 dark:text-neutral-300">
-                {briefing.reminders.map((r) => (
-                  <li key={r} className="break-words">
-                    {r}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+          {showReminders && (
+            <div>
+              <SectionLabel size="caption" as="h3">Record reminders</SectionLabel>
+              {briefing.reminders.length === 0 ? (
+                <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+                  Procedure record looks complete based on recorded fields.
+                </p>
+              ) : (
+                <ul className="mt-1 list-disc pl-5 text-sm text-neutral-700 dark:text-neutral-300">
+                  {briefing.reminders.map((r) => (
+                    <li key={r} className="break-words">
+                      {r}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
       )}
 
-      {importedMemory?.hasItems && (
+      {importedMemory?.hasItems && <ImportedMemoryBlock importedMemory={importedMemory} />}
+    </section>
+  );
+}
+
+function ImportedMemoryBlock({ importedMemory }: { importedMemory: ImportedMemoryList }) {
+  return (
         <div className="rounded-md border border-amber-200 bg-amber-50/60 px-4 py-3 dark:border-amber-900 dark:bg-amber-950/30">
           <SectionLabel size="caption" as="h3">Imported treatment memory</SectionLabel>
           <p className="mt-1 text-xs text-neutral-500">
@@ -245,7 +291,23 @@ export function BeforeTodayCard({
             Review against the original record if needed.
           </p>
         </div>
-      )}
+  );
+}
+
+export function ImportedTreatmentMemoryPanel({ importedMemory }: { importedMemory: ImportedMemoryList }) {
+  if (!importedMemory.hasItems) return null;
+  return (
+    <section data-testid="profile-imported-memory" className={`${PROFILE_PANEL} flex flex-col`}>
+      <ProfilePanelHeading title="Earlier history" description="Treatment records brought into Hone" />
+      <ImportedMemoryBlock importedMemory={importedMemory} />
     </section>
+  );
+}
+
+function BookmarkIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
+    </svg>
   );
 }
