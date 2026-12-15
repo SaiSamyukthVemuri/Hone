@@ -61,6 +61,15 @@ describe("rolling back past #2015 after 0428: the precondition is the operator p
   const RECEIPT = readFileSync(path.join(ROOT, "docs/production/pending-releases/2015.json"), "utf8");
   const row = () => ORDER().split("\n").find((l) => l.includes("**`0428`**")) ?? "";
   const rollback = () => RUNBOOK.split("\n").find((l) => l.startsWith("- **Below #2015 after `0428` is applied")) ?? "";
+  it("requires the sender read before the waitlist release and protects recorded choices on rollback", () => {
+    const receipt = JSON.parse(RECEIPT);
+    expect(receipt.deploy_before_apply).toBe("requires_apply_first");
+    expect(receipt.migrations.map((name: string) => path.basename(name).slice(0, 4))).toEqual(["0428", "0476"]);
+    expect(row()).toMatch(/after `0427`.*verify `0428`.*verify `0476`.*before merging #2015/i);
+    expect(row()).not.toContain("Deploy first");
+    expect(rollback()).toContain("0476");
+    expect(rollback()).toContain("export");
+  });
   it("the 0428 order row, the rollback note and the receipt name set_studio_sms_pause", () => {
     for (const text of [row(), rollback(), RECEIPT]) expect(text).toContain("set_studio_sms_pause");
   });
