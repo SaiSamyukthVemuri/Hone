@@ -93,6 +93,7 @@ describe("0463 a toll-free number waits for its verification outside the lease, 
   it("the rollback refuses while a sender depends on 0463, and restores 0191's guard and 0429's sweep batch byte for byte", () => {
     expect(DOWN).toContain("0463 down refused: a sender is awaiting_verification");
     expect(DOWN).toContain("0463 down refused: a sender is active on its carrier approval alone");
+    expect(DOWN).toContain("0463 down refused: a suspended sender depends on carrier approval");
     expect(fn(DOWN, "studio_sms_senders_transition_guard")).toBe(fn(V0191, "studio_sms_senders_transition_guard"));
     expect(fn(DOWN, "studio_sms_campaign_sweep_batch")).toBe(fn(V0429, "studio_sms_campaign_sweep_batch"));
     expect(DOWN).toContain("drop function if exists public.park_studio_sms_toll_free_for_verification(uuid, text, integer, text, text, text);");

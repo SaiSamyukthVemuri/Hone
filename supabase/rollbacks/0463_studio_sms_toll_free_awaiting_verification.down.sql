@@ -1,13 +1,16 @@
 -- 0463 DOWN: restore 0191's status check and transition guard and 0429's sweep batch, byte for byte, and drop the two 0463 writers.
 -- IDEMPOTENT.
 --
--- REFUSES while any sender is awaiting_verification (0191's status check has no such value), or is active on its carrier approval
+-- REFUSES while any sender is awaiting_verification (0191's status check has no such value), or is active or suspended on its carrier approval
 -- alone (0191's readiness check needs a test text). Release those senders first.
 --
 -- AFTER THIS ROLLBACK a bought toll-free number can no longer wait for its verification outside the lease, and the daily sweep reads
 -- only active senders again.
 begin;
 set local lock_timeout = '5s';
+
+-- Keep the preflight and constraint changes atomic with respect to sender updates.
+lock table public.studio_sms_senders in share row exclusive mode;
 
 do $down$
 begin
@@ -16,6 +19,15 @@ begin
   end if;
   if exists (select 1 from public.studio_sms_senders where status = 'active' and last_test_ok_at is null) then
     raise exception '0463 down refused: a sender is active on its carrier approval alone; release it first' using errcode = '55000';
+  end if;
+  -- A suspended sender may resume without a new activation. On a repeat
+  -- rollback the approval column is already gone, so read the optional key.
+  if exists (
+    select 1 from public.studio_sms_senders s
+    where s.status = 'suspended' and s.last_test_ok_at is null
+      and (to_jsonb(s) ->> 'carrier_verified_at') is not null
+  ) then
+    raise exception '0463 down refused: a suspended sender depends on carrier approval; release it first' using errcode = '55000';
   end if;
 end;
 $down$;
