@@ -58,6 +58,8 @@ describe("setClientPortraitAction gate", () => {
 });
 describe("render gates", () => {
   const header = read("app/(app)/clients/[id]/page.tsx");
+  const profileGallery = read("app/(app)/clients/[id]/_profile/tabs/PhotosTab.tsx");
+  const photoSettings = read("app/(app)/clients/[id]/images/ClientPhotoSettingsLink.tsx");
   const imagesPage = read("app/(app)/clients/[id]/images/page.tsx");
   const manager = read("app/(app)/clients/[id]/images/TreatmentImagesManager.tsx");
   it("header: the profile signs nothing and renders no portrait at all (initials only)", () => {
@@ -69,6 +71,12 @@ describe("render gates", () => {
     expect(imagesPage).toMatch(/portraitEnabled=\{portraitEnabled\}/);
     expect(manager).toMatch(/portraitEnabled = false,/);
     expect(manager).toMatch(/\{portraitEnabled && <PortraitControl /);
+  });
+  it("offers one path to the legacy controls when the gallery has no older pages", () => {
+    expect(photoSettings).toContain("if (!clientPortraitEnabled()) return null;");
+    expect(photoSettings).toContain("href={`/clients/${clientId}/images`}");
+    expect(header).toContain("galleryFallback={<ClientPhotoSettingsLink clientId={client.id} />}");
+    expect(profileGallery).toMatch(/data\.more \? \([\s\S]*Browse older photos[\s\S]*\) : galleryFallback/);
   });
 });
 function walk(dir: string, out: string[] = []): string[] {

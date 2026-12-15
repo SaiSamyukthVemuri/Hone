@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { loadPaymentReceiptView } from "@/lib/billing/payment-receipt-view";
-import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
+import { isReceiptRouteId, receiptDownloadHref } from "@/lib/billing/receipt-view-href";
+import { buttonClasses } from "@/components/ui/button";
 import { PendingLink } from "@/components/pending-link";
 import { PrintButton } from "@/app/(app)/clients/[id]/clinical-notes/print/print-button";
 
@@ -48,7 +49,12 @@ export default async function PaymentReceiptPage({
         >
           {sessionId ? "Back to visit" : "Back to client"}
         </PendingLink>
-        <PrintButton />
+        <div className="flex flex-wrap gap-2">
+          <a className={buttonClasses({ variant: "secondary" })} href={receiptDownloadHref(id, attemptId, studio.id)}>
+            Download PDF
+          </a>
+          <PrintButton />
+        </div>
       </div>
 
       <article
