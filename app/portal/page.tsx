@@ -39,7 +39,10 @@ import {
   type PortalSignatureSummary,
   checkActiveConsentTemplatesForPortal,
   getLatestSignaturesByTemplateForPortal,
+  getLatestIntakeResponsesForPortal,
 } from "@/lib/consent/queries";
+import { consentFormOutstanding, intakeConsentAcceptances } from "@/lib/consent/outstanding-forms";
+import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
 import { PortalConsentForms } from "./PortalConsentForms";
 import { TREATMENT_CONSENT_STATUS_LABEL, treatmentConsentState } from "@/lib/consent/signature-status";
 import { withRenderedTemplateHash } from "@/lib/consent/template-snapshot";
@@ -77,6 +80,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     consentTemplatesCheck,
     signatureRead,
     recentVisits,
+    intakeRead,
   ] = await Promise.all([
     getPublishedPortalPresentation(session.studioId),
     getPortalUpcomingAppointments(session.studioId, session.clientId),
@@ -90,31 +94,33 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
       session.clientId,
     ).catch(() => null),
     getRecentPortalVisits(session.studioId, session.clientId),
+    getLatestIntakeResponsesForPortal(session.studioId, session.clientId).catch(() => null),
   ]);
-  const consentFormsUnavailable = consentTemplatesCheck.status === "unavailable" || signatureRead == null;
+  const consentFormsUnavailable =
+    consentTemplatesCheck.status === "unavailable" || signatureRead == null || intakeRead == null;
   const consentSignaturesByTemplate = signatureRead ?? new Map<string, PortalSignatureSummary>();
-  const consentTemplates = consentTemplatesCheck.status === "ok" && signatureRead != null
+  const consentTemplates = consentTemplatesCheck.status === "ok" && signatureRead != null && intakeRead != null
     ? consentTemplatesCheck.templates.map((template) => ({
         ...template,
         treatmentState: template.form_type === "treatment_consent"
           ? treatmentConsentState(template, consentSignaturesByTemplate.get(template.id))
           : undefined,
       })) : [];
-  const unsignedConsentTemplates = consentTemplates.filter((t) => {
-    if (t.treatmentState) return t.treatmentState !== "signed";
-    const sig = consentSignaturesByTemplate.get(t.id);
-    if (!sig) return true;
-    if (
-      t.form_type === "card_authorization" &&
-      sig.template_version !== t.version
-    ) {
-      return true;
-    }
-    return false;
-  });
-  const signedConsentTemplates = consentTemplates.filter((t) =>
-    t.treatmentState ? t.treatmentState === "signed" : consentSignaturesByTemplate.has(t.id),
+  const outstandingInput = {
+    signatures: [...consentSignaturesByTemplate.values()],
+    intakeConsents: intakeConsentAcceptances(intakeRead?.responses ?? null),
+  };
+  const outstandingById = new Map(
+    consentTemplates.map((t) => [
+      t.id,
+      consentFormOutstanding(
+        { ...t, templateHash: buildConsentTemplateSnapshot({ title: t.title, body: t.body, version: t.version }).templateHash },
+        outstandingInput,
+      ),
+    ]),
   );
+  const unsignedConsentTemplates = consentTemplates.filter((t) => outstandingById.get(t.id) === true);
+  const signedConsentTemplates = consentTemplates.filter((t) => outstandingById.get(t.id) === false);
 
   const activeCard = await readActiveCardForStudioClient(
     session.studioId,
@@ -890,7 +896,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
       <PortalDocuments kind={kind} studioId={session.studioId} clientId={session.clientId} />
     </Suspense>
   );
-  const signedTreatmentConsents = signedConsentTemplates.filter((t) => t.treatmentState === "signed");
+  const signedTreatmentConsents = signedConsentTemplates.filter((t) => t.form_type === "treatment_consent");
   const signedTreatmentConsentSummary = signedTreatmentConsents.length > 0 && (
     <section className="rounded-xl border border-line bg-surface p-5">
       <h3 className="font-serif text-xl">Current treatment consent</h3>
@@ -915,7 +921,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         receipts={documents("receipts")}
         recentVisits={recentVisits}
         repeatService={repeatService}
-        intakeStatus={intake.kind}
+        intakeStatus={intake.kind === "not_requested" ? undefined : intake.kind}
         paymentSummary={activeCard === undefined ? "We couldn’t check your saved card." : activeCard ? `${activeCard.brand} ending in ${activeCard.last4}` : "No card on file"}
         cardReadFailed={activeCard === undefined}
         studioName={studio.name}

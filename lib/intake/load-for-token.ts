@@ -3,7 +3,7 @@ import { questionnaireForRow, QUESTIONNAIRE_UNAVAILABLE } from "@/lib/intake/que
 import { intakeRevision } from "@/lib/intake/revision";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { verifyIntakeToken } from "@/lib/intake/tokens";
-import { getIntakeConsentFormsForRender } from "@/lib/intake/consent-gate";
+import { getIntakeConsentFormsForRender, type IntakeConsentScope } from "@/lib/intake/consent-gate";
 import type { RenderedConsentForm } from "@/app/intake/[token]/IntakeConsentForms";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
@@ -21,7 +21,7 @@ export type IntakeLoadResult =
     }
   | { ok: false; error: string };
 
-export async function loadIntakeForToken(token: string): Promise<IntakeLoadResult> {
+export async function loadIntakeForToken(token: string, scope: IntakeConsentScope = "intake"): Promise<IntakeLoadResult> {
   const v = verifyIntakeToken(token);
   if (!v.ok) {
     return {
@@ -101,6 +101,7 @@ export async function loadIntakeForToken(token: string): Promise<IntakeLoadResul
     : await getIntakeConsentFormsForRender(
         headerRow.studio_id,
         headerRow.client_id,
+        scope,
       );
 
   return {

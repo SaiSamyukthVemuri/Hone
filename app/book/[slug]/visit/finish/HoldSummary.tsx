@@ -16,7 +16,9 @@ export function HoldSummary({
   title,
   when,
   expiresAt,
+  scopedFirstVisit = false,
 }: {
+  scopedFirstVisit?: boolean;
   slug: string;
   holdId: string;
   title: string;
@@ -33,6 +35,10 @@ export function HoldSummary({
   const minutes = remaining(expiresAt, now);
 
   function release() {
+    if (scopedFirstVisit) {
+      router.push(`/book/${slug}`);
+      return;
+    }
     const fd = new FormData();
     fd.set("holdId", holdId);
     startReleasing(async () => {

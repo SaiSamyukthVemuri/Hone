@@ -612,6 +612,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 342,
   },
   {
+    id: "settings-booking-intake-policy",
+    title: "New-client intake form",
+    category: "Settings",
+    href: "/settings/booking/window",
+    description: "Choose when new clients complete the intake form during online booking",
+    keywords: ["new-client intake form", "intake form", "intake", "questionnaire", "health form", "new client form", "before confirmation", "after booking", "booking requirements"],
+    visibility: "owner",
+    priority: 343,
+  },
+  {
     id: "settings-public-address",
     title: "Public address",
     category: "Settings",

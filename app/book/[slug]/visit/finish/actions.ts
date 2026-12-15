@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { requirePortalSessionForAction } from "@/lib/portal/session";
+import { requireBookingAccessForAction } from "@/lib/booking/booking-access";
 import { hashFingerprint } from "@/lib/portal/tokens";
 import { recordConsentSignature } from "@/lib/consent/sign-consent-form";
 import { loadOpenHold } from "@/lib/booking/holds";
@@ -11,7 +11,7 @@ import { finishBooking } from "@/lib/booking/finish-booking";
 import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 import { verifyIntakeToken } from "@/lib/intake/tokens";
 import { INTAKE_CONFLICT } from "@/lib/intake/revision";
-import { submitIntakeAction } from "@/app/intake/[token]/actions";
+import { submitBookingIntakeAction } from "@/app/intake/[token]/actions";
 import { bookAnotherAppointmentAction, type PortalRebookResult } from "@/app/portal/rebook-actions";
 
 export type FinishBookingResult = PortalRebookResult | { ok: false; error: string; intakeSaved?: boolean };
@@ -34,11 +34,12 @@ function parseResponses(raw: FormDataEntryValue | null): Record<string, unknown>
 }
 
 export async function finishBookingAction(formData: FormData): Promise<FinishBookingResult> {
-  const access = await requirePortalSessionForAction(EXPIRED);
+  const holdId = (formData.get("holdId") ?? "").toString().trim();
+  const access = await requireBookingAccessForAction(EXPIRED, holdId);
   if (!access.ok) return { ok: false, error: access.error };
   const { studioId, clientId } = access.session;
 
-  const holdId = (formData.get("holdId") ?? "").toString().trim();
+  if (access.session.kind === "first_visit" && holdId !== access.session.holdId) return { ok: false, error: EXPIRED };
   const typedName = (formData.get("signature_name") ?? "").toString().trim();
   if (formData.get("policy_accepted") !== "true" || formData.get("accuracy_confirmed") !== "true") {
     return { ok: false, error: "Please check each box before you confirm." };
@@ -76,7 +77,7 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
         if (current?.id !== proof.intake_id || current.status !== "in_progress") {
           return { ok: false, error: INTAKE_CONFLICT };
         }
-        const r = await submitIntakeAction({ token: intakeToken, expectedRevision: intakeRevision, responses: intakeResponses ?? {} });
+        const r = await submitBookingIntakeAction({ token: intakeToken, expectedRevision: intakeRevision, responses: intakeResponses ?? {}, holdId });
         return r.ok ? { ok: true } : { ok: false, error: r.error };
       },
       sign: async (owed) => {

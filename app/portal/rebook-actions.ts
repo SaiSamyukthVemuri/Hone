@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { requirePortalSessionForAction } from "@/lib/portal/session";
+import { requireBookingAccessForAction } from "@/lib/booking/booking-access";
 import {
   getPortalBookableServices,
   getPortalBookingReadiness,
@@ -17,7 +18,7 @@ import {
 } from "@/lib/portal/queries";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
-import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
+import { anyAvailableUnionServiceId, loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
 import {
   horizonRangeInStudioTz,
   isWithinPublicBookingHorizon,
@@ -29,7 +30,7 @@ import {
   hashAppointmentToken,
 } from "@/lib/booking/appointment-token";
 import type { ConfirmationEmailStatus } from "@/lib/booking/confirmation-presentation";
-import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
+import { clientOnlineBookingDisabledMessage, clientSelfServicePolicyFromStudio, studioManagesAppointments } from "@/lib/booking/client-self-service-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { ensureIntakeForClient } from "@/lib/intake/queries";
 import {
@@ -61,6 +62,7 @@ import { isConsultationService } from "@/lib/booking/consultation";
 import { loadOpenHold, otherClientsHoldReservations } from "@/lib/booking/holds";
 import { dueTodayLine } from "@/lib/booking/visit-display";
 import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
+import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
 import { MARKETING_CONSENT_FIELD, parseMarketingConsent } from "@/lib/booking/marketing-consent";
@@ -91,6 +93,7 @@ export type PortalRebookResult =
       serviceName: string;
       confirmationEmail: string | null;
       confirmationEmailStatus: ConfirmationEmailStatus;
+      confirmationEmailQueued?: boolean;
       selfService: { cancellation: boolean; reschedule: boolean };
     }
   | Refusal;
@@ -110,6 +113,7 @@ const HOLD_SLOT_CODES = new Set([
   "invalid_time",
   "not_a_public_slot",
   "slot_held",
+  "no_practitioner_available",
 ]);
 
 function logRebookError(event: string, detail: Record<string, unknown>) {
@@ -124,18 +128,26 @@ type PortalBookingContext = {
   clientName: string;
   clientPreferredName: string | null;
   clientEmail: string | null;
+  // Security: true when the typed address is a client's; told only to that address.
+  returningClientMatch?: boolean;
   clientPhone: string | null;
   clientSmsConsentAt: string | null;
   clientSmsOptedOutAt: string | null;
   firstVisit: boolean;
+  scopedFirstVisit: boolean;
+  firstVisitHoldId: string | null;
 };
 
-async function resolvePortalBookingContext(): Promise<
+async function resolvePortalBookingContext(allowFirstVisit = false, holdId: string | null = null): Promise<
   { ok: true; ctx: PortalBookingContext } | Refusal
 > {
-  const access = await requirePortalSessionForAction(PORTAL_REBOOK_SESSION_EXPIRED);
+  const access = allowFirstVisit
+    ? await requireBookingAccessForAction(PORTAL_REBOOK_SESSION_EXPIRED, holdId)
+    : await requirePortalSessionForAction(PORTAL_REBOOK_SESSION_EXPIRED);
   if (!access.ok) return refuse(access.code, access.error);
   const session = access.session;
+  const scoped = "kind" in session && session.kind === "first_visit";
+  const firstVisitHoldId = "kind" in session ? session.holdId : null;
 
   const studioId = session.studioId;
   const clientId = session.clientId;
@@ -145,7 +157,7 @@ async function resolvePortalBookingContext(): Promise<
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at, awaiting_first_booking`)
+      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at, awaiting_first_booking${scoped ? ", pending_email, first_visit_match_client_id" : ""}`)
       .eq("id", clientId)
       .eq("studio_id", studioId)
       .maybeSingle(),
@@ -160,6 +172,8 @@ async function resolvePortalBookingContext(): Promise<
     sms_opted_out_at: string | null;
     archived_at: string | null;
     awaiting_first_booking?: boolean | null;
+    pending_email?: string | null;
+    first_visit_match_client_id?: string | null;
   } | null;
   if (clientErr) {
     logRebookError("portal_rebook_client_lookup_failed", {
@@ -170,6 +184,9 @@ async function resolvePortalBookingContext(): Promise<
   }
   if (!clientRow || clientRow.archived_at != null) {
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+  }
+  if (scoped && clientRow.awaiting_first_booking !== true) {
+    return refuse("session_expired", PORTAL_REBOOK_SESSION_EXPIRED);
   }
 
   const { data: studioRow, error: studioErr } = await admin
@@ -183,6 +200,10 @@ async function resolvePortalBookingContext(): Promise<
       studioId,
     });
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+  }
+  // Constraint: studio-managed booking refuses holds and confirmation, first-visit sessions included.
+  if (studioManagesAppointments(studioRow)) {
+    return refuse("portal_disabled", clientOnlineBookingDisabledMessage((studioRow as { name?: string | null }).name));
   }
 
   const bookable = await getPortalBookingReadiness(studioId);
@@ -201,11 +222,14 @@ async function resolvePortalBookingContext(): Promise<
       clientId,
       clientName: ((clientRow.name as string | null) ?? "").trim() || "Client",
       clientPreferredName: clientRow.preferred_name ?? null,
-      clientEmail: (clientRow.email as string | null) ?? null,
+      clientEmail: (clientRow.email as string | null) ?? clientRow.pending_email ?? null,
+      returningClientMatch: scoped && clientRow.email == null && clientRow.first_visit_match_client_id != null,
       clientPhone: (clientRow.phone as string | null) ?? null,
       clientSmsConsentAt: (clientRow.sms_consent_at as string | null) ?? null,
       clientSmsOptedOutAt: (clientRow.sms_opted_out_at as string | null) ?? null,
       firstVisit: clientRow.awaiting_first_booking === true,
+      scopedFirstVisit: scoped,
+      firstVisitHoldId,
     },
   };
 }
@@ -226,6 +250,15 @@ async function resolvePortalService(
     return refuse("service_unavailable", PORTAL_REBOOK_SERVICE_UNAVAILABLE);
   }
   return { ok: true, service };
+}
+
+// Constraint: the union is offered only where confirmation resolves it under the hold lock.
+function holdPathServiceId(
+  ctx: { studio: Studio; scopedFirstVisit: boolean },
+  serviceId: string,
+): string | null {
+  const holdPath = ctx.studio.booking_steps_v6_enabled === true || ctx.scopedFirstVisit;
+  return holdPath ? anyAvailableUnionServiceId(ctx.studio, serviceId) : null;
 }
 
 function publicStudioShape(studio: Studio) {
@@ -264,6 +297,8 @@ export async function loadPortalRebookSlotsAction(params: {
     publicBookingHorizonMonths: studio.public_booking_horizon_months,
     bufferMinutes: studio.buffer_minutes,
     serviceDurationMinutes: service.service.default_duration_minutes,
+    practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
+    anyAvailableServiceId: holdPathServiceId(resolved.ctx, service.service.id),
   }, [params.date]);
   if (!range.ok) {
     logRebookError("portal_rebook_slot_read_failed", { studioId: studio.id });
@@ -308,6 +343,8 @@ export async function loadPortalRebookNextAvailableAction(params: {
       publicBookingHorizonMonths: studio.public_booking_horizon_months,
       bufferMinutes: studio.buffer_minutes,
       serviceDurationMinutes: service.service.default_duration_minutes,
+      practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
+      anyAvailableServiceId: holdPathServiceId(resolved.ctx, service.service.id),
     },
     dates,
     new Date(),
@@ -361,6 +398,8 @@ export async function loadPortalVisitWeekAction(params: {
       publicBookingHorizonMonths: studio.public_booking_horizon_months,
       bufferMinutes: studio.buffer_minutes,
       serviceDurationMinutes: service.service.default_duration_minutes,
+      practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
+      anyAvailableServiceId: anyAvailableUnionServiceId(studio, service.service.id),
     },
     dates,
     new Date(),
@@ -439,7 +478,7 @@ export async function releasePortalHoldAction(formData: FormData): Promise<{ ok:
 export async function bookAnotherAppointmentAction(
   formData: FormData,
 ): Promise<PortalRebookResult> {
-  const resolved = await resolvePortalBookingContext();
+  const resolved = await resolvePortalBookingContext(true, trimmed(formData.get("holdId")));
   if (!resolved.ok) return resolved;
   const {
     studio,
@@ -452,11 +491,14 @@ export async function bookAnotherAppointmentAction(
     clientSmsOptedOutAt,
   } = resolved.ctx;
 
-  const stepsRequired = studio.booking_steps_v6_enabled === true;
+  const stepsRequired = studio.booking_steps_v6_enabled === true || resolved.ctx.scopedFirstVisit;
   const holdId = trimmed(formData.get("holdId"));
   let serviceId = trimmed(formData.get("serviceId"));
   let startsAtRaw = trimmed(formData.get("startsAt"));
   const notes = nullable(formData.get("notes"));
+  if (resolved.ctx.scopedFirstVisit && holdId !== resolved.ctx.firstVisitHoldId) {
+    return refuse("session_expired", PORTAL_REBOOK_SESSION_EXPIRED);
+  }
   if (stepsRequired) {
     if (!holdId) return refuse("steps_pending", PORTAL_BOOKING_STEPS_PENDING);
     const held = await loadOpenHold(createAdminClient(), { studioId: studio.id, clientId, holdId });
@@ -692,71 +734,92 @@ export async function bookAnotherAppointmentAction(
   const rescheduleUrl = `${appOrigin}/reschedule/${appointmentToken}`;
   const manageUrl = `${appOrigin}/manage/${appointmentToken}`;
 
-  const intake = await postCommit<{ id: string; url: string } | null>(
-    "portal_rebook_intake_threw",
-    null,
-    () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin }),
-  );
-
-  let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
-  if (studio.send_confirmation_emails && !clientEmail) {
-    confirmationEmailStatus = "failed";
-    logRebookError("portal_rebook_no_client_email_on_file", {
-      appointmentId: createdId,
-      studioId: studio.id,
+  if (resolved.ctx.scopedFirstVisit) {
+    await postCommit("portal_rebook_booking_session_revoke_threw", undefined, async () => {
+      const { error } = await admin.from("client_portal_sessions").update({ revoked_at: new Date().toISOString() })
+        .eq("client_id", clientId).eq("studio_id", studio.id).eq("scope", "booking").is("revoked_at", null);
+      if (error) logRebookError("portal_rebook_booking_session_revoke_failed", { code: dbErrorCode(error) });
     });
-  } else if (studio.send_confirmation_emails && clientEmail) {
-    const treatmentTimeLine = studio.show_treatment_time_to_clients
-      ? await postCommit<string | null>(
-          "portal_rebook_treatment_time_threw",
-          null,
-          async () =>
-            buildTreatmentTimeLine({
-              enabled: true,
-              client: await loadTreatmentTimeNameFields(admin, studio.id, clientId, clientName),
-              context: await getTreatmentTimeContextForEmail(studio.id, clientId),
-            }),
-        )
-      : null;
-    const result = await postCommit<{
-      ok: boolean;
-      error?: string;
-      retryable?: boolean;
-    }>(
-      "portal_rebook_confirmation_email_threw",
-      { ok: false, error: "confirmation sender threw", retryable: false },
-      () =>
-        sendBookingConfirmationToClient({
-      nameReader: admin,
-          appointment: created,
-          service: service.service,
-          studio,
-          practitionerDisplayName,
-          clientName,
-          clientEmail,
-          cancellationUrl,
-          rescheduleUrl,
-          intakeUrl: intake?.url ?? null,
-          treatmentTimeLine,
-          appBaseUrl: appOrigin,
-        }),
-    );
-    confirmationEmailStatus = result.ok ? "sent" : "failed";
-    await postCommit("portal_rebook_email_attempt_write_threw", undefined, () =>
-      recordEmailAttempt(admin, createdId, "confirmation", result.ok),
-    );
-    if (!result.ok) {
-      await postCommit("portal_rebook_email_failure_log_threw", undefined, () =>
-        logEmailFailure({
-          appointmentId: createdId,
-          emailType: "confirmation",
-          error: result.error ?? "unknown",
-          retryable: result.retryable ?? false,
-          attemptNumber: 1,
-        }),
-      );
-    }
   }
+
+  // Constraint: a studio that does not ask for the intake online gets no intake link or request.
+  const intake = parseBookingIntakePolicy(studio.booking_intake_policy) === "not_requested"
+    ? null
+    : await postCommit<{ id: string; url: string } | null>(
+        "portal_rebook_intake_threw",
+        null,
+        () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin }),
+      );
+
+  const sendClientConfirmation = async (): Promise<ConfirmationEmailStatus> => {
+    let status: ConfirmationEmailStatus = "disabled";
+    if (studio.send_confirmation_emails && !clientEmail) {
+      status = "failed";
+      logRebookError("portal_rebook_no_client_email_on_file", {
+        appointmentId: createdId,
+        studioId: studio.id,
+      });
+    } else if (studio.send_confirmation_emails && clientEmail) {
+      const treatmentTimeLine = studio.show_treatment_time_to_clients
+        ? await postCommit<string | null>(
+            "portal_rebook_treatment_time_threw",
+            null,
+            async () =>
+              buildTreatmentTimeLine({
+                enabled: true,
+                client: await loadTreatmentTimeNameFields(admin, studio.id, clientId, clientName),
+                context: await getTreatmentTimeContextForEmail(studio.id, clientId),
+              }),
+          )
+        : null;
+      const result = await postCommit<{
+        ok: boolean;
+        error?: string;
+        retryable?: boolean;
+      }>(
+        "portal_rebook_confirmation_email_threw",
+        { ok: false, error: "confirmation sender threw", retryable: false },
+        () =>
+          sendBookingConfirmationToClient({
+        nameReader: admin,
+            appointment: created,
+            service: service.service,
+            studio,
+            practitionerDisplayName,
+            clientName,
+            clientEmail,
+            cancellationUrl,
+            rescheduleUrl,
+            intakeUrl: intake?.url ?? null,
+            treatmentTimeLine,
+            appBaseUrl: appOrigin,
+            returningClientMatch: resolved.ctx.returningClientMatch === true,
+          }),
+      );
+      status = result.ok ? "sent" : "failed";
+      await postCommit("portal_rebook_email_attempt_write_threw", undefined, () =>
+        recordEmailAttempt(admin, createdId, "confirmation", result.ok),
+      );
+      if (!result.ok) {
+        await postCommit("portal_rebook_email_failure_log_threw", undefined, () =>
+          logEmailFailure({
+            appointmentId: createdId,
+            emailType: "confirmation",
+            error: result.error ?? "unknown",
+            retryable: result.retryable ?? false,
+            attemptNumber: 1,
+          }),
+        );
+      }
+    }
+
+    return status;
+  };
+  const confirmationEmailQueued = resolved.ctx.scopedFirstVisit && studio.send_confirmation_emails === true && clientEmail !== null;
+  let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
+  // Constraint: a first-visit booking confirms at once; its confirmation email follows after.
+  if (confirmationEmailQueued) after(() => postCommit("portal_rebook_background_email_threw", undefined, sendClientConfirmation));
+  else confirmationEmailStatus = await sendClientConfirmation();
 
   await postCommit("portal_rebook_confirmation_sms_threw", undefined, () =>
     sendBookingConfirmationSmsToClient({
@@ -820,6 +883,7 @@ export async function bookAnotherAppointmentAction(
     serviceName: service.service.name,
     confirmationEmail: clientEmail,
     confirmationEmailStatus,
+    confirmationEmailQueued,
     selfService: {
       cancellation: selfServicePolicy.cancellation,
       reschedule: selfServicePolicy.reschedule,

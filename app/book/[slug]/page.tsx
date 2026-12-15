@@ -22,6 +22,9 @@ import {
   UNAVAILABLE_PUBLIC_BOOKING_MESSAGE,
 } from "@/lib/booking/readiness";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { loadFirstVisitCardConfig } from "@/lib/booking/first-visit-card";
+import { loadFirstVisitSetup } from "@/lib/booking/first-visit-setup";
+
 import { AWAITING_REVIEW_ROBOTS, bookingPageAwaitingReview } from "@/lib/booking/page-review";
 
 export async function generateMetadata({
@@ -99,6 +102,16 @@ export default async function PublicBookingPage({
     }
   }
 
+  const firstVisitSetup = studio.booking_steps_v6_enabled === true ? await loadFirstVisitSetup(studio.id) : null;
+  if (studio.booking_steps_v6_enabled === true && !firstVisitSetup) throw new Error("first_visit_setup_read_failed");
+
+  if (firstVisitSetup?.cardAuthorization && firstVisitSetup.cardPolicy !== "disabled") {
+    const card = await loadFirstVisitCardConfig(studio.id);
+    if (card.kind === "ready" && card.policy === firstVisitSetup.cardPolicy) {
+      firstVisitSetup.cardConnection = { stripeAccountId: card.stripeAccountId, publishableKey: card.publishableKey };
+    }
+  }
+
   const today = todayInTz(studio.timezone);
   const horizon = horizonRangeInStudioTz(
     studio.timezone,
@@ -148,6 +161,7 @@ export default async function PublicBookingPage({
               returningLogin={canSignIn ? <PortalLoginForm studioSlug={studio.slug} /> : null}
               timeZone={studio.timezone}
               stepsFirst={studio.booking_steps_v6_enabled === true}
+              firstVisitSetup={firstVisitSetup}
               studioAddress={studio.address ?? null}
               services={services}
               defaultDate={today}

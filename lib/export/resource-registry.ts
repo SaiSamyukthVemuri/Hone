@@ -157,6 +157,11 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "name_revision", reason: "internal_state", note: "0281: a counter that rises when the client's name changes, used only to detect a stale save; it is not a customer fact." },
       { column: "preferred_name_revision", reason: "internal_state", note: "0281: the same stale-save counter for the preferred name; not a customer fact." },
       { column: "awaiting_first_booking", reason: "internal_state", note: "0470: controls the first-booking workflow for a client who verified an email link; the confirmed visit clears it." },
+      { column: "first_visit_isolated_at", reason: "internal_state", note: "0471: marks a client created by the inline first-visit booking so its booking session can only reach that client; a workflow marker, not a customer fact." },
+      { column: "first_visit_match_client_id", reason: "internal_state", note: "0495: points an isolated first-visit client at the existing client whose email it typed, so a verified sign-in can link them; a workflow pointer, not a customer fact." },
+      { column: "first_visit_linked_client_id", reason: "internal_state", note: "0495: the existing client an isolated first visit was linked to after a verified sign-in; link provenance for staff, not a customer fact." },
+      { column: "first_visit_linked_at", reason: "internal_state", note: "0495: when that verified-sign-in link happened; link provenance, not a customer fact." },
+      { column: "pending_email", reason: "pending_review", note: "0471: the address a first-visit client typed when it already belonged to another client of the studio. The studio does not get it in clients.csv; adding a CSV column changes the export contract (0242 file map), so it is decided with the duplicate-client review." },
     ],
     sourceCountCheck: { kind: "studio_scoped" },
     rowScope: "Every client row this studio holds is exported, archived clients included — the read does not filter on archived_at — and archived_at IS emitted, so archived state stays distinguishable from active.",
@@ -1871,6 +1876,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 2,
     reason:
       "The platform's versioned consent wording. The text a client agreed to is identified by version and hash on the consent rows.",
+  },
+  first_visit_card_attempts: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "0472 setup bindings tie one held booking to the current card authorization and connected account. They contain internal verification identifiers, not charges or payment records.",
   },
   public_booking_holds: {
     kind: "pending",

@@ -35,6 +35,8 @@ import {
 } from "./actions";
 import { NewClientWaitlistForm } from "./NewClientWaitlistForm";
 import { requestBookingSignupAction } from "./signup-actions";
+import { FirstVisitBooking } from "./FirstVisitBooking";
+import type { FirstVisitSetup } from "@/lib/booking/first-visit-setup";
 
 type ClientType = "new" | "existing" | null;
 
@@ -54,6 +56,7 @@ type Props = {
   returningLogin?: React.ReactNode;
   timeZone?: string;
   stepsFirst?: boolean;
+  firstVisitSetup?: FirstVisitSetup | null;
 };
 
 type Confirmation = {
@@ -117,6 +120,7 @@ export function PublicBookForm({
   returningLogin,
   timeZone,
   stepsFirst = false,
+  firstVisitSetup = null,
 }: Props) {
   const consultationServices = useMemo(
     () => services.filter((s) => isConsultationService(s)),
@@ -589,6 +593,21 @@ export function PublicBookForm({
           Change
         </button>
       </div>
+    );
+  }
+
+  if (verifyFirst && newClientAdmission === "open" && firstVisitSetup) {
+    return (
+      <FirstVisitBooking
+        slug={slug}
+        studioName={studioName}
+        services={consultationServices}
+        setup={firstVisitSetup}
+        defaultDate={defaultDate}
+        minDate={minDate}
+        maxDate={maxDate}
+        onChangeClientType={() => setClientType(null)}
+      />
     );
   }
 

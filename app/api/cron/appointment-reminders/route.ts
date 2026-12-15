@@ -50,7 +50,7 @@ type Joined = Appointment & {
   studio: Studio | null;
   client: Pick<
     Client,
-    "name" | "email" | "phone" | "sms_consent_at" | "sms_opted_out_at" | "archived_at"
+    "name" | "email" | "pending_email" | "phone" | "sms_consent_at" | "sms_opted_out_at" | "archived_at"
   > | null;
   practitioner: { display_name: string | null; email: string | null } | null;
 };
@@ -137,9 +137,14 @@ async function loadAppointmentsForWindow(opts: {
     ...(row as Appointment),
     service: pickRel(row.service),
     studio: pickRel(row.studio),
-    client: pickRel(row.client),
+    client: withDeliveryEmail(pickRel(row.client)),
     practitioner: pickRel(row.practitioner),
   }));
+}
+
+// Constraint: a first-visit client kept under pending_email (0471) is reminded at that address.
+function withDeliveryEmail(client: Joined["client"]): Joined["client"] {
+  return client && { ...client, email: client.email ?? client.pending_email ?? null };
 }
 
 type RunStats = {
