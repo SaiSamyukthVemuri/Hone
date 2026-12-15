@@ -227,11 +227,11 @@ describe("IMPORT-01: execution is gated on the server, before any write", () => 
     }
 
     // Disjoint: each body contains its own marker and NONE of its neighbours'.
-    expect(preview).toContain("toPreview(plan)");
+    expect(preview).toContain("toPreview(plan, identityReviewToken(text, plan.groups, existing))");
     expect(preview).not.toContain("import_batches");
     expect(preview).not.toContain("softVoidBatch");
     expect(confirm).toContain("import_batches");
-    expect(confirm).not.toContain("toPreview(plan)");
+    expect(confirm).not.toContain("toPreview(plan,");
     expect(gate).toContain("isImportOperator()");
     expect(gate).not.toContain("buildImportPlan(parsed");
 

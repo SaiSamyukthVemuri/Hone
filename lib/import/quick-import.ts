@@ -1,4 +1,5 @@
 import { CLIENT_NAME_MAX } from "@/lib/clients/identity";
+import { normalizePhoneForMatch } from "@/lib/sms/phone";
 import type { ImportSourceType } from "@/lib/types/database";
 
 export const IMPORT_SOURCE_TYPES: readonly ImportSourceType[] = [
@@ -416,7 +417,7 @@ export function clientIdentityKey(parts: {
   dateOfBirth: string | null;
 }): string {
   if (parts.email) return `email:${parts.email}`;
-  if (parts.phone) return `phone:${parts.phone}`;
+  if (parts.phone) return `namephone:${JSON.stringify([parts.name, parts.phone, parts.dateOfBirth])}`;
   if (parts.dateOfBirth) return `namedob:${parts.name}|${parts.dateOfBirth}`;
   return `name:${parts.name}`;
 }
@@ -424,7 +425,7 @@ export function clientIdentityKey(parts: {
 function identityKey(fields: Partial<Record<CanonicalField, string>>): string {
   return clientIdentityKey({
     email: normalizeEmail(fields.email),
-    phone: normalizePhone(fields.phone),
+    phone: normalizePhoneForMatch(fields.phone ?? null),
     name: normalizeName(rowFullName(fields)),
     dateOfBirth: parseDateLoose(fields.date_of_birth),
   });
@@ -505,7 +506,7 @@ export function groupRows(rows: ParsedRow[]): {
       fullName,
       normalizedName: normalizeName(fullName),
       email: normalizeEmail(clientFields.email),
-      phone: normalizePhone(clientFields.phone),
+      phone: normalizePhoneForMatch(clientFields.phone ?? null),
       dateOfBirth: parseDateLoose(clientFields.date_of_birth),
       clientFields,
       rows: groupRowsList,
@@ -531,6 +532,7 @@ export type PlannedGroup = {
   fullName: string;
   action: GroupAction;
   duplicateOf: { id: string; reason: string } | null;
+  needsIdentityReview: boolean;
   warnings: string[];
   treatmentAreas: string[];
   memoryRowCount: number;
@@ -557,15 +559,10 @@ export type ImportPlan = {
 function matchExisting(
   group: ClientGroup,
   existing: ExistingClient[],
-): { id: string; reason: string; confident: boolean } | null {
+): { id: string; reason: string; confident: boolean; needsIdentityReview?: boolean } | null {
   for (const c of existing) {
     if (group.email && normalizeEmail(c.email) === group.email) {
       return { id: c.id, reason: "Same email", confident: true };
-    }
-  }
-  for (const c of existing) {
-    if (group.phone && normalizePhone(c.phone) === group.phone) {
-      return { id: c.id, reason: "Same phone", confident: true };
     }
   }
   for (const c of existing) {
@@ -575,6 +572,12 @@ function matchExisting(
       c.date_of_birth === group.dateOfBirth
     ) {
       return { id: c.id, reason: "Same name and date of birth", confident: true };
+    }
+  }
+  for (const c of existing) {
+    if (group.phone && normalizePhoneForMatch(c.phone) === group.phone
+      && normalizeName(c.name) === group.normalizedName && (!group.email || !normalizeEmail(c.email))) {
+      return { id: c.id, reason: "Same name and phone", confident: false, needsIdentityReview: true };
     }
   }
   for (const c of existing) {
@@ -597,6 +600,7 @@ export function buildImportPlan(
     let action: GroupAction = "create";
     let duplicateOf: { id: string; reason: string } | null = null;
     const warnings = [...group.warnings];
+    const sharedIdentityRows = !group.email && Boolean(group.phone) && group.rows.length > 1;
     if (match) {
       duplicateOf = { id: match.id, reason: match.reason };
       if (match.confident) {
@@ -605,7 +609,11 @@ export function buildImportPlan(
         action = "warning";
         warnings.push(`Possible existing client (${match.reason.toLowerCase()}).`);
       }
-    } else if (warnings.length > 0) {
+    }
+    if (action !== "skip_duplicate" && sharedIdentityRows) {
+      warnings.push("These rows share a name and phone without an email. Confirm they belong to the same person.");
+    }
+    if (action === "create" && warnings.length > 0) {
       action = "warning";
     }
     return {
@@ -613,6 +621,7 @@ export function buildImportPlan(
       fullName: group.fullName,
       action,
       duplicateOf,
+      needsIdentityReview: action !== "skip_duplicate" && (Boolean(match?.needsIdentityReview) || sharedIdentityRows),
       warnings,
       treatmentAreas: group.treatmentAreas,
       memoryRowCount,

@@ -172,6 +172,52 @@ async function seedOperatorOwnedStudio(): Promise<E2eSeed> {
 }
 
 test.describe("a platform operator who owns the studio gets the real island", () => {
+  test("requires corrected dates and explicit review for a shared family phone", async ({ page }) => {
+    const seed = await seedOperatorOwnedStudio();
+    const patient = `Alex Family ${seed.runId}`;
+    const relative = `Riley Family ${seed.runId}`;
+    const phone = "+14165550156";
+    await sql(
+      "insert into public.clients(studio_id,name,phone) values($1,$2,$3)",
+      [seed.studioId, patient, phone],
+    );
+    await loginByMagicLink(page, OPERATOR_EMAIL);
+    await page.goto(IMPORT);
+    const text = page.locator("#import-text");
+    const preview = page.getByRole("button", { name: /preview import/i });
+    const confirm = page.getByRole("button", { name: /confirm import/i });
+    const file = (date: string) => [
+      "client_name\tphone\ttreatment_area\tlast_visit_date",
+      `${patient}\t${phone}\tChin\t${date}`,
+      `${relative}\t${phone}\tNeck\t2026-02-20`,
+    ].join("\n");
+
+    await text.fill(file("2026-02-31"));
+    await preview.click();
+    await expect(page.getByText(/Data row 1.*Last visit date/)).toBeVisible();
+    await expect(confirm).toHaveCount(0);
+
+    await text.fill(file("2026-02-21"));
+    await preview.click();
+    await expect(page.getByText(patient, { exact: true })).toBeVisible();
+    await expect(page.getByText(relative, { exact: true })).toBeVisible();
+    const review = page.getByRole("checkbox", { name: /I reviewed the possible duplicates/i });
+    await expect(review).not.toBeChecked();
+    await expect(confirm).toBeDisabled();
+    await review.check();
+    await expect(confirm).toBeEnabled();
+
+    await text.fill(file("2026-02-22"));
+    await preview.click();
+    await expect(review).not.toBeChecked();
+    await expect(confirm).toBeDisabled();
+    const [history] = await sql<{ n: number }>(
+      "select count(*)::int as n from public.imported_treatment_memories where studio_id=$1",
+      [seed.studioId],
+    );
+    expect(history.n).toBe(0);
+  });
+
   test("the import UI renders and a preview runs — with zero writes", async ({
     page,
   }) => {
