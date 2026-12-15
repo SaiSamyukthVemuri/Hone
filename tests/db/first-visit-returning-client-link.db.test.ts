@@ -110,6 +110,25 @@ describe("link_first_visit_to_verified_client", () => {
     expect(appt.rows).toEqual([{ client_id: s.client_id }]);
   });
 
+  it("leaves a first visit with a stored payment-provider customer on its isolated client", async () => {
+    const s = await start(existingEmail);
+    const c = await confirm(s);
+    const acct = `acct_fvl_${randomUUID().slice(0, 8)}`;
+    await adminQuery(`insert into public.studio_payment_settings (studio_id, stripe_account_id, stripe_livemode) values ($1,$2,false)`, [B.studioId, acct]);
+    await adminQuery(
+      `insert into public.client_stripe_customers (client_id, studio_id, stripe_account_id, stripe_livemode, stripe_customer_id) values ($1,$2,$3,false,$4)`,
+      [s.client_id, B.studioId, acct, `cus_fvl_${randomUUID().slice(0, 8)}`],
+    );
+    try {
+      expect(await link(existing)).toEqual([{ isolated_client_id: s.client_id, result: "needs_staff" }]);
+      expect(await clientRow(s.client_id!)).toMatchObject({ linked: false, archived: false });
+      const appt = await adminQuery(`select client_id from public.appointments where id = $1`, [c.appointment_id]);
+      expect(appt.rows).toEqual([{ client_id: s.client_id }]);
+    } finally {
+      await adminQuery(`delete from public.client_stripe_customers where client_id = $1`, [s.client_id]);
+    }
+  });
+
   it("links nothing for another client, an archived client, or an isolated client", async () => {
     const s = await start(existingEmail);
     await confirm(s);

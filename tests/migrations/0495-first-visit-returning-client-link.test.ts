@@ -47,6 +47,16 @@ describe("0495 first-visit returning-client link", () => {
     }
   });
 
+  it("keeps link provenance when the rollback runs after any client was linked", () => {
+    const guard = down.slice(down.indexOf("if not exists (select 1 from public.clients where first_visit_linked_client_id is not null)"));
+    expect(guard.length).toBeGreaterThan(0);
+    for (const col of ["first_visit_linked_client_id", "first_visit_linked_at"]) {
+      const drop = `drop column if exists ${col};`;
+      expect(down.indexOf(drop)).toBeGreaterThan(down.indexOf("if not exists (select 1 from public.clients where first_visit_linked_client_id is not null)"));
+      expect(down.indexOf(drop)).toBeLessThan(down.indexOf("end if;"));
+    }
+  });
+
   it("is the only source migration at 0495", () => {
     expect(countVersion("0495")).toBe(1);
     expect(fileForVersion("0495")).toBe("0495_first_visit_returning_client_link.sql");
