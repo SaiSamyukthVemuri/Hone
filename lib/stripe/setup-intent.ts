@@ -41,16 +41,17 @@ export async function getOrCreateStripeCustomerForCardOnFile(params: {
 }): Promise<StripeCustomerResolution> {
   const { admin, studioId, clientId, stripeAccountId, stripeLivemode } = params;
 
-  const { data: claimRows, error: claimErr } = await admin.rpc(
-    params.bookingSessionId ? "claim_first_visit_stripe_customer" : "create_or_claim_stripe_customer_provisioning",
-    {
-      p_client_id: clientId,
-      ...(params.bookingSessionId ? { p_session_id: params.bookingSessionId } : {}),
-      p_studio_id: studioId,
-      p_stripe_account_id: stripeAccountId,
-      p_stripe_livemode: stripeLivemode,
-    },
-  );
+  const customerScope = {
+    p_client_id: clientId,
+    p_studio_id: studioId,
+    p_stripe_account_id: stripeAccountId,
+    p_stripe_livemode: stripeLivemode,
+  };
+  const { data: claimRows, error: claimErr } = params.bookingSessionId
+    ? await admin.rpc("claim_first_visit_stripe_customer", {
+        ...customerScope, p_session_id: params.bookingSessionId,
+      })
+    : await admin.rpc("create_or_claim_stripe_customer_provisioning", customerScope);
   if (claimErr) {
     if (claimErr.code === "P0002") {
       return { ok: false, error: "missing_email", detail: dbErrorCode(claimErr) };

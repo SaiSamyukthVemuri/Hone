@@ -5,7 +5,7 @@ import { describe,expect,it,vi } from "vitest";
 import type { FirstVisitCardFieldHandle } from "@/lib/booking/card-slot-contract";
 
 const f = vi.hoisted(()=>({begin:vi.fn(),check:vi.fn(),confirm:vi.fn()}));
-vi.mock("@/lib/booking/first-visit-card-actions",()=>({beginFirstVisitCard:f.begin,checkFirstVisitCard:f.check}));
+vi.mock("@/app/book/[slug]/first-visit-card-actions",()=>({beginFirstVisitCard:f.begin,checkFirstVisitCard:f.check}));
 vi.mock("@stripe/stripe-js",()=>({loadStripe:vi.fn()}));
 vi.mock("@stripe/react-stripe-js",()=>({
   Elements:({children}:{children:unknown})=>children, CardElement:()=>null,
@@ -23,18 +23,18 @@ describe("First visit Stripe field",()=>{
     const onChange=vi.fn();
     try {
       await act(async()=>root.render(createElement(FirstVisitCardField,{ref,policy:"optional",disabled:false,onChange,stripeAccountId:"acct_1",publishableKey:"pk_test_example"})));
-      expect(await ref.current!.confirm()).toEqual({ok:true});
+      expect(await ref.current!.confirm("h")).toEqual({ok:true});
       expect(f.begin).not.toHaveBeenCalled();
       await act(async()=>div.querySelector("input")!.click());
       expect(onChange).toHaveBeenCalledWith({selected:true,complete:false});
       f.begin.mockResolvedValue({kind:"ready",clientSecret:"test-secret",setupIntentId:"seti_X",stripeAccountId:"acct_1"});
       f.confirm.mockResolvedValueOnce({error:{code:"authentication_failed"}}).mockResolvedValue({setupIntent:{id:"seti_X",status:"succeeded"}});
-      await act(async()=>{expect((await ref.current!.confirm()).ok).toBe(false);});
+      await act(async()=>{expect((await ref.current!.confirm("h")).ok).toBe(false);});
       expect(f.check).not.toHaveBeenCalled();
       f.check.mockResolvedValue("saved");
       await act(async()=>{
-        const first=ref.current!.confirm();
-        expect(ref.current!.confirm()).toBe(first);
+        const first=ref.current!.confirm("h");
+        expect(ref.current!.confirm("h")).toBe(first);
         expect(await first).toEqual({ok:true});
       });
       expect(f.confirm).toHaveBeenCalledTimes(2);

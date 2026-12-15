@@ -2,6 +2,13 @@
 begin;
 set local lock_timeout = '5s';
 
+do $$
+begin
+  if (select md5(prosrc) from pg_proc where oid=to_regprocedure('public.booking_card_requirement_met(uuid,uuid,uuid)')) is distinct from 'c1d7f8fd61cf31b98c823fa05498cf48' then
+    raise exception 'unexpected 0471 card guard';
+  end if;
+end $$;
+
 create table public.first_visit_card_attempts (
   hold_id uuid primary key references public.public_booking_holds(id) on delete cascade,
   studio_id uuid not null,
@@ -37,6 +44,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
     select from public.public_booking_holds h
     join public.studios s on s.id=h.studio_id and s.booking_steps_v6_enabled and s.booking_card_policy in ('optional','required')
     join public.clients c on c.studio_id=h.studio_id and c.id=h.client_id and c.archived_at is null and c.awaiting_first_booking
+      and c.first_visit_isolated_at is not null and nullif(btrim(coalesce(c.email,c.pending_email)),'') is not null
     join public.client_portal_sessions ps on ps.studio_id=h.studio_id and ps.client_id=h.client_id
       and ps.id=p_session_id and ps.scope='booking' and ps.booking_hold_id=h.id and ps.revoked_at is null and ps.expires_at>clock_timestamp()
     join public.studio_payment_settings p on p.studio_id=h.studio_id and p.stripe_livemode=p_live
@@ -70,15 +78,27 @@ create or replace function public.booking_card_requirement_met(p_studio_id uuid,
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare v_policy text;
 begin
+  -- 0471 passes null during finalization. 0470 allows one open hold per client.
+  if p_hold_id is null then
+    select h.id into p_hold_id from public.public_booking_holds h
+      where h.studio_id=p_studio_id and h.client_id=p_client_id and h.released_at is null
+        and h.consumed_at is null and h.expires_at>clock_timestamp() for share;
+    if not found then return false; end if;
+  end if;
   select s.booking_card_policy into v_policy from public.studios s
     join public.public_booking_holds h on h.studio_id=s.id
     join public.clients c on c.id=h.client_id and c.studio_id=h.studio_id and c.archived_at is null
     where s.id=p_studio_id and h.id=p_hold_id and h.client_id=p_client_id and s.booking_steps_v6_enabled
-      and h.consumed_at is null and h.released_at is null and h.expires_at>clock_timestamp() for share of s;
+      and h.consumed_at is null and h.released_at is null and h.expires_at>clock_timestamp() for share of s,h;
   if not found then return false; end if;
   if not exists(select from public.first_visit_card_attempts where hold_id=p_hold_id) then
-    return v_policy in ('disabled','optional');
+    return v_policy='disabled' or (v_policy='optional' and not exists(
+      select from public.client_consent_signatures sig join public.consent_form_templates t
+        on t.id=sig.template_id and t.studio_id=sig.studio_id and t.form_type='card_authorization'
+      where sig.studio_id=p_studio_id and sig.client_id=p_client_id and sig.response='accepted'
+    ));
   end if;
+  perform 1 from public.consent_form_templates where studio_id=p_studio_id and form_type='card_authorization' for share;
   perform 1 from public.first_visit_card_attempts a
     join public.client_payment_methods m on m.studio_id=a.studio_id and m.client_id=a.client_id and m.status='active'
       and m.stripe_setup_intent_id=a.setup_intent_id and m.stripe_account_id=a.stripe_account_id

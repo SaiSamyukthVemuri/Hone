@@ -37,6 +37,8 @@ export const GATES: Record<string, RegExp> = {
 export const GATE_EXCEPTIONS: Record<string, string> = {
   "app/book/[slug]/page.tsx": "anonymous public booking page by design: no signed-in actor exists to gate; the studio is resolved from the public slug and no client row is read",
   "app/book/[slug]/waitlist-actions.ts": "anonymous public waitlist join for a NEW client by design: writes through the join RPC and returns only ok or a fixed failure text; rate limited; no existing-client data returned",
+  "app/book/[slug]/first-visit-card-actions.ts": "Both actions require getFirstVisitCapability() before any service-role read or setup. The booking session supplies all identity and hold scope server-side.",
+  "app/book/[slug]/first-visit-actions.ts": "anonymous first-visit booking for a NEW client by design: it never takes a client from the browser; the command creates a fresh isolated client (an address already in use is kept only as pending_email, never matched or disclosed) and a booking-scoped session bound to its one hold; rate limited",
   "app/book/[slug]/actions.ts": "anonymous public booking command by design: no signed-in actor exists to gate; it mints the cancellation token of the appointment it creates; existing-client enumeration is closed in the command (reviewed in #1396); rate limited",
   "app/portal/login/actions.ts": "anonymous request for a portal sign-in link by email: pre-proof by definition; it mints a link and returns a neutral response whether or not the email is a client",
   "app/(auth)/login/actions.ts": "pre-session: it authenticates, so there is no actor to gate; it asks whether a pending invitation exists for the typed email and returns only ok or a generic retry",

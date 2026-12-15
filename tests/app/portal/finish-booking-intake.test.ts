@@ -8,8 +8,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("@/lib/portal/session", () => ({ requirePortalSessionForAction: async () => ({
-  ok: true, session: { studioId: "studio", clientId: "client" },
+vi.mock("@/lib/booking/booking-access", () => ({ requireBookingAccessForAction: async () => ({
+  ok: true, session: { kind: "portal", studioId: "studio", clientId: "client", holdId: null },
 }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
   from: () => ({
@@ -23,12 +23,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
 }) }));
 vi.mock("@/lib/booking/holds", () => ({ loadOpenHold: async () => ({ ok: true, hold: { id: "hold" } }) }));
 vi.mock("@/lib/booking/required-steps", () => ({ loadPendingBookingSteps: async () => ({
-  ok: true, steps: { intake: !state.saved, consents: [] },
+  ok: true, steps: { intake: !state.saved, consents: [], card: false },
 }) }));
 vi.mock("@/lib/intake/queries", () => ({ ensureIntakeForClient: state.issue }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.test" }));
 vi.mock("@/lib/consent/sign-consent-form", () => ({ recordConsentSignature: vi.fn() }));
-vi.mock("@/app/intake/[token]/actions", () => ({ submitIntakeAction: state.submit }));
+vi.mock("@/app/intake/[token]/actions", () => ({ submitBookingIntakeAction: state.submit }));
 vi.mock("@/app/portal/rebook-actions", () => ({ bookAnotherAppointmentAction: state.book }));
 
 function submittedForm(intakeId: string, revision = "7") {
@@ -70,7 +70,7 @@ describe("booking a held visit that still needs intake", () => {
   it("submits the rendered intake at its revision and confirms the hold", async () => {
     const form = submittedForm("intake-1");
     await expect(finishBookingAction(form)).resolves.toEqual({ ok: true });
-    expect(state.submit).toHaveBeenCalledWith({ token: form.get("intake_token"), expectedRevision: "7", responses: { question: "answer" } });
+    expect(state.submit).toHaveBeenCalledWith({ token: form.get("intake_token"), expectedRevision: "7", responses: { question: "answer" }, holdId: "hold" });
     expect(state.issue).not.toHaveBeenCalled();
     expect(state.eq).toHaveBeenCalledWith("studio_id", "studio");
     expect(state.eq).toHaveBeenCalledWith("client_id", "client");

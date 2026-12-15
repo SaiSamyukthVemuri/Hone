@@ -22,7 +22,7 @@ describe("pendingBookingSteps", () => {
       signatures: [{ template_id: "general", template_hash: "h-general", response: "accepted" }],
       intakeConsents: [{ template_id: "treat", template_hash: "h-treat", response: "accepted" }],
     });
-    expect(steps).toEqual({ intake: false, consents: [], complete: true });
+    expect(steps).toEqual({ intake: false, consents: [], card: false, complete: true });
   });
 
   it("asks again when the signature was for an older version of the form", () => {
@@ -44,5 +44,24 @@ describe("pendingBookingSteps", () => {
       intakeConsents: [],
     });
     expect(steps.consents.map((c) => c.id)).toEqual(["treat"]);
+  });
+
+  it("follows the studio's intake policy and each form's booking requirement", () => {
+    const templates = [
+      { ...t("later", "general"), booking_requirement: "after_booking" as const },
+      { ...t("skip", "general"), booking_requirement: "not_requested" as const },
+      { ...t("now", "general"), booking_requirement: "before_booking" as const },
+      { ...t("card", "card_authorization"), booking_requirement: "before_booking" as const },
+    ];
+    for (const intakePolicy of ["after_booking", "not_requested"] as const) {
+      const steps = pendingBookingSteps({ intakeSubmitted: false, intakePolicy, templates, signatures: [], intakeConsents: [] });
+      expect(steps.intake).toBe(false);
+      expect(steps.consents.map((c) => c.id)).toEqual(["now"]);
+    }
+  });
+
+  it("is not complete while the studio's card requirement is unmet", () => {
+    const steps = pendingBookingSteps({ intakeSubmitted: true, templates: [], signatures: [], intakeConsents: [], cardPending: true });
+    expect(steps).toEqual({ intake: false, consents: [], card: true, complete: false });
   });
 });

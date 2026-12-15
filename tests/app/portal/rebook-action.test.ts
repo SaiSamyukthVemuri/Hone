@@ -367,6 +367,7 @@ const admin = {
   },
 };
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
+vi.mock("@/lib/booking/first-visit-capability", () => ({ getFirstVisitCapability: async () => null }));
 vi.mock("@/lib/portal/session", () => ({
   getCurrentPortalSession: async () => scenario.session,
   requirePortalSessionForAction: async (expired: string) => {

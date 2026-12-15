@@ -6,10 +6,12 @@ import { NavigationProgress } from "@/app/(app)/NavigationProgress";
 export function VisitShell({
   studioName,
   signedInName,
+  showPortalLink = true,
   children,
 }: {
   studioName: string;
   signedInName: string | null;
+  showPortalLink?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -25,12 +27,14 @@ export function VisitShell({
             </span>
             <div>
               <p className="text-sm font-semibold">{studioName}</p>
-              {signedInName ? <p className="text-xs text-fg-muted">Signed in · {signedInName}</p> : null}
+              {signedInName && showPortalLink ? <p className="text-xs text-fg-muted">Signed in · {signedInName}</p> : null}
             </div>
           </div>
-          <Link href="/portal" className={buttonClasses({ className: "inline-flex items-center" })}>
-            My portal
-          </Link>
+          {showPortalLink ? (
+            <Link href="/portal" className={buttonClasses({ className: "inline-flex items-center" })}>
+              My portal
+            </Link>
+          ) : null}
         </div>
       </header>
       <div className="mx-auto flex max-w-[1120px] flex-col gap-6 px-5 py-10">{children}</div>

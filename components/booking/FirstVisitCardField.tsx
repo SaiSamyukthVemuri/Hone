@@ -4,7 +4,7 @@ import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from "reac
 import { CardElement, Elements, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
 import type { FirstVisitCardFieldHandle, FirstVisitCardFieldProps } from "@/lib/booking/card-slot-contract";
-import { beginFirstVisitCard, checkFirstVisitCard } from "@/lib/booking/first-visit-card-actions";
+import { beginFirstVisitCard, checkFirstVisitCard } from "@/app/book/[slug]/first-visit-card-actions";
 import { pollForCardPersistence } from "@/lib/payments/card-finalization";
 
 type Outcome = Awaited<ReturnType<FirstVisitCardFieldHandle["confirm"]>>;
@@ -19,15 +19,20 @@ const CardField = forwardRef<FirstVisitCardFieldHandle, FirstVisitCardFieldProps
   const [error, setError] = useState("");
   const [started, setStarted] = useState(false);
   const running = useRef<Promise<Outcome> | null>(null);
+  const lastHold = useRef<string | null>(null);
   const waiting = useRef<string | null>(null);
 
-  async function save(): Promise<Outcome> {
+  async function save(holdId: string): Promise<Outcome> {
     if (!selected) return { ok: true };
     const field = elements?.getElement(CardElement);
     if (!stripe || !field) return fail("Card entry is loading. Try again in a moment.");
+    if (holdId !== lastHold.current) {
+      waiting.current = null;
+      lastHold.current = holdId;
+    }
     setStarted(true);
     if (!waiting.current) {
-      const setup = await beginFirstVisitCard();
+      const setup = await beginFirstVisitCard(holdId);
       if (setup.kind === "error") return fail(setup.message);
       if (setup.kind === "ready") {
         if (setup.stripeAccountId !== props.stripeAccountId) return fail("The studio’s payment settings changed. Reload this page.");
@@ -45,13 +50,14 @@ const CardField = forwardRef<FirstVisitCardFieldHandle, FirstVisitCardFieldProps
       confirm: async (id) => ({ ok: true as const, state: await checkFirstVisitCard(id) }),
     });
     if (result.outcome === "saved") return { ok: true };
+    if (result.outcome === "pending") waiting.current = null;
     return fail(result.outcome === "pending" ? pending : "Your reservation or authorization changed. Please start again.");
   }
 
   useImperativeHandle(ref, () => ({
-    confirm() {
+    confirm(holdId) {
       if (!running.current) {
-        running.current = save().catch(() => fail(pending)).finally(() => { running.current = null; });
+        running.current = save(holdId).catch(() => fail(pending)).finally(() => { running.current = null; });
       }
       return running.current;
     },

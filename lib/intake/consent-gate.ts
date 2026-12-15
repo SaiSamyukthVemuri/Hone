@@ -20,6 +20,10 @@ import {
   type IntakeConsentResponsesRecord,
 } from "@/lib/intake/consent-forms";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import {
+  effectiveBookingRequirement,
+  type ConsentBookingRequirement,
+} from "@/lib/booking/required-steps-rules";
 
 type LiveConsentTemplateRow = {
   id: string;
@@ -28,15 +32,29 @@ type LiveConsentTemplateRow = {
   body: string;
   form_type: string;
   version: number;
+  booking_requirement?: ConsentBookingRequirement | null;
 };
+
+export type IntakeConsentScope = "intake" | "booking";
+
+// Constraint: a pre-booking intake collects only the treatment consents required to book.
+function inScope(row: LiveConsentTemplateRow, scope: IntakeConsentScope): boolean {
+  if (scope === "intake" || row.form_type !== "treatment_consent") return true;
+  return effectiveBookingRequirement(row) === "before_booking";
+}
 
 async function loadLiveIntakeConsentTemplates(
   studioId: string,
+  scope: IntakeConsentScope = "intake",
 ): Promise<LiveConsentTemplateRow[] | null> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("consent_form_templates")
-    .select("id, title, description, body, form_type, version")
+    .select(
+      scope === "booking"
+        ? "id, title, description, body, form_type, version, booking_requirement"
+        : "id, title, description, body, form_type, version",
+    )
     .eq("studio_id", studioId)
     .eq("is_live", true)
     .eq("status", "active")
@@ -53,9 +71,9 @@ async function loadLiveIntakeConsentTemplates(
     );
     return null;
   }
-  return (data ?? []).filter((row) =>
-    isIntakeConsentCollectedFormType(row.form_type),
-  ) as LiveConsentTemplateRow[];
+  return ((data ?? []) as unknown as LiveConsentTemplateRow[]).filter(
+    (row) => isIntakeConsentCollectedFormType(row.form_type) && inScope(row, scope),
+  );
 }
 
 export type IntakeConsentPortalCompletion = {
@@ -146,8 +164,9 @@ export type IntakeConsentFormForRender = {
 export async function getIntakeConsentFormsForRender(
   studioId: string,
   clientId: string,
+  scope: IntakeConsentScope = "intake",
 ): Promise<IntakeConsentFormForRender[]> {
-  const rows = await loadLiveIntakeConsentTemplates(studioId);
+  const rows = await loadLiveIntakeConsentTemplates(studioId, scope);
   if (!rows) return [];
   const portal = await loadCurrentPortalCompletions({
     studioId,
@@ -244,8 +263,9 @@ export async function validateIntakeConsentResponses(input: {
   responses: Record<string, unknown>;
   respondedAtIso: string | null;
   storedResponses?: Record<string, unknown> | null;
+  scope?: IntakeConsentScope;
 }): Promise<IntakeConsentGateResult> {
-  const rows = await loadLiveIntakeConsentTemplates(input.studioId);
+  const rows = await loadLiveIntakeConsentTemplates(input.studioId, input.scope);
   if (!rows) return reject("lookup_failed", ERR_LOOKUP);
 
   const retained = retainedHistoricalConsentForms(input.storedResponses);

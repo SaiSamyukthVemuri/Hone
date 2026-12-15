@@ -86,11 +86,18 @@ export async function loadAnyOpenHold(
 // Constraint: the viewer's own hold is excluded, and other holds carry the studio buffer like an appointment.
 export async function otherClientsHoldReservations(
   admin: SupabaseClient,
-  input: { studioId: string; viewerClientId: string; fromIso: string; toIso: string; bufferMinutes: number },
+  input: {
+    studioId: string;
+    viewerClientId: string;
+    fromIso: string;
+    toIso: string;
+    bufferMinutes: number;
+    practitionerId?: string | null;
+  },
 ): Promise<{ ok: true; rows: ReservationRow[] } | { ok: false }> {
   const { data, error } = await admin
     .from("public_booking_holds")
-    .select("id, starts_at, ends_at")
+    .select("id, starts_at, ends_at, practitioner_id")
     .eq("studio_id", input.studioId)
     .neq("client_id", input.viewerClientId)
     .is("released_at", null)
@@ -102,9 +109,12 @@ export async function otherClientsHoldReservations(
     console.error(JSON.stringify({ event: "booking_hold_busy_read_failed", code: dbErrorCode(error), timestamp: new Date().toISOString() }));
     return { ok: false };
   }
+  const owner = input.practitionerId ?? null;
+  // Constraint: as in create_public_booking_hold, a named practitioner's hold blocks only them.
+  const blocking = (data ?? []).filter((r) => owner === null || r.practitioner_id == null || r.practitioner_id === owner);
   return {
     ok: true,
-    rows: (data ?? []).map((r) => ({
+    rows: blocking.map((r) => ({
       starts_at: r.starts_at as string,
       ends_at: new Date(Date.parse(r.ends_at as string) + Math.max(0, input.bufferMinutes) * 60_000).toISOString(),
       source_kind: BOOKING_HOLD_SOURCE_KIND,

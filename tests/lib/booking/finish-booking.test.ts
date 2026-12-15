@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { finishBooking, FORMS_CHANGED, INTAKE_SAVED_SIGN_FAILED, type FinishBookingDeps } from "@/lib/booking/finish-booking";
+import { CARD_NOT_READY, finishBooking, FORMS_CHANGED, INTAKE_SAVED_SIGN_FAILED, type FinishBookingDeps } from "@/lib/booking/finish-booking";
 import type { BookingConsentTemplate, PendingBookingSteps } from "@/lib/booking/required-steps-rules";
 
 const t = (id: string): BookingConsentTemplate => ({ id, title: id, description: null, body: "b", form_type: "treatment_consent", version: 1, templateHash: `h-${id}` });
-const steps = (intake: boolean, consents: BookingConsentTemplate[]): { ok: true; steps: PendingBookingSteps } => ({
+const steps = (intake: boolean, consents: BookingConsentTemplate[], card = false): { ok: true; steps: PendingBookingSteps } => ({
   ok: true,
-  steps: { intake, consents, complete: !intake && consents.length === 0 },
+  steps: { intake, consents, card, complete: !intake && consents.length === 0 && !card },
 });
 const booked = { ok: true as const, booked: "yes" };
 
@@ -67,5 +67,11 @@ describe("finishBooking", () => {
       expect(await finishBooking({ offered, intakeReady: false }, d)).toEqual({ ok: false, error: FORMS_CHANGED, intakeSaved: false });
       expect(d.sign).not.toHaveBeenCalled();
     }
+  });
+
+  it("does not confirm while the studio's card requirement is still unmet", async () => {
+    const d = deps({ sequence: [steps(false, [], true)] });
+    expect(await finishBooking({ offered: new Map(), intakeReady: false }, d)).toEqual({ ok: false, error: CARD_NOT_READY, intakeSaved: false });
+    expect(d.book).not.toHaveBeenCalled();
   });
 });

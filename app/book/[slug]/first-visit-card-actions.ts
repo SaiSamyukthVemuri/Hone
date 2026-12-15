@@ -1,7 +1,7 @@
 "use server";
 
 import { getFirstVisitCapability } from "@/lib/booking/first-visit-capability";
-import { loadFirstVisitCardConfig } from "./first-visit-card";
+import { loadFirstVisitCardConfig } from "@/lib/booking/first-visit-card";
 import { getCardAuthorizationStatus } from "@/lib/consent/current-card-authorization";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
@@ -16,10 +16,10 @@ type Start =
 const retry = { kind: "error", message: "We couldn’t verify your card. Your visit is not confirmed. Please try again." } as const;
 const expired = { kind: "error", message: "Your reservation is no longer available. Please choose a time again." } as const;
 
-export async function beginFirstVisitCard(): Promise<Start> {
+export async function beginFirstVisitCard(expectedHold: string): Promise<Start> {
   try {
     const scope = await getFirstVisitCapability();
-    if (!scope) return expired;
+    if (!scope || scope.holdId !== expectedHold) return expired;
     const { clientId, studioId, holdId, sessionId } = scope;
     const config = await loadFirstVisitCardConfig(studioId);
     if (config.kind !== "ready") return retry;
@@ -55,7 +55,9 @@ export async function beginFirstVisitCard(): Promise<Start> {
         intent.metadata.hone_client_id !== clientId || intent.metadata.hone_studio_id !== studioId ||
         intent.metadata.hone_card_authorization_signature_id !== card.signatureId ||
         intent.metadata.hone_booking_hold_id !== holdId || intent.usage !== "off_session") return retry;
-    if (intent.status === "canceled") return expired;
+    if (intent.status === "canceled") {
+      return { kind: "error", message: "This card setup was canceled. Choose a time again to start a new reservation." };
+    }
     const bound = await admin.rpc("reserve_first_visit_card", { ...binding, p_intent: intent.id });
     if (bound.error || bound.data?.intent !== intent.id) return retry;
     if (intent.status === "succeeded" || intent.status === "processing") {
@@ -72,7 +74,7 @@ export async function checkFirstVisitCard(setupIntentId: string): Promise<"pendi
     const scope = await getFirstVisitCapability();
     if (!scope) return "rejected";
     const admin = createAdminClient();
-    const attempt = await admin.from("first_visit_card_attempts").select("hold_id")
+    const attempt = await admin.from("first_visit_card_attempts").select("hold_id,stripe_account_id,stripe_livemode")
       .eq("hold_id", scope.holdId).eq("studio_id", scope.studioId).eq("client_id", scope.clientId)
       .eq("stripe_livemode", inferStripeLivemode()).eq("setup_intent_id", setupIntentId).maybeSingle();
     if (attempt.error) return "pending";
@@ -80,6 +82,15 @@ export async function checkFirstVisitCard(setupIntentId: string): Promise<"pendi
     const result = await admin.rpc("booking_card_requirement_met", {
       p_studio_id: scope.studioId, p_client_id: scope.clientId, p_hold_id: scope.holdId,
     });
-    return !result.error && result.data === true ? "saved" : "pending";
+    if (result.error) return "pending";
+    if (result.data === true) return "saved";
+    const rejected = await admin.from("stripe_events").select("id")
+      .eq("event_type", "setup_intent.succeeded").not("processed_at", "is", null)
+      .eq("payload_summary->>terminalRejection", "true")
+      .eq("payload_summary->>setupIntentId", setupIntentId)
+      .eq("payload_summary->>stripeAccountId", attempt.data.stripe_account_id)
+      .eq("payload_summary->>stripeLivemode", String(attempt.data.stripe_livemode))
+      .limit(1);
+    return !rejected.error && rejected.data?.length ? "rejected" : "pending";
   } catch { return "pending"; }
 }
