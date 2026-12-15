@@ -11,8 +11,8 @@ import {
 // THE $0 DECISION (24 Nov 2026), proved on the DASHBOARD checkout. The agreed price decides what $0 means:
 //   ALREADY FREE  an explicit $0 price shows "No payment due"; the visit finishes with no reason, receipt or Stripe attempt.
 //                 A MISSING price asks the practitioner to check the fee and is never read as free.
-//   FEE WAIVED    a positive fee reduced to $0 (or the Fee waived choice) shows the original fee, asks a short reason, says
-//                 "Confirm fee waiver", and records who waived it, why, and that no money was collected.
+//   FEE WAIVED    a positive fee reduced to $0 (or the Waive fee choice) shows the original fee, asks a short reason, says
+//                 "Finish & waive fee", and records who waived it, why, and that no money was collected.
 //   STILL OWES    a $90 fee with $0 paid today keeps the whole $90 outstanding.
 // Every visit is RELOADED afterwards and its status and balance read back from the database and from the page.
 // Fake Stripe lane only (e2e-payment): nothing here can charge a card or send a message.
@@ -91,19 +91,16 @@ test.describe("what $0 means at the dashboard till", () => {
     await draft.getByLabel("Final fee", { exact: true }).fill("0.00");
     await expect(draft.getByText("Booked fee $90.00", { exact: false })).toBeVisible();
     await expect(draft.getByLabel("Reason for price adjustment", { exact: true })).toBeVisible();
-    await expect(draft.getByRole("button", { name: "Confirm fee waiver", exact: true })).toHaveCount(0);
-    await expect(draft.getByText("Confirm the waiver on the next screen. No payment is taken here.")).toBeVisible();
-    await draft.getByLabel("Reason for price adjustment", { exact: true }).fill("Complimentary touch-up");
-    const next = draft.getByRole("button", { name: "Finish visit and review fee waiver", exact: true });
+    await expect(draft.getByText("No payment will be taken.")).toBeVisible();
+    const next = draft.getByRole("button", { name: "Finish & waive fee", exact: true });
     await expect(next).toBeEnabled();
+    await next.click();
+    await expect(draft.getByRole("alert")).toContainText(/reason for the fee waiver/i);
     expect(await status(appointmentId)).toBe("confirmed");
     expect(await settlements(appointmentId)).toEqual([]);
+    await draft.getByLabel("Reason for price adjustment", { exact: true }).fill("Complimentary touch-up");
     await next.click();
-    const checkout = page.getByRole("dialog");
-    await expect(checkout.getByRole("button", { name: "Confirm fee waiver", exact: true })).toBeEnabled();
-    expect(await settlements(appointmentId)).toEqual([]);
-    expect(await attempts(studio.studioId)).toEqual([]);
-    await checkout.getByRole("button", { name: "Confirm fee waiver", exact: true }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect.poll(async () => (await settlements(appointmentId)).length).toBe(1);
     const [row] = await settlements(appointmentId);
     expect(row).toMatchObject({
@@ -118,32 +115,62 @@ test.describe("what $0 means at the dashboard till", () => {
     expect(await settlements(appointmentId)).toHaveLength(1);
   });
 
-  test("FEE WAIVED by choice: the Fee waived option also asks for a reason before it records anything", async ({ page }) => {
+  test("FEE WAIVED by choice: one reason and one final action", async ({ page }) => {
     const { studio, appointmentId } = await visit(9000);
     await loginAsOwner(page, studio);
     const draft = await openCheckout(page, appointmentId);
-    await draft.getByRole("button", { name: "Fee waived", exact: true }).click();
-    await expect(draft.getByRole("button", { name: "Confirm fee waiver", exact: true })).toHaveCount(0);
-    await expect(draft.getByText("Confirm the waiver on the next screen. No payment is taken here.")).toBeVisible();
+    await draft.getByRole("button", { name: "Waive fee", exact: true }).click();
+    await expect(draft.getByText("Original fee")).toBeVisible();
+    await expect(draft.getByText("Amount due")).toBeVisible();
+    await expect(draft.getByText("$0.00 CAD", { exact: true })).toBeVisible();
+    await expect(draft.getByText("No payment will be taken.")).toBeVisible();
+    await expect(draft.getByLabel("Final fee", { exact: true })).toHaveCount(0);
+    const finish = draft.getByRole("button", { name: "Finish & waive fee", exact: true });
+    await finish.click();
+    await expect(draft.getByRole("alert")).toContainText(/reason for the fee waiver/i);
+    expect(await status(appointmentId)).toBe("confirmed");
     expect(await settlements(appointmentId)).toEqual([]);
-    await draft.getByRole("button", { name: "Finish visit and review fee waiver", exact: true }).click();
-    const checkout = page.getByRole("dialog");
-    await expect(checkout.getByRole("button", { name: "Confirm fee waiver", exact: true })).toBeEnabled();
-    expect(await settlements(appointmentId)).toEqual([]);
-    expect(await attempts(studio.studioId)).toEqual([]);
-    await checkout.getByRole("button", { name: "Confirm fee waiver", exact: true }).click();
-    await expect(checkout.getByRole("alert")).toContainText(/reason for the fee waiver/i);
-    expect(await settlements(appointmentId)).toEqual([]);
-    await checkout.getByLabel(/Reason for fee waiver/i).fill("Friend of the studio");
-    await checkout.getByRole("button", { name: "Confirm fee waiver", exact: true }).click();
+    await draft.getByLabel("Reason for waiver", { exact: true }).fill("Friend of the studio");
+    await finish.click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect.poll(async () => (await settlements(appointmentId)).length).toBe(1);
     const [row] = await settlements(appointmentId);
-    expect(row).toMatchObject({ method: "waived", amount_cents: 9000, note: "Friend of the studio" });
+    expect(row).toMatchObject({
+      method: "waived", reference_fee_cents: 9000, quoted_amount_cents: 0, amount_cents: 9000,
+      fee_adjustment_reason: "Friend of the studio",
+    });
     expect(row.recorded_by_practitioner_id).toBeTruthy();
     expect(await attempts(studio.studioId)).toEqual([]);
+    expect(await status(appointmentId)).toBe("completed");
     await page.goto("/dashboard");
     await expect(page.locator(`#appointment-${appointmentId}`)).toContainText(/Fee waived/i);
+    expect(await settlements(appointmentId)).toHaveLength(1);
   });
+
+  for (const entry of ["Dashboard", "Calendar"] as const) {
+    test(`completed appointment can waive directly from ${entry} checkout`, async ({ page }) => {
+      const { studio, appointmentId } = await visit(9000);
+      await loginAsOwner(page, studio);
+      const original = await openCheckout(page, appointmentId);
+      await original.getByRole("button", { name: "Finish visit", exact: true }).click();
+      await expect.poll(() => status(appointmentId)).toBe("completed");
+      await page.goto(entry === "Dashboard" ? "/dashboard" : `/calendar/${appointmentId}`);
+      const root = entry === "Dashboard" ? page.locator(`#appointment-${appointmentId}`) : page;
+      await root.getByRole("button", { name: "Checkout", exact: true }).click();
+      const checkout = page.getByRole("dialog");
+      await checkout.getByRole("button", { name: "Waive fee", exact: true }).click();
+      await expect(checkout.getByText("Amount due")).toBeVisible();
+      await checkout.getByLabel("Reason for waiver", { exact: true }).fill("Courtesy");
+      await checkout.getByRole("button", { name: "Record waiver", exact: true }).click();
+      await expect.poll(async () => (await settlements(appointmentId)).length).toBe(1);
+      expect(await settlements(appointmentId)).toMatchObject([{ method: "waived", amount_cents: 9000,
+        quoted_amount_cents: 0, fee_adjustment_reason: "Courtesy" }]);
+      expect(await attempts(studio.studioId)).toEqual([]);
+      await page.reload();
+      await expect(page.getByText("Fee waived", { exact: true }).first()).toBeVisible();
+      expect(await settlements(appointmentId)).toHaveLength(1);
+    });
+  }
 
   test("STILL OWES: a $90 fee with $0 paid today keeps the whole $90 outstanding", async ({ page }) => {
     const { studio, appointmentId } = await visit(9000);

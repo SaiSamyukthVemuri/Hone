@@ -886,6 +886,7 @@ export default async function SessionDetailPage({
           settledSubtotalCents={liveSettlement?.subtotalCents ?? null}
           settlementQuotedAmountCents={settlementQuotedAmountCents}
           canRecordSettlement={finishAppt?.status === "completed" && !visitBilled}
+          canFinishAndWaive={finishAppt?.status === "confirmed" && finishState.completion.kind === "ready" && !visitBilled}
           visitBilled={visitBilled}
           billedMoney={billedMoney}
           billedCurrency={billedCurrency}

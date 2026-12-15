@@ -45,6 +45,7 @@ export function QuickCheckoutModal({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [split, setSplit] = useState<{ enabled: boolean; state: SplitState | null } | null>(null);
   const [splitNote, setSplitNote] = useState<string | null>(null);
+  const [waiverSelected, setWaiverSelected] = useState(false);
   const titleId = useId();
   const descId = useId();
   const { panelRef, initialFocusRef: closeRef } = useDialogKeyboard<HTMLDivElement, HTMLButtonElement>({
@@ -120,7 +121,7 @@ export function QuickCheckoutModal({
   const [chartNote, setChartNote] = useState<string | null>(null);
   const chartRequested = useRef(false);
   useEffect(() => {
-    if (!open) { chartRequested.current = false; setChartNote(null); }
+    if (!open) { chartRequested.current = false; setChartNote(null); setWaiverSelected(false); }
   }, [open]);
   const openChartAndReview = useCallback((retry = false) => {
     if (chartRequested.current && !retry) return;
@@ -149,7 +150,7 @@ export function QuickCheckoutModal({
 
   const splitBill = split?.state?.ledger.bill ?? null;
   const splitActive = !loading && !!splitBill && !!split?.state;
-  const splitOffer = loading || !ctx ? null : splitOfferFor({
+  const splitOffer = loading || !ctx || waiverSelected ? null : splitOfferFor({
     splitEnabled: !!split?.enabled,
     billed: !!splitBill,
     canRecord: !!ctx.settlement?.canRecord,
@@ -223,6 +224,7 @@ export function QuickCheckoutModal({
             {ctx.settlement?.canRecord && (ctx.settlement.quotedAmountCents !== 0 || ctx.settlement.settledMethod) && (
               <AppointmentSettlementControls
                 initialFeeDraft={initialFeeDraft}
+                onWaiverSelected={setWaiverSelected}
                 onDraftObserved={(d) => { feeDraftRef.current = d; }}
                 initialMethod={initialMethod ?? (ctx.isOwner ? "paid_e_transfer" : undefined)}
                 currency={ctx.settlement.currency ?? null}
@@ -239,7 +241,7 @@ export function QuickCheckoutModal({
               />
             )}
             {chartNote && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{chartNote}</p>}
-            {cardNeedsChart && ctx.cardChartOpenable && (
+            {!waiverSelected && cardNeedsChart && ctx.cardChartOpenable && (
               <button type="button" onClick={() => openChartAndReview(true)}
                 className="inline-flex min-h-[44px] items-center justify-center self-start rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900">
                 Charge the saved card
@@ -248,7 +250,7 @@ export function QuickCheckoutModal({
             <p className="text-sm text-neutral-700 dark:text-neutral-300">
               {ctx.settlement?.canRecord && ctx.settlement.quotedAmountCents === 0 && !ctx.settlement.settledMethod ? "No payment due for this visit." : ctx.reason}
             </p>
-            {ctx.clientId && !ctx.retryable && (
+            {!waiverSelected && ctx.clientId && !ctx.retryable && (
               <Link
                 href={chartHref ?? `/clients/${ctx.clientId}?tab=sessions`}
                 className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
@@ -286,6 +288,7 @@ export function QuickCheckoutModal({
 
             <SessionPaymentPrepareCard
               initialFeeDraft={initialFeeDraft}
+              onWaiverSelected={setWaiverSelected}
               onDraftObserved={(d) => { feeDraftRef.current = d; }}
               initialMethod={initialMethod}
               sessionId={ctx.sessionId}

@@ -189,7 +189,7 @@ After PR #181 ships, the calendar appointment detail and the session payment car
 
 ## Dashboard fee-waiver checkout (synthetic studio only)
 
-Open checkout for a confirmed past appointment with a positive booked fee. Select Fee waived, then repeat on a separate test appointment by reducing the final fee to zero. In each case the first dialog shows **Finish visit and review fee waiver** and explains that confirmation follows. No confirmation button appears until the visit finishes. Verify that completing the visit records neither a settlement nor a Stripe attempt. Confirm the waiver with its required reason in the next dialog, reload, and verify Fee waived with no money collected.
+Open checkout for a confirmed, started appointment with a positive booked fee. Select **Waive fee**, then repeat on a separate appointment by reducing the final fee to zero. Check the original fee, $0 due, and required reason. Select **Finish & waive fee** once on the same screen. Verify the visit is completed and exactly one waiver records the original fee, zero final fee, and reason. No second checkout dialog or Stripe attempt appears. Repeat from an eligible started treatment chart. On completed visits, repeat from Dashboard, Calendar, and the session payment card using **Record waiver**. Reload and verify Fee waived with no money collected.
 
 ## Appointment completion + session-start smoke (PR #180)
 
