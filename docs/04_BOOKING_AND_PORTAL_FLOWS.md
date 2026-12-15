@@ -68,7 +68,7 @@ At a V6 studio with new-client admission open, a new client books on `/book/<slu
 
 Owner settings, all defaulting to today's behaviour:
 
-- **Intake** (`studios.booking_intake_policy`, Booking settings): before confirmation, after booking, or not asked online. When not asked online, a portal booking creates no intake and its confirmation email carries no intake link.
+- **Intake** (`studios.booking_intake_policy`, Booking settings): before confirmation, after booking, or not asked online. When not asked online, a portal booking creates no intake and its confirmation email carries no intake link, and opening the portal creates or requests none either. The portal still shows an intake that staff requested.
 - **Each consent form** (`consent_form_templates.booking_requirement`, Consent forms): before booking, after booking in the portal, or not part of booking. Card authorization belongs to the card step and photo consent is never required to book. An intake finished inside booking (`submitBookingIntakeAction`, which checks the booking session owns the intake) shows and requires only the treatment consents set to before booking; a deferred one stays outstanding in the portal. The standalone intake link still collects every live treatment consent.
 - **Card on file** (`studios.booking_card_policy`): disabled until the card field from the payments work lands, except that a studio which already required a card on file (`studio_payment_settings.require_card_on_file`, the studio-wide row first) starts at `required`. `booking_card_requirement_met` is the only gate; with `required`, the studio needs a live card authorization form or no first visit can be booked.
 

@@ -229,6 +229,20 @@ describe("holds", () => {
     expect((await hold(otherClient, startsAt(5, 14))).result).toBe("no_practitioner_available");
   });
 
+  it("accepts an \"Any available\" hold per practitioner only while capacity booking is on", async () => {
+    await adminQuery(`update public.studios set practitioner_capacity_enabled=true, practitioner_capacity_booking_enabled=true where id=$1`, [B.studioId]);
+    const t = startsAt(5, 10);
+    const first = await hold(B.clientId, t);
+    expect((await confirm(first.hold_id!, B.clientId)).result).toBe("created");
+    const another = await hold(otherClient, t);
+    expect(another.result).toBe("created");
+    expect((await adminQuery(`select public.release_public_booking_hold($1,$2) ok`, [another.hold_id, otherClient])).rows[0].ok).toBe(true);
+
+    // Constraint: with booking off the hold is studio-wide, so one booked practitioner fills the time.
+    await adminQuery(`update public.studios set practitioner_capacity_booking_enabled=false where id=$1`, [B.studioId]);
+    expect(["time_unavailable", "not_a_public_slot"]).toContain((await hold(otherClient, t)).result);
+  });
+
   it.each(["closed", "waitlist"] as const)("re-checks first-visit admission when the studio switches to %s after placing a hold", async (mode) => {
     await adminQuery(`update public.clients set awaiting_first_booking = true where id = $1`, [B.clientId]);
     const first = await hold(B.clientId, startsAt(5, 10));

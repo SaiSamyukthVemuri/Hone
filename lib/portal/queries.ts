@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import type { ClientPortalMessage } from "@/lib/types/database";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { generateCancellationToken } from "@/lib/booking/tokens";
@@ -49,6 +50,7 @@ export type PortalUpcomingAppointment = {
 export type PortalIntakeStatus =
   | { kind: "complete" }
   | { kind: "outstanding"; url: string }
+  | { kind: "not_requested" }
   | { kind: "unavailable" };
 
 export async function getPortalIdentity(
@@ -238,20 +240,23 @@ export async function getPortalIntakeStatus(
 ): Promise<PortalIntakeStatus> {
   const admin = createAdminClient();
 
-  const { data: latest, error: latestErr } = await admin
-    .from("client_intake_forms")
-    .select("id, status")
-    .eq("studio_id", studioId)
-    .eq("client_id", clientId)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (latestErr) {
+  const [{ data: latest, error: latestErr }, { data: studio, error: studioErr }] = await Promise.all([
+    admin
+      .from("client_intake_forms")
+      .select("id, status, requested_at")
+      .eq("studio_id", studioId)
+      .eq("client_id", clientId)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    admin.from("studios").select("booking_intake_policy").eq("id", studioId).maybeSingle(),
+  ]);
+  if (latestErr || studioErr) {
     console.error(
       JSON.stringify({
         event: "portal_intake_status_failed",
-        code: dbErrorCode(latestErr),
+        code: dbErrorCode(latestErr ?? studioErr),
         timestamp: new Date().toISOString(),
       }),
     );
@@ -259,6 +264,10 @@ export async function getPortalIntakeStatus(
   }
   if (latest && (latest.status === "submitted" || latest.status === "reviewed")) {
     return { kind: "complete" };
+  }
+  // Constraint: "Don't ask online" creates no intake on sign-in; only a staff request is shown.
+  if (parseBookingIntakePolicy(studio?.booking_intake_policy) === "not_requested" && !latest?.requested_at) {
+    return { kind: "not_requested" };
   }
 
   const ensured = await ensureIntakeForClient({
