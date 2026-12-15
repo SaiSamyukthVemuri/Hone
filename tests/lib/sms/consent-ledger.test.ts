@@ -336,6 +336,22 @@ describe("what Hone may say (Sam, 4 Dec 2026): never more than is true", () => {
 });
 describe("ordering comes from SQL, never from JavaScript milliseconds (CI flake on #1941)", () => {
   const SAME = "2026-12-05T10:00:00.123456+00:00";
+  it("orders a START on another number by ledger sequence within one millisecond", () => {
+    const verdict = (after: boolean) => {
+      const parsed = parseSmsPermissionFacts({
+        phone: P, purposes: ["appointment_reminders"], unworded_consent: false,
+        keywords: [
+          { sender: A, last_stop_at: "2026-12-01T10:00:00.123100Z", last_start_at: null, stop_stands: true, stop_wrote_row_stamp: true },
+          { sender: B, last_stop_at: null, last_start_at: "2026-12-01T10:00:00.123900Z", start_after_known_stops: after, start_after_row_stamp: true },
+        ],
+      })!;
+      expect(stopBlocks(parsed.keywords, A)).toBe(true);
+      return smsSendVerdict(parsed, { purpose: "appointment_reminders", sender: B, rowStopAt: "2026-12-01T10:00:00.123Z" });
+    };
+    expect(verdict(true)).toEqual({ ok: true });
+    expect(verdict(false)).toEqual({ ok: false, reason: "stopped" });
+  });
+
   it("the parser carries SQL's stop_stands / start_after_row_stamp / verified_after_* and they decide, not the times", () => {
     const parsed = parseSmsPermissionFacts({
       phone: P,
