@@ -106,3 +106,11 @@ it("clears the picked time when the month changes", async () => {
   await click(byLabel("Next month"));
   expect(details()).toBeNull();
 });
+
+it("labels the Month grid's columns with the weekday of the cells under them", async () => {
+  await click(byLabel("Month"));
+  const header = [...container.querySelectorAll('[data-testid="month-weekdays"] span')].map((s) => s.textContent);
+  const cells = [...container.querySelectorAll('[role="gridcell"]')].slice(0, 7);
+  expect(header).toHaveLength(7);
+  expect(cells.map((c) => c.getAttribute("aria-label")?.split(",")[0]?.slice(0, 3))).toEqual(header);
+});

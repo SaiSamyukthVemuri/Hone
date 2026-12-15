@@ -13,9 +13,11 @@ import { IntakeWizard } from "@/app/intake/[token]/IntakeWizard";
 import type { IntakeLoadResult } from "@/lib/intake/load-for-token";
 import { finishBookingAction } from "./actions";
 import { StepCard } from "../VisitShell";
+import { HoldSummary } from "./HoldSummary";
 
 type Consent = { id: string; title: string; body: string; templateHash: string };
 type IntakeReady = { expectedRevision: string | null; responses: Record<string, unknown> };
+type HeldVisit = { slug: string; title: string; when: string; expiresAt: string };
 
 function Tick({ name, label, checked, onChange }: { name: string; label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -28,6 +30,7 @@ function Tick({ name, label, checked, onChange }: { name: string; label: string;
 
 export function FinishSign({
   holdId,
+  hold = null,
   intake,
   consents,
   policy,
@@ -38,6 +41,7 @@ export function FinishSign({
   scopedFirstVisit = false,
 }: {
   holdId: string;
+  hold?: HeldVisit | null;
   intake: IntakeLoadResult | null;
   consents: Consent[];
   policy: string | null;
@@ -106,6 +110,12 @@ export function FinishSign({
   if (booked) {
     return (
       <StepCard title="You're booked." eyebrow="Confirmed">
+        {hold ? (
+          <div data-testid="booking-confirmed-visit">
+            <p className="font-semibold">{hold.title}</p>
+            <p className="text-sm text-fg-muted">{hold.when}</p>
+          </div>
+        ) : null}
         <p className="text-sm">
           {booked.serviceName} is confirmed. Nothing was charged today.
           {booked.confirmationEmailStatus === "sent" && booked.confirmationEmail ? ` We sent the details to ${booked.confirmationEmail}.` : ""}
@@ -127,6 +137,9 @@ export function FinishSign({
 
   return (
     <>
+      {hold ? (
+        <HoldSummary slug={hold.slug} holdId={holdId} title={hold.title} when={hold.when} expiresAt={hold.expiresAt} scopedFirstVisit={scopedFirstVisit} />
+      ) : null}
       {needsIntake ? (
         <StepCard title={scopedFirstVisit ? "Time reserved. Finish your intake to confirm." : "Your intake"}>
           <p className="text-sm text-fg-muted">Answer once for this studio. Your practitioner reviews it before your visit.</p>

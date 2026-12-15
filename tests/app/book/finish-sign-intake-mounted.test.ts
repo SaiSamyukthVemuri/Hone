@@ -9,6 +9,7 @@ const calls = vi.hoisted(() => ({ finish: vi.fn(), save: vi.fn(), submitIntake: 
 vi.mock("@/app/book/[slug]/visit/finish/actions", () => ({ finishBookingAction: calls.finish }));
 vi.mock("@/app/intake/[token]/actions", () => ({ saveIntakeStepAction: calls.save, submitIntakeAction: calls.submitIntake }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/app/portal/rebook-actions", () => ({ releasePortalHoldAction: vi.fn() }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -118,6 +119,38 @@ it.each([
     expect(payload.get("sms_phone_fingerprint")).toBe(sms ? "synthetic-fingerprint" : null);
     expect(payload.get("marketing_analytics_consent")).toBe(firstBooking ? "false" : null);
     expect(payload.get("referral_source")).toBe(sms ? "instagram" : null);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("replaces the reserved-time banner with the confirmed visit once booked", async () => {
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  calls.finish.mockReset().mockResolvedValue({
+    ok: true, serviceName: "Synthetic consult", manageUrl: "/manage/synthetic", confirmationEmail: null,
+    confirmationEmailStatus: null, confirmationEmailQueued: false,
+  });
+  try {
+    await act(async () => root.render(createElement(FinishSign, {
+      holdId: "synthetic-hold",
+      hold: { slug: "synthetic", title: "Synthetic consult", when: "Tue, Dec 15 · 4:00 p.m. · New York", expiresAt: new Date(Date.now() + 600_000).toISOString() },
+      intake: null, consents: [], policy: null, clientName: "Test client", reminders: null, dueLine: "$0 due today", scopedFirstVisit: true,
+    })));
+    expect(host.querySelector('[data-testid="booking-hold"]')?.textContent).toContain("Time reserved");
+    await act(async () => {
+      host.querySelector<HTMLInputElement>('input[name="accuracy"]')!.click();
+      const signature = host.querySelector('input[autocomplete="name"]')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(signature, "Test client");
+      signature.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => [...host.querySelectorAll("button")].find((item) => item.textContent?.trim() === "Confirm appointment")!.click());
+    expect(host.textContent).toContain("You're booked.");
+    expect(host.querySelector('[data-testid="booking-hold"]')).toBeNull();
+    expect(host.textContent).not.toContain("Time reserved");
+    expect(host.textContent).not.toContain("Change time");
+    expect(host.querySelector('[data-testid="booking-confirmed-visit"]')?.textContent).toContain("Tue, Dec 15 · 4:00 p.m. · New York");
   } finally {
     act(() => root.unmount());
     host.remove();

@@ -18,7 +18,6 @@ import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
 import { clientDisplayName, type ClientIdentityFields } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { VisitShell, StepCard } from "../VisitShell";
-import { HoldSummary } from "./HoldSummary";
 import { FinishSign } from "./FinishSign";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -103,16 +102,14 @@ export default async function FinishPage({
 
   return (
     <VisitShell studioName={studio.name} signedInName={displayName} showPortalLink={!scoped}>
-      <HoldSummary
-        slug={slug}
-        holdId={hold.id}
-        title={quote.serviceName ?? "Appointment"}
-        when={`${formatWhen(hold.startsAt, studio.timezone)} · ${cityFromTimeZone(studio.timezone)}`}
-        expiresAt={hold.expiresAt}
-        scopedFirstVisit={scoped}
-      />
       <FinishSign
         holdId={hold.id}
+        hold={{
+          slug,
+          title: quote.serviceName ?? "Appointment",
+          when: `${formatWhen(hold.startsAt, studio.timezone)} · ${cityFromTimeZone(studio.timezone)}`,
+          expiresAt: hold.expiresAt,
+        }}
         intake={intake}
         consents={consents}
         policy={policy || null}
