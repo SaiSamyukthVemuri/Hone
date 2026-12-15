@@ -128,6 +128,8 @@ type PortalBookingContext = {
   clientName: string;
   clientPreferredName: string | null;
   clientEmail: string | null;
+  // Security: true when the typed address is a client's; told only to that address.
+  returningClientMatch?: boolean;
   clientPhone: string | null;
   clientSmsConsentAt: string | null;
   clientSmsOptedOutAt: string | null;
@@ -155,7 +157,7 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at, awaiting_first_booking${scoped ? ", pending_email" : ""}`)
+      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at, awaiting_first_booking${scoped ? ", pending_email, first_visit_match_client_id" : ""}`)
       .eq("id", clientId)
       .eq("studio_id", studioId)
       .maybeSingle(),
@@ -171,6 +173,7 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
     archived_at: string | null;
     awaiting_first_booking?: boolean | null;
     pending_email?: string | null;
+    first_visit_match_client_id?: string | null;
   } | null;
   if (clientErr) {
     logRebookError("portal_rebook_client_lookup_failed", {
@@ -220,6 +223,7 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
       clientName: ((clientRow.name as string | null) ?? "").trim() || "Client",
       clientPreferredName: clientRow.preferred_name ?? null,
       clientEmail: (clientRow.email as string | null) ?? clientRow.pending_email ?? null,
+      returningClientMatch: scoped && clientRow.email == null && clientRow.first_visit_match_client_id != null,
       clientPhone: (clientRow.phone as string | null) ?? null,
       clientSmsConsentAt: (clientRow.sms_consent_at as string | null) ?? null,
       clientSmsOptedOutAt: (clientRow.sms_opted_out_at as string | null) ?? null,
@@ -780,6 +784,7 @@ export async function bookAnotherAppointmentAction(
             intakeUrl: intake?.url ?? null,
             treatmentTimeLine,
             appBaseUrl: appOrigin,
+            returningClientMatch: resolved.ctx.returningClientMatch === true,
           }),
       );
       status = result.ok ? "sent" : "failed";
