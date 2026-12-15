@@ -12,6 +12,12 @@ describe("profile header (HON-69 phase 1)", () => {
     for (let i = 0; i < order.length; i++) expect(order[i], String(i)).toBeGreaterThan(i === 0 ? -1 : order[i - 1]!);
     expect(HEADER.slice(HEADER.indexOf("<BookAppointment"), HEADER.indexOf("View statement"))).toMatch(/\{isOwner && \(/);
   });
+  it("links to the existing archive or restore controls without submitting a change", () => {
+    const editor = readFileSync("app/(app)/clients/[id]/edit/page.tsx", "utf8");
+    expect(HEADER).toContain('href={`/clients/${client.id}/edit#client-archive`}');
+    expect(HEADER).toContain('client.archived_at ? "Unarchive client" : "Archive client"');
+    expect(editor).toMatch(/<section id="client-archive"[\s\S]*?<UnarchiveClientForm[\s\S]*?<ArchiveClientControl/);
+  });
   it("the subline says Client profile, or Archived client, after any pronouns", () => {
     expect(HEADER).toMatch(/\{client\.pronouns && <span>\{client\.pronouns\} · <\/span>\}/);
     expect(HEADER).toMatch(/client\.archived_at \? "Archived client" : "Client profile"/);
