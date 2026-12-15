@@ -129,7 +129,20 @@ describe("link_first_visit_to_verified_client", () => {
     }
   });
 
-  it("links nothing for another client, an archived client, or an isolated client", async () => {
+  it("links a later visit to a client the inline flow created, once that client signs in verified", async () => {
+    const email = `inline-${randomUUID().slice(0, 8)}@example.test`;
+    const first = await start(email, startsAt(5, 10));
+    expect((await confirm(first)).result).toBe("created");
+    expect(await clientRow(first.client_id!)).toMatchObject({ email, pending_email: null });
+    const later = await start(email, startsAt(6, 10));
+    expect(await clientRow(later.client_id!)).toMatchObject({ email: null, pending_email: email, first_visit_match_client_id: first.client_id });
+    const c = await confirm(later);
+    expect(await link(first.client_id!)).toEqual([{ isolated_client_id: later.client_id, result: "linked" }]);
+    const appt = await adminQuery(`select client_id from public.appointments where id = $1`, [c.appointment_id]);
+    expect(appt.rows).toEqual([{ client_id: first.client_id }]);
+  });
+
+  it("links nothing for another client, an archived client, or a duplicate that only typed the address", async () => {
     const s = await start(existingEmail);
     await confirm(s);
     const stranger = (await adminQuery(`insert into public.clients (studio_id, name, email) values ($1,'Synthetic Stranger', $2) returning id`, [B.studioId, `x-${randomUUID().slice(0, 8)}@example.test`])).rows[0].id as string;

@@ -50,8 +50,7 @@ begin
   select e.id into new.first_visit_match_client_id
     from public.clients e
    where e.studio_id = new.studio_id and e.id <> new.id
-     and e.normalized_email = lower(btrim(new.pending_email))
-     and e.first_visit_isolated_at is null;
+     and e.normalized_email = lower(btrim(new.pending_email));
   return new;
 end;
 $$;
@@ -62,7 +61,9 @@ create trigger clients_first_visit_match
 
 -- Outcomes per matched isolated client: linked, booking_in_progress (an open hold;
 -- linked at a later sign-in) or needs_staff (money or clinical records; never moved).
--- p_client_id must be the verified, active, non-isolated client of a full portal session.
+-- p_client_id must be the verified, active client of a full portal session that holds the
+-- address. An inline-created client who verified that address qualifies; a duplicate
+-- that only typed a taken address (email null, pending_email set) never does.
 create function public.link_first_visit_to_verified_client(p_studio_id uuid, p_client_id uuid)
 returns table (isolated_client_id uuid, result text)
 language plpgsql security definer set search_path = '' as $$
@@ -74,7 +75,7 @@ begin
   select c.normalized_email into v_email
     from public.clients c
    where c.id = p_client_id and c.studio_id = p_studio_id
-     and c.archived_at is null and c.first_visit_isolated_at is null
+     and c.archived_at is null and c.email is not null
    for update;
   if v_email is null then return; end if;
 
@@ -125,7 +126,7 @@ update public.clients i
   from public.clients e
  where i.first_visit_isolated_at is not null and i.pending_email is not null
    and i.first_visit_match_client_id is null
-   and e.studio_id = i.studio_id and e.id <> i.id and e.first_visit_isolated_at is null
+   and e.studio_id = i.studio_id and e.id <> i.id
    and e.normalized_email = lower(btrim(i.pending_email));
 
 revoke all on function public.clients_first_visit_match() from public, anon, authenticated, service_role;

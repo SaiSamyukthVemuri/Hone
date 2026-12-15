@@ -24,8 +24,8 @@ describe("0495 first-visit returning-client link", () => {
     for (const grant of sql.match(/^grant [^;]*;/gm) ?? []) expect(grant).toMatch(/ to service_role;$/);
   });
 
-  it("links only a verified, active, non-isolated client's own isolated bookings for the same address", () => {
-    expect(link).toMatch(/c\.archived_at is null and c\.first_visit_isolated_at is null/);
+  it("links only a verified, active client that holds the address to its own isolated bookings", () => {
+    expect(link).toMatch(/c\.archived_at is null and c\.email is not null/);
     expect(link).toMatch(/c\.first_visit_match_client_id = p_client_id/);
     expect(link).toMatch(/lower\(btrim\(c\.pending_email\)\) = v_email/);
     expect(link).toMatch(/c\.studio_id = p_studio_id/);
