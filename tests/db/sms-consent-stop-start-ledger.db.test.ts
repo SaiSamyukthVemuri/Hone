@@ -241,6 +241,8 @@ describe("STOP and START keyed (sender number, client phone)", () => {
     await consent(S, c.id);
     await keyword(A_NUM, c.e164, "stop");
     expect(await keyword(B_NUM, c.e164, "start")).toBe("restored");
+    const ledger = await adminQuery("select public.sms_send_permission_facts($1, $2) as f", [S.studioId, c.e164]);
+    expect(ledger.rows[0].f.keywords).toContainEqual(expect.objectContaining({ sender: B_NUM, start_after_known_stops: true }));
     expect(await verdict(S, c.e164, "appointment_reminders", B_NUM)).toEqual({ ok: true });
     expect(await verdict(S, c.e164, "appointment_reminders", A_NUM)).toEqual({ ok: false, reason: "stopped" });
     expect(await keyword(B_NUM, c.e164, "start")).toBe("noop");
