@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import {
-  CheckoutFeeFields, checkoutDraftAmount, isReceivedMethod, useCheckoutFeeDraft,
+  CheckoutFeeFields, WaiverFeeFields, checkoutDraftAmount, isReceivedMethod, useCheckoutFeeDraft, waivedVisitData,
   writeFeeAdjustment, type CheckoutFeeDraft,
 } from "@/components/checkout-fee-fields";
 import { useRouter } from "next/navigation";
@@ -11,6 +11,7 @@ import {
   recordAppointmentSettlementAction,
   supersedeAppointmentSettlementAction,
   waiveAppointmentFeeAction,
+  finishVisitAndWaiveFeeAction,
   type SettlementActionResult,
 } from "@/app/(app)/appointment-settlement-actions";
 import {
@@ -27,11 +28,13 @@ type Props = {
   initialFeeDraft?: CheckoutFeeDraft;
   feeDraft?: CheckoutFeeDraft;
   onDraftObserved?: (draft: CheckoutFeeDraft | undefined) => void;
+  onWaiverSelected?: (selected: boolean) => void;
   onFeeChange?: (draft: CheckoutFeeDraft) => void;
   stripeForm?: ReactNode;
   stripeUnavailable?: string;
   currency?: PaymentCurrency | null;
   preparingCard?: boolean;
+  finishVisit?: boolean;
   appointmentId: string;
   isOwner: boolean;
   settledMethod?: SettlementMethod | null;
@@ -50,11 +53,13 @@ export function AppointmentSettlementControls({
   initialFeeDraft,
   feeDraft,
   onDraftObserved,
+  onWaiverSelected,
   onFeeChange,
   stripeForm,
   stripeUnavailable,
   currency = null,
   preparingCard = false,
+  finishVisit = false,
   settledMethod = null,
   settledId = null,
   settledAmountCents = null,
@@ -75,12 +80,15 @@ export function AppointmentSettlementControls({
       : "",
   );
   const [note, setNote] = useState("");
+  const [waiverReason, setWaiverReason] = useState(initialMethod === "waived" && initialFeeDraft && checkoutDraftAmount(initialFeeDraft.finalFee) === 0 ? initialFeeDraft.reason : "");
   const [localDraft, setLocalDraft] = useCheckoutFeeDraft(isOwner ? defaultAmountCents : null, initialFeeDraft);
   const draft = feeDraft ?? localDraft;
   useEffect(() => { onDraftObserved?.(draft); });
   const changeDraft = onFeeChange ?? setLocalDraft;
   const finalCents = draft ? checkoutDraftAmount(draft.finalFee) : null;
   const zeroWaiver = Boolean(draft && finalCents === 0);
+  const waiverSelected = !settledMethod && (open === "waived" || zeroWaiver);
+  useEffect(() => { onWaiverSelected?.(waiverSelected); }, [onWaiverSelected, waiverSelected]);
   const receivedCents = draft ? checkoutDraftAmount(draft.received ?? draft.finalFee) : parseAmountToCents(amount);
 
   if (settledMethod) {
@@ -126,17 +134,42 @@ export function AppointmentSettlementControls({
 
   const submit = (method: SettlementMethod) => {
     setError(null);
+    if (method === "waived" || zeroWaiver) {
+      if (!isOwner || !draft || draft.referenceCents <= 0) {
+        setError("The original fee could not be confirmed. Reopen checkout before waiving it.");
+        return;
+      }
+      const reason = method === "waived" ? waiverReason : draft.reason;
+      if (!reason.trim()) {
+        setError("Enter a reason for the fee waiver.");
+        return;
+      }
+      const data = waivedVisitData(appointmentId, { ...draft, reason, finalFee: "0.00", received: null });
+      startTransition(async () => {
+        try {
+          const result = finishVisit ? await finishVisitAndWaiveFeeAction(data) : await waiveAppointmentFeeAction(data);
+          if (!result.ok) {
+            setError("error" in result ? result.error : result.message);
+            if ("completed" in result && result.completed) router.refresh();
+            return;
+          }
+          setOpen(null);
+          router.refresh();
+          if (onRecorded) {
+            try { await onRecorded(); } catch { }
+          }
+        } catch {
+          setError("Could not verify the waiver. Refresh checkout before retrying.");
+        }
+      });
+      return;
+    }
     if (draft && (finalCents === null || (finalCents !== draft.referenceCents && !draft.reason.trim()))) {
       setError(finalCents === null ? "Enter a valid final fee." : "Enter a reason for the adjusted fee.");
       return;
     }
-    const operation = zeroWaiver ? "waived" : method;
-    if (operation === "waived" && !(draft?.reason.trim() && zeroWaiver) && !note.trim()) {
-      setError("Enter a reason for the fee waiver.");
-      return;
-    }
-    const cents = zeroWaiver ? draft!.referenceCents
-      : draft && !isReceivedMethod(operation) ? finalCents : receivedCents;
+    const operation = method;
+    const cents = draft && !isReceivedMethod(operation) ? finalCents : receivedCents;
     if (isReceivedMethod(operation) && (cents === 0 || (cents !== null && finalCents !== null && cents > finalCents))) {
       setError("Enter a positive amount received up to the final fee. Choose Still owes if nothing was received.");
       return;
@@ -151,13 +184,8 @@ export function AppointmentSettlementControls({
     if (draft && finalCents !== null) writeFeeAdjustment(fd, draft, finalCents);
     if (note.trim()) fd.set("note", note.trim());
     startTransition(async () => {
-      let r: SettlementActionResult;
-      if (operation === "waived") {
-        r = await waiveAppointmentFeeAction(fd);
-      } else {
-        fd.set("method", operation);
-        r = await recordAppointmentSettlementAction(fd);
-      }
+      fd.set("method", operation);
+      const r: SettlementActionResult = await recordAppointmentSettlementAction(fd);
       if (r.ok) {
         setOpen(null);
         router.refresh();
@@ -185,15 +213,17 @@ export function AppointmentSettlementControls({
         method={open ?? (stripeForm ? "stripe" : null)}
         onSelect={method => {
           setError(null);
+          if (method === "waived" && open !== "waived") setWaiverReason(zeroWaiver ? draft?.reason ?? "" : "");
           setOpen(method === "stripe" ? null : method);
         }}
         isOwner={isOwner}
+        waiverOnly={finishVisit}
         showStripe={Boolean(stripeForm || stripeUnavailable)}
         stripeUnavailable={stripeUnavailable}
         disabled={pending || preparingCard}
       />
       {stripeForm && <div hidden={pending || open !== null} className="mt-3">{stripeForm}</div>}
-      {(!stripeForm || open !== null) && (
+      {!finishVisit && open !== "waived" && !zeroWaiver && (!stripeForm || open !== null) && (
         <p data-testid="settlement-received-rule" className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">
           External payments are recorded by the studio. Hone does not collect or verify them.
           Record an external payment once the money arrives. An insurance claim stays outstanding until payment is received.
@@ -208,15 +238,15 @@ export function AppointmentSettlementControls({
 
       {open && (
         <div className="mt-3 flex flex-col gap-2">
-          {draft ? (
+          {open === "waived" ? (
+            draft ? <WaiverFeeFields referenceCents={draft.referenceCents} reason={waiverReason}
+              onReasonChange={setWaiverReason} currency={currency} disabled={pending} />
+              : <p role="status" className="text-sm">The original fee could not be confirmed. Reopen checkout before waiving it.</p>
+          ) : draft ? (
             <CheckoutFeeFields draft={draft} onChange={changeDraft} currency={currency}
               showReceived={isReceivedMethod(open)} disabled={pending} />
           ) : <label className="text-xs text-neutral-700 dark:text-neutral-300">
-            {open === "waived"
-              ? "Amount waived"
-              : open === "still_owes"
-                ? "Amount still owed"
-                : "Amount collected"}
+            {open === "still_owes" ? "Amount still owed" : "Amount collected"}
             <input
               inputMode="decimal"
               value={amount}
@@ -226,18 +256,18 @@ export function AppointmentSettlementControls({
               className="mt-1 block w-40 rounded-md border border-neutral-300 px-2 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
             />
           </label>}
-          <label className="text-xs text-neutral-700 dark:text-neutral-300">
-            {open === "waived" && !zeroWaiver ? "Reason for fee waiver (kept internal)" : "Note (optional, kept internal)"}
+          {open !== "waived" && !zeroWaiver && <label className="text-xs text-neutral-700 dark:text-neutral-300">
+            Note (optional, kept internal)
             <input
               value={note}
-              required={open === "waived" && !zeroWaiver}
               maxLength={500}
               disabled={pending}
               data-testid="settlement-note"
               onChange={(e) => setNote(e.target.value)}
               className="mt-1 block w-full rounded-md border border-neutral-300 px-2 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
             />
-          </label>
+          </label>}
+          {zeroWaiver && open !== "waived" && <p className="text-xs text-neutral-600 dark:text-neutral-400">No payment will be taken.</p>}
           <div>
             <button
               type="button"
@@ -246,7 +276,7 @@ export function AppointmentSettlementControls({
               onClick={() => submit(open)}
               className="inline-flex min-h-[44px] items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
             >
-              {pending ? "Recording..." : open === "waived" || zeroWaiver ? "Confirm fee waiver" : open === "still_owes" ? "Record amount owed" : confirmPaymentLabel}
+              {pending ? "Recording..." : open === "waived" || zeroWaiver ? (finishVisit ? "Finish & waive fee" : "Record waiver") : open === "still_owes" ? "Record amount owed" : confirmPaymentLabel}
             </button>
           </div>
         </div>

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CopyButton } from "@/components/copy-button";
 import { PendingLink } from "@/components/pending-link";
 import { PROFILE_TEXT_ACTION, ProfileKeyValue, ProfilePanel } from "@/components/profile-panel";
 
@@ -51,10 +52,13 @@ export function ClientInformationPanel({
             </a>
           )}
           {phone && (
-            <a href={telHref(phone)} className="inline-flex min-h-[28px] items-center gap-2 hover:underline">
-              <PhoneIcon />
-              {phone}
-            </a>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-1">
+              <a href={telHref(phone)} className="inline-flex min-h-[28px] min-w-0 flex-1 items-center gap-2 [overflow-wrap:anywhere] hover:underline">
+                <PhoneIcon />
+                <span className="min-w-0">{phone}</span>
+              </a>
+              <CopyButton value={phone} ariaLabel="Copy phone number" variant="quiet" size="sm" revealOnFail />
+            </div>
           )}
           {address && (
             <p className="inline-flex items-start gap-2 whitespace-pre-wrap [overflow-wrap:anywhere]">
