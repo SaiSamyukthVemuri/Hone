@@ -53,7 +53,7 @@ export default async function TextMessagingSetupPage() {
     tollFree !== null &&
     pickerProviderKind(process.env) !== null &&
     (tollFree.status === "awaiting_verification" ||
-      (tollFree.status === "active" && (reading.approval === "rejected" || reading.approval === "needs_changes")));
+      (tollFree.status === "active" && (reading.approval === "rejected" || reading.approval === "needs_changes" || reading.approval === "pending")));
   const canSubmitVerification = ["not_filed", "needs_changes", "rejected", "unknown"].includes(reading.approval);
   const profile = verificationOpen ? await createCustomerProfileStore(admin).read(studio.id) : null;
   const profileStatus = profile && profile !== "error" ? profile.status : null;

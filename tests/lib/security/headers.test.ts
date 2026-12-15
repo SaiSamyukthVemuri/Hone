@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildContentSecurityPolicy,
+  senderVerificationHeaders,
   buildGlobalSecurityHeaders,
   buildTokenRoutePrivacyHeaders,
 } from "@/lib/security/headers";
@@ -35,6 +36,17 @@ describe("buildGlobalSecurityHeaders", () => {
   it("includes X-Content-Type-Options: nosniff", () => {
     const h = findHeader(headers, "X-Content-Type-Options");
     expect(h?.value).toBe("nosniff");
+  });
+  it("delegates the camera only on a full verification document and retains all other denials", async () => {
+    const { readFileSync } = await import("node:fs");
+    const global = findHeader(headers, "Permissions-Policy")!.value;
+    expect(senderVerificationHeaders()).toEqual([{
+      key: "Permissions-Policy",
+      value: global.replace('camera=("https://*.withpersona.com")', 'camera=(self "https://inquiry.withpersona.com")'),
+    }]);
+    const config = readFileSync("next.config.ts", "utf8");
+    expect(config).toMatch(/source: "\/settings\/integrations\/text-messaging",\s*headers: senderVerificationHeaders\(\)/);
+    expect(config.indexOf("headers: senderVerificationHeaders()")).toBeGreaterThan(config.indexOf("headers: GLOBAL_SECURITY_HEADERS"));
   });
   it("global Referrer-Policy is strict-origin-when-cross-origin", () => {
     const h = findHeader(headers, "Referrer-Policy");
