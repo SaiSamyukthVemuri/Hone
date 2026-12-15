@@ -38,6 +38,9 @@ describe("old records render without empty labels", () => {
       probeLine: null,
       toleranceLine: null,
       reactionLine: null,
+      mode: "Thermolysis",
+      technique: null,
+      intensity: null,
     });
     expect(s.watchLines).toEqual([]);
     expect(s.nextSessionNote).toBeNull();

@@ -29,6 +29,14 @@ earlier document.)*
 
 ---
 
+## Interface copy
+
+Use plain labels such as “Upper lip” for stored area codes. Keep the original
+values in records. Never use em dashes in interface copy or as placeholders.
+Aim for two lines or fewer per helper at its intended width. Move optional
+explanations into a disclosure. Keep essential warnings, consent, clinical
+instructions and payment details visible in full. Never truncate to fit.
+
 ## How to read this file
 
 | Tag | Meaning | May an agent act on it? |

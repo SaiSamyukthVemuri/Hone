@@ -49,7 +49,23 @@ Every release PR whose merge will not be record-only adds **one** file,
   `-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)`;
   one with neither is refused. Any schema app code uses, now or later, is
   apply-first. Migrations already on main at or below 0454 are exempt when edited,
-  even if not yet applied.
+  even if not yet applied. A file for a version that `docs/production/migration-state.json`
+  declares already applied (at or below `hosted_migration_max` at both the head and the
+  merge base, not in any `unhosted_below`, not in `hosted_without_repo_file`) is exempt too:
+  its bytes are frozen, so it cannot gain a header (operator-approved, 12 Dec 2026).
+  A third value, `"deploy_first_compatible"`, goes with the header
+  `-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)`
+  on a NEW migration, and needs `deploy_first_compatible_proofs`:
+  `{"old_app_new_schema": [...], "new_app_old_schema": [...], "partial_rollout": [...], "app_rollback_after_apply": [...], "consent": [...], "stop_suppression": [...]}`,
+  each a list of test files a runner collects (`tests/**/*.test.ts` outside
+  `tests/db/`, `tests/db/**/*.db.test.ts`, or `*.spec.ts` under `e2e/`,
+  `e2e-mobile/`, `e2e-payment/` or `e2e-google/`) that exist at the PR head;
+  each kind names a file whose content mentions the migration's version. The
+  header must be that one line exactly. `consent` and
+  `stop_suppression` are required whenever a migration in the PR touches SMS or
+  consent objects. A migration version already on main may only tighten its
+  ORDER class (to apply-first); it never loosens, and never becomes
+  deploy-first-compatible.
   An apply-first PR then needs a signed `hone/production-apply` status on its head
   SHA before the `production apply evidence` check passes (see `CLAUDE.md` §2,
   *Deploy before apply*). Receipts merged before this field (2026-12-11) may
@@ -131,3 +147,50 @@ not the deletion that keeps the record honest. It is A3: after the refresh,
 every runtime-bearing merge at or before the new recorded HEAD must be at or
 before the pin, or A3 fails. A5 and A7 then count only merges after the new
 recorded HEAD.
+
+## Automated refresh
+
+`.github/workflows/production-record-refresh.yml` writes this refresh so that
+nobody has to watch A7. It is due at **6** receipt-covered merges after the
+recorded HEAD, or once the oldest has waited **48h** of wall-clock time, so the
+PR is open well before A7's hard bound of 8 merges or 72h. Record-only merges,
+the refresh's own included, are never counted.
+
+- `scripts/production-record/refresh.mjs` reads the batch from git alone and
+  writes the refresh in this file's conventions: the reconciliation row, the
+  Current Git branch HEAD, the runtime-bearing pin and its `At` bullet (only if
+  runtime shipped), the evidence row from GitHub's Vercel commit status, one
+  changelog row per new PR, and the deletion of the batch's receipts. A receipt
+  for a merge outside the batch is kept. It claims nothing about migration apply
+  state, which stays in the migration ledger.
+- Nothing is published unless the canonical guard and the receipt guard pass,
+  in enforce mode, on the exact tree the PR will carry.
+- There is only ever one refresh PR, from `automation/production-record-refresh`.
+  An open one is left alone while it is still valid; it is regenerated only if it
+  no longer merges cleanly, or if main would still be due after it merged, and
+  closed if a refresh merged without it. Pushes are leased, so a concurrent writer
+  makes the run fail rather than be overwritten, and the next run redoes it.
+- It never merges. The PR goes through review, required checks and branch
+  protection like any record PR, and it adds no review requirement: it has the
+  hand-made refresh title (`docs(production): batched record refresh #A through
+  #B`), touches only `docs/production/`, and merges under the routine policy once
+  the required checks are green and a Codex review of its exact head is clean.
+  Codex reviews it when it opens; a regeneration moves the head, so whoever
+  merges comments `@codex review` for the new head, as for a hand-made refresh.
+  The PR's author is the App, not a person.
+- It stops and fails visibly, for a person to refresh by hand, when the batch
+  holds a two-parent merge, a merge without a receipt, a commit GitHub did not
+  merge, or a pin bullet in a shape it does not rewrite.
+- Before it absorbs a receipt it checks it against its merge, as A5 does: the
+  `runtime` flag against the merge's own diff (using the guard's deployed
+  decision in `scripts/production-record/deployed.mjs`, the one map both read),
+  the declared migrations against the files the merge adds, the PR number, and
+  any `merge` SHA. A mismatch blocks the refresh. This matters because once the
+  record moves past a merge, the guard's A5 range no longer reaches it, so a
+  wrong `runtime: true` would otherwise pin a test-only commit and delete the
+  receipt that showed the error.
+
+Until the GitHub App is configured (repository variable `RECORD_REFRESH_APP_ID`,
+secret `RECORD_REFRESH_APP_KEY`), the workflow plans, renders and verifies, and
+publishes nothing. A hand-made refresh still works exactly as above; the
+workflow then closes or rebuilds its own PR on the next run.

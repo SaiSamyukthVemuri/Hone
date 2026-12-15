@@ -6,6 +6,8 @@ const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const TTT = read("components/treatment-time-card.tsx");
 const TIMELINE = read("components/client-appointment-timeline.tsx");
 const CLIENT_PAGE = read("app/(app)/clients/[id]/page.tsx");
+// The Sessions tab body moved from page.tsx into SessionsTab; page.tsx mounts it.
+const SESSIONS_TAB = read("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx");
 const SESSION_PAGE = read("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx");
 const INFO_CARD = read("components/session-performer-line.tsx");
 const ATTACHMENT = read("components/treatment-plan-attachment.tsx");
@@ -35,11 +37,13 @@ describe("3 + 4. collapsible session groups", () => {
       /cancelledGroup\.rows\.push\(\.\.\.noShowGroup\.rows\);/,
     );
   });
-  it("history is unified (PR #197): timeline History group + walk-in fallback only", () => {
-    expect(CLIENT_PAGE).not.toMatch(/>All sessions</);
-    expect(CLIENT_PAGE).not.toMatch(/>\s*Session history/);
-    expect(CLIENT_PAGE).toMatch(/Sessions without an appointment/);
-    expect(CLIENT_PAGE).toMatch(/sess\.appointment_id == null/);
+  it("charted appointments and walk-ins share the treatment timeline", () => {
+    for (const src of [CLIENT_PAGE, SESSIONS_TAB]) {
+      expect(src).not.toMatch(/>All sessions</);
+      expect(src).not.toMatch(/>\s*Session history/);
+    }
+    expect(SESSIONS_TAB).toMatch(/timeline\.rows\.map\(\(row\) => <TreatmentRow/);
+    expect(CLIENT_PAGE).toMatch(/planSessionTimeline\(sessions, appointmentTimeline, visitNowMs, sp\.sessions_page\)/);
   });
 });
 describe("7 + 8. plan card and price wording", () => {
@@ -53,8 +57,11 @@ describe("7 + 8. plan card and price wording", () => {
   it("PR #198: the price block left the session header entirely", () => {
     expect(INFO_CARD).not.toMatch(/Price paid/);
     expect(INFO_CARD).not.toMatch(/Add session price/);
-    expect(CLIENT_PAGE).toMatch(/Session price \$\{formatPrice/);
+    expect(SESSIONS_TAB).toMatch(/Recorded session price <span[^>]*>\{recordedPrice\}/);
+    expect(SESSIONS_TAB).toMatch(/isOwner && session\?\.price_paid_cents != null/);
+    expect(CLIENT_PAGE).toMatch(/<SessionsTab[\s\S]*?formatPrice=\{formatPrice\}/);
     expect(CLIENT_PAGE).not.toMatch(/\)\} paid`/);
+    expect(SESSIONS_TAB).not.toMatch(/\)\} paid`/);
   });
 });
 describe("11. birthday year", () => {

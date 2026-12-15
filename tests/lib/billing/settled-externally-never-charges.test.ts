@@ -319,11 +319,13 @@ describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
     expect(res.message).not.toMatch(/settled_externally|PGRST|supabase|57014/i);
   });
 
-  it("NEGATIVE CONTROL — bypassing the new branch turns the Stripe spy red", async () => {
-    // The same harness, the same fixture, the same refusal SITUATION — but the
-    // RPC reports a result the caller does not recognise, which is precisely
-    // the pre-repair behaviour. If this did NOT reach Stripe, every assertion
-    // above would be passing for some unrelated reason.
+  it("a claim result the caller does not recognise no longer reaches Stripe (HON-255)", async () => {
+    // The same harness, the same fixture, the same refusal SITUATION, but the
+    // RPC reports a result the caller does not recognise. Before HON-255 this
+    // fell through to paymentIntents.create, which was the shape of the
+    // settled_externally defect. The runner now proceeds only on "claimed" or
+    // an "already_pending" it reconciles, so an unknown result charges nothing.
+    // The CONTROL below shows the same harness does reach Stripe for "claimed".
     h.bypassRepair = true;
     const res = await runSessionPaymentCharge({
       attemptId: ATTEMPT,
@@ -331,17 +333,10 @@ describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
       practitionerId: PRACTITIONER,
     });
 
-    // THE SPY WENT RED. The card was charged for a visit already settled.
-    expect(h.stripeCalls).toContain("paymentIntents.create");
-
-    // AND THIS IS THE REPORTED SYMPTOM, REPRODUCED EXACTLY. The Stripe reach
-    // throws inside the executor, which cannot classify it, so the practitioner
-    // is told the charge needs manual review — for a visit that was never
-    // chargeable, after a card call that should never have happened. That is
-    // the shape of the defect this repair removes.
+    expect(h.stripeCalls).not.toContain("paymentIntents.create");
     expect(res.ok).toBe(false);
     if (res.ok) throw new Error("unreachable");
-    expect(res.outcome).toBe("needs_manual_review");
+    expect(res.outcome).toBe("blocked");
   });
 
   it("CONTROL — a successful claim still reaches Stripe, so nothing was over-blocked", async () => {

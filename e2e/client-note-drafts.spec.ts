@@ -25,6 +25,13 @@ test.beforeAll(async () => {
 });
 const treatment = (id: string) => `/clients/${id}?tab=notes`;
 const card = (page: Page, heading: string) => page.locator("section", { has: page.getByRole("heading", { name: heading }) });
+// The Budget card reads as a summary until Edit; a restored budget draft opens it already editing.
+async function openBudgetEditor(page: Page) {
+  await expect(page.getByRole("heading", { name: "Budget", exact: true })).toBeVisible({ timeout: T });
+  const edit = page.getByRole("button", { name: "Edit budget" });
+  if ((await edit.count()) > 0) await edit.click();
+  await expect(page.locator("#client-budget-notes")).toBeVisible({ timeout: T });
+}
 async function openNoteForm(page: Page, heading: string) {
   const c = card(page, heading);
   await c.getByRole("button", { name: "Add note" }).click();
@@ -45,6 +52,7 @@ test("each note type keeps the latest text across a section switch and a refresh
     await box.fill(text);
     await expect(card(page, heading).getByText(/Draft saved \d\d:\d\d/)).toBeVisible({ timeout: T });
   }
+  await openBudgetEditor(page);
   const budget = page.locator("#client-budget-notes");
   await budget.fill("budget draft text");
   await expect(page.locator("form", { has: page.locator("#client-budget-notes") }).getByText(/Draft saved \d\d:\d\d/)).toBeVisible({ timeout: T });
@@ -60,6 +68,7 @@ test("a budget chip is a draft change: tap, switch away, come back, refresh, and
   test.setTimeout(120_000);
   await login(page);
   await page.goto(treatment(clientId));
+  await openBudgetEditor(page);
   const form = page.locator("form", { has: page.locator("#client-budget-notes") });
   const chip = form.getByRole("button", { name: /^somewhat limited$/i });
   await chip.click();
@@ -241,6 +250,7 @@ test("P2: Discard on the budget card does not start an autosave of the reset", a
   test.setTimeout(120_000);
   await login(page);
   await page.goto(treatment(clientId));
+  await openBudgetEditor(page);
   const form = page.locator("form", { has: page.locator("#client-budget-notes") });
   await form.getByRole("button", { name: /^somewhat limited$/i }).click();
   await expect(form.getByText(/Draft saved \d\d:\d\d/)).toBeVisible({ timeout: T });

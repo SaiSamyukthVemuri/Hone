@@ -1,5 +1,6 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { useState } from "react";
 import { AreaPicker } from "@/components/area-picker";
 import { commitAreaToSet } from "@/lib/sessions/area-input";
@@ -37,7 +38,7 @@ export function MultiAreaEditor({
       return false;
     }
     if (result.status === "duplicate") {
-      setNotice(`“${result.area}” is already in this settings block.`);
+      setNotice(`“${displayArea(result.area)}” is already in this settings block.`);
       return true;
     }
     setNotice(null);
@@ -83,7 +84,7 @@ export function MultiAreaEditor({
                 <button
                   type="button"
                   onClick={() => remove(i)}
-                  aria-label={`Remove ${a.area}`}
+                  aria-label={`Remove ${displayArea(a.area)}`}
                   className="min-h-[36px] rounded-md px-2 text-sm text-neutral-500 hover:text-red-600 dark:hover:text-red-400"
                 >
                   Remove

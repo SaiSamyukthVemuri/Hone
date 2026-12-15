@@ -21,6 +21,57 @@ Sam's exact-head sign-off on any change to workflows, rulesets or this gate, plu
 the detectors: the push-to-main re-verification and the ruleset change history.
 The settings below raise the cost of a bypass and make it visible.
 
+## 0. Allow `pull_request_target` for this one workflow (HON-243, needed first)
+
+Since #2215 merged, every PR run of this workflow has ended in `startup_failure`
+with no job, while its push run passes. The run page's annotation gives the
+cause: "GitHub restricts `pull_request_target` on public repositories by
+default. To allow the event trigger, configure an Actions policy." GitHub began
+enforcing that default on 2 December 2026, for public repositories with no
+applicable Actions event policy. This repository is public and
+`GET /repos/{owner}/{repo}/actions/policies` returns no policy. The workflow
+file is not at fault, and no edit to it can start the PR runs.
+
+The fix is a repository Actions event policy, which only a repository admin can
+create (Settings, Actions, Policies, or the REST call below). It is Sam's
+decision: it changes repository settings (`CLAUDE.md` §4). Scope it to this
+workflow's path only. An event rule lists the events its target workflows may
+run on, so the list must keep `push` (the post-merge detector), and a policy
+without the path condition could restrict every other workflow too.
+
+`POST /repos/{owner}/{repo}/actions/policies` with:
+
+```json
+{
+  "name": "production-apply-evidence: allow pull_request_target",
+  "enforcement": "active",
+  "conditions": {
+    "workflow_path": {
+      "include": [".github/workflows/production-apply-evidence.yml"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "restrict_action_events",
+      "parameters": { "allowed_events": ["pull_request_target", "push"] }
+    }
+  ]
+}
+```
+
+Proof after the policy exists (nothing before it can prove it, because
+`pull_request_target` always runs main's copy):
+
+1. Edit the description of any open PR. That is an `edited` event, which the
+   trigger list already includes.
+2. The new `production-apply-evidence` run must have a `production apply
+   evidence` job, with a log line `production apply evidence: ...`, not
+   `startup_failure`. `gh run list --workflow production-apply-evidence.yml`
+   shows it.
+3. The next push to `main` still runs the job, and the CI workflow's
+   pull-request runs still start, so the policy restricted nothing else.
+
 ## 1. Require the workflow from `main`, not a check by name
 
 A required status check is matched by name (and the GitHub Actions app), so any
