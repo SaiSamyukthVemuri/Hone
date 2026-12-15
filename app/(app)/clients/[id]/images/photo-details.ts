@@ -58,7 +58,6 @@ export function photoPresentationDetails(row: PhotoDetailsRow, recordStatus: str
   if (recordStatus !== "finalized" && recordStatus !== "void") return { details: original, history: null };
   const relation = row.treatment_photo_gallery_details;
   const gallery = Array.isArray(relation) ? relation[0] : relation;
-  // An existing gallery row with a null stage explicitly clears the label.
   const annotation = gallery
     ? photoDetailsFromRow({ ...gallery, practitioner_note: gallery.gallery_note })
     : photoDetailsFromRow({ gallery_stage: original.kind });
