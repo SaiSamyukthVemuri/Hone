@@ -30,7 +30,7 @@ import {
   hashAppointmentToken,
 } from "@/lib/booking/appointment-token";
 import type { ConfirmationEmailStatus } from "@/lib/booking/confirmation-presentation";
-import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
+import { clientOnlineBookingDisabledMessage, clientSelfServicePolicyFromStudio, studioManagesAppointments } from "@/lib/booking/client-self-service-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { ensureIntakeForClient } from "@/lib/intake/queries";
 import {
@@ -197,6 +197,10 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
       studioId,
     });
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+  }
+  // Constraint: studio-managed booking refuses holds and confirmation, first-visit sessions included.
+  if (studioManagesAppointments(studioRow)) {
+    return refuse("portal_disabled", clientOnlineBookingDisabledMessage((studioRow as { name?: string | null }).name));
   }
 
   const bookable = await getPortalBookingReadiness(studioId);

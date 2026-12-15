@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
+import { studioManagesAppointments } from "@/lib/booking/client-self-service-policy";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
 import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
 import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
@@ -47,7 +48,8 @@ function clientIp(h: Headers): string | null {
 
 async function firstVisitStudio(slug: string) {
   const studio = await getStudioBySlug(slug);
-  if (!studio || studio.booking_steps_v6_enabled !== true) return null;
+  // Constraint: a studio that manages appointments itself takes no online first visits.
+  if (!studio || studio.booking_steps_v6_enabled !== true || studioManagesAppointments(studio)) return null;
   return studio;
 }
 

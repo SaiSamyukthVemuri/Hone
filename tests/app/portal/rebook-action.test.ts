@@ -1240,6 +1240,20 @@ describe("the bounded next-available scan reaches the end of the horizon", () =>
     expect(scannedDates[0]).toBe(today);
   });
 });
+describe("studio-managed appointments close portal booking", () => {
+  it("refuses the booking before the command is reached", async () => {
+    scenario.policyFlags = { studio_managed_appointments: true };
+    const out = await bookAnotherAppointmentAction(form());
+    expect(out).toMatchObject({ ok: false, code: "portal_disabled" });
+    expect(commits()).toHaveLength(0);
+  });
+  it("refuses slot discovery for the same studio", async () => {
+    scenario.policyFlags = { studio_managed_appointments: true };
+    const out = await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
+    expect(out).toMatchObject({ ok: false, code: "portal_disabled" });
+    expect(rangeCalls).toHaveLength(0);
+  });
+});
 describe("the public-readiness gate applies to every portal action", () => {
   it("refuses slot discovery when the studio has no open weekly day", async () => {
     scenario.openWeeklyDays = 0;
