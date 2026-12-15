@@ -110,6 +110,12 @@ begin
     select coalesce(array_agg(moved.id), '{}') into v_moved from moved;
     update public.appointment_policy_acknowledgements k set client_id = p_client_id
      where k.studio_id = p_studio_id and k.client_id = v_iso and k.appointment_id = any(v_moved);
+    -- An UPDATE does not fire 0470's insert trigger, so a moved booking clears the
+    -- destination's first-booking state the same way a new one would.
+    if cardinality(v_moved) > 0 then
+      update public.clients c set awaiting_first_booking = false
+       where c.id = p_client_id and c.studio_id = p_studio_id and c.awaiting_first_booking;
+    end if;
     update public.client_portal_sessions ps set revoked_at = now()
      where ps.client_id = v_iso and ps.revoked_at is null;
     update public.clients c

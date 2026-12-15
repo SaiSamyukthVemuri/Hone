@@ -415,9 +415,11 @@ vi.mock("@/lib/booking/slots", async (importOriginal) => {
     },
   };
 });
-vi.mock("@/lib/booking/public-slot-range", async () => {
+vi.mock("@/lib/booking/public-slot-range", async (importOriginal) => {
   const { filterFutureSlots } = await import("@/lib/booking/slots");
+  const actual = await importOriginal<typeof import("@/lib/booking/public-slot-range")>();
   return {
+    anyAvailableUnionServiceId: actual.anyAvailableUnionServiceId,
     loadPublicSlotsByDate: async (
       _admin: unknown,
       ctx: { serviceDurationMinutes: number; practitionerCapacityEnabled?: boolean; anyAvailableServiceId?: string | null },
@@ -1258,15 +1260,20 @@ describe("studio-managed appointments close portal booking", () => {
 });
 describe("portal slots at a capacity studio come from eligible practitioners", () => {
   it("asks the shared loader for the Any available union where the hold confirms it", async () => {
-    scenario.policyFlags = { practitioner_capacity_enabled: true, booking_steps_v6_enabled: true };
+    scenario.policyFlags = { practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: true, booking_steps_v6_enabled: true };
     const out = await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
     expect(out.ok).toBe(true);
     expect(rangeCalls.at(-1)).toMatchObject({ capacity: true, anyAvailableServiceId: SERVICE_ID });
     await loadPortalRebookNextAvailableAction({ serviceId: SERVICE_ID, fromDate: todayInTz(scenario.timezone) });
     expect(rangeCalls.at(-1)).toMatchObject({ capacity: true, anyAvailableServiceId: SERVICE_ID });
   });
+  it("keeps studio-wide slots while capacity booking is off, because the hold then validates studio-wide", async () => {
+    scenario.policyFlags = { practitioner_capacity_enabled: true, booking_steps_v6_enabled: true };
+    await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
+    expect(rangeCalls.at(-1)?.anyAvailableServiceId).toBeNull();
+  });
   it("keeps studio-wide slots for the legacy flow, whose confirmation rechecks studio-wide", async () => {
-    scenario.policyFlags = { practitioner_capacity_enabled: true };
+    scenario.policyFlags = { practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: true };
     const out = await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
     expect(out.ok).toBe(true);
     expect(rangeCalls.at(-1)?.anyAvailableServiceId).toBeNull();

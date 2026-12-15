@@ -91,6 +91,15 @@ describe("link_first_visit_to_verified_client", () => {
     expect(await link(existing)).toEqual([]);
   });
 
+  it("clears the verified client's first-booking state when a booking moves to it", async () => {
+    await adminQuery(`update public.clients set awaiting_first_booking = true where id = $1`, [existing]);
+    const s = await start(existingEmail);
+    await confirm(s);
+    expect(await link(existing)).toEqual([{ isolated_client_id: s.client_id, result: "linked" }]);
+    const row = await adminQuery(`select awaiting_first_booking from public.clients where id = $1`, [existing]);
+    expect(row.rows).toEqual([{ awaiting_first_booking: false }]);
+  });
+
   it("leaves a booking still in progress for a later sign-in", async () => {
     const s = await start(existingEmail);
     expect(await link(existing)).toEqual([{ isolated_client_id: s.client_id, result: "booking_in_progress" }]);

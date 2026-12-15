@@ -18,7 +18,7 @@ import {
 } from "@/lib/portal/queries";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
-import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
+import { anyAvailableUnionServiceId, loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
 import {
   horizonRangeInStudioTz,
   isWithinPublicBookingHorizon,
@@ -257,7 +257,8 @@ function holdPathServiceId(
   ctx: { studio: Studio; scopedFirstVisit: boolean },
   serviceId: string,
 ): string | null {
-  return ctx.studio.booking_steps_v6_enabled === true || ctx.scopedFirstVisit ? serviceId : null;
+  const holdPath = ctx.studio.booking_steps_v6_enabled === true || ctx.scopedFirstVisit;
+  return holdPath ? anyAvailableUnionServiceId(ctx.studio, serviceId) : null;
 }
 
 function publicStudioShape(studio: Studio) {
@@ -398,7 +399,7 @@ export async function loadPortalVisitWeekAction(params: {
       bufferMinutes: studio.buffer_minutes,
       serviceDurationMinutes: service.service.default_duration_minutes,
       practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
-      anyAvailableServiceId: service.service.id,
+      anyAvailableServiceId: anyAvailableUnionServiceId(studio, service.service.id),
     },
     dates,
     new Date(),

@@ -3,7 +3,7 @@
   "migrations": {
     "count": 325,
     "last": "0495_first_visit_returning_client_link.sql",
-    "sha256": "97873c4448df25c0c6a33c30a1034e832b23709e2b3397e5a8a5e8aeeeca297a"
+    "sha256": "44f23464e95db522b5cf02411307725ea2a9f46a7c9a83ba784ba7de23569df5"
   },
   "public": {
     "tables": [

@@ -41,6 +41,10 @@ describe("0495 first-visit returning-client link", () => {
     expect(sql).not.toMatch(/delete\s+from\s+public\.clients/i);
   });
 
+  it("clears the destination's first-booking state only when a booking moved", () => {
+    expect(link).toMatch(/if cardinality\(v_moved\) > 0 then\s+update public\.clients c set awaiting_first_booking = false\s+where c\.id = p_client_id/);
+  });
+
   it("has a rollback that removes what it adds", () => {
     for (const name of ["link_first_visit_to_verified_client", "clients_first_visit_match", "first_visit_match_client_id", "first_visit_linked_client_id", "first_visit_linked_at"]) {
       expect(down).toContain(name);

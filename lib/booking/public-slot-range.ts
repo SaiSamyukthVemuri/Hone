@@ -196,6 +196,16 @@ export async function anyAvailablePractitionerIds(
   return mapped.size === 0 ? ids : ids.filter((id) => mapped.has(id));
 }
 
+// Constraint: 0470 holds resolve Any available per practitioner only when capacity booking is on.
+export function anyAvailableUnionServiceId(
+  studio: { practitioner_capacity_enabled?: boolean | null; practitioner_capacity_booking_enabled?: boolean | null },
+  serviceId: string,
+): string | null {
+  return studio.practitioner_capacity_enabled === true && studio.practitioner_capacity_booking_enabled === true
+    ? serviceId
+    : null;
+}
+
 export async function loadSlotsForAuthorizedDates(
   supabase: SupabaseClient,
   ctx: Omit<PublicRangeContext, "publicBookingHorizonMonths">,
