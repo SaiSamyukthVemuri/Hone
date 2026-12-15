@@ -6,7 +6,7 @@
 -- given, and covers texts from that number only (Sam, 7 Dec 2026). 0428's waitlist_sms_reconsent_state answers email_only without that
 -- number, so after a studio's sending number changed, the new number could text on an agreement that never named it (review P2).
 --
--- WHAT THIS IS. One read: the sender_e164 of the entry's latest choice when that choice is texts, else null. The application compares
+-- WHAT THIS IS. One read: the sender_e164 of the entry's latest choice for texts, email_only for suppression, null only without an event. The application compares
 -- it with the number it is about to send from and treats a mismatch as email only. Nothing is written. 0428 is unchanged.
 --
 -- PRIVILEGES. service_role only: revoked from public, anon and authenticated by name, granted to service_role.
@@ -26,7 +26,7 @@ stable
 security definer
 set search_path = pg_catalog, pg_temp
 as $$
-  select case when latest.choice = 'texts' then latest.sender_e164 end
+  select case when latest.choice = 'texts' then latest.sender_e164 else 'email_only' end
     from (select r.choice, r.sender_e164
             from public.waitlist_sms_reconsent_events r
            where r.studio_id = p_studio_id and r.entry_id = p_entry_id
@@ -38,7 +38,7 @@ revoke execute on function public.waitlist_sms_texts_agreement_sender(uuid, uuid
 revoke execute on function public.waitlist_sms_texts_agreement_sender(uuid, uuid) from authenticated;
 grant execute on function public.waitlist_sms_texts_agreement_sender(uuid, uuid) to service_role;
 comment on function public.waitlist_sms_texts_agreement_sender(uuid, uuid) is
-  'HON-93 (0476). The sending number the entry''s latest choice named when that choice is texts, else null. The waitlist send paths treat a different current sending number as email only. Read only. service_role only.';
+  'HON-93 (0476). The sending number the entry''s latest choice named for texts, email_only for suppression, null only without an event. The waitlist send paths treat a different current sending number as email only. Read only. service_role only.';
 
 -- ---------------------------------------------------------------------------
 -- In-file self-check
