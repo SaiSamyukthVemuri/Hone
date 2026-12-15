@@ -921,7 +921,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         receipts={documents("receipts")}
         recentVisits={recentVisits}
         repeatService={repeatService}
-        intakeStatus={intake.kind}
+        intakeStatus={intake.kind === "not_requested" ? undefined : intake.kind}
         paymentSummary={activeCard === undefined ? "We couldn’t check your saved card." : activeCard ? `${activeCard.brand} ending in ${activeCard.last4}` : "No card on file"}
         cardReadFailed={activeCard === undefined}
         studioName={studio.name}

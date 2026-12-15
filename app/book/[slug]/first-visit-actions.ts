@@ -7,7 +7,7 @@ import { studioManagesAppointments } from "@/lib/booking/client-self-service-pol
 import { isBookableByNewClient } from "@/lib/booking/consultation";
 import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
 import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
-import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
+import { anyAvailableUnionServiceId, loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
 import { otherClientsHoldReservations } from "@/lib/booking/holds";
 import { limitPublicBooking, limitPublicSlots, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit/public";
 import { hashFingerprint } from "@/lib/portal/tokens";
@@ -139,7 +139,7 @@ export async function firstVisitSlotsAction(params: {
       serviceDurationMinutes: service.default_duration_minutes,
       practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
       practitionerId: params.practitionerId,
-      anyAvailableServiceId: service.id,
+      anyAvailableServiceId: anyAvailableUnionServiceId(studio, service.id),
     },
     dates,
     new Date(),

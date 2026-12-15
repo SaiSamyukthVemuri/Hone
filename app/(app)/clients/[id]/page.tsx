@@ -783,7 +783,7 @@ export default async function ClientCheatSheetPage({
                     : "Possible existing client: this first-visit booking used an email that belongs to another client. It moves there when they sign in to the portal. "}
                   <PendingLink
                     href={`/clients/${firstVisitMatch.clientId}`}
-                    pendingLabel="Opening client…"
+                    pendingLabel="Opening the matching client…"
                     className="font-medium text-fg underline"
                   >
                     Open that client

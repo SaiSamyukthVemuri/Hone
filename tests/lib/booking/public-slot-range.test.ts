@@ -102,7 +102,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 const { createAdminClient } = await import("@/lib/supabase/admin-server");
-const { fetchPublicSlotsForDates, loadPublicSlotsByDate } = await import("@/lib/booking/public-slot-range");
+const { anyAvailableUnionServiceId, fetchPublicSlotsForDates, loadPublicSlotsByDate } = await import("@/lib/booking/public-slot-range");
 function openDay(dow: number) {
   return { day_of_week: dow, is_open: true, open_time: "09:00", close_time: "17:00" };
 }
@@ -514,5 +514,14 @@ describe("Any available at a capacity studio shows the union of eligible practit
     scenario.defaults = [openDay(1)];
     expect((await starts({ ...ctx, practitionerCapacityEnabled: false })).length).toBe(8);
     expect(queries.some((q) => q.table === "practitioners")).toBe(false);
+  });
+});
+
+describe("the Any available union follows the hold's own capacity-booking switch", () => {
+  it("offers the union only when capacity and capacity booking are both on", () => {
+    expect(anyAvailableUnionServiceId({ practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: true }, "svc")).toBe("svc");
+    expect(anyAvailableUnionServiceId({ practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: false }, "svc")).toBeNull();
+    expect(anyAvailableUnionServiceId({ practitioner_capacity_enabled: true }, "svc")).toBeNull();
+    expect(anyAvailableUnionServiceId({ practitioner_capacity_enabled: false, practitioner_capacity_booking_enabled: true }, "svc")).toBeNull();
   });
 });
