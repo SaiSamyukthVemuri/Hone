@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { requirePortalSessionForAction } from "@/lib/portal/session";
+import { requireBookingAccessForAction } from "@/lib/booking/booking-access";
 import { hashFingerprint } from "@/lib/portal/tokens";
 import { recordConsentSignature } from "@/lib/consent/sign-consent-form";
 import { loadOpenHold } from "@/lib/booking/holds";
@@ -34,11 +34,12 @@ function parseResponses(raw: FormDataEntryValue | null): Record<string, unknown>
 }
 
 export async function finishBookingAction(formData: FormData): Promise<FinishBookingResult> {
-  const access = await requirePortalSessionForAction(EXPIRED);
+  const access = await requireBookingAccessForAction(EXPIRED);
   if (!access.ok) return { ok: false, error: access.error };
   const { studioId, clientId } = access.session;
 
   const holdId = (formData.get("holdId") ?? "").toString().trim();
+  if (access.session.kind === "first_visit" && holdId !== access.session.holdId) return { ok: false, error: EXPIRED };
   const typedName = (formData.get("signature_name") ?? "").toString().trim();
   if (formData.get("policy_accepted") !== "true" || formData.get("accuracy_confirmed") !== "true") {
     return { ok: false, error: "Please check each box before you confirm." };

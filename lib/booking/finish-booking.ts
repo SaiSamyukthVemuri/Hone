@@ -5,6 +5,7 @@ export const INTAKE_SAVED_SIGN_FAILED =
   "Your intake is saved, but we couldn't record your signature, so your visit isn't booked yet. Please sign again.";
 const STEPS_UNREADABLE = "We couldn't load your forms. Please try again.";
 const INTAKE_NOT_READY = "Please finish your intake questions first.";
+export const CARD_NOT_READY = "Please add your card before confirming your visit.";
 
 type Outcome = { ok: true } | { ok: false; error: string };
 
@@ -43,5 +44,6 @@ export async function finishBooking<B>(
     const signed = await deps.sign(owed);
     if (!signed.ok) return { ok: false, error: intakeSaved ? INTAKE_SAVED_SIGN_FAILED : signed.error, intakeSaved };
   }
+  if (steps.steps.card) return { ok: false, error: CARD_NOT_READY, intakeSaved };
   return deps.book();
 }

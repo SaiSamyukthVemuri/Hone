@@ -8,8 +8,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("@/lib/portal/session", () => ({ requirePortalSessionForAction: async () => ({
-  ok: true, session: { studioId: "studio", clientId: "client" },
+vi.mock("@/lib/booking/booking-access", () => ({ requireBookingAccessForAction: async () => ({
+  ok: true, session: { kind: "portal", studioId: "studio", clientId: "client", holdId: null },
 }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
   from: () => ({
@@ -23,7 +23,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
 }) }));
 vi.mock("@/lib/booking/holds", () => ({ loadOpenHold: async () => ({ ok: true, hold: { id: "hold" } }) }));
 vi.mock("@/lib/booking/required-steps", () => ({ loadPendingBookingSteps: async () => ({
-  ok: true, steps: { intake: !state.saved, consents: [] },
+  ok: true, steps: { intake: !state.saved, consents: [], card: false },
 }) }));
 vi.mock("@/lib/intake/queries", () => ({ ensureIntakeForClient: state.issue }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.test" }));

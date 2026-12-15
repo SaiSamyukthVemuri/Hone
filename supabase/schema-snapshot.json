@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 323,
+    "count": 324,
     "last": "0477_visit_charge_claim_once.sql",
-    "sha256": "e734329d7f413be5a1c2b4525535c1b8daa746ea13be9db648051afb9fa3e290"
+    "sha256": "076713ca8c64c1901353ed4f8154bdf3d9bbd0f521b46a9a3dab5b475b73d223"
   },
   "public": {
     "tables": [
@@ -234,6 +234,7 @@
       "begin_appointment_sms_message",
       "begin_waitlist_invitation_proof",
       "block_holds_legacy_readings",
+      "booking_card_requirement_met",
       "build_session_snapshot",
       "bump_appointment_sync_version",
       "calendar_connection_outbound_ready",
@@ -716,6 +717,7 @@
       "soft_delete_session",
       "soft_delete_session_area",
       "soft_delete_session_block",
+      "start_first_visit_booking",
       "start_session",
       "stop_waitlist_batch",
       "stripe_account_provisioning_payment_country",

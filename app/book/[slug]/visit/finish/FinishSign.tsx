@@ -35,6 +35,7 @@ export function FinishSign({
   reminders,
   dueLine,
   firstBooking = null,
+  scopedFirstVisit = false,
 }: {
   holdId: string;
   intake: IntakeLoadResult | null;
@@ -44,6 +45,7 @@ export function FinishSign({
   reminders: ReactNode;
   dueLine: string;
   firstBooking?: { studioName: string; smsFingerprint: string | null } | null;
+  scopedFirstVisit?: boolean;
 }) {
   const [intakeReady, setIntakeReady] = useState<IntakeReady | null>(null);
   const [agreed, setAgreed] = useState<Record<string, boolean>>({});
@@ -107,11 +109,14 @@ export function FinishSign({
         <p className="text-sm">
           {booked.serviceName} is confirmed. Nothing was charged today.
           {booked.confirmationEmailStatus === "sent" && booked.confirmationEmail ? ` We sent the details to ${booked.confirmationEmail}.` : ""}
+          {booked.confirmationEmailQueued && booked.confirmationEmail ? ` We're emailing the details to ${booked.confirmationEmail}.` : ""}
         </p>
         <div className="flex flex-wrap gap-3">
-          <Link href="/portal" className={buttonClasses({ variant: "primary" })}>
-            Go to my portal
-          </Link>
+          {scopedFirstVisit ? null : (
+            <Link href="/portal" className={buttonClasses({ variant: "primary" })}>
+              Go to my portal
+            </Link>
+          )}
           <Link href={booked.manageUrl} className={buttonClasses({ className: "inline-flex items-center" })}>
             Manage this visit
           </Link>
@@ -123,7 +128,7 @@ export function FinishSign({
   return (
     <>
       {needsIntake ? (
-        <StepCard title="Your intake">
+        <StepCard title={scopedFirstVisit ? "Time reserved. Finish your intake to confirm." : "Your intake"}>
           <p className="text-sm text-fg-muted">Answer once for this studio. Your practitioner reviews it before your visit.</p>
           {intake.ok ? (
             <IntakeWizard
@@ -196,7 +201,7 @@ export function FinishSign({
         </label>
         <p className="text-sm font-semibold">{dueLine}</p>
         <Button variant="primary" pending={pending} disabled={!intakeDone} onClick={confirm}>
-          Sign &amp; confirm booking
+          {scopedFirstVisit ? "Confirm appointment" : <>Sign &amp; confirm booking</>}
         </Button>
         <span role="alert" className="text-sm text-danger-fg">{error ?? ""}</span>
       </StepCard>

@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { requirePortalSessionForAction } from "@/lib/portal/session";
+import { requireBookingAccessForAction } from "@/lib/booking/booking-access";
 import {
   getPortalBookableServices,
   getPortalBookingReadiness,
@@ -91,6 +92,7 @@ export type PortalRebookResult =
       serviceName: string;
       confirmationEmail: string | null;
       confirmationEmailStatus: ConfirmationEmailStatus;
+      confirmationEmailQueued?: boolean;
       selfService: { cancellation: boolean; reschedule: boolean };
     }
   | Refusal;
@@ -128,14 +130,20 @@ type PortalBookingContext = {
   clientSmsConsentAt: string | null;
   clientSmsOptedOutAt: string | null;
   firstVisit: boolean;
+  scopedFirstVisit: boolean;
+  firstVisitHoldId: string | null;
 };
 
-async function resolvePortalBookingContext(): Promise<
+async function resolvePortalBookingContext(allowFirstVisit = false): Promise<
   { ok: true; ctx: PortalBookingContext } | Refusal
 > {
-  const access = await requirePortalSessionForAction(PORTAL_REBOOK_SESSION_EXPIRED);
+  const access = allowFirstVisit
+    ? await requireBookingAccessForAction(PORTAL_REBOOK_SESSION_EXPIRED)
+    : await requirePortalSessionForAction(PORTAL_REBOOK_SESSION_EXPIRED);
   if (!access.ok) return refuse(access.code, access.error);
   const session = access.session;
+  const scoped = "kind" in session && session.kind === "first_visit";
+  const firstVisitHoldId = "kind" in session ? session.holdId : null;
 
   const studioId = session.studioId;
   const clientId = session.clientId;
@@ -145,7 +153,7 @@ async function resolvePortalBookingContext(): Promise<
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at, awaiting_first_booking`)
+      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at, awaiting_first_booking${scoped ? ", pending_email" : ""}`)
       .eq("id", clientId)
       .eq("studio_id", studioId)
       .maybeSingle(),
@@ -160,6 +168,7 @@ async function resolvePortalBookingContext(): Promise<
     sms_opted_out_at: string | null;
     archived_at: string | null;
     awaiting_first_booking?: boolean | null;
+    pending_email?: string | null;
   } | null;
   if (clientErr) {
     logRebookError("portal_rebook_client_lookup_failed", {
@@ -170,6 +179,9 @@ async function resolvePortalBookingContext(): Promise<
   }
   if (!clientRow || clientRow.archived_at != null) {
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+  }
+  if (scoped && clientRow.awaiting_first_booking !== true) {
+    return refuse("session_expired", PORTAL_REBOOK_SESSION_EXPIRED);
   }
 
   const { data: studioRow, error: studioErr } = await admin
@@ -201,11 +213,13 @@ async function resolvePortalBookingContext(): Promise<
       clientId,
       clientName: ((clientRow.name as string | null) ?? "").trim() || "Client",
       clientPreferredName: clientRow.preferred_name ?? null,
-      clientEmail: (clientRow.email as string | null) ?? null,
+      clientEmail: (clientRow.email as string | null) ?? clientRow.pending_email ?? null,
       clientPhone: (clientRow.phone as string | null) ?? null,
       clientSmsConsentAt: (clientRow.sms_consent_at as string | null) ?? null,
       clientSmsOptedOutAt: (clientRow.sms_opted_out_at as string | null) ?? null,
       firstVisit: clientRow.awaiting_first_booking === true,
+      scopedFirstVisit: scoped,
+      firstVisitHoldId,
     },
   };
 }
@@ -439,7 +453,7 @@ export async function releasePortalHoldAction(formData: FormData): Promise<{ ok:
 export async function bookAnotherAppointmentAction(
   formData: FormData,
 ): Promise<PortalRebookResult> {
-  const resolved = await resolvePortalBookingContext();
+  const resolved = await resolvePortalBookingContext(true);
   if (!resolved.ok) return resolved;
   const {
     studio,
@@ -452,11 +466,14 @@ export async function bookAnotherAppointmentAction(
     clientSmsOptedOutAt,
   } = resolved.ctx;
 
-  const stepsRequired = studio.booking_steps_v6_enabled === true;
+  const stepsRequired = studio.booking_steps_v6_enabled === true || resolved.ctx.scopedFirstVisit;
   const holdId = trimmed(formData.get("holdId"));
   let serviceId = trimmed(formData.get("serviceId"));
   let startsAtRaw = trimmed(formData.get("startsAt"));
   const notes = nullable(formData.get("notes"));
+  if (resolved.ctx.scopedFirstVisit && holdId !== resolved.ctx.firstVisitHoldId) {
+    return refuse("session_expired", PORTAL_REBOOK_SESSION_EXPIRED);
+  }
   if (stepsRequired) {
     if (!holdId) return refuse("steps_pending", PORTAL_BOOKING_STEPS_PENDING);
     const held = await loadOpenHold(createAdminClient(), { studioId: studio.id, clientId, holdId });
@@ -692,71 +709,88 @@ export async function bookAnotherAppointmentAction(
   const rescheduleUrl = `${appOrigin}/reschedule/${appointmentToken}`;
   const manageUrl = `${appOrigin}/manage/${appointmentToken}`;
 
+  if (resolved.ctx.scopedFirstVisit) {
+    await postCommit("portal_rebook_booking_session_revoke_threw", undefined, async () => {
+      const { error } = await admin.from("client_portal_sessions").update({ revoked_at: new Date().toISOString() })
+        .eq("client_id", clientId).eq("studio_id", studio.id).eq("scope", "booking").is("revoked_at", null);
+      if (error) logRebookError("portal_rebook_booking_session_revoke_failed", { code: dbErrorCode(error) });
+    });
+  }
+
   const intake = await postCommit<{ id: string; url: string } | null>(
     "portal_rebook_intake_threw",
     null,
     () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin }),
   );
 
-  let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
-  if (studio.send_confirmation_emails && !clientEmail) {
-    confirmationEmailStatus = "failed";
-    logRebookError("portal_rebook_no_client_email_on_file", {
-      appointmentId: createdId,
-      studioId: studio.id,
-    });
-  } else if (studio.send_confirmation_emails && clientEmail) {
-    const treatmentTimeLine = studio.show_treatment_time_to_clients
-      ? await postCommit<string | null>(
-          "portal_rebook_treatment_time_threw",
-          null,
-          async () =>
-            buildTreatmentTimeLine({
-              enabled: true,
-              client: await loadTreatmentTimeNameFields(admin, studio.id, clientId, clientName),
-              context: await getTreatmentTimeContextForEmail(studio.id, clientId),
-            }),
-        )
-      : null;
-    const result = await postCommit<{
-      ok: boolean;
-      error?: string;
-      retryable?: boolean;
-    }>(
-      "portal_rebook_confirmation_email_threw",
-      { ok: false, error: "confirmation sender threw", retryable: false },
-      () =>
-        sendBookingConfirmationToClient({
-      nameReader: admin,
-          appointment: created,
-          service: service.service,
-          studio,
-          practitionerDisplayName,
-          clientName,
-          clientEmail,
-          cancellationUrl,
-          rescheduleUrl,
-          intakeUrl: intake?.url ?? null,
-          treatmentTimeLine,
-          appBaseUrl: appOrigin,
-        }),
-    );
-    confirmationEmailStatus = result.ok ? "sent" : "failed";
-    await postCommit("portal_rebook_email_attempt_write_threw", undefined, () =>
-      recordEmailAttempt(admin, createdId, "confirmation", result.ok),
-    );
-    if (!result.ok) {
-      await postCommit("portal_rebook_email_failure_log_threw", undefined, () =>
-        logEmailFailure({
-          appointmentId: createdId,
-          emailType: "confirmation",
-          error: result.error ?? "unknown",
-          retryable: result.retryable ?? false,
-          attemptNumber: 1,
-        }),
+  const sendClientConfirmation = async (): Promise<ConfirmationEmailStatus> => {
+    let status: ConfirmationEmailStatus = "disabled";
+    if (studio.send_confirmation_emails && !clientEmail) {
+      status = "failed";
+      logRebookError("portal_rebook_no_client_email_on_file", {
+        appointmentId: createdId,
+        studioId: studio.id,
+      });
+    } else if (studio.send_confirmation_emails && clientEmail) {
+      const treatmentTimeLine = studio.show_treatment_time_to_clients
+        ? await postCommit<string | null>(
+            "portal_rebook_treatment_time_threw",
+            null,
+            async () =>
+              buildTreatmentTimeLine({
+                enabled: true,
+                client: await loadTreatmentTimeNameFields(admin, studio.id, clientId, clientName),
+                context: await getTreatmentTimeContextForEmail(studio.id, clientId),
+              }),
+          )
+        : null;
+      const result = await postCommit<{
+        ok: boolean;
+        error?: string;
+        retryable?: boolean;
+      }>(
+        "portal_rebook_confirmation_email_threw",
+        { ok: false, error: "confirmation sender threw", retryable: false },
+        () =>
+          sendBookingConfirmationToClient({
+        nameReader: admin,
+            appointment: created,
+            service: service.service,
+            studio,
+            practitionerDisplayName,
+            clientName,
+            clientEmail,
+            cancellationUrl,
+            rescheduleUrl,
+            intakeUrl: intake?.url ?? null,
+            treatmentTimeLine,
+            appBaseUrl: appOrigin,
+          }),
       );
+      status = result.ok ? "sent" : "failed";
+      await postCommit("portal_rebook_email_attempt_write_threw", undefined, () =>
+        recordEmailAttempt(admin, createdId, "confirmation", result.ok),
+      );
+      if (!result.ok) {
+        await postCommit("portal_rebook_email_failure_log_threw", undefined, () =>
+          logEmailFailure({
+            appointmentId: createdId,
+            emailType: "confirmation",
+            error: result.error ?? "unknown",
+            retryable: result.retryable ?? false,
+            attemptNumber: 1,
+          }),
+        );
+      }
     }
-  }
+
+    return status;
+  };
+  const confirmationEmailQueued = resolved.ctx.scopedFirstVisit && studio.send_confirmation_emails === true && clientEmail !== null;
+  let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
+  // Constraint: a first-visit booking confirms at once; its confirmation email follows after.
+  if (confirmationEmailQueued) after(() => postCommit("portal_rebook_background_email_threw", undefined, sendClientConfirmation));
+  else confirmationEmailStatus = await sendClientConfirmation();
 
   await postCommit("portal_rebook_confirmation_sms_threw", undefined, () =>
     sendBookingConfirmationSmsToClient({
@@ -820,6 +854,7 @@ export async function bookAnotherAppointmentAction(
     serviceName: service.service.name,
     confirmationEmail: clientEmail,
     confirmationEmailStatus,
+    confirmationEmailQueued,
     selfService: {
       cancellation: selfServicePolicy.cancellation,
       reschedule: selfServicePolicy.reschedule,

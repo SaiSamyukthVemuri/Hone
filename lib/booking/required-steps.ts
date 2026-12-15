@@ -1,7 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
-import { INTAKE_CONSENT_RESPONSES } from "@/lib/intake/consent-forms";
+import { intakeConsentAcceptances } from "@/lib/consent/outstanding-forms";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import {
   pendingBookingSteps,
@@ -9,6 +9,7 @@ import {
   type BookingStepsInput,
   type PendingBookingSteps,
 } from "@/lib/booking/required-steps-rules";
+import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 
 export type BookingStepsResult = { ok: true; steps: PendingBookingSteps } | { ok: false };
 
@@ -18,10 +19,10 @@ function log(event: string, error: unknown) {
 
 export async function loadPendingBookingSteps(studioId: string, clientId: string): Promise<BookingStepsResult> {
   const admin = createAdminClient();
-  const [templates, signatures, intake] = await Promise.all([
+  const [templates, signatures, intake, studio, client] = await Promise.all([
     admin
       .from("consent_form_templates")
-      .select("id, title, description, body, form_type, version")
+      .select("id, title, description, body, form_type, version, booking_requirement")
       .eq("studio_id", studioId)
       .eq("is_live", true)
       .eq("status", "active")
@@ -42,28 +43,32 @@ export async function loadPendingBookingSteps(studioId: string, clientId: string
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    admin.from("studios").select("booking_intake_policy").eq("id", studioId).maybeSingle(),
+    admin.from("clients").select("awaiting_first_booking").eq("id", clientId).eq("studio_id", studioId).maybeSingle(),
   ]);
   if (templates.error) { log("booking_steps_templates_failed", templates.error); return { ok: false }; }
   if (signatures.error) { log("booking_steps_signatures_failed", signatures.error); return { ok: false }; }
   if (intake.error) { log("booking_steps_intake_failed", intake.error); return { ok: false }; }
+  if (studio.error) { log("booking_steps_studio_failed", studio.error); return { ok: false }; }
+  if (client.error) { log("booking_steps_client_failed", client.error); return { ok: false }; }
 
-  const responses = (intake.data?.responses ?? null) as Record<string, unknown> | null;
-  const record = responses?.[INTAKE_CONSENT_RESPONSES.id] as
-    | { forms?: Array<{ template_id?: unknown; template_hash?: unknown; response?: unknown }> }
-    | undefined;
+  let cardPending = false;
+  if (client.data?.awaiting_first_booking === true) {
+    const card = await admin.rpc("booking_card_requirement_met", { p_studio_id: studioId, p_client_id: clientId, p_hold_id: null });
+    if (card.error) { log("booking_steps_card_failed", card.error); return { ok: false }; }
+    cardPending = card.data !== true;
+  }
 
   const input: BookingStepsInput = {
     intakeSubmitted: intake.data != null,
+    intakePolicy: parseBookingIntakePolicy(studio.data?.booking_intake_policy),
+    cardPending,
     templates: ((templates.data ?? []) as Array<Omit<BookingConsentTemplate, "templateHash">>).map((t) => ({
       ...t,
       templateHash: buildConsentTemplateSnapshot({ title: t.title, body: t.body, version: t.version }).templateHash,
     })),
     signatures: (signatures.data ?? []) as BookingStepsInput["signatures"],
-    intakeConsents: (record?.forms ?? []).flatMap((f) =>
-      typeof f.template_id === "string" && typeof f.template_hash === "string" && typeof f.response === "string"
-        ? [{ template_id: f.template_id, template_hash: f.template_hash, response: f.response }]
-        : [],
-    ),
+    intakeConsents: intakeConsentAcceptances(intake.data?.responses),
   };
   return { ok: true, steps: pendingBookingSteps(input) };
 }

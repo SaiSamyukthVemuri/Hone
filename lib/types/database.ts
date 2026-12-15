@@ -57,6 +57,8 @@ export type Studio = {
     | 12;
   public_practitioner_choice_enabled?: boolean;
   booking_steps_v6_enabled?: boolean;
+  booking_card_policy?: "disabled" | "optional" | "required";
+  booking_intake_policy?: "before_confirmation" | "after_booking" | "not_requested";
   birthday_reminder_color: BirthdayReminderColor;
   postcare_aftercare_text: string | null;
   postcare_warning_signs_text: string | null;
@@ -418,6 +420,7 @@ export type ConsentFormTemplate = {
   version: number;
   status: ConsentTemplateStatus;
   is_live: boolean;
+  booking_requirement?: "before_booking" | "after_booking" | "not_requested" | null;
   created_by_practitioner_id: string | null;
   created_at: string;
   updated_at: string;

@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { getPortalBookingQuote } from "@/lib/portal/queries";
 import { getCurrentPortalSession } from "@/lib/portal/session";
+import { getFirstVisitCapability } from "@/lib/booking/first-visit-capability";
 import { loadOpenHold } from "@/lib/booking/holds";
 import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
 import { ensureIntakeForClient } from "@/lib/intake/queries";
@@ -48,7 +49,10 @@ export default async function FinishPage({
   const studio = await getStudioBySlug(slug);
   if (!studio) notFound();
   if (studio.booking_steps_v6_enabled !== true) redirect(`/book/${slug}`);
-  const session = await getCurrentPortalSession();
+  const portalSession = await getCurrentPortalSession();
+  const capability = portalSession ? null : await getFirstVisitCapability();
+  const scoped = capability !== null && capability.holdId === holdId;
+  const session = portalSession ?? (scoped ? capability : null);
   if (!session || session.studioId !== studio.id) redirect(`/book/${slug}`);
   const { clientId } = session;
 
@@ -65,10 +69,10 @@ export default async function FinishPage({
 
   if (!held.hold) {
     return (
-      <VisitShell studioName={studio.name} signedInName={displayName}>
+      <VisitShell studioName={studio.name} signedInName={displayName} showPortalLink={!scoped}>
         <StepCard title="Your reserved time has ended">
           <p className="text-sm">Reserved times last 20 minutes. Choose a time again to continue.</p>
-          <Link href={`/book/${slug}/visit`} className="self-start text-sm font-semibold underline underline-offset-4">
+          <Link href={scoped ? `/book/${slug}` : `/book/${slug}/visit`} className="self-start text-sm font-semibold underline underline-offset-4">
             Choose a time
           </Link>
         </StepCard>
@@ -99,13 +103,14 @@ export default async function FinishPage({
     .map((t) => ({ id: t.id, title: t.title, body: t.body, templateHash: t.templateHash }));
 
   return (
-    <VisitShell studioName={studio.name} signedInName={displayName}>
+    <VisitShell studioName={studio.name} signedInName={displayName} showPortalLink={!scoped}>
       <HoldSummary
         slug={slug}
         holdId={hold.id}
         title={quote.serviceName ?? "Appointment"}
         when={`${formatWhen(hold.startsAt, studio.timezone)} · ${cityFromTimeZone(studio.timezone)}`}
         expiresAt={hold.expiresAt}
+        scopedFirstVisit={scoped}
       />
       <FinishSign
         holdId={hold.id}
@@ -115,8 +120,9 @@ export default async function FinishPage({
         clientName={signaturePlaceholder}
         dueLine={quote.dueLine}
         firstBooking={firstBooking ? { studioName: studio.name, smsFingerprint } : null}
+        scopedFirstVisit={scoped}
         reminders={
-          firstBooking ? null : <Suspense fallback={<p className="text-sm text-fg-muted">Loading your reminder choices…</p>}>
+          firstBooking || scoped ? null : <Suspense fallback={<p className="text-sm text-fg-muted">Loading your reminder choices…</p>}>
             <PortalNotifications studioId={studio.id} clientId={clientId} />
           </Suspense>
         }

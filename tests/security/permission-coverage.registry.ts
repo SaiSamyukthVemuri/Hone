@@ -324,6 +324,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     updateConsentTemplateAction: "owner(self)+admin",
     setConsentTemplateStatusAction: "owner(self)+admin",
     setConsentTemplateLiveAction: "owner(self)+admin",
+    setConsentTemplateBookingRequirementAction: "owner(self)+admin",
   },
   "app/(app)/settings/data/actions.ts": {
     exportStudioDataAction: "owner(self)",
@@ -587,6 +588,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     fetchNextAvailableDateAction: "not_staff(public_booking)+admin",
     publicBookAppointmentAction: "not_staff(public_booking)+admin",
   },
+  "app/book/[slug]/first-visit-actions.ts": {
+    firstVisitPractitionersAction: "not_staff(public_booking)",
+    firstVisitSlotsAction: "not_staff(public_booking)+admin",
+    startFirstVisitBookingAction: "not_staff(public_booking)+admin",
+  },
   "app/book/[slug]/signup-actions.ts": {
     requestBookingSignupAction: "not_staff(public_booking)+admin",
   },
@@ -694,6 +700,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "booking_card_requirement_met",
+  "public_booking_practitioner_options_for_service",
+  "start_first_visit_booking",
   "portal_edit_profile",
   "portal_identification_photo",
   "pending_client_id_photo_object_deletions",
@@ -928,6 +937,9 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  booking_card_requirement_met: "--sD",
+  public_booking_practitioner_options_for_service: "--sD",
+  start_first_visit_booking: "--sD",
   portal_edit_profile: "--sD",
   portal_identification_photo: "--sD",
   pending_client_id_photo_object_deletions: "--sD",

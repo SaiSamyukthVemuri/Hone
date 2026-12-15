@@ -1074,9 +1074,27 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "app/book/[slug]/visit/finish/actions.ts",
-    purpose: "Portal V6: submit the signed-in client's intake, record the consents still owed, then confirm the held time.",
-    why: "The portal session gives studio and client; the intake token is resolved on the server for that client, and the action signs only the templates still owed to that client while that client's own open hold exists.",
-    scopeGuard: "requirePortalSessionForAction",
+    purpose: "Portal V6: submit the client's intake, record the consents still owed, then confirm the held time.",
+    why: "A portal session, or a first-visit booking session bound to one hold, gives studio and client; a first-visit session may act only on its own hold. The intake token is resolved on the server for that client, and the action signs only the templates still owed to that client while that client's own open hold exists.",
+    scopeGuard: "requireBookingAccessForAction",
+  },
+  {
+    path: "app/book/[slug]/first-visit-actions.ts",
+    purpose: "HON-142: a new client lists practitioners and times, then books inline without an email detour.",
+    why: "No session exists yet. The studio comes from the public slug; reads are scoped to that studio and service; the start command creates a fresh isolated client and a booking-scoped session bound to its hold and never accepts a client id from the browser.",
+    scopeGuard: "start_first_visit_booking",
+  },
+  {
+    path: "lib/booking/first-visit-capability.ts",
+    purpose: "HON-142: resolve the booking-scoped session cookie of a new client to its own hold.",
+    why: "A first-visit client has no Supabase auth session. The hashed cookie token selects one session row, which resolves only when it is booking scoped, live, bound to a hold and belongs to an isolated new client of the same studio.",
+    scopeGuard: '.eq("session_token_hash", tokenHash)',
+  },
+  {
+    path: "lib/booking/first-visit-setup.ts",
+    purpose: "HON-142: the live consent forms and booking policies a new client sees before booking.",
+    why: "Read for an anonymous booking page; both reads are scoped to the one studio resolved from the public slug and return only live, active form text and the studio's booking policies.",
+    scopeGuard: '.eq("studio_id", studioId)',
   },
   {
     path: "lib/booking/required-steps.ts",

@@ -8,6 +8,7 @@ import {
 import { getNewClientAdmissionMode } from "@/lib/booking/new-client-admission";
 import { BookingLinkCard } from "./BookingLinkCard";
 import { SaveButton } from "./SaveButton";
+import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { bookingSettingsErrorSentence } from "@/lib/booking/settings-error-codes";
 import { FormDirtyGuard } from "@/components/settings/form-dirty-guard";
@@ -170,6 +171,22 @@ export async function BookingView({
           <span className="text-xs text-neutral-500">
             Choose how far ahead clients can book online. Internal
             practitioner booking is not limited by this setting.
+          </span>
+        </label>
+
+        <label id="booking-intake-policy" className="flex max-w-md scroll-mt-24 flex-col gap-1.5">
+          <span className="text-sm font-medium">New-client intake form</span>
+          <select
+            name="booking_intake_policy"
+            defaultValue={parseBookingIntakePolicy(studio.booking_intake_policy)}
+            className={fieldControlClass({ fullWidth: false })}
+          >
+            <option value="before_confirmation">Complete before the visit is confirmed</option>
+            <option value="after_booking">Complete after booking</option>
+            <option value="not_requested">Don&rsquo;t ask online</option>
+          </select>
+          <span className="text-xs text-neutral-500">
+            Applies when the new booking flow is on. Each consent form has its own setting on the Consent forms page.
           </span>
         </label>
 

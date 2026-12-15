@@ -60,6 +60,20 @@ The booking form chooses the path based on `find_or_create_client_for_booking`:
 
 When a studio has `booking_steps_v6_enabled`, the old one-page public form is refused with `booking_steps_required` and clients book through `/book/<slug>/visit` (email link, hold, required forms, confirm). One caller keeps the direct path: a new client booking from a waitlist invitation (`/invitation/<token>`) that presents both the invitation token and its proven capability. That request still runs the invitation check, which must authorize the exact service and start time, and the booking redeems the invitation once (`redeem_and_book_waitlist_invitation`, or redeem-then-book with the command flag off). A replayed proof books nothing more. Required forms for an invited client follow the post-booking intake email, as they did before V6. Any other request to a V6 studio, including an existing-client form or only one invitation half, still gets `booking_steps_required`. Tests: `tests/app/book/waitlist-command-no-write-before-proof.test.ts`, `tests/db/waitlist-emailed-link-end-to-end.db.test.ts`.
 
+### Inline first-visit booking (HON-142, migration 0471)
+
+At a V6 studio with new-client admission open, a new client books on `/book/<slug>` without an email detour (`app/book/[slug]/FirstVisitBooking.tsx`). They pick a service, a practitioner (chosen for them when only one can do the service; otherwise named options with an initials avatar, because practitioners have no profile picture field yet), then a time in a Week or Month view bounded by the studio's booking horizon. They type their details, agree to each before-booking form at the exact text shown and sign with their typed name.
+
+`start_first_visit_booking` then creates a fresh, isolated client (`clients.first_visit_isolated_at`), a 0470 hold and a booking-scoped session (`client_portal_sessions.scope = 'booking'`, bound to `booking_hold_id`). It never matches an existing client: an address already used at the studio is kept only as `pending_email`, so nothing is claimed or disclosed, and an existing client who books this way gets a second record for the studio to merge. A refused hold writes nothing. A booking-scoped session never opens the full portal (`lib/portal/session.ts`); it can act only on its own hold (`lib/booking/booking-access.ts`). When the intake is due before confirmation the client goes straight to the intake on the finish page; otherwise the visit is confirmed at once and the confirmation email is sent after the response. The booking-scope sessions are revoked once the visit is booked.
+
+Owner settings, all defaulting to today's behaviour:
+
+- **Intake** (`studios.booking_intake_policy`, Booking settings): before confirmation, after booking, or not asked online.
+- **Each consent form** (`consent_form_templates.booking_requirement`, Consent forms): before booking, after booking in the portal, or not part of booking. Card authorization belongs to the card step and photo consent is never required to book.
+- **Card on file** (`studios.booking_card_policy`): disabled until the card field from the payments work lands. `booking_card_requirement_met` is the only gate; with `required`, the studio needs a live card authorization form or no first visit can be booked.
+
+Outstanding forms use one rule everywhere (`lib/consent/outstanding-forms.ts`): a form is done once it was accepted at its current text, either signed or inside the submitted intake. Card authorization keeps its version rule and an earlier photo-consent answer still counts. Booking, confirmation and the portal checklist therefore agree. Tests: `tests/lib/consent/outstanding-forms.test.ts`, `tests/lib/booking/first-visit.test.ts`, `tests/db/first-visit-inline-booking.db.test.ts`.
+
 ### Next available day (PR #131)
 
 The "Next available day" button on `/book/<slug>` calls a helper that walks forward from the visitor's local "today" through the studio's booking horizon, returning the first day with at least one bookable slot. Used when the public booking horizon is long and the picker would otherwise default to a date with no availability.
