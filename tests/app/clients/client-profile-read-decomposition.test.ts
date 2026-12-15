@@ -122,7 +122,10 @@ describe("independent reads run in one parallel wave", () => {
     expect(waves.length).toBeLessThanOrEqual(10);
     const machine = waves.filter((w) => w.getText(SF).includes("readMachineSetups"));
     expect(machine).toHaveLength(1);
-    expect(machine[0]!.getText(SF)).toContain('isOverview || activeTab === "sessions"');
+    expect(machine[0]!.getText(SF)).toContain("isOverview || needsSessionsData");
+    expect(SF.getText()).toContain('const needsSessionsData = activeTab === "sessions"');
+    expect(machine[0]!.getText(SF)).toContain("visibleTimelineSessionIds.has(b.session_id)");
+    expect(machine[0]!.getText(SF)).toContain("timelineAttachmentsTask");
     expect(waves.length - machine.length).toBeLessThanOrEqual(9);
   });
 

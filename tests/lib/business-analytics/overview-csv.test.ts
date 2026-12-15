@@ -49,7 +49,7 @@ describe("the Overview CSV", () => {
     expect(text.startsWith(CSV_BOM)).toBe(true);
     expect(text).toContain("Collected (by visit date)");
     expect(text).toContain("CAD");
-    expect(text).toContain("Only the studio owner is shown this page");
+    expect(text).toContain("Only owners see Analytics and payment records");
     expect(text).not.toMatch(/revenue|by payment date/i);
   });
   it("writes money as decimals with a currency column", () => {
