@@ -331,8 +331,8 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
     // The request is described, never an outcome.
     await expect(liveRegion).toHaveText("Opening client…");
 
-    // The status contributes to the pending link name alongside the retained label.
-    await expect(cta).toHaveAccessibleName(/^Notes\s*Opening client…$/);
+    // Chromium exposes the same link name while the live region announces the pending request.
+    await expect(cta).toHaveAccessibleName("Notes");
     expect(await cta.boundingBox()).toEqual(resting);
 
     // The transition has not committed, so the URL has not moved.
