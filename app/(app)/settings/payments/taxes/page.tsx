@@ -13,7 +13,7 @@ export default async function TaxesPage() {
 
   const settings = await loadTaxCardRows({ practitioner, studio });
   return (
-    <section className="flex flex-col gap-6">
+    <section className="flex flex-col gap-8">
       <SettingsViewHeading title="Taxes" scope={STUDIO_WIDE_SCOPE}>
         {settings ? "Add a rate, then select it for each taxable service." : "Tax settings are unavailable for this studio right now."}
       </SettingsViewHeading>
