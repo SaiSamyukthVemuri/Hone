@@ -128,7 +128,7 @@ describe("declinedPageHref and the outcome note", () => {
   it("the note uses the three outcome labels exactly", () => {
     expect(DECLINE_OUTCOME_NOTE).toContain("“Declined”");
     expect(DECLINE_OUTCOME_NOTE).toContain("“Expired”");
-    expect(DECLINE_OUTCOME_NOTE).toContain("“Released — reason not recorded”");
+    expect(DECLINE_OUTCOME_NOTE).toContain("“Released without a recorded reason”");
     expect(DECLINE_OUTCOME_NOTE).not.toMatch(/cancel/i);
   });
 });
