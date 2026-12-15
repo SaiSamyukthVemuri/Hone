@@ -180,6 +180,7 @@ export function waitlistTextChoiceReader(
       if (s.emailOnly) return { ok: true, emailOnly: true };
       const agreed = await readTextsAgreementSender(db, { studioId: scope.studioId, entryId: entry.entryId });
       if (!agreed.ok) return { ok: false };
+      if (agreed.sender === "email_only") return { ok: true, emailOnly: true };
       return agreed.sender === null ? { ok: true, emailOnly: false } : { ok: true, emailOnly: false, agreementSender: agreed.sender };
     })().catch((): WaitlistTextChoice => ({ ok: false }));
 }
