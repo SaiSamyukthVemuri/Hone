@@ -212,10 +212,10 @@ describe("holds", () => {
   it("holds \"Any available\" through an eligible practitioner when the sole owner is not on the service", async () => {
     const [, p1, p2] = B.practitioners;
     await adminQuery(`update public.studios set practitioner_capacity_enabled=true, practitioner_capacity_booking_enabled=true where id=$1`, [B.studioId]);
-    await adminQuery(
-      `insert into public.service_practitioners (studio_id, service_id, practitioner_id) select $1,$2,x from unnest($3::uuid[]) x`,
-      [B.studioId, serviceId, [p1!.practitionerId, p2!.practitionerId]],
-    );
+    // Constraint: new services default to every active practitioner (0134); take the owner off this one.
+    await adminQuery(`delete from public.service_practitioners where service_id=$1 and practitioner_id=$2`, [serviceId, B.practitionerId]);
+    const pinned = await adminQuery(`select practitioner_id from public.service_practitioners where service_id=$1`, [serviceId]);
+    expect(pinned.rows.map((r) => r.practitioner_id).sort()).toEqual([p1!.practitionerId, p2!.practitionerId].sort());
     const h = await hold(B.clientId, startsAt(5, 10));
     expect(h.result).toBe("created");
     const held = await adminQuery(`select practitioner_id from public.public_booking_holds where id=$1`, [h.hold_id]);
