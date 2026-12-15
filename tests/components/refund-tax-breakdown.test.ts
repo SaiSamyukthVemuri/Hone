@@ -35,7 +35,7 @@ const ledger = (tax: VisitLedger["bill"] extends infer B ? B extends { tax?: inf
 } as unknown as VisitLedger);
 const TAXED = { saleTotalCents: 8800, saleTaxCents: 800, liveTotalCents: 8800, liveTaxCents: 800, label: "HST" };
 
-async function mount(l: VisitLedger) {
+async function renderBill(l: VisitLedger) {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -44,6 +44,9 @@ async function mount(l: VisitLedger) {
       appointmentId: "a", currency: "cad", country: "CA", state: { ledger: l, balance: visitBalance(l) }, onChanged: () => undefined,
     } as never));
   });
+}
+async function mount(l: VisitLedger) {
+  await renderBill(l);
   const opener = [...document.querySelectorAll("button")].find((b) => b.textContent === "Refund or reduce a payment")!;
   await act(async () => opener.click());
 }
@@ -61,6 +64,29 @@ async function reduce() {
 }
 const breakdown = () => document.querySelector('[data-testid="split-refund-tax-breakdown"]')?.textContent ?? null;
 const submit = () => [...form().querySelectorAll("button")].at(-1) as HTMLButtonElement;
+
+describe("split checkout uses the saved bill", () => {
+  it("shows the reduced subtotal and tax separately from the balance still owed", async () => {
+    const l = ledger({ ...TAXED, liveTotalCents: 7700, liveTaxCents: 700 });
+    await renderBill({ ...l, bill: { ...l.bill!, totalCents: 7700 },
+      externals: [{ ...l.externals[0], amountCents: 2000 }] });
+    const summary = host!.querySelector('[data-testid="split-balance"]')!.textContent;
+    expect(summary).toContain("Subtotal$70.00 CADHST$7.00 CADBill total$77.00 CAD");
+    expect(summary).toContain("Balance due$57.00 CAD");
+  });
+
+  it("shows an explicit zero for a bill saved without tax", async () => {
+    const l = ledger({ ...TAXED, liveTaxCents: 0, saleTaxCents: 0, label: null });
+    await renderBill({ ...l, externals: [] });
+    expect(host!.textContent).toContain("Tax$0.00 CADBill total$88.00 CAD");
+  });
+
+  it("does not invent a tax line for a legacy bill", async () => {
+    const l = ledger(TAXED);
+    await renderBill({ ...l, bill: { ...l.bill!, tax: null } });
+    expect(host!.querySelector('[data-testid="split-balance"]')!.textContent).not.toContain("Tax");
+  });
+});
 
 describe("the refund form shows the tax breakdown before the owner confirms", () => {
   it("$11 off an $88 bill: $10.00 + $1.00 HST reversed, leaving $70.00 + $7.00 HST = $77.00", async () => {

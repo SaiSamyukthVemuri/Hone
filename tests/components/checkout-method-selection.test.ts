@@ -62,6 +62,19 @@ async function enter(id: string, value: string) {
   });
 }
 describe("checkout method selection in the actual session payment card", () => {
+  it("shows the pre-tax fee and updated Stripe total before preparing a charge", async () => {
+    await show(eligible, "stripe", { saleTax: { kind: "taxed", label: "HST", rateMilliPct: 13000 } });
+    expect(control("final-charge-input").getAttribute("aria-label")).toBe("Fee before tax in Canadian dollars");
+    expect(control("checkout-tax-breakdown").textContent).toContain("Card total$101.70 CAD");
+    await enter("final-charge-input", "80.00");
+    const summary = control("checkout-tax-breakdown").textContent;
+    expect(summary).toContain("Subtotal$80.00 CAD");
+    expect(summary).toContain("HST$10.40 CAD");
+    expect(summary).toContain("Card total$90.40 CAD");
+    await enter("final-charge-input", "");
+    expect(host.querySelector('[data-testid="checkout-tax-breakdown"]')).toBeNull();
+    expect(prepare).not.toHaveBeenCalled();
+  });
   it.each(["paid_e_transfer", "paid_cash", "paid_other_external"] as const)("records the confirmed %s amount without a card or Stripe call", async method => {
     await show(cardless, method);
     const choices = [...host.querySelectorAll<HTMLButtonElement>("fieldset button")];
@@ -160,7 +173,7 @@ describe("checkout method selection in the actual session payment card", () => {
     });
     expect(control<HTMLInputElement>("final-charge-input").value).toBe("80.00");
     expect(host.querySelector('[data-testid="adjustment-reason-input"]')).toBeNull();
-    expect(host.textContent).toContain("$80.00 + $8.00 HST = $88.00");
+    expect(control("checkout-tax-breakdown").textContent).toBe("Subtotal$80.00 CADHST$8.00 CADCard total$88.00 CAD");
     expect(prepare).not.toHaveBeenCalled();
     const prepareOnce = vi.fn<(fd: FormData) => Promise<{ ok: true; attemptId: string }>>(async () => ({ ok: true, attemptId: "attempt" }));
     await show(eligible, "stripe", {

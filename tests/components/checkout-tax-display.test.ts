@@ -55,12 +55,16 @@ function render(saleTax: unknown): string {
 
 describe("checkout shows the tax on the card payment", () => {
   it("shows $80.00 + $8.00 HST = $88.00 for an $80 visit at 10%", () => {
-    expect(render({ kind: "taxed", label: "HST", rateMilliPct: 10000 })).toContain("$80.00 + $8.00 HST = $88.00");
+    expect(render({ kind: "taxed", label: "HST", rateMilliPct: 10000 })).toContain("Subtotal $80.00 CAD HST $8.00 CAD Card total $88.00 CAD");
+  });
+
+  it("shows zero tax on an assessed exempt service", () => {
+    expect(render({ kind: "taxed", label: null, rateMilliPct: null })).toContain("Subtotal $80.00 CAD Tax $0.00 CAD Card total $80.00 CAD");
   });
 
   it("shows no tax line when tax is off", () => {
     const text = render({ kind: "off" });
-    expect(text).not.toMatch(/HST|\$80\.00 \+/);
+    expect(text).not.toMatch(/Subtotal|Card total|HST|\$80\.00 \+/);
   });
 
   it("says why it cannot prepare a charge when the tax cannot be worked out", () => {
