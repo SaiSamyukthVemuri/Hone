@@ -155,8 +155,8 @@ export async function submitIntakeAction(payload: SubmitIntakePayload): Promise<
   return submitIntake(createAdminClient(), payload, null);
 }
 
-export async function submitBookingIntakeAction(payload: SubmitIntakePayload): Promise<SaveResult> {
-  const access = await requireBookingAccessForAction(BOOKING_SESSION_ENDED);
+export async function submitBookingIntakeAction(payload: SubmitIntakePayload & { holdId?: string }): Promise<SaveResult> {
+  const access = await requireBookingAccessForAction(BOOKING_SESSION_ENDED, payload.holdId);
   if (!access.ok) return { ok: false, error: access.error };
   const owner = { studioId: access.session.studioId, clientId: access.session.clientId };
   return submitIntake(createAdminClient(), payload, owner);

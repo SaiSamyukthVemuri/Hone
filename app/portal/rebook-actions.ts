@@ -134,11 +134,11 @@ type PortalBookingContext = {
   firstVisitHoldId: string | null;
 };
 
-async function resolvePortalBookingContext(allowFirstVisit = false): Promise<
+async function resolvePortalBookingContext(allowFirstVisit = false, holdId: string | null = null): Promise<
   { ok: true; ctx: PortalBookingContext } | Refusal
 > {
   const access = allowFirstVisit
-    ? await requireBookingAccessForAction(PORTAL_REBOOK_SESSION_EXPIRED)
+    ? await requireBookingAccessForAction(PORTAL_REBOOK_SESSION_EXPIRED, holdId)
     : await requirePortalSessionForAction(PORTAL_REBOOK_SESSION_EXPIRED);
   if (!access.ok) return refuse(access.code, access.error);
   const session = access.session;
@@ -453,7 +453,7 @@ export async function releasePortalHoldAction(formData: FormData): Promise<{ ok:
 export async function bookAnotherAppointmentAction(
   formData: FormData,
 ): Promise<PortalRebookResult> {
-  const resolved = await resolvePortalBookingContext(true);
+  const resolved = await resolvePortalBookingContext(true, trimmed(formData.get("holdId")));
   if (!resolved.ok) return resolved;
   const {
     studio,

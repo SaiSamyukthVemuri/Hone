@@ -70,7 +70,7 @@ describe("booking a held visit that still needs intake", () => {
   it("submits the rendered intake at its revision and confirms the hold", async () => {
     const form = submittedForm("intake-1");
     await expect(finishBookingAction(form)).resolves.toEqual({ ok: true });
-    expect(state.submit).toHaveBeenCalledWith({ token: form.get("intake_token"), expectedRevision: "7", responses: { question: "answer" } });
+    expect(state.submit).toHaveBeenCalledWith({ token: form.get("intake_token"), expectedRevision: "7", responses: { question: "answer" }, holdId: "hold" });
     expect(state.issue).not.toHaveBeenCalled();
     expect(state.eq).toHaveBeenCalledWith("studio_id", "studio");
     expect(state.eq).toHaveBeenCalledWith("client_id", "client");

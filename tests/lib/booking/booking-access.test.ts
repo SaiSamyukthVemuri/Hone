@@ -24,4 +24,15 @@ describe("booking access", () => {
     m.capability.mockResolvedValue(null);
     expect(await requireBookingAccessForAction("Expired")).toEqual(expired);
   });
+  it("uses the first-visit capability for its own hold even while another studio's portal session is open", async () => {
+    m.portal.mockResolvedValue({ ok: true, session: { studioId: "a", clientId: "pa" } });
+    m.capability.mockResolvedValue({ studioId: "b", clientId: "n", holdId: "h", sessionId: "x", expiresAt: "" });
+    expect(await requireBookingAccessForAction("Expired", "h")).toEqual({ ok: true, session: { kind: "first_visit", studioId: "b", clientId: "n", holdId: "h" } });
+    expect(m.portal).not.toHaveBeenCalled();
+  });
+  it("keeps the portal session when the named hold is not the capability's own", async () => {
+    m.portal.mockResolvedValue({ ok: true, session: { studioId: "a", clientId: "pa" } });
+    m.capability.mockResolvedValue({ studioId: "b", clientId: "n", holdId: "h", sessionId: "x", expiresAt: "" });
+    expect(await requireBookingAccessForAction("Expired", "other")).toEqual({ ok: true, session: { kind: "portal", studioId: "a", clientId: "pa", holdId: null } });
+  });
 });

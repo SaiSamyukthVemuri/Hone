@@ -34,11 +34,11 @@ function parseResponses(raw: FormDataEntryValue | null): Record<string, unknown>
 }
 
 export async function finishBookingAction(formData: FormData): Promise<FinishBookingResult> {
-  const access = await requireBookingAccessForAction(EXPIRED);
+  const holdId = (formData.get("holdId") ?? "").toString().trim();
+  const access = await requireBookingAccessForAction(EXPIRED, holdId);
   if (!access.ok) return { ok: false, error: access.error };
   const { studioId, clientId } = access.session;
 
-  const holdId = (formData.get("holdId") ?? "").toString().trim();
   if (access.session.kind === "first_visit" && holdId !== access.session.holdId) return { ok: false, error: EXPIRED };
   const typedName = (formData.get("signature_name") ?? "").toString().trim();
   if (formData.get("policy_accepted") !== "true" || formData.get("accuracy_confirmed") !== "true") {
@@ -77,7 +77,7 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
         if (current?.id !== proof.intake_id || current.status !== "in_progress") {
           return { ok: false, error: INTAKE_CONFLICT };
         }
-        const r = await submitBookingIntakeAction({ token: intakeToken, expectedRevision: intakeRevision, responses: intakeResponses ?? {} });
+        const r = await submitBookingIntakeAction({ token: intakeToken, expectedRevision: intakeRevision, responses: intakeResponses ?? {}, holdId });
         return r.ok ? { ok: true } : { ok: false, error: r.error };
       },
       sign: async (owed) => {

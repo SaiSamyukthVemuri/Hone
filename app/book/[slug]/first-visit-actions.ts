@@ -124,6 +124,7 @@ export async function firstVisitSlotsAction(params: {
     fromIso: new Date(utcInstantFromLocal(dates[0]!, "00:00", studio.timezone).getTime() - (24 * 60 + buffer) * 60_000).toISOString(),
     toIso: new Date(utcInstantFromLocal(dates.at(-1)!, "00:00", studio.timezone).getTime() + 36 * 3600 * 1000).toISOString(),
     bufferMinutes: buffer,
+    practitionerId: studio.practitioner_capacity_enabled === true ? params.practitionerId ?? null : null,
   });
   if (!busy.ok) return { ok: false, error: UNAVAILABLE };
   const range = await loadPublicSlotsByDate(

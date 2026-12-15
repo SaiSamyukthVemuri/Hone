@@ -49,10 +49,9 @@ export default async function FinishPage({
   const studio = await getStudioBySlug(slug);
   if (!studio) notFound();
   if (studio.booking_steps_v6_enabled !== true) redirect(`/book/${slug}`);
-  const portalSession = await getCurrentPortalSession();
-  const capability = portalSession ? null : await getFirstVisitCapability();
+  const capability = holdId ? await getFirstVisitCapability() : null;
   const scoped = capability !== null && capability.holdId === holdId;
-  const session = portalSession ?? (scoped ? capability : null);
+  const session = scoped ? capability : await getCurrentPortalSession();
   if (!session || session.studioId !== studio.id) redirect(`/book/${slug}`);
   const { clientId } = session;
 
