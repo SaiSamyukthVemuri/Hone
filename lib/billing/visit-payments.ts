@@ -3,7 +3,7 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import { createClient } from "@/lib/supabase/server";
 import { readStudioLive } from "@/lib/billing/studio-live";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { aggregateRefundGaps, keepsRefundForBilledVisit, splitMoneyFound } from "@/lib/billing/visit-payments-core";
+import { aggregateRefundGaps, keepsRefundForBilledVisit, splitMoneyFound, visitBalance } from "@/lib/billing/visit-payments-core";
 import { readRefundFailureReviews } from "@/lib/billing/refund-failure-reviews";
 import type {
   EarlierCardPayment, ExternalMethod, LedgerBill, LedgerCard, LedgerExternal, LedgerRefund, LedgerReview, VisitCurrency, VisitLedger,
@@ -78,10 +78,18 @@ async function loadEarlierCardPayments(studioId: string, appointmentId: string):
   return out;
 }
 
+function matchesVisitPosition(ledger: VisitLedger, position: Record<string, unknown>): boolean {
+  const balance = visitBalance({ ...ledger, cardAssumesLive: false });
+  return balance !== null && balance.totalCents === position.total_cents
+    && balance.confirmedCents === position.confirmed_cents && balance.pendingCents === position.pending_cents
+    && balance.cardCents === position.card_cents && balance.refundedCents === position.refunded_cents
+    && balance.collectableCents === position.outstanding_cents && balance.cardCollectableCents === position.test_card_room_cents;
+}
+
 export async function loadVisitLedger(studioId: string, appointmentId: string): Promise<LedgerLoad> {
   try {
     const supabase = await createClient();
-    const [bills, externals, refunds, cards, position, openReviews, liveProbe, earlier] = await Promise.all([
+    const [bills, externals, refunds, cards, openReviews, liveProbe, earlier] = await Promise.all([
       supabase.from("visit_bills").select("id, total_cents, currency, reference_fee_cents, fee_adjustment_reason, created_at")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).is("superseded_at", null).maybeSingle(),
       supabase.from("visit_external_payments").select("id, method, amount_cents, state, recorded_at, note")
@@ -90,16 +98,19 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).order("requested_at"),
       createAdminClient().from("payment_charge_attempts").select("id, amount_cents, status, created_at, receipt_sent_at, refund_status, refund_amount_cents, stripe_livemode")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).eq("charge_reason", "session_payment").not("visit_bill_id", "is", null).order("created_at"),
-      supabase.rpc("get_visit_payment_position", { p_studio_id: studioId, p_appointment_id: appointmentId }),
       supabase.from("payment_refund_reviews").select("id, amount_cents, stripe_refund_status")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).is("resolved_at", null).order("opened_at"),
       readStudioLive(createAdminClient(), studioId),
       loadEarlierCardPayments(studioId, appointmentId),
     ]);
-    if (bills.error || externals.error || refunds.error || cards.error || position.error || openReviews.error) return { ok: false };
+    if (bills.error || externals.error || refunds.error || cards.error || openReviews.error) return { ok: false };
     const anyFailed = ((refunds.data ?? []) as Record<string, unknown>[]).some((r) => r.status === "failed");
-    const marks = await readRefundFailureReviews(supabase, studioId, anyFailed ? [appointmentId] : []);
-    if (!marks.ok) return { ok: false };
+    // Constraint: a price reduction versions the bill. Read the current position after the ledger details.
+    const [position, marks] = await Promise.all([
+      supabase.rpc("get_visit_payment_position", { p_studio_id: studioId, p_appointment_id: appointmentId }),
+      readRefundFailureReviews(supabase, studioId, anyFailed ? [appointmentId] : []),
+    ]);
+    if (position.error || !marks.ok) return { ok: false };
 
     let bill: LedgerBill | null = null;
     if (bills.data) {
@@ -145,10 +156,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
       if (gap.pendingGapCents > 0) refs.push({ id: `${c.id}:stripe-pending`, amountCents: gap.pendingGapCents, kind: "payment_reversal", status: "pending_stripe", attemptId: c.id, externalPaymentId: null, reason: "", ...(testAttempts.has(c.id) ? { test: true } : {}), at, platformFeeReturnedCents: null });
     }
     const pos = (Array.isArray(position.data) ? position.data[0] : position.data) as Record<string, unknown> | null | undefined;
-    if (bill) {
-      const returned = refs.filter((r) => r.status === "succeeded").reduce((a, r) => a + r.amountCents, 0);
-      if (!pos || num(pos.refunded_cents) !== returned) return { ok: false };
-    }
+    if (bill?.id !== pos?.bill_id || bill?.currency !== pos?.currency) return { ok: false };
     const reviews: LedgerReview[] = [];
     for (const r of (openReviews.data ?? []) as Record<string, unknown>[]) {
       if (typeof r.id !== "string" || num(r.amount_cents) === null) return { ok: false };
@@ -160,8 +168,14 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
       cds.push({ kind: "card", id: r.id, amountCents: r.amount_cents as number, status: String(r.status), at: String(r.created_at), platformFeeCents: null, receiptSent: typeof r.receipt_sent_at === "string", ...(r.stripe_livemode !== true ? { test: true } : {}) });
     }
     if (liveProbe === null || earlier === null) return { ok: false };
-    return { ok: true, ledger: {
-      studioLive: liveProbe, cardAssumesLive: inferStripeLivemode(), bill, cards: cds, externals: ext, refunds: refs, reviewOpen: pos?.review_open === true, reviews, earlier } };
+    const ledger: VisitLedger = {
+      studioLive: liveProbe, cardAssumesLive: inferStripeLivemode(), bill, cards: cds, externals: ext, refunds: refs, reviewOpen: pos?.review_open === true, reviews, earlier,
+    };
+    if (!pos || matchesVisitPosition(ledger, pos)) return { ok: true, ledger };
+
+    // Constraint: before 0478 the database counted only settled price reductions in the balance.
+    const legacy = { ...ledger, includePendingPriceReductions: false };
+    return matchesVisitPosition(legacy, pos) ? { ok: true, ledger: legacy } : { ok: false };
   } catch {
     return { ok: false };
   }

@@ -1,5 +1,7 @@
 import { test, expect, type Page, type Route, type Locator } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import { loginAsOwner } from "../e2e/helpers/flows";
+import { asUser } from "../tests/db/helpers/harness";
 import { seedEligiblePaymentWithLogin, cleanupPaymentScenario, adminQuery, closePool, type PaymentSeed } from "./helpers/payment-fixture";
 import { resetFakeStripeLedger, clearFakeStripeOutcome, callsForAccount, cleanupFakeStripeLedger } from "./helpers/fake-stripe-ledger-e2e";
 import { openCheckout } from "./helpers/checkout-flow";
@@ -280,6 +282,37 @@ test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still
   expect(refundsAtStripe()).toHaveLength(1);
   expect(refundsAtStripe()[0].amountCents).toBe(4000);
   expect((await refunds()).map((r) => [r.amount_cents, r.status])).toEqual([[4000, "succeeded"]]);
+});
+
+test("the owner can collect the remaining cash while a card price reduction is pending", async ({ page }) => {
+  let panel = await openSplit(page);
+  await amount(panel, "100.00");
+  await panel.getByRole("button", { name: `Charge card ${money(10000)}`, exact: true }).click();
+  await expect.poll(async () => (await attempts()).map((a) => a.status)).toEqual(["succeeded"]);
+  await markCardsLive();
+
+  // Constraint: fake Stripe completes refunds immediately, so enter the pending window with the same owner command the refund form uses.
+  const [attempt] = await attempts();
+  const owner = await adminQuery(`select user_id from public.practitioners where studio_id = $1 and id = $2`, [seed.studioId, seed.scenario.practitionerId]);
+  const pending = await asUser(owner.rows[0].user_id, (query) => query(
+    `select * from public.request_payment_refund($1,$2,$3,null,4000,'price_reduction','Synthetic price reduction',$4)`,
+    [seed.studioId, seed.appointmentId, attempt.id, randomUUID()],
+  ));
+  expect(pending.rows[0]).toMatchObject({ result: "requested", status: "pending_stripe" });
+
+  panel = await reopenPanel(page);
+  await expect(panel.getByTestId("split-history").getByText("Checking refund status", { exact: true })).toBeVisible();
+  await expect(panel.getByTestId("split-collectable")).toHaveText(money(12500));
+  await pick(panel, "Cash");
+  await amount(panel, "125.01");
+  await expect(panel.getByRole("button", { name: `Record cash received ${money(12501)}`, exact: true })).toBeDisabled();
+  await amount(panel, "125.00");
+  await panel.getByRole("button", { name: `Record cash received ${money(12500)}`, exact: true }).click();
+
+  await expect.poll(externals).toEqual([{ method: "paid_cash", amount_cents: 12500, state: "confirmed" }]);
+  expect(await refunds()).toEqual([{ amount_cents: 4000, kind: "price_reduction", status: "pending_stripe" }]);
+  expect(pis()).toHaveLength(1);
+  expect(refundsAtStripe()).toHaveLength(0);
 });
 
 test("click order 2: a transfer and a card for the same $75 submitted at the same moment never both hold it", async ({ page, browser }) => {

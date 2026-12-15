@@ -1,0 +1,8 @@
+{
+  "pr": 2265,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0478_pending_price_reduction_balance.sql"],
+  "release_receipt": "01-ops/2265-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The application would display the corrected collectable balance while the prior payment command could still refuse that amount, so 0478 must be applied and verified before the matching application ships."
+}

@@ -62,6 +62,9 @@ function byRequestedAt(rows: Row[]): Row[] {
 }
 
 function database(s: Scenario) {
+  const cardCents = CHARGE * s.cards.length;
+  const confirmedCents = s.external ? CHARGE : 0;
+  const totalCents = cardCents + confirmedCents;
   const attempts: Row[] = s.cards.map((id) => ({
     id, appointment_id: APPT, studio_id: STUDIO, status: "succeeded", amount_cents: CHARGE, currency: "cad", stripe_livemode: true,
     created_at: "2026-12-01T09:00:00Z", receipt_sent_at: null,
@@ -73,7 +76,7 @@ function database(s: Scenario) {
     source: r.dashboard ? "stripe_dashboard" : null, platform_fee_returned_cents: null,
   }));
   const tables: Record<string, Row[]> = {
-    visit_bills: [{ id: "bill_1", appointment_id: APPT, total_cents: CHARGE * s.cards.length + (s.external ? CHARGE : 0), currency: "cad", reference_fee_cents: null, fee_adjustment_reason: null, created_at: "2026-12-01T08:00:00Z" }],
+    visit_bills: [{ id: "bill_1", appointment_id: APPT, total_cents: totalCents, currency: "cad", reference_fee_cents: null, fee_adjustment_reason: null, created_at: "2026-12-01T08:00:00Z" }],
     visit_external_payments: s.external ? [{ id: EXT, appointment_id: APPT, method: "paid_cash", amount_cents: CHARGE, state: "confirmed", recorded_at: "2026-12-01T09:30:00Z", note: null }] : [],
     payment_refunds: refunds,
     payment_charge_attempts: attempts,
@@ -107,7 +110,10 @@ function database(s: Scenario) {
     },
     rpc: async (fn: string) => fn === "get_payment_refund_failure_reviews"
       ? { data: s.refunds.flatMap((r, i) => (r.reviewed && r.status === "failed" ? [{ refund_id: `rf_${i}`, appointment_id: APPT, reviewed_by_name: OWNER_NAME, reviewed_at: "2026-12-04T15:00:00Z", studio_time_zone: "America/Toronto" }] : [])), error: null }
-      : { data: [{ refunded_cents: refundedCents, review_open: false }], error: null },
+      : { data: [{ bill_id: "bill_1", currency: "cad", total_cents: totalCents,
+          confirmed_cents: confirmedCents, pending_cents: 0, card_cents: cardCents,
+          refunded_cents: refundedCents, outstanding_cents: 0, test_card_room_cents: 0,
+          review_open: false }], error: null },
   };
 }
 
