@@ -113,6 +113,7 @@ const HOLD_SLOT_CODES = new Set([
   "invalid_time",
   "not_a_public_slot",
   "slot_held",
+  "no_practitioner_available",
 ]);
 
 function logRebookError(event: string, detail: Record<string, unknown>) {

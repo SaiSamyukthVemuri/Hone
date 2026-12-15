@@ -142,7 +142,7 @@ $$;
 
 -- Outcomes: created, studio_not_found, not_enabled, client_unavailable,
 -- new_client_admission_refused, invalid_service, invalid_time,
--- outside_horizon, slot_held, or any validate_public_booking_slot(_v2) code.
+-- outside_horizon, slot_held, no_practitioner_available, or any validate_public_booking_slot(_v2) code.
 create function public.create_public_booking_hold(
   p_studio_id uuid,
   p_client_id uuid,
@@ -158,6 +158,7 @@ declare
   v_mode text;
   v_enabled boolean;
   v_capacity boolean;
+  v_booking_on boolean;
   v_buffer integer;
   v_archived boolean;
   v_awaiting boolean;
@@ -169,8 +170,9 @@ declare
   v_expires timestamptz;
 begin
   select s.timezone, coalesce(s.public_booking_horizon_months, 3), s.new_client_admission_mode,
-         s.booking_steps_v6_enabled, s.practitioner_capacity_enabled, greatest(coalesce(s.buffer_minutes, 0), 0)
-    into v_tz, v_horizon, v_mode, v_enabled, v_capacity, v_buffer
+         s.booking_steps_v6_enabled, s.practitioner_capacity_enabled,
+         coalesce(s.practitioner_capacity_booking_enabled, false), greatest(coalesce(s.buffer_minutes, 0), 0)
+    into v_tz, v_horizon, v_mode, v_enabled, v_capacity, v_booking_on, v_buffer
     from public.studios s where s.id = p_studio_id
    for update;
   if not found then
@@ -209,6 +211,15 @@ begin
   if p_practitioner_id is not null then
     v_avail := public.validate_public_booking_slot_v2(p_studio_id, p_practitioner_id, p_service_id, p_starts_at, v_ends);
     v_owner := p_practitioner_id;
+  elsif v_booking_on then
+    -- "Any available" holds use the same resolver confirmation uses (0416), so an owner
+    -- who is not eligible for the service cannot refuse a slot an eligible practitioner can take.
+    -- The hold stays unassigned; confirmation resolves the practitioner again under its own lock.
+    if public.resolve_public_any_available_practitioner(p_studio_id, p_service_id, p_starts_at, v_ends) is null then
+      return query select 'no_practitioner_available'::text, null::uuid, null::timestamptz, null::timestamptz, null::timestamptz; return;
+    end if;
+    v_avail := 'ok';
+    v_owner := null;
   else
     select case when count(*) = 1 then (array_agg(pr.id))[1] else null end into v_owner
       from (select p.id from public.practitioners p

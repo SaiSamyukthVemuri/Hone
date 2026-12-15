@@ -209,6 +209,26 @@ describe("holds", () => {
     expect(released.rows[0]).toEqual({ r: true, c: true });
   });
 
+  it("holds \"Any available\" through an eligible practitioner when the sole owner is not on the service", async () => {
+    const [, p1, p2] = B.practitioners;
+    await adminQuery(`update public.studios set practitioner_capacity_enabled=true, practitioner_capacity_booking_enabled=true where id=$1`, [B.studioId]);
+    await adminQuery(
+      `insert into public.service_practitioners (studio_id, service_id, practitioner_id) select $1,$2,x from unnest($3::uuid[]) x`,
+      [B.studioId, serviceId, [p1!.practitionerId, p2!.practitionerId]],
+    );
+    const h = await hold(B.clientId, startsAt(5, 10));
+    expect(h.result).toBe("created");
+    const held = await adminQuery(`select practitioner_id from public.public_booking_holds where id=$1`, [h.hold_id]);
+    expect(held.rows).toEqual([{ practitioner_id: null }]);
+    const done = await confirm(h.hold_id!, B.clientId);
+    expect(done.result).toBe("created");
+    const appt = await adminQuery(`select practitioner_id from public.appointments where id=$1`, [done.appointment_id]);
+    expect([p1!.practitionerId, p2!.practitionerId]).toContain(appt.rows[0].practitioner_id);
+
+    await adminQuery(`update public.practitioners set active=false where id = any($1::uuid[])`, [[p1!.practitionerId, p2!.practitionerId]]);
+    expect((await hold(otherClient, startsAt(5, 14))).result).toBe("no_practitioner_available");
+  });
+
   it.each(["closed", "waitlist"] as const)("re-checks first-visit admission when the studio switches to %s after placing a hold", async (mode) => {
     await adminQuery(`update public.clients set awaiting_first_booking = true where id = $1`, [B.clientId]);
     const first = await hold(B.clientId, startsAt(5, 10));
