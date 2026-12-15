@@ -36,7 +36,7 @@ describe("photo details", () => {
   it("keeps historical chart details separate from new gallery annotations", () => {
     const original = { capture_stage: "before" as const, practitioner_note: "Original chart note", photo_title: "Original title" };
     const firstEdit = photoPresentationDetails(original, "finalized");
-    expect(firstEdit.history).toEqual({ annotation: empty, note: "Original chart note", stage: "before" });
+    expect(firstEdit.history).toEqual({ annotation: { ...empty, kind: "before" }, note: "Original chart note", stage: "before" });
     expect(firstEdit.details).toMatchObject({ title: "Original title", kind: "before", note: "" });
 
     const saved = photoPresentationDetails({ ...original, treatment_photo_gallery_details: [{
@@ -47,4 +47,19 @@ describe("photo details", () => {
     expect(photoPresentationDetails(original, "draft").history).toBeNull();
     expect(photoPresentationDetails(original, "draft").details.note).toBe("Original chart note");
   });
+});
+
+it.each(["finalized", "void"])("respects a cleared gallery label on a %s chart without changing its stage", (status) => {
+  for (const stage of ["before", "after"] as const) {
+    const row = { capture_stage: stage, practitioner_note: "Chart only" };
+    expect(photoPresentationDetails({ ...row, treatment_photo_gallery_details: [] }, status).details.kind).toBe(stage);
+    const saved = { gallery_stage: null, gallery_note: "Gallery only" };
+    for (const relation of [saved, [saved]]) {
+      const { details, history } = photoPresentationDetails({ ...row, treatment_photo_gallery_details: relation }, status);
+      expect(details.kind).toBe("");
+      expect(history?.annotation.kind).toBe("");
+      expect(history?.stage).toBe(stage);
+      expect(history?.note).toBe("Chart only");
+    }
+  }
 });
