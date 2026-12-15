@@ -24,6 +24,7 @@ export type SenderKeywordFacts = {
   lastStopAt: string | null;
   lastStartAt: string | null;
   stopStands?: boolean;
+  startAfterKnownStops?: boolean;
   startAfterRowStamp?: boolean;
   stopWroteRowStamp?: boolean;
 };
@@ -157,6 +158,7 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
     const okStr = (v: unknown) => v === null || typeof v === "string";
     if (!okStr(e.sender) || !okStr(e.last_stop_at) || !okStr(e.last_start_at)) return null;
     if (e.stop_stands !== undefined && typeof e.stop_stands !== "boolean") return null;
+    if (e.start_after_known_stops !== undefined && typeof e.start_after_known_stops !== "boolean") return null;
     if (e.start_after_row_stamp !== undefined && typeof e.start_after_row_stamp !== "boolean") return null;
     if (e.stop_wrote_row_stamp !== undefined && typeof e.stop_wrote_row_stamp !== "boolean") return null;
     keywords.push({
@@ -164,6 +166,7 @@ export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null
       lastStopAt: e.last_stop_at as string | null,
       lastStartAt: e.last_start_at as string | null,
       ...(typeof e.stop_stands === "boolean" ? { stopStands: e.stop_stands } : {}),
+      ...(typeof e.start_after_known_stops === "boolean" ? { startAfterKnownStops: e.start_after_known_stops } : {}),
       ...(typeof e.start_after_row_stamp === "boolean" ? { startAfterRowStamp: e.start_after_row_stamp } : {}),
       ...(typeof e.stop_wrote_row_stamp === "boolean" ? { stopWroteRowStamp: e.stop_wrote_row_stamp } : {}),
     });

@@ -135,6 +135,11 @@ describe("0463: a toll-free number waits for its verification, then starts on it
         await q("savepoint refused");
         await expect(q(inner(DOWN))).rejects.toThrow(/0463 down refused: a sender is active on its carrier approval alone/);
         await q("rollback to savepoint refused");
+        await q(`update public.studio_sms_senders set status = 'suspended' where id = $1`, [flowId]);
+        await q("savepoint suspended_sender");
+        await expect(q(inner(DOWN))).rejects.toThrow(/0463 down refused: a suspended sender depends on carrier approval/);
+        await q("rollback to savepoint suspended_sender");
+        await q(`update public.studio_sms_senders set status = 'active' where id = $1`, [flowId]);
         expect(await fnExists(q, "activate_verified_studio_sms_sender")).toBe(1);
         await q(`delete from public.studio_sms_senders where studio_id = any($1::uuid[])`, [studios.map((x) => x.studioId)]);
         await q(inner(DOWN));
