@@ -215,7 +215,7 @@ Change amount never copies the abandoned amount into the shared checkout fee dra
 
 Record only: the catalog comment on 0187's settlement retire function says it is the only cancellation path for a session-payment attempt. That is no longer true; `cancelReadySessionPaymentAction` is a second `ready -> cancelled` writer, and it does not take the appointment settlement advisory lock. Both writers only move `ready` to `cancelled`, so the race is harmless. 0187 is applied and frozen, so its comment is not edited.
 
-On the dashboard, the card handoff reads **Finish visit and review card charge · $Z**, where $Z is the Final fee entered in the dialog.
+On the dashboard, the card handoff reads **Finish visit and review card charge · $Z**, where $Z is the Final fee entered in the dialog. Select **Waive fee**, or reduce a positive booked fee to zero. Enter the reason and select **Finish & waive fee** on the same screen. Hone completes the visit and records the full waiver using separate guarded commands without collecting payment. A completed visit uses **Record waiver** in the shared checkout controls. If completion succeeds but settlement fails, reopen checkout to review the outstanding outcome. A free booked visit does not need a waiver.
 
 ```
 client opens /portal -> "Add card" entry

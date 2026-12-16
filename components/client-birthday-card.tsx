@@ -39,7 +39,8 @@ export function ClientBirthdayCard({
   dateOfBirth,
   studioToday,
   accentColor,
-}: Props) {
+  variant = "section",
+}: Props & { variant?: "section" | "row" }) {
   const md = parseMonthDay(dateOfBirth);
   const storedYear = dateOfBirth ? parseInt(dateOfBirth.slice(0, 4), 10) : NaN;
   const realYear =
@@ -53,6 +54,22 @@ export function ClientBirthdayCard({
   const isToday =
     md != null && md.month === studioToday.month && md.day === studioToday.day;
   const isThisMonth = md != null && md.month === studioToday.month && !isToday;
+
+  if (variant === "row") {
+    return (
+      <div data-testid="profile-birthday" className="flex items-start justify-between gap-3 text-xs">
+        <dt className="text-fg-muted">Birthday</dt>
+        <dd className="flex flex-col items-end gap-1 text-right font-medium">
+          {md ? `${MONTHS[md.month - 1].slice(0, 3)} ${md.day}${realYear ? `, ${realYear}` : ""}` : "Not recorded"}
+          {(isToday || isThisMonth) && (
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${accent.badge}`}>
+              {isToday ? "Birthday today" : "Birthday month"}
+            </span>
+          )}
+        </dd>
+      </div>
+    );
+  }
 
   return (
     <section>

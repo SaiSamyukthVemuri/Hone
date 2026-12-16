@@ -110,7 +110,7 @@ export function LineChart({
                 <td className="py-1 pr-3 text-right tabular-nums text-fg">{formatValue(p.value)}</td>
                 {previous ? (
                   <td className="py-1 text-right tabular-nums text-fg">
-                    {i < previous.length ? formatValue(previous[i]) : <span aria-label="not in the comparison period">—</span>}
+                    {i < previous.length ? formatValue(previous[i]) : <span aria-label="not in the comparison period">N/A</span>}
                   </td>
                 ) : null}
               </tr>

@@ -37,6 +37,26 @@ export function failedPageFrom(raw: string | string[] | undefined): number {
   return Number.isFinite(n) && n >= 1 && n <= 10_000 ? n : 1;
 }
 
+export type LeadAlertRetryNotice = { code: string; text: string };
+
+const RETRY_NOTICES: Record<string, LeadAlertRetryNotice> = Object.fromEntries(
+  (
+    [
+      ["requeued", "Retry queued. The alert will be sent again shortly."],
+      ["not_failed", "Nothing was sent: this alert is no longer failed. It was already retried or sent."],
+      ["possible_duplicate", "Nothing was sent: this alert may already have reached the operator inbox. Check the inbox, then use Send again anyway."],
+      ["not_found", "Nothing was sent: that alert no longer exists."],
+      ["invalid_input", "Nothing was sent: the retry request was not valid."],
+      ["refused", "Nothing was sent: the database refused the retry."],
+    ] as const
+  ).map(([code, text]) => [code, { code, text }]),
+);
+
+export function leadAlertRetryNoticeFrom(raw: string | string[] | undefined): LeadAlertRetryNotice | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return value !== undefined && Object.hasOwn(RETRY_NOTICES, value) ? RETRY_NOTICES[value] : null;
+}
+
 export type LeadAlertsView = {
   loadError: boolean;
   failedPage: number;
@@ -210,9 +230,11 @@ const BUTTON =
 export function LeadAlertsCard({
   config,
   view,
+  retryNotice = null,
 }: {
   config: LeadAlertConfigurationStatus;
   view: LeadAlertsView;
+  retryNotice?: LeadAlertRetryNotice | null;
 }) {
   const blocked = config.state === "blocked";
   const problem = blocked || view.loadError || view.counts.failed > 0;
@@ -251,6 +273,11 @@ export function LeadAlertsCard({
           <div className="flex gap-2"><dt className="opacity-70">Failed</dt><dd className="tabular-nums">{view.counts.failed}</dd></div>
           <div className="flex gap-2"><dt className="opacity-70">Accepted</dt><dd className="tabular-nums">{view.counts.accepted}</dd></div>
         </dl>
+      )}
+      {retryNotice && (
+        <p role="status" className="mt-3 text-sm font-medium" data-testid="lead-alerts-retry-notice">
+          {retryNotice.text}
+        </p>
       )}
       <p className="mt-2 text-xs opacity-80">
         Accepted means the email provider accepted the message. It does not
@@ -304,6 +331,16 @@ export function LeadAlertsCard({
 }
 
 function FailedPager({ page, shown, total }: { page: number; shown: number; total: number }) {
+  if (shown === 0 && page > 1) {
+    return (
+      <p className="mt-1 flex flex-wrap gap-3 text-xs opacity-80">
+        <span>No failed alerts on this page.</span>
+        <a className="underline" href="/admin?leadAlertsFailedPage=1#lead-alerts">
+          Back to the newest
+        </a>
+      </p>
+    );
+  }
   const first = shown === 0 ? 0 : (page - 1) * FAILED_PAGE_SIZE + 1;
   const last = (page - 1) * FAILED_PAGE_SIZE + shown;
   const hasOlder = last < total;

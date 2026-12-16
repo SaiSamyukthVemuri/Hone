@@ -61,6 +61,7 @@ const T = {
   budget: "TOKENBUDGETNOTES",
   goal: "TOKENGOALNOTES",
   lastTreatment: "TOKENLASTTREATMENTAREA",
+  lastTreatmentDetail: "TOKENLASTTREATMENTREACTION",
   reply: "TOKENMESSAGEREPLY",
 } as const;
 let clientId = "";
@@ -118,9 +119,10 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     const seed = await seedStudio(`perf2b-${randomUUID().slice(0, 6)}`);
     clientId = seed.clientId;
     const { blockId } = await seedSession(seed);
-    await adminQuery("update public.session_blocks set primary_area = $2 where id = $1", [
+    await adminQuery("update public.session_blocks set primary_area = $2, reaction_notes = $3 where id = $1", [
       blockId,
       T.lastTreatment,
+      T.lastTreatmentDetail,
     ]);
     const { studioId, practitionerId } = seed;
     await adminQuery(
@@ -224,7 +226,7 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     expect(rendered.overview).toContain(T.pinned);
     expect(rendered.notes).toContain(T.pinned);
     expect(rendered.notes).toContain(T.personal);
-    expect(rendered.notes).toContain(T.warning);
+    expect(rendered.notes, "private warnings stay unmounted until opened").not.toContain(T.warning);
     expect(rendered.notes).toContain(T.plan);
     expect(rendered.messages).toContain(T.messageSubject);
     expect(rendered.messages).toContain(T.messageBody);
@@ -234,15 +236,24 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     expect(rendered.notes).toContain(T.budget);
     expect(rendered.sessions).toContain(T.goal);
     expect(rendered.health).toContain("Awaiting review");
+    expect(rendered.billing).toContain("Original payment amounts, newest first.");
+    expect(rendered.billing).toContain("No receipts yet.");
   });
   it("keeps Overview's deliberately shared dependencies rendering", () => {
     expect(rendered.overview).toContain(T.consultation);
     expect(rendered.overview).toContain(T.skinHair);
+    expect(rendered.health).toContain(T.consultation);
+    expect(rendered.health).toContain(T.skinHair);
     expect(rendered.messages).toContain("1 unread portal message");
     expect(rendered.messages).not.toContain("No pending portal tasks");
     expect(rendered.overview).not.toContain("unread portal message");
-    expect(rendered.overview).toContain(T.lastTreatment);
-    expect(rendered.sessions).toContain(T.lastTreatment);
+    expect(rendered.overview).toContain(T.lastTreatmentDetail);
+    expect(rendered.sessions).toContain(T.lastTreatmentDetail);
+  });
+  it("shows the last charted areas in the stats above the tab row on every tab", () => {
+    // HON-69 approved design: the visit stats render on every tab, and "Last charted" names its areas. Only the area
+    // name is shared; the treatment card's detail (its skin response and the rest) stays on Overview and Sessions, pinned below.
+    for (const tab of ALL_TABS) expect(rendered[tab], `stats on "${tab}"`).toContain(T.lastTreatment);
   });
   it("does not carry a tab's own data onto tabs that defer it", () => {
     const deferred: Array<[string, string[]]> = [
@@ -255,9 +266,10 @@ describe("Client Profile — what each tab shows a practitioner", () => {
       [T.goal, ALL_TABS.filter((t) => t !== "sessions")],
       [T.pinned, ALL_TABS.filter((t) => t !== "overview" && t !== "notes")],
       [T.reply, ALL_TABS.filter((t) => t !== "messages")],
-      [T.lastTreatment, ALL_TABS.filter((t) => t !== "overview" && t !== "sessions")],
-      [T.consultation, ALL_TABS.filter((t) => t !== "notes" && t !== "overview")],
-      [T.skinHair, ALL_TABS.filter((t) => t !== "notes" && t !== "overview")],
+      [T.lastTreatmentDetail, ALL_TABS.filter((t) => t !== "overview" && t !== "sessions")],
+      // HON-69 approved design: Health & Forms has its own Consultation and Skin & hair panels.
+      [T.consultation, ALL_TABS.filter((t) => t !== "notes" && t !== "overview" && t !== "health")],
+      [T.skinHair, ALL_TABS.filter((t) => t !== "notes" && t !== "overview" && t !== "health")],
     ];
     for (const [token, tabs] of deferred) {
       for (const tab of tabs) {
@@ -273,7 +285,7 @@ describe("Client Profile — what each tab shows a practitioner", () => {
       ["notes", "sessions", T.goal],
       ["sessions", "notes", T.budget],
       ["notes", "messages", T.reply],
-      ["notes", "sessions", T.lastTreatment],
+      ["notes", "sessions", T.lastTreatmentDetail],
     ] as const) {
       expect(await seen(away)).not.toContain(token);
       expect(await seen(owner)).toContain(token);
