@@ -22,6 +22,7 @@ import {
   STUDIO_WIDE_SCOPE,
 } from "@/components/settings/view-heading";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
+import { CountryCurrencyPrompt } from "@/components/settings/country-currency-prompt";
 import { currencyLabel } from "@/lib/billing/payment-jurisdiction";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { MANUAL_FEE_STATE_COPY, manualFeeEffectiveState } from "@/lib/billing/manual-fee-studio-setting";
@@ -178,6 +179,8 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
         publishableKeyOk: await studioPublishableKeyOk(studio.id),
       });
   const banner = connectBannerCopy(runtimeMode, connect);
+  const setupJurisdiction = view === "setup" ? await getStudioPaymentJurisdiction(studio.id) : null;
+  const countryMissing = setupJurisdiction?.ok === false && setupJurisdiction.reason === "missing";
 
   return (
     <section className="flex flex-col gap-8">
@@ -191,6 +194,9 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
           title="Card-on-file readiness"
           scope={STUDIO_WIDE_SCOPE}
         />
+      )}
+      {countryMissing && (
+        <CountryCurrencyPrompt>Set your studio&apos;s country and currency before you connect Stripe.</CountryCurrencyPrompt>
       )}
       <PaymentsSettings
         view={view}

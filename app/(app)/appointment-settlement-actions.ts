@@ -20,7 +20,7 @@ const NOT_AUTHORIZED = "You are not authorized to do that.";
 const VISIT_BILLED =
   "This visit is now paid through the visit bill. Reload to see its payments.";
 const JURISDICTION_MISSING =
-  "This studio's payment country and currency have not been confirmed yet, so nothing was recorded. Contact Hone support to finish payment setup.";
+  "This studio's payment country and currency have not been confirmed yet, so nothing was recorded. The studio owner can set them in Settings, under Country & currency.";
 
 export type SettlementActionResult =
   | { ok: true; code: SettlementResultCode; message: string; settlementId: string | null }
