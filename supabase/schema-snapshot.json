@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 326,
-    "last": "0477_visit_charge_claim_once.sql",
-    "sha256": "93f4bb4e63d63e1939ff5a11155a1982dea24d0f5f638cedcacf48a5f5a20444"
+    "count": 330,
+    "last": "0499_atomic_tax_availability.sql",
+    "sha256": "f7bf1116912b94efc9348a5389d14fc9703732ad48021c9e1586bb69abf7cdb1"
   },
   "public": {
     "tables": [
@@ -221,6 +221,7 @@
       "appointment_has_live_card_money",
       "appointment_participates_in_capacity",
       "appointment_quoted_amount_cents",
+      "appointment_sale_tax_rate",
       "appointment_settlement_lock_key",
       "appointment_settlements_append_only",
       "appointment_settlements_currency_from_jurisdiction",
@@ -322,6 +323,7 @@
       "complete_waitlist_invitation_proof",
       "complete_waitlist_profile_by_grant",
       "complete_waitlist_profile_by_grant_v2",
+      "confirm_studio_tax_collection",
       "confirm_visit_external_payment",
       "consume_payment_recovery_tokens_for_charge_attempt",
       "consume_studio_sms_test_verification",
@@ -348,6 +350,7 @@
       "create_recurring_break_rule_and_materialize",
       "create_session_block_with_areas",
       "create_studio_tax",
+      "create_taxed_session_charge_attempt",
       "create_treatment_image_metadata",
       "create_waitlist_invitation_batch",
       "create_waitlist_public_appointment",
@@ -816,6 +819,7 @@
       "validate_public_booking_slot_v2",
       "validate_public_reschedule_slot",
       "validate_schedule_scope",
+      "visit_bill_reduction_tax",
       "visit_bill_supersede",
       "visit_bills_guard",
       "visit_card_money_elsewhere",
@@ -842,7 +846,8 @@
       "withdraw_studio_tax",
       "write_appointment_audit",
       "write_electrolysis_entry",
-      "write_intake_revision"
+      "write_intake_revision",
+      "write_owner_tax_collection"
     ]
   }
 }
