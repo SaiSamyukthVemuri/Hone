@@ -371,7 +371,8 @@ export function TaxSetupFlow(props: TaxSetupFlowProps) {
                     return;
                   }
                   startTransition(async () => {
-                    const result = await enableTaxesFromSetupAction({ draft, version, responsibility: true });
+                    const shown = { ...Object.fromEntries(services.map((s) => [s.serviceId, EXEMPT])), ...draft.assignments };
+                    const result = await enableTaxesFromSetupAction({ draft: { ...draft, assignments: shown }, version, responsibility: true });
                     if (!result.ok) {
                       dispatch({ type: "created", created: result.created });
                       setMessage({ text: result.error, fix: result.fix });

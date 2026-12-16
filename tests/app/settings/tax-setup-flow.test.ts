@@ -218,6 +218,18 @@ describe("TaxSetupFlow step 3", () => {
 });
 
 describe("TaxSetupFlow interrupted setup", () => {
+  it("sends a service the screen shows as Not taxed as exempt, even one missing from a restored draft", async () => {
+    sessionStorage.setItem(draftStorageKey("studio-a", "owner-1"), JSON.stringify({
+      schema: 1, step: 3, registration: "", ratesConfirmed: true, assignments: { "svc-1": "r1" },
+      rates: [{ kind: "new", key: "r1", label: "HST", ratePercent: "13", effectiveFrom: "2027-01-01" }],
+    }));
+    await mount();
+    expect(q("[data-service='svc-2']")!.textContent).toContain("Not taxed");
+    await click(q("input[name='responsibility']")!);
+    await click(button("Confirm and enable taxes"));
+    expect((h.calls[0] as { draft: { assignments: Record<string, string> } }).draft.assignments).toEqual({ "svc-1": "r1", "svc-2": "exempt" });
+  });
+
   it("restores what the owner entered for the same studio and person, and nothing for another person", async () => {
     await toStep3();
     act(() => root!.unmount());

@@ -15,7 +15,9 @@ const PAGE = "/settings/payments/taxes";
 const SHOTS = process.env.TAX_SETUP_SHOTS;
 
 async function shot(page: Page, width: string, name: string): Promise<void> {
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${width}-${name}.png`, fullPage: true });
+  if (!SHOTS) return;
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: `${SHOTS}/${width}-${name}.png`, fullPage: true });
 }
 
 async function taxStudio(withCountry: boolean): Promise<E2eSeed> {
