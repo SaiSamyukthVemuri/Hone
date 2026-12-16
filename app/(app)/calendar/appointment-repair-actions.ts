@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { createClient } from "@/lib/supabase/server";
 import { visitHasSplitMoney } from "@/lib/billing/visit-payments";
 import {
   REVERTIBLE_STATUSES,
@@ -190,11 +191,16 @@ export async function revertAppointmentOutcomeAction(
 export type SetAppointmentNotesInput = {
   appointmentId: string;
   notes: string;
+  expectedNotes: string | null;
 };
+
+export type AppointmentNotesSaveResult =
+  | { ok: true }
+  | { ok: false; error: string; code?: "notes_changed" };
 
 export async function setAppointmentNotesAction(
   input: SetAppointmentNotesInput,
-): Promise<RepairResult> {
+): Promise<AppointmentNotesSaveResult> {
   let studioId: string;
   let actorUserId: string | null;
   try {
@@ -206,23 +212,58 @@ export async function setAppointmentNotesAction(
   }
   if (!actorUserId) return { ok: false, error: GENERIC_FAILURE };
 
-  if (!UUID_RE.test(input?.appointmentId ?? "")) {
+  if (
+    !UUID_RE.test(input?.appointmentId ?? "") ||
+    typeof input.notes !== "string" ||
+    (input.expectedNotes !== null && typeof input.expectedNotes !== "string")
+  ) {
     return { ok: false, error: GENERIC_FAILURE };
   }
-  const notes = typeof input?.notes === "string" ? input.notes : "";
 
   const admin = createAdminClient();
-  const { data, error } = await admin.rpc("set_appointment_notes", {
+  const { data, error } = await admin.rpc("set_appointment_notes_if_current", {
     p_appointment_id: input.appointmentId,
     p_studio_id: studioId,
     p_actor_user_id: actorUserId,
-    p_notes: notes,
+    p_notes: input.notes,
+    p_expected_notes: input.expectedNotes,
   });
   if (error) return { ok: false, error: GENERIC_FAILURE };
+  if (data === "notes_changed") {
+    return {
+      ok: false,
+      code: "notes_changed",
+      error: "Someone saved different notes while you were editing. Your draft was kept.",
+    };
+  }
 
   const result = mapSentinel(data, NOTES_MESSAGES);
   if (result.ok) {
     revalidatePath(`/calendar/${input.appointmentId}`);
   }
   return result;
+}
+
+export async function loadLatestAppointmentNotesAction(
+  appointmentId: string,
+): Promise<{ ok: true; notes: string | null } | { ok: false; error: string }> {
+  const failure = { ok: false, error: "Could not load the latest saved notes. Try again." } as const;
+  if (!UUID_RE.test(appointmentId ?? "")) return failure;
+
+  try {
+    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+    if (!practitioner.user_id) return failure;
+
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("appointments")
+      .select("notes")
+      .eq("id", appointmentId)
+      .eq("studio_id", studio.id)
+      .maybeSingle<{ notes: string | null }>();
+    if (error || !data) return failure;
+    return { ok: true, notes: data.notes };
+  } catch {
+    return failure;
+  }
 }

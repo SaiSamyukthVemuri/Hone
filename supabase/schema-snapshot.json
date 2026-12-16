@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 318,
-    "last": "0477_visit_charge_claim_once.sql",
-    "sha256": "57fab183aa7768cd980f59b9628b28fb51e2aa51240ce48f5e9bc60bc2996c91"
+    "count": 319,
+    "last": "0494_appointment_notes_compare_and_set.sql",
+    "sha256": "d4508837c4b628613c7175e900157b726eca41ddbb5f440df35793a6e20d549f"
   },
   "public": {
     "tables": [
@@ -651,6 +651,7 @@
       "session_is_visible",
       "set_appointment_capacity_enabled",
       "set_appointment_notes",
+      "set_appointment_notes_if_current",
       "set_cancellation_fee_rules_enabled",
       "set_client_id_photo",
       "set_client_id_photo_enabled",

@@ -40,7 +40,7 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
   it("performs NO direct appointments DML of its own", () => {
     // The whole boundary rests on this. A `.from("appointments").update(...)`
     // here would route around every gate 0173 enforces. Reads are permitted —
-    // the repair-state loader needs one — so this forbids the WRITE verbs
+    // the repair-state and notes-reload actions need them — so this forbids the WRITE verbs
     // outright rather than forbidding the table.
     expect(ACTIONS_CODE).not.toMatch(/\.update\(/);
     expect(ACTIONS_CODE).not.toMatch(/\.insert\(/);
@@ -50,9 +50,15 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
 
   it("touches exactly two tables, both read-only, all via .select()", () => {
     const froms = (ACTIONS_CODE.match(/\.from\(\s*["'](\w+)["']\s*\)/g) ?? []).sort();
-    expect(froms).toEqual(['.from("appointment_audit")', '.from("appointments")']);
+    expect(froms).toEqual([
+      '.from("appointment_audit")', '.from("appointments")', '.from("appointments")',
+    ]);
     expect(ACTIONS_CODE).toContain('.select("created_at")');
     expect(ACTIONS_CODE).toContain('.select("status")');
+    const reload = ACTIONS_CODE.slice(ACTIONS_CODE.indexOf("export async function loadLatestAppointmentNotesAction"));
+    expect(reload).toContain("await createClient()");
+    expect(reload).not.toContain("createAdminClient()");
+    expect(reload).toMatch(/\.select\("notes"\)\s*\.eq\("id", appointmentId\)\s*\.eq\("studio_id", studio\.id\)/);
   });
 
   it("a visit with a live split bill is refused BEFORE the revert command, and the loader explains it (Codex P2 on #1827)", () => {
@@ -127,12 +133,12 @@ describe("B4 actions — actor and studio are resolved server-side", () => {
     expect(ACTIONS_CODE).toContain("getCurrentPractitionerWithStudio");
     const calls =
       ACTIONS_CODE.match(/await getCurrentPractitionerWithStudio\(\)/g) ?? [];
-    // Both commands plus the read-only loader.
-    expect(calls.length).toBe(3);
+    // Both commands and both read-only loaders.
+    expect(calls.length).toBe(4);
   });
 
   it("passes the SERVER-derived studio id and user id to every RPC", () => {
-    for (const rpc of ["revert_appointment_outcome", "set_appointment_notes"]) {
+    for (const rpc of ["revert_appointment_outcome", "set_appointment_notes_if_current"]) {
       const at = ACTIONS_CODE.indexOf(`admin.rpc("${rpc}"`);
       expect(at).toBeGreaterThan(-1);
       const call = ACTIONS_CODE.slice(at, ACTIONS_CODE.indexOf("});", at));
@@ -153,9 +159,10 @@ describe("B4 actions — actor and studio are resolved server-side", () => {
     // Trimming in JS would let the browser satisfy the SQL floor with
     // whitespace only if the two ever disagreed. There is one authority.
     expect(ACTIONS_CODE).toMatch(/p_reason:\s*reason\b/);
-    expect(ACTIONS_CODE).toMatch(/p_notes:\s*notes\b/);
+    expect(ACTIONS_CODE).toMatch(/p_notes:\s*input\.notes\b/);
     expect(ACTIONS_CODE).not.toMatch(/p_reason:\s*[\w.]*\.trim\(\)/);
     expect(ACTIONS_CODE).not.toMatch(/p_notes:\s*[\w.]*\.trim\(\)/);
+    expect(ACTIONS_CODE).toMatch(/p_expected_notes:\s*input\.expectedNotes,\s*\n/);
   });
 });
 
