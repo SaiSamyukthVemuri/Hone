@@ -2,6 +2,7 @@ import { localTimeString12h } from "@/lib/booking/tz";
 import { clientPreheader, studioPreheader, withPreheader, withTextPreheader } from "@/lib/email/preheader";
 import { withReference } from "@/lib/email/subject-reference";
 import { escapeHtml } from "@/lib/email/escape-html";
+import { PORTAL_SIGN_IN_LINK_TTL } from "@/lib/email/templates/portal-magic-link";
 
 function dayLabel(d: Date, tz: string): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -57,6 +58,16 @@ export function buildClientConfirmationEmail(p: ConfirmationToClient): {
     ? `Thank you for booking with ${p.studioName}. Your appointment details, and the links to manage your booking, are below.`
     : `Thank you for booking with ${p.studioName}. Your appointment details are below.`;
   const contactLine = `To change or cancel this appointment, please contact ${p.studioName} directly.`;
+  const portal = p.portalLoginUrl
+    ? {
+        url: p.portalLoginUrl,
+        lead: p.returningClientMatch
+          ? `Already a client of ${p.studioName}? Sign in to your client portal with this email and this visit moves to your account.`
+          : "View your forms, appointments, and care instructions in your secure client portal.",
+        button: p.returningClientMatch ? "Sign in to your client portal" : "Open your client portal",
+        access: `To sign in, enter the email address this message was sent to. We will send you a secure one-time link that expires in ${PORTAL_SIGN_IN_LINK_TTL}.`,
+      }
+    : null;
 
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8" /><title>${escapeHtml(subject)}</title></head>
@@ -81,6 +92,21 @@ export function buildClientConfirmationEmail(p: ConfirmationToClient): {
           ${safeAddress ? `<br/><br/>${safeAddress}` : ""}
           ${p.treatmentTimeLine ? `<br/><br/><span style="font-family:Georgia, serif; font-style:italic; color:#6B6B6B;">${escapeHtml(p.treatmentTimeLine)}</span>` : ""}
         </td></tr>
+        ${
+          portal
+            ? `<tr><td style="padding:24px 0 8px 0; font-family:-apple-system, system-ui, sans-serif; font-size:15px; line-height:1.6;">
+                ${escapeHtml(portal.lead)}
+              </td></tr>
+              <tr><td style="padding-bottom:8px;">
+                <a href="${portal.url}" style="display:inline-block; padding:12px 20px; background:#0A0A0A; color:#FFFFFF; font-family:-apple-system, system-ui, sans-serif; font-size:14px; font-weight:500; text-decoration:none; border-radius:6px;">
+                  ${portal.button}
+                </a>
+              </td></tr>
+              <tr><td style="padding-bottom:24px; font-family:-apple-system, system-ui, sans-serif; font-size:13px; line-height:1.6; color:#6B6B6B;">
+                ${escapeHtml(portal.access)}
+              </td></tr>`
+            : ""
+        }
         ${
           p.preCareInstructions
             ? `<tr><td style="padding:24px 0 20px 0;">
@@ -128,17 +154,6 @@ export function buildClientConfirmationEmail(p: ConfirmationToClient): {
           ${escapeHtml(contactLine)}
         </td></tr>`
         }
-        ${
-          p.portalLoginUrl
-            ? `<tr><td style="padding:20px 0; border-top:1px solid #E5E2DA; font-family:-apple-system, system-ui, sans-serif; font-size:14px; line-height:1.6; color:#0A0A0A;">
-          ${
-            p.returningClientMatch
-              ? `Already a client of ${safeStudio}? <a href="${p.portalLoginUrl}" style="color:#0A0A0A; text-decoration:underline;">Sign in to your client portal</a> with this email and this visit moves to your account.`
-              : `View your forms, appointments, and care instructions in your <a href="${p.portalLoginUrl}" style="color:#0A0A0A; text-decoration:underline;">secure client portal</a>.`
-          }
-        </td></tr>`
-            : ""
-        }
         <tr><td style="padding-bottom:16px; font-family:-apple-system, system-ui, sans-serif; font-size:12px; color:#6B6B6B;">
           Booking reference: ${escapeHtml(ref)}
         </td></tr>
@@ -160,11 +175,11 @@ ${dayStr}
 ${timeStr} (${p.timezone})
 Duration: ${p.durationMinutes} minutes
 ${p.studioAddress ? `\n${p.studioAddress}\n` : ""}
-${p.treatmentTimeLine ? `${p.treatmentTimeLine}\n` : ""}
+${p.treatmentTimeLine ? `${p.treatmentTimeLine}\n` : ""}${portal ? `\n${portal.lead.replace(/\.$/, ":")}\n${portal.url}\n${portal.access}\n` : ""}
 ${p.preCareInstructions ? `\nBefore your appointment:\n${p.preCareInstructions}\n` : ""}
 ${p.intakeUrl ? `\nBefore your appointment, please complete your health intake form (about 7 to 10 minutes):\n${p.intakeUrl}\n` : ""}
 ${p.rescheduleUrl ? `Reschedule: ${p.rescheduleUrl}\n` : ""}
-${p.cancellationUrl ? `Need to cancel? ${p.cancellationUrl}\n` : ""}${hasManageLinks ? "" : `${contactLine}\n`}${p.portalLoginUrl ? (p.returningClientMatch ? `\nAlready a client of ${p.studioName}? Sign in to your client portal with this email and this visit moves to your account:\n${p.portalLoginUrl}\n` : `\nView your forms, appointments, and care instructions in your secure client portal:\n${p.portalLoginUrl}\n`) : ""}
+${p.cancellationUrl ? `Need to cancel? ${p.cancellationUrl}\n` : ""}${hasManageLinks ? "" : `${contactLine}\n`}
 Booking reference: ${ref}
 
 Hone. Charting software for electrolysis and laser practitioners.
