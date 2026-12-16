@@ -146,7 +146,7 @@ test("iPad success journey: dashboard → prepare → confirm → execute → pe
   const draft = page.getByRole("alertdialog");
   await expect(draft.getByRole("button", { name: "Card", exact: true })).toHaveAttribute("aria-pressed", "true");
   // HON-206: the handoff names the final fee before the visit is finished.
-  await draft.getByRole("button", { name: "Finish visit and review card charge · $225.00 CAD", exact: true }).click();
+  await draft.getByRole("button", { name: "Continue to card · $225.00 CAD", exact: true }).click();
   const modal = page.getByTestId("quick-checkout-modal");
   await expect(modal).toBeVisible();
   expect((await adminQuery("select status from public.appointments where id = $1", [seed.appointmentId])).rows[0].status).toBe("completed");

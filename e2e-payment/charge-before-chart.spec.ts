@@ -85,7 +85,7 @@ test("an old saved card is charged from Dashboard checkout before charting: one 
   await expect(finish.locator('[data-testid="settlement-open-stripe"]')).toBeEnabled();
   await expect(finish.locator('[data-testid="settlement-open-stripe"]')).toHaveAttribute("aria-pressed", "true");
   await expect(finish).not.toContainText("treatment chart");
-  await finish.getByRole("button", { name: "Finish visit and review card charge · $225.00 CAD", exact: true }).click();
+  await finish.getByRole("button", { name: "Continue to card · $225.00 CAD", exact: true }).click();
 
   // The review opened the visit's one chart; the existing payment form follows.
   const modal = modalOf(page);
