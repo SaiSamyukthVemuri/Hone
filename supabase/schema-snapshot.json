@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0500_owner_studio_country_currency.sql",
-    "sha256": "519398950e6138a57c049d17ba36d540a6cd57bdec2050b7d5dd643282c65acf"
+    "sha256": "830d2ad30074d415b92ca9dab573e2fbaa9ac1ccff932def9afc03972ed89222"
   },
   "public": {
     "tables": [

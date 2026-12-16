@@ -188,10 +188,13 @@ function WizardForm({ error }: { error: string | null }) {
             id="payment_country"
             name="payment_country"
             defaultValue=""
+            required
             aria-describedby="payment_country_hint"
             className={FIELD}
           >
-            <option value="">Set up payments later</option>
+            <option value="" disabled>
+              Choose a country
+            </option>
             <option value="US">United States · USD</option>
             <option value="CA">Canada · CAD</option>
           </select>

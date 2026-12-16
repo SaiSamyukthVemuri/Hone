@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, adminTx, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, adminTx, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 
 // HON-90 / 0500. The owner sets the studio's country and client currency. Every studio here is seeded WITHOUT a
 // jurisdiction, so the first save is the owner's own.
@@ -195,6 +195,102 @@ describe("0500 saving and changing", () => {
     expect((await save(money.userId, money.studioId, "CA", "US", true)).out_result).toBe("refused_payment_history");
     expect(await jurisdiction(money.studioId)).toMatchObject({ payment_country: "CA", payment_currency: "cad" });
     expect(await audit(money.studioId)).toHaveLength(1);
+  });
+});
+
+// Sam (16 Dec): a change is allowed only before any Stripe account, payment, financial history or tax collection.
+// One row of each kind of financial history, as the studio's own currency, must lock the country.
+const HISTORY: Record<string, (s: SeededStudio) => Promise<void>> = {
+  "a card charge": (s) => raw("payment_charge_attempts", {
+    studio_id: s.studioId, charge_reason: "no_show_fee", client_id: s.clientId, created_by_practitioner_id: s.practitionerId,
+    appointment_id: randomUUID(), amount_cents: 5000, currency: "cad", status: "ready", stripe_livemode: false,
+    stripe_account_id: `acct_T${rid()}`,
+  }),
+  "a booking-time card hold (deposit)": (s) => {
+    const start = new Date("2027-02-01T15:00:00Z");
+    return raw("pending_booking_payment_sessions", {
+      token_hash: `tok_${rid()}`, studio_id: s.studioId, service_id: randomUUID(), client_id: s.clientId,
+      requested_starts_at: start.toISOString(), requested_ends_at: new Date(start.getTime() + 3_600_000).toISOString(),
+      requested_duration_minutes: 60, stripe_account_id: `acct_T${rid()}`, stripe_livemode: false, stripe_customer_id: `cus_${rid()}`,
+    });
+  },
+  "a visit bill (invoice)": (s) => raw("visit_bills", {
+    studio_id: s.studioId, appointment_id: randomUUID(), currency: "cad", total_cents: 8000,
+    created_by_practitioner_id: s.practitionerId,
+  }),
+  "an external payment (receipt)": (s) => raw("visit_external_payments", {
+    studio_id: s.studioId, appointment_id: randomUUID(), bill_id: randomUUID(), method: "paid_e_transfer", amount_cents: 4500,
+    currency: "cad", state: "pending_confirmation", submission_id: randomUUID(), recorded_by_practitioner_id: s.practitionerId,
+  }),
+  "a cash settlement": (s) => settlement(s, "cad"),
+  "a refund": (s) => raw("payment_refunds", {
+    studio_id: s.studioId, attempt_id: randomUUID(), amount_cents: 500, currency: "cad", kind: "payment_reversal",
+    reason: "Refund", status: "pending_stripe", source: "hone", submission_id: randomUUID(),
+  }),
+  "a refund under review": (s) => raw("payment_refund_reviews", {
+    studio_id: s.studioId, attempt_id: randomUUID(), stripe_refund_id: `re_${rid()}`, stripe_refund_status: "pending",
+    amount_cents: 500, currency: "cad", stripe_event_id: `evt_${rid()}`, stripe_event_created: 1, reason_code: "stuck_pending_24h",
+  }),
+  "collected tax": (s) => raw("sale_tax_lines", {
+    studio_id: s.studioId, sale_kind: "settlement", sale_id: randomUUID(), studio_tax_id: randomUUID(), label: "GST",
+    rate_milli_pct: 5000, pricing_mode: "exclusive", tax_date: "2027-01-01", taxable_cents: 8000, tax_cents: 400,
+  }),
+  "a paid amount recorded on a session": async (s) => {
+    const { sessionId } = await seedSession(s);
+    await adminQuery(`update public.sessions set price_paid_cents = 8000 where id = $1`, [sessionId]);
+  },
+};
+
+describe("0500 decision 1: financial history locks the country", () => {
+  it.each(Object.keys(HISTORY))("%s refuses a change and changes nothing", async (kind) => {
+    const s = await studio(`hist-${rid()}`);
+    expect((await save(s.userId, s.studioId, null, "CA", true)).out_result).toBe("initialized");
+    await HISTORY[kind]!(s);
+    expect((await display(s.userId, s.studioId))[0]).toMatchObject({ change_blocked: "payment_history" });
+    expect((await save(s.userId, s.studioId, "CA", "US", true)).out_result).toBe("refused_payment_history");
+    expect(await jurisdiction(s.studioId)).toMatchObject({ payment_country: "CA", payment_currency: "cad" });
+    expect(await audit(s.studioId)).toHaveLength(1);
+  });
+
+  it("tax collection turned off with no tax collected no longer blocks a change", async () => {
+    const s = await studio("tax-off");
+    expect((await save(s.userId, s.studioId, null, "CA")).out_result).toBe("initialized");
+    await collectionOn(s);
+    await raw("studio_tax_settings", {
+      studio_id: s.studioId, version: 2, created_by_kind: "owner", created_by_practitioner_id: s.practitionerId,
+      effective_from: "2027-01-01", tax_point: "visit_date", late_cancellation_fee_taxed: false, no_show_fee_taxed: false,
+      rules_confirmed_by: "Studio owner", rules_confirmed_on: "2027-01-01", rules_reference: "owner-responsibility-v1",
+      rules_recorded_by_user_id: s.userId, collection: "off",
+    });
+    expect((await display(s.userId, s.studioId))[0]).toMatchObject({ change_blocked: null });
+    expect((await save(s.userId, s.studioId, "CA", "US")).out_result).toBe("changed");
+  });
+});
+
+async function feeTiers(s: SeededStudio, noticeMode: "fixed" | "percent", sameDayMode: "fixed" | "percent"): Promise<void> {
+  await raw("studio_cancellation_fee_rules", {
+    studio_id: s.studioId, revision: 1, enabled: false, notice_hours: 24, notice_mode: noticeMode, notice_value: 2500,
+    same_day_mode: sameDayMode, same_day_value: 5000, policy_snapshot_hash: "a".repeat(64),
+  });
+}
+
+describe("0500 decision 1: a fixed cancellation fee is a price the owner confirms", () => {
+  it("asks for confirmation on the first save and on a change", async () => {
+    const s = await studio("fee-fixed");
+    await feeTiers(s, "fixed", "percent");
+    expect((await display(s.userId, s.studioId))[0]).toMatchObject({ has_prices: true });
+    expect((await save(s.userId, s.studioId, null, "CA")).out_result).toBe("prices_unconfirmed");
+    expect(await jurisdiction(s.studioId)).toBeUndefined();
+    expect((await save(s.userId, s.studioId, null, "CA", true)).out_result).toBe("initialized");
+    expect((await save(s.userId, s.studioId, "CA", "US")).out_result).toBe("prices_unconfirmed");
+    expect((await save(s.userId, s.studioId, "CA", "US", true)).out_result).toBe("changed");
+  });
+
+  it("percentage tiers carry no currency and need no confirmation", async () => {
+    const s = await studio("fee-percent");
+    await feeTiers(s, "percent", "percent");
+    expect((await display(s.userId, s.studioId))[0]).toMatchObject({ has_prices: false });
+    expect((await save(s.userId, s.studioId, null, "CA")).out_result).toBe("initialized");
   });
 });
 
