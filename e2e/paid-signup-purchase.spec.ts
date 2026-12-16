@@ -10,7 +10,7 @@ import {
 } from "./helpers/local-env";
 import { markResendLedger, readResendLedger, type ResendLedgerMark } from "./helpers/resend-ledger";
 
-// HON-275: the paid self-serve purchase in a real browser, in Stripe TEST mode. A synthetic buyer signs in by email code,
+// HON-70: the paid self-serve purchase in a real browser, in Stripe TEST mode. A synthetic buyer signs in by email code,
 // pays on Stripe's hosted Checkout with a test card, and the real test-mode invoice.paid event is delivered to the local
 // webhook, signed with this run's secret (the test account's own endpoints point elsewhere). The webhook re-reads the
 // invoice and subscription from Stripe, so the studio is provisioned from Stripe's record, not from a fixture.

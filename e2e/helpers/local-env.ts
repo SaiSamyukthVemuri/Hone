@@ -196,7 +196,7 @@ export function withSentryEgressGuard(existing: string | undefined): string {
 // HON-130: autosaved note drafts are OFF everywhere except this ONE synthetic studio id, in the disposable local browser stack only.
 export const E2E_NOTE_DRAFTS_STUDIO_ID = "d0d0d0d0-1300-4130-8130-000000000130";
 
-// HON-275: the paid signup purchase proof (e2e/paid-signup-purchase.spec.ts) in Stripe TEST mode. Forwarded only when the
+// HON-70: the paid signup purchase proof (e2e/paid-signup-purchase.spec.ts) in Stripe TEST mode. Forwarded only when the
 // outer process sets HONE_E2E_PAID_SIGNUP_STRIPE_TEST=1 for a dedicated run, so every ordinary run keeps self-serve
 // checkout OFF. The billing key must be a test key. The webhook secret is generated for this run, never a real
 // endpoint's, and the spec signs the real test-mode events with it. Run that spec on its own: the armed server has

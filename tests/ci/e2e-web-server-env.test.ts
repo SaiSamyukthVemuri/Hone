@@ -120,7 +120,7 @@ describe("the synthetic machine profile is forwarded only on request", () => {
   });
 });
 
-describe("paid signup checkout is armed only for the Stripe test-mode run (HON-275)", () => {
+describe("paid signup checkout is armed only for the Stripe test-mode run (HON-70)", () => {
   const BILLING = {
     HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_example",
     HONE_BILLING_ACCOUNT_ID: "acct_example",

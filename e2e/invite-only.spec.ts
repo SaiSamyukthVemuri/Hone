@@ -65,12 +65,22 @@ test.describe("no-studio authenticated user is gated", () => {
     });
     await page.goto(link);
     await page.waitForURL(/\/no-access/, { timeout: 30_000 });
-    await expect(
-      page.getByRole("heading", { name: "No studio access yet" }),
-    ).toBeVisible();
-    await expect(
-      page.getByText(/Hone is currently invite-only for supervised studios/),
-    ).toBeVisible();
+    if (process.env.HONE_SELF_SERVE_CHECKOUT_ENABLED === "true") {
+      // Checkout on: /no-access is where a signed-in person with no studio buys one. Neither plan nor country is
+      // chosen for them.
+      await expect(page.getByRole("heading", { name: "Start your studio", level: 1 })).toBeVisible();
+      for (const name of [/^Solo/, /^Studio/, /^Canada/, /^United States/]) {
+        await expect(page.getByRole("radio", { name })).not.toBeChecked();
+      }
+      await expect(page.getByRole("button", { name: "Continue to Stripe" })).toBeVisible();
+    } else {
+      await expect(
+        page.getByRole("heading", { name: "No studio access yet" }),
+      ).toBeVisible();
+      await expect(
+        page.getByText(/Hone is currently invite-only for supervised studios/),
+      ).toBeVisible();
+    }
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Contact Hone" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Clients" })).toHaveCount(0);
@@ -147,7 +157,8 @@ test.describe("self-serve signup is dark by default (HON-70)", () => {
     await page.getByLabel("Email address").fill(address);
     // Sam (6 Dec): "Change plan" changes the selection in place and keeps what was typed.
     await page.getByRole("button", { name: "Change plan" }).click();
-    await page.getByRole("radio", { name: /Studio · US\$99\/month/ }).check();
+    // Choosing a plan closes the list at once, so click rather than check (check() waits to see the radio checked).
+    await page.getByRole("radio", { name: /Studio · US\$99\/month/ }).click();
     await expect(page.getByText(/Studio · US\$99\/month/)).toBeVisible();
     await expect(page.getByLabel("Email address")).toHaveValue(address);
     await page.getByRole("button", { name: /send me a code/i }).click();
