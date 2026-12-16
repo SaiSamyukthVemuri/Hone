@@ -361,6 +361,9 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
               <button type="button" aria-label="Previous month" disabled={!canShowPreviousMonth(monthAnchor, minDate)} onClick={() => showMonth(previousMonth(monthAnchor))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">‹</button>
               <button type="button" aria-label="Next month" disabled={!canShowNextMonth(monthAnchor, maxDate)} onClick={() => showMonth(nextMonth(monthAnchor))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">›</button>
             </div>
+            <div className="grid grid-cols-7 gap-1 text-center text-xs text-fg-muted" aria-hidden="true" data-testid="month-weekdays">
+              {monthCells(monthAnchor).slice(0, 7).map(({ date: d }) => <span key={d}>{dayLabel(d, { weekday: "short" })}</span>)}
+            </div>
             <div className="grid grid-cols-7 gap-1" role="grid" aria-label={monthYearLabel(monthAnchor)}>
               {monthCells(monthAnchor).map(({ date: d, inMonth }) => {
                 const open = inMonth && openDates.has(d);
