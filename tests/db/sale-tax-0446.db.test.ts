@@ -279,21 +279,18 @@ describe("0446 the owner's adjusted price is the pre-tax subtotal", () => {
               (select count(*)::int from public.payment_refunds r where r.studio_id = $1) as refunds,
               (select count(*)::int from public.sale_tax_lines l where l.studio_id = $1) as lines`,
       [s.studioId]).then((r) => r.rows[0]);
-  it("a price reduction on a bill with tax recorded is refused, and nothing changes", async () => {
+  it("a price reduction on a bill with tax recorded writes a reduced version carrying its tax split (0461)", async () => {
     const s = await visit();
     await collecting(s, { from: "2020-01-01" });
     const b = await billed(s);
     expect(b.tax_cents).toBe(800);
     const pay = await cashPaid(s, 8800);
     expect(pay.result).toBe("recorded");
-    const before = await footprint(s);
     const r = await reduce(s, pay.payment_id, 1100);
-    expect(r.result).toBe("tax_reduction_unsupported");
-    expect(r.refund_id).toBeNull();
-    expect(await footprint(s)).toEqual(before);
-    const live = await bill(b.id);
-    expect(live.superseded_at).toBeNull();
-    expect(live.total_cents).toBe(8800);
+    expect(r.result).toBe("requested");
+    const reduced = await bill(r.bill_id);
+    expect({ total: reduced.total_cents, subtotal: reduced.subtotal_cents, tax: reduced.tax_cents }).toEqual({ total: 7700, subtotal: 7000, tax: 700 });
+    expect((await footprint(s)).lines).toBe(1);
   });
   it("a price reduction on an untaxed bill still writes a reduced bill version, as before", async () => {
     const s = await visit({ taxes: false });
@@ -309,15 +306,14 @@ describe("0446 the owner's adjusted price is the pre-tax subtotal", () => {
     expect(taxCols(reduced)).toEqual(UNTAXED);
     expect((await bill(b.id)).superseded_at).not.toBeNull();
   });
-  it("visit_bill_supersede refuses a bill with tax recorded (the failed-reduction restore can never retax or untax one)", async () => {
+  it("visit_bill_supersede gives a taxed bill's next version its tax split, never an untaxed one (0461)", async () => {
     const s = await visit();
     await collecting(s, { from: "2020-01-01" });
     const b = await billed(s);
-    const before = await footprint(s);
-    await expect(adminQuery(`select public.visit_bill_supersede($1,$2,9000,'synthetic restore',$3)`, [s.studioId, s.appointmentId, s.practitionerId]))
-      .rejects.toThrow(/tax recorded/);
-    expect(await footprint(s)).toEqual(before);
-    expect((await bill(b.id)).superseded_at).toBeNull();
+    const next = await adminQuery(`select public.visit_bill_supersede($1,$2,7700,'synthetic reduction',$3) as id`, [s.studioId, s.appointmentId, s.practitionerId])
+      .then((r) => r.rows[0].id as string);
+    const v = await bill(next);
+    expect({ total: v.total_cents, subtotal: v.subtotal_cents, tax: v.tax_cents, settings: v.tax_settings_id }).toEqual({ total: 7700, subtotal: 7000, tax: 700, settings: b.tax_settings_id });
   });
 });
 
