@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
-import { seedE2eStudio, sql } from "./helpers/seed";
+import { seedE2eClient, seedE2eStudio, sql } from "./helpers/seed";
 
 // HON-133 / HON-142 P8: an owner adds, edits and reorders studio questions; standard sections stay locked
 // with a reason; an intake issued before an edit keeps the wording and order it was issued with.
@@ -15,11 +15,10 @@ const VIEWPORTS = [
 
 type Pinned = { catalogue_version: string; studio_questions: Array<{ label: string; required: boolean }> };
 
-async function issueIntake(studioId: string) {
+async function issueIntake(studioId: string, clientId: string) {
   const [row] = await sql<{ questionnaire_snapshot: Pinned | null }>(
-    `insert into public.client_intake_forms (studio_id, client_id)
-     select $1, id from public.clients where studio_id = $1 limit 1 returning questionnaire_snapshot`,
-    [studioId],
+    `insert into public.client_intake_forms (studio_id, client_id) values ($1, $2) returning questionnaire_snapshot`,
+    [studioId, clientId],
   );
   return row.questionnaire_snapshot;
 }
@@ -33,6 +32,7 @@ for (const vp of VIEWPORTS) {
   test(`owner edits intake questions without changing issued intakes (${vp.name})`, async ({ page }) => {
     await page.setViewportSize({ width: vp.width, height: vp.height });
     const seed = await seedE2eStudio();
+    const { clientId } = await seedE2eClient(seed);
     await loginAsOwner(page, seed);
     await page.goto("/settings/forms/intake-preview");
 
@@ -50,7 +50,7 @@ for (const vp of VIEWPORTS) {
     await page.getByRole("button", { name: "Save questions" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Saved for new intakes." })).toBeVisible({ timeout: T });
 
-    const earlier = await issueIntake(seed.studioId);
+    const earlier = await issueIntake(seed.studioId, clientId);
     expect(earlier?.studio_questions.map(q => q.label)).toEqual(["Any events coming up?", "Preferred appointment time?"]);
 
     await page.getByRole("button", { name: "Move question 2 up" }).click();
@@ -59,7 +59,7 @@ for (const vp of VIEWPORTS) {
     await page.getByRole("button", { name: "Save questions" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Saved for new intakes." })).toBeVisible({ timeout: T });
 
-    const later = await issueIntake(seed.studioId);
+    const later = await issueIntake(seed.studioId, clientId);
     expect(later?.studio_questions.map(q => q.label)).toEqual(["Preferred appointment time?", "Any weddings or events coming up?"]);
     expect(later?.catalogue_version).not.toBe(earlier?.catalogue_version);
     const [kept] = await sql<{ questionnaire_snapshot: Pinned }>(
