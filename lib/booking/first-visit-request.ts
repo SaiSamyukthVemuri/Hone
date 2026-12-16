@@ -19,6 +19,29 @@ export type FirstVisitRequest = {
 
 const text = (fd: FormData, key: string) => (fd.get(key) ?? "").toString().trim();
 
+export type ContactField = "name" | "email" | "phone";
+export const CONTACT_FIELDS: readonly ContactField[] = ["name", "email", "phone"];
+
+// Constraint: the booking page and the server refuse the same contact details with the same words.
+export function contactErrors(contact: Record<ContactField, string>): Partial<Record<ContactField, string>> {
+  const name = contact.name.trim();
+  const email = contact.email.trim();
+  const phone = contact.phone.trim();
+  const errors: Partial<Record<ContactField, string>> = {};
+  if (!name) errors.name = "Enter your full name.";
+  else if (name.length > 200) errors.name = "Your name must be 200 characters or fewer.";
+  if (!email) errors.email = "Enter your email address.";
+  else if (!EMAIL_RE.test(email) || email.length > 254) errors.email = "Enter a valid email address, like name@example.com.";
+  if (!phone) errors.phone = "Enter your phone number.";
+  else if (phone.length < 7 || phone.length > 40) errors.phone = "Enter a phone number with at least 7 digits.";
+  return errors;
+}
+
+// When the intake comes before confirmation, the consents and policy are signed once on the final review.
+export function signsConsentsAtReview(setup: Pick<FirstVisitSetup, "intakePolicy">): boolean {
+  return setup.intakePolicy === "before_confirmation";
+}
+
 export function parseFirstVisitRequest(fd: FormData): { ok: true; request: FirstVisitRequest } | { ok: false; error: string } {
   const serviceId = text(fd, "service_id");
   const practitioner = text(fd, "practitioner_id");
@@ -29,9 +52,9 @@ export function parseFirstVisitRequest(fd: FormData): { ok: true; request: First
   const signatureName = text(fd, "signature_name");
   if (!UUID_RE.test(serviceId) || Number.isNaN(starts.getTime())) return { ok: false, error: "Pick a time first." };
   if (practitioner && !UUID_RE.test(practitioner)) return { ok: false, error: "Choose a practitioner again." };
-  if (name.length < 1 || name.length > 200) return { ok: false, error: "Please enter your name." };
-  if (!EMAIL_RE.test(email) || email.length > 254) return { ok: false, error: "Please enter a valid email address." };
-  if (phone.length < 7 || phone.length > 40) return { ok: false, error: "Please enter a phone number." };
+  const contact = contactErrors({ name, email, phone });
+  const firstError = CONTACT_FIELDS.map((f) => contact[f]).find(Boolean);
+  if (firstError) return { ok: false, error: firstError };
   if (signatureName.length > 200) return { ok: false, error: "Your signature must be 200 characters or fewer." };
   return {
     ok: true,
@@ -61,7 +84,7 @@ export function formsToSign(
       return id && hash && fd.get(`agree_${id}`) === "true" ? [[id, hash] as const] : [];
     }),
   );
-  const forms = [...setup.consents];
+  const forms = signsConsentsAtReview(setup) ? [] : [...setup.consents];
   if (request.cardSelected && (setup.cardPolicy === "disabled" || !setup.cardAuthorization)) {
     return { ok: false, error: FIRST_VISIT_FORMS_CHANGED };
   }

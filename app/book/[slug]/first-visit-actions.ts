@@ -14,7 +14,7 @@ import { hashFingerprint } from "@/lib/portal/tokens";
 import { recordConsentSignature } from "@/lib/consent/sign-consent-form";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { loadFirstVisitSetup } from "@/lib/booking/first-visit-setup";
-import { formsToSign, parseFirstVisitRequest } from "@/lib/booking/first-visit-request";
+import { formsToSign, parseFirstVisitRequest, signsConsentsAtReview } from "@/lib/booking/first-visit-request";
 import {
   getFirstVisitCapability,
   newFirstVisitSessionToken,
@@ -168,7 +168,7 @@ export async function startFirstVisitBookingAction(formData: FormData): Promise<
   }
   const setup = await loadFirstVisitSetup(studio.id);
   if (!setup) return { ok: false, error: GENERIC };
-  if (setup.policyText && formData.get("policy_accepted") !== "true") {
+  if (setup.policyText && !signsConsentsAtReview(setup) && formData.get("policy_accepted") !== "true") {
     return { ok: false, error: "Please accept the studio's booking policy." };
   }
   const signing = formsToSign(formData, setup, request);

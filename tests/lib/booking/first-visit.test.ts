@@ -3,7 +3,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: vi.fn() }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 import { canShowNextMonth, canShowPreviousMonth, initials, monthCells, monthRange, weekRange } from "@/lib/booking/first-visit-calendar";
-import { FIRST_VISIT_FORMS_CHANGED, formsToSign, parseFirstVisitRequest } from "@/lib/booking/first-visit-request";
+import { FIRST_VISIT_FORMS_CHANGED, contactErrors, formsToSign, parseFirstVisitRequest, signsConsentsAtReview } from "@/lib/booking/first-visit-request";
 import { firstVisitSetupFrom, type FirstVisitSetup } from "@/lib/booking/first-visit-setup";
 import { capabilityFromRow } from "@/lib/booking/first-visit-capability";
 
@@ -61,6 +61,21 @@ describe("first-visit request", () => {
     expect(r.ok && r.request.email).toBe("synth.client@example.test");
     expect(r.ok && r.request.practitionerId).toBe(PRACT);
   });
+  it("names each missing or invalid contact field with the same rules the server applies", () => {
+    expect(contactErrors({ name: "", email: "", phone: "" })).toEqual({
+      name: "Enter your full name.",
+      email: "Enter your email address.",
+      phone: "Enter your phone number.",
+    });
+    expect(contactErrors({ name: "Synthetic Client", email: "nope", phone: "12" })).toEqual({
+      email: "Enter a valid email address, like name@example.com.",
+      phone: "Enter a phone number with at least 7 digits.",
+    });
+    expect(contactErrors({ name: "Synthetic Client", email: "a@b.co", phone: "416 555 0100" })).toEqual({});
+    for (const bad of [{ email: "" }, { phone: "" }, { phone: "123456" }]) {
+      expect(parseFirstVisitRequest(fd({ ...request, ...bad })).ok).toBe(false);
+    }
+  });
   it("refuses a missing time, a bad practitioner id and a bad email", () => {
     expect(parseFirstVisitRequest(fd({ ...request, starts_at: "" })).ok).toBe(false);
     expect(parseFirstVisitRequest(fd({ ...request, practitioner_id: "x" })).ok).toBe(false);
@@ -71,7 +86,7 @@ describe("first-visit request", () => {
 const consent = { id: "t1", title: "Treatment", body: "Body", form_type: "treatment_consent", templateHash: "h1" };
 const card = { id: "t2", title: "Card", body: "Card body", form_type: "card_authorization", templateHash: "h2" };
 const setup = (over: Partial<FirstVisitSetup> = {}): FirstVisitSetup => ({
-  consents: [consent], cardAuthorization: card, cardPolicy: "optional", intakePolicy: "before_confirmation", policyText: null, ...over,
+  consents: [consent], cardAuthorization: card, cardPolicy: "optional", intakePolicy: "after_booking", policyText: null, ...over,
 });
 
 describe("forms a first visit signs", () => {
@@ -94,6 +109,15 @@ describe("forms a first visit signs", () => {
         changed, { signatureName: "Synthetic Client", cardSelected: true });
       expect(result.ok).toBe(false);
     }
+  });
+  it("signs only the card authorization up front when the intake comes before confirmation", () => {
+    const intakeFirst = setup({ intakePolicy: "before_confirmation" });
+    expect(signsConsentsAtReview(intakeFirst)).toBe(true);
+    expect(signsConsentsAtReview(setup())).toBe(false);
+    expect(formsToSign(fd({}), intakeFirst, { signatureName: "", cardSelected: false })).toEqual({ ok: true, forms: [] });
+    expect(formsToSign(fd({ template: ["t2:h2"], agree_t2: "true" }), intakeFirst, { signatureName: "Synthetic Client", cardSelected: true }))
+      .toEqual({ ok: true, forms: [card] });
+    expect(formsToSign(fd({ template: ["t2:h2"], agree_t2: "true" }), intakeFirst, { signatureName: "S", cardSelected: true }).ok).toBe(false);
   });
   it("needs a typed signature when there is anything to sign", () => {
     expect(formsToSign(fd({ template: ["t1:h1"], agree_t1: "true" }), setup(), { signatureName: "S", cardSelected: false }).ok).toBe(false);
