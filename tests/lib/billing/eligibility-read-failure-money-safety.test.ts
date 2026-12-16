@@ -126,6 +126,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       return q;
     },
     rpc: (name: string) => {
+      if (name === "studio_tax_active") return Promise.resolve({ data: false, error: null });
       h.rpcs.push(name);
       throw new Tripwire(`RPC ${name}`);
     },
