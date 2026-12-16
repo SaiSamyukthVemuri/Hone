@@ -154,6 +154,7 @@ export function SessionPaymentPrepareCard({
   settlementQuotedAmountCents = null,
   saleTax = null,
   canRecordSettlement = true,
+  canFinishAndWaive = false,
   visitBilled = false,
   billedMoney = null,
   billedStillToCollectCents = null,
@@ -163,6 +164,7 @@ export function SessionPaymentPrepareCard({
   initialMethod,
   initialFeeDraft,
   onDraftObserved,
+  onWaiverSelected,
   prepareAction,
   executeAction,
   sendReceiptAction,
@@ -182,6 +184,7 @@ export function SessionPaymentPrepareCard({
   settlementQuotedAmountCents?: number | null;
   saleTax?: AppointmentSaleTax | null;
   canRecordSettlement?: boolean;
+  canFinishAndWaive?: boolean;
   visitBilled?: boolean;
   billedMoney?: VisitMoneySummary | null;
   billedStillToCollectCents?: number | null;
@@ -191,6 +194,7 @@ export function SessionPaymentPrepareCard({
   initialMethod?: CheckoutMethod;
   initialFeeDraft?: CheckoutFeeDraft;
   onDraftObserved?: (draft: CheckoutFeeDraft | undefined) => void;
+  onWaiverSelected?: (selected: boolean) => void;
   amountResult?: SessionPaymentAmountResult | null;
   prepareAction: PrepareAction;
   executeAction: ExecuteAction;
@@ -263,6 +267,8 @@ export function SessionPaymentPrepareCard({
   const bookedCents = presentation.bookedAmountCents;
   const freeVisit = presentation.freeNoticeServiceName !== null;
   const canOfferSettlement = Boolean(appointmentId && canRecordSettlement && !cardMoneyHeld && !prepareJustSucceeded && (!freeVisit || settledMethod));
+  const offerFinishWaiver = Boolean(appointmentId && isOwner && canFinishAndWaive && !canRecordSettlement
+    && !visitBilled && !settledMethod && !cardMoneyHeld && !prepareJustSucceeded && (settlementQuotedAmountCents ?? 0) > 0);
   const draftReference = presentation.prepareFormAmount?.amountCents ?? settlementQuotedAmountCents;
   const [feeDraft, setFeeDraft] = useCheckoutFeeDraft(
     canOfferSettlement && isOwner && !settledMethod ? draftReference : null, initialFeeDraft,
@@ -426,14 +432,16 @@ export function SessionPaymentPrepareCard({
         </div>
       )}
 
-      {appointmentId && canOfferSettlement && (
+      {appointmentId && (canOfferSettlement || offerFinishWaiver) && (
         <AppointmentSettlementControls
           feeDraft={feeDraft}
           onFeeChange={changeFee}
-          initialMethod={initialMethod ?? (isOwner && needsSavedCard ? "paid_e_transfer" : undefined)}
+          initialMethod={offerFinishWaiver ? undefined : initialMethod ?? (isOwner && needsSavedCard ? "paid_e_transfer" : undefined)}
+          finishVisit={offerFinishWaiver}
+          onWaiverSelected={onWaiverSelected}
           currency={eligibility.jurisdiction?.currency ?? null}
-          stripeForm={stripeForm}
-          stripeUnavailable={stripeUnavailable}
+          stripeForm={offerFinishWaiver ? undefined : stripeForm}
+          stripeUnavailable={offerFinishWaiver ? undefined : stripeUnavailable}
           preparingCard={preparePending}
           appointmentId={appointmentId}
           isOwner={isOwner}
@@ -490,7 +498,7 @@ export function SessionPaymentPrepareCard({
         </p>
       )}
 
-      {(!canOfferSettlement || settledMethod) && stripeForm}
+      {((!canOfferSettlement && !offerFinishWaiver) || settledMethod) && stripeForm}
 
       {eligibility.existingAttempts.length > 1 && (
         <AttemptHistory attempts={eligibility.existingAttempts} />
@@ -1656,7 +1664,7 @@ function PrepareForm({
           aria-live="polite"
           className="rounded-md border border-neutral-300 bg-neutral-50 p-2 text-[11px] text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
         >
-          {confirmWaiver ? "Confirm the fee waiver to close this visit’s balance." : "No charge is required at $0.00. Nothing will be prepared."}
+          {confirmWaiver ? "No payment will be taken." : "No charge is required at $0.00. Nothing will be prepared."}
         </p>
       )}
 
@@ -1694,7 +1702,7 @@ function PrepareForm({
           </p>
         ))}
 
-      <label className="flex flex-col gap-1">
+      {!confirmWaiver && <label className="flex flex-col gap-1">
         <span className="text-[11px] uppercase tracking-wider text-neutral-500">
           Internal note (optional)
         </span>
@@ -1705,9 +1713,9 @@ function PrepareForm({
           placeholder="Optional note explaining the session payment (visible only to studio members)."
           className="rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
         />
-      </label>
+      </label>}
 
-      <div className="flex flex-col gap-1 rounded-md border border-neutral-200 bg-neutral-50 p-2 text-[11px] text-neutral-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400">
+      {!confirmWaiver && <div className="flex flex-col gap-1 rounded-md border border-neutral-200 bg-neutral-50 p-2 text-[11px] text-neutral-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400">
         <p>
           Card on file: {eligibility.card.brand} ending in {eligibility.card.last4}.
         </p>
@@ -1719,14 +1727,14 @@ function PrepareForm({
         <p>
           You will review and confirm this amount before your client’s card is charged.
         </p>
-      </div>
+      </div>}
 
       <button
         type="submit"
         disabled={pending}
         className="inline-flex min-h-[44px] items-center justify-center self-start rounded-md bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
       >
-        {pending ? (confirmWaiver ? "Recording..." : "Preparing...") : confirmWaiver ? "Confirm fee waiver" : "Checkout with Stripe"}
+        {pending ? (confirmWaiver ? "Recording..." : "Preparing...") : confirmWaiver ? "Record waiver" : "Checkout with Stripe"}
       </button>
     </form>
   );

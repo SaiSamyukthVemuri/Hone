@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import path from "node:path";
 // @ts-expect-error plain .mjs utility without type declarations
 import * as refresh from "../../scripts/production-record/refresh.mjs";
 import { mergeChanges } from "../../scripts/production-record/deployed.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // Automated production record refresh (Sam, 2026-12-13).
 //
@@ -42,7 +42,7 @@ type Commit = { sha: string; pr: number };
 
 /** A throwaway production repository. Times are explicit so lag is deterministic. */
 function makeRepo() {
-  const dir = mkdtempSync(path.join(tmpdir(), "record-refresh-"));
+  const dir = makeTmpDir("record-refresh-");
   let clock = T0;
   const run = (args: string[], env: Record<string, string> = {}) =>
     execFileSync("git", args, {
@@ -609,7 +609,7 @@ describe("workflow steps against a mock GitHub API", () => {
   let key = "";
   let work = "";
   beforeAll(() => {
-    work = mkdtempSync(path.join(tmpdir(), "record-refresh-wf-"));
+    work = makeTmpDir("record-refresh-wf-");
     execFileSync("openssl", ["genrsa", "-out", path.join(work, "key.pem"), "2048"], { stdio: "ignore" });
     key = readFileSync(path.join(work, "key.pem"), "utf8");
   });
