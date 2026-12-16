@@ -46,6 +46,7 @@ if [ -n "$prior_log" ]; then
   rc=1
 else
   log="$(mktemp)"
+  trap 'rm -f "$log"' EXIT
   "$@" 2>&1 | tee "$log"
   rc=${PIPESTATUS[0]}
   if [ "$rc" -eq 0 ]; then

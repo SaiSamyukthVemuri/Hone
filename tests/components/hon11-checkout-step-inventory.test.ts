@@ -44,7 +44,7 @@ describe("HON-11 checkout step inventory", () => {
     const src = read(SETTLE);
     expect(src).toContain("<CheckoutMethodPicker");
     expect(read(PICKER)).toContain('isOwner ? [...PRACTITIONER_METHODS, "waived"] : [...PRACTITIONER_METHODS]');
-    expect(src).toContain("(defaultAmountCents / 100).toFixed(2)");
+    expect(src).toContain("((saleTax ? taxedTotalCents(defaultAmountCents, saleTax) : defaultAmountCents) / 100).toFixed(2)");
     expect(read("lib/billing/settlement-types.ts")).toMatch(/PRACTITIONER_METHODS = \[\s*"paid_e_transfer",\s*"paid_cash",\s*"paid_other_external",\s*"still_owes",\s*\] as const/);
   });
   it("the modal stays open after a recorded outcome or a charge: closing is its own tap", () => {
@@ -66,6 +66,6 @@ describe("HON-11 checkout step inventory", () => {
     expect(src).toContain('data-testid="ready-amount-line"');
   });
   it("HON-206: the dashboard Finish-visit label names the final fee", () => {
-    expect(read("components/dashboard-checkout-entry.tsx")).toMatch(/`Finish visit and review card charge · \$\{formatMoney\(finalCents, currency\)\}`/);
+    expect(read("components/dashboard-checkout-entry.tsx")).toMatch(/`Finish visit and review card charge · \$\{formatMoney\(dueCents, currency\)\}`/);
   });
 });
