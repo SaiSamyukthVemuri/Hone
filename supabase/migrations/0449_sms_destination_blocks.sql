@@ -67,6 +67,10 @@ create table public.sms_destination_blocks (
   constraint sms_destination_blocks_seen_check check (last_blocked_at >= first_blocked_at)
 );
 
+-- The erase path matches a studio and a digest without the sender; the primary key leads with the sender after the studio.
+create index sms_destination_blocks_studio_digest_idx
+  on public.sms_destination_blocks (studio_id, destination_digest);
+
 alter table public.sms_destination_blocks enable row level security;
 revoke all on public.sms_destination_blocks from public, anon, authenticated, service_role;
 

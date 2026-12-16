@@ -90,6 +90,19 @@ describe("0449 SMS destination blocks", () => {
     expect(stripComments(UP)).not.toMatch(/sms_consent_at|sms_opted_out_at|sms_opt_out/);
   });
 
+  it("indexes blocks by studio and digest for the erase path", () => {
+    expect(normalizeSql(stripComments(UP))).toContain(
+      "create index sms_destination_blocks_studio_digest_idx on public.sms_destination_blocks(studio_id,destination_digest);",
+    );
+  });
+
+  it("the rollback refuses (55000) while blocks exist unless hone.confirm_0449_block_count names the exact total", () => {
+    const c = stripComments(DOWN);
+    expect(c).toMatch(/current_setting\('hone\.confirm_0449_block_count', true\) is distinct from v_total::text/);
+    expect(c).toMatch(/errcode = '55000'/);
+    expect(c.indexOf("hone.confirm_0449_block_count")).toBeLessThan(c.indexOf("drop table if exists public.sms_destination_blocks"));
+  });
+
   it("the rollback drops both triggers, every function and both tables", () => {
     const c = normalizeSql(stripComments(DOWN));
     for (const stmt of [
