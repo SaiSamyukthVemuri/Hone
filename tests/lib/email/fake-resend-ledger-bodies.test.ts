@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, existsSync, rmSync, statSync } from "node:fs";
+import { readFileSync, existsSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 import {
   LEDGER_BODY_MAX_CHARS,
   createFakeResendTransport,
@@ -15,7 +15,7 @@ let dir: string;
 let file: string;
 const saved = { ...process.env };
 beforeEach(() => {
-  dir = mkdtempSync(path.join(os.tmpdir(), "hone-resend-bodies-test-"));
+  dir = makeTmpDir("hone-resend-bodies-test-");
   file = path.join(dir, "ledger.jsonl");
 });
 afterEach(() => {

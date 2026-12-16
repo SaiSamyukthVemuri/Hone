@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { classify, STORAGE_DB_TEST, WEBKIT_PAYMENT_SEEDS, storagePolicyDeps, touchesStorageDeps } from "../../scripts/classify-changes.mjs";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { forwardClosure, reverseClosure } from "../../scripts/import-graph.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 type R = { storage_photos: boolean; webkit_surface: boolean; database: boolean; payment: boolean; full_matrix_required: boolean };
 const c = (...f: string[]) => classify(f) as R;
 describe("storage_photos: only a diff that can touch storage starts the storage lane", () => {
@@ -68,7 +68,7 @@ describe("storage_photos: a migration that redefines what the storage policies c
     expect(real.tables).toContain("practitioners");
   });
   it("is derived, not hard-coded: a fixture tree with its own policy yields its own helper and table", () => {
-    const root = mkdtempSync(path.join(tmpdir(), "storage-deps-"));
+    const root = makeTmpDir("storage-deps-");
     mkdirSync(path.join(root, "supabase/migrations"), { recursive: true });
     const w = (n: string, t: string) => writeFileSync(path.join(root, "supabase/migrations", n), t);
     w("0001_a.sql", "create or replace function public.can_see_blob(x uuid) returns boolean language sql as $$ select exists (select 1 from public.blob_owners where id = x) $$;");
@@ -128,7 +128,7 @@ describe("storage_photos: grant hardening, policies and triggers on what the sto
     expect(c("supabase/migrations/0172_revoke_authenticated_appointment_dml.sql").storage_photos).toBe(true);
   });
   it("a function a policy calls is in the set BEFORE its definition is parsed: an unparseable or undefined one is still watched", () => {
-    const root = mkdtempSync(path.join(tmpdir(), "storage-deps-"));
+    const root = makeTmpDir("storage-deps-");
     mkdirSync(path.join(root, "supabase/migrations"), { recursive: true });
     const w = (n: string, t: string) => writeFileSync(path.join(root, "supabase/migrations", n), t);
     w("0001_a.sql", 'create policy "p" on storage.objects for select using (public.can_see_blob(owner::uuid));');

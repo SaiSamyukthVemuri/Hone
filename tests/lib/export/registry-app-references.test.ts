@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path, { join } from "node:path";
+import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { EXPORT_RESOURCE_REGISTRY, STORAGE_RESOURCE_PREFIX, type ResourceDisposition } from "@/lib/export/resource-registry";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { buildSchemaSnapshot, serialise, SNAPSHOT_PATH } from "../../../scripts/schema-snapshot.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 type Snapshot = { migrations: { count: number; last: string | null; sha256: string }; public: { tables: string[]; functions: string[] } };
 type Source = { rel: string; code: string };
 const SNAPSHOT = JSON.parse(readFileSync(SNAPSHOT_PATH, "utf8")) as Snapshot;
@@ -216,7 +216,7 @@ describe("the schema snapshot is fresh against supabase/migrations", () => {
     expect(readFileSync(SNAPSHOT_PATH, "utf8")).toBe(serialise(buildSchemaSnapshot()));
   });
   it("RED on a new migration that was not followed by --write", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-schema-snapshot-"));
+    const dir = makeTmpDir("hone-schema-snapshot-");
     try {
       for (const f of readdirSync("supabase/migrations").filter((n) => n.endsWith(".sql"))) {
         copyFileSync(join("supabase/migrations", f), join(dir, f));
@@ -238,7 +238,7 @@ describe("the schema snapshot is fresh against supabase/migrations", () => {
     }
   });
   const parse = (...files: string[]) => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-schema-snapshot-"));
+    const dir = makeTmpDir("hone-schema-snapshot-");
     try {
       files.forEach((sql, i) => writeFileSync(join(dir, `${String(i + 1).padStart(4, "0")}_m.sql`), sql));
       return (buildSchemaSnapshot(dir) as Snapshot).public;
@@ -275,7 +275,7 @@ describe("the schema snapshot is fresh against supabase/migrations", () => {
     expect(parse("-- create table public.commented (id int);\n/* create table public.blocked (id int); */\n").tables).toEqual([]);
   });
   it("a DROP removes what an earlier migration created", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-schema-snapshot-"));
+    const dir = makeTmpDir("hone-schema-snapshot-");
     try {
       writeFileSync(join(dir, "0001_a.sql"), "create table t1 (id int);\ncreate function public.f1() returns int language sql as $$ select 1 $$;\n");
       writeFileSync(join(dir, "0002_b.sql"), "drop function if exists public.f1();\ndrop table if exists public.t1;\n");
