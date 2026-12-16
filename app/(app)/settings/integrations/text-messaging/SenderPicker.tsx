@@ -5,7 +5,6 @@ import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { PICKER_IDLE, type PickerCandidate, type PickerResume } from "@/lib/sms/sender-picker-copy";
-import type { SenderPickerCountry } from "@/lib/sms/sender-picker";
 import { isTollFreeNumber } from "@/lib/sms/sender-status";
 import {
   connectSenderNumberAction,
@@ -24,9 +23,9 @@ import {
 } from "./SenderPickerSteps";
 
 
-const COUNTRY_NAME: Record<SenderPickerCountry, string> = { US: "United States", CA: "Canada" };
+const COUNTRY_NAME: Record<"US" | "CA", string> = { US: "United States", CA: "Canada" };
 
-function ConfirmedCountry({ country }: { country: SenderPickerCountry }) {
+function ConfirmedCountry({ country }: { country: "US" | "CA" }) {
   return (
     <p className="text-sm" data-picker-country={country}>
       <input type="hidden" name="country" value={country} />
@@ -49,7 +48,7 @@ export function SenderPicker({
   identityPrefill,
   resume = null,
 }: {
-  country: SenderPickerCountry | null;
+  country: "US" | "CA" | null;
   identityPrefill: { displayName: string | null; helpContact: string | null };
   resume?: PickerResume | null;
 }) {

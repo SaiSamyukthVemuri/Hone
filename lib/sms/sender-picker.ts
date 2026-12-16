@@ -193,7 +193,6 @@ export async function pickerSearch(
   return { ok: true, candidates, hasMore: page + 1 < MAX_PAGES && found.candidates.length >= limit };
 }
 
-// Constraint: the claim binds its number write-once (0191), so a taken number is refused after consent but before the claim.
 async function numberStillAvailable(ctx: PickerContext, country: SenderPickerCountry, phoneNumber: string): Promise<boolean> {
   if (ctx.holdsClaim) return true;
   const check = await ctx.provider!.isNumberAvailable({ country, phoneNumber });

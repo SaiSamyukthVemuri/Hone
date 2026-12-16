@@ -15,7 +15,6 @@ export const OWNER_TEXTING_LABEL = {
 
 export type OwnerTextingState = keyof typeof OWNER_TEXTING_LABEL;
 
-// Production authorization is the live-provisioning switch: pickerProviderKind(env) === "live".
 export type OwnerTextingGates = {
   eligible: boolean;
   consent: boolean;
