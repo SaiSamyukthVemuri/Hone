@@ -607,6 +607,7 @@ export function PublicBookForm({
         minDate={minDate}
         maxDate={maxDate}
         onChangeClientType={() => setClientType(null)}
+        portalEnabled={clientPortalEnabled}
       />
     );
   }

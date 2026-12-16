@@ -19,11 +19,15 @@ import { clientDisplayName, type ClientIdentityFields } from "@/lib/clients/iden
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { VisitShell, StepCard } from "../VisitShell";
 import { FinishSign } from "./FinishSign";
+import { prefillIntakeFromBooking } from "@/lib/intake/booking-prefill";
+import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 type FinishClient = ClientIdentityFields & {
   awaiting_first_booking: boolean;
+  email: string | null;
+  pending_email: string | null;
   phone: string | null;
   sms_consent_at: string | null;
   sms_opted_out_at: string | null;
@@ -58,7 +62,7 @@ export default async function FinishPage({
   const [held, { data: client }] = await Promise.all([
     /^[0-9a-f-]{36}$/i.test(holdId) ? loadOpenHold(admin, { studioId: studio.id, clientId, holdId }) : Promise.resolve({ ok: true as const, hold: null }),
     readWithPreferredName((includePreferred) => admin.from("clients")
-      .select(`${preferredNameColumn(includePreferred)}name,awaiting_first_booking,phone,sms_consent_at,sms_opted_out_at`)
+      .select(`${preferredNameColumn(includePreferred)}name,awaiting_first_booking,email,pending_email,phone,sms_consent_at,sms_opted_out_at`)
       .eq("id", clientId).eq("studio_id", studio.id).is("archived_at", null).maybeSingle<FinishClient>()),
   ]);
   if (!held.ok) throw new Error("portal_finish_hold_read_failed");
@@ -93,6 +97,14 @@ export default async function FinishPage({
     const token = issued?.url.split("/intake/")[1] ?? null;
     intake = token ? await loadIntakeForToken(token, "booking") : { ok: false, error: "Your intake couldn't be opened. Please contact the studio." };
   }
+  const prefill = intake?.ok
+    ? prefillIntakeFromBooking(intake.initialResponses, {
+      name: client?.name ?? null, email: client?.email ?? null, pendingEmail: client?.pending_email ?? null, phone: client?.phone ?? null,
+    }, { firstBooking })
+    : null;
+  if (intake?.ok && prefill) intake = { ...intake, initialResponses: prefill.responses };
+  const bookedEmail = client?.email ?? client?.pending_email ?? null;
+  const portalEnabled = clientSelfServicePolicyFromStudio(studio).portal;
   const policy = [studio.cancellation_policy_text, studio.no_show_policy_text].map((t) => (t ?? "").trim()).filter(Boolean).join("\n\n");
 
   const intakeConsentIds = new Set(intake?.ok ? intake.consentForms.map((f) => f.templateId) : []);
@@ -117,6 +129,9 @@ export default async function FinishPage({
         dueLine={quote.dueLine}
         firstBooking={firstBooking ? { studioName: studio.name, smsFingerprint } : null}
         scopedFirstVisit={scoped}
+        hiddenIntakeKeys={prefill?.hiddenKeys}
+        askReferral={prefill ? prefill.askReferral : firstBooking}
+        portal={!portalEnabled ? null : !scoped ? { kind: "session" } : bookedEmail ? { kind: "email", email: bookedEmail, studioSlug: slug } : null}
         reminders={
           firstBooking || scoped ? null : <Suspense fallback={<p className="text-sm text-fg-muted">Loading your reminder choices…</p>}>
             <PortalNotifications studioId={studio.id} clientId={clientId} />
