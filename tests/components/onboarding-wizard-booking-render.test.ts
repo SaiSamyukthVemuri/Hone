@@ -21,13 +21,15 @@ function signals(over: Partial<OnboardingSignals>): OnboardingSignals {
     bookingReadiness: { state: "ready" },
     publicBookingUrl: URL_,
     paymentsReady: false,
+    studioTimezone: "America/Toronto",
+    timezoneChoices: ["America/Toronto"],
     ...over,
   };
 }
 function renderStep(over: Partial<OnboardingSignals>, step: "booking" | "done"): string {
   const persisted: OnboardingPersisted = {
     currentStep: "booking",
-    completedSteps: ["welcome"],
+    completedSteps: ["welcome", "timezone"],
     skippedSteps: [],
     dismissedAt: null,
     completedAt: null,
@@ -63,7 +65,7 @@ describe("the final step offers the page link only when the studio is really rea
   it("active step done but requiredComplete false: no link is copied or shown", () => {
     const base = buildOnboardingModel(signals(BLOCKED), {
       currentStep: "done",
-      completedSteps: ["welcome"],
+      completedSteps: ["welcome", "timezone"],
       skippedSteps: [],
       dismissedAt: null,
       completedAt: null,
