@@ -3,6 +3,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/appointment-settlement-actions.ts": {
     recordAppointmentSettlementAction: "staff",
     waiveAppointmentFeeAction: "staff",
+    finishVisitAndWaiveFeeAction: "owner(self)",
     supersedeAppointmentSettlementAction: "staff",
   },
   "app/(app)/visit-payment-actions.ts": {
