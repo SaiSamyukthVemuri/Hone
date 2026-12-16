@@ -4,6 +4,7 @@ import {
   WAITLIST_SMS_RETRY_DELAY_MS,
   sendWaitlistInvitationSms,
 } from "@/lib/waitlist/delivery/sms";
+import { invitationSmsDeadlineLabel } from "@/lib/waitlist/invitation-deadline";
 import { invitationExpiryLabel } from "@/lib/waitlist/delivery/policy";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 const alerts: Array<Record<string, unknown>> = [];
@@ -32,6 +33,7 @@ const target = (over: Claim = {}): Claim => ({
 type Candidate = { id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null };
 const h: {
   claim: { data: unknown; error: unknown };
+  issue: { data: unknown; error: unknown };
   settle: "ok" | "hang";
   rpcs: Array<{ fn: string; args: Record<string, unknown> }>;
   optedOutClients: Candidate[];
@@ -39,6 +41,7 @@ const h: {
   lookupFails: boolean;
 } = {
   claim: { data: [target()], error: null },
+  issue: { data: null, error: { code: "PGRST202" } },
   settle: "ok",
   rpcs: [],
   optedOutClients: [],
@@ -56,6 +59,7 @@ function admin(): SupabaseClient {
     rpc(fn: string, args: Record<string, unknown>) {
       h.rpcs.push({ fn, args });
       if (fn === "claim_waitlist_invitation_sms") return Promise.resolve(h.claim);
+      if (fn === "issue_sms_short_link") return { abortSignal: () => Promise.resolve(h.issue) };
       if (fn === "settle_sms_message") {
         return h.settle === "hang"
           ? new Promise(() => undefined)
@@ -90,6 +94,7 @@ beforeEach(() => {
   process.env.TWILIO_FROM_NUMBER = "+15550001111";
   process.env.TWILIO_WEBHOOK_BASE_URL = "https://hone.care";
   h.claim = { data: [target()], error: null };
+  h.issue = { data: null, error: { code: "PGRST202" } };
   h.settle = "ok";
   h.rpcs = [];
   h.optedOutClients = [];
@@ -127,6 +132,26 @@ describe("an eligible prospect is texted once, with the secure link and the emai
     expect(settled()).toEqual([
       expect.objectContaining({ p_message_id: ROW, p_outcome: "accepted", p_provider_message_sid: SID }),
     ]);
+  });
+  it("with 0448 applied, the text carries a short link that expires with the invitation, issued after the claim", async () => {
+    const later = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    h.claim = { data: [target({ expires_at: later })], error: null };
+    h.issue = { data: true, error: null };
+    expect(await send()).toEqual({ state: "accepted" });
+    const body = form().get("Body")!;
+    expect(body).toMatch(/: https:\/\/hone\.care\/i\/[A-Za-z0-9_-]{22} Do not reply here except STOP to opt out\.$/);
+    expect(body).toContain(`by ${invitationSmsDeadlineLabel(new Date(later), "America/Toronto")}:`);
+    expect(body.length).toBeLessThanOrEqual(160);
+    expect(body).not.toContain(TOKEN);
+    const issue = h.rpcs.find((c) => c.fn === "issue_sms_short_link")!;
+    expect(issue.args).toMatchObject({ p_studio_id: "studio-1", p_purpose: "waitlist_invitation", p_expires_at: later });
+    expect(h.rpcs.findIndex((c) => c.fn === "issue_sms_short_link")).toBeGreaterThan(
+      h.rpcs.findIndex((c) => c.fn === "claim_waitlist_invitation_sms"),
+    );
+  });
+  it("without 0448, the text keeps today's long link", async () => {
+    expect(await send()).toEqual({ state: "accepted" });
+    expect(form().get("Body")).toContain(URL_);
   });
   it("claims for exactly this studio and invitation", async () => {
     await send();

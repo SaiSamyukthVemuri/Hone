@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 vi.mock("server-only", () => ({}));
+vi.mock("crypto", async (importOriginal) => {
+  const real = await importOriginal<typeof import("crypto")>();
+  return { ...real, randomBytes: vi.fn(real.randomBytes) };
+});
+import { randomBytes } from "crypto";
 import {
   SMS_SHORT_ID_LENGTH,
   isSmsShortId,
@@ -51,6 +56,17 @@ describe("short ids", () => {
     const a = newSmsShortId();
     const b = newSmsShortId();
     expect(a.slice(0, 4)).not.toBe(b.slice(0, 4));
+  });
+
+  it("are drawn straight from 16 CSPRNG bytes, and identical inputs never give the same id", async () => {
+    const fixed = Buffer.alloc(16, 0xa5);
+    vi.mocked(randomBytes).mockImplementationOnce(() => fixed);
+    expect(newSmsShortId()).toBe(fixed.toString("base64url"));
+    expect(vi.mocked(randomBytes)).toHaveBeenLastCalledWith(16);
+    const { admin } = fakeAdmin(() => ({ data: true, error: null }));
+    const input = { admin, studioId: STUDIO, purpose: "manage" as const, longUrl: `${ORIGIN}${MANAGE_PATH}`, expiresAt: future() };
+    const urls = await Promise.all(Array.from({ length: 50 }, () => shortenSmsLink(input)));
+    expect(new Set(urls).size).toBe(50);
   });
 
   it("answers a malformed id like an unknown one: one lookup each, one miss log, never the id", async () => {
