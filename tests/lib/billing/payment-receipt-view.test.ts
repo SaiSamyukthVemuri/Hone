@@ -216,6 +216,18 @@ describe("HON-140 viewing a card payment receipt", () => {
     expect(ledger()).toHaveLength(0);
   });
 
+  it("shows registration only from the original taxed studio settings", async () => {
+    const snapshot = { tax_settings_id: TAX_SETTINGS, tax_date: "2026-11-30", subtotal_cents: 20000, tax_cents: 2500 };
+    for (const [studio_id, id, registration_number, expected] of [
+      [STUDIO, TAX_SETTINGS, "AB-123", "AB-123"], [STUDIO, TAX_SETTINGS, null, undefined],
+      [STUDIO, STUDIO, "old", undefined], [TAX_SETTINGS, TAX_SETTINGS, "foreign", undefined],
+    ] as const) {
+      seed({ attempt: { ...snapshot, visit_bill_id: null, receipt_settings: { id, studio_id, registration_number } } });
+      const rows = rowsOf(await view("owner"));
+      expect(rows["Tax registration"]).toBe(expected);
+    }
+  });
+
   it("uses the charge's stored tax amount and currency for the owner view without adding it to email copy", async () => {
     const snapshot = { tax_settings_id: TAX_SETTINGS, tax_date: "2026-11-30", subtotal_cents: 20000, tax_cents: 2500 };
     seed({ attempt: { ...snapshot, currency: "usd", visit_bill_id: null } });
