@@ -1,7 +1,13 @@
 import { test, expect } from "@playwright/test";
 import { seedNoStudioAuthUser } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
-import { E2E_APP_ORIGIN } from "./helpers/local-env";
+import { E2E_APP_ORIGIN, E2E_WEB_SERVER_ENV } from "./helpers/local-env";
+
+// Self-serve checkout as the server under test sees it: set by the outer process for both, or only in the server's
+// env by the paid signup Stripe test-mode run.
+const CHECKOUT_ON =
+  process.env.HONE_SELF_SERVE_CHECKOUT_ENABLED === "true" ||
+  E2E_WEB_SERVER_ENV.HONE_SELF_SERVE_CHECKOUT_ENABLED === "true";
 test.describe("invite-only login page", () => {
   test("the login page presents sign-in only, with invite-only copy and no signup CTA", async ({
     page,
@@ -65,7 +71,7 @@ test.describe("no-studio authenticated user is gated", () => {
     });
     await page.goto(link);
     await page.waitForURL(/\/no-access/, { timeout: 30_000 });
-    if (process.env.HONE_SELF_SERVE_CHECKOUT_ENABLED === "true") {
+    if (CHECKOUT_ON) {
       // Checkout on: /no-access is where a signed-in person with no studio buys one. Neither plan nor country is
       // chosen for them.
       await expect(page.getByRole("heading", { name: "Start your studio", level: 1 })).toBeVisible();
@@ -110,7 +116,7 @@ test.describe("no-studio authenticated user is gated", () => {
 // flag-ON block self-skips unless the server was started with the flag (the
 // outer runner sets HONE_SELF_SERVE_CHECKOUT_ENABLED=true for both processes).
 test.describe("self-serve signup is dark by default (HON-70)", () => {
-  const FLAG_ON = process.env.HONE_SELF_SERVE_CHECKOUT_ENABLED === "true";
+  const FLAG_ON = CHECKOUT_ON;
 
   test("flag off: /signup is a 404 and /pricing keeps the guided-onboarding sentence with no signup link", async ({
     page,
