@@ -7,6 +7,14 @@ const state = vi.hoisted(() => ({
   practitioner: { id: "p-1", display_name: "Synthetic Ana" as string | null, email: "ana@example.test", role: "owner" },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// HON-248: cancelling an appointment tells the client by email only. Every SMS entry point is wrapped so any call is recorded.
+const smsCalls = vi.hoisted(() => [] as string[]);
+const recordSms = vi.hoisted(() => (mod: Record<string, unknown>, prefix: string) =>
+  Object.fromEntries(Object.entries(mod).map(([k, v]) => [k, typeof v === "function"
+    ? (...a: unknown[]) => { smsCalls.push(`${prefix}.${k}`); return (v as (...x: unknown[]) => unknown)(...a); }
+    : v])));
+vi.mock("@/lib/sms/send-appointment", async (orig) => recordSms(await orig(), "send-appointment"));
+vi.mock("@/lib/sms/twilio", async (orig) => recordSms(await orig(), "twilio"));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
@@ -106,6 +114,12 @@ describe("client cancel notification failure log (MSG-LOG-RAW-ERROR)", () => {
     expect(out).toMatch(/"error_name":"non_error"/);
     expect(out).not.toContain(PHONE);
     expect(out).not.toContain(EMAIL);
+  });
+  it("HON-248: a practitioner's cancellation sends no text, only email", async () => {
+    smsCalls.length = 0;
+    await expect(cancelAppointmentAction(form())).resolves.toEqual({ ok: true });
+    expect(state.sendCancellationEmail).toHaveBeenCalled();
+    expect(smsCalls).toEqual([]);
   });
   it("no log line when the send resolves", async () => {
     state.sendCancellationEmail.mockResolvedValue({ ok: true });
