@@ -13,7 +13,6 @@ import { SMS_STATUS_CALLBACK_PATH } from "./delivery-ledger";
 import { normalizePhoneForSms } from "./phone";
 import { PICKER_CONSENT_VERSION, PICKER_CONSENT_WORDING } from "./sender-picker-copy";
 import type { OwnerConsentRecorder } from "./owner-consent";
-import { senderPricing } from "./sender-pricing";
 import { TOLL_FREE_E164, type SenderNumberType, type SmsProvisioningProvider } from "./provider/types";
 
 
@@ -48,7 +47,6 @@ export type PickerRefusal =
   | "test_number_not_verified"
   | "identity_invalid"
   | "identity_not_confirmed"
-  | "pricing_not_confirmed"
   | "not_available"
   | "webhook_base_missing"
   | "invalid_input";
@@ -104,7 +102,6 @@ async function preClaimGate(
   test: { destination: string; verificationId: string },
   identity: PickerIdentity | undefined,
 ): Promise<PickerRefusal | null> {
-  if (!senderPricing(ctx.env).payer) return "pricing_not_confirmed";
   if (!consent || consent.testText !== true || consent.clientsOptIn !== true) return "consent_required";
   const name = parseSmsDisplayName(identity?.displayName ?? "");
   const contact = parseHelpContact(identity?.helpContact ?? "");

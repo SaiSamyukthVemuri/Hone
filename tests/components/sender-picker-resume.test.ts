@@ -17,7 +17,6 @@ const { SenderPicker } = await import("@/app/(app)/settings/integrations/text-me
 const { pickerVisibility } = await import("@/lib/sms/sender-picker-copy");
 const { readOwnSenderRecovery } = await import("@/lib/sms/sender-setup-recovery");
 const html = (el: unknown) => renderToStaticMarkup(el as ReactNode);
-const PRICING = { asOf: "2026-12-06", lines: [{ item: "Number", amount: "$1.15/month" }], note: "Carrier fees are extra.", payer: "the studio" };
 const number = "+12125550123";
 const sid = `MG${"a".repeat(32)}`;
 const row = (over: Partial<StudioSmsSenderState> = {}): SenderRead => ({
@@ -54,7 +53,6 @@ describe("a reload resumes a setup whose number was bought but did not finish", 
   });
   it("retries a saved number without showing purchase or asking for its provider identifier", () => {
     const out = html(createElement(SenderPicker, {
-      pricing: PRICING,
       identityPrefill: { displayName: null, helpContact: null },
       resume: { phoneNumber: "+12125550123", country: "US", areaCode: null, method: "saved" },
     }));
@@ -100,14 +98,14 @@ describe("a reload resumes a setup whose number was bought but did not finish", 
     expect(rpc).toHaveBeenCalledExactlyOnceWith("get_releasable_studio_sms_claim", { p_studio_id: "st1", p_actor_user_id: "owner" });
   });
   it("offers purchase or connection for the same unfinished claim without restarting the number search", () => {
-    const out = html(createElement(SenderPicker, { pricing: PRICING, identityPrefill: { displayName: null, helpContact: null }, resume: { phoneNumber: number, country: "US", areaCode: "212", method: "claimed" } }));
+    const out = html(createElement(SenderPicker, { identityPrefill: { displayName: null, helpContact: null }, resume: { phoneNumber: number, country: "US", areaCode: "212", method: "claimed" } }));
     expect(out).toContain(number);
     expect(out).toContain("Continue choosing this number");
     expect(out).toContain("Continue connecting this number");
     expect(out).not.toContain('data-picker-step="search"');
   });
   it("without one, the picker starts at the search as before", () => {
-    const out = html(createElement(SenderPicker, { pricing: PRICING, identityPrefill: { displayName: null, helpContact: null }, resume: null }));
+    const out = html(createElement(SenderPicker, { identityPrefill: { displayName: null, helpContact: null }, resume: null }));
     expect(out).toContain('data-picker-step="search"');
     expect(out).not.toContain('name="phoneNumber" value=');
   });
