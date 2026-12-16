@@ -1,3 +1,4 @@
+import { receiptRegistration, type TaxRegistrationSnapshot } from "./tax/receipt-registration";
 import "server-only";
 
 import { addDays, localDateString } from "@/lib/booking/tz";
@@ -43,8 +44,8 @@ type PaymentRow = {
   superseded_at?: string | null;
 };
 
-type TaxRow = { tax_settings_id: string | null; tax_date: string | null; subtotal_cents: number | null; tax_cents: number | null };
-type BillRow = TaxRow & { id: string; studio_id: string; appointment_id: string; currency: string; total_cents: number };
+type TaxRow = TaxRegistrationSnapshot & { tax_settings_id: string | null; tax_date: string | null; subtotal_cents: number | null; tax_cents: number | null };
+type BillRow = TaxRow & { supersedes_id: string | null; id: string; studio_id: string; appointment_id: string; currency: string; total_cents: number };
 type TaxLineRow = { id: string; label: string; rate_milli_pct: number; tax_cents: number };
 type RefundRow = {
   id: string;
@@ -76,8 +77,8 @@ function paymentQuery(
     ? "appointment_settlements_appointment_same_studio_fk"
     : "visit_external_payments_appointment_fk";
   const sourceColumns = isLegacy ? "superseded_at" : "confirmed_at, state, voided_at";
-  const sourcesForDetails = isLegacy ? TAX_COLUMNS
-    : `bill_id, bill:visit_bills!visit_external_payments_bill_id_fkey!inner(id, studio_id, appointment_id, total_cents, currency, ${TAX_COLUMNS})`;
+  const sourcesForDetails = isLegacy ? `${TAX_COLUMNS}, receipt_settings:studio_tax_settings!appointment_settlements_tax_settings_fk(id,studio_id,registration_number)`
+    : `bill_id, bill:visit_bills!visit_external_payments_bill_id_fkey!inner(id, studio_id, appointment_id, supersedes_id, total_cents, currency, ${TAX_COLUMNS}, receipt_settings:studio_tax_settings!visit_bills_tax_settings_fk(id,studio_id,registration_number))`;
   const columns = [
     "id, studio_id, appointment_id, method, amount_cents, currency, recorded_at",
     `appointment:appointments!${appointmentFk}!inner(id, studio_id, client_id)`,
@@ -189,7 +190,7 @@ async function readTax(
   if (lines.length > 0 && lines.reduce((sum, line) => sum + line.taxCents, 0) !== tax_cents) {
     return { ok: false, reason: "not_viewable" };
   }
-  return { ok: true, tax: { subtotalCents: subtotal_cents, taxCents: tax_cents, taxDate: tax_date, lines } };
+  return { ok: true, tax: { subtotalCents: subtotal_cents, taxCents: tax_cents, taxDate: tax_date, registration: receiptRegistration(row, studioId, tax_settings_id), lines } };
 }
 
 async function readRefunds(supabase: SignedInClient, studioId: string, payment: RecordedPaymentSummary) {
@@ -239,7 +240,22 @@ async function readRecordedPayment(supabase: SignedInClient, scope: Scope, { sou
   if (!refunds.ok) return refunds;
   const refundedCents = refunds.refunds.reduce((sum, refund) => sum + refund.amountCents, 0);
   const reversedTaxCents = refunds.refunds.reduce((sum, refund) => sum + (refund.reversedTaxCents ?? 0), 0);
-  if (refundedCents > summary.amountCents || reversedTaxCents > (tax.tax?.taxCents ?? 0)
+  // Constraint: A failed card reduction can restore sale tax after the payment-time snapshot.
+  let taxLimit = tax.tax?.taxCents ?? 0;
+  if (reversedTaxCents > 0 && tax.tax && bill.supersedes_id) {
+    const { data: sale, error: saleError } = await supabase.from("visit_bills")
+      .select("id, currency, total_cents, subtotal_cents, tax_cents, tax_date, tax_settings_id")
+      .eq("studio_id", scope.studioId).eq("appointment_id", summary.appointmentId)
+      .is("supersedes_id", null).maybeSingle();
+    if (saleError) return readFailed(dbErrorCode(saleError));
+    if (!sale || sale.currency !== bill.currency || sale.tax_settings_id !== bill.tax_settings_id
+      || sale.tax_date !== bill.tax_date || !validCents(sale.tax_cents) || !validCents(sale.subtotal_cents)
+      || sale.subtotal_cents + sale.tax_cents !== sale.total_cents) {
+      return { ok: false, reason: "not_viewable" };
+    }
+    taxLimit = sale.tax_cents;
+  }
+  if (refundedCents > summary.amountCents || reversedTaxCents > taxLimit
     || (tax.tax === null && refunds.refunds.some((refund) => refund.reversedTaxCents !== null))) {
     return { ok: false, reason: "not_viewable" };
   }

@@ -26,6 +26,15 @@ test("every pinned note renders on the dashboard roster", async ({ page }) => {
       await expect(page.getByText(text, { exact: false }).first()).toBeVisible({ timeout: T });
     }
   });
+  await test.step("pinned notes have compact spacing without clipping text", async () => {
+    const rows = page.locator('section[aria-label="Pinned notes"] li');
+    await expect(rows).toHaveCount(3);
+    const spacing = await rows.evaluateAll(elements => elements.map(element => {
+      const style = getComputedStyle(element);
+      return { top: parseFloat(style.paddingTop), bottom: parseFloat(style.paddingBottom) };
+    }));
+    for (const row of spacing) expect(row.top + row.bottom).toBeLessThanOrEqual(4);
+  });
   await test.step("they are distinct rows, newest first", async () => {
     const body = (await page.locator("body").innerText()).replace(/\s+/g, " ");
     const iNew = body.indexOf("PINNEDTHREE");
