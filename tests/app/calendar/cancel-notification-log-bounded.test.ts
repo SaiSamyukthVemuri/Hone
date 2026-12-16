@@ -5,6 +5,7 @@ const { PHONE, EMAIL } = vi.hoisted(() => ({ PHONE: "+1 555 010 0199", EMAIL: "l
 const state = vi.hoisted(() => ({
   sendCancellationEmail: vi.fn<(params: Record<string, unknown>) => Promise<unknown>>(),
   practitioner: { id: "p-1", display_name: "Synthetic Ana" as string | null, email: "ana@example.test", role: "owner" },
+  client: null as Record<string, unknown> | null,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
@@ -29,7 +30,7 @@ vi.mock("@/lib/supabase/server", () => {
         const q = {
           select: () => q,
           eq: () => q,
-          maybeSingle: async () => ({ data: rows[table] ?? null, error: null }),
+          maybeSingle: async () => ({ data: (table === "clients" && state.client) || rows[table] || null, error: null }),
         };
         return q;
       },
@@ -64,6 +65,7 @@ function logged(spy: { mock: { calls: unknown[][] } }): string {
 let errorSpy: { mock: { calls: unknown[][] }; mockClear: () => void; mockRestore: () => void };
 beforeEach(() => {
   state.sendCancellationEmail.mockReset();
+  state.client = null;
   state.practitioner.display_name = "Synthetic Ana";
   state.practitioner.email = "ana@example.test";
   errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -132,5 +134,16 @@ describe("HON-48 cancellation: the client email never names the cancelling pract
     state.sendCancellationEmail.mockResolvedValue({ ok: true });
     await cancelAppointmentAction(form());
     expect(state.sendCancellationEmail.mock.calls[0][0].actorName).toBe("Synthetic Ana");
+  });
+});
+describe("the client cancellation email is handed the preferred name, never the stored one", () => {
+  it("passes the display name as clientName and no recipientName at all", async () => {
+    state.client = { name: "Zachary Quill", preferred_name: "Mia Bern", email: EMAIL };
+    state.sendCancellationEmail.mockResolvedValue({ ok: true });
+    await expect(cancelAppointmentAction(form())).resolves.toEqual({ ok: true });
+    const args = state.sendCancellationEmail.mock.calls[0][0];
+    expect(args.clientName).toBe("Mia Bern");
+    expect(args).not.toHaveProperty("recipientName");
+    expect(JSON.stringify(args)).not.toMatch(/Zachary|Quill/);
   });
 });

@@ -26,7 +26,6 @@ function rangeLabel(start: Date, end: Date, tz: string): string {
 }
 
 type ReminderProps = {
-  clientName: string;
   studioName: string;
   studioAddress: string | null;
   practitionerName: string | null;

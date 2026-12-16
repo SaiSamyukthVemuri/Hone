@@ -317,6 +317,15 @@ describe("0171 — the reschedule does not commit without a deliverable credenti
     expect(JSON.stringify(rpcCalls[0].args)).not.toContain("RAW-SUCCESSOR-TOKEN");
   });
 
+  it("hands the confirmation (calendar attendee) the preferred name, never the stored one", async () => {
+    scenario.clientRow = { ...scenario.clientRow, name: "Zachary Quill", preferred_name: "Mia Bern" };
+    const r = await rescheduleAppointmentViaTokenAction(form());
+    expect(r.ok).toBe(true);
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0].clientName).toBe("Mia Bern");
+    expect(JSON.stringify(sentEmails[0])).not.toMatch(/Zachary|Quill/);
+  });
+
   it("builds the management links from the NEW raw token", async () => {
     const r = await rescheduleAppointmentViaTokenAction(form());
     expect(r.ok).toBe(true);

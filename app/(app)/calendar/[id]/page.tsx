@@ -124,7 +124,6 @@ export default async function AppointmentDetailPage({
   );
   if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
   if (!data) return otherStudioRecordOrNotFound("appointment", id, studio.id);
-  const storedClientName = data.client?.name ?? "";
   if (data.client) {
     const { preferred_name: preferredName, ...rest } = data.client as typeof data.client & { preferred_name?: string | null };
     data.client = { ...rest, name: clientDisplayName({ name: rest.name, preferred_name: preferredName }) };
@@ -467,7 +466,6 @@ export default async function AppointmentDetailPage({
           }
           reviewUrl={studio.postcare_review_url}
           reviewPromptText={studio.postcare_review_prompt_text}
-          clientName={storedClientName}
           serviceName={data.service?.name ?? null}
           serviceModality={data.service?.modality ?? null}
           startsAt={data.starts_at}

@@ -36,22 +36,19 @@ const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
   ["app/(app)/calendar/AppointmentPreviewDrawer.tsx", 2, "upstream"],
   ["app/(app)/calendar/DayColumn.tsx", 1, "upstream"],
   ["app/(app)/calendar/MobileDayTimeline.tsx", 1, "upstream"],
-  ["app/(app)/calendar/[id]/page.tsx", 3, "helper"],
-  ["app/(app)/calendar/actions.ts", 4, "helper"],
+  ["app/(app)/calendar/[id]/page.tsx", 2, "helper"],
   ["app/(app)/calendar/check-practitioner/page.tsx", 1, "helper"],
-  ["app/(app)/calendar/postcare-auto-send.ts", 1, "unrendered"],
-  ["app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", 1, "fine"],
   ["app/(app)/financials/statements/statement-print-view.tsx", 2, "fine"],
   ["app/(app)/global-search-actions.ts", 3, "helper"],
-  ["app/api/cron/appointment-reminders/route.ts", 2, "fine"],
+  ["app/api/cron/appointment-reminders/route.ts", 1, "fine"],
   ["lib/billing/manual-fee-card-view.ts", 1, "fine"],
-  ["lib/billing/payment-receipt.ts", 3, "helper"],
-  ["lib/billing/payment-receipt-view.ts", 2, "helper"],
+  ["lib/billing/payment-receipt.ts", 2, "helper"],
+  ["lib/billing/payment-receipt-view.ts", 1, "helper"],
   ["lib/clients/identity.ts", 2, "helper"],
   ["lib/finance/statement-csv.ts", 1, "fine"],
   ["lib/clients/name-search.ts", 2, "fine"],
   ["lib/clinical-records/insurer-field-gaps.ts", 1, "fine"],
-  ["lib/email/send-appointment.ts", 3, "fine"],
+  ["lib/email/send-appointment.ts", 2, "fine"],
   ["lib/finance/statement-document.ts", 2, "helper"],
   ["lib/record-keeping/queries.ts", 2, "unreviewed"],
 ];
@@ -59,16 +56,13 @@ const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
 // Why each "gap" is one. Confirmed by reading the file; NOT fixed in the PR that records them (each is a separate decision or change).
 const GAP_EVIDENCE: Record<string, string> = {
 };
-const UNRENDERED_EVIDENCE: Record<string, string> = {
-  "app/(app)/calendar/postcare-auto-send.ts": "tests/app/calendar/calendar-communication-preview-name.test.ts (the postcare email renders no client name; the send is pinned to the stored name so preview and send agree)",
-};
+const UNRENDERED_EVIDENCE: Record<string, string> = {};
 const FINE_REASON: Record<string, string> = {
   "lib/billing/manual-fee-card-view.ts": "renders client.name from the eligibility summary, which lib/billing/manual-fee-eligibility.ts now fills with clientDisplayName (preferred, else stored)",
   "app/(app)/financials/statements/statement-print-view.tsx": "renders document.client.name, which the statement document model has already resolved to the display name; the view reads no stored name field itself. The page title is the fixed words \"Client statement\", so the name now appears only through that one resolved value",
   "lib/finance/statement-csv.ts": "writes document.client.name (the model's resolved display name) into the header block only; the file reads no stored name field itself",
-  "app/api/cron/appointment-reminders/route.ts": "the treatment-time line now names the client through the shared loader (communication name); the two stored-name reads left are the loader's fallback argument and a template parameter the client reminder does not render",
+  "app/api/cron/appointment-reminders/route.ts": "the treatment-time line now names the client through the shared loader (communication name); the one stored-name read left is the loader's fallback argument; the client reminder takes no client name",
   "lib/email/send-appointment.ts": "the client-facing sites (the treatment-time line, the trusted-render path) take the loader's communication name and fall back to the stored name; the stored-name reads left are those fallbacks. The practitioner and cancellation emails it sends take the same loader's name (pinned by their rendered output in tests/lib/email/client-email-names.test.ts)",
-  "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx": "the one remaining read feeds the postcare PREVIEW, which is pinned to the stored name so it matches the send; the page's screen wording uses clientDisplayName",
   "lib/clinical-records/insurer-field-gaps.ts": "the insurer packet prints the stored name under the clients.name label; the legal identity is listed in the same file as a field the packet does not include yet",
   "lib/clients/name-search.ts": "search deliberately matches BOTH the stored and the preferred name (tests/lib/clients/name-search.test.ts)",
 };
@@ -135,10 +129,10 @@ describe("statuses are true of the files they are attached to", () => {
     const of = (s: Status) => BASELINE.filter(([, , x]) => x === s).map(([f]) => f).sort();
     expect(of("unrendered")).toEqual(Object.keys(UNRENDERED_EVIDENCE).sort());
     expect(of("fine")).toEqual(Object.keys(FINE_REASON).sort());
-    // the postcare template must still render no client name (one occurrence: the type), and its pin test must still exist
+    // the postcare template takes no client name at all, and its pin test must still exist
     const tpl = read("lib/email/templates/postcare.ts");
-    expect((tpl.match(/clientName/g) ?? []).length, "the postcare template now uses clientName: decide which name it greets with, then reclassify").toBe(1);
-    expect(read("tests/app/calendar/calendar-communication-preview-name.test.ts")).toContain("does not render the client's name today");
+    expect((tpl.match(/clientName/g) ?? []).length, "the postcare template now takes clientName: decide which name it greets with, then reclassify").toBe(0);
+    expect(read("tests/app/calendar/calendar-communication-preview-name.test.ts")).toContain("the postcare template takes no client name");
   });
 
   it('"upstream" files are the calendar components the existing display-name test pins, and they read no second name field', () => {

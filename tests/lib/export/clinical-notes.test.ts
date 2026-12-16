@@ -74,7 +74,9 @@ const MAPS = {
   clientNameById: new Map([
     ["client-1", "Avery Stone"],
     ["client-2", "Blake Rivers"],
+    ["client-3", "Zachary Quill"],
   ]),
+  clientPreferredNameById: new Map([["client-3", "Mia Bern"]]),
   practitionerNameById: new Map([
     ["prac-1", "Dana Reyes"],
     ["prac-2", "Sam Ellis"],
@@ -243,6 +245,15 @@ describe("clinical notes export — attribution and honesty", () => {
     expect(row.client_name).toBe("Blake Rivers");
     expect(row.practitioner_id).toBe("prac-2");
     expect(row.practitioner_display_name).toBe("Sam Ellis");
+  });
+
+  it("the stored name and the preferred name are separate columns, side by side", () => {
+    const [named, plain] = roundTrip([note({ id: "a", client_id: "client-3" }), note({ id: "b", client_id: "client-2" })]);
+    expect(CLINICAL_NOTES_CSV_HEADERS.indexOf("client_preferred_name")).toBe(CLINICAL_NOTES_CSV_HEADERS.indexOf("client_name") + 1);
+    expect(named.client_name).toBe("Zachary Quill");
+    expect(named.client_preferred_name).toBe("Mia Bern");
+    expect(plain.client_name).toBe("Blake Rivers");
+    expect(plain.client_preferred_name).toBe("");
   });
 
   it("an unresolvable author keeps the ID and blanks the name — never drops the row", () => {

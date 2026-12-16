@@ -79,7 +79,7 @@ describe("owner receipt collection documents", () => {
     const result = await loadPaymentReceiptCollectionView({ ...scope, attemptIds: [first, second.toUpperCase(), second] });
     if (!result.ok) throw new Error(result.reason);
     expect(result.documents.map((doc) => doc.detailRows.find((row) => row.label === "Amount")?.value)).toEqual(["$125.00 CAD", "$45.00 USD"]);
-    expect(result.documents.every((doc) => doc.greeting === "Hi Avery," && doc.detailRows.some((row) => row.value === "Legal Example" && row.label === "Client"))).toBe(true);
+    expect(result.documents.every((doc) => doc.greeting === "Hi Avery," && doc.detailRows.some((row) => row.value === "Avery" && row.label === "Client"))).toBe(true);
     expect(result.documents.every((doc) => doc.detailRows.some((row) => row.value === "Card ending in 1234"))).toBe(true);
     expect(reads.filter((r) => r.table === "payment_charge_attempts")).toEqual([
       { realm: "signed-in", table: "payment_charge_attempts", filters: {
@@ -89,7 +89,8 @@ describe("owner receipt collection documents", () => {
     expect(reads.filter((r) => r.table === "client_payment_methods")).toEqual([
       { realm: "admin", table: "client_payment_methods", filters: { studio_id: studioId, client_id: clientId, stripe_livemode: true, id: [cardId] } },
     ]);
-    for (const table of ["clients", "studios", "client_legal_identities"]) expect(reads.filter((r) => r.table === table)).toHaveLength(1);
+    for (const table of ["clients", "studios"]) expect(reads.filter((r) => r.table === table)).toHaveLength(1);
+    expect(reads.filter((r) => r.table === "client_legal_identities")).toHaveLength(0);
   });
 
   it("renders charge and original visit tax snapshots per payment with no tax allocation across tenders", async () => {

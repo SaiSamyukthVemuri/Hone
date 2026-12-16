@@ -136,6 +136,12 @@ describe("autoSendPostcareOnComplete — governed claim/settle orchestration", (
     expect(calls[1].args.p_claimed_at).toBe(CLAIM_TOKEN);
     expect(calls[1].args.p_success).toBe(true);
   });
+  it("the automatic postcare send is handed no client name: the template renders none", async () => {
+    const send = okSender();
+    await autoSendPostcareOnComplete(APPT, STUDIO, ACTOR, { admin: fakeAdmin({ calls: [] }), sendPostcare: send as never });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((send.mock.calls as unknown as Array<[Record<string, unknown>]>)[0][0]).not.toHaveProperty("clientName");
+  });
   it("AUTO-4 — a lost claim never reaches the provider", async () => {
     const calls: RpcCall[] = [];
     const send = okSender();

@@ -31,7 +31,6 @@ export function postcareOpening(studioName: string): string {
 }
 
 export type PostcareEmailInputs = {
-  clientName: string;
   studioName: string;
   studioEmail: string | null;
   practitionerName: string | null;

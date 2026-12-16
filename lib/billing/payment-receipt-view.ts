@@ -5,8 +5,7 @@ import { buildReceiptDocument, type ReceiptDocument } from "@/lib/billing/receip
 import { toReceiptFacts, chargeReasonLabel } from "@/lib/email/templates/payment-receipt";
 import { studioClientContactEmail } from "@/lib/email/studio-identity";
 import { createClient as createSignedInClient } from "@/lib/supabase/server";
-import { clientCommunicationName, clientLegalName } from "@/lib/clients/identity";
-import { readLegalIdentity } from "@/lib/clients/legal-identity";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { withRecordedCardRefunds, type CardReceiptRefundEvidence, type ReceiptRefundRow } from "@/lib/billing/receipt-refunds";
 import { withRecordedCardTax, type CardReceiptTaxEvidence } from "@/lib/billing/card-receipt-tax";
@@ -43,16 +42,6 @@ const CARD_TAX_FIELDS = `appointment_id, visit_bill_id, ${TAX_FIELDS}, ${TAX_REG
 const REFUND_FIELDS = "refund_status, refund_amount_cents, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id, receipt_refunds:payment_refunds!payment_refunds_attempt_id_fkey(id,currency,amount_cents,status), open_refund_reviews:payment_refund_reviews!payment_refund_reviews_attempt_id_fkey(id)";
 const REFUND_ROW_LIMIT = 500;
 
-async function readSignedInLegalName(clientId: string): Promise<string | null> {
-  try {
-    const read = await readLegalIdentity(await createSignedInClient(), clientId);
-    if (!read.ok || !read.value) return null;
-    return clientLegalName(read.value);
-  } catch {
-    return null;
-  }
-}
-
 type ViewableAttempt = AttemptRow & { stripe_payment_intent_id: string; charged_at: string };
 
 function isViewableAttempt(attempt: AttemptRow, mode: boolean): attempt is ViewableAttempt {
@@ -82,11 +71,12 @@ async function readReceiptIdentity(admin: ReturnType<typeof createAdminClient>, 
   return { client, studio };
 }
 
-function buildViewDocument(attempt: ViewableAttempt, { client, studio }: NonNullable<Awaited<ReturnType<typeof readReceiptIdentity>>>, last4: string | null, legalName: string | null, studioId: string): ReceiptDocument | null {
+function buildViewDocument(attempt: ViewableAttempt, { client, studio }: NonNullable<Awaited<ReturnType<typeof readReceiptIdentity>>>, last4: string | null, studioId: string): ReceiptDocument | null {
+  const displayName = clientDisplayName({ name: client.name, preferred_name: client.preferred_name });
   const facts = toReceiptFacts({
     studioName: studio.name,
     studioContactEmail: studioClientContactEmail(studio),
-    clientName: client.name,
+    clientName: displayName,
     chargeReasonLabel: chargeReasonLabel(attempt.charge_reason),
     amountCents: attempt.amount_cents,
     currencyCode: attempt.currency,
@@ -96,11 +86,7 @@ function buildViewDocument(attempt: ViewableAttempt, { client, studio }: NonNull
     last4,
     livemode: attempt.stripe_livemode,
   });
-  const document = buildReceiptDocument({
-    ...facts,
-    clientName: clientCommunicationName({ name: client.name, preferred_name: client.preferred_name }),
-    documentClientName: legalName,
-  });
+  const document = buildReceiptDocument({ ...facts, documentClientName: displayName });
   return withRecordedCardTax(document, attempt, studioId);
 }
 
@@ -133,7 +119,6 @@ function addRefunds(document: ReceiptDocument, attempt: AttemptRow): PaymentRece
 
 export async function loadPaymentReceiptView(args: ReceiptScope & {
   attemptId: string;
-  legalNameReader?: (clientId: string) => Promise<string | null>;
 }): Promise<PaymentReceiptViewResult> {
   if (args.viewer.role !== "owner") return { ok: false, reason: "not_authorized" };
 
@@ -161,8 +146,7 @@ export async function loadPaymentReceiptView(args: ReceiptScope & {
     const raw = (cardRow?.last4 as string | null | undefined)?.trim();
     last4 = raw ? raw : null;
   }
-  const legalName = await (args.legalNameReader ?? readSignedInLegalName)(attempt.client_id);
-  const document = buildViewDocument(attempt, identity, last4, legalName, args.studioId);
+  const document = buildViewDocument(attempt, identity, last4, args.studioId);
   if (!document) return { ok: false, reason: "not_viewable" };
   return args.includeRefunds ? addRefunds(document, attempt) : { ok: true, document };
 }
@@ -192,7 +176,7 @@ export async function loadPaymentReceiptCollectionView(args: ReceiptScope & { at
 
   const admin = createAdminClient();
   const methodIds = [...new Set(ordered.flatMap((row) => row.client_payment_method_id ?? []))];
-  const [identity, cards, legalName] = await Promise.all([
+  const [identity, cards] = await Promise.all([
     readReceiptIdentity(admin, args),
     readInChunks<{ id: string; last4: string | null }>(methodIds, (chunk) => admin
       .from("client_payment_methods")
@@ -201,7 +185,6 @@ export async function loadPaymentReceiptCollectionView(args: ReceiptScope & { at
       .eq("client_id", args.clientId)
       .eq("stripe_livemode", mode)
       .in("id", chunk)),
-    readSignedInLegalName(args.clientId),
   ]);
   if (!identity) return { ok: false, reason: "not_found" };
   if (!cards.ok) return { ok: false, reason: "read_failed" };
@@ -209,7 +192,7 @@ export async function loadPaymentReceiptCollectionView(args: ReceiptScope & { at
   const documents: ReceiptDocument[] = [];
   for (const attempt of ordered) {
     const last4 = last4ById.get(attempt.client_payment_method_id ?? "") ?? null;
-    const document = buildViewDocument(attempt, identity, last4, legalName, args.studioId);
+    const document = buildViewDocument(attempt, identity, last4, args.studioId);
     if (!document) return { ok: false, reason: "not_viewable" };
     const result = args.includeRefunds ? addRefunds(document, attempt) : { ok: true as const, document };
     if (!result.ok) return result;

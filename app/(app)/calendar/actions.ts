@@ -3,7 +3,7 @@
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
-import { CLIENT_NAME_MAX, CLIENT_NAME_TOO_LONG } from "@/lib/clients/identity";
+import { CLIENT_NAME_MAX, CLIENT_NAME_TOO_LONG, clientDisplayName } from "@/lib/clients/identity";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -166,7 +166,7 @@ export async function bookAppointmentForClientAction(
 
   const { data: client, error: clientErr } = await supabase
     .from("clients")
-    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at")
+    .select("id, name, preferred_name, email, phone, sms_consent_at, sms_opted_out_at")
     .eq("id", clientId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -302,7 +302,7 @@ export async function bookAppointmentForClientAction(
       service,
       studio,
       ...(await assignedNotificationContact()),
-      clientName: client.name,
+      clientName: clientDisplayName(client),
       clientEmail: client.email,
       clientPhone: client.phone,
       clientSmsConsentAt: client.sms_consent_at,
@@ -407,7 +407,7 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
   if (appt) {
     const { data: client } = await supabase
       .from("clients")
-      .select("name, email")
+      .select("name, preferred_name, email")
       .eq("id", appt.client_id)
       .maybeSingle();
     const { data: service } = appt.service_id
@@ -424,8 +424,7 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
       nameReader: admin,
           appointmentId,
           to: client.email,
-          recipientName: client.name,
-          clientName: client.name,
+          clientName: clientDisplayName(client),
           studio,
           serviceName: service?.name ?? "your appointment",
           durationMinutes: appt.duration_minutes,
@@ -946,7 +945,6 @@ export async function sendPostcareEmailAction(
   const startsAt = appt.starts_at ? new Date(appt.starts_at) : null;
   const result = await sendPostcareToClient({
     appointmentId,
-    clientName: client.name ?? "",
     clientEmail: client.email,
     studio: studioRow as unknown as import("@/lib/types/database").Studio,
     practitionerName: clientFacingPractitionerName(performer),

@@ -110,17 +110,17 @@ describe("the senders, rendered (a captured transport; nothing is sent)", () => 
 const NAME_IDS = /\b(clientName|clientFirstName|recipientName|inviteeDisplayName|ownerDisplayName|firstName|greeting|customerName)\b/g;
 type Rule = { kind: "no-name" | "type-only" | "staff-or-prospect" | "rendered-via-sender" | "greeting-via-communication-name"; mentions: number; note: string };
 const RULES: Record<string, Rule> = {
-  "appointment.ts": { kind: "rendered-via-sender", mentions: 9, note: "client confirmation: type-only; practitioner new-booking and cancellation Client row render clientName; the senders load the communication name" },
+  "appointment.ts": { kind: "rendered-via-sender", mentions: 7, note: "the client confirmation takes no client name; practitioner new-booking and cancellation Client row render clientName; the senders load the communication name" },
   "intake-reminder.ts": { kind: "no-name", mentions: 0, note: "names the studio only" },
   "intake-request.ts": { kind: "no-name", mentions: 0, note: "names the studio only" },
   "invitation.ts": { kind: "staff-or-prospect", mentions: 3, note: "a staff invitee, not a client" },
   "new-client-waitlist.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect's typed name; there is no client row and no preferred name" },
-  "payment-receipt.ts": { kind: "greeting-via-communication-name", mentions: 5, note: "the greeting comes from the receipt document, built with clientCommunicationName" },
+  "payment-receipt.ts": { kind: "greeting-via-communication-name", mentions: 5, note: "the greeting and the Client row come from the receipt document, built with clientDisplayName" },
   "portal-magic-link.ts": { kind: "no-name", mentions: 0, note: "a greeting that names the studio, no client name" },
   "portal-message-notification.ts": { kind: "no-name", mentions: 0, note: "" },
   "portal-reply-notification.ts": { kind: "no-name", mentions: 0, note: "" },
-  "postcare.ts": { kind: "type-only", mentions: 1, note: "clientName is a type field; the template renders no client name (pinned by the preview-name test)" },
-  "reminders.ts": { kind: "type-only", mentions: 2, note: "clientName is a type field in two builders; neither renders it" },
+  "postcare.ts": { kind: "no-name", mentions: 0, note: "the template takes no client name (pinned by the preview-name test)" },
+  "reminders.ts": { kind: "type-only", mentions: 1, note: "clientName is a type field of the no-show follow-up builder only, which does not render it; the reminder builders take no client name" },
   "waitlist-decline-owner.ts": { kind: "no-name", mentions: 0, note: "" },
   "waitlist-invitation.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },
   "waitlist-recipient-proof.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },

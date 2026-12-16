@@ -211,6 +211,7 @@ describe("guard 2: every column of an exported table is accounted for", () => {
     for (const closed of [
       ["clients", "contraindications"],
       ["clients", "photo_consent"],
+      ["clients", "preferred_name"],
       ["laser_entries", "ejection_results"],
       ["electrolysis_entries", "pulse_delay_seconds"],
     ] as const) {

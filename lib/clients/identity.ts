@@ -85,12 +85,6 @@ export function parseLegalIdentity(raw: {
   return { ok: true, value };
 }
 
-export function clinicalPacketName(client: ClientIdentityFields): string {
-  const legal = clientClinicalName(client);
-  const preferred = clean(client.preferred_name);
-  return preferred && preferred.toLowerCase() !== legal.toLowerCase() ? `${legal} (${preferred})` : legal;
-}
-
 export function insurerDocumentName(client: ClientIdentityFields): string {
   return clientClinicalName(client);
 }

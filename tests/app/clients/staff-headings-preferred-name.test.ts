@@ -25,13 +25,11 @@ describe("pages that get the client from getClientById (select *, so preferred_n
     expect(src).toContain("clientDisplayName(data.client)");
     expect(src).not.toMatch(/\bdata\.client\.name\b/);
   });
-  it("session chart: the heading and the first-name wording use the display name; only the postcare PREVIEW keeps the stored name", () => {
+  it("session chart: the heading and the first-name wording use the display name, and no stored-name read remains", () => {
     const src = code(read("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx"));
     expect(src).toContain("const clientShownName = clientDisplayName(clientData.client)");
     expect(src).toContain("← {clientShownName}");
-    const raw = src.match(/\bclientData\.client\.name\b/g) ?? [];
-    expect(raw.length, "exactly one stored-name read remains: the postcare preview").toBe(1);
-    expect(src).toMatch(/clientName=\{clientData\.client\.name\}/);
+    expect(src).not.toMatch(/\bclientData\.client\.name\b/);
   });
 });
 describe("the helper these pages rely on, with synthetic names", () => {

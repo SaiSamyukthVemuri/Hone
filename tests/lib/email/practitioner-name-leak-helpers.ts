@@ -16,7 +16,6 @@ export const LEAKY_CALL_SITE = [
 ] as const;
 export function renderClientConfirmation(practitionerName: string | null) {
   return buildClientConfirmationEmail({
-    clientName: "Synthetic Client",
     studioName: "Synthetic Studio",
     studioAddress: null,
     studioEmail: "studio@example.test",

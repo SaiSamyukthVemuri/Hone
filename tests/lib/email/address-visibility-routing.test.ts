@@ -90,7 +90,6 @@ describe("today: a production row (no visibility column) sends today's email", (
     await SENDERS.reminder_24h(studio());
     const m = only();
     const direct = build24hReminderEmail({
-      clientName: "Synthetic Client",
       studioName: "Synthetic Studio",
       studioAddress: ADDRESS,
       practitionerName: "Synthetic Practitioner",

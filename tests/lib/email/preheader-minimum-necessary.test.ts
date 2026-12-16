@@ -122,7 +122,6 @@ function casesFor(STUDIO: string): Case[] {
     () =>
       buildCancellationEmail({
         bookingReference: "K3M9QX",
-        recipientName: CLIENT,
         clientName: CLIENT,
         studioName: STUDIO,
         serviceName: SERVICE,
@@ -141,7 +140,6 @@ function casesFor(STUDIO: string): Case[] {
     () =>
       buildCancellationEmail({
         bookingReference: "K3M9QX",
-        recipientName: "Synthetic Practitioner",
         clientName: CLIENT,
         studioName: STUDIO,
         serviceName: SERVICE,
@@ -167,7 +165,6 @@ function casesFor(STUDIO: string): Case[] {
     () =>
       buildPostcareEmail({
         bookingReference: "K3M9QX",
-        clientName: CLIENT,
         studioName: STUDIO,
         studioEmail: null,
         practitionerName: null,
