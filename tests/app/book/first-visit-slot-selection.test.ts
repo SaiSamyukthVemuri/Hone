@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Service } from "@/lib/types/database";
+import { addDays } from "@/lib/booking/tz";
+
+const actions = vi.hoisted(() => ({ practitioners: vi.fn(), slots: vi.fn(), start: vi.fn(), finish: vi.fn(), push: vi.fn() }));
+vi.mock("@/app/book/[slug]/first-visit-actions", () => ({
+  firstVisitPractitionersAction: actions.practitioners,
+  firstVisitSlotsAction: actions.slots,
+  startFirstVisitBookingAction: actions.start,
+}));
+vi.mock("@/app/book/[slug]/visit/finish/actions", () => ({ finishBookingAction: actions.finish }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: actions.push, refresh: vi.fn() }) }));
+
+import { FirstVisitBooking } from "@/app/book/[slug]/FirstVisitBooking";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const TODAY = "2027-01-12";
+let container: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+
+const buttons = () => [...container.querySelectorAll("button")];
+const slotButton = () => buttons().find((b) => b.textContent?.trim() === "10:00 AM");
+const dayButtons = () => buttons().filter((b) => /^[A-Za-z]{3}\d{1,2}$/.test(b.textContent?.trim() ?? ""));
+const details = () => container.querySelector("#first-visit-details-heading");
+const click = async (b: HTMLButtonElement | undefined) => {
+  expect(b).toBeDefined();
+  await act(async () => b!.click());
+};
+const byLabel = (label: string) => buttons().find((b) => b.getAttribute("aria-label") === label || b.textContent?.trim() === label);
+
+async function type(label: string, value: string) {
+  const input = [...container.querySelectorAll("label")].find((l) => l.textContent?.startsWith(label))?.querySelector("input");
+  expect(input).toBeDefined();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+beforeEach(async () => {
+  vi.resetAllMocks();
+  actions.practitioners.mockResolvedValue({ ok: true, practitioners: [{ id: "p1", name: "Synthetic Practitioner" }] });
+  actions.slots.mockImplementation(async ({ from, days }: { from: string; days: number }) => ({
+    ok: true,
+    days: Array.from({ length: days }, (_, i) => {
+      const date = addDays(from, i);
+      return { date, slots: [{ start: `${date}T15:00:00Z`, end: `${date}T15:30:00Z`, startLabel: "10:00 AM" }] };
+    }),
+  }));
+  actions.start.mockResolvedValue({ ok: false, code: "other", error: "stop here" });
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => root.render(createElement(FirstVisitBooking, {
+    slug: "studio",
+    studioName: "Synthetic Studio",
+    services: [{ id: "service", name: "Synthetic Consult", default_duration_minutes: 30, price_cents: 0 } as unknown as Service],
+    setup: { consents: [], cardAuthorization: null, cardPolicy: "disabled", intakePolicy: "after_booking", policyText: null },
+    defaultDate: TODAY,
+    minDate: TODAY,
+    maxDate: "2027-04-30",
+    onChangeClientType: () => {},
+  })));
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+it("clears the picked time when another day is shown, and books the time picked on that day", async () => {
+  await click(slotButton());
+  expect(details()).not.toBeNull();
+
+  const other = dayButtons().find((b) => b.getAttribute("aria-pressed") === "false");
+  await click(other);
+  expect(details()).toBeNull();
+  expect(slotButton()?.getAttribute("aria-pressed")).toBe("false");
+
+  await click(slotButton());
+  await type("Full name", "Synthetic Client");
+  await type("Email", "client@example.test");
+  await type("Phone", "+15555550100");
+  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(actions.start).toHaveBeenCalledTimes(1);
+  const sent = (actions.start.mock.calls[0]![0] as FormData).get("starts_at");
+  expect(sent).not.toBe(`${TODAY}T15:00:00Z`);
+  expect(sent).toMatch(/^2027-01-\d{2}T15:00:00Z$/);
+});
+
+it.each([["Next week"], ["Month"]])("clears the picked time after %s", async (control) => {
+  await click(slotButton());
+  expect(details()).not.toBeNull();
+  await click(byLabel(control));
+  expect(details()).toBeNull();
+});
+
+it("clears the picked time when the month changes", async () => {
+  await click(byLabel("Month"));
+  await click(slotButton());
+  expect(details()).not.toBeNull();
+  await click(byLabel("Next month"));
+  expect(details()).toBeNull();
+});
+
+it("labels the Month grid's columns with the weekday of the cells under them", async () => {
+  await click(byLabel("Month"));
+  const header = [...container.querySelectorAll('[data-testid="month-weekdays"] span')].map((s) => s.textContent);
+  const cells = [...container.querySelectorAll('[role="gridcell"]')].slice(0, 7);
+  expect(header).toHaveLength(7);
+  expect(cells.map((c) => c.getAttribute("aria-label")?.split(",")[0]?.slice(0, 3))).toEqual(header);
+});
