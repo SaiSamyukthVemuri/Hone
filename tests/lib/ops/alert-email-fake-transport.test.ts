@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync, existsSync, rmSync } from "node:fs";
-import os from "node:os";
+import { readFileSync, existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 vi.mock("server-only", () => ({}));
 // The durable row is out of scope here (a DB test owns it): a writer that accepts the insert, so the email path after it runs for real.
@@ -19,7 +19,7 @@ const saved = { ...process.env };
 
 beforeEach(() => {
   vi.resetModules();
-  dir = mkdtempSync(path.join(os.tmpdir(), "hone-ops-alert-fake-"));
+  dir = makeTmpDir("hone-ops-alert-fake-");
   file = path.join(dir, "ledger.jsonl");
   for (const k of DEPLOY_SIGNALS) delete process.env[k];
   delete process.env.RESEND_API_KEY;

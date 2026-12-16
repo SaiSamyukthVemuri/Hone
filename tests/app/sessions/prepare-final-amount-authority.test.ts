@@ -56,6 +56,10 @@ vi.mock("@/lib/billing/appointment-settlement", () => ({
 // must leave exactly one payload whose amount_cents is asserted explicitly.
 const inserted: Array<Record<string, unknown>> = [];
 
+vi.mock("@/lib/billing/appointment-card-guard", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/billing/appointment-card-guard")>()),
+  checkAppointmentCardMoney: async () => "clear",
+}));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
@@ -76,6 +80,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       q.maybeSingle = async () => ({ data: null, error: null });
       return q;
     },
+    rpc: async (name: string) =>
+      name === "studio_tax_active" ? { data: false, error: null } : { data: null, error: { code: "unexpected" } },
   }),
 }));
 

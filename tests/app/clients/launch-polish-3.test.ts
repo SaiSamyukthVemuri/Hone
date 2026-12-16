@@ -9,9 +9,13 @@ const INFO = read("components/session-performer-line.tsx");
 const TABBAR = read("lib/clients/profile-tabs.ts");
 const CAL = read("app/(app)/calendar/page.tsx");
 const DAY = read("app/(app)/calendar/DayColumn.tsx");
-describe("3. Last session shows per-area settings (shared component)", () => {
-  it("client page renders AreaSummaries (settings/probe/tolerance per area)", () => {
-    expect(PAGE).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
+describe("3. The treatment timeline shows per-area settings", () => {
+  it("uses the recorded clinical summary for settings, probes and tolerance on each chart row", () => {
+    const tab = readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8");
+    expect(tab).toMatch(/buildLastSessionSummary\(\{ blocks, machineSetups, nextSessionNote: null \}\)/);
+    expect(tab).toMatch(/area\.settingsLine, area\.probeLine/);
+    expect(tab).toMatch(/area\.toleranceLine, area\.reactionLine/);
+    expect(PAGE).toMatch(/<SessionsTab[\s\S]*?blocksBySession=\{blocksBySession\}/);
     const SUM = read("components/last-session-summary.tsx");
     expect(SUM).toMatch(/Settings/);
     expect(SUM).toMatch(/Probe/);
@@ -42,15 +46,19 @@ describe("6. Messages tab", () => {
     expect(TABBAR).toMatch(/\{ value: "messages", label: "Messages" \}/);
     const overview = PAGE.slice(PAGE.indexOf('{activeTab === "overview"'), PAGE.indexOf('{activeTab === "messages"'));
     expect(overview).not.toMatch(/<PortalMessagesCard/);
-    expect(PAGE.slice(PAGE.indexOf('{activeTab === "messages"'))).toMatch(/<PortalMessagesCard/);
+    expect(PAGE).not.toMatch(/<PortalMessagesCard/);
+    const messagesBlock = PAGE.slice(PAGE.indexOf('{activeTab === "messages"'));
+    expect(messagesBlock).toMatch(/^\{activeTab === "messages" && \(\s*<MessagesTab/);
+    const tab = readFileSync("app/(app)/clients/[id]/_profile/tabs/MessagesTab.tsx", "utf8");
+    expect(tab).toMatch(/<PortalMessagesCard \{\.\.\.portalMessages\} \/>/);
   });
 });
 describe("7. overview order", () => {
-  it("pinned notes, then allergies, then skin", () => {
+  it("pinned notes, then the allergy caution, then consultation & skin", () => {
     const o = PAGE.slice(PAGE.indexOf('{activeTab === "overview"'), PAGE.indexOf('{activeTab === "messages"'));
     const pinned = o.indexOf("{pinnedNotesCard}");
-    const allergies = o.indexOf("Allergies");
-    const skin = o.search(/>\s*Skin\s*<\/h2>/);
+    const allergies = o.indexOf("<ClinicalCautionBox text={client.allergies}");
+    const skin = o.indexOf("<ClinicalNotesSummary");
     expect(pinned).toBeGreaterThan(-1);
     expect(allergies).toBeGreaterThan(pinned);
     expect(skin).toBeGreaterThan(allergies);

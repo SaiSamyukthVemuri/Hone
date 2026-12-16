@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 326,
-    "last": "0454_export_client_intake_forms.sql",
-    "sha256": "5bb9fd6be07d2a353693d9657828772fece088fd8760751aacb70729a35ed83a"
+    "count": 334,
+    "last": "0499_atomic_tax_availability.sql",
+    "sha256": "db888b1898ff6f56887afe39d045f9dc558b2cadc30b7d0655dce28b78d17528"
   },
   "public": {
     "tables": [
@@ -119,6 +119,7 @@
       "studio_availability_default",
       "studio_availability_overrides",
       "studio_blockouts",
+      "studio_booking_page_reviews",
       "studio_calendar_reservations",
       "studio_cancellation_fee_rule_changes",
       "studio_cancellation_fee_rules",
@@ -218,6 +219,7 @@
       "appointment_has_live_card_money",
       "appointment_participates_in_capacity",
       "appointment_quoted_amount_cents",
+      "appointment_sale_tax_rate",
       "appointment_settlement_lock_key",
       "appointment_settlements_append_only",
       "appointment_settlements_currency_from_jurisdiction",
@@ -330,6 +332,7 @@
       "complete_waitlist_invitation_proof",
       "complete_waitlist_profile_by_grant",
       "complete_waitlist_profile_by_grant_v2",
+      "confirm_studio_tax_collection",
       "confirm_visit_external_payment",
       "consume_payment_recovery_tokens_for_charge_attempt",
       "copy_session_setup",
@@ -355,6 +358,7 @@
       "create_recurring_break_rule_and_materialize",
       "create_session_block_with_areas",
       "create_studio_tax",
+      "create_taxed_session_charge_attempt",
       "create_treatment_image_metadata",
       "create_waitlist_invitation_batch",
       "create_waitlist_public_appointment",
@@ -456,10 +460,14 @@
       "hone_before_user_created",
       "hone_finish_paid_attempt",
       "hone_lock_owner_signup",
+      "hone_owe_booking_page_review",
       "hone_owner_signup_state",
       "hone_paid_attempt_blocker",
       "hone_paid_attempt_candidates",
+      "hone_pending_invitation_origin_guard",
+      "hone_revoke_team_invitations_on_purchase",
       "hone_set_cancel_schedule",
+      "hone_signup_currency",
       "hone_stamp_signup_consent",
       "hone_studio_name_is_reserved",
       "hone_studio_slug_is_reserved",
@@ -830,8 +838,10 @@
       "validate_public_booking_slot_v2",
       "validate_public_reschedule_slot",
       "validate_schedule_scope",
+      "visit_bill_reduction_tax",
       "visit_bill_supersede",
       "visit_bills_guard",
+      "visit_card_money_elsewhere",
       "visit_external_payments_guard",
       "visit_payment_position",
       "visit_payment_refusal",
@@ -849,7 +859,8 @@
       "withdraw_studio_tax",
       "write_appointment_audit",
       "write_electrolysis_entry",
-      "write_intake_revision"
+      "write_intake_revision",
+      "write_owner_tax_collection"
     ]
   }
 }

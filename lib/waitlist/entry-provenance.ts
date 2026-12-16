@@ -47,7 +47,7 @@ export function joinedAtNote(claim: JoinedAtClaim): string | null {
 }
 
 export const UNKNOWN_JOINED_AT_COPY =
-  "Join date unknown — listed from studio records";
+  "Join date unknown, listed from studio records";
 
 export function originLabel(source: string | null | undefined): string | null {
   switch (source) {

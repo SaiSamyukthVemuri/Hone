@@ -22,7 +22,7 @@ function actionRow(checkout: ReturnType<typeof createElement> | null, over: Reco
       rebookHref: "/calendar?rebook=1",
       chartHref: "/clients/c1/sessions/s1",
       nextAction: { href: "/clients/c1", label: "Open client" },
-      consultation: { href: "/clients/c1?tab=notes", label: "Consultation notes" },
+      consultation: { href: "/clients/c1?tab=notes", label: "Notes" },
       intake: { href: "/clients/c1/intake/i1", label: "Review intake" },
       ...over,
     }),
@@ -35,7 +35,7 @@ describe("1. ONE action row, one size", () => {
     buttonClassName: VISIT_ACTION_CLASS,
     checkout: { visitLabel: "x", onCompleted: () => undefined, onOpen: () => undefined },
   });
-  it("Checkout, Rebook, Chart, Open client, Consultation notes and Review intake are all in ONE group", () => {
+  it("Checkout, Rebook, Chart, Open client, Notes and Review intake are all in ONE group", () => {
     const html = actionRow(checkoutControl);
     expect(html.match(/data-testid="today-row-actions"/g)).toHaveLength(1);
     for (const id of ["today-rebook", "today-chart", "today-next-action", "today-consultation-notes", "today-review-intake"]) {

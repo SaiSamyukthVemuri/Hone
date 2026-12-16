@@ -52,7 +52,7 @@ describe("profile consent card", () => {
   const props = { clientName: "Synthetic", activeTemplates: [], latestSignatures: [] };
   it("unavailable shows the exact staff line and neither the empty state nor a summary", async () => {
     const { ConsentSignaturesCard } = await import("@/components/consent-signatures-card");
-    const html = renderToStaticMarkup(createElement(ConsentSignaturesCard, { ...props, unavailable: true }));
+    const html = renderToStaticMarkup(createElement(ConsentSignaturesCard, { ...props, unavailable: true, timeZone: "UTC" }));
     expect(html).toContain("consent-forms-unavailable");
     expect(html).toContain(STAFF);
     expect(html).not.toContain("No active consent forms");
@@ -87,7 +87,9 @@ describe("portal and page wiring (source pins)", () => {
     expect(settings.indexOf('practitioner.role !== "owner"')).toBeGreaterThan(-1);
     expect(settings.indexOf('practitioner.role !== "owner"')).toBeLessThan(settings.indexOf("checkConsentTemplatesForStudio("));
     expect(profile).toMatch(/needsConsent\s*\?\s*checkConsentTemplatesForStudio\(/);
-    expect(profile).toContain("unavailable={consentTemplatesUnavailable}");
+    // The consent card moved into HealthTab; page.tsx hands it the same unavailable flag.
+    expect(profile).toContain("consentUnavailable={consentTemplatesUnavailable}");
+    expect(readFileSync("app/(app)/clients/[id]/_profile/tabs/HealthTab.tsx", "utf8")).toContain("unavailable={consentUnavailable}");
   });
 });
 describe("staff profile: pending portal tasks never read as 'nothing pending' when consent is unknown", () => {
