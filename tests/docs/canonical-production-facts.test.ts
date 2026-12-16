@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -9,6 +8,7 @@ import { aggregatorSteps, runAggregatorSteps } from "../ci/helpers/aggregator-st
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { NEW_PRODUCTION_BRANCH, OLD_PRODUCTION_BRANCH } from "../../scripts/lib/production-branch.mjs";
 import { PRODUCTION_BUILD_SCRIPTS, nonShippingReason } from "../../scripts/production-record/deployed.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // ---------------------------------------------------------------------------
 // CANONICAL PRODUCTION FACTS — the anti-drift guard.
@@ -4131,7 +4131,7 @@ describe("NEGATIVE CONTROLS — rules A, F and G go red on the shapes they targe
 // ===========================================================================
 describe("freshness policy controls (#825 6215529089)", () => {
   function throwaway() {
-    const dir = mkdtempSync(path.join(tmpdir(), "canon-fresh-"));
+    const dir = makeTmpDir("canon-fresh-");
     const g: Git = (...args) => {
       try {
         return execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -4268,7 +4268,7 @@ describe("freshness policy controls (#825 6215529089)", () => {
     // A shallow clone cannot inspect the ancestry: not record-only, never a pass.
     const recorded = r.head();
     const prod = r.land({ "docs/production/current-state.md": "r2\n" });
-    const shallowDir = mkdtempSync(path.join(tmpdir(), "canon-shallow-"));
+    const shallowDir = makeTmpDir("canon-shallow-");
     execFileSync("git", ["clone", "-q", "--depth", "1", "--branch", "prod", `file://${r.dir}`, shallowDir], { stdio: "ignore" });
     const sg: Git = (...args) => {
       try {
@@ -4477,7 +4477,7 @@ describe("freshness policy controls (#825 6215529089)", () => {
 // ===========================================================================
 describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
   function receiptRepo() {
-    const dir = mkdtempSync(path.join(tmpdir(), "canon-receipt-"));
+    const dir = makeTmpDir("canon-receipt-");
     const g: Git = (...args) => {
       try {
         return execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();

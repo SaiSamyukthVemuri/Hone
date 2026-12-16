@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // Real-time bound, intrinsic: every case runs the real script (sudo, setsid, flock,
 // timeout) as subprocesses. Under a loaded host (64 CPU burners) the healthy cases
@@ -39,7 +39,7 @@ afterEach(() => {
 type Mode = "ok" | "stall-then-ok" | "stall" | "stall-leak" | "fail";
 
 function setup(mode: Mode, cached: string[] = [], mirrorUrl = "http://azure.archive.ubuntu.com/ubuntu/") {
-  const dir = mkdtempSync(path.join(tmpdir(), "hone-pw-deps-"));
+  const dir = makeTmpDir("hone-pw-deps-");
   scratch.push(dir);
   const bin = path.join(dir, "bin");
   const archives = path.join(dir, "archives");
@@ -204,7 +204,7 @@ describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached
   it("an apt-get belonging to ANOTHER tenant of the host does not make the stall test refuse to retry", () => {
     // Reproduces the shared-host failure deterministically: before the pgrep
     // scope, this decoy made the script exit 1 with "apt is still busy".
-    const foreign = mkdtempSync(path.join(tmpdir(), "hone-pw-deps-foreign-"));
+    const foreign = makeTmpDir("hone-pw-deps-foreign-");
     const child = decoy(foreign);
     try {
       const r = setup("stall-then-ok").run();

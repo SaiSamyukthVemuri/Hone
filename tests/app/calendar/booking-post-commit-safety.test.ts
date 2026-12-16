@@ -158,6 +158,20 @@ describe("SCH-002 internal submit advisory availability failures", () => {
     try { expect(await bookFor()).toMatchObject({ ok: false }); expect(booking.rpc).toHaveBeenCalledTimes(1); expect(booking.clientEmail).not.toHaveBeenCalled(); }
     finally { log.mockRestore(); }
   });
+  it("tells the user a 23P01 refusal overlaps another appointment or a block", async () => {
+    booking.rpcError = { code: "23P01" };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await bookFor()).toEqual({ ok: false, code: "slot_taken", error: "This time overlaps another appointment or a block. Choose a different time." });
+      expect(JSON.stringify(log.mock.calls)).toContain("booking_slot_collision");
+    } finally { log.mockRestore(); }
+  });
+  it("keeps the generic copy for a command error that is not 23P01", async () => {
+    booking.rpcError = { code: "23514" };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try { expect(await bookFor()).toEqual({ ok: false, error: "Could not create the appointment. Please try again." }); }
+    finally { log.mockRestore(); }
+  });
   it("refuses successfully read empty slots without calling the command", async () => {
     booking.emptySlots = true;
     expect(await bookFor()).toMatchObject({ ok: false }); expect(booking.rpc).not.toHaveBeenCalled();
