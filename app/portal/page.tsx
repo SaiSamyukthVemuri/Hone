@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
 import { PortalProfile } from "./PortalProfile";
 import { PortalNotifications } from "./PortalNotifications";
 import { PortalOpenHoldNotice } from "./PortalOpenHoldNotice";
@@ -47,6 +47,7 @@ import { PortalConsentForms } from "./PortalConsentForms";
 import { TREATMENT_CONSENT_STATUS_LABEL, treatmentConsentState } from "@/lib/consent/signature-status";
 import { withRenderedTemplateHash } from "@/lib/consent/template-snapshot";
 import { readActiveCardForStudioClient } from "@/lib/payment-methods/queries";
+import { cardBrandLabel, cardExpiry, paymentMethodsState, type CardChangeBlock } from "@/lib/portal/payment-methods-state";
 import { resolveStudioPublishableKey } from "@/lib/stripe/studio-publishable-key";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import {
@@ -201,8 +202,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   const showCardAuthorizationOutOfDate =
     cardAuthOutOfDate && activeCard === null;
   const hasCardTask = showAddCardInNeedsYou || showCardAuthorizationNeeded || showCardAuthorizationOutOfDate;
-  const showNoPaymentTemplateNote =
-    !consentFormsUnavailable && cardAuthTemplate == null && activeCard === null;
   const hasNeedsYou =
     hasIntakeAction
     || hasUnsignedForms
@@ -452,7 +451,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
           )}
 
           {showCardAuthorizationNeeded && (
-            <section id="portal-payment" className="flex flex-col gap-3">
+            <section id="portal-card-task" className="flex flex-col gap-3">
               <p className="text-[15px] font-medium text-[#0A0A0A]">
                 Card authorization needed before adding a card
               </p>
@@ -487,7 +486,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
           )}
 
           {showCardAuthorizationOutOfDate && (
-            <section id="portal-payment" className="flex flex-col gap-3">
+            <section id="portal-card-task" className="flex flex-col gap-3">
               <p className="text-[15px] font-medium text-[#0A0A0A]">
                 Card authorization was updated
               </p>
@@ -522,7 +521,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
           )}
 
           {showAddCardInNeedsYou && publishableKeyResolution.ok && (
-            <section id="portal-payment" className="flex flex-col gap-2">
+            <section id="portal-card-task" className="flex flex-col gap-2">
               <p className="text-[15px] font-medium text-[#0A0A0A]">
                 Add payment method
               </p>
@@ -535,17 +534,19 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
                   ? LIVE_SAVE_CARD_NOTE
                   : "No charge will be made when you add a card."}
               </p>
-              <p
-                className="text-[14px] leading-relaxed"
-                style={{ color: "#3F3F3F" }}
+              <a
+                data-portal-nav
+                href="/portal?view=payments#portal-payment"
+                className="self-start text-[12px] font-medium uppercase"
+                style={{
+                  backgroundColor: "#0A0A0A",
+                  color: "#FAFAF7",
+                  letterSpacing: "0.1em",
+                  padding: "10px 20px",
+                }}
               >
-                Your card will be stored securely by Stripe. Hone does not store your full card number.
-              </p>
-              <PortalPaymentMethodForm
-                publishableKey={publishableKeyResolution.key}
-                livemode={stripeLivemode}
-                studioName={studio.name}
-              />
+                Add card in Payment methods
+              </a>
             </section>
           )}
         </section>
@@ -841,51 +842,68 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     </>
   );
 
+  const paymentState = paymentMethodsState({
+    card: activeCard,
+    authorization: consentFormsUnavailable ? "unknown"
+      : cardAuthTemplate == null ? "none"
+      : cardAuthSignatureSummary == null ? "unsigned"
+      : cardAuthOutOfDate ? "out_of_date" : "current",
+    publishableKeyReady: publishableKeyResolution.ok,
+  });
+  const cardBlockedCopy: Record<CardChangeBlock, ReactNode> = {
+    forms_unavailable: "We couldn’t check your card authorization. Reload this page to try again.",
+    not_offered: <>{studio.name} doesn’t take cards online yet. Contact the studio with any payment questions.</>,
+    sign_authorization: <>Sign the card authorization first, then add your card here.{" "}
+      <a data-portal-nav className="font-medium underline underline-offset-4" href="/portal?view=records#forms-to-sign">Review card authorization</a></>,
+    authorization_updated: <>{studio.name} updated its card authorization. Sign the new version to add or replace a card.{" "}
+      <a data-portal-nav className="font-medium underline underline-offset-4" href="/portal?view=records#forms-to-sign">Review updated authorization</a></>,
+    studio_not_ready: <>{studio.name} hasn’t finished setting up online card payments, so cards can’t be added or replaced here yet. Contact the studio if you need to change your card.</>,
+  };
   const payment = (
-    <>
-      {activeCard != null ? (
-        publishableKeyResolution.ok ? (
-          <PortalCardOnFileCard
-            card={activeCard}
-            publishableKey={publishableKeyResolution.key}
-            livemode={stripeLivemode}
-            studioName={studio.name}
-          />
-        ) : (
-          <section className="flex flex-col gap-2">
-            <h3
-              className="text-[11px] font-medium uppercase"
-              style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
-            >
-              Payment method
-            </h3>
-            <p className="text-[14px] text-[#0A0A0A]">
-              Card on file: {activeCard.brand} ending in{" "}
-              {activeCard.last4}, expires{" "}
-              {String(activeCard.expMonth).padStart(2, "0")}/
-              {activeCard.expYear}
+    <section id="portal-payment" data-testid="portal-payment-methods" className="flex flex-col gap-3 scroll-mt-20">
+      <h2 className="font-serif text-2xl text-[#0A0A0A]">Payment methods</h2>
+      {paymentState.kind === "read_failed" ? (
+        <p role="status">We couldn’t check your saved card. Reload this page to try again.</p>
+      ) : (
+        <>
+          {paymentState.card ? (
+            <div data-testid="portal-saved-card" className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-[#E5E2D9] bg-[#FAFAF7] px-4 py-3">
+              <p className="text-[15px] font-medium text-[#0A0A0A]">
+                {cardBrandLabel(paymentState.card.brand)} ending in {paymentState.card.last4}
+              </p>
+              <p className="text-[14px] text-[#3F3F3F]">Expires {cardExpiry(paymentState.card)}</p>
+            </div>
+          ) : (
+            <p className="text-[14px] text-[#3F3F3F]">No card on file.</p>
+          )}
+          {paymentState.blocked ? (
+            <p className="text-[13px] leading-relaxed text-[#3F3F3F]" data-testid="portal-card-unavailable">
+              {cardBlockedCopy[paymentState.blocked]}
             </p>
-          </section>
-        )
-      ) : activeCard === undefined ? (
-        <section className="flex flex-col gap-2">
-          <h3>Payment method</h3>
-          <p role="status">We couldn’t check your saved card. Reload this page to try again.</p>
-        </section>
-      ) : showNoPaymentTemplateNote ? (
-        <section className="flex flex-col gap-2">
-          <h3
-            className="text-[11px] font-medium uppercase"
-            style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
-          >
-            Payment method
-          </h3>
-          <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
-            Card setup is not available yet: the studio has not activated its card authorization form. Please contact the studio if you have a question about payment.
-          </p>
-        </section>
-      ) : null}
-    </>
+          ) : publishableKeyResolution.ok && paymentState.card ? (
+            <PortalCardOnFileCard
+              publishableKey={publishableKeyResolution.key}
+              livemode={stripeLivemode}
+              studioName={studio.name}
+            />
+          ) : publishableKeyResolution.ok ? (
+            <>
+              <p className="text-[13px] leading-relaxed text-[#3F3F3F]">
+                {stripeLivemode
+                  ? LIVE_SAVE_CARD_NOTE
+                  : "No charge will be made when you add a card."}{" "}
+                Your card is stored securely by Stripe. Hone does not store your full card number.
+              </p>
+              <PortalPaymentMethodForm
+                publishableKey={publishableKeyResolution.key}
+                livemode={stripeLivemode}
+                studioName={studio.name}
+              />
+            </>
+          ) : null}
+        </>
+      )}
+    </section>
   );
 
   const profile = <Suspense fallback={<p>Loading your profile…</p>}><PortalProfile session={session} /></Suspense>;
@@ -938,7 +956,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         hasCardTask={hasCardTask}
         hasCare={showCareSection}
         hasPayment={activeCard === undefined || Boolean(activeCard || cardAuthTemplate)}
-        paymentUnavailable={Boolean(cardAuthTemplate && cardAuthSignedCurrent && activeCard === null && !publishableKeyResolution.ok)}
         hasHistory={reviewedMessages.length > 0}
         preCare={preCareEntries}
         postCare={postcareSections}
@@ -950,7 +967,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         payment={payment}
         cancellationPolicy={studio.cancellationPolicyText}
         noShowPolicy={studio.noShowPolicyText}
-        paymentInTasks={showAddCardInNeedsYou || showCardAuthorizationNeeded || showCardAuthorizationOutOfDate}
       />
     );
   }
