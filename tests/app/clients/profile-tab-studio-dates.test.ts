@@ -31,18 +31,25 @@ const session = {
 };
 
 describe("the Sessions and Health tabs show dates in the studio time zone", () => {
-  it("Sessions: the last-treatment line and each walk-in session read Dec 31 for a Toronto studio", () => {
+  it("Sessions: scheduled and walk-in chart rows both read Dec 31 for a Toronto studio", () => {
     const walkIns = text(createElement(SessionTimeline, { clientId: "c1", sessions: [session] as never, practitioners: [], timeZone: TZ }));
     studioDay("walk-in timeline", walkIns);
     const tab = text(createElement(SessionsTab, {
-      clientId: "c1", isOwner: false, formatPrice: () => "", timeZone: TZ,
+      clientId: "c1", isOwner: false, formatPrice: () => "", timeZone: TZ, timeFormat: "24h",
       treatmentTime: { clientId: "c1", totals: { totalMinutes: 0, sessionCount: 0, lastSessionAt: null }, breakdown: [], goal: null, upsertGoalAction: async () => ({ ok: true as const }) } as never,
       clinicalHistoryUnavailable: false,
-      lastTreatment: { id: "s1", started_at: AT, modality: "electrolysis", price_paid_cents: null, electrolysis_entries: [], laser_entries: [] },
-      lastTreatmentPerformer: null, lastTreatmentSummary: null, newestSessionId: "s1", preClientWatchPlan: null,
-      appointmentTimeline: [] as never, walkIns: [session] as never, attributionRoster: [] as never,
+      preClientWatchPlan: null,
+      timeline: {
+        rows: [
+          { id: "w1", started_at: AT, appointment: null, session, showVisitPayments: false },
+          { id: "s1", started_at: AT, appointment: { id: "a1", service_name: "Booked treatment" }, session: { ...session, id: "s1" }, showVisitPayments: true },
+        ] as never,
+        otherAppointments: [], page: 1, pages: 1,
+      },
+      attachments: null, blocksBySession: new Map(), machineSetups: new Map(), attributionRoster: [],
     }));
     studioDay("sessions tab", tab, 2);
+    expect(tab).toContain("22:00");
   });
 
   it("Health: intake started, submitted and reviewed, the link-sent line and consent signed dates read Dec 31", () => {

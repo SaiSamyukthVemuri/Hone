@@ -4,8 +4,13 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
 import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import { getDashboardCheckoutQuoteAction, getDashboardCheckoutStateAction } from "@/app/(app)/quick-checkout-actions";
-import { CheckoutFeeFields, checkoutDraftAmount, createCheckoutFeeDraft, isReceivedMethod, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
+import {
+  CheckoutFeeFields, WaiverFeeFields, checkoutDraftAmount, checkoutReceivedCents, checkoutTaxedFinalCents, createCheckoutFeeDraft,
+  isReceivedMethod, waivedVisitData, type CheckoutFeeDraft,
+} from "@/components/checkout-fee-fields";
+import type { AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
+import { finishVisitAndWaiveFeeAction } from "@/app/(app)/appointment-settlement-actions";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
@@ -55,6 +60,9 @@ export function DashboardCheckoutEntry({
   const [open, setOpen] = useState(false);
   const [feeDraft, setFeeDraft] = useState<CheckoutFeeDraft | undefined>();
   const [currency, setCurrency] = useState<PaymentCurrency | null>(null);
+  const [waiverReason, setWaiverReason] = useState("");
+  const [waiverFailure, setWaiverFailure] = useState<string | null>(null);
+  const [saleTax, setSaleTax] = useState<AppointmentSaleTax | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [fresh, setFresh] = useState<CheckoutLive | null>(null);
   const quoteRequest = useRef(0);
@@ -101,7 +109,10 @@ export function DashboardCheckoutEntry({
   function openCheckout() {
     const request = ++quoteRequest.current;
     setFeeDraft(undefined);
+    setWaiverReason("");
+    setWaiverFailure(null);
     setCurrency(null);
+    setSaleTax(null);
     setLoadingQuote(newPayment);
     setFresh(null);
     methodChosen.current = false;
@@ -115,6 +126,7 @@ export function DashboardCheckoutEntry({
         if (request !== quoteRequest.current || !quote) return;
         setFeeDraft(createCheckoutFeeDraft(quote.referenceCents));
         setCurrency(quote.currency);
+        setSaleTax(quote.saleTax ?? null);
       }).catch(() => {
       }).finally(() => {
         if (request === quoteRequest.current) setLoadingQuote(false);
@@ -128,22 +140,36 @@ export function DashboardCheckoutEntry({
   }
 
   const finalCents = feeDraft ? checkoutDraftAmount(feeDraft.finalFee) : null;
+  const dueCents = feeDraft ? checkoutTaxedFinalCents(feeDraft, saleTax) : null;
   const confirmationCents = feeDraft && isReceivedMethod(method)
-    ? checkoutDraftAmount(feeDraft.received ?? feeDraft.finalFee)
-    : finalCents;
+    ? checkoutReceivedCents(feeDraft, saleTax)
+    : dueCents;
   const freeVisit = feeDraft?.referenceCents === 0;
   const reviewCard = method === "stripe" && !freeVisit && finalCents !== 0;
-  const reviewCardLabel = finalCents === null
+  const reviewWaiver = !freeVisit && (method === "waived" || finalCents === 0);
+  const explicitWaiver = method === "waived";
+  const waivedDraft = feeDraft && reviewWaiver ? {
+    ...feeDraft, finalFee: "0.00", received: null, reason: explicitWaiver ? waiverReason : feeDraft.reason,
+  } : undefined;
+  async function finishAndWaive() {
+    if (!waivedDraft || waivedDraft.referenceCents <= 0) {
+      return { ok: false as const, error: "The original fee could not be confirmed. Reopen checkout before waiving it." };
+    }
+    if (!waivedDraft.reason.trim()) {
+      return { ok: false as const, error: "Enter a reason for the fee waiver." };
+    }
+    return finishVisitAndWaiveFeeAction(waivedVisitData(appointmentId, waivedDraft));
+  }
+  const reviewCardLabel = dueCents === null
     ? "Finish visit and review card charge"
-    : `Finish visit and review card charge · ${formatMoney(finalCents, currency)}`;
-  const confirmLabel = method === "waived" || finalCents === 0
-    ? "Confirm fee waiver"
-    : method === "still_owes" ? "Record amount owed"
+    : `Finish visit and review card charge · ${formatMoney(dueCents, currency)}`;
+  const confirmLabel = method === "still_owes" ? "Record amount owed"
     : confirmationCents === null ? "Confirm payment" : `Confirm payment · ${formatMoney(confirmationCents, currency)}`;
 
   return (
     <>
       {(status === "completed" || !newPayment) && children}
+      {waiverFailure && <p role="alert" className="text-xs text-red-700 dark:text-red-400">{waiverFailure}</p>}
       {status === "confirmed" && (
         <MarkAppointmentCompleteControl
           appointmentId={appointmentId}
@@ -151,37 +177,50 @@ export function DashboardCheckoutEntry({
           buttonClassName={buttonClassName}
           checkout={newPayment || existingOutcome ? {
             visitLabel,
-            confirmLabel: reviewCard ? reviewCardLabel : undefined,
+            confirmLabel: reviewWaiver ? "Finish & waive fee" : reviewCard ? reviewCardLabel : undefined,
+            confirmDescription: reviewWaiver ? "Finish the visit and waive its fee." : undefined,
+            finishAndWaive: reviewWaiver ? finishAndWaive : undefined,
+            onWaiverFailure: error => {
+              ++quoteRequest.current;
+              setDialogOpen(false);
+              setWaiverFailure(error);
+            },
             onOpen: openCheckout,
             onCancel: () => { ++quoteRequest.current; setDialogOpen(false); },
             onCompleted: () => {
               ++quoteRequest.current;
               setDialogOpen(false);
-              setOpen(!freeVisit);
+              setOpen(!freeVisit && !reviewWaiver);
             },
             choices: newPayment ? busy => freeVisit ? (
               <p role="status" className="mt-3 text-sm font-medium">No payment due</p>
             ) : (
               <div className="mt-4">
-                {feeDraft ? (
+                {feeDraft && !explicitWaiver ? (
                   <CheckoutFeeFields draft={feeDraft} currency={currency} onChange={setFeeDraft}
-                    showReceived={isReceivedMethod(method) && finalCents !== 0} disabled={busy} />
-                ) : (
+                    showReceived={isReceivedMethod(method) && finalCents !== 0} disabled={busy} saleTax={saleTax} />
+                ) : !feeDraft ? (
                   <p role="status" className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
                     {loadingQuote ? "Loading visit fee…" : "No fee could be confirmed for this visit, so nothing is treated as free. Check the fee before you finish the visit."}
                   </p>
-                )}
+                ) : null}
                 <p role="status" className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
                   {announce && !stripeUnavailable && !chosen ? "Stripe is now available for this visit." : null}
                 </p>
                 <CheckoutMethodPicker
                   method={method}
-                  onSelect={m => { methodChosen.current = true; setChosen(true); setMethod(m); }}
+                  onSelect={m => {
+                    if (m === "waived" && method !== "waived") setWaiverReason(finalCents === 0 ? feeDraft?.reason ?? "" : "");
+                    methodChosen.current = true; setChosen(true); setMethod(m);
+                  }}
                   isOwner
                   disabled={busy}
                   stripeUnavailable={stripeUnavailable}
                 />
-                {!reviewCard && <button
+                {explicitWaiver && waivedDraft && <WaiverFeeFields referenceCents={waivedDraft.referenceCents}
+                  reason={waiverReason} onReasonChange={setWaiverReason} currency={currency} disabled={busy} />}
+                {reviewWaiver && !explicitWaiver && <p role="status" className="mt-3 text-sm text-neutral-700 dark:text-neutral-300">No payment will be taken.</p>}
+                {!reviewCard && !reviewWaiver && <button
                   type="button"
                   disabled
                   className="mt-4 min-h-[44px] cursor-not-allowed rounded-md border border-neutral-300 px-4 text-sm opacity-60 dark:border-neutral-700"

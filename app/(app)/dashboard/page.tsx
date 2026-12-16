@@ -547,7 +547,7 @@ export default async function DashboardPage({
   return (
     <div className="flex flex-col gap-10">
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] lg:items-start">
-      <header className="flex flex-wrap items-center justify-between gap-3 [--color-accent:#4d405b] [--color-accent-hover:#41354e] [--color-accent-active:#372d43] lg:order-first lg:col-span-2">
+      <header className="flex flex-wrap items-center justify-between gap-3 lg:order-first lg:col-span-2">
         <div className="flex min-w-0 flex-col gap-1">
           <SectionLabel as="p">
             {localWeekdayDate(renderNow, studio.timezone)}
@@ -904,7 +904,6 @@ function AppointmentRow({
     : appt.status === "confirmed" || appt.status === "completed"
       ? `/clients/${appt.client_id}/sessions/new?appointment_id=${encodeURIComponent(appt.id)}`
       : null;
-  const isConsultationVisit = appt.service?.modality === "consultation";
   const offerPortalLink = shouldOfferPortalLink(cardOnFile);
 
   const clientLabel = appt.client ? clientDisplayName(appt.client) : "Client deleted";
@@ -1042,7 +1041,7 @@ function AppointmentRow({
           nextAction={nextAction.href !== chartHref || nextAction.label === "Finish visit" ? nextAction : null}
           consultation={{
             href: `/clients/${appt.client_id}?tab=notes`,
-            label: isConsultationVisit ? "Start consultation notes" : "Consultation notes",
+            label: "Notes",
           }}
           intake={intakeAction}
         />

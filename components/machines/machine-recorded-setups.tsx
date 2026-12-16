@@ -26,7 +26,12 @@ export type MachineRecordedSetupsProps = {
   unitNames?: Readonly<Record<string, string>>;
 };
 
-const formatValue = formatRecordedValue;
+function formatValue(r: RecordedReading): string {
+  if (r.value.kind === "absent" && r.value.reason === "not-applicable") {
+    return "N/A";
+  }
+  return formatRecordedValue(r);
+}
 
 function renderableInstant(iso: string): string | null {
   return Number.isNaN(Date.parse(iso)) ? null : iso;
@@ -158,7 +163,7 @@ export function MachineRecordedSetups({
           ? "One capture is recorded against this treatment."
           : `${entries.length} captures are recorded against this treatment.`}{" "}
         Each one is permanent and cannot be edited. A setting that changes
-        during the treatment is recorded as a new capture — the earlier one
+        during the treatment is recorded as a new capture. The earlier one
         stays.
       </p>
 

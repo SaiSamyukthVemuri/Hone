@@ -103,7 +103,7 @@ jobs:
           const E = process.env;
           const CONTEXT = "hone/production-apply";
           const TRUSTED_CREATORS = ["SaiSamyukthVemuri"];
-          const PUBLIC_KEY = "";
+          const PUBLIC_KEY = "MCowBQYDK2VwAyEArZDPf7cBaiJAMEDJDgUGcWTnXzLZgMP7jgOzSs3BsKM=";
           const MIGRATION_FILE = /^([0-9]{4})_[^/]*\.sql$/;
           const ORDER_RULE_CUTOFF = "0454";
           const DEPLOY_FIRST_HEADER = "-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)";

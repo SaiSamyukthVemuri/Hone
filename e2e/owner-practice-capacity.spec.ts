@@ -284,16 +284,14 @@ async function assertShellAt(
   await expect(sheet, `${at}: the Menu opens`).toBeVisible();
   await expect(mobileWorkingSurfaces(page), `${at}: working surfaces`).toHaveText(
     opts.owner
-      ? ["Dashboard", "Clients", "Calendar", "Records", "Capacity", "Statements", "Analytics"]
+      ? ["Dashboard", "Clients", "Calendar", "Records", "Statements", "Analytics"]
       : ["Dashboard", "Clients", "Calendar", "Records"],
   );
   await expect(
     sheet.getByTestId("mobile-nav-business-heading"),
     `${at}: the Business group is owner-only`,
   ).toHaveCount(opts.owner ? 1 : 0);
-  await expect(sheet.locator('a[href="/dashboard/capacity"]')).toHaveCount(
-    opts.owner ? 1 : 0,
-  );
+  await expect(sheet.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
   await expect(sheet.locator('a[href="/financials/statement"]')).toHaveCount(
     opts.owner ? 1 : 0,
   );
@@ -821,12 +819,12 @@ test("an owner's desktop navigation carries the Business menu, once, and it reac
   // THE WHOLE ROW, IN ORDER: the four working-surface links untouched, then the Business button.
   await expect(nav.getByRole("link")).toHaveText(["Dashboard", "Clients", "Calendar", "Records"]);
 
-  // Open it: exactly three items, once each BY DESTINATION as well.
+  // Open it: exactly two items, once each BY DESTINATION as well.
   await business.click();
   await expect(business).toHaveAttribute("aria-expanded", "true");
   const panel = nav.getByRole("group", { name: "Business" });
-  await expect(panel.getByRole("link")).toHaveText(["Capacity", "Statements", "Analytics"]);
-  await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(1);
+  await expect(panel.getByRole("link")).toHaveText(["Statements", "Analytics"]);
+  await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/statement"]')).toHaveCount(1);
   await expect(nav.locator('a[href="/financials/analytics"]')).toHaveCount(1);
   await expect(panel.getByRole("link", { name: "Analytics", exact: true })).toHaveAttribute("href", "/financials/analytics");
@@ -854,10 +852,10 @@ test("an owner's desktop navigation carries the Business menu, once, and it reac
   await page.getByRole("main").click({ position: { x: 5, y: 5 } });
   await expect(panel).toHaveCount(0);
 
-  // BACK does not reopen it: choose Capacity, come back, and the menu is closed.
+  // BACK does not reopen it: choose Analytics, come back, and the menu is closed.
   await business.click();
-  await panel.getByRole("link", { name: "Capacity", exact: true }).click();
-  await page.waitForURL("**/dashboard/capacity");
+  await panel.getByRole("link", { name: "Analytics", exact: true }).click();
+  await page.waitForURL("**/financials/analytics");
   await page.goBack();
   await page.waitForURL("**/dashboard");
   await expect(business).toHaveAttribute("aria-expanded", "false");
@@ -873,7 +871,8 @@ test("an owner's desktop navigation carries the Business menu, once, and it reac
 
   // WHERE EACH GOES, not just that it exists. Capacity first.
   await business.click();
-  await panel.getByRole("link", { name: "Capacity", exact: true }).click();
+  await panel.getByRole("link", { name: "Analytics", exact: true }).click();
+  await page.getByLabel("Analytics sections").getByRole("link", { name: "Capacity", exact: true }).click();
   await page.waitForURL("**/dashboard/capacity");
   await expect(page.getByRole("heading", { name: "Practice capacity" })).toBeVisible();
   // ...still there once you have arrived, and now lit as the current section.
@@ -913,7 +912,7 @@ test("an owner starts on the dashboard, opens Business, then Statements, and cho
     // The item inside the open menu is the current one.
     await nav.getByRole("button", { name: "Business", exact: true }).click();
     await expect(nav.getByRole("link", { name: "Statements", exact: true })).toHaveAttribute("aria-current", "page");
-    await expect(nav.getByRole("link", { name: "Capacity", exact: true })).not.toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("link", { name: "Analytics", exact: true })).not.toHaveAttribute("aria-current", "page");
     await page.keyboard.press("Escape");
 
     // Choose a month with the picker; the page answers for exactly that month.
@@ -1040,9 +1039,7 @@ test("an owner's mobile menu carries the Business group, and tapping an item clo
   await expect(nav.getByRole("group", { name: "Business" })).toHaveCount(1);
   // ANNOUNCED: the group has its accessible name in the accessibility tree.
   expect(await nav.ariaSnapshot()).toContain('group "Business"');
-  const business = nav.getByRole("link", { name: "Capacity", exact: true });
-  await expect(business).toHaveCount(1);
-  await expect(business).toHaveAttribute("href", "/dashboard/capacity");
+  await expect(nav.getByRole("link", { name: "Capacity", exact: true })).toHaveCount(0);
   const statement = nav.getByRole("link", { name: "Statements", exact: true });
   await expect(statement).toHaveCount(1);
   await expect(statement).toHaveAttribute("href", "/financials/statement");
@@ -1053,7 +1050,7 @@ test("an owner's mobile menu carries the Business group, and tapping an item clo
   expect((await analytics.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   // Bound to the SHEET'S OWN SUBTREE, so the hidden desktop link is not merely
   // out of the a11y tree — it is out of the search scope entirely.
-  await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(1);
+  await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
 
   // IN THE WORKING-SURFACE SECTION, above the account divider. These are the
   // sheet's DIRECT link children; Settings / Getting Started / Sign out sit one
@@ -1064,19 +1061,19 @@ test("an owner's mobile menu carries the Business group, and tapping an item clo
     "Clients",
     "Calendar",
     "Records",
-    "Capacity",
     "Statements",
     "Analytics",
   ]);
   await expect(nav.getByRole("link", { name: "Settings" })).toBeVisible();
 
   // The 44px touch target every item in this sheet carries.
-  const box = (await business.boundingBox())!;
+  const box = (await analytics.boundingBox())!;
   expect(box.height).toBeGreaterThanOrEqual(44);
 
   // TAPPING IT CLOSES THE SHEET AND NAVIGATES — the behaviour PR #229 exists
   // to provide, which a new item could silently miss.
-  await business.click();
+  await analytics.click();
+  await page.getByLabel("Analytics sections").getByRole("link", { name: "Capacity", exact: true }).click();
   await page.waitForURL("**/dashboard/capacity");
   await expect(nav).toHaveCount(0);
   await expect(

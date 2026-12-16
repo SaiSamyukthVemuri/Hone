@@ -203,6 +203,16 @@ beforeEach(() => {
   h.reads = [];
   h.cardAuthKind = "signed_current";
 });
+it("keeps the tax snapshot on a ready card attempt and leaves an older one unknown", async () => {
+  healthySession();
+  rows("payment_charge_attempts", [
+    { id: "new", status: "ready", amount_cents: 9040, tax_cents: 1040, currency: "cad" },
+    { id: "old", status: "cancelled", amount_cents: 8000, tax_cents: null, currency: "cad" },
+  ]);
+  const result = await getSessionPaymentEligibility(sessionArgs());
+  expect(result.existingAttempts.map(a => a.taxCents)).toEqual([1040, null]);
+});
+
 describe("harness fidelity (guards every assertion below from vacuity)", () => {
   it("a query ERROR and a clean ZERO produce DIFFERENT answers", async () => {
     healthySession();

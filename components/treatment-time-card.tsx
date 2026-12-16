@@ -1,5 +1,6 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { useState, useTransition } from "react";
 import type {
   AreaBreakdownRow,
@@ -88,10 +89,11 @@ export function TreatmentTimeCard({
 }
 
 function AreaRow({ row }: { row: AreaBreakdownRow }) {
+  const label = displayArea(row.area);
   return (
     <div className="grid grid-cols-[minmax(70px,1fr)_44px_minmax(60px,1fr)_29px] items-center gap-2 text-xs md:grid-cols-[minmax(90px,1.1fr)_52px_minmax(80px,2fr)_35px]">
-      <span title={row.area} className="min-w-0 break-words text-fg">
-        {row.area}
+      <span title={label} className="min-w-0 break-words text-fg">
+        {label}
       </span>
       <span className="whitespace-nowrap tabular-nums text-fg">
         {formatMinutes(row.minutes)}
