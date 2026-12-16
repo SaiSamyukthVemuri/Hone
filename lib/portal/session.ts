@@ -6,6 +6,7 @@ import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-p
 import { clientPortalDisabledMessage } from "@/lib/booking/client-self-service-policy";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { linkFirstVisitBookings } from "./first-visit-link";
+import { resolvePortalReturn, type PortalReturn, type PortalReturnTarget } from "./return-link";
 
 const COOKIE_NAME = "hone_portal_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -39,6 +40,10 @@ export async function getCurrentPortalSessionState(
   }
   if (recordVisit) touchPortalSessionSeen({ id: session.id }, new Date().toISOString());
   return { kind: "active", session };
+}
+
+export async function portalReturnFor(target: PortalReturnTarget): Promise<PortalReturn> {
+  return resolvePortalReturn(await getCurrentPortalSessionState({ recordVisit: false }), target);
 }
 
 export async function getCurrentPortalSession(): Promise<PortalSession | null> {

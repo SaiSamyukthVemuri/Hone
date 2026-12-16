@@ -44,6 +44,7 @@ type Props = {
   studioPublicBookingHorizonMonths: number;
   requiresAcknowledgement: boolean;
   presentedPolicyHash: string | null;
+  portalHref: string | null;
 };
 
 function todayInStudio(tz: string): string {
@@ -93,6 +94,7 @@ export function RescheduleForm({
   studioPublicBookingHorizonMonths,
   requiresAcknowledgement,
   presentedPolicyHash,
+  portalHref,
 }: Props) {
   const horizon = horizonInStudio(
     studioTimezone,
@@ -226,17 +228,19 @@ export function RescheduleForm({
           Manage new appointment
         </a>
 
-        <a
-          href="/portal"
-          className="self-start px-6 py-3 text-[13px] font-medium uppercase"
-          style={{
-            border: "1px solid #0A0A0A",
-            color: "#0A0A0A",
-            letterSpacing: "0.1em",
-          }}
-        >
-          Back to client portal
-        </a>
+        {portalHref ? (
+          <a
+            href={portalHref}
+            className="self-start px-6 py-3 text-[13px] font-medium uppercase"
+            style={{
+              border: "1px solid #0A0A0A",
+              color: "#0A0A0A",
+              letterSpacing: "0.1em",
+            }}
+          >
+            Back to client portal
+          </a>
+        ) : null}
       </div>
     );
   }
