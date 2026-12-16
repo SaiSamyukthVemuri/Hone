@@ -168,4 +168,29 @@ for (const size of WIDTHS) {
       await context.close();
     }
   });
+
+  test(`the sign-in page a portal link led to checks the client again once someone signs in (${size.name})`, async ({ browser, baseURL }) => {
+    test.setTimeout(180_000);
+    const context = await browser.newContext({ baseURL, viewport: { width: size.width, height: size.height } });
+    try {
+      const page = await context.newPage();
+      const studio = await seedE2eStudio();
+      const b = await bookedClient(page, studio);
+      const a = await seedE2eDashboardClient(studio, { label: "Login tab" });
+      const tokenB = await getCancellationToken(studio.studioId, b.appointmentId);
+      await context.clearCookies();
+
+      // Signed out, B follows the portal link to the sign-in page; A signs in at the same studio in another tab.
+      await page.goto(`/manage/${tokenB}`);
+      await page.getByRole("link", { name: /back to client portal/i }).click();
+      await expect(page).toHaveURL(/\/portal\/login/);
+      const other = await context.newPage();
+      await signInFromEmail(other, await portalLink(studio, a.clientId));
+      await page.reload();
+      await expectSwitchScreen(page, b.appointmentId);
+      await expect(page.getByText(a.name)).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
+  });
 }
