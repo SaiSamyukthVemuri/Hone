@@ -20,6 +20,7 @@ export type RecordedPaymentSummary = RecordedPaymentReference & {
 };
 
 export type RecordedPaymentTax = {
+  registration?: string | null;
   subtotalCents: number;
   taxCents: number;
   taxDate: string;
@@ -87,6 +88,7 @@ export function buildRecordedPaymentReceiptDocument(
       row(payment.visitBill ? "Visit subtotal" : "Subtotal", money(subtotalCents)),
       row(payment.visitBill ? "Visit tax" : "Tax", money(taxCents)),
     );
+    if (payment.tax.registration && taxCents > 0) detailRows.push(row("Tax registration", payment.tax.registration));
     for (const line of lines) {
       detailRows.push(row("Tax detail", `${line.label}, ${line.rateMilliPct / 1000}% · ${money(line.taxCents)}`));
     }

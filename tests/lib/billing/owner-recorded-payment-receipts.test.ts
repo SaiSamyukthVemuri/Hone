@@ -106,6 +106,15 @@ describe("owner-only recorded payment receipt source", () => {
     expect(preview).not.toContain("Confirmed:");
   });
 
+  it("renders a supplied number on a recorded split payment PDF from the original settings", async () => {
+    const receipt_settings = { studio_id: studioId, id: taxSnapshot.tax_settings_id, registration_number: "TX-871" };
+    respond({ visit_external_payments: [{ ...splitPayment, bill: { ...bill, receipt_settings } }], sale_tax_lines: [saleTax], payment_refunds: [refund] });
+    const result = await loadOwnerRecordedPaymentReceipt(external);
+    if (!result.ok) throw new Error(result.reason);
+    const pdf = await renderReceiptPdf(buildRecordedPaymentReceiptDocument(result.payment, identity));
+    expect(await extractPdfText(pdf)).toContain("TX-871");
+  });
+
   it("queries signed-in data for the exact studio, client, payment, bill and refund lineage", async () => {
     respond({ visit_external_payments: [splitPayment], sale_tax_lines: [saleTax], payment_refunds: [refund] });
     const result = await loadOwnerRecordedPaymentReceipt(external);

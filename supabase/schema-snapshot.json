@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 318,
-    "last": "0477_visit_charge_claim_once.sql",
-    "sha256": "57fab183aa7768cd980f59b9628b28fb51e2aa51240ce48f5e9bc60bc2996c91"
+    "count": 319,
+    "last": "0498_owner_tax_confirmation.sql",
+    "sha256": "90b2f5c88b76766645111617915f22aeb33dbabd8fc5fa8d002d57ddf95b2fd9"
   },
   "public": {
     "tables": [
@@ -304,6 +304,7 @@
       "complete_waitlist_invitation_proof",
       "complete_waitlist_profile_by_grant",
       "complete_waitlist_profile_by_grant_v2",
+      "confirm_studio_tax_collection",
       "confirm_visit_external_payment",
       "consume_payment_recovery_tokens_for_charge_attempt",
       "copy_session_setup",
@@ -783,7 +784,8 @@
       "withdraw_studio_tax",
       "write_appointment_audit",
       "write_electrolysis_entry",
-      "write_intake_revision"
+      "write_intake_revision",
+      "write_owner_tax_collection"
     ]
   }
 }

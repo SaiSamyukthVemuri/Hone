@@ -1,0 +1,10 @@
+{
+  "pr": 2286,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0498_owner_tax_confirmation.sql"
+  ],
+  "release_receipt": "01-ops/2286-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Settings uses the 0498 owner confirmation command. Apply after 0461 and verify while studio_taxes is off before deploying."
+}

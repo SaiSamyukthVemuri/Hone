@@ -187,6 +187,31 @@ describe("0442 per-service choice", () => {
   });
 });
 
+describe("0498 owner confirmation", () => {
+  it("binds confirmation to the owner, studio and version and preserves the snapshot on disable", async () => {
+    const s = await studio();
+    const other = await studio();
+    const member = await seedMember({ studioId: s.studioId } as never, "tax-confirm-member");
+    const confirm = (user = s.practitionerUserId, accepted = true) => asUser(user, (q) =>
+      q("select * from public.confirm_studio_tax_collection($1,0,null,$2)", [s.studioId, accepted])).then((r) => r.rows[0]);
+    await adminQuery("update public.services set active = false where studio_id = $1 and id <> $2", [s.studioId, s.serviceId]);
+    const tax = await createTax(s, "Owner tax", 13000, "2099-01-01");
+    await choose(s, "named_tax", tax.studio_tax_id, "exclusive");
+    expect(await confirm(member.userId)).toMatchObject({ result: "not_owner" });
+    await expect(confirm(other.practitionerUserId)).rejects.toThrow();
+    expect(await confirm(s.practitionerUserId, false)).toMatchObject({ result: "not_confirmed" });
+    expect(await confirm()).toMatchObject({ result: "on", version: 3 });
+    expect(await confirm()).toMatchObject({ result: "stale" });
+    const read = () => adminQuery("select * from public.studio_tax_settings where studio_id=$1 and version=3", [s.studioId]).then(r => r.rows[0]);
+    const original = await read();
+    expect(original).toMatchObject({ registration_number: null, collection: "on", rules_recorded_by_user_id: s.practitionerUserId,
+      collection_confirmed_by_practitioner_id: s.practitionerId, rules_reference: "owner-responsibility-v1" });
+    expect(await asOwner(s, q => q("select * from public.set_studio_tax_collection($1,3,false)", [s.studioId])).then(r => r.rows[0]))
+      .toMatchObject({ result: "off", version: 4 });
+    expect(await read()).toEqual(original);
+  });
+});
+
 describe("0442 collection", () => {
   it("collection cannot be turned on when every decided service is exempt", async () => {
     const s = await studio();
@@ -315,9 +340,16 @@ describe("0442 registration by country (Sam, 7 Dec G2)", () => {
     expect((await adminQuery(`select payment_country from public.studio_payment_jurisdictions where studio_id = $1`, [s.studioId])).rows[0])
       .toEqual({ payment_country: "US" });
   };
-  it("a Canadian studio must give a GST/HST business number; a bad one is refused", async () => {
+  it("accepts an omitted Canadian registration and never stores a placeholder", async () => {
     const s = await studio();
-    for (const bad of ["", null, "12345", "123456789RT00011", "x".repeat(20)]) {
+    expect(await settings(s, 0, null)).toMatchObject({ result: "saved", version: 1 });
+    expect(await settings(s, 1, "   ")).toMatchObject({ result: "saved", version: 2 });
+    expect((await adminQuery("select registration_number from public.studio_tax_settings where studio_id=$1", [s.studioId])).rows)
+      .toEqual([{ registration_number: null }, { registration_number: null }]);
+  });
+  it("a supplied Canadian GST/HST number must be valid", async () => {
+    const s = await studio();
+    for (const bad of ["12345", "123456789RT00011", "x".repeat(20)]) {
       expect(await settings(s, 0, bad)).toMatchObject({ result: "invalid_input" });
     }
     expect(await settings(s, 0, "123 456 789 rt 0001")).toMatchObject({ result: "saved", version: 1 });
@@ -343,7 +375,7 @@ describe("0442 registration by country (Sam, 7 Dec G2)", () => {
     await adminQuery(`set local session_replication_role = replica; delete from public.studio_payment_jurisdictions where studio_id = '${s.studioId}'`);
     expect(await settings(s, 0, REG)).toMatchObject({ result: "jurisdiction_missing" });
   });
-  it("a US studio can turn collection on without a permit; the table refuses a Canadian row without a valid number", async () => {
+  it("a US studio can turn collection on without a permit; the table refuses a malformed supplied Canadian number", async () => {
     const s = await studio();
     await makeUs(s);
     expect(await settings(s, 0, null)).toMatchObject({ result: "saved", version: 1 });
@@ -362,7 +394,7 @@ describe("0442 registration by country (Sam, 7 Dec G2)", () => {
       `insert into public.studio_tax_settings (studio_id, version, created_by_kind, created_by_practitioner_id, registration_number, effective_from,
          tax_point, late_cancellation_fee_taxed, no_show_fee_taxed, rules_confirmed_by, rules_confirmed_on, rules_reference, rules_recorded_by_user_id,
          collection, collection_confirmed_by_practitioner_id, collection_confirmed_at)
-       values ($1, 1, 'owner', $2, null, '2027-01-01', 'visit_date', false, false, 'Synthetic accountant', '2026-12-07', 'REF-1', $3, 'on', $2, now())`,
+       values ($1, 1, 'owner', $2, 'invalid', '2027-01-01', 'visit_date', false, false, 'Synthetic accountant', '2026-12-07', 'REF-1', $3, 'on', $2, now())`,
       [ca.studioId, ca.practitionerId, ACTOR])).rejects.toThrow(/registration/);
   });
   it("a US permit is trimmed of tabs and newlines too, and the table refuses untrimmed whitespace (review P3)", async () => {

@@ -10,7 +10,7 @@ const limit = vi.fn();
 const session = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: session }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("@/app/(app)/settings/payments/tax-actions", () => ({ createStudioTaxAction: vi.fn(), endStudioTaxAction: vi.fn(), withdrawStudioTaxAction: vi.fn(), setServiceTaxAction: vi.fn() }));
+vi.mock("@/app/(app)/settings/payments/tax-actions", () => ({ confirmTaxCollectionAction: vi.fn(), createStudioTaxAction: vi.fn(), endStudioTaxAction: vi.fn(), withdrawStudioTaxAction: vi.fn(), setServiceTaxAction: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc }) }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -101,7 +101,7 @@ describe("loadTaxCardRows", () => {
     rpc.mockResolvedValue({ data: true, error: null });
     const rows = await loadTaxCardRows({ practitioner: owner, studio, now: new Date("2026-12-07T15:00:00Z") });
     expect(select).toHaveBeenCalledWith("studio_taxes", "studio-1");
-    expect(rows).toEqual({ collection: "off", rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }], services: [] });
+    expect(rows).toEqual({ collection: "off", version: 0, registration: null, rows: [{ id: "t-hst", label: "HST", rate: "13%", starts: "Starts Jan 1, 2027", withdrawable: true }], services: [] });
   });
 });
 
@@ -205,9 +205,9 @@ describe("TaxesCard", () => {
     expect(html).not.toMatch(/selected="">Not taxed/);
   });
 
-  it("the add form asks the owner to confirm the rate with their accountant, with a required box (Sam, 7 Dec (b))", () => {
+  it("the add form asks the owner to confirm the rate, with a required box (Sam, 7 Dec (b))", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, { rows: [], services: [] }));
-    expect(html).toContain("Confirm this rate with your accountant");
+    expect(html).toContain("Check that the rate is correct");
     const box = html.match(/<input[^>]*name="rate_confirmed"[^>]*>/)?.[0] ?? "";
     expect(box).toContain('type="checkbox"');
     expect(box).toContain('required=""');
