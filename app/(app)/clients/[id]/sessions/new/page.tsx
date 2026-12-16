@@ -70,13 +70,13 @@ export default async function NewSessionPage({
       assigneeInactive = decided.assigneeInactive;
     }
   }
-  // Security: only the neutral billing pause is read from the link; appointment refusals are recomputed.
-  if (!refusal && sp.refused === "billing_paused") refusal = "billing_paused";
   // Constraint: one chart per visit, or a second chart could take a second card payment.
   const linkedChart = appointmentId && !refusal
     ? data.sessions.find((s) => s.appointment_id === appointmentId && !s.deleted_at)
     : undefined;
   if (linkedChart) redirect(`/clients/${encodeURIComponent(id)}/sessions/${encodeURIComponent(linkedChart.id)}`);
+  // Security: only the neutral billing pause is read from the link; appointment refusals are recomputed.
+  if (!refusal && sp.refused === "billing_paused") refusal = "billing_paused";
 
   const appointmentLinkable =
     !!appointmentId && refusal !== "appointment_missing";
