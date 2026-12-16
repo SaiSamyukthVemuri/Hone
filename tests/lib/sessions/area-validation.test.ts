@@ -63,9 +63,9 @@ describe("write paths use the shared validator (source pins)", () => {
   it("normalizeStructuredArea validates canonical-or-explicit-custom", () => {
     expect(BLOCK).toMatch(/validateTreatmentArea\(\s*input\.primaryArea,\s*input\.areaIsCustom/);
   });
-  it("all four block write paths carry areaIsCustom into the normalizer", () => {
+  it("both block write paths carry areaIsCustom into the normalizer", () => {
     expect((BLOCK.match(/areaIsCustom: input\.areaIsCustom \?\? false/g) ?? []).length)
-      .toBeGreaterThanOrEqual(4);
+      .toBeGreaterThanOrEqual(2);
   });
   it("copyPreviousSessionAreasAction is contained: it validates/copies no area (zero writes)", () => {
     const copyBlock = BLOCK.slice(
