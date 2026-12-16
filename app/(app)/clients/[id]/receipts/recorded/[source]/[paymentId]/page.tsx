@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { EmailReceiptButton } from "@/components/payment/email-receipt-button";
 import { ReceiptDocumentView } from "@/components/payment/receipt-document-view";
 import { loadOwnerRecordedPaymentReceiptView } from "@/lib/billing/owner-recorded-payment-receipt-view";
 import { isReceiptRouteId, recordedPaymentReceiptDownloadHref } from "@/lib/billing/receipt-view-href";
@@ -38,6 +39,7 @@ export default async function RecordedPaymentReceiptPage({
       backHref={sessionId ? `/clients/${clientId}/sessions/${sessionId}` : `/clients/${clientId}`}
       backLabel={sessionId ? "Back to visit" : "Back to client"}
       downloadHref={recordedPaymentReceiptDownloadHref(clientId, reference, studio.id)}
+      actions={<EmailReceiptButton clientId={clientId} source={reference.source} paymentId={reference.id} studioId={studio.id} />}
     />
   );
 }

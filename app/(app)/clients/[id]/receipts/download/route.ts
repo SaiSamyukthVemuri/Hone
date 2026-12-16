@@ -3,6 +3,8 @@ import { localDateString } from "@/lib/booking/tz";
 import { readRecordedPaymentReceiptIdentity } from "@/lib/billing/owner-recorded-payment-receipt-view";
 import { loadOwnerRecordedPaymentCollection, loadOwnerRecordedPaymentReceipts } from "@/lib/billing/owner-recorded-payment-receipts";
 import { buildRecordedPaymentReceiptDocument, type RecordedPaymentReference } from "@/lib/billing/recorded-payment-receipt";
+import { receiptReferenceKey } from "@/lib/billing/receipt-number";
+import { issueReceiptNumbers } from "@/lib/billing/receipt-number-issue";
 import { type ReceiptDocument } from "@/lib/billing/receipt-document";
 import { loadOwnerCardReceipts } from "@/lib/billing/owner-card-receipts";
 import { describeReceiptPeriodDownload, PERIOD_RECEIPT_PDF_MAX_BYTES, PERIOD_RECEIPT_PDF_MAX_RECEIPTS, resolveReceiptPeriod, type ReceiptPeriod } from "@/lib/billing/receipt-period";
@@ -46,7 +48,9 @@ async function recordedDocuments(scope: OwnerScope, references: readonly Recorde
   if (!result.ok || result.payments.length !== references.length) return null;
   const identity = await readRecordedPaymentReceiptIdentity(scope.studioId, scope.clientId);
   if (!identity.ok) return null;
-  return result.payments.map((payment) => buildRecordedPaymentReceiptDocument(payment, identity.identity));
+  const numbers = await issueReceiptNumbers(scope.studioId, result.payments);
+  if (!numbers) return null;
+  return result.payments.map((payment) => buildRecordedPaymentReceiptDocument(payment, identity.identity, numbers.get(receiptReferenceKey(payment))!));
 }
 
 async function downloadReceiptPeriod(form: FormData, scope: OwnerScope & { studioTimezone: string }): Promise<Response> {

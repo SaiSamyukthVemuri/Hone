@@ -2,16 +2,14 @@ import type { ReceiptDetailRow, ReceiptDocument } from "@/lib/billing/receipt-do
 import { receiptServiceRow } from "@/lib/billing/receipt-tax-rows";
 
 export type ReceiptSource = "charge_attempt" | "visit_external_payment" | "settlement";
+export type ReceiptReference = { source: ReceiptSource; id: string };
 
-const PREFIX: Record<ReceiptSource, string> = {
-  charge_attempt: "C",
-  visit_external_payment: "P",
-  settlement: "S",
-};
+export function formatReceiptNumber(issued: number): string {
+  return String(issued).padStart(6, "0");
+}
 
-// Constraint: the payment row's immutable key, prefixed by its table, so the number is unique and never changes.
-export function interimReceiptNumber(source: ReceiptSource, paymentId: string): string {
-  return `${PREFIX[source]}-${paymentId.toUpperCase()}`;
+export function receiptReferenceKey({ source, id }: ReceiptReference): string {
+  return `${source}:${id.toLowerCase()}`;
 }
 
 export function withReceiptNumber(document: ReceiptDocument, receiptNumber: string, serviceName?: string | null): ReceiptDocument {

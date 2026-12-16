@@ -2,6 +2,10 @@ import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ practitioner: vi.fn(), load: vi.fn(), createClient: vi.fn(), fetch: vi.fn() }));
+vi.mock("@/lib/billing/receipt-number-issue", () => ({
+  issueReceiptNumbers: async (_studio: string, refs: Array<{ source: string; id: string }>) =>
+    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, String(index + 1).padStart(6, "0")])),
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: mocks.practitioner }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));

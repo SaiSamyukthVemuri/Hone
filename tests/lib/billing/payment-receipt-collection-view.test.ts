@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ signedIn: vi.fn(), admin: vi.fn(), mode: vi.fn() }));
+vi.mock("@/lib/billing/receipt-number-issue", () => ({
+  issueReceiptNumbers: async (_studio: string, refs: Array<{ source: string; id: string }>) =>
+    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, String(index + 1).padStart(6, "0")])),
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.signedIn }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: mocks.admin }));

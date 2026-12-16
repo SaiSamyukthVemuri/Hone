@@ -3,6 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractPdfText } from "./helpers/pdf-text";
+vi.mock("@/lib/billing/receipt-number-issue", () => ({
+  issueReceiptNumbers: async (_studio: string, refs: Array<{ source: string; id: string }>) =>
+    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, String(index + 1).padStart(6, "0")])),
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => h.deploymentLive }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
@@ -182,7 +186,7 @@ describe("HON-140 viewing a card payment receipt", () => {
     const r = await view("owner");
     expect(r.ok).toBe(true);
     expect(rowsOf(r)).toEqual({
-      "Receipt number": `C-${ATTEMPT.toUpperCase()}`,
+      "Receipt number": "000001",
       Studio: "Maple Test Studio",
       Reason: "Session payment",
       Amount: "$225.00 CAD",

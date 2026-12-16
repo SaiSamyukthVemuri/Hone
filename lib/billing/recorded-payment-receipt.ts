@@ -5,7 +5,7 @@ import {
   type ReceiptDetailRow,
   type ReceiptDocument,
 } from "@/lib/billing/receipt-document";
-import { interimReceiptNumber, withReceiptNumber } from "@/lib/billing/receipt-number";
+import { withReceiptNumber } from "@/lib/billing/receipt-number";
 import { receiptTaxLineRows } from "@/lib/billing/receipt-tax-rows";
 import { SETTLEMENT_ACTION_LABEL } from "@/lib/billing/settlement-types";
 
@@ -55,9 +55,10 @@ export type RecordedPaymentIdentity = {
 export function buildRecordedPaymentReceiptDocument(
   payment: RecordedPaymentDetails,
   identity: RecordedPaymentIdentity,
+  receiptNumber: string,
 ): ReceiptDocument {
   const document = payment.method === "waived" ? waiverDocument(payment, identity) : paymentDocument(payment, identity);
-  return withReceiptNumber(document, interimReceiptNumber(payment.source, payment.id), payment.serviceName);
+  return withReceiptNumber(document, receiptNumber, payment.serviceName);
 }
 
 // Constraint: a waiver is not a sale, so it totals $0.00 and carries no tax.

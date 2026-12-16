@@ -10,7 +10,8 @@ import { readLegalIdentity } from "@/lib/clients/legal-identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { withRecordedCardRefunds, type CardReceiptRefundEvidence, type ReceiptRefundRow } from "@/lib/billing/receipt-refunds";
 import { cardTaxSale, withRecordedCardTax, type CardReceiptTaxEvidence } from "@/lib/billing/card-receipt-tax";
-import { interimReceiptNumber, withReceiptNumber } from "@/lib/billing/receipt-number";
+import { receiptReferenceKey, withReceiptNumber } from "@/lib/billing/receipt-number";
+import { issueReceiptNumbers } from "@/lib/billing/receipt-number-issue";
 import type { ReceiptTaxLine } from "@/lib/billing/receipt-tax-rows";
 import { readSaleTaxLines } from "@/lib/billing/sale-tax-lines-read";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
@@ -91,7 +92,7 @@ async function readCardTaxLines(supabase: Awaited<ReturnType<typeof createSigned
   return sale ? readSaleTaxLines(supabase, { studioId, ...sale }) : [];
 }
 
-function buildViewDocument(attempt: ViewableAttempt, { client, studio }: NonNullable<Awaited<ReturnType<typeof readReceiptIdentity>>>, last4: string | null, legalName: string | null, studioId: string, taxLines: readonly ReceiptTaxLine[]): ReceiptDocument | null {
+function buildViewDocument(attempt: ViewableAttempt, { client, studio }: NonNullable<Awaited<ReturnType<typeof readReceiptIdentity>>>, last4: string | null, legalName: string | null, studioId: string, taxLines: readonly ReceiptTaxLine[], receiptNumber: string): ReceiptDocument | null {
   const facts = toReceiptFacts({
     studioName: studio.name,
     studioContactEmail: studioClientContactEmail(studio),
@@ -111,7 +112,7 @@ function buildViewDocument(attempt: ViewableAttempt, { client, studio }: NonNull
     documentClientName: legalName,
   });
   const taxed = withRecordedCardTax(document, attempt, studioId, taxLines);
-  return taxed && withReceiptNumber(taxed, interimReceiptNumber("charge_attempt", attempt.id), attempt.receipt_visit?.service?.name);
+  return taxed && withReceiptNumber(taxed, receiptNumber, attempt.receipt_visit?.service?.name);
 }
 
 function receiptAttempts(db: ReturnType<typeof createAdminClient>, { studioId, clientId, includeRefunds }: ReceiptScope) {
@@ -176,7 +177,10 @@ export async function loadPaymentReceiptView(args: ReceiptScope & {
     readCardTaxLines(supabase, attempt, args.studioId),
   ]);
   if (!taxLines) return { ok: false, reason: "not_viewable" };
-  const document = buildViewDocument(attempt, identity, last4, legalName, args.studioId, taxLines);
+  const reference = { source: "charge_attempt", id: attempt.id } as const;
+  const receiptNumber = (await issueReceiptNumbers(args.studioId, [reference]))?.get(receiptReferenceKey(reference));
+  if (!receiptNumber) return { ok: false, reason: "not_viewable" };
+  const document = buildViewDocument(attempt, identity, last4, legalName, args.studioId, taxLines, receiptNumber);
   if (!document) return { ok: false, reason: "not_viewable" };
   return args.includeRefunds ? addRefunds(document, attempt) : { ok: true, document };
 }
@@ -220,12 +224,15 @@ export async function loadPaymentReceiptCollectionView(args: ReceiptScope & { at
   if (!identity) return { ok: false, reason: "not_found" };
   if (!cards.ok) return { ok: false, reason: "read_failed" };
   const last4ById = new Map(cards.rows.map((row) => [row.id, row.last4?.trim() || null]));
+  const numbers = await issueReceiptNumbers(args.studioId, ordered.map((attempt) => ({ source: "charge_attempt" as const, id: attempt.id })));
+  if (!numbers) return { ok: false, reason: "read_failed" };
   const documents: ReceiptDocument[] = [];
   for (const attempt of ordered) {
     const last4 = last4ById.get(attempt.client_payment_method_id ?? "") ?? null;
     const taxLines = await readCardTaxLines(supabase, attempt, args.studioId);
     if (!taxLines) return { ok: false, reason: "not_viewable" };
-    const document = buildViewDocument(attempt, identity, last4, legalName, args.studioId, taxLines);
+    const receiptNumber = numbers.get(receiptReferenceKey({ source: "charge_attempt", id: attempt.id }))!;
+    const document = buildViewDocument(attempt, identity, last4, legalName, args.studioId, taxLines, receiptNumber);
     if (!document) return { ok: false, reason: "not_viewable" };
     const result = args.includeRefunds ? addRefunds(document, attempt) : { ok: true as const, document };
     if (!result.ok) return result;

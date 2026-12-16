@@ -2,6 +2,8 @@ import "server-only";
 
 import { loadOwnerRecordedPaymentReceipt } from "@/lib/billing/owner-recorded-payment-receipts";
 import { buildRecordedPaymentReceiptDocument, type RecordedPaymentIdentity } from "@/lib/billing/recorded-payment-receipt";
+import { receiptReferenceKey } from "@/lib/billing/receipt-number";
+import { issueReceiptNumbers } from "@/lib/billing/receipt-number-issue";
 import { clientCommunicationName, clientLegalName } from "@/lib/clients/identity";
 import { readLegalIdentity } from "@/lib/clients/legal-identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
@@ -50,5 +52,12 @@ export async function loadOwnerRecordedPaymentReceiptView(args: Parameters<typeo
   if (!result.ok) return result;
   const identity = await readRecordedPaymentReceiptIdentity(args.studioId, args.clientId);
   if (!identity.ok) return identity;
-  return { ok: true, document: buildRecordedPaymentReceiptDocument(result.payment, identity.identity) } as const;
+  const numbers = await issueReceiptNumbers(args.studioId, [result.payment]);
+  const receiptNumber = numbers?.get(receiptReferenceKey(result.payment));
+  if (!receiptNumber) return { ok: false, reason: "read_failed" } as const;
+  return {
+    ok: true,
+    payment: result.payment,
+    document: buildRecordedPaymentReceiptDocument(result.payment, identity.identity, receiptNumber),
+  } as const;
 }

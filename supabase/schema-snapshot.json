@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0501_payment_receipts.sql",
+    "sha256": "08ba690f8c13951ad2537780083d140cbb303898498bcffb858de6c2c3607bd9"
   },
   "public": {
     "tables": [
@@ -78,6 +78,8 @@
       "ops_alerts",
       "payment_charge_attempts",
       "payment_consents",
+      "payment_receipt_counters",
+      "payment_receipts",
       "payment_recovery_tokens",
       "payment_refund_failure_reviews",
       "payment_refund_reviews",
@@ -253,6 +255,7 @@
       "claim_new_client_waitlist_entries_ordered",
       "claim_new_client_waitlist_entry",
       "claim_payment_method_cleanup_sessions",
+      "claim_payment_receipt_send",
       "claim_platform_lead_alert",
       "claim_postcare_send",
       "claim_reminder_sms_send",
@@ -428,6 +431,7 @@
       "is_studio_member",
       "is_studio_owner",
       "issue_new_client_waitlist_invitation",
+      "issue_payment_receipt",
       "issue_scoped_new_client_waitlist_invitation",
       "issue_waitlist_preference_grant",
       "join_new_client_waitlist",
@@ -488,6 +492,8 @@
       "payment_charge_attempts_status_transition_guard",
       "payment_charge_attempts_touch_updated_at",
       "payment_charge_attempts_visit_bill_guard",
+      "payment_receipt_eligible",
+      "payment_receipts_guard",
       "payment_refund_failure_reviews_guard",
       "payment_refund_money",
       "payment_refund_reviews_cover",
@@ -688,6 +694,7 @@
       "set_updated_at_now",
       "set_waitlist_entry_availability",
       "settle_email_message",
+      "settle_payment_receipt_send",
       "settle_platform_lead_alert",
       "settle_postcare_send",
       "settle_sms_message",

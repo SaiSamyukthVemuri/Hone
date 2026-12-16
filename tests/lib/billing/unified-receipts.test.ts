@@ -8,7 +8,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 import { withRecordedCardTax } from "@/lib/billing/card-receipt-tax";
 import { loadOwnerRecordedPaymentReceipt, loadOwnerRecordedPaymentReceipts } from "@/lib/billing/owner-recorded-payment-receipts";
 import { buildReceiptDocument, type ReceiptDocument } from "@/lib/billing/receipt-document";
-import { interimReceiptNumber, withReceiptNumber } from "@/lib/billing/receipt-number";
+import { formatReceiptNumber, receiptReferenceKey, withReceiptNumber } from "@/lib/billing/receipt-number";
 import { renderReceiptPdf } from "@/lib/billing/receipt-pdf";
 import { receiptTaxLabel } from "@/lib/billing/receipt-tax-rows";
 import { buildRecordedPaymentReceiptDocument, type RecordedPaymentDetails } from "@/lib/billing/recorded-payment-receipt";
@@ -63,8 +63,8 @@ describe("one receipt per payment method", () => {
     respond({ appointment_settlements: [{ ...settlement, method }], sale_tax_lines: gstPst });
     const result = await loadOwnerRecordedPaymentReceipt(legacy);
     if (!result.ok) throw new Error(result.reason);
-    const document = buildRecordedPaymentReceiptDocument(result.payment, identity);
-    expect(document.detailRows[0]).toEqual({ label: "Receipt number", value: `S-${paymentId.toUpperCase()}`, monospace: true });
+    const document = buildRecordedPaymentReceiptDocument(result.payment, identity, "000042");
+    expect(document.detailRows[0]).toEqual({ label: "Receipt number", value: "000042", monospace: true });
     expect(rows(document)).toMatchObject({
       Studio: "Willow Studio", Client: "Dana Reed", Service: "Laser, full legs",
       "Amount recorded": "$113.00 CAD", "Payment method": label,
@@ -84,9 +84,9 @@ describe("one receipt per payment method", () => {
     const lines = [{ label: "hst", rateMilliPct: 13000, taxCents: 1300 }];
     const taxed = withRecordedCardTax(card, attempt, studioId, lines);
     if (!taxed) throw new Error("tax refused");
-    const document = withReceiptNumber(taxed, interimReceiptNumber("charge_attempt", paymentId), "Laser, full legs");
+    const document = withReceiptNumber(taxed, "000007", "Laser, full legs");
     expect(rows(document)).toMatchObject({
-      "Receipt number": `C-${paymentId.toUpperCase()}`, Service: "Laser, full legs",
+      "Receipt number": "000007", Service: "Laser, full legs",
       Subtotal: "$100.00 CAD", Tax: "$13.00 CAD", "HST (13%)": "$13.00 CAD", "Payment method": "Card ending in 4242",
     });
   });
@@ -95,7 +95,7 @@ describe("one receipt per payment method", () => {
     respond({ appointment_settlements: [{ ...settlement, method: "waived", amount_cents: 8000, ...untaxed }] });
     const result = await loadOwnerRecordedPaymentReceipt(legacy);
     if (!result.ok) throw new Error(result.reason);
-    const document = buildRecordedPaymentReceiptDocument(result.payment, identity);
+    const document = buildRecordedPaymentReceiptDocument(result.payment, identity, "000042");
     expect(rows(document)).toMatchObject({ Fee: "$80.00 CAD", Waived: "$80.00 CAD", "Total paid": "$0.00 CAD" });
     expect(document.detailRows.some((row) => /tax|subtotal/i.test(row.label))).toBe(false);
     expect(document.taxDisclaimer).toBe("No tax applies to a waived fee.");
@@ -106,7 +106,7 @@ describe("one receipt per payment method", () => {
     respond({ appointment_settlements: [{ ...settlement, method: "waived", amount_cents: 0, ...untaxed }] });
     const result = await loadOwnerRecordedPaymentReceipt(legacy);
     if (!result.ok) throw new Error(result.reason);
-    expect(rows(buildRecordedPaymentReceiptDocument(result.payment, identity))["Total paid"]).toBe("$0.00 CAD");
+    expect(rows(buildRecordedPaymentReceiptDocument(result.payment, identity, "000042"))["Total paid"]).toBe("$0.00 CAD");
   });
 
   it("refuses a waiver that carries tax: the record contradicts itself", async () => {
@@ -128,20 +128,13 @@ describe("tax itemization matches the recorded transaction", () => {
   );
 });
 
-describe("receipt numbers are idempotent per payment", () => {
-  it("is a pure function of the payment's source and immutable id", () => {
-    expect(interimReceiptNumber("settlement", paymentId)).toBe(interimReceiptNumber("settlement", paymentId.toUpperCase()));
-    const numbers = new Set((["charge_attempt", "visit_external_payment", "settlement"] as const).map((source) => interimReceiptNumber(source, paymentId)));
-    expect(numbers.size).toBe(3);
-  });
-
-  it("gives the same number on every rebuild of the same payment", async () => {
-    respond({ appointment_settlements: [settlement], sale_tax_lines: gstPst });
-    const first = await loadOwnerRecordedPaymentReceipt(legacy);
-    const second = await loadOwnerRecordedPaymentReceipt(legacy);
-    if (!first.ok || !second.ok) throw new Error("read failed");
-    const number = (payment: RecordedPaymentDetails) => buildRecordedPaymentReceiptDocument(payment, identity).detailRows[0];
-    expect(number(first.payment)).toEqual(number(second.payment));
+describe("receipt numbers", () => {
+  it("are short, zero-padded and keyed by the payment's source and id, case-insensitively", () => {
+    expect(formatReceiptNumber(42)).toBe("000042");
+    expect(formatReceiptNumber(1234567)).toBe("1234567");
+    expect(receiptReferenceKey({ source: "settlement", id: paymentId.toUpperCase() })).toBe(`settlement:${paymentId}`);
+    const keys = new Set((["charge_attempt", "visit_external_payment", "settlement"] as const).map((source) => receiptReferenceKey({ source, id: paymentId })));
+    expect(keys.size).toBe(3);
   });
 });
 
@@ -159,6 +152,7 @@ describe("refunds and outstanding balances", () => {
     const document = buildRecordedPaymentReceiptDocument(
       { ...base, refunds: [{ ...refund, amountCents: refunded }], refundedCents: refunded, netCents: net },
       identity,
+      "000042",
     );
     expect(document.lead).toContain(wording);
     expect(rows(document)).toMatchObject({ "Amount recorded": "$50.00 CAD", "Amount retained": kept });

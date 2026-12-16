@@ -95,7 +95,7 @@ describe("owner-only recorded payment receipt source", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.reason);
     expect(result.payment).toMatchObject({ method, currency, confirmedAt: null, netCents: 5000, tax: null });
-    const pdf = await renderReceiptPdf(buildRecordedPaymentReceiptDocument(result.payment, identity));
+    const pdf = await renderReceiptPdf(buildRecordedPaymentReceiptDocument(result.payment, identity, "000042"));
     const preview = await extractPdfText(pdf);
     expect(preview).toContain("Studio-recorded payment receipt");
     expect(preview).toContain("Dana Reed");
@@ -111,7 +111,7 @@ describe("owner-only recorded payment receipt source", () => {
     respond({ visit_external_payments: [{ ...splitPayment, bill: { ...bill, receipt_settings } }], sale_tax_lines: [saleTax], payment_refunds: [refund] });
     const result = await loadOwnerRecordedPaymentReceipt(external);
     if (!result.ok) throw new Error(result.reason);
-    const pdf = await renderReceiptPdf(buildRecordedPaymentReceiptDocument(result.payment, identity));
+    const pdf = await renderReceiptPdf(buildRecordedPaymentReceiptDocument(result.payment, identity, "000042"));
     expect(await extractPdfText(pdf)).toContain("TX-871");
   });
 
@@ -186,7 +186,7 @@ describe("owner-only recorded payment receipt source", () => {
     const tax = requests("sale_tax_lines")[0]?.searchParams;
     expect(tax?.get("sale_kind")).toBe("eq.settlement");
     expect(tax?.get("sale_id")).toBe(`eq.${paymentId}`);
-    const document = buildRecordedPaymentReceiptDocument(result.payment, identity);
+    const document = buildRecordedPaymentReceiptDocument(result.payment, identity, "000042");
     expect(document.detailRows).toContainEqual({ label: "Tax", value: "$13.00 CAD", monospace: false });
     expect(document.detailRows.some((row) => row.label === "Original visit total")).toBe(false);
   });
@@ -246,7 +246,7 @@ describe("owner-only recorded payment receipt source", () => {
     respond({ visit_external_payments: [splitPayment], sale_tax_lines: [saleTax], payment_refunds: [{ ...refund, amount_cents }] });
     const result = await loadOwnerRecordedPaymentReceipt(external);
     if (!result.ok) throw new Error(result.reason);
-    const document = buildRecordedPaymentReceiptDocument(result.payment, identity);
+    const document = buildRecordedPaymentReceiptDocument(result.payment, identity, "000042");
     expect(document.detailRows).toContainEqual({ label: "Amount retained", value: retained, monospace: false });
     expect(document.detailRows).toContainEqual({ label: "Visit tax", value: "$13.00 CAD", monospace: false });
     expect(document.taxDisclaimer).toContain("original visit bill");
