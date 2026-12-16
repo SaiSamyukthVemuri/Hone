@@ -76,7 +76,8 @@ function SmsPreviewList({ previews }: { previews: SmsPreview[] }) {
       <div>
         <h2 className="text-lg font-semibold">What your clients receive</h2>
         <p className="text-sm text-neutral-600">
-          Built the same way as the real texts, with your studio&apos;s name. Links are examples of the real length.
+          Built the same way as the real texts, with your studio&apos;s name. Links are examples of the real length,
+          except that a confirmation for a visit booked, rebooked or rescheduled online has a shorter link today.
           &ldquo;Now&rdquo; is what clients receive today. &ldquo;After the short-link update&rdquo; is what they will
           receive once short links are switched on; if a short link can&apos;t be created for a message, that message is
           sent the way it is now.
