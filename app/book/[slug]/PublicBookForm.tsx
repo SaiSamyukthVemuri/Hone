@@ -22,6 +22,7 @@ import {
 } from "@/lib/booking/availability-history";
 import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
+import { BookingMarketingConsent } from "@/components/booking/BookingMarketingConsent";
 import { REFERRAL_SOURCE_OPTIONS } from "@/lib/booking/referral-source";
 import {
   buildBookingConfirmationCopy,
@@ -33,6 +34,9 @@ import {
   publicBookAppointmentAction,
 } from "./actions";
 import { NewClientWaitlistForm } from "./NewClientWaitlistForm";
+import { requestBookingSignupAction } from "./signup-actions";
+import { FirstVisitBooking } from "./FirstVisitBooking";
+import type { FirstVisitSetup } from "@/lib/booking/first-visit-setup";
 
 type ClientType = "new" | "existing" | null;
 
@@ -51,6 +55,8 @@ type Props = {
   clientPortalEnabled?: boolean;
   returningLogin?: React.ReactNode;
   timeZone?: string;
+  stepsFirst?: boolean;
+  firstVisitSetup?: FirstVisitSetup | null;
 };
 
 type Confirmation = {
@@ -113,6 +119,8 @@ export function PublicBookForm({
   clientPortalEnabled = true,
   returningLogin,
   timeZone,
+  stepsFirst = false,
+  firstVisitSetup = null,
 }: Props) {
   const consultationServices = useMemo(
     () => services.filter((s) => isConsultationService(s)),
@@ -121,8 +129,10 @@ export function PublicBookForm({
   const existingClientServices = services;
 
   const [clientType, setClientType] = useState<ClientType>(null);
+  const [signupSent, setSignupSent] = useState<string | null>(null);
 
   const isNewClient = clientType === "new";
+  const verifyFirst = stepsFirst && isNewClient;
   const waitlistNewClient = isNewClient && newClientAdmission === "waitlist";
   const closedToNewClient = isNewClient && newClientAdmission === "closed";
   const unknownForNewClient = isNewClient && newClientAdmission === "unknown";
@@ -290,15 +300,22 @@ export function PublicBookForm({
     fd.set("name", name);
     fd.set("email", email);
     fd.set("phone", phone);
-    fd.set(
-      "notes",
-      clientType === "existing"
-        ? notes.trim()
-        : combineAreasAndNotes(areasWanted, notes),
-    );
+    if (verifyFirst) {
+      startSubmitting(async () => {
+        try {
+          const sent = await requestBookingSignupAction(fd);
+          if (sent.ok) setSignupSent(sent.message);
+          else setError(sent.error);
+        } finally {
+          submitLockRef.current = false;
+        }
+      });
+      return;
+    }
     fd.set("sms_consent", smsConsent ? "true" : "false");
     fd.set(MARKETING_CONSENT_FIELD, marketingConsent ? "true" : "false");
     fd.set("referral_source", referralSource);
+    fd.set("notes", isNewClient ? combineAreasAndNotes(areasWanted, notes) : notes.trim());
     startSubmitting(async () => {
       let r: Awaited<ReturnType<typeof publicBookAppointmentAction>>;
       try {
@@ -332,6 +349,18 @@ export function PublicBookForm({
   }
 
   const progress = publicBookingProgress(surface, done != null);
+
+  if (signupSent) {
+    return (
+      <div role="status" data-testid="booking-signup-sent" className="flex flex-col gap-3">
+        <h2 className="text-[22px] font-semibold">Check your email</h2>
+        <p className="text-[15px] leading-[1.6]">{signupSent}</p>
+        <p className="text-[13px] text-[#6B6B6B]">
+          The link confirms your email. You then finish your intake and forms before your visit is booked.
+        </p>
+      </div>
+    );
+  }
 
   if (done) {
     return (
@@ -564,6 +593,21 @@ export function PublicBookForm({
           Change
         </button>
       </div>
+    );
+  }
+
+  if (verifyFirst && newClientAdmission === "open" && firstVisitSetup) {
+    return (
+      <FirstVisitBooking
+        slug={slug}
+        studioName={studioName}
+        services={consultationServices}
+        setup={firstVisitSetup}
+        defaultDate={defaultDate}
+        minDate={minDate}
+        maxDate={maxDate}
+        onChangeClientType={() => setClientType(null)}
+      />
     );
   }
 
@@ -840,78 +884,66 @@ export function PublicBookForm({
         />
       </Field>
 
-      <AppointmentSmsConsent
-        studioName={studioName}
-        checked={smsConsent}
-        onChange={setSmsConsent}
-      />
-
-      <div className="text-[14px] leading-[1.5]">
-        <label className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            checked={marketingConsent}
-            onChange={(e) => setMarketingConsent(e.target.checked)}
-            className="mt-1 h-4 w-4 flex-none"
-          />
-          <span>Optional: help this studio measure ad performance.</span>
-        </label>
-        <details className="ml-7 mt-1 text-[12px]" style={{ color: "#6B6B6B" }}>
-          <summary className="cursor-pointer">What does this mean?</summary>
-          <ul className="mt-1 flex list-disc flex-col gap-1 pl-4">
-            <li>
-              The studio may use privacy-safe marketing and analytics tools.
-            </li>
-            <li>Hone does not send clinical or treatment details.</li>
-            <li>You can book even if you leave this unchecked.</li>
-          </ul>
-        </details>
-      </div>
-
-      {clientType === "new" && (
-        <Field
-          label="What areas are you wanting treated?"
-          helperText="For example: upper lip, chin, underarms, bikini line."
-        >
-          <textarea
-            rows={2}
-            value={areasWanted}
-            onChange={(e) => setAreasWanted(e.target.value)}
-            className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
-          />
-        </Field>
+      {!verifyFirst && (
+        <>
+          <AppointmentSmsConsent studioName={studioName} checked={smsConsent} onChange={setSmsConsent} />
+          <BookingMarketingConsent checked={marketingConsent} onChange={setMarketingConsent} />
+        </>
       )}
 
-      <Field label="Anything else?">
-        <textarea
-          rows={3}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
-          style={{ borderBottom: "1px solid #0A0A0A" }}
-        />
-      </Field>
+      {verifyFirst ? (
+        <p className="text-[13px] text-[#6B6B6B]">
+          You can add treatment areas and a note after verifying your email.
+        </p>
+      ) : (
+        <>
+          {isNewClient && (
+            <Field
+              label="What areas are you wanting treated?"
+              helperText="For example: upper lip, chin, underarms, bikini line."
+            >
+              <textarea
+                rows={2}
+                value={areasWanted}
+                onChange={(e) => setAreasWanted(e.target.value)}
+                className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
+                style={{ borderBottom: "1px solid #0A0A0A" }}
+              />
+            </Field>
+          )}
+          <Field label="Anything else?">
+            <textarea
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
+              style={{ borderBottom: "1px solid #0A0A0A" }}
+            />
+          </Field>
+        </>
+      )}
 
-      <Field
-        label="How did you hear about us?"
-        helperText="Optional. Helps the studio understand where new clients come from."
-      >
-        <select
-          name="referral_source"
-          value={referralSource}
-          onChange={(e) => setReferralSource(e.target.value)}
-          className="w-full bg-transparent py-2 text-[16px] outline-none"
-          style={{ borderBottom: "1px solid #0A0A0A" }}
+      {!verifyFirst && (
+        <Field
+          label="How did you hear about us?"
+          helperText="Optional. Helps the studio understand where new clients come from."
         >
-          <option value="">Select an option (optional)</option>
-          {REFERRAL_SOURCE_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-      </Field>
+          <select
+            name="referral_source"
+            value={referralSource}
+            onChange={(e) => setReferralSource(e.target.value)}
+            className="w-full bg-transparent py-2 text-[16px] outline-none"
+            style={{ borderBottom: "1px solid #0A0A0A" }}
+          >
+            <option value="">Select an option (optional)</option>
+            {REFERRAL_SOURCE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
 
       <div className="flex items-center gap-4">
         <button
@@ -924,7 +956,9 @@ export function PublicBookForm({
             letterSpacing: "0.1em",
           }}
         >
-          {submitting ? "Booking…" : "Book appointment"}
+          {verifyFirst
+            ? submitting ? "Sending…" : "Continue with email"
+            : submitting ? "Booking…" : "Book appointment"}
         </button>
         <span role="alert" data-testid="booking-error" className="text-[13px] text-red-600">
           {error ?? ""}

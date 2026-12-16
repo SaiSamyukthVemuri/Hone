@@ -44,6 +44,7 @@ const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
   ["app/(app)/financials/statements/statement-print-view.tsx", 2, "fine"],
   ["app/(app)/global-search-actions.ts", 3, "helper"],
   ["app/api/cron/appointment-reminders/route.ts", 2, "fine"],
+  ["app/book/[slug]/visit/finish/page.tsx", 1, "fine"],
   ["lib/billing/manual-fee-card-view.ts", 1, "fine"],
   ["lib/billing/payment-receipt.ts", 3, "helper"],
   ["lib/billing/payment-receipt-view.ts", 2, "helper"],
@@ -63,6 +64,7 @@ const UNRENDERED_EVIDENCE: Record<string, string> = {
   "app/(app)/calendar/postcare-auto-send.ts": "tests/app/calendar/calendar-communication-preview-name.test.ts (the postcare email renders no client name; the send is pinned to the stored name so preview and send agree)",
 };
 const FINE_REASON: Record<string, string> = {
+  "app/book/[slug]/visit/finish/page.tsx": "reads the stored name only for the existing signature field placeholder. The booking shell shows the shared display name and the signature still requires the name the client types.",
   "lib/billing/manual-fee-card-view.ts": "renders client.name from the eligibility summary, which lib/billing/manual-fee-eligibility.ts now fills with clientDisplayName (preferred, else stored)",
   "app/(app)/financials/statements/statement-print-view.tsx": "renders document.client.name, which the statement document model has already resolved to the display name; the view reads no stored name field itself. The page title is the fixed words \"Client statement\", so the name now appears only through that one resolved value",
   "lib/finance/statement-csv.ts": "writes document.client.name (the model's resolved display name) into the header block only; the file reads no stored name field itself",

@@ -25,6 +25,7 @@ export type OverviewProps = WelcomeProps & {
   hasCardTask?: boolean;
   hasPayment: boolean;
   canBook: boolean | null;
+  visitBookingHref?: string | null;
   hasCare: boolean;
   signedFormsCount: number | null;
   preview?: boolean;
@@ -56,7 +57,7 @@ function PortalAction({ href, preview, children, prominent }: {
 }) {
   const className = prominent ? styles.primaryLink : styles.actionLink;
   if (preview) return <span className={className}>{children}</span>;
-  return <a data-portal-nav href={href} className={className}>{children}<span aria-hidden="true"> →</span></a>;
+  return <a data-portal-nav={href.startsWith("/portal?") ? true : undefined} href={href} className={className}>{children}<span aria-hidden="true"> →</span></a>;
 }
 
 function TaskRow({ task, icon, title, detail, action }: { task: string; icon: PortalIconName; title: string; detail: string; action: ReactNode }) {
@@ -177,7 +178,7 @@ export function PortalOverview(props: OverviewProps) {
                 <p>{props.repeatService.default_duration_minutes} min · Your last service</p>
               </div>}
               <p>{description || (props.canBook === null ? "Booking availability couldn’t load." : "Choose a service and see available times.")}</p>
-              <PortalAction href="/portal?view=booking" preview={preview} prominent>{props.canBook === null ? "View booking" : props.repeatService ? "Book again" : "Find a time"}</PortalAction>
+              <PortalAction href={props.visitBookingHref ?? "/portal?view=booking"} preview={preview} prominent>{props.canBook === null ? "View booking" : props.repeatService ? "Book again" : "Find a time"}</PortalAction>
             </section>
           );
         }

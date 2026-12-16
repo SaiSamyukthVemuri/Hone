@@ -37,6 +37,7 @@ export const GATES: Record<string, RegExp> = {
 export const GATE_EXCEPTIONS: Record<string, string> = {
   "app/book/[slug]/page.tsx": "anonymous public booking page by design: no signed-in actor exists to gate; the studio is resolved from the public slug and no client row is read",
   "app/book/[slug]/waitlist-actions.ts": "anonymous public waitlist join for a NEW client by design: writes through the join RPC and returns only ok or a fixed failure text; rate limited; no existing-client data returned",
+  "app/book/[slug]/first-visit-actions.ts": "anonymous first-visit booking for a NEW client by design: it never takes a client from the browser; the command creates a fresh isolated client (an address already in use is kept only as pending_email, never matched or disclosed) and a booking-scoped session bound to its one hold; rate limited",
   "app/book/[slug]/actions.ts": "anonymous public booking command by design: no signed-in actor exists to gate; it mints the cancellation token of the appointment it creates; existing-client enumeration is closed in the command (reviewed in #1396); rate limited",
   "app/portal/login/actions.ts": "anonymous request for a portal sign-in link by email: pre-proof by definition; it mints a link and returns a neutral response whether or not the email is a client",
   "app/(auth)/login/actions.ts": "pre-session: it authenticates, so there is no actor to gate; it asks whether a pending invitation exists for the typed email and returns only ok or a generic retry",
@@ -47,6 +48,9 @@ export const GATE_EXCEPTIONS: Record<string, string> = {
   "app/api/cron/calendar-sync/route.ts": "the cron secret check (isAuthorizedCronRequest) is inside the helper this route calls first, not in the route file (named by Insurance in final451)",
   "app/actions/demo.ts": "anonymous public demo-request form on Hone's own marketing site by design: no signed-in actor exists; it saves one lead through a service-role-only command and returns only ok or a fixed failure text; rate limited; the operator alert it schedules is never shown to the submitter",
   "app/actions/waitlist.ts": "anonymous public early-access signup on Hone's own marketing site by design: no signed-in actor exists; it saves one address through a service-role-only command and answers ok for a duplicate too, so it never reveals whether an address is already listed; rate limited",
+  "app/book/[slug]/signup-actions.ts": "anonymous request for a first-visit sign-up link by email: pre-proof by definition; it stores a hashed link and returns the same neutral response whether or not the email is a client; rate limited",
+  "app/portal/signup/[token]/actions.ts": "anonymous sign-up link consumption: the hashed token is claimed once by a service-role command that resolves the studio and client; a miss redirects with a generic state",
+  "app/intake/[token]/page.tsx": "token landing page: the intake token proof (verifyIntakeToken) runs inside lib/intake/load-for-token.ts, the only read this page makes",
   "app/portal/logout/actions.ts": "destroys the caller's own portal session only; reads and returns no client data",
 };
 

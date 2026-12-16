@@ -589,7 +589,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/book/[slug]/page.tsx",
     purpose: "Public booking / portal / token-scoped read.",
-    why: "Session-less or portal-session path that cannot satisfy member RLS; the query is explicitly studio/client scoped (see scopeGuard). Service-role reads the tenant-scoped rows.",
+    why: "Session-less or portal-session path that cannot satisfy member RLS; the query is explicitly studio/client scoped (see scopeGuard). A booking quote reads one service from the session’s studio, after the caller validates bookability or resolves that client’s own hold. It looks up only custom-rule names for that client to suppress the list price when a rule applies.",
     scopeGuard: ".eq(\"studio_id\", studio.id)",
   },
   {
@@ -629,7 +629,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "verifyIntakeToken",
   },
   {
-    path: "app/intake/[token]/page.tsx",
+    path: "lib/intake/load-for-token.ts",
     purpose: "Public, unauthenticated token-scoped route/query.",
     why: "No session; the bearer signed/hashed token is verified (verifyIntakeToken) and resolves the exact appointment/intake/portal row. Scope comes from the verified token, so service-role is required.",
     scopeGuard: "verifyIntakeToken",
@@ -1047,6 +1047,66 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Owner-only authoritative amount: read the scoped session's client's custom price.",
     why: "client_pricing is owner-only through the Data API (0303). The loader refuses a non-owner viewer before any read, then reads the studio and client taken from an RLS-scoped row (never an argument) on the service role.",
     scopeGuard: "viewerIsOwner !== true",
+  },
+  {
+    path: "app/book/[slug]/signup-actions.ts",
+    purpose: "Portal V6: request an emailed sign-up link before a first booking.",
+    why: "Anonymous by design and pre-proof. It stores only the hash of a fresh random link token for the studio resolved from the public slug, rate limited, and answers the same whether or not the email is a client. It reads no client row.",
+    scopeGuard: "hashToken(rawToken)",
+  },
+  {
+    path: "app/portal/signup/[token]/actions.ts",
+    purpose: "Portal V6: consume an emailed sign-up link and open a portal session.",
+    why: "The hashed bearer token is claimed once, atomically, by consume_portal_signup_link, which resolves the only studio and client this session may hold. The browser supplies no studio or client id.",
+    scopeGuard: "hashToken(token)",
+  },
+  {
+    path: "app/book/[slug]/visit/page.tsx",
+    purpose: "Portal V6: the signed-in client's booking page.",
+    why: "A portal client has no Supabase auth session, so member RLS returns nothing. Studio and client come from the portal session, and every read is scoped by both.",
+    scopeGuard: '.eq("client_id", clientId)',
+  },
+  {
+    path: "app/book/[slug]/visit/finish/page.tsx",
+    purpose: "Portal V6: the signed-in client's held time, intake and forms.",
+    why: "A portal client has no Supabase auth session, so member RLS returns nothing. Studio and client come from the portal session, and every read is scoped by both.",
+    scopeGuard: '.eq("studio_id", studio.id)',
+  },
+  {
+    path: "app/portal/PortalOpenHoldNotice.tsx",
+    purpose: "Portal V6: show a signed-in client their own open booking hold with a link to finish it.",
+    why: "A portal client has no Supabase auth session. The studio and client come from the portal session; the read is scoped by both and returns only the hold id and the studio slug.",
+    scopeGuard: "loadAnyOpenHold(createAdminClient(), { studioId, clientId })",
+  },
+  {
+    path: "app/book/[slug]/visit/finish/actions.ts",
+    purpose: "Portal V6: submit the client's intake, record the consents still owed, then confirm the held time.",
+    why: "A portal session, or a first-visit booking session bound to one hold, gives studio and client; a first-visit session may act only on its own hold. The intake token is resolved on the server for that client, and the action signs only the templates still owed to that client while that client's own open hold exists.",
+    scopeGuard: "requireBookingAccessForAction",
+  },
+  {
+    path: "app/book/[slug]/first-visit-actions.ts",
+    purpose: "HON-142: a new client lists practitioners and times, then books inline without an email detour.",
+    why: "No session exists yet. The studio comes from the public slug; reads are scoped to that studio and service; the start command creates a fresh isolated client and a booking-scoped session bound to its hold and never accepts a client id from the browser.",
+    scopeGuard: "start_first_visit_booking",
+  },
+  {
+    path: "lib/booking/first-visit-capability.ts",
+    purpose: "HON-142: resolve the booking-scoped session cookie of a new client to its own hold.",
+    why: "A first-visit client has no Supabase auth session. The hashed cookie token selects one session row, which resolves only when it is booking scoped, live, bound to a hold and belongs to an isolated new client of the same studio.",
+    scopeGuard: '.eq("session_token_hash", tokenHash)',
+  },
+  {
+    path: "lib/booking/first-visit-setup.ts",
+    purpose: "HON-142: the live consent forms and booking policies a new client sees before booking.",
+    why: "Read for an anonymous booking page; both reads are scoped to the one studio resolved from the public slug and return only live, active form text and the studio's booking policies.",
+    scopeGuard: '.eq("studio_id", studioId)',
+  },
+  {
+    path: "lib/booking/required-steps.ts",
+    purpose: "Portal V6: which intake and consents a client still owes before booking.",
+    why: "Called only with studio and client from a portal session. Every read is scoped by studio and client.",
+    scopeGuard: '.eq("client_id", clientId)',
   },
   {
     path: "app/(app)/settings/forms/intake-preview/actions.ts",

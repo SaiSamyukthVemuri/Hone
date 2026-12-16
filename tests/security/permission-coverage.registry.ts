@@ -324,6 +324,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     updateConsentTemplateAction: "owner(self)+admin",
     setConsentTemplateStatusAction: "owner(self)+admin",
     setConsentTemplateLiveAction: "owner(self)+admin",
+    setConsentTemplateBookingRequirementAction: "owner(self)+admin",
   },
   "app/(app)/settings/data/actions.ts": {
     exportStudioDataAction: "owner(self)",
@@ -590,6 +591,17 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     fetchNextAvailableDateAction: "not_staff(public_booking)+admin",
     publicBookAppointmentAction: "not_staff(public_booking)+admin",
   },
+  "app/book/[slug]/first-visit-actions.ts": {
+    firstVisitPractitionersAction: "not_staff(public_booking)",
+    firstVisitSlotsAction: "not_staff(public_booking)+admin",
+    startFirstVisitBookingAction: "not_staff(public_booking)+admin",
+  },
+  "app/book/[slug]/signup-actions.ts": {
+    requestBookingSignupAction: "not_staff(public_booking)+admin",
+  },
+  "app/book/[slug]/visit/finish/actions.ts": {
+    finishBookingAction: "not_staff(public_booking)+admin",
+  },
   "app/book/[slug]/waitlist-actions.ts": {
     submitNewClientBookingWaitlistAction: "not_staff(public_booking)",
   },
@@ -608,6 +620,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/intake/[token]/actions.ts": {
     saveIntakeStepAction: "not_staff(token_link)+admin",
     submitIntakeAction: "not_staff(token_link)+admin",
+    submitBookingIntakeAction: "not_staff(token_link)+admin",
   },
   "app/invitation/[token]/actions.ts": {
     loadInvitationAction: "not_staff(token_link)",
@@ -668,6 +681,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     loadPortalRebookSlotsAction: "not_staff(portal)+admin",
     loadPortalRebookNextAvailableAction: "not_staff(portal)+admin",
     bookAnotherAppointmentAction: "not_staff(portal)+admin",
+    loadPortalVisitWeekAction: "not_staff(portal)+admin",
+    holdPortalSlotAction: "not_staff(portal)+admin",
+    releasePortalHoldAction: "not_staff(portal)+admin",
+  },
+  "app/portal/signup/[token]/actions.ts": {
+    verifyPortalSignupAction: "not_staff(portal)+admin",
   },
   "app/portal/verify/[token]/actions.ts": {
     verifyPortalMagicLinkAction: "not_staff(portal)+admin",
@@ -685,6 +704,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "booking_card_requirement_met",
+  "public_booking_practitioner_options_for_service",
+  "start_first_visit_booking",
+  "link_first_visit_to_verified_client",
   "portal_edit_profile",
   "portal_identification_photo",
   "pending_client_id_photo_object_deletions",
@@ -905,6 +928,10 @@ export const RPC_NAMES: readonly string[] = [
   "waive_appointment_fee",
   "whole_session_copy_source_descriptor",
   "write_intake_revision",
+  "consume_portal_signup_link",
+  "create_public_booking_hold",
+  "release_public_booking_hold",
+  "confirm_public_booking_hold",
 ];
 
 // The real EXECUTE privileges of every database command above, read from a migrated database by
@@ -920,6 +947,10 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  booking_card_requirement_met: "--sD",
+  public_booking_practitioner_options_for_service: "--sD",
+  start_first_visit_booking: "--sD",
+  link_first_visit_to_verified_client: "--sD",
   portal_edit_profile: "--sD",
   portal_identification_photo: "--sD",
   pending_client_id_photo_object_deletions: "--sD",
@@ -938,6 +969,10 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   save_client_note_draft: "-u-D",
   set_studio_tax_service_choice: "-u-D",
   sweep_client_note_drafts: "--sD",
+  consume_portal_signup_link: "--sD",
+  create_public_booking_hold: "--sD",
+  release_public_booking_hold: "--sD",
+  confirm_public_booking_hold: "--sD",
   upsert_client_budget_context: "-u-I",
   add_electrolysis_pass: "-u-D",
   admin_accept_pending_invitation: "--sD,--sD",

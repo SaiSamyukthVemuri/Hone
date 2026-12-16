@@ -19,6 +19,7 @@ type Props = OverviewProps & {
   postCare: ReadonlyArray<{ heading: string; text: string }>;
   paymentUnavailable: boolean;
   tasks: ReactNode;
+  openHold?: ReactNode;
   records: ReactNode;
   payment: ReactNode;
   forms: ReactNode;
@@ -47,6 +48,7 @@ export function PortalHomeLayout(props: Props) {
       <PortalViews initialView={props.initialView}
         count={props.upcoming?.length}
         paymentInTasks={props.paymentInTasks}
+        visitBookingHref={props.visitBookingHref}
         header={<>
           <div className={styles.brand}><span className={styles.mark} aria-hidden="true">H</span>
             <div><strong>{studioName}</strong><small>Signed in · {firstName}</small></div>
@@ -60,7 +62,7 @@ export function PortalHomeLayout(props: Props) {
           <small>{props.contactHref.slice(7).split("?")[0]}</small>
         </div>}
         panels={{
-          overview: { label: "Overview", body: <PortalOverview {...props} hasCare={props.hasCare || hasPolicies} /> },
+          overview: { label: "Overview", body: <>{props.openHold}<PortalOverview {...props} hasCare={props.hasCare || hasPolicies} /></> },
           appointments: {
             label: "Appointments",
             body: <div className={styles.stack}>

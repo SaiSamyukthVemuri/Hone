@@ -3,11 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPortalPresentation, type PortalPresentation } from "@/lib/portal/presentation";
 import type { PortalUpcomingAppointment } from "@/lib/portal/queries";
+import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
 const studio = { name: "Harbour Studio", timezone: "America/Toronto", postcareContactEmail: "care@example.test" };
 const validIdentity = { studio, client: { firstName: "Alex" } };
 const visit = { id: "visit-1", serviceName: "Follow-up visit", startsAt: "2026-12-02T01:30:00Z", endsAt: "2026-12-02T02:00:00Z", durationMinutes: 30, manageToken: "test-visit" };
 const template = { id: "consent", title: "Consent to treatment", form_type: "treatment_consent", version: 2, body: "Example body" };
-const signature = { signed_at: "2026-10-01T12:30:00Z", template_id: "consent", template_version: 2, response: "accepted" };
+const signature = { signed_at: "2026-10-01T12:30:00Z", template_id: "consent", template_version: 2, template_hash: buildConsentTemplateSnapshot(template).templateHash, response: "accepted" };
 const data = {
   session: "active" as "active" | "none" | "unavailable",
   identity: validIdentity as typeof validIdentity | undefined | null,
@@ -17,6 +18,7 @@ const data = {
   signatures: new Map([["consent", signature]]) as Map<string, typeof signature> | null,
   activeCard: true as boolean | undefined,
   unread: true,
+  visitBookingHref: null as string | null,
 };
 vi.mock("@/lib/portal/visit-history", () => ({
   getRecentPortalVisits: async () => [{ serviceId: "service", serviceName: "Prior treatment", startsAt: "2026-11-03T14:00:00Z", minutes: 45, status: "completed" }],
@@ -42,7 +44,7 @@ vi.mock("@/lib/portal/queries", () => ({
   getPortalIdentity: async () => data.identity,
   getPortalBookableServices: async () => [{ id: "service" }],
   getPortalBookingReadiness: async () => true,
-  getPortalBookingWindow: async () => ({ timezone: "America/Toronto", publicBookingHorizonMonths: 1 }),
+  getPortalBookingWindow: async () => ({ timezone: "America/Toronto", publicBookingHorizonMonths: 1, visitBookingHref: data.visitBookingHref }),
   getPortalIntakeStatus: async () => ({ kind: "complete" }),
   getPortalMessagesForClient: async () => data.unread ? [{ id: "message", subject: "Studio message", body: "Please review", published_at: "2026-11-30T14:00:00Z", client_reviewed_at: null }] : [],
   getPortalRepliesForClient: async () => [],
@@ -52,6 +54,7 @@ vi.mock("@/lib/portal/queries", () => ({
 vi.mock("@/lib/consent/queries", () => ({
   checkActiveConsentTemplatesForPortal: async () => data.templates === null ? { status: "unavailable" } : { status: "ok", templates: data.templates },
   getLatestSignaturesByTemplateForPortal: async () => data.signatures,
+  getLatestIntakeResponsesForPortal: async () => ({ responses: null }),
 }));
 vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient: async () => data.activeCard === undefined ? undefined : data.activeCard ? { brand: "Visa", last4: "4242", expMonth: 2, expYear: 2030 } : null }));
 vi.mock("@/lib/stripe/studio-publishable-key", () => ({ resolveStudioPublishableKey: async () => ({ ok: false }) }));
@@ -69,6 +72,7 @@ beforeEach(() => {
   data.templates = [template];
   data.activeCard = true;
   data.unread = true;
+  data.visitBookingHref = null;
 });
 describe("production portal renderer", () => {
   it("renders the real appointment in studio time and starts a returning client with their visit", async () => {
@@ -95,9 +99,22 @@ describe("production portal renderer", () => {
     expect(await show("profile")).toContain("Edit client profile");
     expect(await show("notifications")).toContain("Reminder options");
   });
+  it("takes both V6 portal booking entry points to the studio's held visit flow", async () => {
+    data.visitBookingHref = "/book/harbour/visit";
+    const overview = await show();
+    expect(overview.match(/href="\/book\/harbour\/visit"/g)).toHaveLength(2);
+    expect(overview).not.toContain('href="/portal?view=booking"');
+    const booking = await show("booking");
+    expect(booking).toContain('href="/book/harbour/visit"');
+    expect(booking).not.toContain("Booking form");
+  });
+  it("keeps the existing booking form when the studio's hold flow is off", async () => {
+    expect(await show()).toContain('href="/portal?view=booking"');
+    expect(await show("booking")).toContain("Booking form");
+  });
   it("requires the new treatment consent after an earlier version was signed", async () => {
     data.unread = false;
-    data.signatures?.set("consent", { ...signature, template_version: 1 });
+    data.signatures?.set("consent", { ...signature, template_version: 1, template_hash: "earlier-text" });
     const records = await show("records");
     expect(records).toContain("Updated consent required");
     expect(records).toContain("Review and sign");
@@ -118,10 +135,15 @@ describe("production portal renderer", () => {
     expect(unsigned).toContain("Review and sign");
     expect(unsigned).not.toContain("Updated consent required");
   });
-  it.each(["photo_consent", "policy_acknowledgement"])("does not request re-signing a previous %s", async form_type => {
-    data.templates = [{ ...template, form_type }];
-    data.signatures?.set("consent", { ...signature, template_version: 1 });
+  it("does not request re-signing a previous photo_consent", async () => {
+    data.templates = [{ ...template, form_type: "photo_consent" }];
+    data.signatures?.set("consent", { ...signature, template_version: 1, template_hash: "earlier-text" });
     expect(await show("records")).not.toMatch(/Updated consent required|Review and sign/);
+  });
+  it("asks again for a policy_acknowledgement signed at earlier text, as booking does", async () => {
+    data.templates = [{ ...template, form_type: "policy_acknowledgement" }];
+    data.signatures?.set("consent", { ...signature, template_version: 1, template_hash: "earlier-text" });
+    expect(await show("records")).toContain("Review and sign");
   });
   it.each([false,true])("error, empty and unavailable consent remain distinct (classic=%s)", async classic => {
     data.presentation = classic ? null : defaultPortalPresentation();

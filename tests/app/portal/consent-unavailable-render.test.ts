@@ -32,6 +32,7 @@ vi.mock("@/lib/portal/queries", () => ({
 vi.mock("@/lib/consent/queries", () => ({
   checkActiveConsentTemplatesForPortal: async () => ({ status: "unavailable" }),
   getLatestSignaturesByTemplateForPortal: async () => new Map(),
+  getLatestIntakeResponsesForPortal: async () => ({ responses: null }),
 }));
 vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient: async () => ({ id: "card" }) }));
 vi.mock("@/lib/stripe/studio-publishable-key", () => ({ resolveStudioPublishableKey: async () => ({ ok: false, reason: "missing" }) }));

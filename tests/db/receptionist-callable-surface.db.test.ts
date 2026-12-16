@@ -224,6 +224,16 @@ beforeAll(async () => {
   apptId = randomUUID();
   serviceId = (await adminQuery(`insert into public.services (studio_id, name, default_duration_minutes, active, modality) values ($1,'Probe service',30,true,'electrolysis') returning id`, [A.studioId])).rows[0].id as string;
   await adminQuery(
+    `insert into public.client_portal_signup_links (studio_id, token_hash, email_normalized, full_name, expires_at)
+     values ($1, encode(sha256(gen_random_uuid()::text::bytea), 'hex'), $2, 'Synthetic Portal Signup', now() + interval '20 minutes')`,
+    [A.studioId, `portal-signup-${A.studioId}@harness.local`],
+  );
+  await adminQuery(
+    `insert into public.public_booking_holds (studio_id, client_id, service_id, practitioner_id, starts_at, ends_at, expires_at)
+     values ($1, $2, $3, $4, now() + interval '5 days', now() + interval '5 days 30 minutes', now() + interval '20 minutes')`,
+    [A.studioId, A.clientId, serviceId, A.practitionerId],
+  );
+  await adminQuery(
     `insert into public.appointments (id, studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, status, cancellation_token_hash)
      values ($1,$2,$3,$4, now() + interval '3 days', now() + interval '3 days 1 hour', 60, 'confirmed', encode(sha256(gen_random_uuid()::text::bytea), 'hex'))`,
     [apptId, A.studioId, A.practitionerId, A.clientId],

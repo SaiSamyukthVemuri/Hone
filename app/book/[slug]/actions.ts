@@ -324,6 +324,7 @@ export type PublicBookResult =
       error: string;
       code?:
         | "slot_taken"
+        | "booking_steps_required"
         | typeof NEW_CLIENT_WAITLIST_REFUSAL_CODE
         | typeof NEW_CLIENT_ADMISSION_REFUSAL_CODE
         | "invitation_refused"
@@ -393,14 +394,18 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const studio = await getStudioBySlug(slug);
   if (!studio) return { ok: false, error: "Studio not found." };
   if (studioManagesAppointments(studio)) return { ok: false, error: clientOnlineBookingDisabledMessage(studio.name) };
+  const invitationToken = trimmed(formData.get("invitation_token"));
+  const invitationCapability = trimmed(formData.get("invitation_capability"));
+  // Security: on V6 only a new client with both invitation halves continues, to the exact-slot check below.
+  if (studio.booking_steps_v6_enabled === true && !(clientType === "new" && invitationToken && invitationCapability)) {
+    return { ok: false, code: "booking_steps_required", error: "This studio's booking process has changed. Open the studio's booking page to continue." };
+  }
 
   const clientSelfService = clientSelfServicePolicyFromStudio(studio);
   if (clientType === "existing" && !clientSelfService.portal) {
     return { ok: false, error: clientOnlineBookingDisabledMessage(studio.name) };
   }
 
-  const invitationToken = trimmed(formData.get("invitation_token"));
-  const invitationCapability = trimmed(formData.get("invitation_capability"));
   let invitationAuth: BookingAuthorization | null = null;
 
   const invitationPresented = Boolean(invitationToken) || Boolean(invitationCapability);
@@ -453,6 +458,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
           : "invitation_refused",
       };
     }
+  }
+  if (studio.booking_steps_v6_enabled === true && invitationAuth?.kind !== "authorized") {
+    return { ok: false, code: "booking_steps_required", error: "This studio's booking process has changed. Open the studio's booking page to continue." };
   }
 
   const start = new Date(startsAtRaw);

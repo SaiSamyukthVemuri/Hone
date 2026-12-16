@@ -40,7 +40,8 @@ describe("e2e-reuse-build: which files can change the built app", () => {
   it("the outer env that reaches the build is fingerprinted; run-scoped values are not", () => {
     const fp = buildEnvFingerprint({
       NEXT_PUBLIC_X: "1", E2E_SUPABASE_URL: "http://127.0.0.1:1", HONE_PERF_TIMING: "1", CI: "true", GITHUB_ACTIONS: "true",
-      HONE_E2E_PORTAL_RECOVERY_MAILBOX: "random@x", HONE_E2E_REUSE_BUILD: "1", HOME: "/h", PWD: "/p",
+      HONE_E2E_PORTAL_RECOVERY_MAILBOX: "random@x", HONE_E2E_PORTAL_SIGNUP_MAILBOX: "another-random@x",
+      HONE_E2E_REUSE_BUILD: "1", HOME: "/h", PWD: "/p",
     });
     expect(fp.map(([k]) => k)).toEqual(["CI", "E2E_SUPABASE_URL", "GITHUB_ACTIONS", "HONE_PERF_TIMING", "NEXT_PUBLIC_X"]);
   });

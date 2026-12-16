@@ -1,0 +1,432 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Button, buttonClasses } from "@/components/ui/button";
+import { fieldControlClass } from "@/components/ui/field";
+import type { Service } from "@/lib/types/database";
+import type { Slot } from "@/lib/booking/slots";
+import type { FirstVisitConsent, FirstVisitSetup } from "@/lib/booking/first-visit-setup";
+import { addDays } from "@/lib/booking/tz";
+import { monthYearLabel, dayOfMonth } from "@/lib/booking/month-grid";
+import {
+  canShowNextMonth,
+  canShowPreviousMonth,
+  initials,
+  monthCells,
+  monthRange,
+  nextMonth,
+  previousMonth,
+  weekRange,
+  type CalendarView,
+} from "@/lib/booking/first-visit-calendar";
+import {
+  firstVisitPractitionersAction,
+  firstVisitSlotsAction,
+  startFirstVisitBookingAction,
+  type FirstVisitPractitioner,
+} from "./first-visit-actions";
+import { finishBookingAction } from "./visit/finish/actions";
+
+type Props = {
+  slug: string;
+  studioName: string;
+  services: Service[];
+  setup: FirstVisitSetup;
+  defaultDate: string;
+  minDate: string;
+  maxDate: string;
+  onChangeClientType: () => void;
+};
+
+type Booked = { serviceName: string; when: string; manageUrl: string; emailLine: string | null };
+
+const ANY = "any";
+
+function dayLabel(date: string, options: Intl.DateTimeFormatOptions): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d!, 12)).toLocaleDateString(undefined, { ...options, timeZone: "UTC" });
+}
+
+function money(cents: number | null): string | null {
+  if (cents == null || !Number.isFinite(cents) || cents < 0) return null;
+  if (cents === 0) return "Free";
+  return `$${cents % 100 === 0 ? cents / 100 : (cents / 100).toFixed(2)}`;
+}
+
+function Avatar({ name }: { name: string }) {
+  return (
+    <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-subtle,#eeefe9)] text-sm font-semibold">
+      {initials(name)}
+    </span>
+  );
+}
+
+function Tick({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="flex min-h-11 items-start gap-3 text-sm font-normal">
+      <input type="checkbox" className="mt-0.5 h-[17px] w-[17px] accent-[var(--color-accent)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+function ConsentRow({ form, checked, onChange }: { form: FirstVisitConsent; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="border-t border-line pt-3">
+      <details>
+        <summary className="cursor-pointer text-sm font-semibold">{form.title}</summary>
+        <p className="mt-3 whitespace-pre-wrap text-sm">{form.body}</p>
+      </details>
+      <Tick label={`I agree to “${form.title}”.`} checked={checked} onChange={onChange} />
+    </div>
+  );
+}
+
+export function FirstVisitBooking({ slug, studioName, services, setup, defaultDate, minDate, maxDate, onChangeClientType }: Props) {
+  const router = useRouter();
+  const [serviceId, setServiceId] = useState(services[0]?.id ?? "");
+  const [practitioners, setPractitioners] = useState<FirstVisitPractitioner[] | null>(null);
+  const [practitionerChoice, setPractitionerChoice] = useState<string>(ANY);
+  const [view, setView] = useState<CalendarView>("week");
+  const [weekStart, setWeekStart] = useState(defaultDate);
+  const [monthAnchor, setMonthAnchor] = useState(defaultDate);
+  const [date, setDate] = useState(defaultDate);
+  const [days, setDays] = useState<{ date: string; slots: Slot[] }[]>([]);
+  const [slotsState, setSlotsState] = useState<"loading" | "ready" | "failed">("loading");
+  const [picked, setPicked] = useState<Slot | null>(null);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [agreed, setAgreed] = useState<Record<string, boolean>>({});
+  const [policyOk, setPolicyOk] = useState(setup.policyText == null);
+  const [signature, setSignature] = useState("");
+  const [cardSelected] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [booked, setBooked] = useState<Booked | null>(null);
+  const [pending, startPending] = useTransition();
+  const lock = useRef(false);
+
+  const service = services.find((s) => s.id === serviceId) ?? null;
+  const single = practitioners?.length === 1 ? practitioners[0]! : null;
+  const practitionerId = single ? single.id : practitionerChoice === ANY ? null : practitionerChoice;
+  const forms = useMemo(
+    () => [...setup.consents, ...(setup.cardAuthorization && cardSelected ? [setup.cardAuthorization] : [])],
+    [setup, cardSelected],
+  );
+  const intakeNext = setup.intakePolicy === "before_confirmation";
+
+  useEffect(() => {
+    if (!serviceId) return;
+    let live = true;
+    setPractitioners(null);
+    setPractitionerChoice(ANY);
+    void firstVisitPractitionersAction({ slug, serviceId }).then((r) => {
+      if (live) setPractitioners(r.ok ? r.practitioners : []);
+    });
+    return () => {
+      live = false;
+    };
+  }, [slug, serviceId]);
+
+  const range = view === "week" ? weekRange(weekStart, minDate, maxDate) : monthRange(monthAnchor, minDate, maxDate);
+  const rangeKey = range ? `${range.from}:${range.days}` : "none";
+  useEffect(() => {
+    if (!serviceId || practitioners === null || !range) return;
+    let live = true;
+    setSlotsState("loading");
+    void firstVisitSlotsAction({ slug, serviceId, practitionerId, from: range.from, days: range.days }).then((r) => {
+      if (!live) return;
+      if (!r.ok) {
+        setSlotsState("failed");
+        setDays([]);
+        return;
+      }
+      setDays(r.days);
+      setSlotsState("ready");
+      const firstOpen = r.days.find((d) => d.slots.length > 0)?.date;
+      setDate((current) => (r.days.some((d) => d.date === current) ? current : firstOpen ?? r.days[0]?.date ?? current));
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug, serviceId, practitionerId, practitioners, rangeKey]);
+
+  const slots = days.find((d) => d.date === date)?.slots ?? [];
+  const openDates = new Set(days.filter((d) => d.slots.length > 0).map((d) => d.date));
+
+  function pickSlot(slot: Slot) {
+    setPicked(slot);
+    setError(null);
+  }
+
+  function showDate(next: string) {
+    if (next !== date) setPicked(null);
+    setDate(next);
+  }
+
+  function showWeek(next: string) {
+    setPicked(null);
+    setWeekStart(next < minDate ? minDate : next);
+  }
+
+  function showMonth(next: string) {
+    setPicked(null);
+    setMonthAnchor(next);
+  }
+
+  function changeView(next: CalendarView) {
+    if (next !== view) setPicked(null);
+    setView(next);
+    if (next === "month") setMonthAnchor(date);
+    else setWeekStart(date < minDate ? minDate : date);
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (lock.current) return;
+    setError(null);
+    if (!picked || !service) return setError("Pick a time first.");
+    if (!name.trim() || !email.trim() || !phone.trim()) return setError("Please enter your name, email and phone.");
+    if (forms.some((f) => !agreed[f.id]) || !policyOk) return setError("Please check each form to continue.");
+    if (forms.length > 0 && signature.trim().length < 2) return setError("Type your full name to sign.");
+    if (setup.cardPolicy === "required" && !cardSelected) return setError(`${studioName} asks for a card on file to book online.`);
+
+    const fd = new FormData();
+    fd.set("slug", slug);
+    fd.set("service_id", service.id);
+    if (practitionerId) fd.set("practitioner_id", practitionerId);
+    fd.set("starts_at", picked.start);
+    fd.set("name", name.trim());
+    fd.set("email", email.trim());
+    fd.set("phone", phone.trim());
+    fd.set("signature_name", signature.trim());
+    fd.set("card_selected", String(cardSelected));
+    if (setup.policyText) fd.set("policy_accepted", String(policyOk));
+    for (const f of forms) {
+      fd.append("template", `${f.id}:${f.templateHash}`);
+      fd.set(`agree_${f.id}`, "true");
+    }
+    lock.current = true;
+    startPending(async () => {
+      try {
+        const started = await startFirstVisitBookingAction(fd);
+        if (!started.ok) {
+          setError(started.error);
+          if (started.code === "slot_taken") setPicked(null);
+          return;
+        }
+        if (started.intakeNext) {
+          router.push(`/book/${slug}/visit/finish?hold=${started.holdId}`);
+          return;
+        }
+        const confirm = new FormData();
+        confirm.set("holdId", started.holdId);
+        confirm.set("signature_name", signature.trim() || name.trim());
+        confirm.set("policy_accepted", "true");
+        confirm.set("accuracy_confirmed", "true");
+        const done = await finishBookingAction(confirm);
+        if (!done.ok) {
+          setError(done.error);
+          return;
+        }
+        setBooked({
+          serviceName: done.serviceName,
+          when: `${dayLabel(date, { weekday: "long", month: "long", day: "numeric" })} at ${picked.startLabel}`,
+          manageUrl: done.manageUrl,
+          emailLine: done.confirmationEmail && (done.confirmationEmailQueued || done.confirmationEmailStatus === "sent")
+            ? `We're emailing the details to ${done.confirmationEmail}.`
+            : null,
+        });
+      } finally {
+        lock.current = false;
+      }
+    });
+  }
+
+  if (booked) {
+    return (
+      <section className="flex flex-col gap-4 rounded-2xl border border-line bg-white p-6" aria-live="polite">
+        <p className="text-[13px] font-semibold uppercase tracking-wide text-fg-muted">Confirmed</p>
+        <h2 className="text-2xl font-semibold">You&apos;re booked.</h2>
+        <p className="text-sm">
+          {booked.serviceName} on {booked.when}. Nothing was charged today.
+          {booked.emailLine ? ` ${booked.emailLine}` : ""}
+        </p>
+        <Link href={booked.manageUrl} className={buttonClasses({ variant: "primary", className: "self-start" })}>
+          Manage this visit
+        </Link>
+      </section>
+    );
+  }
+
+  const weekDays = range && view === "week" ? Array.from({ length: range.days }, (_, i) => addDays(range.from, i)) : [];
+
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-8" noValidate>
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-[13px] text-fg-muted">Booking your first visit</p>
+        <button type="button" onClick={onChangeClientType} className="text-[13px] underline">Change</button>
+      </div>
+
+      <fieldset className="flex flex-col gap-3">
+        <legend className="mb-2 text-lg font-semibold">Service</legend>
+        {services.map((s) => (
+          <label key={s.id} className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3 ${s.id === serviceId ? "border-fg" : "border-line"}`}>
+            <input type="radio" name="service" className="mt-1" checked={s.id === serviceId} onChange={() => { setServiceId(s.id); setPicked(null); }} />
+            <span className="flex flex-col">
+              <span className="text-sm font-semibold">{s.name}</span>
+              <span className="text-[13px] text-fg-muted">
+                {[`${s.default_duration_minutes} min`, money(s.price_cents)].filter(Boolean).join(" · ")}
+              </span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
+
+      {practitioners === null ? (
+        <p className="text-sm text-fg-muted">Loading practitioners…</p>
+      ) : single ? (
+        <p className="flex items-center gap-3 text-sm"><Avatar name={single.name} /> With {single.name}</p>
+      ) : practitioners.length > 1 ? (
+        <fieldset className="flex flex-col gap-3">
+          <legend className="mb-2 text-lg font-semibold">Practitioner</legend>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {[{ id: ANY, name: "Any available" }, ...practitioners].map((p) => (
+              <label key={p.id} className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border p-3 ${practitionerChoice === p.id ? "border-fg" : "border-line"}`}>
+                <input type="radio" name="practitioner" className="sr-only" checked={practitionerChoice === p.id} onChange={() => { setPractitionerChoice(p.id); setPicked(null); }} />
+                {p.id === ANY ? <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-full border border-line">★</span> : <Avatar name={p.name} />}
+                <span className="text-sm font-semibold">{p.name}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
+
+      <section className="flex flex-col gap-4" aria-labelledby="first-visit-date-heading">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="first-visit-date-heading" className="text-lg font-semibold">
+            {view === "week" ? dayLabel(date, { weekday: "long", month: "long", day: "numeric" }) : monthYearLabel(monthAnchor)}
+          </h2>
+          <div role="group" aria-label="Calendar view" className="inline-flex rounded-lg border border-line p-0.5">
+            {(["week", "month"] as const).map((v) => (
+              <button key={v} type="button" aria-pressed={view === v} onClick={() => changeView(v)} className={`min-h-11 rounded-md px-4 text-sm font-semibold ${view === v ? "bg-fg text-white" : ""}`}>
+                {v === "week" ? "Week" : "Month"}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {view === "week" ? (
+          <div className="flex items-center gap-2">
+            <button type="button" aria-label="Previous week" disabled={weekStart <= minDate} onClick={() => showWeek(addDays(weekStart, -7))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">‹</button>
+            <div className="grid flex-1 grid-cols-7 gap-1">
+              {weekDays.map((d) => (
+                <button key={d} type="button" aria-pressed={d === date} onClick={() => showDate(d)} className={`flex min-h-14 flex-col items-center justify-center rounded-md border text-[13px] ${d === date ? "border-fg font-semibold" : "border-line"} ${openDates.has(d) ? "" : "text-fg-muted"}`}>
+                  <span>{dayLabel(d, { weekday: "short" })}</span>
+                  <span>{dayOfMonth(d)}</span>
+                </button>
+              ))}
+            </div>
+            <button type="button" aria-label="Next week" disabled={addDays(weekStart, 7) > maxDate} onClick={() => showWeek(addDays(weekStart, 7))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">›</button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <button type="button" aria-label="Previous month" disabled={!canShowPreviousMonth(monthAnchor, minDate)} onClick={() => showMonth(previousMonth(monthAnchor))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">‹</button>
+              <button type="button" aria-label="Next month" disabled={!canShowNextMonth(monthAnchor, maxDate)} onClick={() => showMonth(nextMonth(monthAnchor))} className="min-h-11 min-w-11 rounded-md border border-line disabled:opacity-40">›</button>
+            </div>
+            <div className="grid grid-cols-7 gap-1 text-center text-xs text-fg-muted" aria-hidden="true" data-testid="month-weekdays">
+              {monthCells(monthAnchor).slice(0, 7).map(({ date: d }) => <span key={d}>{dayLabel(d, { weekday: "short" })}</span>)}
+            </div>
+            <div className="grid grid-cols-7 gap-1" role="grid" aria-label={monthYearLabel(monthAnchor)}>
+              {monthCells(monthAnchor).map(({ date: d, inMonth }) => {
+                const open = inMonth && openDates.has(d);
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    role="gridcell"
+                    disabled={!open}
+                    aria-selected={d === date}
+                    aria-label={`${dayLabel(d, { weekday: "long", month: "long", day: "numeric" })}${open ? "" : ", no times"}`}
+                    onClick={() => showDate(d)}
+                    className={`min-h-11 rounded-md text-sm ${inMonth ? "" : "invisible"} ${d === date ? "bg-fg text-white" : open ? "border border-line font-semibold" : "text-fg-muted"}`}
+                  >
+                    {dayOfMonth(d)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {slotsState === "loading" ? (
+          <p className="text-sm text-fg-muted">Loading times…</p>
+        ) : slotsState === "failed" ? (
+          <p className="text-sm">We couldn&apos;t load times. Please try again.</p>
+        ) : openDates.size === 0 ? (
+          <p className="text-sm">No times are open {view === "week" ? "this week" : "this month"}. Try the next {view}.</p>
+        ) : slots.length === 0 ? (
+          <p className="text-sm">No times on this day. Choose a highlighted day.</p>
+        ) : (
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4" role="group" aria-label="Available times">
+            {slots.map((s) => (
+              <button key={s.start} type="button" aria-pressed={picked?.start === s.start} onClick={() => pickSlot(s)} className={`min-h-11 rounded-md border text-sm ${picked?.start === s.start ? "border-fg bg-fg text-white" : "border-line"}`}>
+                {s.startLabel}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {picked ? (
+        <section className="flex flex-col gap-4" aria-labelledby="first-visit-details-heading">
+          <h2 id="first-visit-details-heading" className="text-lg font-semibold">Your details</h2>
+          <label className="text-[13px] font-semibold">Full name
+            <input className={fieldControlClass({ className: "mt-1.5 font-normal" })} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} />
+          </label>
+          <label className="text-[13px] font-semibold">Email
+            <input type="email" className={fieldControlClass({ className: "mt-1.5 font-normal" })} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} />
+          </label>
+          <label className="text-[13px] font-semibold">Phone
+            <input type="tel" className={fieldControlClass({ className: "mt-1.5 font-normal" })} autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={40} />
+          </label>
+
+          {setup.cardPolicy !== "disabled" ? (
+            <div className="border-t border-line pt-3 text-sm" data-testid="first-visit-card-slot">
+              {setup.cardPolicy === "required"
+                ? `${studioName} asks for a card on file. Adding a card online is not available yet.`
+                : "Adding a card online is not available yet. You can add one at your visit."}
+            </div>
+          ) : null}
+
+          {forms.map((f) => (
+            <ConsentRow key={f.id} form={f} checked={!!agreed[f.id]} onChange={(v) => setAgreed((a) => ({ ...a, [f.id]: v }))} />
+          ))}
+          {setup.policyText ? (
+            <div className="border-t border-line pt-3">
+              <details>
+                <summary className="cursor-pointer text-sm font-semibold">Booking policy</summary>
+                <p className="mt-3 whitespace-pre-wrap text-sm">{setup.policyText}</p>
+              </details>
+              <Tick label="I accept the studio's booking policy." checked={policyOk} onChange={setPolicyOk} />
+            </div>
+          ) : null}
+          {forms.length > 0 ? (
+            <label className="text-[13px] font-semibold">Type your name to sign
+              <input className={fieldControlClass({ className: "mt-1.5 font-normal" })} autoComplete="name" placeholder={name || "Your full name"} value={signature} onChange={(e) => setSignature(e.target.value)} maxLength={200} />
+            </label>
+          ) : null}
+
+          <Button type="submit" variant="primary" pending={pending}>
+            {intakeNext ? "Continue to intake" : "Book appointment"}
+          </Button>
+        </section>
+      ) : null}
+      <span role="alert" className="text-sm text-danger-fg">{error ?? ""}</span>
+    </form>
+  );
+}

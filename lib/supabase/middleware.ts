@@ -73,6 +73,7 @@ export async function updateSession(request: NextRequest) {
     pathname === "/portal/login" ||
     pathname === "/portal/profile-photo" ||
     pathname.startsWith("/portal/verify/") ||
+    /^\/portal\/signup\/[^/]+$/.test(pathname) ||
     /^\/portal\/documents\/(consent|intake|receipt)\/[^/]+$/.test(pathname) ||
     pathname.startsWith("/reschedule/") ||
     pathname.startsWith("/calendar-feed/") ||

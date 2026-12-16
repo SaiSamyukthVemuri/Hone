@@ -53,6 +53,19 @@ describe("signed-out redirect", () => {
     expect((res.headers.get("set-cookie") ?? "").includes("hone_return_to")).toBe(false);
   });
 });
+describe("the emailed portal signup link is public by exact shape", () => {
+  const redirectsToLogin = (res: Response) => res.status >= 300 && res.status < 400 && new URL(res.headers.get("location") ?? "/", ORIGIN).pathname === "/login";
+  const token = "a".repeat(43);
+  it("a signed-out new client can open /portal/signup/<token>", async () => {
+    expect(redirectsToLogin(await updateSession(req(`/portal/signup/${token}`)))).toBe(false);
+  });
+  it.each(["/portal/signup", `/portal/signupx/${token}`, `/portal/signup/${token}/extra`])(
+    "%s is NOT public: a signed-out request is redirected to /login",
+    async (path) => {
+      expect(redirectsToLogin(await updateSession(req(path)))).toBe(true);
+    },
+  );
+});
 describe("the portal profile photo is admitted to the portal realm by exact path", () => {
   const redirectsToLogin = (res: Response) => res.status >= 300 && res.status < 400 && new URL(res.headers.get("location") ?? "/", ORIGIN).pathname === "/login";
   it("/portal/profile-photo reaches its own portal-session check", async () => {

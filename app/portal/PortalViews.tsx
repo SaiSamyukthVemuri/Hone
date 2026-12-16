@@ -27,7 +27,7 @@ function viewFor(value: unknown, panels: Panels): View {
   return VIEWS.find(view => value === view && panels[view]) ?? "overview";
 }
 
-export function PortalViews({ initialView, panels, header, greeting, contact, count, paymentInTasks }: {
+export function PortalViews({ initialView, panels, header, greeting, contact, count, paymentInTasks, visitBookingHref }: {
   initialView?: string | string[];
   panels: Panels;
   header?: ReactNode;
@@ -35,6 +35,7 @@ export function PortalViews({ initialView, panels, header, greeting, contact, co
   contact?: ReactNode;
   count?: number;
   paymentInTasks?: boolean;
+  visitBookingHref?: string | null;
 }) {
   const initial = viewFor(initialView, panels);
   const [view, setView] = useState(initial);
@@ -97,7 +98,8 @@ export function PortalViews({ initialView, panels, header, greeting, contact, co
       {header && <header className={styles.mast}>
         <div className={styles.wrap}>
           {header}
-          {panels.booking && <a className={styles.primaryLink} data-portal-nav href={view === "booking" ? "/portal" : "/portal?view=booking"}>
+          {panels.booking && <a className={styles.primaryLink} data-portal-nav={view === "booking" || !visitBookingHref ? true : undefined}
+            href={view === "booking" ? "/portal" : visitBookingHref ?? "/portal?view=booking"}>
             <Icon name={view === "booking" ? "overview" : "booking"} />
             {view === "booking" ? "My portal" : panels.booking.label}
           </a>}

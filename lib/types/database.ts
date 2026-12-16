@@ -56,6 +56,9 @@ export type Studio = {
     | 11
     | 12;
   public_practitioner_choice_enabled?: boolean;
+  booking_steps_v6_enabled?: boolean;
+  booking_card_policy?: "disabled" | "optional" | "required";
+  booking_intake_policy?: "before_confirmation" | "after_booking" | "not_requested";
   birthday_reminder_color: BirthdayReminderColor;
   postcare_aftercare_text: string | null;
   postcare_warning_signs_text: string | null;
@@ -417,6 +420,7 @@ export type ConsentFormTemplate = {
   version: number;
   status: ConsentTemplateStatus;
   is_live: boolean;
+  booking_requirement?: "before_booking" | "after_booking" | "not_requested" | null;
   created_by_practitioner_id: string | null;
   created_at: string;
   updated_at: string;
@@ -526,11 +530,17 @@ export type Client = {
   created_by: string | null;
   archived_at: string | null;
   archived_by: string | null;
+  awaiting_first_booking: boolean;
   sms_consent_at: string | null;
   sms_consent_source: "public_booking" | "practitioner" | "import" | null;
   sms_opted_out_at: string | null;
   sms_opt_out_source: "twilio_stop" | "practitioner" | null;
   normalized_email: string | null;
+  pending_email?: string | null;
+  first_visit_isolated_at?: string | null;
+  first_visit_match_client_id?: string | null;
+  first_visit_linked_client_id?: string | null;
+  first_visit_linked_at?: string | null;
 
   portrait_image_id: string | null;
 };
