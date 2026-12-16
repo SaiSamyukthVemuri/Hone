@@ -65,7 +65,7 @@ describe("move actions: closed outcome mapping, no raw error leak", () => {
   const c = code(ACTIONS);
   it("maps a 23P01 exclusion violation to safe conflict copy", () => {
     expect(c).toMatch(/["']23P01["']/);
-    expect(c).toMatch(/That time is no longer available/);
+    expect(c).toMatch(/This time overlaps another appointment or a block/);
   });
   it("stale + no_change carry their specific copy", () => {
     expect(c).toMatch(/changed in another window/);

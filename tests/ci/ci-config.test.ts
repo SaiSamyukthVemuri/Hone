@@ -2,19 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import * as untypedBrowserGroups from "../../scripts/browser-groups.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // Real-time bound, intrinsic: these cases spawn real `git`/`node` subprocesses
 // and scan the checkout, which measured 5-11 s each on a loaded host against
@@ -2689,7 +2688,7 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   });
 
   it("controls 5 and 6: the enumeration takes every .yml and .yaml, and nothing else", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-workflow-universe-"));
+    const dir = makeTmpDir("hone-workflow-universe-");
     try {
       writeFileSync(path.join(dir, "b.yml"), "name: B\n", "utf8");
       writeFileSync(path.join(dir, "a.yaml"), "name: A\n", "utf8");
@@ -2714,7 +2713,7 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   // Nothing in this file names security.yaml as a member of the universe — it
   // is enrolled by existing, which is the whole contract.
   it("a workflow is enrolled in every guard merely by existing in the directory", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-workflow-enrol-"));
+    const dir = makeTmpDir("hone-workflow-enrol-");
     try {
       for (const [name, body] of WORKFLOWS) writeFileSync(path.join(dir, name), body, "utf8");
       expect(supplyChainViolations(readWorkflowDir(dir)), "the copy must start GREEN").toEqual([]);
@@ -3004,7 +3003,7 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   });
 
   it("control 7: a future .yaml with a secrets reference is refused by existing", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-workflow-secret-"));
+    const dir = makeTmpDir("hone-workflow-secret-");
     try {
       for (const [name, body] of WORKFLOWS) writeFileSync(path.join(dir, name), body, "utf8");
       expect(supplyChainViolations(readWorkflowDir(dir)), "the copy must start GREEN").toEqual([]);
@@ -3162,7 +3161,7 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   }
 
   it("expression control 8: the adversarial form is refused in a future .yaml by existing", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-workflow-adversarial-"));
+    const dir = makeTmpDir("hone-workflow-adversarial-");
     try {
       for (const [name, body] of WORKFLOWS) writeFileSync(path.join(dir, name), body, "utf8");
       expect(supplyChainViolations(readWorkflowDir(dir)), "the copy must start GREEN").toEqual([]);
@@ -3288,7 +3287,7 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
   const verification = String(native.run).match(/node --input-type=module <<'NODE'\n([\s\S]*?)\nNODE/)!;
   function check(report: unknown): string {
     if (!verification) throw new Error("native verification program missing");
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-native-report-"));
+    const dir = makeTmpDir("hone-native-report-");
     const file = path.join(dir, "results.json");
     try {
       writeFileSync(file, JSON.stringify(report));
