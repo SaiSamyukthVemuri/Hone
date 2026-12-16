@@ -143,6 +143,24 @@ describe("a signed event settles Hone's own pending card refund from Stripe's cu
     expect(rpcNames()).toEqual(["finish_payment_refund"]);
   });
 
+  it("ignores the same charge's failed legacy mirror and still settles the new partial refund", async () => {
+    S.rows.set("legacy", { ...baseRow(), id: "legacy", legacy: true, status: "failed", stripe_refund_id: "re_old" });
+    const event = evt();
+    expect(await settleHoneRefundFromEvent({ attemptId: "att-1", event, refund: stripeRefund({ id: "re_old", metadata: {} }) })).toBe("not_hone");
+    expect(S.retrieve).not.toHaveBeenCalled();
+    expect(S.rpc).not.toHaveBeenCalled();
+    expect(S.alerts).toEqual([]);
+    S.retrieve.mockResolvedValue(stripeRefund());
+    expect(await settleHoneRefundFromEvent({ attemptId: "att-1", event, refund: stripeRefund() })).toBe("succeeded");
+    expect(S.alerts).toEqual([]);
+  });
+
+  it("still alerts on a legacy refund linked to a different attempt", async () => {
+    S.rows.set("legacy", { ...baseRow(), id: "legacy", attempt_id: "other", legacy: true, stripe_refund_id: "re_old" });
+    expect(await settleHoneRefundFromEvent({ attemptId: "att-1", event: evt(), refund: stripeRefund({ id: "re_old", metadata: {} }) })).toBe("refused");
+    expect(S.alerts).toHaveLength(1);
+  });
+
   it("an event with no Hone metadata finds the row by its stored Stripe id", async () => {
     S.rows.get(ROW_ID)!.stripe_refund_id = "re_1";
     S.retrieve.mockResolvedValue(stripeRefund());

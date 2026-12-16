@@ -49,6 +49,7 @@ export async function settleHoneRefundFromEvent(args: { attemptId: string; event
   if (hasMeta && !UUID.test(meta)) return refuse(event, attemptId, refund.id, null, "metadata_not_a_refund_row");
   const row = await readRow(hasMeta ? meta : null, refund.id);
   if (!row) return hasMeta ? refuse(event, attemptId, refund.id, meta, "unknown_refund_row") : "not_hone";
+  if (row.legacy && !hasMeta && row.attempt_id === attemptId && row.stripe_refund_id === refund.id) return "not_hone";
   if (row.attempt_id !== attemptId || row.legacy || row.source !== "hone") return refuse(event, attemptId, refund.id, row.id, "row_not_this_payment");
   if (row.status !== "pending_stripe") return "already_settled";
   if (row.stripe_refund_id !== null && row.stripe_refund_id !== refund.id) return refuse(event, attemptId, refund.id, row.id, "stored_refund_mismatch");
