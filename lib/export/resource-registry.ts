@@ -1865,6 +1865,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The platform's versioned consent wording. The text a client agreed to is identified by version and hash on the consent rows.",
   },
+  first_visit_card_attempts: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "0472 setup bindings tie one held booking to the current card authorization and connected account. They contain internal verification identifiers, not charges or payment records.",
+  },
   public_booking_holds: {
     kind: "pending",
     ticket: "TRUTH-01B",

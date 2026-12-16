@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import FirstVisitCardField from "@/components/booking/FirstVisitCardField";
+import type { FirstVisitCardFieldHandle } from "@/lib/booking/card-slot-contract";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, buttonClasses } from "@/components/ui/button";
@@ -102,7 +104,13 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
   const [agreed, setAgreed] = useState<Record<string, boolean>>({});
   const [policyOk, setPolicyOk] = useState(setup.policyText == null);
   const [signature, setSignature] = useState("");
-  const [cardSelected] = useState(false);
+  const cardRef = useRef<FirstVisitCardFieldHandle>(null);
+  const [cardSelected, setCardSelected] = useState(setup.cardPolicy === "required");
+  const [cardComplete, setCardComplete] = useState(false);
+  const reservation = useRef<{
+    key: string;
+    result: Extract<Awaited<ReturnType<typeof startFirstVisitBookingAction>>, { ok: true }>;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [booked, setBooked] = useState<Booked | null>(null);
   const [pending, startPending] = useTransition();
@@ -194,6 +202,8 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     if (forms.length > 0 && signature.trim().length < 2) return setError("Type your full name to sign.");
     if (setup.cardPolicy === "required" && !cardSelected) return setError(`${studioName} asks for a card on file to book online.`);
 
+    if (cardSelected && (!setup.cardConnection || !cardRef.current)) return setError("Card setup is unavailable. Please contact the studio.");
+    if (cardSelected && !cardComplete) return setError("Complete the card details before continuing.");
     const fd = new FormData();
     fd.set("slug", slug);
     fd.set("service_id", service.id);
@@ -212,11 +222,22 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     lock.current = true;
     startPending(async () => {
       try {
-        const started = await startFirstVisitBookingAction(fd);
+        const key = JSON.stringify(Array.from(fd.entries()));
+        const held = reservation.current;
+        const started = held && held.key === key && Date.parse(held.result.expiresAt) > Date.now()
+          ? held.result : await startFirstVisitBookingAction(fd);
         if (!started.ok) {
           setError(started.error);
           if (started.code === "slot_taken") setPicked(null);
           return;
+        }
+        reservation.current = { key, result: started };
+        if (cardSelected) {
+          const saved = await cardRef.current?.confirm(started.holdId);
+          if (!saved?.ok) {
+            setError(saved?.message ?? "Card setup was interrupted. Try again.");
+            return;
+          }
         }
         if (started.intakeNext) {
           router.push(`/book/${slug}/visit/finish?hold=${started.holdId}`);
@@ -240,6 +261,8 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
             ? `We're emailing the details to ${done.confirmationEmail}.`
             : null,
         });
+      } catch {
+        setError("We couldn’t verify the result. Check your appointment before retrying.");
       } finally {
         lock.current = false;
       }
@@ -397,9 +420,20 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
 
           {setup.cardPolicy !== "disabled" ? (
             <div className="border-t border-line pt-3 text-sm" data-testid="first-visit-card-slot">
-              {setup.cardPolicy === "required"
-                ? `${studioName} asks for a card on file. Adding a card online is not available yet.`
-                : "Adding a card online is not available yet. You can add one at your visit."}
+              {setup.cardConnection ? (
+                <FirstVisitCardField
+                  ref={cardRef}
+                  policy={setup.cardPolicy}
+                  disabled={pending}
+                  {...setup.cardConnection}
+                  onChange={({ selected, complete }) => {
+                    setCardSelected(selected);
+                    setCardComplete(complete);
+                  }}
+                />
+              ) : setup.cardPolicy === "required"
+                ? "Card setup is unavailable. Please contact the studio to book."
+                : "You can add a card at your visit."}
             </div>
           ) : null}
 

@@ -62,6 +62,9 @@ export function formsToSign(
     }),
   );
   const forms = [...setup.consents];
+  if (request.cardSelected && (setup.cardPolicy === "disabled" || !setup.cardAuthorization)) {
+    return { ok: false, error: FIRST_VISIT_FORMS_CHANGED };
+  }
   if (setup.cardAuthorization && request.cardSelected) forms.push(setup.cardAuthorization);
   if (setup.cardPolicy === "required" && !request.cardSelected) return { ok: false, error: "Please add a card to book." };
   if (forms.some((t) => agreed.get(t.id) !== t.templateHash)) return { ok: false, error: FIRST_VISIT_FORMS_CHANGED };

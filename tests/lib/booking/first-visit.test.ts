@@ -88,6 +88,13 @@ describe("forms a first visit signs", () => {
     expect(formsToSign(agreed, setup({ cardPolicy: "required" }), { signatureName: "Synthetic Client", cardSelected: false }))
       .toEqual({ ok: false, error: "Please add a card to book." });
   });
+  it("refuses a selected card if the policy or active authorization changed", () => {
+    for (const changed of [setup({ cardAuthorization: null }), setup({ cardPolicy: "disabled" })]) {
+      const result = formsToSign(fd({ template: ["t1:h1", "t2:h2"], agree_t1: "true", agree_t2: "true" }),
+        changed, { signatureName: "Synthetic Client", cardSelected: true });
+      expect(result.ok).toBe(false);
+    }
+  });
   it("needs a typed signature when there is anything to sign", () => {
     expect(formsToSign(fd({ template: ["t1:h1"], agree_t1: "true" }), setup(), { signatureName: "S", cardSelected: false }).ok).toBe(false);
   });

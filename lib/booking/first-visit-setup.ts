@@ -13,6 +13,7 @@ import {
 export type FirstVisitConsent = Pick<BookingConsentTemplate, "id" | "title" | "body" | "form_type" | "templateHash">;
 
 export type FirstVisitSetup = {
+  cardConnection?: { stripeAccountId: string; publishableKey: string };
   consents: FirstVisitConsent[];
   cardAuthorization: FirstVisitConsent | null;
   cardPolicy: BookingCardPolicy;

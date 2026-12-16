@@ -122,20 +122,53 @@ describe("link_first_visit_to_verified_client", () => {
   it("leaves a first visit with a stored payment-provider customer on its isolated client", async () => {
     const s = await start(existingEmail);
     const c = await confirm(s);
-    const acct = `acct_fvl_${randomUUID().slice(0, 8)}`;
-    await adminQuery(`insert into public.studio_payment_settings (studio_id, stripe_account_id, stripe_livemode) values ($1,$2,false)`, [B.studioId, acct]);
-    await adminQuery(
-      `insert into public.client_stripe_customers (client_id, studio_id, stripe_account_id, stripe_livemode, stripe_customer_id) values ($1,$2,$3,false,$4)`,
-      [s.client_id, B.studioId, acct, `cus_fvl_${randomUUID().slice(0, 8)}`],
-    );
-    try {
-      expect(await link(existing)).toEqual([{ isolated_client_id: s.client_id, result: "needs_staff" }]);
-      expect(await clientRow(s.client_id!)).toMatchObject({ linked: false, archived: false });
-      const appt = await adminQuery(`select client_id from public.appointments where id = $1`, [c.appointment_id]);
-      expect(appt.rows).toEqual([{ client_id: s.client_id }]);
-    } finally {
-      await adminQuery(`delete from public.client_stripe_customers where client_id = $1`, [s.client_id]);
-    }
+    expect(c.result).toBe("created");
+    const client = s.client_id!;
+    const rollback = new Error("discard synthetic setup binding");
+    await expect(adminTx(async (q) => {
+      const studio = B.studioId;
+      const account = "acct_" + hash64().slice(0, 16);
+      const customer = "cus_" + hash64().slice(0, 16);
+      const template = (await q(
+        `insert into public.consent_form_templates (studio_id,title,body,form_type,version,status,is_live)
+         values ($1,'Test','Body','card_authorization',1,'active',true) returning id`, [studio],
+      )).rows[0].id;
+      const signature = (await q(
+        `insert into public.client_consent_signatures
+         (studio_id,client_id,template_id,template_title_snapshot,template_body_snapshot,template_version,template_hash,signature_name,response)
+         values ($1,$2,$3,'Test','Body',1,encode(sha256(convert_to($4,'UTF8')),'hex'),'Test Client','accepted') returning id`,
+        [studio, client, template, "Test\n---\nBody\n---\n1"],
+      )).rows[0].id;
+      await q(
+        `insert into public.studio_payment_settings
+         (studio_id,stripe_account_id,stripe_account_status,stripe_charges_enabled,stripe_payouts_enabled,stripe_livemode)
+         values ($1,$2,'enabled',true,true,false)`, [studio, account],
+      );
+      await q(
+        `insert into public.first_visit_card_attempts (hold_id,studio_id,client_id,signature_id,settings_id,account_digest,stripe_livemode)
+         select $1,$2,$3,$4,id,sha256(convert_to(stripe_account_id,'UTF8')),false from public.studio_payment_settings
+          where studio_id=$2 and stripe_account_id=$5`, [s.hold_id, studio, client, signature, account],
+      );
+      await q(
+        `insert into public.client_stripe_customers (client_id,studio_id,stripe_account_id,stripe_livemode,stripe_customer_id)
+         values ($1,$2,$3,false,$4)`, [client, studio, account, customer],
+      );
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const outcome = await q("select * from public.link_first_visit_to_verified_client($1,$2)", [studio, existing]);
+        expect(outcome.rows).toEqual([{ isolated_client_id: client, result: "needs_staff" }]);
+        const evidence = await q(
+          `select a.client_id, sc.stripe_customer_id, f.signature_id
+             from public.appointments a join public.clients c on c.id=a.client_id
+             join public.client_stripe_customers sc on sc.client_id=c.id
+             join public.first_visit_card_attempts f on f.client_id=c.id
+             join public.client_consent_signatures sig on sig.id=f.signature_id and sig.client_id=c.id
+            where a.id=$1 and f.hold_id=$2 and c.archived_at is null and c.first_visit_linked_client_id is null`,
+          [c.appointment_id, s.hold_id],
+        );
+        expect(evidence.rows).toEqual([{ client_id: client, stripe_customer_id: customer, signature_id: signature }]);
+      }
+      throw rollback;
+    })).rejects.toBe(rollback);
   });
 
   it("links a later visit to a client the inline flow created, once that client signs in verified", async () => {

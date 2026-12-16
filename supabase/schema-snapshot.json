@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 329,
+    "count": 330,
     "last": "0499_atomic_tax_availability.sql",
-    "sha256": "f1990e9b1684600f3b628aa7fc1d29feb0c701cbb972a32895f44e55532f8bc2"
+    "sha256": "e432f51322d66269aaea90f67b830bffbc259bfe2a5b420356a47a684ac5ddbe"
   },
   "public": {
     "tables": [
@@ -65,6 +65,7 @@
       "electrolysis_entries",
       "email_outbound_messages",
       "email_provider_events",
+      "first_visit_card_attempts",
       "google_oauth_states",
       "import_batches",
       "imported_treatment_memories",
@@ -254,6 +255,7 @@
       "claim_conversion_delivery",
       "claim_email_provider_events",
       "claim_email_send",
+      "claim_first_visit_stripe_customer",
       "claim_manual_fee_charge_attempt",
       "claim_new_client_waitlist_entries",
       "claim_new_client_waitlist_entries_ordered",
@@ -347,6 +349,7 @@
       "create_treatment_image_metadata",
       "create_waitlist_invitation_batch",
       "create_waitlist_public_appointment",
+      "current_first_visit_card_signature",
       "current_privacy_version",
       "current_terms_version",
       "dashboard_attention_events_immutable",
@@ -397,6 +400,7 @@
       "find_recurring_break_conflict",
       "find_scoped_calendar_conflict",
       "finish_payment_refund",
+      "first_visit_card_scope",
       "flag_payment_refund_review",
       "freeze_platform_lead_alert_message",
       "get_appointment_payment_display",
@@ -640,6 +644,7 @@
       "reschedule_appointment_v2",
       "reschedule_appointment_v3",
       "reserve_client_id_photo_path",
+      "reserve_first_visit_card",
       "resolve_active_studio_sms_sender",
       "resolve_delivery_incident",
       "resolve_double_charge_incident",

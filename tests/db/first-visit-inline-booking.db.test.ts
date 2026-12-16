@@ -119,6 +119,82 @@ describe("owner booking policies", () => {
     expect(await steps(otherClient)).toBeNull();
   });
 
+  it("uses the current hold for optional selection and permits a verified portal method only on the ordinary path", async () => {
+    const token = hash64();
+    const first = await start({ token });
+    const retry = await start({ previous: token, at: startsAt(5, 14) });
+    expect(retry.result).toBe("reused");
+    const client = retry.client_id;
+    expect(client).toBe(first.client_id);
+    const rollback = new Error("discard synthetic payment records");
+    await expect(adminTx(async (q) => {
+      const studio = B.studioId;
+      const account = "acct_" + hash64().slice(0, 16);
+      const customer = "cus_" + hash64().slice(0, 16);
+      const guard = async () => (await q(
+        "select public.booking_card_requirement_met($1,$2,null) as ok", [studio, client],
+      )).rows[0].ok;
+      await q("update public.studios set booking_card_policy='optional' where id=$1", [studio]);
+      const template = (await q(
+        `insert into public.consent_form_templates (studio_id,title,body,form_type,version,status,is_live)
+         values ($1,'Test','Body','card_authorization',1,'active',true) returning id`, [studio],
+      )).rows[0].id;
+      const signature = (await q(
+        `insert into public.client_consent_signatures
+         (studio_id,client_id,template_id,template_title_snapshot,template_body_snapshot,template_version,template_hash,signature_name,response)
+         values ($1,$2,$3,'Test','Body',1,encode(sha256(convert_to($4,'UTF8')),'hex'),'Test Client','accepted') returning id`,
+        [studio, client, template, "Test\n---\nBody\n---\n1"],
+      )).rows[0].id;
+      await q(
+        `insert into public.studio_payment_settings
+         (studio_id,stripe_account_id,stripe_account_status,stripe_charges_enabled,stripe_payouts_enabled,stripe_livemode)
+         values ($1,$2,'enabled',true,true,false)`, [studio, account],
+      );
+      await q(
+        `insert into public.first_visit_card_attempts (hold_id,studio_id,client_id,signature_id,settings_id,account_digest,stripe_livemode)
+         select $1,$2,$3,$4,id,sha256(convert_to(stripe_account_id,'UTF8')),false from public.studio_payment_settings
+          where studio_id=$2 and stripe_account_id=$5`, [first.hold_id, studio, client, signature, account],
+      );
+      expect(await guard()).toBe(true);
+      await q("update public.studios set booking_card_policy='required' where id=$1", [studio]);
+      expect(await guard()).toBe(false);
+      await q(
+        `insert into public.client_stripe_customers (client_id,studio_id,stripe_account_id,stripe_livemode,stripe_customer_id)
+         values ($1,$2,$3,false,$4)`, [client, studio, account, customer],
+      );
+      await q(
+        `insert into public.client_payment_methods
+         (studio_id,client_id,stripe_account_id,stripe_livemode,stripe_customer_id,stripe_payment_method_id,
+          stripe_setup_intent_id,brand,last4,exp_month,exp_year,status,card_authorization_signature_id)
+         values ($1,$2,$3,false,$4,$5,$6,'visa','4242',12,2035,'active',$7)`,
+        [studio, client, account, customer, "pm_" + hash64(), "seti_" + hash64(), signature],
+      );
+      expect(await guard()).toBe(false);
+      await q("update public.clients set pending_email=null, first_visit_isolated_at=null where studio_id=$1 and id=$2", [studio, client]);
+      expect(await guard()).toBe(true);
+      await q("update public.consent_form_templates set version=2 where id=$1", [template]);
+      expect(await guard()).toBe(false);
+      throw rollback;
+    })).rejects.toBe(rollback);
+  });
+
+  it("binds the null-hold confirmation path to the single current hold and rejects a different hold", async () => {
+    const r = await start();
+    expect(r.result).toBe("created");
+    const guard = async (id: string | null) => (await adminQuery(
+      "select public.booking_card_requirement_met($1,$2,$3) as allowed",
+      [B.studioId, r.client_id, id],
+    )).rows[0].allowed;
+    expect(await guard(null)).toBe(true);
+    expect(await guard(randomUUID())).toBe(false);
+    await adminQuery("update public.studios set booking_card_policy='required' where id=$1", [B.studioId]);
+    expect(await guard(null)).toBe(false);
+    expect(await guard(r.hold_id)).toBe(false);
+    await adminQuery("update public.studios set booking_card_policy='disabled' where id=$1", [B.studioId]);
+    await adminQuery("update public.public_booking_holds set released_at=now() where id=$1", [r.hold_id]);
+    expect(await guard(null)).toBe(false);
+  });
+
   it("lets a consent form be moved out of the booking steps", async () => {
     const r = await start();
     await adminQuery(`update public.studios set booking_intake_policy = 'not_requested' where id = $1`, [B.studioId]);

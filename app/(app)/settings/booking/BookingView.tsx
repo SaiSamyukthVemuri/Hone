@@ -8,7 +8,9 @@ import {
 import { getNewClientAdmissionMode } from "@/lib/booking/new-client-admission";
 import { BookingLinkCard } from "./BookingLinkCard";
 import { SaveButton } from "./SaveButton";
-import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
+import FirstVisitCardPolicy from "@/components/booking/FirstVisitCardPolicy";
+import { isFirstVisitCardReady } from "@/lib/booking/first-visit-card";
+import { parseBookingCardPolicy, parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { bookingSettingsErrorSentence } from "@/lib/booking/settings-error-codes";
 import { FormDirtyGuard } from "@/components/settings/form-dirty-guard";
@@ -173,6 +175,14 @@ export async function BookingView({
             practitioner booking is not limited by this setting.
           </span>
         </label>
+
+        <div id="booking-card-policy" className="max-w-md scroll-mt-24 text-sm">
+          <FirstVisitCardPolicy
+            value={parseBookingCardPolicy(studio.booking_card_policy)}
+            ready={await isFirstVisitCardReady(studio.id)}
+            disabled={false}
+          />
+        </div>
 
         <label id="booking-intake-policy" className="flex max-w-md scroll-mt-24 flex-col gap-1.5">
           <span className="text-sm font-medium">New-client intake form</span>

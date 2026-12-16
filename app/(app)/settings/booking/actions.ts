@@ -118,6 +118,17 @@ export async function updateStudioBookingPrefsAction(
       }
       update.slug = slugRaw;
     }
+    if (formData.has("booking_card_policy")) {
+      const policy = trimmed(formData.get("booking_card_policy"));
+      if (policy !== "disabled" && policy !== "optional" && policy !== "required") {
+        throw new BookingSettingsError("card_policy_unavailable");
+      }
+      if (policy !== "disabled") {
+        const { isFirstVisitCardReady } = await import("@/lib/booking/first-visit-card");
+        if (!(await isFirstVisitCardReady(studioId))) throw new BookingSettingsError("card_policy_unavailable");
+      }
+      update.booking_card_policy = policy;
+    }
     if (formData.has("booking_intake_policy")) {
       const policy = trimmed(formData.get("booking_intake_policy"));
       if (!(BOOKING_INTAKE_POLICIES as readonly string[]).includes(policy)) {

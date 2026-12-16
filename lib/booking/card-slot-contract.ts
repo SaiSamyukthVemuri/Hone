@@ -1,7 +1,7 @@
 export type BookingCardPolicy = "disabled" | "optional" | "required";
 
 export type FirstVisitCardFieldHandle = {
-  confirm(): Promise<{ ok: true } | { ok: false; message: string }>;
+  confirm(holdId: string): Promise<{ ok: true } | { ok: false; message: string }>;
 };
 
 export type FirstVisitCardFieldProps = {

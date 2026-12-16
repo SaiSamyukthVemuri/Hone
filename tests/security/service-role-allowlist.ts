@@ -1091,6 +1091,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "start_first_visit_booking",
   },
   {
+    path: "app/book/[slug]/first-visit-card-actions.ts",
+    purpose: "Save a card during the cardholder's booking and check durable settlement of the setup.",
+    why: "The active first-visit session selects the isolated client and hold. An intent alone grants no access. Each read is bound to the hold and account.",
+    scopeGuard: "await getFirstVisitCapability()",
+  },
+  {
+    path: "lib/booking/first-visit-card.ts",
+    purpose: "Resolve public card collection settings for one studio.",
+    why: "The public booking page has no staff session. Only an enabled connected account and matching publishable key are exposed.",
+    scopeGuard: '.eq("studio_id", studioId)',
+  },
+  {
     path: "lib/booking/first-visit-capability.ts",
     purpose: "HON-142: resolve the booking-scoped session cookie of a new client to its own hold.",
     why: "A first-visit client has no Supabase auth session. The hashed cookie token selects one session row, which resolves only when it is booking scoped, live, bound to a hold and belongs to an isolated new client of the same studio.",

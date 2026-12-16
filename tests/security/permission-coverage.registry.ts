@@ -591,6 +591,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     fetchNextAvailableDateAction: "not_staff(public_booking)+admin",
     publicBookAppointmentAction: "not_staff(public_booking)+admin",
   },
+  "app/book/[slug]/first-visit-card-actions.ts": {
+    beginFirstVisitCard: "not_staff(public_booking)+admin",
+    checkFirstVisitCard: "not_staff(public_booking)+admin",
+  },
   "app/book/[slug]/first-visit-actions.ts": {
     firstVisitPractitionersAction: "not_staff(public_booking)",
     firstVisitSlotsAction: "not_staff(public_booking)+admin",
@@ -704,6 +708,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "claim_first_visit_stripe_customer",
+  "reserve_first_visit_card",
   "booking_card_requirement_met",
   "public_booking_practitioner_options_for_service",
   "start_first_visit_booking",
@@ -947,6 +953,8 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  claim_first_visit_stripe_customer: "--sD",
+  reserve_first_visit_card: "--sD",
   booking_card_requirement_met: "--sD",
   public_booking_practitioner_options_for_service: "--sD",
   start_first_visit_booking: "--sD",
