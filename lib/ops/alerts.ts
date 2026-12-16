@@ -1,3 +1,4 @@
+import { containsWebhookSecret } from "@/lib/logging/webhook-secret";
 import "server-only";
 import { safeLog } from "@/lib/logging/safe-log";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -58,6 +59,7 @@ export async function recordOpsAlertDurably(
 ): Promise<boolean> {
   const signal = opts.signal ?? null;
   let persisted = false;
+  const route = input.route && containsWebhookSecret(input.route) ? null : input.route ?? null;
   const redacted = redactSafeDetails(input.safeDetails);
   const message = truncate(
     redactOpsAlertMessage(input.message),
@@ -75,7 +77,7 @@ export async function recordOpsAlertDurably(
     stripe_event_id: input.stripeEventId ?? null,
     stripe_payment_intent_id: input.stripePaymentIntentId ?? null,
     manual_fee_attempt_id: input.manualFeeAttemptId ?? null,
-    route: input.route ?? null,
+    route,
     safe_details: redacted,
     timestamp: new Date().toISOString(),
   });
@@ -93,7 +95,7 @@ export async function recordOpsAlertDurably(
       stripe_event_id: input.stripeEventId ?? null,
       stripe_payment_intent_id: input.stripePaymentIntentId ?? null,
       manual_fee_attempt_id: input.manualFeeAttemptId ?? null,
-      route: input.route ?? null,
+      route,
       safe_details: routed.safeDetails,
     });
     const { error } = await (signal ? insert.abortSignal(signal) : insert);
@@ -125,7 +127,7 @@ export async function recordOpsAlertDurably(
         clientId: input.clientId ?? null,
         stripeEventId: input.stripeEventId ?? null,
         stripePaymentIntentId: input.stripePaymentIntentId ?? null,
-        route: input.route ?? null,
+        route,
       });
     } catch {
       structuredConsoleLog({
