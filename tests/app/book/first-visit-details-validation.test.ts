@@ -114,23 +114,27 @@ it("points at the unchecked form and the missing signature instead of a generic 
   expect(document.activeElement).toBe(field("first-visit-agree-t1"));
 });
 
-it("asks only for the card authorization signature when the intake and review come next", async () => {
+it("signs the forms, the policy and the card authorization together, once, before the intake", async () => {
   await mount({ consents: [treatment], cardAuthorization: card, cardPolicy: "required", intakePolicy: "before_confirmation", policyText: "Synthetic policy." });
-  expect(container.textContent).not.toContain("Treatment consent");
-  expect(container.textContent).not.toContain("Booking policy");
+  expect(container.textContent).toContain("Treatment consent");
+  expect(container.textContent).toContain("Booking policy");
   expect(container.textContent).toContain("Card authorization");
-  expect(field("first-visit-signature")?.closest("label")?.textContent).toContain("authorize your card");
+  expect(container.querySelectorAll('input[autocomplete="name"]:not(#first-visit-name)')).toHaveLength(1);
+  expect(container.querySelector("#first-visit-signature-hint")?.textContent).toMatch(/only signature/i);
 });
 
-it("asks for no signature before the intake when no card is saved", async () => {
+it("still signs the studio's forms before the intake when no card is saved", async () => {
   await mount({ consents: [treatment], cardAuthorization: card, cardPolicy: "optional", intakePolicy: "before_confirmation", policyText: "Synthetic policy." });
-  expect(field("first-visit-signature")).toBeNull();
   await type("first-visit-name", "Synthetic Client");
   await type("first-visit-email", "client@example.test");
   await type("first-visit-phone", "416 555 0100");
+  await act(async () => field("first-visit-agree-t1")!.click());
+  await act(async () => field("first-visit-policy")!.click());
+  await type("first-visit-signature", "Synthetic Client");
   await submit();
   expect(actions.start).toHaveBeenCalledOnce();
   const sent = actions.start.mock.calls[0]![0] as FormData;
-  expect(sent.getAll("template")).toEqual([]);
-  expect(sent.get("signature_name")).toBe("");
+  expect(sent.getAll("template")).toEqual(["t1:h1"]);
+  expect(sent.get("policy_accepted")).toBe("true");
+  expect(sent.get("signature_name")).toBe("Synthetic Client");
 });

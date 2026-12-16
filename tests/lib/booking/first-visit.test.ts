@@ -3,7 +3,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: vi.fn() }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 import { canShowNextMonth, canShowPreviousMonth, initials, monthCells, monthRange, weekRange } from "@/lib/booking/first-visit-calendar";
-import { FIRST_VISIT_FORMS_CHANGED, contactErrors, formsToSign, parseFirstVisitRequest, signsConsentsAtReview } from "@/lib/booking/first-visit-request";
+import { FIRST_VISIT_FORMS_CHANGED, contactErrors, formsToSign, parseFirstVisitRequest } from "@/lib/booking/first-visit-request";
 import { firstVisitSetupFrom, type FirstVisitSetup } from "@/lib/booking/first-visit-setup";
 import { capabilityFromRow } from "@/lib/booking/first-visit-capability";
 
@@ -110,14 +110,13 @@ describe("forms a first visit signs", () => {
       expect(result.ok).toBe(false);
     }
   });
-  it("signs only the card authorization up front when the intake comes before confirmation", () => {
+  it("signs every before-booking form with the card authorization up front, also when the intake comes next", () => {
     const intakeFirst = setup({ intakePolicy: "before_confirmation" });
-    expect(signsConsentsAtReview(intakeFirst)).toBe(true);
-    expect(signsConsentsAtReview(setup())).toBe(false);
-    expect(formsToSign(fd({}), intakeFirst, { signatureName: "", cardSelected: false })).toEqual({ ok: true, forms: [] });
-    expect(formsToSign(fd({ template: ["t2:h2"], agree_t2: "true" }), intakeFirst, { signatureName: "Synthetic Client", cardSelected: true }))
-      .toEqual({ ok: true, forms: [card] });
-    expect(formsToSign(fd({ template: ["t2:h2"], agree_t2: "true" }), intakeFirst, { signatureName: "S", cardSelected: true }).ok).toBe(false);
+    const both = fd({ template: ["t1:h1", "t2:h2"], agree_t1: "true", agree_t2: "true" });
+    expect(formsToSign(both, intakeFirst, { signatureName: "Synthetic Client", cardSelected: true })).toEqual({ ok: true, forms: [consent, card] });
+    expect(formsToSign(fd({ template: ["t1:h1"], agree_t1: "true" }), intakeFirst, { signatureName: "Synthetic Client", cardSelected: false }))
+      .toEqual({ ok: true, forms: [consent] });
+    expect(formsToSign(fd({ template: ["t2:h2"], agree_t2: "true" }), intakeFirst, { signatureName: "Synthetic Client", cardSelected: true }).ok).toBe(false);
   });
   it("needs a typed signature when there is anything to sign", () => {
     expect(formsToSign(fd({ template: ["t1:h1"], agree_t1: "true" }), setup(), { signatureName: "S", cardSelected: false }).ok).toBe(false);
