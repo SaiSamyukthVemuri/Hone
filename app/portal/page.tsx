@@ -47,6 +47,7 @@ import { PortalConsentForms } from "./PortalConsentForms";
 import { TREATMENT_CONSENT_STATUS_LABEL, treatmentConsentState } from "@/lib/consent/signature-status";
 import { withRenderedTemplateHash } from "@/lib/consent/template-snapshot";
 import { readActiveCardForStudioClient } from "@/lib/payment-methods/queries";
+import { readCardChargeInFlight } from "@/lib/payment-methods/in-flight-charge";
 import { cardBrandLabel, cardExpiry, paymentMethodsState, type CardChangeBlock } from "@/lib/portal/payment-methods-state";
 import { resolveStudioPublishableKey } from "@/lib/stripe/studio-publishable-key";
 import { inferStripeLivemode } from "@/lib/stripe/server";
@@ -142,7 +143,10 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     cardAuthTemplate != null &&
     cardAuthSignatureSummary != null &&
     cardAuthSignatureSummary.template_version !== cardAuthTemplate.version;
-  const publishableKeyResolution = await resolveStudioPublishableKey(session.studioId);
+  const [publishableKeyResolution, chargeInFlight] = await Promise.all([
+    resolveStudioPublishableKey(session.studioId),
+    activeCard ? readCardChargeInFlight(session.studioId, session.clientId) : Promise.resolve(false),
+  ]);
   const stripeLivemode = inferStripeLivemode();
   const repliesByMessageId = new Map<string, typeof replies>();
   for (const r of replies) {
@@ -849,6 +853,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
       : cardAuthSignatureSummary == null ? "unsigned"
       : cardAuthOutOfDate ? "out_of_date" : "current",
     publishableKeyReady: publishableKeyResolution.ok,
+    chargeInFlight,
   });
   const cardBlockedCopy: Record<CardChangeBlock, ReactNode> = {
     forms_unavailable: "We couldn’t check your card authorization. Reload this page to try again.",
@@ -857,6 +862,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
       <a data-portal-nav className="font-medium underline underline-offset-4" href="/portal?view=records#forms-to-sign">Review card authorization</a></>,
     authorization_updated: <>{studio.name} updated its card authorization. Sign the new version to add or replace a card.{" "}
       <a data-portal-nav className="font-medium underline underline-offset-4" href="/portal?view=records#forms-to-sign">Review updated authorization</a></>,
+    charge_in_progress: "A payment on this card is still processing. You can replace the card once it finishes, and it stays on file until then.",
+    charge_check_failed: "We couldn’t check for a payment in progress. Reload this page to try again before replacing your card.",
     studio_not_ready: <>{studio.name} hasn’t finished setting up online card payments, so cards can’t be added or replaced here yet. Contact the studio if you need to change your card.</>,
   };
   const payment = (

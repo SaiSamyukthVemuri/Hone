@@ -5,7 +5,9 @@ export type CardChangeBlock =
   | "not_offered"
   | "sign_authorization"
   | "authorization_updated"
-  | "studio_not_ready";
+  | "studio_not_ready"
+  | "charge_in_progress"
+  | "charge_check_failed";
 
 export type PaymentMethodsState =
   | { kind: "read_failed" }
@@ -17,6 +19,7 @@ export function paymentMethodsState(input: {
   card: SavedCard | null | undefined;
   authorization: CardAuthorization;
   publishableKeyReady: boolean;
+  chargeInFlight: boolean | undefined;
 }): PaymentMethodsState {
   if (input.card === undefined) return { kind: "read_failed" };
   const blocked: Record<CardAuthorization, CardChangeBlock | null> = {
@@ -26,7 +29,10 @@ export function paymentMethodsState(input: {
     out_of_date: "authorization_updated",
     current: input.publishableKeyReady ? null : "studio_not_ready",
   };
-  return { kind: "ready", card: input.card, blocked: blocked[input.authorization] };
+  const chargeBlock = input.card === null ? null
+    : input.chargeInFlight === undefined ? "charge_check_failed"
+    : input.chargeInFlight ? "charge_in_progress" : null;
+  return { kind: "ready", card: input.card, blocked: blocked[input.authorization] ?? chargeBlock };
 }
 
 const BRANDS: Record<string, string> = {

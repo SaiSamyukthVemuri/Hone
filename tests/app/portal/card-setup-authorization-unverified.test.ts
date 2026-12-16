@@ -43,6 +43,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     };
     q.select = () => q;
     q.eq = () => q;
+    q.in = () => q;
     q.is = () => q;
     q.order = () => q;
     q.limit = () => q;

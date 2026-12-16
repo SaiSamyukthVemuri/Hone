@@ -953,6 +953,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
+    path: "lib/payment-methods/in-flight-charge.ts",
+    purpose: "Portal read of whether the client has a charge in flight.",
+    why: "Called by the portal page and the portal card-setup action after the portal session is verified; reads only ids from payment_charge_attempts scoped to the session's studio_id and client_id, and writes nothing.",
+    scopeGuard: ".eq(\"studio_id\", studioId)",
+  },
+  {
     path: "lib/payment-methods/queries.ts",
     purpose: "Authenticated practitioner server action/query.",
     why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",

@@ -20,6 +20,7 @@ const data = {
   unread: true,
   visitBookingHref: null as string | null,
   key: false,
+  chargeInFlight: false as boolean | undefined,
 };
 vi.mock("@/lib/portal/visit-history", () => ({
   getRecentPortalVisits: async () => [{ serviceId: "service", serviceName: "Prior treatment", startsAt: "2026-11-03T14:00:00Z", minutes: 45, status: "completed" }],
@@ -57,6 +58,7 @@ vi.mock("@/lib/consent/queries", () => ({
   getLatestSignaturesByTemplateForPortal: async () => data.signatures,
   getLatestIntakeResponsesForPortal: async () => ({ responses: null }),
 }));
+vi.mock("@/lib/payment-methods/in-flight-charge", () => ({ readCardChargeInFlight: async () => data.chargeInFlight }));
 vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient: async () => data.activeCard === undefined ? undefined : data.activeCard ? { brand: "Visa", last4: "4242", expMonth: 2, expYear: 2030 } : null }));
 vi.mock("@/lib/stripe/studio-publishable-key", () => ({ resolveStudioPublishableKey: async () => data.key ? { ok: true, key: "pk_test_example" } : { ok: false } }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
@@ -75,6 +77,7 @@ beforeEach(() => {
   data.unread = true;
   data.visitBookingHref = null;
   data.key = false;
+  data.chargeInFlight = false;
 });
 describe("production portal renderer", () => {
   it("renders the real appointment in studio time and starts a returning client with their visit", async () => {
@@ -257,6 +260,21 @@ describe("Payment methods (HON-142 P5)", () => {
     const html = await show("payments");
     expect(html).toMatch(/Visa[\s\S]{0,80}4242/);
     expect(html).toContain("updated its card authorization");
+    expect(html).not.toContain("Replace card");
+  });
+  it("locks Replace card while a charge on the current card is in flight, and keeps the card", async () => {
+    studioTakesCards(2);
+    data.chargeInFlight = true;
+    const html = await show("payments");
+    expect(html).toMatch(/Visa[\s\S]{0,80}4242/);
+    expect(html).toContain("A payment on this card is still processing");
+    expect(html).not.toContain("Replace card");
+  });
+  it("does not offer Replace card when the in-flight check cannot be read", async () => {
+    studioTakesCards(2);
+    data.chargeInFlight = undefined;
+    const html = await show("payments");
+    expect(html).toMatch(/Visa[\s\S]{0,80}4242/);
     expect(html).not.toContain("Replace card");
   });
 });

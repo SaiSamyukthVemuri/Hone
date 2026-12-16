@@ -34,6 +34,7 @@ vi.mock("@/lib/consent/queries", () => ({
   getLatestSignaturesByTemplateForPortal: async () => new Map(),
   getLatestIntakeResponsesForPortal: async () => ({ responses: null }),
 }));
+vi.mock("@/lib/payment-methods/in-flight-charge", () => ({ readCardChargeInFlight: async () => false }));
 vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient: async () => ({ id: "card", brand: "visa", last4: "4242", expMonth: 2, expYear: 2030 }) }));
 vi.mock("@/lib/stripe/studio-publishable-key", () => ({ resolveStudioPublishableKey: async () => ({ ok: false, reason: "missing" }) }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
