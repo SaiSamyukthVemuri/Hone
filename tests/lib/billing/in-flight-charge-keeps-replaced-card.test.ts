@@ -42,7 +42,10 @@ const ATTEMPT = "33333333-3333-4333-8333-333333333333";
 const PRACTITIONER = "44444444-4444-4444-8444-444444444444";
 const SESSION = "55555555-5555-4555-8555-555555555555";
 const APPOINTMENT = "66666666-6666-4666-8666-666666666666";
-const REPLACED_AT = "2026-12-16T12:00:00.000Z";
+const HOUR = 60 * 60 * 1000;
+const REPLACED_AT = new Date(Date.now() - 2 * HOUR).toISOString();
+const BEFORE = new Date(Date.now() - 3 * HOUR).toISOString();
+const AFTER = new Date(Date.now() - HOUR).toISOString();
 const OLD_CARD = { id: "cpm-old", stripe_payment_method_id: "pm_old" };
 const NEW_CARD = { id: "cpm-new", stripe_payment_method_id: "pm_new" };
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -116,7 +119,7 @@ beforeEach(() => {
 
 describe("a card replacement does not disrupt or redirect a charge in flight", () => {
   it("a charge prepared before the replacement charges the old card it stored", async () => {
-    setup({ stored: OLD_CARD, attemptCreatedAt: "2026-12-16T11:00:00.000Z", card: { ...OLD_CARD, status: "removed", removed_at: REPLACED_AT } });
+    setup({ stored: OLD_CARD, attemptCreatedAt: BEFORE, card: { ...OLD_CARD, status: "removed", removed_at: REPLACED_AT } });
     const r = await run();
     expect(r).toMatchObject({ ok: true });
     expect(charged()).toEqual(["pm_old"]);
@@ -124,14 +127,14 @@ describe("a card replacement does not disrupt or redirect a charge in flight", (
   });
 
   it("a charge prepared after the replacement stores and charges the new card", async () => {
-    setup({ stored: NEW_CARD, attemptCreatedAt: "2026-12-16T13:00:00.000Z", card: { ...NEW_CARD, status: "active", removed_at: null } });
+    setup({ stored: NEW_CARD, attemptCreatedAt: AFTER, card: { ...NEW_CARD, status: "active", removed_at: null } });
     const r = await run();
     expect(r).toMatchObject({ ok: true });
     expect(charged()).toEqual(["pm_new"]);
   });
 
   it("an attempt that stored the old card after it was retired is refused", async () => {
-    setup({ stored: OLD_CARD, attemptCreatedAt: "2026-12-16T13:00:00.000Z", card: { ...OLD_CARD, status: "removed", removed_at: REPLACED_AT } });
+    setup({ stored: OLD_CARD, attemptCreatedAt: AFTER, card: { ...OLD_CARD, status: "removed", removed_at: REPLACED_AT } });
     const r = await run();
     expect(r).toMatchObject({ ok: false, outcome: "lineage_mismatch", message: "Card or studio details no longer match this session payment. Refresh and try again." });
     expect(charged()).toEqual([]);
@@ -139,7 +142,7 @@ describe("a card replacement does not disrupt or redirect a charge in flight", (
 
   it("a retired card whose Stripe payment method was detached is refused", async () => {
     h.pm = { customer: null };
-    setup({ stored: OLD_CARD, attemptCreatedAt: "2026-12-16T11:00:00.000Z", card: { ...OLD_CARD, status: "removed", removed_at: REPLACED_AT } });
+    setup({ stored: OLD_CARD, attemptCreatedAt: BEFORE, card: { ...OLD_CARD, status: "removed", removed_at: REPLACED_AT } });
     const r = await run();
     expect(r).toMatchObject({ ok: false, outcome: "lineage_mismatch", message: "Card or studio details no longer match this session payment. Refresh and try again." });
     expect(charged()).toEqual([]);
@@ -147,16 +150,16 @@ describe("a card replacement does not disrupt or redirect a charge in flight", (
 
   it("a retired card whose payment method cannot be read at Stripe is refused", async () => {
     h.pm = new Error("No such PaymentMethod");
-    setup({ stored: OLD_CARD, attemptCreatedAt: "2026-12-16T11:00:00.000Z", card: { ...OLD_CARD, status: "removed", removed_at: REPLACED_AT } });
+    setup({ stored: OLD_CARD, attemptCreatedAt: BEFORE, card: { ...OLD_CARD, status: "removed", removed_at: REPLACED_AT } });
     const r = await run();
     expect(r).toMatchObject({ ok: false, outcome: "lineage_mismatch" });
     expect(charged()).toEqual([]);
   });
 
   it("never charges a payment method the attempt did not store", async () => {
-    setup({ stored: OLD_CARD, attemptCreatedAt: "2026-12-16T11:00:00.000Z", card: { id: OLD_CARD.id, stripe_payment_method_id: "pm_new", status: "removed", removed_at: REPLACED_AT } });
+    setup({ stored: OLD_CARD, attemptCreatedAt: BEFORE, card: { id: OLD_CARD.id, stripe_payment_method_id: "pm_new", status: "removed", removed_at: REPLACED_AT } });
     const retired = await run();
-    setup({ stored: OLD_CARD, attemptCreatedAt: "2026-12-16T11:00:00.000Z", card: { id: OLD_CARD.id, stripe_payment_method_id: "pm_new", status: "active", removed_at: null } });
+    setup({ stored: OLD_CARD, attemptCreatedAt: BEFORE, card: { id: OLD_CARD.id, stripe_payment_method_id: "pm_new", status: "active", removed_at: null } });
     const active = await run();
     expect(retired).toMatchObject({ ok: false, outcome: "lineage_mismatch" });
     expect(active).toMatchObject({ ok: false, outcome: "lineage_mismatch" });

@@ -69,6 +69,7 @@ vi.mock("@/lib/billing/session-payment-charge", () => ({
 }));
 
 import { chargeManualFeeAttemptAction } from "@/app/(app)/calendar/[id]/manual-fee-actions";
+vi.mock("@/lib/billing/prepared-charge-expiry", async (actual) => ({ ...(await actual<object>()), isPreparedChargeExpired: () => false, expireStalePreparedCharges: async () => ({ ok: true, expired: 0 }) }));
 
 function form(shownCurrency: string | null = "cad"): FormData {
   const fd = new FormData();

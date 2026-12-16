@@ -1148,7 +1148,7 @@ export async function runSessionPaymentCharge(args: {
     }
   }
 
-  if (card.status !== "active") {
+  if (card.status !== "active" && attemptRow.status === "ready") {
     let checker: Stripe;
     try {
       checker = stripe ?? (await getSessionPaymentStripe(attemptRow.studio_id, "new_money", { accountId: card.stripe_account_id, livemode }));
