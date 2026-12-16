@@ -1728,9 +1728,6 @@ function PrepareForm({
 
       {!confirmWaiver && <div className="flex flex-col gap-1 rounded-md border border-neutral-200 bg-neutral-50 p-2 text-[11px] text-neutral-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400">
         <p>
-          Card on file: {eligibility.card.brand} ending in {eligibility.card.last4}.
-        </p>
-        <p>
           Card authorization v{eligibility.cardAuthorization.templateVersion}{" "}
           signed{" "}
           <FormattedDateTime iso={eligibility.cardAuthorization.signedAt} />.
