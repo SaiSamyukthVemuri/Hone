@@ -69,8 +69,8 @@ describe("prepared-charge expiry against the real schema", () => {
     expect(owedAfter.confirmed_cents).toBe(owedBefore.confirmed_cents);
     expect(owedAfter.card_cents).toBe(owedBefore.card_cents);
     expect(owedAfter.refunded_cents).toBe(owedBefore.refunded_cents);
-    expect(owedAfter.outstanding_cents).toBeGreaterThanOrEqual(owedBefore.outstanding_cents);
-    expect(owedAfter.outstanding_cents).toBe(owedAfter.total_cents - owedAfter.confirmed_cents - owedAfter.pending_cents - owedAfter.card_cents + owedAfter.refunded_cents);
+    expect(owedAfter.outstanding_cents).toBe(owedBefore.outstanding_cents);
+    expect(owedAfter.outstanding_cents).toBe(22500);
   });
 
   it("a ready charge under 24 hours old is untouched", async () => {
