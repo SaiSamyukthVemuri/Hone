@@ -25,6 +25,8 @@ const ELIGIBILITY = readSrc("lib/billing/manual-fee-eligibility.ts");
 const PORTAL_PAGE = readSrc("app/portal/page.tsx");
 const PAYMENT_METHOD_CARD = readSrc("components/payment-method-card.tsx");
 const CLIENT_PROFILE = readSrc("app/(app)/clients/[id]/page.tsx");
+// The card-authorization derivation moved from page.tsx into the owner Billing tab.
+const BILLING_TAB = readSrc("app/(app)/clients/[id]/_profile/tabs/BillingTab.tsx");
 
 describe("getCardAuthorizationStatus helper", () => {
   it("imports 'server-only' to enforce the server boundary", () => {
@@ -187,22 +189,22 @@ describe("practitioner PaymentMethodCard surfaces out-of-date state", () => {
   });
 });
 
-describe("client profile page computes the prop", () => {
+describe("client profile Billing tab computes the prop", () => {
   it("filters card_authorization on is_live=true AND status='active'", () => {
-    expect(CLIENT_PROFILE).toMatch(
+    expect(BILLING_TAB).toMatch(
       /t\.is_live === true[\s\S]{0,80}t\.status === "active"[\s\S]{0,80}t\.form_type === "card_authorization"/,
     );
   });
 
   it("computes cardAuthorizationOutOfDate via version comparison", () => {
-    expect(CLIENT_PROFILE).toMatch(
+    expect(BILLING_TAB).toMatch(
       /matchingSignature\.template_version !== cardAuthTemplate\.version/,
     );
   });
 
   it("passes cardAuthorizationOutOfDate to PaymentMethodCard", () => {
-    expect(CLIENT_PROFILE).toMatch(
-      /cardAuthorizationOutOfDate=\{cardAuthorizationOutOfDate\}/,
+    expect(BILLING_TAB).toMatch(
+      /<PaymentMethodCard[\s\S]*?cardAuthorizationOutOfDate=\{auth\.cardAuthorizationOutOfDate\}/,
     );
   });
 });
@@ -225,6 +227,7 @@ describe("no payment / live-mode / SMS behavior added by this PR", () => {
       PORTAL_PAGE,
       PAYMENT_METHOD_CARD,
       CLIENT_PROFILE,
+      BILLING_TAB,
     ];
     for (const f of files) {
       expect(f).not.toMatch(/refunds\.create/);

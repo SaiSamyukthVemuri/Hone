@@ -1,11 +1,13 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { useState, useTransition } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
+import { cx } from "@/components/ui/control-base";
 import { useRouter } from "next/navigation";
 import type { TreatmentPlanWithStages } from "@/lib/treatment-plans/queries";
-import { FormattedDateTime } from "@/components/formatted-date-time";
+import { formatStudioDateTime } from "@/lib/clients/last-visit";
 import {
   TreatmentScheduleEditor,
   type TreatmentScheduleAction,
@@ -44,6 +46,7 @@ type Props = {
   updateStageAction: TreatmentScheduleAction;
   deleteStageAction: TreatmentScheduleAction;
   practitionerNames: Record<string, string>;
+  timeZone: string;
   autoOpenCreate?: boolean;
   returnTo?: string | null;
 };
@@ -58,6 +61,7 @@ export function TreatmentPlansCard({
   updateStageAction,
   deleteStageAction,
   practitionerNames,
+  timeZone,
   autoOpenCreate = false,
   returnTo = null,
 }: Props) {
@@ -154,17 +158,16 @@ export function TreatmentPlansCard({
   }
 
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-      <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-        Treatment plans
-      </h2>
+    <section className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]">
+      <header className="flex flex-col gap-0.5">
+        <h2 className="text-lg font-semibold tracking-tight text-fg">
+          Treatment plans
+        </h2>
+        <p className="text-xs text-neutral-500">Goals and agreed treatment plan</p>
+      </header>
 
       {plans.length === 0 && !adding && (
-        <p className="text-sm text-neutral-500">
-          Track multi-session treatments with a plan. Electrolysis plans
-          often run over months and depend on session length, consistency,
-          area, hormones, density, and tolerance.
-        </p>
+        <p className="text-[13px] text-fg-muted">No treatment plans recorded.</p>
       )}
 
       {active.length > 0 && (
@@ -175,6 +178,7 @@ export function TreatmentPlansCard({
               plan={p}
               clientId={clientId}
               practitionerNames={practitionerNames}
+              timeZone={timeZone}
               pending={pending}
               onClose={() => submitClose(p.id)}
               updateNotesAction={updateNotesAction}
@@ -198,6 +202,7 @@ export function TreatmentPlansCard({
                 plan={p}
                 clientId={clientId}
                 practitionerNames={practitionerNames}
+              timeZone={timeZone}
                 pending={pending}
                 onClose={null}
                 updateNotesAction={updateNotesAction}
@@ -334,9 +339,9 @@ export function TreatmentPlansCard({
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="self-start rounded-md border border-dashed border-neutral-300 px-3 py-2 text-sm font-medium text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
+          className={cx(buttonClasses({ variant: "secondary", size: "sm" }), "self-start")}
         >
-          + New plan
+          Create plan
         </button>
       )}
     </section>
@@ -347,6 +352,7 @@ function PlanCard({
   plan,
   clientId,
   practitionerNames,
+  timeZone,
   pending,
   onClose,
   updateNotesAction,
@@ -357,6 +363,7 @@ function PlanCard({
   plan: TreatmentPlanWithStages;
   clientId: string;
   practitionerNames: Record<string, string>;
+  timeZone: string;
   pending: boolean;
   onClose: (() => void) | null;
   updateNotesAction: ActionFn;
@@ -399,7 +406,7 @@ function PlanCard({
               className="rounded-full border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
               title="Treatment area"
             >
-              {area}
+              {displayArea(area)}
             </span>
           ))}
         </div>
@@ -427,12 +434,12 @@ function PlanCard({
 
       <div className="flex flex-col gap-0.5 text-xs text-neutral-500">
         <span>
-          Created <FormattedDateTime iso={plan.created_at} />
+          Created <time dateTime={plan.created_at}>{formatStudioDateTime(plan.created_at, timeZone)}</time>
           {createdBy ? ` by ${createdBy}` : ""}
         </span>
         {isClosed && plan.closed_at && (
           <span>
-            Closed <FormattedDateTime iso={plan.closed_at} />
+            Closed <time dateTime={plan.closed_at}>{formatStudioDateTime(plan.closed_at, timeZone)}</time>
             {closedBy ? ` by ${closedBy}` : ""}
           </span>
         )}

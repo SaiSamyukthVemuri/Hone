@@ -1,5 +1,5 @@
 export const ANALYTICS_ACCESS_NOTE =
-  "Only the studio owner is shown this page. That is a choice about who is shown it, not a protection on the records: other practitioners in this studio can still read the same appointment and client records. Only payment records are restricted to the owner in the database.";
+  "Only owners see Analytics and payment records. Practitioners can still see appointments and client records.";
 
 export const NOT_ENOUGH_HISTORY = "Not enough history yet";
 export const NO_INTERVAL_REASON = "Needs at least two visit dates.";
@@ -37,8 +37,8 @@ export const UNNAMED_TEAM_MEMBER_LABEL = "Team member";
 export const EVIDENCE_NOT_READABLE_NOTE = "This kind of price evidence cannot be read yet, so it is not counted here. That is not a zero, and it does not mean no visit has it.";
 
 export const ANALYTICS_TITLE = "Analytics";
-export const ANALYTICS_TABS = ["Overview", "Clients", "Sources", "Waitlist", "Capacity", "Treatments", "Team"] as const;
-export const TABS_NOT_AVAILABLE_NOTE = "Capacity, Treatments and Team are not available yet.";
+export const ANALYTICS_TABS = ["Overview", "Clients", "Sources", "Waitlist", "Capacity", "Statements", "Treatments", "Team"] as const;
+export const TABS_NOT_AVAILABLE_NOTE = "Treatments and Team are not available yet.";
 export const UNFINISHED_CHARTS_UNAVAILABLE = "Not available yet. This comes from clinical records, which need their own permissions design before Analytics can show it.";
 export const NOT_ENOUGH_HISTORY_NOTE = (n: number): string => `${n} ${n === 1 ? "client has" : "clients have"} fewer than two visit dates and ${n === 1 ? "is" : "are"} not judged.`;
 export const BEYOND_USUAL_FILTER_NOTE = "With a team-member filter, this counts every client that team member has ever seen, not only those seen in this period. Each client's gap still uses all of their visits.";
@@ -67,8 +67,8 @@ export const CLIENTS_SORT_NOTE = "Sort, filters and pages change only the order 
 export const CLIENTS_RECON_INTRO = "How the clients' money adds up to the Overview's collected on completed visits. A difference is shown, never hidden.";
 
 export const SOURCES_TITLE = "Bookings by source";
-export const SOURCES_INTRO = "How clients said they found the studio, from the question on the online booking form.";
-export const SOURCES_NOT_RECORDED_NOTE = "Not recorded means the booking has no answer: the client skipped the question, or the booking was made by the studio or rebooked from the client portal. A source the booking form no longer offers is counted as Other.";
-export const SOURCES_BOOKINGS_NOTE = "Bookings are completed visits in this period, the same count as Completed visits on the Overview. Cancelled, no-show and upcoming bookings are not counted.";
-export const SOURCES_NEW_CLIENTS_NOTE = "A new client is one whose first completed visit is in this period, the same as first-time clients on the Overview. Each is counted once, under the source of their first completed visit in the period.";
-export const SOURCES_COLLECTED_NOTE = "Collected here is the Overview's Collected (by visit date), split by each booking's source. It includes fees and payments on bookings that were not completed, and leaves out refunded money. The total is the Overview's total.";
+export const SOURCES_INTRO = "How clients found your studio, as reported at booking.";
+export const SOURCES_NOT_RECORDED_NOTE = "Not recorded includes skipped answers, studio bookings and portal rebookings. Retired sources count as Other.";
+export const SOURCES_BOOKINGS_NOTE = "Bookings count completed visits only. Upcoming, cancelled and missed visits are excluded.";
+export const SOURCES_NEW_CLIENTS_NOTE = "New clients count once, by the source of their first completed visit in this period.";
+export const SOURCES_COLLECTED_NOTE = "Collected matches Overview by visit date. It includes fees and payments for incomplete visits and excludes refunds.";

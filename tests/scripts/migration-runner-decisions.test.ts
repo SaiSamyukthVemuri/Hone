@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { batchSummary, gateChecks, markerStage, permsCheck, permsPin, readbackGuard, verdict24h } from "../../scripts/ops/migration-runner/runner-lib.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // The decisions driver.exp takes at the push gate, at a batch stop, before a hand-run reconcile and for the 24-hour read.
 // The driver only asks runner-lib.mjs for them, so these tests drive the same command line it calls.
@@ -18,7 +18,7 @@ const cli = (...args: string[]) => {
     return { rc: x.status, out: x.stdout };
   }
 };
-const tmp = () => mkdtempSync(path.join(tmpdir(), "hone-migrate-"));
+const tmp = () => makeTmpDir("hone-migrate-");
 const SEAL = "c".repeat(64);
 const STAGES = ["0389 0389-b03", "0406 0406-b07", "0407 0407-b0f"].map((x, i) => `STAGE ${i + 3} ${x} ${SEAL}`).join("\n") + "\n";
 const BEFORE = { rows: 306, max: "0408", list_md5: "b".repeat(32) };

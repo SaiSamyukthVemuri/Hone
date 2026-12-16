@@ -16,7 +16,7 @@ test.describe.configure({ mode: "serial" });
 const NEIGHBOUR = "15:00";
 const PROXIMATE = "14:30";
 const OVERLAP = "15:30";
-const OVERLAP_COPY = /That time is no longer available/i;
+const OVERLAP_COPY = /This time overlaps another appointment or a block/i;
 async function expectNoPageOverflow(page: Page, label: string) {
   const w = await page.evaluate(() => ({
     s: document.documentElement.scrollWidth,
@@ -39,7 +39,7 @@ async function seedBufferScenario(): Promise<{
 }
 async function submitOverrideBooking(page: Page, clientId: string, localHHMM: string) {
   await page.goto(`/clients/${clientId}`);
-  await page.getByRole("button", { name: /\+ Book appointment/i }).click();
+  await page.getByRole("button", { name: /^Book appointment$/i }).click();
   const overrideToggle = page.getByRole("checkbox", {
     name: /Book outside your normal availability/i,
   });
@@ -76,7 +76,7 @@ test("non-owner never sees the override control (owner-only)", async ({ page }) 
   const member = await seedE2eMember(seed);
   await loginByMagicLink(page, member.email);
   await page.goto(`/clients/${clientId}`);
-  await page.getByRole("button", { name: /\+ Book appointment/i }).click();
+  await page.getByRole("button", { name: /^Book appointment$/i }).click();
   await expect(
     page.getByRole("checkbox", { name: /Book outside your normal availability/i }),
   ).toHaveCount(0);

@@ -1,4 +1,5 @@
 import "server-only";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { createClient } from "@/lib/supabase/server";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
@@ -11,6 +12,8 @@ import {
   resolveAppointmentQuotedAmountCents,
 } from "@/lib/billing/appointment-settlement";
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
+import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
+import type { AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
 export type AppointmentSettlementContext = {
   appointmentId: string;
@@ -22,6 +25,7 @@ export type AppointmentSettlementContext = {
   settledSubtotalCents?: number | null;
   quotedAmountCents: number | null;
   currency?: PaymentCurrency | null;
+  saleTax?: AppointmentSaleTax | null;
 };
 
 export type QuickCheckoutContext =
@@ -45,6 +49,7 @@ export type QuickCheckoutContext =
       reason: string;
       clientId: string | null;
       retryable?: true;
+      noChart?: true;
       settlement: AppointmentSettlementContext | null;
     };
 
@@ -64,7 +69,7 @@ export async function resolveQuickCheckoutContext(
   const { data: appt, error: appointmentError } = await supabase
     .from("appointments")
     .select(
-      "id, studio_id, status, starts_at, duration_minutes, client_id, service_id, client:clients(name), service:services(name, price_cents)",
+      "id, studio_id, status, starts_at, duration_minutes, client_id, service_id, client:clients(name, preferred_name), service:services(name, price_cents)",
     )
     .eq("studio_id", args.studioId)
     .eq("id", args.appointmentId)
@@ -85,9 +90,9 @@ export async function resolveQuickCheckoutContext(
   const clientId = (appt.client_id as string | null) ?? null;
   const clientEmbed = (appt as { client?: unknown }).client;
   const clientObj = (Array.isArray(clientEmbed) ? clientEmbed[0] : clientEmbed) as
-    | { name?: string | null }
+    | { name?: string | null; preferred_name?: string | null }
     | null;
-  const clientName = clientObj?.name?.trim() || "Client";
+  const clientName = clientDisplayName({ name: clientObj?.name ?? "", preferred_name: clientObj?.preferred_name }) || "Client";
   const svcEmbed = (appt as { service?: unknown }).service;
   const svcObj = (Array.isArray(svcEmbed) ? svcEmbed[0] : svcEmbed) as
     | { name?: string | null; price_cents?: number | null }
@@ -124,6 +129,7 @@ export async function resolveQuickCheckoutContext(
       args.studioTimezone,
       args.viewerIsOwner,
     ),
+    saleTax: await getAppointmentSaleTax(args.studioId, args.appointmentId),
   };
 
   const { data: sessionRow, error: sessionError } = await supabase
@@ -146,6 +152,7 @@ export async function resolveQuickCheckoutContext(
       reason:
         "No treatment session for this appointment yet, so a card charge is not available.",
       clientId,
+      noChart: true,
       settlement: { ...settlement, currency: jurisdiction?.ok ? jurisdiction.jurisdiction.currency : null },
     };
   }
