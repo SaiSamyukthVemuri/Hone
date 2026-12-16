@@ -1,24 +1,13 @@
 import "server-only";
 import type { createAdminClient } from "@/lib/supabase/admin-server";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { PREPARED_CHARGE_EXPIRED_REASON, preparedChargeCutoff } from "@/lib/billing/prepared-charge-expiry-rule";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-export const PREPARED_CHARGE_TTL_MS = 24 * 60 * 60 * 1000;
-export const PREPARED_CHARGE_EXPIRED_REASON = "Expired: prepared 24 hours ago and never sent for payment.";
+export { PREPARED_CHARGE_TTL_MS, PREPARED_CHARGE_EXPIRED_REASON, preparedChargeCutoff, isPreparedChargeExpired } from "@/lib/billing/prepared-charge-expiry-rule";
 export const PREPARED_CHARGE_EXPIRED_MESSAGE =
   "This prepared charge expired after 24 hours without being sent, so no charge was made. Prepare it again to collect the balance.";
-
-export function preparedChargeCutoff(now: number = Date.now()): string {
-  return new Date(now - PREPARED_CHARGE_TTL_MS).toISOString();
-}
-
-// Constraint: only a ready charge, never sent to Stripe, expires (Sam, #2301).
-export function isPreparedChargeExpired(row: { status: string; created_at: string | null | undefined }, now: number = Date.now()): boolean {
-  if (row.status !== "ready" || !row.created_at) return false;
-  const preparedAt = Date.parse(row.created_at);
-  return Number.isFinite(preparedAt) && now - preparedAt >= PREPARED_CHARGE_TTL_MS;
-}
 
 export type PreparedChargeScope =
   | { studioId: string; attemptId: string }

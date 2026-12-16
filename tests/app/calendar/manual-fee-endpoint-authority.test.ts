@@ -28,7 +28,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 const attemptLookup: {
   row: { charge_reason: string | null; currency?: string | null; appointment_id?: string | null; created_at?: string | null } | null;
   error: unknown;
-} = { row: { charge_reason: "no_show_fee", currency: "cad", appointment_id: "appt-1", created_at: "2026-11-12T10:00:00.000Z" }, error: null };
+} = { row: { charge_reason: "no_show_fee", currency: "cad", appointment_id: "appt-1", created_at: new Date(Date.now() - 3_600_000).toISOString() }, error: null };
 // The one-fee-per-appointment re-check reads the OTHER fee attempts of the appointment; none by default.
 const siblings: { rows: unknown[] | null; error: unknown } = { rows: [], error: null };
 
@@ -84,7 +84,7 @@ function form(shownCurrency: string | null = "cad"): FormData {
 
 beforeEach(() => {
   runCharge.mockClear();
-  attemptLookup.row = { charge_reason: "no_show_fee", currency: "cad", appointment_id: "appt-1", created_at: "2026-11-12T10:00:00.000Z" };
+  attemptLookup.row = { charge_reason: "no_show_fee", currency: "cad", appointment_id: "appt-1", created_at: new Date(Date.now() - 3_600_000).toISOString() };
   attemptLookup.error = null;
   siblings.rows = [];
   siblings.error = null;
@@ -94,21 +94,21 @@ afterEach(() => vi.clearAllMocks());
 
 describe("manual-fee endpoint executes ONLY manual-fee attempts", () => {
   it("M1 a ready session_payment attempt is refused — in TEST mode too", async () => {
-    attemptLookup.row = { charge_reason: "session_payment", currency: "cad", appointment_id: "appt-1", created_at: "2026-11-12T10:00:00.000Z" };
+    attemptLookup.row = { charge_reason: "session_payment", currency: "cad", appointment_id: "appt-1", created_at: new Date(Date.now() - 3_600_000).toISOString() };
     const res = await chargeManualFeeAttemptAction(form());
     expect(res.ok).toBe(false);
     expect(runCharge).toHaveBeenCalledTimes(0);
   });
 
   it("M2 no_show_fee in TEST mode still executes", async () => {
-    attemptLookup.row = { charge_reason: "no_show_fee", currency: "cad", appointment_id: "appt-1", created_at: "2026-11-12T10:00:00.000Z" };
+    attemptLookup.row = { charge_reason: "no_show_fee", currency: "cad", appointment_id: "appt-1", created_at: new Date(Date.now() - 3_600_000).toISOString() };
     const res = await chargeManualFeeAttemptAction(form());
     expect(runCharge).toHaveBeenCalledTimes(1);
     expect(res.ok).toBe(true);
   });
 
   it("M3 late_cancellation_fee in TEST mode still executes", async () => {
-    attemptLookup.row = { charge_reason: "late_cancellation_fee", currency: "cad", appointment_id: "appt-1", created_at: "2026-11-12T10:00:00.000Z" };
+    attemptLookup.row = { charge_reason: "late_cancellation_fee", currency: "cad", appointment_id: "appt-1", created_at: new Date(Date.now() - 3_600_000).toISOString() };
     const res = await chargeManualFeeAttemptAction(form());
     expect(runCharge).toHaveBeenCalledTimes(1);
     expect(res.ok).toBe(true);
@@ -116,7 +116,7 @@ describe("manual-fee endpoint executes ONLY manual-fee attempts", () => {
 
   it("M4 no_show_fee in LIVE mode remains held by the real hard hold", async () => {
     livemode = true;
-    attemptLookup.row = { charge_reason: "no_show_fee", currency: "cad", appointment_id: "appt-1", created_at: "2026-11-12T10:00:00.000Z" };
+    attemptLookup.row = { charge_reason: "no_show_fee", currency: "cad", appointment_id: "appt-1", created_at: new Date(Date.now() - 3_600_000).toISOString() };
     const res = await chargeManualFeeAttemptAction(form());
     expect(res.ok).toBe(false);
     expect(res).toMatchObject({ outcome: "blocked" });
@@ -136,7 +136,7 @@ describe("manual-fee endpoint executes ONLY manual-fee attempts", () => {
     // because a null row blocks anyway — a mutant that drops the error check
     // still passes it. If the driver reports an error, the row is not
     // trustworthy no matter how valid it looks.
-    attemptLookup.row = { charge_reason: "no_show_fee", currency: "cad", appointment_id: "appt-1", created_at: "2026-11-12T10:00:00.000Z" };
+    attemptLookup.row = { charge_reason: "no_show_fee", currency: "cad", appointment_id: "appt-1", created_at: new Date(Date.now() - 3_600_000).toISOString() };
     attemptLookup.error = { message: "boom" };
     const res = await chargeManualFeeAttemptAction(form());
     expect(res.ok).toBe(false);
@@ -156,14 +156,14 @@ describe("manual-fee endpoint executes ONLY manual-fee attempts", () => {
   it("M7 an unknown/unsupported charge reason is refused", async () => {
     for (const reason of ["refund", "subscription", "", "SESSION_PAYMENT"]) {
       runCharge.mockClear();
-      attemptLookup.row = { charge_reason: reason, currency: "cad", appointment_id: "appt-1", created_at: "2026-11-12T10:00:00.000Z" };
+      attemptLookup.row = { charge_reason: reason, currency: "cad", appointment_id: "appt-1", created_at: new Date(Date.now() - 3_600_000).toISOString() };
       const res = await chargeManualFeeAttemptAction(form());
       expect(res.ok, reason).toBe(false);
       expect(runCharge, reason).toHaveBeenCalledTimes(0);
     }
     // and a null reason
     runCharge.mockClear();
-    attemptLookup.row = { charge_reason: null, currency: "cad", appointment_id: "appt-1", created_at: "2026-11-12T10:00:00.000Z" };
+    attemptLookup.row = { charge_reason: null, currency: "cad", appointment_id: "appt-1", created_at: new Date(Date.now() - 3_600_000).toISOString() };
     const res = await chargeManualFeeAttemptAction(form());
     expect(res.ok).toBe(false);
     expect(runCharge).toHaveBeenCalledTimes(0);
@@ -174,7 +174,7 @@ describe("manual-fee endpoint executes ONLY manual-fee attempts", () => {
     for (const mode of [false, true]) {
       livemode = mode;
       runCharge.mockClear();
-      attemptLookup.row = { charge_reason: "session_payment", currency: "cad", appointment_id: "appt-1", created_at: "2026-11-12T10:00:00.000Z" };
+      attemptLookup.row = { charge_reason: "session_payment", currency: "cad", appointment_id: "appt-1", created_at: new Date(Date.now() - 3_600_000).toISOString() };
       const res = await chargeManualFeeAttemptAction(form());
       expect(res.ok, `livemode=${mode}`).toBe(false);
       expect(runCharge, `livemode=${mode}`).toHaveBeenCalledTimes(0);
@@ -263,13 +263,13 @@ describe("execution entry-point census", () => {
 // posted only so a mismatch is REFUSED.
 describe("manual-fee charge confirms the persisted attempt currency", () => {
   it("usd fee attempt, usd shown: executes (control)", async () => {
-    attemptLookup.row = { charge_reason: "no_show_fee", currency: "usd", appointment_id: "appt-1", created_at: "2026-11-12T10:00:00.000Z" };
+    attemptLookup.row = { charge_reason: "no_show_fee", currency: "usd", appointment_id: "appt-1", created_at: new Date(Date.now() - 3_600_000).toISOString() };
     const res = await chargeManualFeeAttemptAction(form("usd"));
     expect(res.ok).toBe(true);
     expect(runCharge).toHaveBeenCalledTimes(1);
   });
   it.each([["cad"], ["eur"], [""], [null]] as const)("usd fee attempt but %j shown: refused, runner never called", async (shown) => {
-    attemptLookup.row = { charge_reason: "no_show_fee", currency: "usd", appointment_id: "appt-1", created_at: "2026-11-12T10:00:00.000Z" };
+    attemptLookup.row = { charge_reason: "no_show_fee", currency: "usd", appointment_id: "appt-1", created_at: new Date(Date.now() - 3_600_000).toISOString() };
     const res = await chargeManualFeeAttemptAction(form(shown));
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error).toMatch(/currency shown for this fee no longer matches/i);
@@ -286,7 +286,7 @@ describe("manual-fee charge confirms the persisted attempt currency", () => {
 
 describe("one manual fee per appointment: the execute action re-checks just before the claim", () => {
   const sib = (over: Record<string, unknown>) => ({
-    id: "sib-1", charge_reason: "late_cancellation_fee", status: "succeeded", created_at: "2026-11-12T09:00:00.000Z",
+    id: "sib-1", charge_reason: "late_cancellation_fee", status: "succeeded", created_at: new Date(Date.now() - 7_200_000).toISOString(),
     failure_code: null, stripe_payment_intent_id: "pi_s", charged_at: "2026-11-12T09:01:00.000Z", updated_at: "2026-11-12T09:01:00.000Z", ...over,
   });
   async function run() {

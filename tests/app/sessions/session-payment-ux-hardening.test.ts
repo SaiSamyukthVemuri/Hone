@@ -108,9 +108,9 @@ describe("PR #174 patch: activeAttempt vs latestHistoricalAttempt", () => {
     expect(block).not.toMatch(/case "pending_stripe":/);
     expect(block).not.toMatch(/case "succeeded":/);
   });
-  it("declares TERMINAL_RETRY_STATUSES set with exactly failed / cancelled / blocked", () => {
+  it("declares TERMINAL_RETRY_STATUSES set with exactly failed / cancelled / blocked / expired", () => {
     expect(CARD).toMatch(
-      /const TERMINAL_RETRY_STATUSES = new Set\(\[\s*\n?\s*"failed",\s*\n?\s*"cancelled",\s*\n?\s*"blocked",\s*\n?\s*\]\)/,
+      /const TERMINAL_RETRY_STATUSES = new Set\(\[\s*\n?\s*"failed",\s*\n?\s*"cancelled",\s*\n?\s*"blocked",\s*\n?\s*"expired",\s*\n?\s*\]\)/,
     );
   });
   it("the BlockedPanel (no-eligibility) branch also gates on !activeAttempt (not !latestAttempt)", () => {

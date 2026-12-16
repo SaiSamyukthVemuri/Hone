@@ -186,7 +186,7 @@ const ATTEMPT_ROW = {
   id: ATTEMPT,
   studio_id: STUDIO,
   charge_reason: "no_show_fee",
-  created_at: "2026-11-12T10:00:00.000Z",
+  created_at: new Date(Date.now() - 3_600_000).toISOString(),
   client_id: CLIENT,
   session_id: SESSION,
   appointment_id: APPOINTMENT,
@@ -262,7 +262,7 @@ const run = () =>
 const OK_PI = { id: "pi_ok", status: "succeeded", amount: AMOUNT, currency: "cad", latest_charge: "ch_ok" };
 const sib = (over: Record<string, unknown>) => ({
   id: "77777777-7777-4777-8777-777777777777", charge_reason: "late_cancellation_fee", status: "succeeded",
-  created_at: "2026-11-12T09:00:00.000Z", failure_code: null, stripe_payment_intent_id: "pi_other",
+  created_at: new Date(Date.now() - 7_200_000).toISOString(), failure_code: null, stripe_payment_intent_id: "pi_other",
   charged_at: "2026-11-12T09:01:00.000Z", stripe_status: null, stripe_charge_id: null, updated_at: new Date().toISOString(), ...over,
 });
 describe("runner: the cross-type one-fee check runs before the claim and before any Stripe call", () => {
@@ -345,7 +345,7 @@ describe("a refused REPLAY of an ambiguous first request never frees the appoint
     return merged;
   };
   const asGateAttempt = (r: Record<string, unknown>) => ({
-    id: ATTEMPT, charge_type: "no_show" as const, status: r.status as string, created_at: "2026-11-12T10:00:00.000Z",
+    id: ATTEMPT, charge_type: "no_show" as const, status: r.status as string, created_at: new Date(Date.now() - 3_600_000).toISOString(),
     updated_at: NOW.toISOString(), failure_code: (r.failure_code as string) ?? null,
     stripe_payment_intent_id: (r.stripe_payment_intent_id as string) ?? null, stripe_status: (r.stripe_status as string) ?? null,
     charged_at: (r.charged_at as string) ?? null, stripe_charge_id: null,
@@ -436,7 +436,7 @@ describe("one idempotency key per fee attempt: an SDK resend reuses that key", (
     await run();
     expect(h.updates.some((u) => u.status === "failed")).toBe(false);
     expect(h.updates.some((u) => u.stripe_status === "no_intent_created")).toBe(false);
-    const att = { id: ATTEMPT, charge_type: "no_show" as const, status: "pending_stripe", created_at: "2026-11-12T10:00:00.000Z", updated_at: new Date().toISOString(), stripe_payment_intent_id: null, stripe_status: null, charged_at: null, stripe_charge_id: null };
+    const att = { id: ATTEMPT, charge_type: "no_show" as const, status: "pending_stripe", created_at: new Date(Date.now() - 3_600_000).toISOString(), updated_at: new Date().toISOString(), stripe_payment_intent_id: null, stripe_status: null, charged_at: null, stripe_charge_id: null };
     const now = new Date();
     expect(feePrepareBlock([att], "late_cancel", now)).not.toBeNull();
     expect(feePrepareBlock([att], "no_show", now)).not.toBeNull();
@@ -512,7 +512,7 @@ describe("one sender per fee attempt: the claim winner (P1 interleaving and a cr
     expect(h.createKeys).toHaveLength(0);
     expect(h.updates).toHaveLength(0);
     expect(h.alerts.some((a) => a.severity === "critical" && a.event === "session_payment_needs_manual_review")).toBe(true);
-    const recent = { id: ATTEMPT, charge_type: "no_show" as const, status: "pending_stripe", created_at: "2026-11-12T10:00:00.000Z", updated_at: new Date().toISOString(), stripe_payment_intent_id: null, stripe_status: null, charged_at: null, stripe_charge_id: null };
+    const recent = { id: ATTEMPT, charge_type: "no_show" as const, status: "pending_stripe", created_at: new Date(Date.now() - 3_600_000).toISOString(), updated_at: new Date().toISOString(), stripe_payment_intent_id: null, stripe_status: null, charged_at: null, stripe_charge_id: null };
     const old = { ...recent, updated_at: "2026-11-01T00:00:00.000Z" };
     const now = new Date();
     for (const att of [recent, old]) {
@@ -656,7 +656,7 @@ describe("B3 (HON-165) fee path: a refused SDK resend after a lost first send ne
     const merged: Record<string, unknown> = { status: "pending_stripe", stripe_payment_intent_id: null, stripe_status: null, charged_at: null };
     for (const u of h.updates) Object.assign(merged, u);
     return {
-      id: ATTEMPT, charge_type: "no_show" as const, status: merged.status as string, created_at: "2026-11-12T10:00:00.000Z",
+      id: ATTEMPT, charge_type: "no_show" as const, status: merged.status as string, created_at: new Date(Date.now() - 3_600_000).toISOString(),
       updated_at: NOW.toISOString(), failure_code: (merged.failure_code as string) ?? null,
       stripe_payment_intent_id: (merged.stripe_payment_intent_id as string) ?? null, stripe_status: (merged.stripe_status as string) ?? null,
       charged_at: (merged.charged_at as string) ?? null, stripe_charge_id: null,

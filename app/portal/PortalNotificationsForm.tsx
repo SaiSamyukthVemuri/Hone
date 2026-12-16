@@ -7,7 +7,7 @@ import { saveReminderChoice } from "./notification-actions";
 import styles from "./portal-home.module.css";
 
 type Status = { key: Reminder; checked: boolean } & (
-  | { phase: "saving" } | { phase: "saved" } | { phase: "failed"; error: string }
+  | { phase: "saving" } | { phase: "saved" } | { phase: "failed"; problem: string }
 );
 
 export function PortalNotificationsForm({ clientId, choices, offered, smsNotice }: {
@@ -20,9 +20,9 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice 
     try {
       const result = await saveReminderChoice(clientId, key, checked);
       setStatus(result.ok ? { key, checked, phase: "saved" }
-        : { key, checked, phase: "failed", error: `Your change wasn’t saved. ${result.error}` });
+        : { key, checked, phase: "failed", problem: `Your change wasn’t saved. ${result.error}` });
     } catch (error) {
-      setStatus({ key, checked, phase: "failed", error: actionFailureMessage(error) });
+      setStatus({ key, checked, phase: "failed", problem: actionFailureMessage(error) });
     }
   }
   function option(key: Reminder, label: string, note: string) {
@@ -42,7 +42,7 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice 
         </p>
         {own?.phase === "failed" && (
           <div role="alert" className="ml-8 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#883925]">
-            <span>{own.error}</span>
+            <span>{own.problem}</span>
             <button type="button" className="min-h-11 font-medium underline underline-offset-4"
               onClick={() => void change(key, own.checked)}>Try again</button>
           </div>
