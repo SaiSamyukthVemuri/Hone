@@ -1,8 +1,8 @@
 {
   "pr": 2274,
   "runtime": true,
-  "migrations": ["supabase/migrations/0492_appointment_reminder_generation.sql"],
+  "migrations": ["supabase/migrations/0501_appointment_reminder_generation.sql"],
   "release_receipt": "01-ops/2274-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The generation-aware worker requires the 0492 commands, and the reminder route must be paused and drained until the migration and new application are both verified."
+  "deploy_before_apply_reason": "The generation-aware worker requires the 0501 commands, and the reminder route must be paused and drained until the migration and new application are both verified."
 }

@@ -1,6 +1,6 @@
 // QA Phase 14 (independent QA, synthetic studio, no provider calls): a cancelled or moved appointment must leave
 // no reminder for a time that is no longer true, and the time that is true must still get its reminders.
-// The SMS-03 cases were it.fails while the gap was open; 0492 (SMS-03) closes it, so they are plain it() now.
+// The SMS-03 cases were it.fails while the gap was open; 0501 (SMS-03) closes it, so they are plain it() now.
 // Reminders are not queued ahead: the cron picks confirmed appointments whose start falls in a window and whose
 // per-channel *_sent_at column is still empty, and claims each one with claim_email_send / claim_reminder_sms_send.
 
