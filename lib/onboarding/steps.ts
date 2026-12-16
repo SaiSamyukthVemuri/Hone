@@ -1,5 +1,6 @@
 export type OnboardingStepKey =
   | "welcome"
+  | "timezone"
   | "service"
   | "availability"
   | "booking"
@@ -8,6 +9,7 @@ export type OnboardingStepKey =
 
 export const ONBOARDING_STEP_ORDER: OnboardingStepKey[] = [
   "welcome",
+  "timezone",
   "service",
   "availability",
   "booking",
@@ -16,12 +18,13 @@ export const ONBOARDING_STEP_ORDER: OnboardingStepKey[] = [
 ];
 
 export const REQUIRED_STEP_KEYS: OnboardingStepKey[] = [
+  "timezone",
   "service",
   "availability",
   "booking",
 ];
 
-export type OnboardingStepKind = "intro" | "data" | "optional" | "success";
+export type OnboardingStepKind = "intro" | "confirm" | "data" | "optional" | "success";
 
 export type OnboardingStepDef = {
   key: OnboardingStepKey;
@@ -39,6 +42,14 @@ export const ONBOARDING_STEPS: Record<OnboardingStepKey, OnboardingStepDef> = {
     blurb:
       "Bookings, client history, treatment memory, photos and notes in one place. Let's get your studio ready to take its first booking, about five minutes.",
     kind: "intro",
+    cta: null,
+  },
+  timezone: {
+    key: "timezone",
+    title: "Confirm your studio's timezone",
+    blurb:
+      "Bookings, reminders and billing deadlines all use your studio's timezone. Choose the one your studio works in.",
+    kind: "confirm",
     cta: null,
   },
   service: {
@@ -98,6 +109,8 @@ export type OnboardingSignals = {
   bookingReadiness: OnboardingBookingReadiness;
   paymentsReady: boolean;
   publicBookingUrl: string;
+  studioTimezone: string | null;
+  timezoneChoices: string[];
 };
 
 export type OnboardingPersisted = {
@@ -126,6 +139,7 @@ export type OnboardingModel = {
   shouldCelebrate: boolean;
   dismissed: boolean;
   publicBookingUrl: string;
+  timezone: { current: string | null; choices: string[] };
 };
 
 function isDataStepDone(
@@ -178,6 +192,8 @@ function stepStatus(
   switch (def.key) {
     case "welcome":
       return p.completedSteps.includes("welcome") ? "done" : "todo";
+    case "timezone":
+      return p.completedSteps.includes("timezone") || p.completedAt ? "done" : "todo";
     case "service":
     case "availability":
     case "booking":
@@ -214,16 +230,19 @@ export function buildOnboardingModel(
     return { ...def, status, resolvedHref };
   });
 
+  const stepByKey = new Map(steps.map((st) => [st.key, st]));
   const doneCount = steps.filter((st) => st.status === "done").length;
-  const requiredComplete = REQUIRED_STEP_KEYS.every((k) =>
-    isDataStepDone(k, signals),
+  const requiredComplete = REQUIRED_STEP_KEYS.every(
+    (k) => stepByKey.get(k)?.status === "done",
   );
   const bookingUnread = signals.bookingReadiness.state === "unknown" && signals.isPubliclyBookable;
   const isComplete = (requiredComplete || bookingUnread) && !!persisted.completedAt;
   const shouldCelebrate = requiredComplete && !persisted.celebratedAt;
 
   const persistedStep = clampStep(persisted.currentStep);
-  const stepByKey = new Map(steps.map((st) => [st.key, st]));
+  const timezonePending =
+    stepByKey.get("welcome")?.status === "done" &&
+    stepByKey.get("timezone")?.status === "todo";
   const firstTodo = steps.find(
     (st) => st.status === "todo" && st.key !== "done",
   );
@@ -231,8 +250,9 @@ export function buildOnboardingModel(
     persistedStep && stepByKey.get(persistedStep)?.status === "todo"
       ? persistedStep
       : null;
-  const currentStep: OnboardingStepKey =
-    persistedUsable ?? firstTodo?.key ?? "done";
+  const currentStep: OnboardingStepKey = timezonePending
+    ? "timezone"
+    : (persistedUsable ?? firstTodo?.key ?? "done");
 
   return {
     steps,
@@ -244,5 +264,6 @@ export function buildOnboardingModel(
     shouldCelebrate,
     dismissed: !!persisted.dismissedAt,
     publicBookingUrl: signals.publicBookingUrl,
+    timezone: { current: signals.studioTimezone, choices: signals.timezoneChoices },
   };
 }

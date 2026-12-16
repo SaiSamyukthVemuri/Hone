@@ -232,6 +232,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     setOnboardingStepAction: "owner?(requireOnboardingOwner)",
     acknowledgeWelcomeAction: "owner?(requireOnboardingOwner)",
     saveStudioDetailsAction: "owner?(requireOnboardingOwner)",
+    confirmStudioTimezoneAction: "owner?(requireOnboardingOwner)",
     skipPaymentsAction: "owner?(requireOnboardingOwner)",
     completeOnboardingAction: "owner?(requireOnboardingOwner)",
     dismissOnboardingAction: "owner?(requireOnboardingOwner)",

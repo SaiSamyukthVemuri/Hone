@@ -24,8 +24,11 @@ import { absorbTransportFailure } from "@/lib/reliability/server-action-transpor
 import { OnboardingModal } from "./OnboardingModal";
 import { Celebration } from "./Celebration";
 import { CopyButton } from "@/components/copy-button";
+import { StudioTimezoneSelect } from "@/components/studio-timezone-select";
+import { timezoneLabel, timezoneOptions } from "@/lib/studios/timezone-labels";
 import {
   acknowledgeWelcomeAction,
+  confirmStudioTimezoneAction,
   markCelebrationShownAction,
   saveStudioDetailsAction,
   setOnboardingStepAction,
@@ -45,7 +48,7 @@ function ProgressBar({
   activeIndex: number;
 }) {
   return (
-    <ol className="grid grid-cols-6 gap-1.5" aria-label="Setup progress">
+    <ol className="grid grid-cols-7 gap-1.5" aria-label="Setup progress">
       {steps.map((s, i) => {
         const filled = s.status === "done" || i <= activeIndex;
         return (
@@ -64,6 +67,13 @@ function ProgressBar({
     </ol>
   );
 }
+
+const TIMEZONE_ERRORS: Record<string, string> = {
+  timezone_required: "Choose your studio's timezone.",
+  timezone_invalid: "Choose a timezone from the list.",
+  timezone_conflict:
+    "Changing the timezone would push a blockout into a conflict with an existing calendar item. Reschedule or remove the affected appointment or block first.",
+};
 
 function CopyLinkButton({ url }: { url: string }) {
   return <CopyButton value={url} label="Copy link" copiedLabel="Copied" revealOnFail />;
@@ -109,8 +119,10 @@ export function OnboardingWizard({
   const [detailsStudio, setDetailsStudio] = useState(studioName);
   const [detailsOwner, setDetailsOwner] = useState(ownerName);
   const [detailsError, setDetailsError] = useState("");
+  const [timezoneError, setTimezoneError] = useState("");
   const titleId = useId();
   const descId = useId();
+  const timezoneFormId = useId();
 
   const active = model.steps.find((s) => s.key === activeStep) ?? model.steps[0];
   const activeIndex = ONBOARDING_STEP_ORDER.indexOf(active.key);
@@ -259,6 +271,62 @@ export function OnboardingWizard({
           </div>
         )}
 
+        {active.key === "timezone" && active.status === "done" && model.timezone.current && (
+          <p className="mt-4 text-sm text-neutral-700 dark:text-neutral-200">
+            Confirmed: {timezoneLabel(model.timezone.current)} ({model.timezone.current})
+          </p>
+        )}
+
+        {active.key === "timezone" && active.status !== "done" && (
+          <form
+            id={timezoneFormId}
+            className="mt-4 grid gap-1.5 text-sm"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setTimezoneError("");
+              const chosen = new FormData(e.currentTarget).get("timezone");
+              if (typeof chosen !== "string" || !chosen) {
+                setTimezoneError(TIMEZONE_ERRORS.timezone_required);
+                return;
+              }
+              startTransition(async () => {
+                let saved: Awaited<ReturnType<typeof confirmStudioTimezoneAction>>;
+                try {
+                  saved = await confirmStudioTimezoneAction(chosen);
+                } catch (error) {
+                  absorbTransportFailure(error);
+                  setTimezoneError("We couldn’t save your timezone. Check your connection and try again.");
+                  return;
+                }
+                if (!saved?.ok) {
+                  setTimezoneError(
+                    TIMEZONE_ERRORS[saved?.error ?? ""] ?? "We couldn’t save your timezone. Try again.",
+                  );
+                  return;
+                }
+                setActiveStep("service");
+              });
+            }}
+          >
+            <label htmlFor={`${timezoneFormId}-select`} className="font-medium">
+              Studio timezone
+            </label>
+            {model.timezone.current && (
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                Currently set to {timezoneLabel(model.timezone.current)} ({model.timezone.current}).
+              </p>
+            )}
+            <StudioTimezoneSelect
+              id={`${timezoneFormId}-select`}
+              name="timezone"
+              options={timezoneOptions(model.timezone.choices)}
+              current={null}
+              className="rounded-md border border-neutral-300 px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900"
+            />
+            {timezoneError && <p role="alert">{timezoneError}</p>}
+          </form>
+        )}
+
         {active.key === "booking" && active.status === "done" && model.publicBookingUrl && (
           <div className="mt-4 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm dark:border-neutral-800 dark:bg-neutral-900">
             <span className="break-all text-neutral-700 dark:text-neutral-200">
@@ -299,13 +367,29 @@ export function OnboardingWizard({
                   }
                 }
                 acknowledgeWelcomeAction().catch(absorbTransportFailure);
-                setActiveStep("service");
+                setActiveStep("timezone");
               });
             }}
           >
             Get started
           </button>
         )}
+
+        {active.key === "timezone" &&
+          (active.status === "done" ? (
+            <button
+              type="button"
+              className={PRIMARY_BTN}
+              disabled={pending}
+              onClick={() => goTo("service")}
+            >
+              Continue
+            </button>
+          ) : (
+            <button type="submit" form={timezoneFormId} className={PRIMARY_BTN} disabled={pending}>
+              Confirm timezone
+            </button>
+          ))}
 
         {(active.key === "service" ||
           active.key === "availability" ||

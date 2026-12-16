@@ -9,7 +9,7 @@ import { buildOnboardingModel, type OnboardingSignals } from "@/lib/onboarding/s
 const A = vi.hoisted(() => ({
   save: vi.fn(),
   ack: vi.fn(async () => ({ ok: true })),
-  confirm: vi.fn(async (_tz: string) => ({ ok: true })),
+  confirm: vi.fn(async (timezone: string) => ({ ok: timezone.length > 0 })),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined, push: () => undefined }) }));
 vi.mock("@/app/(app)/dashboard/onboarding-actions", () => ({
