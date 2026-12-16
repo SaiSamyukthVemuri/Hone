@@ -131,6 +131,8 @@ const scenario = {
 /** Ids the display-name loader read, and the notifications the action wrote. */
 const loaderReads: string[] = [];
 const notifications: Array<{ body: string; clientId: string | null }> = [];
+const confirmationsSent: Array<{ to: string; appointmentId: string; studioSlug: string }> = [];
+const studioFlags: Record<string, boolean> = {};
 
 function makeChain(table: string) {
   const chain: Record<string, unknown> = {};
@@ -443,6 +445,7 @@ vi.mock("@/lib/booking/queries", () => ({
     send_confirmation_emails: false,
     show_treatment_time_to_clients: false,
     notify_practitioner_on_new_booking: false,
+    ...studioFlags,
   }),
 }));
 vi.mock("@/lib/booking/slots", () => ({
@@ -471,7 +474,10 @@ vi.mock("@/lib/treatment-time/queries", () => ({
   getTreatmentTimeContextForEmail: async () => ({ sessionCount: 0, totalMinutes: 0 }),
 }));
 vi.mock("@/lib/email/send-appointment", () => ({
-  sendBookingConfirmationToClient: async () => ({ ok: true }),
+  sendBookingConfirmationToClient: async (p: { clientEmail: string; appointment: { id: string }; studio: { slug: string } }) => {
+    confirmationsSent.push({ to: p.clientEmail, appointmentId: p.appointment.id, studioSlug: p.studio.slug });
+    return { ok: true };
+  },
   sendBookingNotificationToPractitioner: async () => ({ ok: true }),
   recordEmailAttempt: async () => {},
   logEmailFailure: () => {},
@@ -565,6 +571,8 @@ beforeEach(() => {
   });
   loaderReads.length = 0;
   notifications.length = 0;
+  confirmationsSent.length = 0;
+  for (const key of Object.keys(studioFlags)) delete studioFlags[key];
   vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
     logLines.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
   });
@@ -1013,5 +1021,26 @@ describe("the practitioner notification names the client by display name (invita
     expect(notifications[0].body).toMatch(/^Adopted Pref booked /);
     expect(notifications[0].body).not.toContain("Lookup Pref");
     expect(loaderReads).toEqual([ADOPTED_ID]);
+  });
+});
+
+describe("HON-142 item 7: a V6 waitlist invitation booking sends one confirmation", () => {
+  beforeEach(() => {
+    Object.assign(studioFlags, { send_confirmation_emails: true, booking_steps_v6_enabled: true });
+  });
+
+  it("emails the invited address once for the booked visit, and a spent invitation sends nothing more", async () => {
+    expect((await publicBookAppointmentAction(invited())).ok).toBe(true);
+    expect(confirmationsSent).toEqual([{ to: INVITED_EMAIL, appointmentId: expect.any(String), studioSlug: SLUG }]);
+
+    scenario.waitlistResult = "not_redeemed";
+    expect((await publicBookAppointmentAction(invited())).ok).toBe(false);
+    expect(confirmationsSent).toHaveLength(1);
+  });
+
+  it("sends nothing when the studio switched confirmations off", async () => {
+    studioFlags.send_confirmation_emails = false;
+    expect((await publicBookAppointmentAction(invited())).ok).toBe(true);
+    expect(confirmationsSent).toHaveLength(0);
   });
 });

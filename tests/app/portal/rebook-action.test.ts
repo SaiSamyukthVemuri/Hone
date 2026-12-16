@@ -33,7 +33,7 @@ const reads: Read[] = [];
 const rpcs: Rpc[] = [];
 const emails: Array<{ kind: string; to: string }> = [];
 const practitionerRow: { display_name: string | null; email: string } = { display_name: "Chloe", email: "chloe@studio.test" };
-const confirmationPayloads: Array<{ practitionerDisplayName: string | null; intakeUrl?: string | null }> = [];
+const confirmationPayloads: Array<{ practitionerDisplayName: string | null; intakeUrl?: string | null; returningClientMatch?: boolean }> = [];
 let intakesIssued = 0;
 const notifications: Array<{ clientId: string; appointmentId: string }> = [];
 const slotCalls: Array<{ dateStr: string; durationMinutes: number }> = [];
@@ -87,6 +87,9 @@ const scenario = {
   commandError: null as { code: string } | null,
   suppressAppointmentId: false,
   confirmationEmailOk: true,
+  firstVisitCapability: false,
+  pendingEmail: null as string | null,
+  firstVisitMatchClientId: null as string | null,
 };
 const SERVICE_ROWS = [
   {
@@ -168,6 +171,8 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
         sms_consent_at: scenario.smsConsentAt,
         sms_opted_out_at: scenario.smsOptedOutAt,
         awaiting_first_booking: scenario.firstVisit,
+        pending_email: scenario.pendingEmail,
+        first_visit_match_client_id: scenario.firstVisitMatchClientId,
         archived_at: scenario.clientArchived ? new Date().toISOString() : null,
       },
       error: null,
@@ -227,7 +232,7 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
     return {
       data: {
         id: HOLD_ID, studio_id: SESSION_STUDIO, client_id: SESSION_CLIENT,
-        service_id: SERVICE_ID, practitioner_id: PRACTITIONER_ID,
+        service_id: scenario.firstVisit ? PAID_CONSULT_ID : SERVICE_ID, practitioner_id: PRACTITIONER_ID,
         starts_at: START_ISO, ends_at: new Date(START.getTime() + 45 * 60_000).toISOString(),
         expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
       },
@@ -347,6 +352,7 @@ const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string, args: Record<string, unknown>) => {
     rpcs.push({ fn, args });
+    if (fn === "booking_card_requirement_met") return { data: true, error: null };
     if (fn !== "create_public_appointment" && fn !== "confirm_public_booking_hold") return { data: null, error: null };
     if (scenario.commandError) return { data: null, error: scenario.commandError };
     const created = scenario.commandResult === "created";
@@ -368,7 +374,10 @@ const admin = {
   },
 };
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
-vi.mock("@/lib/booking/first-visit-capability", () => ({ getFirstVisitCapability: async () => null }));
+vi.mock("@/lib/booking/first-visit-capability", () => ({
+  getFirstVisitCapability: async () =>
+    scenario.firstVisitCapability ? { studioId: SESSION_STUDIO, clientId: SESSION_CLIENT, holdId: HOLD_ID } : null,
+}));
 vi.mock("@/lib/portal/session", () => ({
   getCurrentPortalSession: async () => scenario.session,
   requirePortalSessionForAction: async (expired: string) => {
@@ -480,9 +489,9 @@ vi.mock("@/lib/treatment-time/queries", () => ({
   getTreatmentTimeContextForEmail: async () => ({ sessionCount: 0, totalMinutes: 0 }),
 }));
 vi.mock("@/lib/email/send-appointment", () => ({
-  sendBookingConfirmationToClient: async (p: { clientEmail: string; practitionerDisplayName: string | null; intakeUrl: string | null }) => {
+  sendBookingConfirmationToClient: async (p: { clientEmail: string; practitionerDisplayName: string | null; intakeUrl: string | null; returningClientMatch?: boolean }) => {
     if (throwIn.has("confirmation_email")) throw new TypeError("sender blew up");
-    confirmationPayloads.push({ practitionerDisplayName: p.practitionerDisplayName, intakeUrl: p.intakeUrl });
+    confirmationPayloads.push({ practitionerDisplayName: p.practitionerDisplayName, intakeUrl: p.intakeUrl, returningClientMatch: p.returningClientMatch });
     emails.push({ kind: "client_confirmation", to: p.clientEmail });
     return scenario.confirmationEmailOk
       ? { ok: true }
@@ -587,6 +596,9 @@ beforeEach(() => {
     commandError: null,
     suppressAppointmentId: false,
     confirmationEmailOk: true,
+    firstVisitCapability: false,
+    pendingEmail: null,
+    firstVisitMatchClientId: null,
   });
 });
 describe("A. an authenticated portal client can book a new appointment", () => {
@@ -1459,5 +1471,66 @@ describe("HON-142: a studio that does not ask for the intake online", () => {
     await bookAnotherAppointmentAction(form());
     expect(intakesIssued).toBe(1);
     expect(confirmationPayloads.map((p) => p.intakeUrl)).toEqual(["https://studio.example.test/intake/abc"]);
+  });
+});
+
+describe("HON-142 item 7: one confirmation email per confirmed V6 booking", () => {
+  const confirmations = () => emails.filter((e) => e.kind === "client_confirmation");
+  const runAfterResponse = async () => {
+    for (const task of postResponse.splice(0)) await task();
+  };
+  beforeEach(() => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+  });
+
+  it("a returning client gets one confirmation at the address on file, and a replayed confirm sends none", async () => {
+    expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }))).toMatchObject({ ok: true, confirmationEmailStatus: "sent" });
+    await runAfterResponse();
+    expect(confirmations()).toEqual([{ kind: "client_confirmation", to: "returning@example.test" }]);
+    expect(confirmationPayloads.map((p) => p.returningClientMatch)).toEqual([false]);
+
+    scenario.commandResult = "hold_consumed";
+    expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }))).toMatchObject({ ok: false });
+    await runAfterResponse();
+    expect(confirmations()).toHaveLength(1);
+  });
+
+  describe("a first visit, confirmed on its own scoped session", () => {
+    beforeEach(() => {
+      scenario.session = null;
+      scenario.firstVisitCapability = true;
+      scenario.firstVisit = true;
+      scenario.clientEmail = "first-visit@example.test";
+    });
+
+    it("sends its confirmation once, after the response, and a replay sends none", async () => {
+      expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }))).toMatchObject({ ok: true });
+      expect(confirmations()).toHaveLength(0);
+      await runAfterResponse();
+      expect(confirmations()).toEqual([{ kind: "client_confirmation", to: "first-visit@example.test" }]);
+      expect(confirmationPayloads.map((p) => p.returningClientMatch)).toEqual([false]);
+
+      scenario.commandResult = "hold_consumed";
+      expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }))).toMatchObject({ ok: false });
+      await runAfterResponse();
+      expect(confirmations()).toHaveLength(1);
+    });
+
+    it("emails a typed address that already belongs to a client, telling them signing in links the visit", async () => {
+      scenario.clientEmail = null;
+      scenario.pendingEmail = "existing@example.test";
+      scenario.firstVisitMatchClientId = FORGED_CLIENT;
+      expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }))).toMatchObject({ ok: true });
+      await runAfterResponse();
+      expect(confirmations()).toEqual([{ kind: "client_confirmation", to: "existing@example.test" }]);
+      expect(confirmationPayloads.map((p) => p.returningClientMatch)).toEqual([true]);
+    });
+
+    it("sends nothing when the studio switched confirmations off", async () => {
+      scenario.sendConfirmationEmails = false;
+      expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }))).toMatchObject({ ok: true });
+      await runAfterResponse();
+      expect(confirmations()).toHaveLength(0);
+    });
   });
 });
