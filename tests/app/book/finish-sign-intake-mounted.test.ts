@@ -252,12 +252,7 @@ it("replaces the reserved-time banner with the confirmed visit once booked", asy
       intake: null, consents: [], policy: null, clientName: "Test client", reminders: null, dueLine: "$0 due today", scopedFirstVisit: true,
     })));
     expect(host.querySelector('[data-testid="booking-hold"]')?.textContent).toContain("Time reserved");
-    await act(async () => {
-      host.querySelector<HTMLInputElement>('input[name="accuracy"]')!.click();
-      const signature = host.querySelector('input[autocomplete="name"]')!;
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(signature, "Test client");
-      signature.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await act(async () => host.querySelector<HTMLInputElement>('input[name="accuracy"]')!.click());
     await act(async () => [...host.querySelectorAll("button")].find((item) => item.textContent?.trim() === "Confirm appointment")!.click());
     expect(host.textContent).toContain("You're booked.");
     expect(host.querySelector('[data-testid="booking-hold"]')).toBeNull();

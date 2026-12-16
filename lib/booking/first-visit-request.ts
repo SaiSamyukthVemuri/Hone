@@ -37,10 +37,6 @@ export function contactErrors(contact: Record<ContactField, string>): Partial<Re
   return errors;
 }
 
-export function signsConsentsAtReview(setup: Pick<FirstVisitSetup, "intakePolicy">): boolean {
-  return setup.intakePolicy === "before_confirmation";
-}
-
 export function parseFirstVisitRequest(fd: FormData): { ok: true; request: FirstVisitRequest } | { ok: false; error: string } {
   const serviceId = text(fd, "service_id");
   const practitioner = text(fd, "practitioner_id");
@@ -83,7 +79,7 @@ export function formsToSign(
       return id && hash && fd.get(`agree_${id}`) === "true" ? [[id, hash] as const] : [];
     }),
   );
-  const forms = signsConsentsAtReview(setup) ? [] : [...setup.consents];
+  const forms = [...setup.consents];
   if (request.cardSelected && (setup.cardPolicy === "disabled" || !setup.cardAuthorization)) {
     return { ok: false, error: FIRST_VISIT_FORMS_CHANGED };
   }
