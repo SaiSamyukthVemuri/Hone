@@ -18,7 +18,7 @@ type Job = { name?: string; if?: string; needs?: unknown; permissions?: unknown;
 const DOC = parse(WORKFLOW) as { on: Record<string, { types?: string[]; paths?: unknown; branches?: unknown }>; jobs: Record<string, Job> };
 const STEP = DOC.jobs.evidence.steps.find((s) => s.name === "Production apply evidence");
 if (!STEP?.run || !STEP.run.includes("hone/production-apply")) throw new Error("Production apply evidence step not found");
-const PINNED_KEY_LINE = 'const PUBLIC_KEY = "";';
+const PINNED_KEY_LINE = 'const PUBLIC_KEY = "MCowBQYDK2VwAyEArZDPf7cBaiJAMEDJDgUGcWTnXzLZgMP7jgOzSs3BsKM=";';
 const KEYS = generateKeyPairSync("ed25519");
 const STRANGER = generateKeyPairSync("ed25519");
 const TEST_KEY_LINE = `const PUBLIC_KEY = "${KEYS.publicKey.export({ format: "der", type: "spki" }).toString("base64")}";`;
@@ -284,12 +284,12 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/lists 0455,0454, but this PR needs exactly 0454,0455/);
   });
-  it("the shipped placeholder key holds every apply-first PR and still passes a PR with nothing to hold", () => {
-    const shipped = STEP!.run!;
-    const r = gate({ ...pr(SHIPS), ...statusesAt(HEAD, [status("success", GOOD)]) }, {}, shipped);
+  it("an empty key holds every apply-first PR and still passes a PR with nothing to hold", () => {
+    const unpinned = STEP!.run!.replace(PINNED_KEY_LINE, 'const PUBLIC_KEY = "";');
+    const r = gate({ ...pr(SHIPS), ...statusesAt(HEAD, [status("success", GOOD)]) }, {}, unpinned);
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/no production-apply public key is pinned/);
-    expect(gate(pr(["app/page.tsx"]), {}, shipped).code).toBe(0);
+    expect(gate(pr(["app/page.tsx"]), {}, unpinned).code).toBe(0);
   });
   it("its definition comes from the base branch on every PR event including a retarget, and from main's own file after a merge", () => {
     expect(Object.keys(DOC.on)).toEqual(["pull_request_target", "push"]);
@@ -337,6 +337,43 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     const r = gate(fx);
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/"0455_backfill\.sql" has no ORDER header/);
+  });
+  describe("a header-less file for a version the record declares already applied (operator-approved, 12 Dec 2026)", () => {
+    const M448 = "supabase/migrations/0448_late_slot.sql";
+    const state = (over: Record<string, unknown> = {}) =>
+      JSON.stringify({ hosted_migration_max: "0454", hosted_out_of_order: [], hosted_without_repo_file: [], ...over });
+    const withRecords = (headRecord: string, baseRecord: string) => ({
+      [`/git/trees/${HEAD}-prod`]: { body: { tree: [{ path: "pending-releases", type: "tree", sha: `${HEAD}-pr` }, { path: "migration-state.json", type: "blob", sha: "state-head" }] } },
+      [`/git/trees/${MB}-prod`]: { body: { tree: [{ path: "pending-releases", type: "tree", sha: `${MB}-pr` }, { path: "migration-state.json", type: "blob", sha: "state-base" }] } },
+      "/git/blobs/state-head": b64(headRecord),
+      "/git/blobs/state-base": b64(baseRecord),
+    });
+    const fx448 = (headRecord: string, baseRecord: string) => ({
+      ...pr([M448], { [at("docs/production/pending-releases/7.json")]: receipt({ migrations: [M448], deploy_before_apply: "safe", deploy_before_apply_reason: "x" }) }),
+      [at(M448)]: b64(PLAIN),
+      ...statusesAt(HEAD, []),
+      ...withRecords(headRecord, baseRecord),
+    });
+    it("passes when the record declares its version hosted", () => {
+      const r = gate(fx448(state(), state()));
+      expect(r.out).not.toMatch(/has no ORDER header/);
+      expect(r.code).toBe(0);
+    });
+    it("still fails when the record declares it unhosted below the maximum", () => {
+      const r = gate(fx448(state({ hosted_out_of_order: [{ version: "0454", unhosted_below: ["0448"] }] }), state()));
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/"0448_late_slot\.sql" has no ORDER header/);
+    });
+    it("still fails when the head drops it from unhosted_below while the merge base keeps it", () => {
+      const r = gate(fx448(state(), state({ hosted_out_of_order: [{ version: "0454", unhosted_below: ["0448"] }] })));
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/"0448_late_slot\.sql" has no ORDER header/);
+    });
+    it("still fails above the merge base's hosted maximum", () => {
+      const r = gate(fx448(state(), state({ hosted_migration_max: "0447" })));
+      expect(r.code).toBe(1);
+      expect(r.out).toMatch(/"0448_late_slot\.sql" has no ORDER header/);
+    });
   });
   it("a NEW header-less migration in a free slot at or below the cutoff is refused", () => {
     const M448 = "supabase/migrations/0448_late_slot.sql";

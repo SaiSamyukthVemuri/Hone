@@ -53,7 +53,9 @@ vi.mock("@/lib/email/send-appointment", () => ({
     return { ok: true };
   },
 }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
+vi.mock("@/lib/supabase/server", async () => ({
+  createClient: async () => (await import("@/lib/supabase/admin-server")).createAdminClient(),
+}));
 vi.mock("@/lib/clients/legal-identity", async (orig) => ({
   ...(await orig<typeof import("@/lib/clients/legal-identity")>()),
   readLegalIdentity: async () => {

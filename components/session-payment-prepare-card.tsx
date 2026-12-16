@@ -36,6 +36,7 @@ import { OWNER_ONLY_AMOUNT_ERROR } from "@/lib/billing/checkout-final-amount";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PendingLink } from "@/components/pending-link";
 import { receiptViewHref } from "@/lib/billing/receipt-view-href";
+import { isServerActionTransportFailure } from "@/lib/reliability/server-action-transport";
 import {
   derivePaymentSummary,
   REFUND_REVIEW_HEADING,
@@ -48,6 +49,8 @@ import { PaymentSummaryCard } from "@/components/payment/payment-summary-card";
 import { ReceiptStatus } from "@/components/payment/receipt-status";
 import { TechnicalPaymentDetails } from "@/components/payment/technical-payment-details";
 import { AppointmentSettlementControls } from "@/components/appointment-settlement-controls";
+import { CheckoutTaxRows } from "@/components/checkout-tax-rows";
+import { saleTaxBreakdown, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
 
 type PrepareResult =
@@ -149,6 +152,7 @@ export function SessionPaymentPrepareCard({
   settledQuotedCents = null,
   settledSubtotalCents = null,
   settlementQuotedAmountCents = null,
+  saleTax = null,
   canRecordSettlement = true,
   visitBilled = false,
   billedMoney = null,
@@ -176,6 +180,7 @@ export function SessionPaymentPrepareCard({
   settledQuotedCents?: number | null;
   settledSubtotalCents?: number | null;
   settlementQuotedAmountCents?: number | null;
+  saleTax?: AppointmentSaleTax | null;
   canRecordSettlement?: boolean;
   visitBilled?: boolean;
   billedMoney?: VisitMoneySummary | null;
@@ -262,8 +267,9 @@ export function SessionPaymentPrepareCard({
   const [feeDraft, setFeeDraft] = useCheckoutFeeDraft(
     canOfferSettlement && isOwner && !settledMethod ? draftReference : null, initialFeeDraft,
   );
-  const outstanding = settledMethod === "still_owes" && settledAmountCents !== null && settledAmountCents > 0
-    ? settledAmountCents : null;
+  const outstandingBeforeTax = saleTax?.kind === "taxed" ? settledSubtotalCents ?? settledAmountCents : settledAmountCents;
+  const outstanding = settledMethod === "still_owes" && outstandingBeforeTax !== null && outstandingBeforeTax > 0
+    ? outstandingBeforeTax : null;
   useEffect(() => { onDraftObserved?.(feeDraft); });
   const formAmount = presentation.prepareFormAmount;
   const entryBasis = `${formAmount?.amountCents ?? ""}:${outstanding ?? ""}:${feeDraft ? "draft" : "local"}`;
@@ -311,6 +317,7 @@ export function SessionPaymentPrepareCard({
       onAmountChange={changeAmount}
       onReasonChange={changeReason}
       confirmWaiver={confirmWaiver}
+      saleTax={saleTax}
       sessionId={sessionId}
       eligibility={eligibleDetails}
       amount={presentation.prepareFormAmount}
@@ -435,6 +442,7 @@ export function SessionPaymentPrepareCard({
           settledAmountCents={settledAmountCents}
           settledQuotedCents={settledQuotedCents}
           settledSubtotalCents={settledSubtotalCents}
+          saleTax={saleTax}
           defaultAmountCents={
             presentation.prepareFormAmount?.amountCents ??
             settlementQuotedAmountCents
@@ -648,6 +656,7 @@ function AttemptStatusPanel({
 
 // Constraint: Confirm ignores clicks briefly after it appears, so a double click cannot charge.
 const CONFIRM_ARMING_DELAY_MS = 500;
+const LOST_ANSWER = "The connection dropped before Stripe's answer reached this page.";
 
 function ReadyPanel({
   attempt,
@@ -758,6 +767,11 @@ function ReadyPanel({
         <p className="text-[11px] font-medium uppercase tracking-wider text-amber-900 dark:text-amber-200">
           Charge client
         </p>
+        {attempt.taxCents != null && (
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+            <CheckoutTaxRows totalCents={attempt.amountCents} taxCents={attempt.taxCents} currency={attempt.currency} />
+          </dl>
+        )}
         <p
           data-testid="ready-amount-line"
           className="text-sm font-medium tabular-nums text-amber-950 dark:text-amber-100"
@@ -875,7 +889,16 @@ function ReadyPanel({
                   fd.set("confirm_charge", "true");
                   fd.set("expected_currency", attempt.currency ?? "");
                   startExecuteTransition(async () => {
-                    const r = await executeAction(fd);
+                    let r: Awaited<ReturnType<typeof executeAction>>;
+                    try {
+                      r = await executeAction(fd);
+                    } catch (error) {
+                      if (!isServerActionTransportFailure(error)) throw error;
+                      setExecuteError(`${LOST_ANSWER} Refresh to see whether the charge went through before you charge again.`);
+                      returnFocusToRun.current = true;
+                      setConfirmExecute(false);
+                      return;
+                    }
                     if (r.ok) {
                       setExecuteSuccess({
                         paymentIntentId: r.stripePaymentIntentId,
@@ -1110,7 +1133,14 @@ function ReceiptSubPanel({
                 fd.set("session_id", sessionId);
                 fd.set("client_id", clientId);
                 startTransition(async () => {
-                  const r = await sendReceiptAction(fd);
+                  let r: SendReceiptResult;
+                  try {
+                    r = await sendReceiptAction(fd);
+                  } catch (error) {
+                    if (!isServerActionTransportFailure(error)) throw error;
+                    setError("The connection dropped before the receipt answer reached this page. Refresh to see whether it was sent.");
+                    return;
+                  }
                   if (r.ok) {
                     setLocalSent({ emailTo: r.emailTo });
                     return;
@@ -1295,7 +1325,15 @@ function RefundSubPanel({
                     fd.set("client_id", clientId);
                     fd.set("expected_currency", attempt.currency ?? "");
                     startTransition(async () => {
-                      const r = await refundAction(fd);
+                      let r: Awaited<ReturnType<RefundAction>>;
+                      try {
+                        r = await refundAction(fd);
+                      } catch (error) {
+                        if (!isServerActionTransportFailure(error)) throw error;
+                        setError(`${LOST_ANSWER} Refresh to see whether the refund went through before you refund again.`);
+                        setConfirming(false);
+                        return;
+                      }
                       if (r.ok) {
                         setLocalRefunded({
                           stripeRefundId: r.stripeRefundId,
@@ -1450,6 +1488,7 @@ function PrepareForm({
   error,
   noChargeRequired,
   blockingReasons,
+  saleTax = null,
   onSubmit,
 }: {
   focusAmountOnMount?: boolean;
@@ -1466,6 +1505,7 @@ function PrepareForm({
   error: string | null;
   noChargeRequired: string | null;
   blockingReasons: string[];
+  saleTax?: AppointmentSaleTax | null;
   onSubmit: (formData: FormData) => void;
 }) {
   const amountInputRef = useRef<HTMLInputElement>(null);
@@ -1478,6 +1518,9 @@ function PrepareForm({
   );
   const finalCents = parsed.ok ? parsed.cents : null;
   const isZero = finalCents === 0;
+  const feeLabel = saleTax?.kind === "taxed" ? "Fee before tax" : "Final charge";
+  const breakdown = saleTax?.kind === "taxed" && finalCents !== null && !isZero
+    ? saleTaxBreakdown(finalCents, saleTax) : null;
   const isAdjusted =
     finalCents !== null && finalCents !== amount.amountCents && !isZero;
 
@@ -1559,14 +1602,14 @@ function PrepareForm({
 
       <label className="flex flex-col gap-1">
         <span className="text-[11px] uppercase tracking-wider text-neutral-500">
-          Final charge ({currencyLabel(eligibility.jurisdiction.currency)})
+          {feeLabel} ({currencyLabel(eligibility.jurisdiction.currency)})
         </span>
         <input
           ref={amountInputRef}
           type="text"
           name="final_amount_dollars"
           data-testid="final-charge-input"
-          aria-label={`Final charge in ${currencyName(eligibility.jurisdiction.currency)}`}
+          aria-label={`${feeLabel} in ${currencyName(eligibility.jurisdiction.currency)}`}
           value={finalAmount}
           onChange={(e) => onAmountChange(e.target.value)}
           inputMode="decimal"
@@ -1586,6 +1629,23 @@ function PrepareForm({
         >
           Adjusted from {formatCadFromCents(amount.amountCents)} to{" "}
           {formatCadFromCents(finalCents)}
+        </p>
+      )}
+
+      {breakdown && (
+        <dl data-testid="checkout-tax-breakdown" aria-live="polite" aria-atomic="true"
+          className="grid grid-cols-[1fr_auto] items-baseline gap-x-4 gap-y-1 rounded-md bg-neutral-50 p-3 text-sm dark:bg-neutral-900">
+          <CheckoutTaxRows {...breakdown} currency={eligibility.jurisdiction.currency} />
+          <dt className="mt-1 font-semibold">Card total</dt>
+          <dd className="text-right text-lg font-semibold tabular-nums">
+            {formatMoney(breakdown.totalCents, eligibility.jurisdiction.currency)}
+          </dd>
+        </dl>
+      )}
+
+      {saleTax?.kind === "refused" && (
+        <p data-testid="checkout-tax-refused" role="status" className="text-xs text-amber-800 dark:text-amber-300">
+          {saleTax.message}
         </p>
       )}
 

@@ -4,28 +4,34 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
 import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import { getDashboardCheckoutQuoteAction, getDashboardCheckoutStateAction } from "@/app/(app)/quick-checkout-actions";
-import { CheckoutFeeFields, checkoutDraftAmount, createCheckoutFeeDraft, isReceivedMethod, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
+import {
+  CheckoutFeeFields, checkoutDraftAmount, checkoutReceivedCents, checkoutTaxedFinalCents, createCheckoutFeeDraft, isReceivedMethod,
+  type CheckoutFeeDraft,
+} from "@/components/checkout-fee-fields";
+import type { AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 
-function unavailableReason(state: AppointmentPaymentState, card: CardOnFileStatus | null | undefined) {
-  return state === "no_session"
+type CheckoutLive = { paymentState: AppointmentPaymentState; cardOnFile: CardOnFileStatus | null | undefined; chartOpenable: boolean };
+
+function unavailableReason({ paymentState, cardOnFile: card, chartOpenable }: CheckoutLive) {
+  return paymentState === "no_session" && !chartOpenable
     ? "A treatment chart is needed for card checkout."
     : card === "no_card"
-      ? "This client has no saved card."
-      : card === "unavailable"
-        ? "Card status could not be verified."
-        : undefined;
+    ? "This client has no saved card."
+    : card === "unavailable"
+      ? "Card status could not be verified."
+      : undefined;
 }
 
 const isNewPayment = (state: AppointmentPaymentState) => state === "chargeable" || state === "no_session";
 const RECHECK_MS = 5000;
 
-function defaultMethod(state: AppointmentPaymentState, card: CardOnFileStatus | null | undefined): CheckoutMethod | null {
-  if (state === "no_session" || card === "no_card") return "paid_e_transfer";
-  return card === "card_on_file" ? "stripe" : null;
+function defaultMethod(live: CheckoutLive): CheckoutMethod | null {
+  if ((live.paymentState === "no_session" && !live.chartOpenable) || live.cardOnFile === "no_card") return "paid_e_transfer";
+  return live.cardOnFile === "card_on_file" ? "stripe" : null;
 }
 
 export function DashboardCheckoutEntry({
@@ -34,6 +40,7 @@ export function DashboardCheckoutEntry({
   status,
   paymentState,
   cardOnFile,
+  chartOpenable = false,
   visitLabel,
   buttonClassName,
   children,
@@ -43,6 +50,7 @@ export function DashboardCheckoutEntry({
   status: "confirmed" | "completed";
   paymentState: AppointmentPaymentState;
   cardOnFile?: CardOnFileStatus | null;
+  chartOpenable?: boolean;
   children: ReactNode;
   visitLabel?: string;
   buttonClassName?: string;
@@ -51,8 +59,9 @@ export function DashboardCheckoutEntry({
   const [open, setOpen] = useState(false);
   const [feeDraft, setFeeDraft] = useState<CheckoutFeeDraft | undefined>();
   const [currency, setCurrency] = useState<PaymentCurrency | null>(null);
+  const [saleTax, setSaleTax] = useState<AppointmentSaleTax | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
-  const [fresh, setFresh] = useState<{ paymentState: AppointmentPaymentState; cardOnFile: CardOnFileStatus | null } | null>(null);
+  const [fresh, setFresh] = useState<CheckoutLive | null>(null);
   const quoteRequest = useRef(0);
   const methodChosen = useRef(false);
   const readInFlight = useRef<number | null>(null);
@@ -61,9 +70,9 @@ export function DashboardCheckoutEntry({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [chosen, setChosen] = useState(false);
   const newPayment = isNewPayment(paymentState);
-  const live = fresh && isNewPayment(fresh.paymentState) ? fresh : { paymentState, cardOnFile };
+  const live: CheckoutLive = fresh && isNewPayment(fresh.paymentState) ? fresh : { paymentState, cardOnFile, chartOpenable };
   const existingOutcome = paymentState === "settled_owing" || paymentState === "refunded_full";
-  const stripeUnavailable = unavailableReason(live.paymentState, live.cardOnFile);
+  const stripeUnavailable = unavailableReason(live);
   unavailableNow.current = Boolean(stripeUnavailable);
 
   const readFresh = useCallback((request: number) => {
@@ -72,9 +81,9 @@ export function DashboardCheckoutEntry({
     return getDashboardCheckoutStateAction(appointmentId).then(state => {
       if (request !== quoteRequest.current || !state || !isNewPayment(state.paymentState)) return;
       setFresh(state);
-      if (!methodChosen.current && unavailableNow.current && !unavailableReason(state.paymentState, state.cardOnFile)) setAnnounce(true);
-      setMethod(prev => !methodChosen.current || (prev === "stripe" && unavailableReason(state.paymentState, state.cardOnFile))
-        ? defaultMethod(state.paymentState, state.cardOnFile)
+      if (!methodChosen.current && unavailableNow.current && !unavailableReason(state)) setAnnounce(true);
+      setMethod(prev => !methodChosen.current || (prev === "stripe" && unavailableReason(state))
+        ? defaultMethod(state)
         : prev);
     }).catch(() => {
     }).finally(() => { if (readInFlight.current === request) readInFlight.current = null; });
@@ -98,6 +107,7 @@ export function DashboardCheckoutEntry({
     const request = ++quoteRequest.current;
     setFeeDraft(undefined);
     setCurrency(null);
+    setSaleTax(null);
     setLoadingQuote(newPayment);
     setFresh(null);
     methodChosen.current = false;
@@ -111,6 +121,7 @@ export function DashboardCheckoutEntry({
         if (request !== quoteRequest.current || !quote) return;
         setFeeDraft(createCheckoutFeeDraft(quote.referenceCents));
         setCurrency(quote.currency);
+        setSaleTax(quote.saleTax ?? null);
       }).catch(() => {
       }).finally(() => {
         if (request === quoteRequest.current) setLoadingQuote(false);
@@ -119,19 +130,20 @@ export function DashboardCheckoutEntry({
     if (!newPayment) {
       setMethod(null);
     } else {
-      setMethod(defaultMethod(paymentState, cardOnFile));
+      setMethod(defaultMethod({ paymentState, cardOnFile, chartOpenable }));
     }
   }
 
   const finalCents = feeDraft ? checkoutDraftAmount(feeDraft.finalFee) : null;
+  const dueCents = feeDraft ? checkoutTaxedFinalCents(feeDraft, saleTax) : null;
   const confirmationCents = feeDraft && isReceivedMethod(method)
-    ? checkoutDraftAmount(feeDraft.received ?? feeDraft.finalFee)
-    : finalCents;
+    ? checkoutReceivedCents(feeDraft, saleTax)
+    : dueCents;
   const freeVisit = feeDraft?.referenceCents === 0;
   const reviewCard = method === "stripe" && !freeVisit && finalCents !== 0;
-  const reviewCardLabel = finalCents === null
+  const reviewCardLabel = dueCents === null
     ? "Finish visit and review card charge"
-    : `Finish visit and review card charge · ${formatMoney(finalCents, currency)}`;
+    : `Finish visit and review card charge · ${formatMoney(dueCents, currency)}`;
   const confirmLabel = method === "waived" || finalCents === 0
     ? "Confirm fee waiver"
     : method === "still_owes" ? "Record amount owed"
@@ -161,7 +173,7 @@ export function DashboardCheckoutEntry({
               <div className="mt-4">
                 {feeDraft ? (
                   <CheckoutFeeFields draft={feeDraft} currency={currency} onChange={setFeeDraft}
-                    showReceived={isReceivedMethod(method) && finalCents !== 0} disabled={busy} />
+                    showReceived={isReceivedMethod(method) && finalCents !== 0} disabled={busy} saleTax={saleTax} />
                 ) : (
                   <p role="status" className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
                     {loadingQuote ? "Loading visit fee…" : "No fee could be confirmed for this visit, so nothing is treated as free. Check the fee before you finish the visit."}

@@ -1,6 +1,15 @@
 export type TodayIntake = "reviewed" | "submitted" | "in_progress" | "none";
 export type TodayCharting = "needs" | "started" | "charted" | "none";
 
+export function todayChartingState(
+  linked: { hasChartedArea: boolean } | null,
+  status: string,
+): TodayCharting {
+  if (linked?.hasChartedArea) return "charted";
+  if (status === "completed") return "needs";
+  return linked ? "started" : "none";
+}
+
 export type TodayPriority = 1 | 2 | 3 | 4 | 5 | 6;
 
 export type TodayWorkflowInput = {

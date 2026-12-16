@@ -94,7 +94,7 @@ function rangeNote(r: NumericRange, value: number): ValidationNote | null {
   if (r.class === "recommended-protocol") {
     return {
       code: "recommended_protocol_only",
-      message: `${value} falls outside a recommended protocol ${bound} (${r.evidence}). Guidance only — recorded as observed.`,
+      message: `${value} falls outside a recommended protocol ${bound} (${r.evidence}). Guidance only. Recorded as observed.`,
     };
   }
   return {
@@ -132,7 +132,7 @@ export function validateReading(
       return {
         ok: false,
         code: "superseded_profile_version",
-        message: `'${profile.profileId}' contract version ${input.version} has been superseded by version ${current.version}. A new reading records against the current contract — reload before recording. The existing version ${input.version} readings keep rendering against version ${input.version}.`,
+        message: `'${profile.profileId}' contract version ${input.version} has been superseded by version ${current.version}. A new reading records against the current contract. Reload before recording. The existing version ${input.version} readings keep rendering against version ${input.version}.`,
       };
     }
   }
@@ -238,7 +238,7 @@ export function validateReading(
   ) {
     notes.push({
       code: "channel_beyond_unverified_count",
-      message: `Channel ${input.channel} is above the ${profile.channels.count} this profile records, and that count is ${profile.channels.verification} — no source establishes it. Recorded as observed; the channel count is the finding.`,
+      message: `Channel ${input.channel} is above the ${profile.channels.count} this profile records, and that count is ${profile.channels.verification}. No source establishes it. Recorded as observed; the channel count is the finding.`,
     });
   }
 
@@ -343,7 +343,7 @@ export function validateReading(
       code: "precision_beyond_contract",
       message: `Field '${field.key}' is documented to ${field.decimals} decimal place(s); ${value} carries ${
         given === Infinity ? "exponential" : given
-      }. Enter it as the machine displays it — this is not rounded for you, because a precision the record cannot render faithfully is not the reading you took.`,
+      }. Enter it as the machine displays it. This is not rounded for you, because a precision the record cannot render faithfully is not the reading you took.`,
     };
   }
 
