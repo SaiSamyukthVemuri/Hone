@@ -33,12 +33,14 @@ export function QuickCheckoutModal({
   onClose,
   initialMethod,
   initialFeeDraft,
+  stayOnPage = false,
 }: {
   appointmentId: string;
   open: boolean;
   onClose: () => void;
   initialMethod?: CheckoutMethod;
   initialFeeDraft?: CheckoutFeeDraft;
+  stayOnPage?: boolean;
 }) {
   const [ctx, setCtx] = useState<QuickCheckoutContextResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -251,7 +253,7 @@ export function QuickCheckoutModal({
             <p className="text-sm text-neutral-700 dark:text-neutral-300">
               {ctx.settlement?.canRecord && ctx.settlement.quotedAmountCents === 0 && !ctx.settlement.settledMethod ? "No payment due for this visit." : ctx.reason}
             </p>
-            {!waiverSelected && ctx.clientId && !ctx.retryable && (
+            {!stayOnPage && !waiverSelected && ctx.clientId && !ctx.retryable && (
               <Link
                 href={chartHref ?? `/clients/${ctx.clientId}?tab=sessions`}
                 className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"

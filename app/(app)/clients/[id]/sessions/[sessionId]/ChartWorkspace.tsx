@@ -1,13 +1,15 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
+import { DashboardCheckoutEntry } from "@/components/dashboard-checkout-entry";
 import { useChartingView } from "@/components/charting-view-context";
 import { VisitSaveControl } from "@/components/charting-visit-save";
 import { FOCUS_RING } from "@/components/ui/control-base";
+import type { ChartCheckoutEntry } from "./chart-checkout-entry";
 import styles from "./workspace.module.css";
 
 const QuickCheckoutModal = dynamic(
@@ -16,23 +18,53 @@ const QuickCheckoutModal = dynamic(
 );
 
 const OpenCheckout = createContext<(() => void) | null>(null);
+const FinishFlow = createContext<{ entry: ChartCheckoutEntry | null; trigger: RefObject<(() => void) | null> } | null>(null);
 
-export function ChartCheckout({ children, appointmentId }: {
+export function ChartCheckout({ children, entry }: {
   children: ReactNode;
-  appointmentId: string | null;
+  entry: ChartCheckoutEntry | null;
 }) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<(() => void) | null>(null);
   const router = useRouter();
+  const opener = entry?.kind === "checkout" ? () => setOpen(true)
+    : entry?.kind === "finish_and_checkout" ? () => trigger.current?.()
+    : null;
   return (
-    <OpenCheckout.Provider value={appointmentId ? () => setOpen(true) : null}>
-      {children}
-      {open && appointmentId && (
-        <QuickCheckoutModal open appointmentId={appointmentId} onClose={() => {
+    <OpenCheckout.Provider value={opener}>
+      <FinishFlow.Provider value={{ entry, trigger }}>
+        {children}
+      </FinishFlow.Provider>
+      {open && entry?.kind === "checkout" && (
+        <QuickCheckoutModal open stayOnPage appointmentId={entry.appointmentId} onClose={() => {
           setOpen(false);
           router.refresh();
         }} />
       )}
     </OpenCheckout.Provider>
+  );
+}
+
+// Constraint: stays mounted after the visit completes, so its open checkout survives the refresh.
+export function ChartFinishCheckout() {
+  const flow = useContext(FinishFlow);
+  const entry = flow?.entry ?? null;
+  const [started, setStarted] = useState(entry?.kind === "finish_and_checkout" ? entry : null);
+  if (entry?.kind === "finish_and_checkout" && entry.appointmentId !== started?.appointmentId) setStarted(entry);
+  if (!flow || !started) return null;
+  const finished = entry?.kind === "checkout" && entry.appointmentId === started.appointmentId;
+  if (!finished && entry?.kind !== "finish_and_checkout") return null;
+  return (
+    <DashboardCheckoutEntry
+      appointmentId={started.appointmentId}
+      startsAt={started.startsAt}
+      status={finished ? "completed" : "confirmed"}
+      paymentState={started.paymentState}
+      externalTrigger={flow.trigger}
+      stayOnPage
+    >
+      {null}
+    </DashboardCheckoutEntry>
   );
 }
 
@@ -74,6 +106,21 @@ export function ChartPaymentDue({ amount }: { amount: string | null }) {
   );
 }
 
+export function ChartUnlinkedCheckout() {
+  if (useChartingView() !== "new") return null;
+  return (
+    <section className={styles.paymentDue} data-testid="chart-checkout-unlinked">
+      <div>
+        <h2>Not linked to an appointment</h2>
+        <p>Checkout needs an appointment. Check out from the client&rsquo;s appointment on the Calendar.</p>
+      </div>
+      <Link href="/calendar" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-neutral-300 px-5 py-2 text-sm font-medium dark:border-neutral-700">
+        Open Calendar
+      </Link>
+    </section>
+  );
+}
+
 export function ChartPaymentDetails({ needsAttention, children }: {
   needsAttention: boolean;
   children: ReactNode;
@@ -103,8 +150,8 @@ export function ChartActionBar({ blocks, complete, paymentLabel }: {
   return (
     <div className={styles.actions}>
       <div className={styles.actionMeta}>
-        <strong>{done ? "Chart complete" : blocks > 0 ? `${blocks} treatment block${blocks === 1 ? "" : "s"}` : "Treatment chart"}</strong>
-        <small role="status">{notice ?? (done ? paymentLabel ?? "" : "Save each settings block before leaving this page")}</small>
+        <strong>{done && blocks > 0 ? "Chart complete" : blocks > 0 ? `${blocks} treatment block${blocks === 1 ? "" : "s"}` : "Treatment chart"}</strong>
+        <small role="status">{notice ?? (done && blocks > 0 ? paymentLabel ?? "" : done ? "Visit finished. Save a settings block to chart it." : "Save each settings block before leaving this page")}</small>
       </div>
       <VisitSaveControl compact />
       <ChartCheckoutButton />

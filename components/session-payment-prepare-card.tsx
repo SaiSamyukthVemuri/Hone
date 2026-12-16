@@ -52,6 +52,7 @@ import { AppointmentSettlementControls } from "@/components/appointment-settleme
 import { CheckoutTaxRows } from "@/components/checkout-tax-rows";
 import { saleTaxBreakdown, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
+import { plainCardBlock } from "@/lib/billing/session-payment-blocked-copy";
 
 type PrepareResult =
   | { ok: true; attemptId: string }
@@ -577,13 +578,11 @@ function NoCardOnFilePanel({
 
 function BlockedPanel({ reasons }: { reasons: string[] }) {
   return (
-    <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-      <p className="font-medium">
-        Session payment cannot be prepared right now.
-      </p>
+    <div data-testid="session-payment-blocked" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+      <p className="font-medium">Card payment is not available yet.</p>
       <ul className="mt-2 flex flex-col gap-1">
-        {reasons.map((r, idx) => (
-          <li key={idx}>{r}</li>
+        {plainCardBlock(reasons).map((line) => (
+          <li key={line}>{line}</li>
         ))}
       </ul>
     </div>
