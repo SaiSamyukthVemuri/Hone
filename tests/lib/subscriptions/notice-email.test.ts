@@ -82,8 +82,8 @@ describe("owner subscription email", () => {
       "HONE-0042",
       "Billing period",
       "Paid on",
-      "3.50",
-      ((base + 350) / 100).toFixed(2),
+      "Tax: $3.50 USD",
+      "Total: $" + ((base + 350) / 100).toFixed(2) + " USD",
       invoice.hostedUrl,
       "download PDFs",
       billingUrl,
@@ -106,6 +106,7 @@ describe("owner subscription email", () => {
         kind === "warning" ? "keep using Hone" : "view your records",
       );
       expect(mail.text).toContain("Pay invoice");
+      expect(mail.text).toContain("Outstanding on this invoice: $49.00 USD");
     }
   });
   it("skips a paid or void invoice before a late failure notice", () => {
