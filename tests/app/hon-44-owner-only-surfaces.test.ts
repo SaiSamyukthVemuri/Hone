@@ -71,8 +71,11 @@ describe("the unreachable non-owner branches inside the payment card are KEPT as
 describe("client page", () => {
   const src = read("app/(app)/clients/[id]/page.tsx");
   it("shows the add and delete price controls to the owner only", () => {
-    expect(src).toMatch(/\{practitioner\.role === "owner" && \(\s*<form action=\{deleteClientPricingAction\}>/);
-    expect(src).toMatch(/\{practitioner\.role === "owner" && \(\s*<div className="border-t[^"]*">\s*<AddPricingForm/);
+    // The controls moved into BillingTab; the page passes the owner check in as canEditPricing.
+    expect(src).toMatch(/canEditPricing=\{practitioner\.role === "owner"\}/);
+    const tab = read("app/(app)/clients/[id]/_profile/tabs/BillingTab.tsx");
+    expect(tab).toMatch(/\{canEditPricing && \(\s*<form action=\{deletePricingAction\}>/);
+    expect(tab).toMatch(/\{canEditPricing && \(\s*<details[^>]*>[\s\S]*?<AddPricingForm/);
   });
 });
 describe("every gated action derives the role from the authenticated practitioner, never the request", () => {

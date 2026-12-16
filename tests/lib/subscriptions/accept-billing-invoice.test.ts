@@ -320,9 +320,43 @@ describe("acceptBillingInvoice: a subscription Stripe cancels while the first in
     expect(p.cancel).not.toHaveBeenCalled();
     expect(p.schedule).toHaveBeenCalledWith(expect.objectContaining({ p_subscription: "sub_a", p_cancel_at: null }));
   });
+  it("already canceled before the first read: the paid purchase is still recorded, then its cancellation", async () => {
+    const s = setup("solo");
+    Object.assign(s.sub, { status: "canceled" });
+    const schedule = vi.fn(async () => true);
+    const cancel = vi.fn(async () => true);
+    const status = await acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
+      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, cancel, schedule);
+    expect(status).toBe(200);
+    expect(s.apply).toHaveBeenCalledTimes(1);
+    expect(s.apply.mock.calls[0][0].p_kind).toBe("initial_paid");
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(cancel).toHaveBeenCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER });
+    expect(s.apply.mock.invocationCallOrder[0]).toBeLessThan(cancel.mock.invocationCallOrder[0]);
+    expect(schedule).not.toHaveBeenCalled();
+  });
+  it("control: an incomplete subscription's first invoice still provisions nothing", async () => {
+    const s = setup("solo");
+    Object.assign(s.sub, { status: "incomplete" });
+    const cancel = vi.fn(async () => true);
+    expect(await acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
+      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, cancel)).toBe(200);
+    expect(s.apply).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+  });
   it("a cancellation the store cannot write fails the delivery, so Stripe redelivers the invoice", async () => {
     const p = interleaved({ status: "canceled" });
     p.cancel.mockRejectedValueOnce(new Error("billing_store_unavailable"));
     await expect(p.run()).rejects.toThrow("billing_store_unavailable");
+  });
+  it("Codex P2: the redelivery after a failed cancellation record reaches apply-and-reconcile again and records the cancellation", async () => {
+    const p = interleaved({ status: "canceled" });
+    p.cancel.mockRejectedValueOnce(new Error("billing_store_unavailable"));
+    await expect(p.run()).rejects.toThrow("billing_store_unavailable");
+    expect(await p.run()).toBe(200);
+    expect(p.apply).toHaveBeenCalledTimes(2);
+    expect(p.apply.mock.calls[1][0].p_kind).toBe("initial_paid");
+    expect(p.cancel).toHaveBeenCalledTimes(2);
+    expect(p.cancel).toHaveBeenLastCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER });
   });
 });

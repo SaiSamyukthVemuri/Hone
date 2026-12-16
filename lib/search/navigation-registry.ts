@@ -818,6 +818,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Subscription appears in Settings for an owner with an eligible software subscription.",
   },
   {
+    route: "/settings/payments/taxes",
+    reason: "Tax settings are available only to owners in the studio taxes rollout. Global Search cannot check that rollout, so use the gated Payments navigation.",
+  },
+  {
     route: "/clients/groups",
     reason: "A removed feature: the route only redirects to the Clients directory, so it is never offered as a destination.",
   },

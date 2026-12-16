@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import os from "node:os";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import type { EgressRecord } from "../../e2e/helpers/sentry-egress";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 let E2E_SENTRY_EGRESS_GUARD: string;
 let E2E_SENTRY_EGRESS_LOG: string;
 let E2E_WEB_SERVER_ENV: Record<string, string>;
@@ -64,7 +64,7 @@ function inheritedEnvWithoutDeployedSignals(): NodeJS.ProcessEnv {
   return env;
 }
 function runWithGuard(script: string, extraEnv: Record<string, string> = {}): Probe {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "sentry-egress-guard-"));
+  const dir = makeTmpDir("sentry-egress-guard-");
   const log = path.join(dir, "egress.jsonl");
   try {
     const res = spawnSync(process.execPath, ["--require", BACKSTOP, "--require", GUARD, "-e", script], {
@@ -231,7 +231,7 @@ describe("a Sentry-bound request is answered locally and recorded, on every requ
 });
 describe("what it records stays private to the user running the lane", () => {
   it("creates its directory 0700 and its record file 0600, with the sink socket inside", () => {
-    const parent = mkdtempSync(path.join(os.tmpdir(), "sentry-egress-guard-"));
+    const parent = makeTmpDir("sentry-egress-guard-");
     const dir = path.join(parent, "egress");
     const log = path.join(dir, "egress.jsonl");
     try {

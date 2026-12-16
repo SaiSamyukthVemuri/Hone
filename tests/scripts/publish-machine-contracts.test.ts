@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 const root = path.resolve(__dirname, "../..");
 const script = path.join(root, "scripts/publish-machine-contracts.mjs");
@@ -48,7 +48,7 @@ describe("machine publication operator entry", () => {
 describe("--owned-target refusals (no real slot file, no real docker: a temp HOME and a fake docker on PATH)", () => {
   // A fake `docker` driven by files in its own temp dir: names.txt, port-<container>, label-<container>.
   const fixture = (opts: { holder?: string | null; names?: string[]; ports?: Record<string, string>; labels?: Record<string, string> }) => {
-    const dir = mkdtempSync(path.join(tmpdir(), "pub-owned-"));
+    const dir = makeTmpDir("pub-owned-");
     const home = path.join(dir, "home"), bin = path.join(dir, "bin");
     mkdirSync(path.join(home, "hone-handoffs"), { recursive: true }); mkdirSync(bin);
     if (opts.holder !== null) writeFileSync(path.join(home, "hone-handoffs/heavy-slot"), `${opts.holder ?? "photos"}\n`);

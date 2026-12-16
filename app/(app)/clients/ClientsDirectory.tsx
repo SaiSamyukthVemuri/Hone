@@ -3,9 +3,9 @@ import Link from "next/link";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PendingLink } from "@/components/pending-link";
 import { UnarchiveRowControl } from "./UnarchiveRowControl";
+import { ClientPhone } from "./ClientPhone";
 import { OverviewFrame } from "./OverviewFrame";
 import { formatStudioDate, formatStudioDateTime } from "@/lib/clients/last-visit";
-import { NAME_ON_FILE_LABEL } from "@/lib/clients/directory-rules";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import type { LastVisitFilter } from "@/lib/clients/last-visit-filter";
 import {
@@ -126,7 +126,7 @@ export function DirectoryResults({
         <strong className="font-semibold">
           {filtered ? `${data.total} ${data.total === 1 ? "match" : "matches"}` : `${data.total} ${data.total === 1 ? "client" : "clients"}`}
         </strong>
-        <span className="text-neutral-600 dark:text-neutral-400"><span className="sr-only"> · </span>showing {data.firstIndex}–{data.lastIndex}</span>
+        <span className="text-neutral-600 dark:text-neutral-400"><span className="sr-only"> · </span>Showing {data.firstIndex}–{data.lastIndex}</span>
       </p>
       <div className={`hidden gap-4 rounded-t-md border-y border-neutral-200 bg-neutral-50 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 lg:grid dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400 ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS}`} aria-hidden="true">
         <span>Client</span>
@@ -159,7 +159,7 @@ function NextCell({ row, timeZone }: { row: DirectoryRow; timeZone?: string }) {
       <FormattedDateTime iso={row.next.startsAt} />
     );
   }
-  if (row.next.state === "none") return <span>No upcoming appointment</span>;
+  if (row.next.state === "none") return <span>Not booked</span>;
   return <span className="text-neutral-500">Unavailable</span>;
 }
 
@@ -167,7 +167,7 @@ export function LastVisitText({ cell }: { cell: LastVisitCell }) {
   if (cell.kind === "at") {
     return cell.label ? <time dateTime={cell.iso}>{cell.label}</time> : <FormattedDateTime iso={cell.iso} format="date" />;
   }
-  if (cell.kind === "none") return <span>No recorded visit</span>;
+  if (cell.kind === "none") return <span>No visits</span>;
   return <span className="text-neutral-500">Unavailable</span>;
 }
 
@@ -229,7 +229,6 @@ function DirectoryRowView({
               {row.displayName}
             </PendingLink>
             {row.pronouns && <div className="text-xs text-neutral-600 dark:text-neutral-400">{row.pronouns}</div>}
-            {row.nameOnFile && <div className="text-xs text-neutral-500">{NAME_ON_FILE_LABEL}</div>}
             <div className="text-xs text-neutral-500 [overflow-wrap:anywhere] dark:text-neutral-400">
               <span className="sr-only">Contact: </span>
               {row.email && <div>{row.email}</div>}
@@ -272,7 +271,7 @@ function DirectoryRowView({
               aria-current={selected ? "true" : undefined}
               className="inline-flex min-h-11 items-center gap-1 rounded px-2 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-300"
             >
-              Details <span aria-hidden="true">{selected ? "▾" : "›"}</span>
+              <span aria-hidden="true" className="text-base">{selected ? "▾" : "›"}</span>
             </PendingLink>
             {archived && <UnarchiveRowControl client={{ id: row.id }} />}
           </div>
@@ -283,27 +282,49 @@ function DirectoryRowView({
   );
 }
 
+function pageWindow(page: number, pageCount: number): number[] {
+  if (pageCount <= 7) return Array.from({ length: pageCount }, (_, i) => i + 1);
+  const first = Math.max(1, Math.min(page - 2, pageCount - 4));
+  return Array.from({ length: 5 }, (_, i) => first + i);
+}
+
 function Pagination({ state, data }: { state: DirectoryState; data: DirectoryPage }) {
   if (data.pageCount <= 1) return null;
+  const step = "inline-flex size-11 items-center justify-center rounded-md text-sm text-neutral-600 hover:bg-neutral-50 dark:text-neutral-300 dark:hover:bg-neutral-900";
   return (
-    <nav aria-label="Client list pages" className="flex items-center justify-between text-sm">
-      {data.page > 1 ? (
-        <PendingLink href={href(state, { page: data.page - 1 })} pendingLabel="Loading clients…" className="inline-flex min-h-11 items-center rounded-md border border-neutral-300 px-3 dark:border-neutral-700">
-          Previous
-        </PendingLink>
-      ) : (
-        <span />
-      )}
+    <nav aria-label="Client list pages" className="flex flex-wrap items-center justify-between gap-3 pt-3 text-sm">
       <span className="text-neutral-500">
-        Page {data.page} of {data.pageCount}
+        Showing {data.firstIndex}–{data.lastIndex} of {data.total} {data.total === 1 ? "client" : "clients"}
+        <span className="sr-only">. </span>
+        <span className="sr-only">Page {data.page} of {data.pageCount}</span>
       </span>
-      {data.page < data.pageCount ? (
-        <PendingLink href={href(state, { page: data.page + 1 })} pendingLabel="Loading clients…" className="inline-flex min-h-11 items-center rounded-md border border-neutral-300 px-3 dark:border-neutral-700">
-          Next
-        </PendingLink>
-      ) : (
-        <span />
-      )}
+      <span className="flex items-center gap-1">
+        {data.page > 1 ? (
+          <PendingLink href={href(state, { page: data.page - 1 })} pendingLabel="Loading clients…" aria-label="Previous" className={step}>
+            <span aria-hidden="true">‹</span>
+          </PendingLink>
+        ) : (
+          <span aria-hidden="true" className={`${step} text-neutral-300 dark:text-neutral-700`}>‹</span>
+        )}
+        {pageWindow(data.page, data.pageCount).map((n) =>
+          n === data.page ? (
+            <span key={n} aria-current="page" aria-label={`Page ${n}, current`} className={`${step} border border-neutral-300 font-semibold text-neutral-900 dark:border-neutral-700 dark:text-white`}>
+              {n}
+            </span>
+          ) : (
+            <PendingLink key={n} href={href(state, { page: n })} pendingLabel="Loading clients…" aria-label={`Page ${n}`} className={step}>
+              {n}
+            </PendingLink>
+          ),
+        )}
+        {data.page < data.pageCount ? (
+          <PendingLink href={href(state, { page: data.page + 1 })} pendingLabel="Loading clients…" aria-label="Next" className={step}>
+            <span aria-hidden="true">›</span>
+          </PendingLink>
+        ) : (
+          <span aria-hidden="true" className={`${step} text-neutral-300 dark:text-neutral-700`}>›</span>
+        )}
+      </span>
     </nav>
   );
 }
@@ -330,7 +351,6 @@ export function ClientOverview({
       meta={
         <>
           {row.pronouns && <p className="text-xs text-neutral-500">{row.pronouns}</p>}
-          {row.nameOnFile && <p className="text-[11px] text-neutral-500">{NAME_ON_FILE_LABEL}</p>}
         </>
       }
     >
@@ -341,7 +361,7 @@ export function ClientOverview({
         </div>
         <div>
           <dt className="text-xs text-neutral-500">Phone</dt>
-          <dd>{row.phone ? <a className="underline" href={`tel:${row.phone}`}>{row.phone}</a> : "None on file"}</dd>
+          <dd>{row.phone ? <ClientPhone phone={row.phone} /> : "None on file"}</dd>
         </div>
         {!archived && (
           <>

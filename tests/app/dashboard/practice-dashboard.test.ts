@@ -57,6 +57,7 @@ function record(over: Partial<ClientProcedureRecord>): ClientProcedureRecord {
     startedAt: "2026-06-10T10:00:00Z",
     modality: "electrolysis",
     clientName: "Chloe Testing",
+    clientPreferredName: null,
     dateOfBirth: "1990-01-01",
     phone: "555",
     email: "c@example.com",

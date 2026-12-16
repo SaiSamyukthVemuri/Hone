@@ -12,6 +12,12 @@ describe("profile header (HON-69 phase 1)", () => {
     for (let i = 0; i < order.length; i++) expect(order[i], String(i)).toBeGreaterThan(i === 0 ? -1 : order[i - 1]!);
     expect(HEADER.slice(HEADER.indexOf("<BookAppointment"), HEADER.indexOf("View statement"))).toMatch(/\{isOwner && \(/);
   });
+  it("links to the existing archive or restore controls without submitting a change", () => {
+    const editor = readFileSync("app/(app)/clients/[id]/edit/page.tsx", "utf8");
+    expect(HEADER).toContain('href={`/clients/${client.id}/edit#client-archive`}');
+    expect(HEADER).toContain('client.archived_at ? "Unarchive client" : "Archive client"');
+    expect(editor).toMatch(/<section id="client-archive"[\s\S]*?<UnarchiveClientForm[\s\S]*?<ArchiveClientControl/);
+  });
   it("the subline says Client profile, or Archived client, after any pronouns", () => {
     expect(HEADER).toMatch(/\{client\.pronouns && <span>\{client\.pronouns\} · <\/span>\}/);
     expect(HEADER).toMatch(/client\.archived_at \? "Archived client" : "Client profile"/);
@@ -19,9 +25,12 @@ describe("profile header (HON-69 phase 1)", () => {
 });
 describe("overview shape", () => {
   const OVERVIEW = PAGE.slice(PAGE.indexOf('{activeTab === "overview" && ('), PAGE.indexOf('{activeTab === "messages"'));
-  it("stat strip, then pinned notes beside Remember today, then allergies, then a main column and a supporting column", () => {
-    const marks = ["<VisitSummary", 'data-testid="profile-memory-row"', "{pinnedNotesCard}", "<RememberToday", "Allergies", 'data-testid="profile-overview-grid"', "<LastVisitCard", '<aside aria-label="Supporting client information"', "<NeedsAttention", "Client info", "<ConsentSignaturesCard", "<ClinicalNotesSummary"];
+  it("stats above the tabs; Overview: pinned notes beside Remember for today, then the main column and the supporting column", () => {
+    expect(PAGE.indexOf("<VisitSummary")).toBeLessThan(PAGE.indexOf("<ProfileTabBar"));
+    expect(OVERVIEW).not.toContain("<VisitSummary");
+    const marks = ['data-testid="profile-overview-grid"', 'data-testid="profile-memory-row"', "{pinnedNotesCard}", "<RememberToday", "<LastVisitCard", "<TreatmentIntelligenceCard", '<aside aria-label="Supporting client information"', "<ClinicalCautionBox", "<NeedsAttention", "<ClientInformationPanel", "<HealthFormsSummary", "<ClinicalNotesSummary"];
     const at = marks.map((m) => OVERVIEW.indexOf(m));
+    expect(at[0], marks[0]).toBeGreaterThan(-1);
     for (let i = 1; i < at.length; i++) expect(at[i], marks[i]).toBeGreaterThan(at[i - 1]!);
   });
   it("private warnings never reach the overview or the header", () => {

@@ -1,10 +1,11 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import type { TaxCardRow } from "@/lib/billing/tax/settings-card";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
-import { createStudioTaxAction, endStudioTaxAction, setServiceTaxAction, withdrawStudioTaxAction } from "./tax-actions";
+import { disableTaxCollectionAction, confirmTaxCollectionAction, createStudioTaxAction, endStudioTaxAction, setServiceTaxAction, withdrawStudioTaxAction } from "./tax-actions";
 
 export function NewTaxForm() {
   const router = useRouter();
@@ -44,7 +45,7 @@ export function NewTaxForm() {
           <input name="effective_from" type="date" required className={fieldControlClass()} />
         </FieldLabel>
       </div>
-      <p className="text-sm text-fg-muted">Confirm this rate with your accountant before you add it.</p>
+      <p className="text-sm text-fg-muted">Check that the rate is correct before you add it.</p>
       <label className="flex items-center gap-2 text-sm text-fg">
         <input name="rate_confirmed" type="checkbox" required />
         I&apos;ve confirmed this rate
@@ -111,7 +112,7 @@ export function ServiceTaxSelect({ serviceId, name, decided, taxId, taxes }: {
   name: string;
   decided: boolean;
   taxId: string | null;
-  taxes: ReadonlyArray<{ id: string; label: string }>;
+  taxes: readonly TaxCardRow[];
 }) {
   const router = useRouter();
   const stored = taxId ?? (decided ? NOT_TAXED : "");
@@ -120,7 +121,7 @@ export function ServiceTaxSelect({ serviceId, name, decided, taxId, taxes }: {
   const [pending, startTransition] = useTransition();
 
   return (
-    <span className="flex flex-col gap-1">
+    <span className="flex min-w-0 max-w-full flex-col gap-1">
       <select
         aria-label={`Tax for ${name}`}
         value={value}
@@ -146,9 +147,55 @@ export function ServiceTaxSelect({ serviceId, name, decided, taxId, taxes }: {
       >
         {!decided && <option value="" disabled>Choose…</option>}
         <option value={NOT_TAXED}>Not taxed</option>
-        {taxes.map((tax) => <option key={tax.id} value={tax.id}>{tax.label}</option>)}
+        {taxes.map((tax) => (
+          <option key={tax.id} value={tax.id}>
+            {tax.label} ({tax.rate}){tax.starts && ` · ${tax.starts}`}
+          </option>
+        ))}
       </select>
       {error && <span role="alert" className="text-sm text-danger-fg">{error}</span>}
     </span>
+  );
+}
+
+export function CollectionForm({ enabled, version, registration }: { enabled: boolean; version: number; registration: string | null }) {
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
+  return (
+    <form className="grid gap-4 rounded-lg border border-line bg-surface p-5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending) return;
+        const data = new FormData(event.currentTarget);
+        setError(null);
+        startTransition(async () => {
+          const result = await (enabled ? disableTaxCollectionAction(data) : confirmTaxCollectionAction(data));
+          if (!result.ok) setError(result.error);
+          else router.refresh();
+        });
+      }}>
+      <h3 className="font-medium">{enabled ? "Disable" : "Enable"} tax collection</h3>
+      <input type="hidden" name="version" value={version} />
+      {enabled ? (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="disable" required />
+          Stop collecting tax on new sales. Existing bills, receipts and refunds keep their original tax details.
+        </label>
+      ) : (
+        <>
+      <FieldLabel label="Tax registration number (optional)">
+        <input name="registration" autoComplete="off" maxLength={50} defaultValue={registration ?? ""} className={fieldControlClass()} />
+      </FieldLabel>
+      <p className="text-sm text-fg-muted">If provided, this number appears on applicable client receipts. Rates apply by visit date. No-show and late cancellation fees are excluded.</p>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" name="responsibility" required />
+        I accept responsibility for tax registration, rates, which services are taxable, and remitting the taxes collected.
+      </label>
+        </>
+      )}
+      {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
+      <Button type="submit" disabled={pending}>{pending ? "Saving…" : enabled ? "Disable tax collection" : "Enable tax collection"}</Button>
+    </form>
   );
 }

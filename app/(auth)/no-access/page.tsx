@@ -2,6 +2,8 @@ import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { beginStudioCheckout } from "./checkout-action";
 import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
 import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
+import { STUDIO_COUNTRY_REQUIRED } from "@/lib/billing/signup-country";
+import { StudioCountryChoice } from "@/components/billing/studio-country-choice";
 import {
   isSelfServeCheckoutEnabled,
   PLAN_KEYS,
@@ -76,7 +78,8 @@ export default async function NoAccessPage({
 
   const selfServe = !multiple && !inviteIssue && isSelfServeCheckoutEnabled(process.env);
   const gate = selfServe ? await readGateAccount(supabase as unknown as GateSupabase, user.id) : null;
-  const receptionistPage = !!gate?.receptionist;
+  // Security: a studio's pending invitation never blocks a purchase (AUD1878-06); buying revokes it.
+  const receptionistPage = !!gate?.receptionist && gate.receptionistKind !== "invitation";
   const readyStudio =
     selfServe && !receptionistPage && gate?.ownerInvitationStudio && user.email && user.email_confirmed_at &&
     (await paidAwaitingAcceptance(user.email))
@@ -93,12 +96,13 @@ export default async function NoAccessPage({
   const checkoutMessage: Record<string, string> = {
     "checkout-input": "Choose Solo or Studio.",
     "checkout-open":
-      "Another plan already has an open checkout. Resume that plan or try again after it expires.",
+      "You already have an open checkout for another plan or country. Resume it or try again after it expires.",
     "checkout-expired":
       "Your previous checkout expired. Choose your plan again.",
     "checkout-unavailable":
       "Checkout is temporarily unavailable. Please try again.",
     "checkout-consent": POLICY_CONSENT_REQUIRED,
+    "checkout-country": STUDIO_COUNTRY_REQUIRED,
     "another-ineligible": gate?.ownerInvitationStudio
       ? `You have an invitation to ${gate.ownerInvitationStudio}, so this account can’t buy a new studio. Accept your invitation to open it.`
       : "This account can’t start a new studio. Email hello@hone.care.",
@@ -143,7 +147,10 @@ export default async function NoAccessPage({
             : pending
               ? "Once Stripe confirms your payment, Hone will open your studio setup automatically."
               : purchase
-                ? "Choose your plan and pay with Stripe. You add your studio details after payment."
+                ? "Choose your plan and pay with Stripe. You add your studio details after payment." +
+                  (gate?.receptionistKind === "invitation"
+                    ? " You also have a front desk invitation from a studio; buying your own studio cancels it."
+                    : "")
                 : (receptionistBody ?? body)}
         </p>
 
@@ -184,6 +191,7 @@ export default async function NoAccessPage({
                 </label>
               ))}
             </fieldset>
+            <StudioCountryChoice />
             <PolicyConsentCheckbox />
             {reason && checkoutMessage[reason] && (
               <p role="alert">{checkoutMessage[reason]}</p>
