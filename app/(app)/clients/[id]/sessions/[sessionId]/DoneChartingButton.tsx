@@ -14,6 +14,7 @@ type Props = {
   aftercareExplained: boolean;
   markAction: (formData: FormData) => Promise<MarkResult>;
   label?: string;
+  beforeDone?: () => Promise<string | null>;
 };
 
 export function DoneChartingButton({
@@ -22,11 +23,13 @@ export function DoneChartingButton({
   aftercareExplained,
   markAction,
   label = "Done charting",
+  beforeDone,
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [notice, setNotice] = useState<string | null>(null);
 
   const { panelRef } = useDialogKeyboard<HTMLDivElement>({
     open,
@@ -39,12 +42,20 @@ export function DoneChartingButton({
   }
 
   function onDoneClick() {
-    if (aftercareExplained) {
-      proceed();
-      return;
-    }
-    setError(null);
-    setOpen(true);
+    setNotice(null);
+    startTransition(async () => {
+      const held = beforeDone ? await beforeDone() : null;
+      if (held) {
+        setNotice(held);
+        return;
+      }
+      if (aftercareExplained) {
+        proceed();
+        return;
+      }
+      setError(null);
+      setOpen(true);
+    });
   }
 
   function markThenProceed() {
@@ -64,9 +75,10 @@ export function DoneChartingButton({
 
   return (
     <>
-      <Button type="button" variant="primary" onClick={onDoneClick}>
+      <Button type="button" variant="primary" onClick={onDoneClick} pending={pending && !open} busyLabel="Saving…">
         {label}
       </Button>
+      {notice && <p role="alert" className="text-xs text-red-700 dark:text-red-400">{notice}</p>}
 
       {open && (
         <div

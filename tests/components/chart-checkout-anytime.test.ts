@@ -84,7 +84,7 @@ async function renderChart(entry: ChartCheckoutEntry | null) {
       h("header", { "data-testid": "top" }, h(ChartCheckoutButton)),
       h(DraftBlock),
       h(ChartFinishCheckout),
-      h("footer", { "data-testid": "bottom" }, h(ChartActionBar, { blocks: 1, complete: null, paymentLabel: null })),
+      h("footer", { "data-testid": "bottom" }, h(ChartActionBar, { states: { appointment: null, chart: { done: true, label: "Charted · 1 block" }, payment: null }, finish: { sessionId: "s", doneHref: "/x", aftercareExplained: true } })),
     ) }),
   )));
 }

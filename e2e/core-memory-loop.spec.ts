@@ -117,7 +117,7 @@ test("core memory loop: booking to next-appointment memory", async ({
     ).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("finish-appointment")).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /Done, back to client/ }),
+      page.getByRole("button", { name: /^Finish chart$/ }),
     ).toBeVisible();
     await expect(page.getByTestId("finish-completion-status")).toBeVisible();
     await expect(

@@ -4,10 +4,12 @@ import { createContext, useContext, useRef, useState, type ReactNode, type RefOb
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
 import { DashboardCheckoutEntry } from "@/components/dashboard-checkout-entry";
 import { useChartingView } from "@/components/charting-view-context";
-import { VisitSaveControl } from "@/components/charting-visit-save";
+import { useVisitSave } from "@/components/charting-visit-save";
+import { markAftercareExplainedAction } from "@/app/(app)/records/actions";
+import { DoneChartingButton } from "./DoneChartingButton";
+import type { PaymentDueSummary, VisitStates } from "./visit-states";
 import { FOCUS_RING } from "@/components/ui/control-base";
 import type { ChartCheckoutEntry } from "./chart-checkout-entry";
 import styles from "./workspace.module.css";
@@ -82,24 +84,22 @@ export function ChartCheckoutButton() {
   );
 }
 
-function jumpTo(id: string) {
-  const target = document.getElementById(id) ??
-    document.querySelector<HTMLElement>(`[data-testid="${id}"]`) ??
-    document.getElementById("chart-treatment");
-  if (!target) return;
-  target.tabIndex = -1;
-  target.focus({ preventScroll: true });
-  target.scrollIntoView({ block: "start" });
-}
-
-export function ChartPaymentDue({ amount }: { amount: string | null }) {
+export function ChartPaymentDue({ due }: { due: PaymentDueSummary | null }) {
   const open = useContext(OpenCheckout);
   if (useChartingView() !== "new" || !open) return null;
   return (
     <section className={styles.paymentDue} data-testid="chart-payment-due">
       <div>
-        <h2>{amount ? `Payment due · ${amount}` : "Payment due"}</h2>
-        <p>Checkout is available before or after charting.</p>
+        <h2>{due ? `Payment due · ${due.total}` : "Payment due"}</h2>
+        {due?.tax ? (
+          <dl className={styles.dueBreakdown} data-testid="chart-payment-breakdown">
+            <div><dt>Subtotal</dt><dd>{due.subtotal}</dd></div>
+            <div><dt>{due.tax.label}</dt><dd>{due.tax.amount}</dd></div>
+            <div><dt>Total</dt><dd>{due.total}</dd></div>
+          </dl>
+        ) : (
+          <p>Checkout is available before or after charting.</p>
+        )}
       </div>
       <ChartCheckoutButton />
     </section>
@@ -134,46 +134,61 @@ export function ChartPaymentDetails({ needsAttention, children }: {
   );
 }
 
-export type ChartComplete =
-  | { kind: "needs_block" }
-  | { kind: "ready"; appointmentId: string; startsAt: string }
-  | { kind: "done"; href: string };
+export type ChartFinish = {
+  sessionId: string;
+  doneHref: string;
+  aftercareExplained: boolean;
+};
 
-export function ChartActionBar({ blocks, complete, paymentLabel }: {
-  blocks: number;
-  complete: ChartComplete | null;
-  paymentLabel: string | null;
-}) {
-  const [notice, setNotice] = useState<string | null>(null);
+const UNSAVED = new Set(["held", "failed", "unknown"]);
+
+// Constraint: Finish chart saves open sections first; it never completes the appointment or takes payment.
+export function FinishChartButton({ finish, view }: { finish: ChartFinish; view: "new" | "classic" }) {
+  const save = useVisitSave();
+  if ((useChartingView() === "new") !== (view === "new")) return null;
+  async function saveFirst() {
+    const results = save?.hasSections ? await save.saveVisit() : [];
+    if (results === null) return "Saving is already running. Try again in a moment.";
+    if (results.some(r => UNSAVED.has(r.outcome.status))) return "Some sections were not saved. See the message on that section.";
+    return null;
+  }
+  return (
+    <DoneChartingButton
+      sessionId={finish.sessionId}
+      doneHref={finish.doneHref}
+      aftercareExplained={finish.aftercareExplained}
+      markAction={markAftercareExplainedAction}
+      beforeDone={saveFirst}
+      label="Finish chart"
+    />
+  );
+}
+
+export function VisitStateStrip({ states }: { states: VisitStates }) {
+  const items = [
+    ["appointment", "Appointment", states.appointment],
+    ["chart", "Chart", states.chart],
+    ["payment", "Payment", states.payment],
+  ] as const;
+  return (
+    <ul className={styles.visitStates} data-testid="visit-states">
+      {items.map(([key, name, state]) => state && (
+        <li key={key} data-testid={`visit-state-${key}`} data-done={state.done}>
+          <small>{name}</small>
+          <span>{state.done ? "✓ " : ""}{state.label}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ChartActionBar({ states, finish }: { states: VisitStates; finish: ChartFinish }) {
   if (useChartingView() !== "new") return null;
-  const done = complete?.kind === "done";
   return (
     <div className={styles.actions}>
-      <div className={styles.actionMeta}>
-        <strong>{done && blocks > 0 ? "Chart complete" : blocks > 0 ? `${blocks} treatment block${blocks === 1 ? "" : "s"}` : "Treatment chart"}</strong>
-        <small role="status">{notice ?? (done && blocks > 0 ? paymentLabel ?? "" : done ? "Visit finished. Save a settings block to chart it." : "Save each settings block before leaving this page")}</small>
-      </div>
-      <VisitSaveControl compact />
+      <VisitStateStrip states={states} />
       <ChartCheckoutButton />
-      {complete?.kind === "done" ? (
-        <Link href={complete.href} className={styles.primaryAction}>Back to Sessions</Link>
-      ) : complete?.kind === "ready" ? (
-        <MarkAppointmentCompleteControl
-          appointmentId={complete.appointmentId}
-          startsAt={complete.startsAt}
-          label="Complete chart"
-          testId="chart-complete"
-          buttonClassName={styles.primaryAction}
-        />
-      ) : complete?.kind === "needs_block" ? (
-        <button type="button" className={styles.primaryAction} onClick={() => setNotice("Save at least one settings block before finishing.")}>
-          Complete chart
-        </button>
-      ) : (
-        <button type="button" className="min-h-11 px-2 text-sm font-medium" onClick={() => jumpTo("finish-appointment")}>
-          Review &amp; finish ↓
-        </button>
-      )}
+      <FinishChartButton finish={finish} view="new" />
     </div>
   );
 }

@@ -151,9 +151,15 @@
   .actions button, .paymentDue button, .photoCard label, .header .status button { transition: background-color 160ms ease; }
   .actions button:active, .paymentDue button:active, .photoCard label:active, .header .status button:active { transform: none; }
 }
-.actionMeta { display: flex; flex-direction: column; margin-right: auto; min-width: 0; }
-.actionMeta strong { font-size: .8125rem; font-weight: 600; }
-.actionMeta small { font-size: .75rem; color: var(--color-fg-muted, #737373); }
+.visitStates { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-right: auto; min-width: 0; }
+.visitStates li { display: flex; flex-direction: column; font-size: .8125rem; font-weight: 600; }
+.visitStates li[data-done="false"] { color: var(--color-warning-fg, #92400e); }
+.visitStates small { font-size: .6875rem; font-weight: 500; color: var(--color-fg-muted, #737373); }
+.dueBreakdown { display: grid; grid-template-columns: auto auto; gap: .125rem 1rem; margin-top: .375rem; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.dueBreakdown > div { display: contents; }
+.dueBreakdown dt { color: var(--color-fg-muted, #737373); }
+.dueBreakdown dd { text-align: right; }
+.dueBreakdown > div:last-child :is(dt, dd) { font-weight: 600; color: inherit; }
 .primaryAction {
   display: inline-flex; min-height: 2.75rem; align-items: center; justify-content: center;
   border-radius: .5rem; padding: .5rem 1.25rem; font-size: .875rem; font-weight: 600;
