@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const SUITE = "tests/components/ui02-status-text-equivalent.test.ts";
 const CROSS_CHECK = "the pinned base sets still match real history, where history exists";
 const PINNED = "renders the SAME class set as before";
@@ -22,7 +22,7 @@ function runSuite(baseRef: string): Result[] {
   return results;
 }
 function runSuiteOnce(baseRef: string): Result[] {
-  const dir = mkdtempSync(path.join(tmpdir(), "ui02-proof-"));
+  const dir = makeTmpDir("ui02-proof-");
   const out = path.join(dir, "r.json");
   try {
     try {

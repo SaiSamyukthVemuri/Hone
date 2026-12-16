@@ -300,6 +300,7 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
   const liveRegion = cta.locator('[role="status"]');
   await expect(liveRegion).toBeAttached();
   await expect(liveRegion).toHaveText("");
+  await expect(cta).toHaveAccessibleName("Notes");
 
   // On a phone the taller dashboard row can leave this control partly below the fold, and Playwright scrolls a partly hidden
   // control into view before it clicks, which reads as the control moving. Bring it fully into view first so the box measured
@@ -330,8 +331,8 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
     // The request is described, never an outcome.
     await expect(liveRegion).toHaveText("Opening client…");
 
-    // Accessible name survives; the control neither moves nor resizes.
-    await expect(cta).toHaveAccessibleName(/consultation notes/i);
+    // Chromium exposes the same link name while the live region announces the pending request.
+    await expect(cta).toHaveAccessibleName("Notes");
     expect(await cta.boundingBox()).toEqual(resting);
 
     // The transition has not committed, so the URL has not moved.
