@@ -96,7 +96,6 @@ export function FinishSign({
   const [booked, setBooked] = useState<Extract<PortalRebookResult, { ok: true }> | null>(null);
   const [pending, startPending] = useTransition();
 
-  // The intake's own acknowledgements already confirm accuracy, so the review does not ask again.
   const accuracyFromIntake = intakeReady?.responses.ack_accurate === true;
   const showReview = phase === "review" && (!needsIntake || intakeReady !== null);
 

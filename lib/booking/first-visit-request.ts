@@ -37,7 +37,6 @@ export function contactErrors(contact: Record<ContactField, string>): Partial<Re
   return errors;
 }
 
-// When the intake comes before confirmation, the consents and policy are signed once on the final review.
 export function signsConsentsAtReview(setup: Pick<FirstVisitSetup, "intakePolicy">): boolean {
   return setup.intakePolicy === "before_confirmation";
 }

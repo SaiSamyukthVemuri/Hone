@@ -32,7 +32,7 @@ type LiveConsentTemplateRow = {
 
 export type IntakeConsentScope = "intake" | "booking";
 
-// Constraint: inside booking, a treatment consent is either signed on the final review (required to book) or not asked.
+// Constraint: inside booking, treatment consents are signed by typed name on the review, not intake clicks.
 function inScope(row: LiveConsentTemplateRow, scope: IntakeConsentScope): boolean {
   return scope === "intake" || row.form_type !== "treatment_consent";
 }

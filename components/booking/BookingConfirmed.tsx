@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { requestPortalMagicLinkAction } from "@/app/portal/login/actions";
 
-// Security: a booking session never opens the portal; a first visit gets the same one-time email link as any sign-in.
+// Security: a booking session never opens the portal; a first visit gets the usual one-time email link.
 export type ConfirmedPortalAccess = { kind: "session" } | { kind: "email"; email: string; studioSlug: string } | null;
 
 export function BookingConfirmed({

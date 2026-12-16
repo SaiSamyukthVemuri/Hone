@@ -17,7 +17,6 @@ export function revealField(id: string): boolean {
   return true;
 }
 
-// Every onboarding form reports a missing answer the same way: the first one in form order, opened, in view and focused.
 export function revealFirstInvalid<K extends string>(
   order: readonly K[],
   errors: Partial<Record<K, string | undefined>>,

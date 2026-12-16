@@ -162,7 +162,6 @@ export function IntakeWizard({
     revealFirstInvalid(questions.map((q) => q.key), stepErrors);
   }
 
-  // A resumed draft can reach the last step with an earlier answer missing; send the client back to it.
   function firstIncompleteStep(): { stepId: number; stepErrors: Record<string, string>; questions: ReadonlyArray<{ key: string }> } | null {
     for (const s of INTAKE_STEPS) {
       const questions = askedOnStep(s.id);
