@@ -348,6 +348,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     endStudioTaxAction: "owner?(ownerStudio)",
     withdrawStudioTaxAction: "owner?(ownerStudio)",
     setServiceTaxAction: "owner?(ownerStudio)",
+    confirmTaxCollectionAction: "owner?(ownerStudio)",
+    // An owner can stop collection even while the platform switch is off.
+    disableTaxCollectionAction: "owner(self)",
   },
   "app/(app)/settings/payments/fee-amounts-actions.ts": {
     updateStudioFeeAmountsAction: "owner(self)",
@@ -657,6 +660,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "confirm_studio_tax_collection",
+  "set_studio_tax_collection",
   "create_studio_tax",
   "end_studio_tax",
   "withdraw_studio_tax",
@@ -883,6 +888,8 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  confirm_studio_tax_collection: "-u-D",
+  set_studio_tax_collection: "-u-D",
   create_studio_tax: "-u-D",
   edit_studio_portal_presentation: "-u-D",
   acknowledge_waitlist_times_feedback: "--sD",
