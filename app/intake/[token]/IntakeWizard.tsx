@@ -14,6 +14,7 @@ import {
   type IntakeConsentResponse,
 } from "@/lib/intake/consent-forms";
 import { IntakeQuestionField } from "@/components/intake/intake-question-field";
+import { revealFirstInvalid } from "@/lib/forms/reveal-first-invalid";
 import {
   buildIntakeConsentClaims,
   findIncompleteConsentForms,
@@ -23,6 +24,8 @@ import {
 import { saveIntakeStepAction, submitIntakeAction } from "./actions";
 
 type Responses = Record<string, unknown>;
+
+const NO_KEYS: readonly string[] = [];
 
 type Props = {
   questionnaireSnapshot: unknown;
@@ -34,7 +37,8 @@ type Props = {
   alreadySubmitted: boolean;
   consentForms: RenderedConsentForm[];
   submittedHref?: string;
-  onDeferredChange?: (payload: { expectedRevision: string | null; responses: Responses } | null) => void;
+  onDeferredChange?: (payload: { expectedRevision: string | null; responses: Responses }) => void;
+  hiddenKeys?: readonly string[];
 };
 
 export function IntakeWizard({
@@ -48,6 +52,7 @@ export function IntakeWizard({
   consentForms,
   submittedHref = "/intake/thank-you",
   onDeferredChange,
+  hiddenKeys = NO_KEYS,
 }: Props) {
   const catalogue = useMemo(() => questionnaireForRow(questionnaireSnapshot), [questionnaireSnapshot]);
   const INTAKE_STEPS = catalogue.steps;
@@ -67,7 +72,6 @@ export function IntakeWizard({
     Record<string, IntakeConsentResponse>
   >({});
   const [consentErrors, setConsentErrors] = useState<Record<string, string>>({});
-  const [deferredReady, setDeferredReady] = useState(false);
 
   const hasConsentPhase = consentForms.length > 0;
   const lastPhase = hasConsentPhase ? CONSENT_PHASE : TOTAL_STEPS;
@@ -108,10 +112,9 @@ export function IntakeWizard({
   const onConsentPhase = step === CONSENT_PHASE;
   const current: Step | undefined = stepById(step, INTAKE_STEPS);
 
-  const visibleQuestions = useMemo(
-    () => visibleQuestionsForStep(step, responses, INTAKE_STEPS),
-    [step, responses, INTAKE_STEPS],
-  );
+  const askedOnStep = (stepId: number) =>
+    visibleQuestionsForStep(stepId, responses, INTAKE_STEPS).filter((q) => !hiddenKeys.includes(q.key));
+  const visibleQuestions = askedOnStep(step);
 
   if (catalogue.kind === "invalid") return <p>{QUESTIONNAIRE_UNAVAILABLE}</p>;
 
@@ -126,25 +129,6 @@ export function IntakeWizard({
     );
   }
   if (!current && !onConsentPhase) return null;
-
-  if (deferredReady) {
-    return (
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 bg-white p-4 text-sm">
-        <p>Your intake answers are ready. They are sent when you sign below.</p>
-        <button
-          type="button"
-          onClick={() => {
-            onDeferredChange?.(null);
-            setDeferredReady(false);
-            setStep(1);
-          }}
-          className="min-h-[44px] rounded-md border border-neutral-300 bg-white px-4 py-2 text-sm font-medium"
-        >
-          Edit answers
-        </button>
-      </div>
-    );
-  }
 
   function setValue(key: string, value: unknown) {
     setResponses((prev) => ({ ...prev, [key]: value }));
@@ -173,10 +157,30 @@ export function IntakeWizard({
     });
   }
 
+  function showErrors(stepErrors: Record<string, string>, questions: ReadonlyArray<{ key: string }>) {
+    setErrors(stepErrors);
+    revealFirstInvalid(questions.map((q) => q.key), stepErrors);
+  }
+
+  // A resumed draft can reach the last step with an earlier answer missing; send the client back to it.
+  function firstIncompleteStep(): { stepId: number; stepErrors: Record<string, string>; questions: ReadonlyArray<{ key: string }> } | null {
+    for (const s of INTAKE_STEPS) {
+      const questions = askedOnStep(s.id);
+      const stepErrors = validateVisibleAnswers(questions, responses, Date.now());
+      if (Object.keys(stepErrors).length > 0) return { stepId: s.id, stepErrors, questions };
+    }
+    return null;
+  }
+
   function submit() {
+    const incomplete = firstIncompleteStep();
+    if (incomplete) {
+      setStep(incomplete.stepId);
+      showErrors(incomplete.stepErrors, incomplete.questions);
+      return;
+    }
     if (onDeferredChange) {
       onDeferredChange({ expectedRevision: revision, responses: outbound() });
-      setDeferredReady(true);
       return;
     }
     startTransition(async () => {
@@ -198,6 +202,7 @@ export function IntakeWizard({
       );
       if (Object.keys(incomplete).length > 0) {
         setConsentErrors(incomplete);
+        revealFirstInvalid(consentForms.map((f) => f.templateId), incomplete, (id) => `consent-form-${id}`);
         return;
       }
       setConsentErrors({});
@@ -212,7 +217,7 @@ export function IntakeWizard({
       Date.now(),
     );
     if (Object.keys(stepErrors).length > 0) {
-      setErrors(stepErrors);
+      showErrors(stepErrors, visibleQuestions);
       return;
     }
     setErrors({});
@@ -315,7 +320,7 @@ export function IntakeWizard({
           {isPending
             ? "Saving..."
             : step === lastPhase
-              ? onDeferredChange ? "Done with intake" : "Submit intake"
+              ? onDeferredChange ? "Continue to review" : "Submit intake"
               : "Continue"}
         </button>
       </div>

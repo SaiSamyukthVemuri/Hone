@@ -3,13 +3,15 @@
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import FirstVisitCardField from "@/components/booking/FirstVisitCardField";
 import type { FirstVisitCardFieldHandle } from "@/lib/booking/card-slot-contract";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, buttonClasses } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { BookingConfirmed } from "@/components/booking/BookingConfirmed";
 import { fieldControlClass } from "@/components/ui/field";
 import type { Service } from "@/lib/types/database";
 import type { Slot } from "@/lib/booking/slots";
 import type { FirstVisitConsent, FirstVisitSetup } from "@/lib/booking/first-visit-setup";
+import { contactErrors, signsConsentsAtReview } from "@/lib/booking/first-visit-request";
+import { revealFirstInvalid } from "@/lib/forms/reveal-first-invalid";
 import { addDays } from "@/lib/booking/tz";
 import { monthYearLabel, dayOfMonth } from "@/lib/booking/month-grid";
 import {
@@ -40,6 +42,7 @@ type Props = {
   minDate: string;
   maxDate: string;
   onChangeClientType: () => void;
+  portalEnabled: boolean;
 };
 
 type Booked = { serviceName: string; when: string; manageUrl: string; emailLine: string | null };
@@ -65,28 +68,77 @@ function Avatar({ name }: { name: string }) {
   );
 }
 
-function Tick({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+const fieldId = (key: string) => `first-visit-${key}`;
+
+function FieldError({ id, error }: { id: string; error?: string }) {
+  return error ? <p id={`${id}-error`} className="mt-1 text-[13px] text-danger-fg">{error}</p> : null;
+}
+
+function Tick({ id, label, checked, onChange, error }: { id: string; label: string; checked: boolean; onChange: (v: boolean) => void; error?: string }) {
   return (
-    <label className="flex min-h-11 items-start gap-3 text-sm font-normal">
-      <input type="checkbox" className="mt-0.5 h-[17px] w-[17px] accent-[var(--color-accent)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span>{label}</span>
-    </label>
+    <div>
+      <label className="flex min-h-11 items-start gap-3 text-sm font-normal">
+        <input
+          id={id}
+          type="checkbox"
+          className="mt-0.5 h-[17px] w-[17px] accent-[var(--color-accent)]"
+          checked={checked}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : undefined}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <span>{label}</span>
+      </label>
+      <FieldError id={id} error={error} />
+    </div>
   );
 }
 
-function ConsentRow({ form, checked, onChange }: { form: FirstVisitConsent; checked: boolean; onChange: (v: boolean) => void }) {
+function TextField({ id, label, value, onChange, error, required = false, hint, ...input }: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  error?: string;
+  required?: boolean;
+  hint?: string;
+} & Pick<React.InputHTMLAttributes<HTMLInputElement>, "type" | "autoComplete" | "maxLength" | "placeholder" | "inputMode">) {
+  const described = [error ? `${id}-error` : null, hint ? `${id}-hint` : null].filter(Boolean).join(" ");
+  return (
+    <div>
+      <label className="text-[13px] font-semibold">
+        {label}
+        {required ? <span className="ml-1.5 font-normal text-fg-muted">Required</span> : null}
+        <input
+          id={id}
+          className={fieldControlClass({ className: "mt-1.5 font-normal" })}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-required={required || undefined}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={described || undefined}
+          {...input}
+        />
+      </label>
+      {hint ? <p id={`${id}-hint`} className="mt-1 text-[13px] text-fg-muted">{hint}</p> : null}
+      <FieldError id={id} error={error} />
+    </div>
+  );
+}
+
+function ConsentRow({ form, checked, onChange, error }: { form: FirstVisitConsent; checked: boolean; onChange: (v: boolean) => void; error?: string }) {
   return (
     <div className="border-t border-line pt-3">
       <details>
         <summary className="cursor-pointer text-sm font-semibold">{form.title}</summary>
         <p className="mt-3 whitespace-pre-wrap text-sm">{form.body}</p>
       </details>
-      <Tick label={`I agree to “${form.title}”.`} checked={checked} onChange={onChange} />
+      <Tick id={fieldId(`agree-${form.id}`)} label={`I agree to “${form.title}”.`} checked={checked} onChange={onChange} error={error} />
     </div>
   );
 }
 
-export function FirstVisitBooking({ slug, studioName, services, setup, defaultDate, minDate, maxDate, onChangeClientType }: Props) {
+export function FirstVisitBooking({ slug, studioName, services, setup, defaultDate, minDate, maxDate, onChangeClientType, portalEnabled }: Props) {
   const router = useRouter();
   const [serviceId, setServiceId] = useState(services[0]?.id ?? "");
   const [practitioners, setPractitioners] = useState<FirstVisitPractitioner[] | null>(null);
@@ -102,7 +154,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [agreed, setAgreed] = useState<Record<string, boolean>>({});
-  const [policyOk, setPolicyOk] = useState(setup.policyText == null);
+  const [policyOk, setPolicyOk] = useState(false);
   const [signature, setSignature] = useState("");
   const cardRef = useRef<FirstVisitCardFieldHandle>(null);
   const [cardSelected, setCardSelected] = useState(setup.cardPolicy === "required");
@@ -112,6 +164,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     result: Extract<Awaited<ReturnType<typeof startFirstVisitBookingAction>>, { ok: true }>;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [booked, setBooked] = useState<Booked | null>(null);
   const [pending, startPending] = useTransition();
   const lock = useRef(false);
@@ -119,11 +172,13 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
   const service = services.find((s) => s.id === serviceId) ?? null;
   const single = practitioners?.length === 1 ? practitioners[0]! : null;
   const practitionerId = single ? single.id : practitionerChoice === ANY ? null : practitionerChoice;
+  const intakeNext = signsConsentsAtReview(setup);
   const forms = useMemo(
-    () => [...setup.consents, ...(setup.cardAuthorization && cardSelected ? [setup.cardAuthorization] : [])],
-    [setup, cardSelected],
+    () => [...(intakeNext ? [] : setup.consents), ...(setup.cardAuthorization && cardSelected ? [setup.cardAuthorization] : [])],
+    [setup, cardSelected, intakeNext],
   );
-  const intakeNext = setup.intakePolicy === "before_confirmation";
+  const askPolicy = setup.policyText != null && !intakeNext;
+  const cardOnlySignature = forms.length > 0 && forms.every((f) => f.form_type === "card_authorization");
 
   useEffect(() => {
     if (!serviceId) return;
@@ -192,18 +247,35 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     else setWeekStart(date < minDate ? minDate : date);
   }
 
+  function detailErrors(): Record<string, string> {
+    const errors: Record<string, string> = { ...contactErrors({ name, email, phone }) };
+    if (setup.cardPolicy === "required" && !cardSelected) errors.card = `${studioName} asks for a card on file to book online.`;
+    else if (cardSelected && !setup.cardConnection) errors.card = "Card setup is unavailable. Please contact the studio.";
+    else if (cardSelected && !cardComplete) errors.card = "Complete the card details before continuing.";
+    for (const f of forms) if (!agreed[f.id]) errors[`agree-${f.id}`] = `Check the box to agree to “${f.title}”.`;
+    if (askPolicy && !policyOk) errors.policy = "Check the box to accept the booking policy.";
+    if (forms.length > 0 && signature.trim().length < 2) errors.signature = "Type your full name to sign.";
+    return errors;
+  }
+
+  function clearError(key: string) {
+    setFieldErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  }
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (lock.current) return;
     setError(null);
     if (!picked || !service) return setError("Pick a time first.");
-    if (!name.trim() || !email.trim() || !phone.trim()) return setError("Please enter your name, email and phone.");
-    if (forms.some((f) => !agreed[f.id]) || !policyOk) return setError("Please check each form to continue.");
-    if (forms.length > 0 && signature.trim().length < 2) return setError("Type your full name to sign.");
-    if (setup.cardPolicy === "required" && !cardSelected) return setError(`${studioName} asks for a card on file to book online.`);
-
-    if (cardSelected && (!setup.cardConnection || !cardRef.current)) return setError("Card setup is unavailable. Please contact the studio.");
-    if (cardSelected && !cardComplete) return setError("Complete the card details before continuing.");
+    const problems = detailErrors();
+    setFieldErrors(problems);
+    if (revealFirstInvalid(Object.keys(problems), problems, fieldId)) return;
+    if (cardSelected && !cardRef.current) return setError("Card setup is unavailable. Please contact the studio.");
     const fd = new FormData();
     fd.set("slug", slug);
     fd.set("service_id", service.id);
@@ -214,7 +286,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
     fd.set("phone", phone.trim());
     fd.set("signature_name", signature.trim());
     fd.set("card_selected", String(cardSelected));
-    if (setup.policyText) fd.set("policy_accepted", String(policyOk));
+    if (askPolicy) fd.set("policy_accepted", String(policyOk));
     for (const f of forms) {
       fd.append("template", `${f.id}:${f.templateHash}`);
       fd.set(`agree_${f.id}`, "true");
@@ -271,17 +343,13 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
 
   if (booked) {
     return (
-      <section className="flex flex-col gap-4 rounded-2xl border border-line bg-white p-6" aria-live="polite">
-        <p className="text-[13px] font-semibold uppercase tracking-wide text-fg-muted">Confirmed</p>
-        <h2 className="text-2xl font-semibold">You&apos;re booked.</h2>
-        <p className="text-sm">
-          {booked.serviceName} on {booked.when}. Nothing was charged today.
-          {booked.emailLine ? ` ${booked.emailLine}` : ""}
-        </p>
-        <Link href={booked.manageUrl} className={buttonClasses({ variant: "primary", className: "self-start" })}>
-          Manage this visit
-        </Link>
-      </section>
+      <BookingConfirmed
+        serviceName={booked.serviceName}
+        when={booked.when}
+        detail={["Nothing was charged today.", booked.emailLine].filter(Boolean).join(" ")}
+        manageUrl={booked.manageUrl}
+        portal={portalEnabled ? { kind: "email", email: email.trim(), studioSlug: slug } : null}
+      />
     );
   }
 
@@ -408,18 +476,15 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
       {picked ? (
         <section className="flex flex-col gap-4" aria-labelledby="first-visit-details-heading">
           <h2 id="first-visit-details-heading" className="text-lg font-semibold">Your details</h2>
-          <label className="text-[13px] font-semibold">Full name
-            <input className={fieldControlClass({ className: "mt-1.5 font-normal" })} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} />
-          </label>
-          <label className="text-[13px] font-semibold">Email
-            <input type="email" className={fieldControlClass({ className: "mt-1.5 font-normal" })} autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} maxLength={254} />
-          </label>
-          <label className="text-[13px] font-semibold">Phone
-            <input type="tel" className={fieldControlClass({ className: "mt-1.5 font-normal" })} autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={40} />
-          </label>
+          <TextField id={fieldId("name")} label="Full name" required autoComplete="name" maxLength={200} value={name}
+            error={fieldErrors.name} onChange={(v) => { setName(v); clearError("name"); }} />
+          <TextField id={fieldId("email")} label="Email" required type="email" autoComplete="email" maxLength={254} value={email}
+            error={fieldErrors.email} onChange={(v) => { setEmail(v); clearError("email"); }} />
+          <TextField id={fieldId("phone")} label="Phone" required type="tel" inputMode="tel" autoComplete="tel" maxLength={40} value={phone}
+            error={fieldErrors.phone} onChange={(v) => { setPhone(v); clearError("phone"); }} />
 
           {setup.cardPolicy !== "disabled" ? (
-            <div className="border-t border-line pt-3 text-sm" data-testid="first-visit-card-slot">
+            <div id={fieldId("card")} tabIndex={-1} className="border-t border-line pt-3 text-sm" data-testid="first-visit-card-slot">
               {setup.cardConnection ? (
                 <FirstVisitCardField
                   ref={cardRef}
@@ -429,30 +494,42 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
                   onChange={({ selected, complete }) => {
                     setCardSelected(selected);
                     setCardComplete(complete);
+                    clearError("card");
                   }}
                 />
               ) : setup.cardPolicy === "required"
                 ? "Card setup is unavailable. Please contact the studio to book."
                 : "You can add a card at your visit."}
+              <FieldError id={fieldId("card")} error={fieldErrors.card} />
             </div>
           ) : null}
 
           {forms.map((f) => (
-            <ConsentRow key={f.id} form={f} checked={!!agreed[f.id]} onChange={(v) => setAgreed((a) => ({ ...a, [f.id]: v }))} />
+            <ConsentRow key={f.id} form={f} checked={!!agreed[f.id]} error={fieldErrors[`agree-${f.id}`]}
+              onChange={(v) => { setAgreed((a) => ({ ...a, [f.id]: v })); clearError(`agree-${f.id}`); }} />
           ))}
-          {setup.policyText ? (
+          {askPolicy ? (
             <div className="border-t border-line pt-3">
               <details>
                 <summary className="cursor-pointer text-sm font-semibold">Booking policy</summary>
                 <p className="mt-3 whitespace-pre-wrap text-sm">{setup.policyText}</p>
               </details>
-              <Tick label="I accept the studio's booking policy." checked={policyOk} onChange={setPolicyOk} />
+              <Tick id={fieldId("policy")} label="I accept the studio's booking policy." checked={policyOk} error={fieldErrors.policy}
+                onChange={(v) => { setPolicyOk(v); clearError("policy"); }} />
             </div>
           ) : null}
           {forms.length > 0 ? (
-            <label className="text-[13px] font-semibold">Type your name to sign
-              <input className={fieldControlClass({ className: "mt-1.5 font-normal" })} autoComplete="name" placeholder={name || "Your full name"} value={signature} onChange={(e) => setSignature(e.target.value)} maxLength={200} />
-            </label>
+            <TextField
+              id={fieldId("signature")}
+              label={cardOnlySignature ? "Type your name to authorize your card" : "Type your name to sign"}
+              hint={cardOnlySignature ? "This signature covers the card authorization only. You sign your visit forms once, at the end." : undefined}
+              autoComplete="name"
+              maxLength={200}
+              placeholder={name || "Your full name"}
+              value={signature}
+              error={fieldErrors.signature}
+              onChange={(v) => { setSignature(v); clearError("signature"); }}
+            />
           ) : null}
 
           <Button type="submit" variant="primary" pending={pending}>
