@@ -129,3 +129,36 @@ for (const size of WIDTHS) {
     }
   });
 }
+
+for (const size of WIDTHS) {
+  test(`booking on a device signed in as another client of the same studio asks first (${size.name})`, async ({ browser, baseURL }) => {
+    test.setTimeout(120_000);
+    const context = await browser.newContext({ baseURL, viewport: { width: size.width, height: size.height } });
+    try {
+      const page = await context.newPage();
+      const studio = await seedE2eStudio();
+      await sql(`update public.studios set booking_steps_v6_enabled = true where id = $1`, [studio.studioId]);
+      const a = await seedE2eDashboardClient(studio, { label: "Signed in" });
+      await signInFromEmail(page, await portalLink(studio, a.clientId));
+
+      // Someone else opens the studio's booking page on this browser: no silent continue as A.
+      await page.goto(`/book/${studio.slug}`);
+      await expect(page.getByRole("heading", { name: "Someone is signed in on this device" })).toBeVisible();
+      await expect(page.getByText(a.name)).toHaveCount(0);
+      expect(new URL(page.url()).pathname).toBe(`/book/${studio.slug}`);
+
+      // Signing out is explicit and lands on the new-client booking form.
+      await page.getByRole("button", { name: "Sign out and book as someone else" }).click();
+      await expect(page.getByRole("button", { name: /new client/i })).toBeVisible();
+      expect((await context.cookies()).some((c) => c.name === "hone_portal_session" && c.value !== "")).toBe(false);
+
+      // The signed-in client can still choose to continue as themselves.
+      await signInFromEmail(page, await portalLink(studio, a.clientId));
+      await page.goto(`/book/${studio.slug}`);
+      await page.getByRole("link", { name: "Continue as the signed-in client" }).click();
+      await expect.poll(() => new URL(page.url()).pathname).toBe(`/book/${studio.slug}/visit`);
+    } finally {
+      await context.close();
+    }
+  });
+}
