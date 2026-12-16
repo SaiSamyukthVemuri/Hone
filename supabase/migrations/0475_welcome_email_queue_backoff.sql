@@ -19,6 +19,10 @@ set local lock_timeout = '5s';
 
 do $$
 begin
+  if not exists (select from pg_catalog.pg_attribute where attrelid='public.pending_invitations'::regclass
+                 and attname='expires_at' and attnotnull and not attisdropped) then
+    raise exception '0475 requires 0447 invitation expiry' using errcode = 'check_violation';
+  end if;
   if not exists (select 1 from pg_catalog.pg_proc p
                   where p.oid = pg_catalog.to_regprocedure('public.claim_studio_welcome_email(uuid)')
                     and pg_catalog.md5(p.prosrc) = '106a1974462ad41791a7462a87b327d5') then
@@ -38,7 +42,7 @@ alter table public.studio_welcome_emails
 create index studio_welcome_emails_due on public.studio_welcome_emails(attempts, created_at)
   where status in ('pending','sending');
 
--- B and C. Everything else (recipient, payload window, lease) is 0430's.
+-- Invitation expiry follows 0447. Never redirect a retry whose original delivery is uncertain.
 create or replace function public.claim_studio_welcome_email(p_studio uuid default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -70,8 +74,14 @@ begin
    where p.studio_id=w.studio_id and p.role='owner' and p.active and p.user_id is not null order by p.created_at limit 1;
   if recipient is null then
     select i.email, i.display_name into recipient, owner_name from public.pending_invitations i
-     where i.studio_id=w.studio_id and i.role='owner' and i.status='pending' order by i.created_at limit 1;
+     where i.studio_id=w.studio_id and i.role='owner' and i.status='pending'
+       and i.expires_at > clock_timestamp() order by i.created_at, i.id limit 1;
     invited := recipient is not null;
+  end if;
+  if w.payload is not null and (recipient is null or w.payload->>'to' is distinct from recipient) then
+    update public.studio_welcome_emails set status='unconfirmed', lease=null, lease_until=null, next_attempt_at=null
+     where studio_id=w.studio_id and lease=token;
+    return null;
   end if;
   return jsonb_build_object('studio',w.studio_id,'studio_name',studio_name,'plan',w.plan,'source',w.source,
     'recipient',recipient,'owner_name',owner_name,'invited',invited,'delivery_key',w.delivery_key,'lease',token);

@@ -35,6 +35,35 @@ const claim = async (q: UserQuery) => (await q("select public.claim_studio_welco
 const counts = async (q: UserQuery) => (await q("select public.hone_stuck_email_counts() as c")).rows[0].c as Record<string, number>;
 
 describe("0475: the welcome queue cannot be blocked", () => {
+  it("skips an expired unswept invitation and holds an uncertain send if the eligible recipient changes", async () => {
+    await isolated(async (q) => {
+      const studio = randomUUID();
+      const email = (label: string) => label + "-" + studio + "@example.invalid";
+      await q("insert into public.studios(id,name,owner_email) values ($1,'Test studio',$2)", [studio, email("old")]);
+      await q("insert into public.studio_welcome_emails(studio_id, plan, source) values ($1,'solo','admin')", [studio]);
+      const invite = (label: string, age: string, expiry: string) => q(
+        `insert into public.pending_invitations(studio_id,email,role,display_name,created_at,expires_at)
+         values ($1,$2,'owner','Test',now()-$3::interval,now()+$4::interval)`, [studio, email(label), age, expiry],
+      );
+      await invite("old", "15 days", "-1 day");
+      const take = async () => (await q("select public.claim_studio_welcome_email($1) as w", [studio])).rows[0].w;
+      const expired = await take();
+      expect(expired).toMatchObject({ recipient: null, invited: false });
+      await q("select public.finish_studio_welcome_email($1,$2,false)", [studio, expired.lease]);
+      await q("update public.studio_welcome_emails set lease_until=now()-interval '1 second' where studio_id=$1", [studio]);
+      await invite("current", "1 hour", "13 days");
+      const current = await take();
+      expect(current).toMatchObject({ recipient: email("current"), invited: true });
+      await q("select public.freeze_studio_welcome_email($1,$2,jsonb_build_object('to',$3::text))", [studio, current.lease, email("current")]);
+      await q("update public.studio_welcome_emails set lease_until=now()-interval '1 second' where studio_id=$1", [studio]);
+      await q("update public.pending_invitations set status='revoked' where studio_id=$1 and email=$2", [studio, email("current")]);
+      await invite("replacement", "1 minute", "14 days");
+      expect(await take()).toBeNull();
+      const held = await q("select status, delivery_key, payload->>'to' as recipient from public.studio_welcome_emails where studio_id=$1", [studio]);
+      expect(held.rows[0]).toMatchObject({ status: "unconfirmed", delivery_key: current.delivery_key, recipient: email("current") });
+    });
+  });
+
   it("5 poisoned old rows and 1 fresh row: the fresh row is claimed within one webhook drain (3 claims)", async () => {
     await isolated(async (q) => {
       for (let i = 0; i < 5; i++) await owed(q, `poisoned-${i}`, { status: "sending", attempts: 3 + i, age: "5 days", leaseLapsed: true });
