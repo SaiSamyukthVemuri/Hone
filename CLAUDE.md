@@ -499,7 +499,7 @@ never a blanket reset or email-domain deletion.
   re-verification and a fresh `db reset` proof.
 - Both workflows declare `permissions: contents: read` at the top level and every
   checkout sets `persist-credentials: false`. No workflow holds write
-  credentials. A new workflow that genuinely needs one declares **job-level**
+  credentials, except the record refresh's App token below. A new workflow that genuinely needs one declares **job-level**
   `permissions:` rather than widening the top-level block.
 - **One sanctioned credential (D7b, Sam, 2026-10-22).** Anonymous image pulls
   were throttled on both `ghcr.io` and `public.ecr.aws`, so each
@@ -538,6 +538,20 @@ never a blanket reset or email-domain deletion.
   pinned public key. It uses no secret and no action, checks out nothing, and runs
   no repository or PR code. Its shape is pinned in `tests/ci/ci-config.test.ts`;
   its behaviour in `tests/ci/production-apply-evidence.test.ts`.
+- **Fourth sanctioned credential: production record refresh (Sam, 2026-12-13).**
+  `.github/workflows/production-record-refresh.yml` keeps the batched record
+  refresh (see `docs/production/pending-releases/README.md`) ahead of the A7
+  bound. It runs on push to main, every 6 hours and by hand, as one job on main
+  in this repository only, and holds no job-level permissions. A GitHub App
+  private key (`secrets.RECORD_REFRESH_APP_KEY`, with `vars.RECORD_REFRESH_APP_ID`)
+  reaches two shell-only steps through one env entry each. The read step mints a
+  token with `contents`, `pull_requests` and `statuses` READ; the publish step one
+  with `contents` and `pull_requests` WRITE. Publish may only force-push, with a
+  lease, the one branch `automation/production-record-refresh`, and open, update
+  or close the one PR from it. It never merges, approves, labels, comments or
+  changes settings, and the App must not be on any branch-protection or ruleset
+  bypass list. Its exact shape is pinned in `tests/ci/ci-config.test.ts`; its
+  behaviour in `tests/scripts/production-record-refresh.test.ts`.
 - Codex exact-head review (`npm run eng -- status <pr>`) is **operator-side**. Do
   not wire it into a workflow: it needs a GitHub API credential, which is exactly
   what the posture above removes.

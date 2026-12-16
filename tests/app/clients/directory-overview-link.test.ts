@@ -18,6 +18,17 @@ describe("overview links keep the results page", () => {
     projectStaffRow({ id: `c${100 + i}`, name: `Client ${String(i).padStart(2, "0")}`, preferred_name: null, pronouns: null, email: null, phone: null, archived_at: null }),
   );
   const none = { nextAppointments: new Map<string, string>(), intake: new Map() };
+  it("offers the displayed phone number for copying without a call link", () => {
+    const data = queryDirectory(source, none, parseDirectoryParams({}));
+    const state = { view: "active" as const, q: "", filters: [], sort: "name" as const, lastVisit: "any" as const, page: 1 };
+    const row = { ...data.rows[0], phone: "+1 (416) 555-0101" };
+    const html = renderToStaticMarkup(
+      createElement(ClientOverview, { state, row, lastVisit: { kind: "none" }, page: 1 }),
+    );
+    expect(html).not.toContain("tel:");
+    expect(html).toContain("Copy phone number");
+    expect(html).toContain(row.phone);
+  });
   it("the row link carries ?page=2 and the Close link returns to page 2 with no fragment", () => {
     const data = queryDirectory(source, none, { ...parseDirectoryParams({}), page: 2 });
     expect(data.page).toBe(2);

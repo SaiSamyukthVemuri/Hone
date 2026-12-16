@@ -81,6 +81,40 @@ describe("confirmImportAction on partial failure (today's behaviour)", () => {
     expect(db.batches[0].completed_at).toBeTruthy();
     expect(db.batches[0].voided_at).toBeUndefined();
   });
+  it("reports all date errors in preview, refuses direct confirm, and imports the corrected paste", async () => {
+    const text = [
+      "Client name,Email,Date of birth,Treatment area,Last visit date",
+      "Synthetic One,one@example.test,2023-02-29,Upper lip,31/04/2024",
+      "Synthetic Two,two@example.test,1996-02-29,Chin,2024-06-31",
+    ].join("\n");
+    const { previewImportAction, confirmImportAction } = await import("@/app/(app)/settings/import/actions");
+    const refusal = {
+      ok: false,
+      dateErrors: [
+        { rowNumber: 1, field: "date_of_birth" },
+        { rowNumber: 1, field: "last_visit_date" },
+        { rowNumber: 2, field: "last_visit_date" },
+      ],
+    };
+    expect(await previewImportAction(text)).toMatchObject(refusal);
+    expect(await confirmImportAction(text, "other")).toMatchObject(refusal);
+    expect(db.batches).toEqual([]);
+    expect(db.clients).toEqual([]);
+    expect(db.memories).toEqual([]);
+
+    const corrected = text.replace("2023-02-29", "").replace("31/04/2024", "30/04/2024").replace("2024-06-31", "2024-06-30");
+    expect(await previewImportAction(corrected)).toMatchObject({ ok: true });
+    expect(await confirmImportAction(corrected, "other")).toMatchObject({ ok: true });
+    expect(db.clients).toMatchObject([
+      { date_of_birth: null },
+      { date_of_birth: "1996-02-29" },
+    ]);
+    expect(db.memories).toMatchObject([
+      { occurred_on: "2024-04-30", occurred_on_text: null },
+      { occurred_on: "2024-06-30", occurred_on_text: null },
+    ]);
+    expect(db.batches[0].completed_at).toBeTruthy();
+  });
   it("when the memory insert fails twice: the batch is voided, the CLIENTS REMAIN, no memories exist, the answer is an error (rollback voids history only)", async () => {
     db.memoryFailures = 2;
     const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");

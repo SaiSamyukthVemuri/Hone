@@ -6,20 +6,20 @@ function read(rel: string): string {
 }
 const MANAGER = read(
   "app/(app)/clients/[id]/images/TreatmentImagesManager.tsx",
-);
+) + "\n" + read("app/(app)/clients/[id]/images/PhotoUploadForm.tsx");
 const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
 const PROFILE_PAGE = read("app/(app)/clients/[id]/page.tsx");
 describe("navigation", () => {
   it("the Photos tab surfaces a link to the images route", () => {
-    expect(PROFILE_PAGE).toMatch(/activeTab === "photos" && photosData && \(\s*<PhotosTab clientId=\{client\.id\}/);
+    expect(PROFILE_PAGE).toMatch(/activeTab === "photos" && photosData && \(\s*<PhotosTab[\s\S]{0,160}clientId=\{client\.id\}/);
     // The Photos tab body moved into PhotosTab.
     const tab = read("app/(app)/clients/[id]/_profile/tabs/PhotosTab.tsx");
-    expect(tab).toMatch(/Open treatment photos/);
+    expect(tab).toMatch(/Browse older photos/);
     expect(tab).toMatch(/const imagesHref = `\/clients\/\$\{clientId\}\/images`;/);
   });
-  it("keeps the Open treatment photos link at the 44px touch floor on every pointer", () => {
+  it("keeps the Browse older photos link at the 44px touch floor on every pointer", () => {
     const tab = read("app/(app)/clients/[id]/_profile/tabs/PhotosTab.tsx");
-    const link = tab.match(/<PendingLink href=\{imagesHref\}[^>]*>\s*Open treatment photos/)?.[0];
+    const link = tab.match(/<PendingLink href=\{imagesHref\}[^>]*>\s*Browse older photos/)?.[0];
     expect(link).toBeDefined();
     expect(link).not.toMatch(/size: "sm"/);
   });

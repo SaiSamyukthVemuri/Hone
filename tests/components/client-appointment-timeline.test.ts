@@ -108,12 +108,15 @@ describe("client profile Sessions tab embeds the appointment timeline", () => {
       /getAppointmentsForClientProfile\(\s*studio\.id,\s*client\.id,?\s*\)/,
     );
   });
-  it("renders <ClientAppointmentTimeline> with the rows + client id", () => {
+  it("renders appointments outside the treatment timeline with the resolved client id", () => {
     expect(TAB_SOURCE).toMatch(
-      /<ClientAppointmentTimeline clientId=\{clientId\} rows=\{appointmentTimeline\} \/>/,
+      /<ClientAppointmentTimeline clientId=\{clientId\} rows=\{timeline\.otherAppointments\} \/>/,
     );
     expect(PAGE_SOURCE).toMatch(
-      /<SessionsTab[\s\S]*?clientId=\{client\.id\}[\s\S]*?appointmentTimeline=\{appointmentTimeline\}/,
+      /planSessionTimeline\(sessions, appointmentTimeline, visitNowMs, sp\.sessions_page\)/,
+    );
+    expect(PAGE_SOURCE).toMatch(
+      /<SessionsTab[\s\S]*?clientId=\{client\.id\}[\s\S]*?timeline=\{sessionTimeline\}/,
     );
   });
   it("no longer renders the legacy 'Visits awaiting charting' section", () => {

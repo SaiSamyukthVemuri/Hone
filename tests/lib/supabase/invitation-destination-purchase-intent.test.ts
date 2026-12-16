@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invitationDestination } from "@/lib/supabase/invitation-destination";
 
-const h = vi.hoisted(() => ({ from: vi.fn(), select: vi.fn(), eq: vi.fn(), ilike: vi.fn(), in: vi.fn(), limit: vi.fn() }));
+const h = vi.hoisted(() => ({ from: vi.fn(), select: vi.fn(), eq: vi.fn(), gt: vi.fn(), ilike: vi.fn(), in: vi.fn(), limit: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from: h.from }) }));
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ scheduleOwnerSignupAlerts: vi.fn() }));
 vi.mock("@/lib/desk/flag", () => ({ isDeskEnabled: () => false }));
@@ -19,8 +19,8 @@ const client = (status: string, user = IDENTITY) => ({
 
 beforeEach(() => {
   vi.resetAllMocks();
-  const query = { select: h.select, eq: h.eq, ilike: h.ilike, in: h.in, limit: h.limit };
-  for (const step of [h.from, h.select, h.eq, h.ilike, h.in]) step.mockReturnValue(query);
+  const query = { select: h.select, eq: h.eq, gt: h.gt, ilike: h.ilike, in: h.in, limit: h.limit };
+  for (const step of [h.from, h.select, h.eq, h.gt, h.ilike, h.in]) step.mockReturnValue(query);
   h.limit.mockResolvedValue({ data: [], error: null });
 });
 
@@ -39,10 +39,44 @@ describe("a buyer with a selected plan and pending invitations", () => {
     expect((await invitationDestination(client(status), PLAN, USER)).dest).toBe("/accept-invitation");
   });
 
+  it.each([
+    ["2026-12-12T23:59:59.999Z", PLAN],
+    ["2026-12-13T00:00:00.000Z", PLAN],
+    ["2026-12-13T00:00:00.001Z", "/accept-invitation"],
+  ])("routes a buyer with a team invitation and an operator row expiring at %s by its expiry", async (expiresAt, dest) => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-13T00:00:00Z"));
+      h.limit.mockImplementation(async () => {
+        const [column, cutoff] = h.gt.mock.calls.at(-1) ?? [];
+        const expired = column === "expires_at" && expiresAt <= cutoff;
+        return { data: expired ? [] : [{ id: "operator-invite" }], error: null };
+      });
+      expect((await invitationDestination(client("acceptance_required"), PLAN, USER)).dest).toBe(dest);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("falls back to acceptance if the origin lookup fails", async () => {
-    h.limit.mockResolvedValueOnce({ data: null, error: { code: "42703" } }).mockRejectedValueOnce(new Error("network"));
+    h.limit.mockResolvedValueOnce({ data: null, error: { code: "42501" } }).mockRejectedValueOnce(new Error("network"));
     expect((await invitationDestination(client("ambiguous"), PLAN, USER)).dest).toBe("/accept-invitation");
     expect((await invitationDestination(client("ambiguous"), PLAN, USER)).dest).toBe("/accept-invitation");
+    expect(h.limit).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([[[], PLAN], [[{ id: "operator-invite" }], "/accept-invitation"]])("keeps pre-0447 eligibility when the expiry column is absent", async (rows, dest) => {
+    h.limit.mockResolvedValueOnce({ data: null, error: { code: "42703" } }).mockResolvedValueOnce({ data: rows, error: null });
+    expect((await invitationDestination(client("acceptance_required"), PLAN, USER)).dest).toBe(dest);
+    expect(h.gt).toHaveBeenCalledTimes(1);
+    expect(h.eq.mock.calls).toEqual([["status", "pending"], ["operator_origin", true], ["status", "pending"], ["operator_origin", true]]);
+    expect(h.ilike.mock.calls).toEqual([["email", "studio\\_owner+test@example.test"], ["email", "studio\\_owner+test@example.test"]]);
+  });
+
+  it("keeps acceptance if the legacy lookup also fails", async () => {
+    h.limit.mockResolvedValue({ data: null, error: { code: "42703" } });
+    expect((await invitationDestination(client("ambiguous"), PLAN, USER)).dest).toBe("/accept-invitation");
+    expect(h.limit).toHaveBeenCalledTimes(2);
   });
 
   it.each([{ id: "foreign-user" }, { email_confirmed_at: "" }, { email: "" }])(
