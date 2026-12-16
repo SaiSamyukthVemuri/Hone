@@ -1,6 +1,10 @@
 {
   "pr": 2187,
   "runtime": true,
-  "migrations": ["supabase/migrations/0449_sms_destination_blocks.sql"],
-  "release_receipt": "01-ops/2187-release-receipt.json"
+  "migrations": [
+    "supabase/migrations/0449_sms_destination_blocks.sql"
+  ],
+  "release_receipt": "01-ops/2187-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "0449 is apply-first because the send gate and delivery callback read the 30034 block table and its commands, even though the app tolerates its absence."
 }

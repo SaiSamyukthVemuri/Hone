@@ -23,6 +23,7 @@
 --
 -- The app behaves as before until this is applied: a missing command reads as "not blocked" and the callback is still
 -- acknowledged.
+-- ORDER: apply this BEFORE the application change ships
 
 begin;
 set local lock_timeout = '5s';
