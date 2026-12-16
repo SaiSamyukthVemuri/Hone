@@ -12,6 +12,9 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import {
+  EMAIL_FAILING_WARNING,
+  emailFailedAppointmentIds,
+  readClientEmailFailing,
   readClientSmsDeliveryFailure,
   readOwnerSmsDeliveryFailures,
   smsDeliveryNoticeText,
@@ -106,22 +109,74 @@ describe("owner read of SMS delivery failures", () => {
 });
 
 describe("notice wording", () => {
-  it("says the text was not delivered, why, and that email still goes", () => {
-    expect(smsDeliveryNoticeText("us_carrier_blocked", true)).toBe(
-      "Text not delivered: US carrier blocked. This client gets email.",
+  it("never says the client gets email, in any state", () => {
+    for (const kind of ["us_carrier_blocked", "not_delivered", "us_number_canadian_sender"] as const)
+      for (const emailFailing of [true, false])
+        expect(smsDeliveryNoticeText(kind, { emailFailing })).not.toMatch(/gets email|receives email|still (gets|receives)/i);
+    expect(EMAIL_FAILING_WARNING.text).not.toMatch(/gets email|receives email/i);
+  });
+
+  it("email not failing (delivered, pending or unknown): the text line alone", () => {
+    expect(smsDeliveryNoticeText("us_carrier_blocked", { emailFailing: false })).toBe("Text not delivered: US carrier blocked.");
+    expect(smsDeliveryNoticeText("not_delivered", { emailFailing: false })).toBe("Text not delivered.");
+  });
+
+  it("the client's latest email failed: adds the actionable warning (on by default)", () => {
+    expect(EMAIL_FAILING_WARNING.enabled).toBe(true);
+    expect(smsDeliveryNoticeText("us_carrier_blocked", { emailFailing: true })).toBe(
+      "Text not delivered: US carrier blocked. Email to this client has also failed recently. Check their email address, or contact them another way.",
     );
-    expect(smsDeliveryNoticeText("not_delivered", true)).toBe("Text not delivered. This client gets email.");
-    expect(smsDeliveryNoticeText("us_carrier_blocked", false)).toBe(
-      "Text not delivered: US carrier blocked. Add an email so this client gets reminders.",
-    );
+    expect(smsDeliveryNoticeText("not_delivered", { emailFailing: true })).toBe(`Text not delivered. ${EMAIL_FAILING_WARNING.text}`);
   });
 
   it("renders as a status line, and renders nothing when there is no failure", () => {
-    const html = renderToStaticMarkup(createElement(SmsDeliveryNotice, { failure: "us_carrier_blocked", clientHasEmail: true }));
+    const html = renderToStaticMarkup(createElement(SmsDeliveryNotice, { failure: "us_carrier_blocked", emailFailing: false }));
     expect(html).toContain('role="status"');
-    expect(html).toContain("Text not delivered: US carrier blocked. This client gets email.");
-    expect(html).not.toMatch(/\bsent\b/i);
-    expect(renderToStaticMarkup(createElement(SmsDeliveryNotice, { failure: null, clientHasEmail: true }))).toBe("");
+    expect(html).toContain(">Text not delivered: US carrier blocked.</p>");
+    expect(renderToStaticMarkup(createElement(SmsDeliveryNotice, { failure: "us_carrier_blocked", emailFailing: true }))).toContain("Email to this client has also failed recently.");
+    expect(renderToStaticMarkup(createElement(SmsDeliveryNotice, { failure: null, emailFailing: true }))).toBe("");
+  });
+});
+
+describe("which appointments an open email incident still holds", () => {
+  it("collects only unresolved email incidents' retained appointments", () => {
+    const ids = emailFailedAppointmentIds([
+      { channel: "email", resolved_at: null, retained_failed_appointments: [{ appointment_id: "a1" }, { appointment_id: "a2" }] },
+      { channel: "email", resolved_at: "2026-12-16T00:00:00Z", retained_failed_appointments: [{ appointment_id: "a3" }] },
+      { channel: "sms", resolved_at: null, retained_failed_appointments: [{ appointment_id: "a4" }] },
+      { channel: "email", resolved_at: null, retained_failed_appointments: "not-a-list" },
+      { channel: "email", resolved_at: null, retained_failed_appointments: [{ appointment_id: 7 }] },
+    ]);
+    expect([...ids].sort()).toEqual(["a1", "a2"]);
+    expect(emailFailedAppointmentIds(null).size).toBe(0);
+    expect(emailFailedAppointmentIds({}).size).toBe(0);
+  });
+});
+
+describe("readClientEmailFailing (owner session)", () => {
+  const input = { studioId: STUDIO, clientId: "c", isOwner: true };
+  const open = [{ channel: "email", resolved_at: null, retained_failed_appointments: [{ appointment_id: "appt-1" }] }];
+
+  it("true only when an open email incident holds one of THIS client's appointments", async () => {
+    server.client = fake({ data: open, error: null }, ["appt-1", "appt-9"]).client;
+    expect(await readClientEmailFailing(input)).toBe(true);
+    server.client = fake({ data: open, error: null }, ["appt-2"]).client;
+    expect(await readClientEmailFailing(input)).toBe(false);
+    server.client = fake({ data: [{ ...open[0], resolved_at: "2026-12-16T00:00:00Z" }], error: null }, ["appt-1"]).client;
+    expect(await readClientEmailFailing(input)).toBe(false);
+  });
+
+  it("makes no call for a non-owner or with the warning off, and fails quiet on an error", async () => {
+    server.created = 0;
+    expect(await readClientEmailFailing({ ...input, isOwner: false })).toBe(false);
+    expect(await readClientEmailFailing({ ...input, warningEnabled: false })).toBe(false);
+    expect(server.created).toBe(0);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    server.client = fake({ data: null, error: { code: "42501" } }, ["appt-1"]).client;
+    expect(await readClientEmailFailing(input)).toBe(false);
+    server.client = fake("throw", ["appt-1"]).client;
+    expect(await readClientEmailFailing(input)).toBe(false);
+    vi.restoreAllMocks();
   });
 });
 
@@ -134,8 +189,11 @@ describe("a US number while the sender is Canadian", () => {
 
   it("an owner sees that texts do not go to a consented US number, before any text is tried", () => {
     expect(usNumberSmsNotice({ studio: texting, client: consented, isOwner: true }, CA_SENDER)).toBe("us_number_canadian_sender");
-    expect(smsDeliveryNoticeText("us_number_canadian_sender", true)).toBe(
-      "Texts don't go to US numbers from this studio's Canadian number. This client gets email.",
+    expect(smsDeliveryNoticeText("us_number_canadian_sender", { emailFailing: false })).toBe(
+      "Texts don't go to US numbers from this studio's Canadian number.",
+    );
+    expect(smsDeliveryNoticeText("us_number_canadian_sender", { emailFailing: true })).toBe(
+      `Texts don't go to US numbers from this studio's Canadian number. ${EMAIL_FAILING_WARNING.text}`,
     );
   });
 
