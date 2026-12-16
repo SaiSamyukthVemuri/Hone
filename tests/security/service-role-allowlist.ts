@@ -165,6 +165,16 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "waitlist_retention_health",
   },
   {
+    path: "lib/sms/allowlist-alarm.ts",
+    purpose: "HON-93: alert the operator once per studio per UTC day when a studio that texted in the last 30 days is refused only by HONE_SMS_STUDIO_ALLOWLIST.",
+    why:
+      "Runs only from the appointment SMS send path after the allowlist refused that studio, and only in production. Every read is scoped to " +
+      "that one studio id: one sms_outbound_messages existence check over the last 30 days, and one ops_alerts read of its own event for " +
+      "that studio since UTC midnight to dedupe. The alert carries the studio id and the refusal reason only, never a phone number or client. " +
+      "It never throws and never changes the refusal.",
+    scopeGuard: "input.studioId",
+  },
+  {
     path: "app/(app)/calendar/[id]/manual-fee-actions.ts",
     purpose: "Authenticated practitioner server action/query.",
     why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",
