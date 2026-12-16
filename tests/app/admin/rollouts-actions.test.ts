@@ -5,7 +5,10 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: S.user } }) } }) }));
 vi.mock("@/lib/admin", () => ({ isAdmin: (u: { email?: string | null } | null | undefined) => !!u?.email && S.admins.includes(u.email) }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("no real client"); } }));
+const taxSettings = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/supabase/admin-server", () => ({
+  createAdminClient: () => ({ from: () => ({ select: () => ({ order: taxSettings }) }) }),
+}));
 vi.mock("@/lib/rollouts/admin-commands", async (orig) => {
   const real = await orig<typeof import("@/lib/rollouts/admin-commands")>();
   return {
@@ -109,7 +112,7 @@ describe("the rollout key comes from the allow-list, never free text", () => {
     expect(S.calls).toEqual([]);
   });
   it("a key outside the allow-list is refused before any command", async () => {
-    for (const key of ["", "front_desk", "MACHINE_SWITCHES", "machine_switches ", "studio_taxes"]) {
+    for (const key of ["", "front_desk", "MACHINE_SWITCHES", "machine_switches ", "studio_taxes "]) {
       expect(await setRolloutModeAction(form({ key, mode: "pilot" })), key).toEqual({ ok: false, message: "Choose a rollout from the list." });
       expect((await addPilotStudioAction(form({ key, studioId: STUDIO }))).ok, key).toBe(false);
       expect((await removePilotStudioAction(form({ key, studioId: STUDIO }))).ok, key).toBe(false);
@@ -139,5 +142,33 @@ describe("gates and render path", () => {
     expect(src).not.toMatch(/\.(insert|update|upsert|delete)\(|set_platform_rollout|add_platform_rollout|remove_platform_rollout/);
     const gate = readFileSync("lib/machines/xcell-registration-gate.ts", "utf8");
     expect(gate).not.toMatch(/\.(insert|update|upsert|delete)\(|registerStudioMachine/);
+  });
+});
+
+describe("studio tax availability", () => {
+  const key = "studio_taxes";
+  const all = () => setRolloutModeAction(form({ key, mode: "all", confirm: "ALL STUDIOS" }));
+  it("requires an admin, confirmation and no pilot enrollment", async () => {
+    S.user = null;
+    expect((await all()).ok).toBe(false);
+    S.user = ADMIN;
+    expect((await setRolloutModeAction(form({ key, mode: "all" }))).ok).toBe(false);
+    expect((await setRolloutModeAction(form({ key, mode: "pilot" }))).ok).toBe(false);
+    expect((await addPilotStudioAction(form({ key, studioId: STUDIO }))).ok).toBe(false);
+    expect((await removePilotStudioAction(form({ key, studioId: STUDIO }))).ok).toBe(false);
+    expect(S.calls.filter(c => c[0] !== "blocked")).toEqual([]);
+  });
+  it("refuses partial reads and enabled studios, but always allows emergency Off", async () => {
+    taxSettings.mockResolvedValueOnce({ data: [], count: 1 });
+    expect((await all()).ok).toBe(false);
+    taxSettings.mockResolvedValueOnce({ data: [{ studio_id: STUDIO, collection: "on" }], count: 1 });
+    expect((await all()).ok).toBe(false);
+    expect((await setRolloutModeAction(form({ key, mode: "off" }))).ok).toBe(true);
+    expect(S.calls).toEqual([["set", key, "off", { userId: ADMIN.id, email: ADMIN.email }]]);
+  });
+  it("uses the latest owner choice and the audited mode command", async () => {
+    taxSettings.mockResolvedValueOnce({ data: [{ studio_id: STUDIO, collection: "off" }, { studio_id: STUDIO, collection: "on" }], count: 2 });
+    expect((await all()).ok).toBe(true);
+    expect(S.calls).toEqual([["set", key, "all", { userId: ADMIN.id, email: ADMIN.email }]]);
   });
 });
