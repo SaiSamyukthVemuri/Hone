@@ -153,7 +153,7 @@ test.describe("self-serve signup is dark by default (HON-70)", () => {
     // whose paired-target guard (#879) refuses anything else before a test runs.
     expect(new URL(page.url()).origin).toBe(E2E_APP_ORIGIN);
     await expect(page.getByRole("heading", { name: "Start your studio", level: 1 })).toBeVisible();
-    await expect(page.getByText(/Solo · US\$49\/month/)).toBeVisible();
+    await expect(page.getByText(/Solo · \$49 USD\/month/)).toBeVisible();
     await expect(page.getByText(/studio details after payment/i)).toBeVisible();
     // No price id, no Stripe session, no studio creation on this page.
     await expect(page.locator("body")).not.toContainText(/price_|checkout\.stripe/i);
@@ -164,8 +164,8 @@ test.describe("self-serve signup is dark by default (HON-70)", () => {
     // Sam (6 Dec): "Change plan" changes the selection in place and keeps what was typed.
     await page.getByRole("button", { name: "Change plan" }).click();
     // Choosing a plan closes the list at once, so click rather than check (check() waits to see the radio checked).
-    await page.getByRole("radio", { name: /Studio · US\$99\/month/ }).click();
-    await expect(page.getByText(/Studio · US\$99\/month/)).toBeVisible();
+    await page.getByRole("radio", { name: /Studio · \$99 USD\/month/ }).click();
+    await expect(page.getByText(/Studio · \$99 USD\/month/)).toBeVisible();
     await expect(page.getByLabel("Email address")).toHaveValue(address);
     await page.getByRole("button", { name: /send me a code/i }).click();
     await expect(page.getByRole("status")).toContainText(/check your email/i);
