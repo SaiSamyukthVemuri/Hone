@@ -46,6 +46,7 @@ test.beforeAll(() => {
 for (const device of [
   { name: "desktop 1280", viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false },
   { name: "mobile 390", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+  ...(process.env.HON8_IPAD === "1" ? [{ name: "ipad 810", viewport: { width: 810, height: 1080 }, isMobile: true, hasTouch: true }] : []),
 ]) {
   test.describe(`real 3G ${device.name}`, () => {
     test.use({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
@@ -104,6 +105,15 @@ for (const device of [
           }
           await page.getByTestId(`machine-mode-${mode.key}`).click({ timeout: T });
           await shot(page, `${tag}-1-select-mode`);
+          const top = async (what: string, l: ReturnType<Page["getByTestId"]>) => {
+            const box = await l.first().boundingBox();
+            expect(box, `${what} is on the page`).not.toBeNull();
+            return box!.y;
+          };
+          const areaTop = await top("Area of treatment", page.getByText(/Areas treated with these settings/i));
+          expect(areaTop, "the machine choice stays above Area of treatment, as on xCell").toBeGreaterThan(await top("machine choice", page.getByTestId("machine-select")));
+          expect(await top("mode choice", page.getByTestId("machine-mode-picker")), "Area of treatment is above the mode choice, as on xCell").toBeGreaterThan(areaTop);
+          expect(await top("machine settings", page.getByTestId(`reading-${observations[0]!.field.key}`)), "Area of treatment is above the machine settings, as on xCell").toBeGreaterThan(areaTop);
           for (const { field, value } of observations) {
             await expect(page.getByTestId(`field-label-${field.key}`)).toHaveText(field.nativeLabel);
             const control = page.getByTestId(`reading-${field.key}`);

@@ -39,7 +39,18 @@ function sinks(file: string): Array<{ kind: string; text: string }> {
   return found;
 }
 
-const HANDLERS = ["lib/billing/payment-partial-refund.ts", "lib/billing/payment-refund-event-settle.ts", "lib/billing/visit-payments.ts", "app/(app)/visit-payment-actions.ts", "lib/billing/billed-visits.ts", "lib/finance/statement-money-read.ts"];
+const SESSION_TIMELINE_DATA = "app/(app)/clients/[id]/_profile/tabs/session-timeline-data.ts";
+const HANDLERS = [
+  "lib/billing/payment-partial-refund.ts",
+  "lib/billing/payment-refund-event-settle.ts",
+  "lib/billing/visit-payments.ts",
+  "app/(app)/visit-payment-actions.ts",
+  "lib/billing/billed-visits.ts",
+  "lib/billing/owner-recorded-payment-receipts.ts",
+  "lib/billing/payment-receipt-view.ts",
+  "lib/finance/statement-money-read.ts",
+  SESSION_TIMELINE_DATA,
+];
 
 describe("owner-written free text on money records stays private", () => {
   it("no log, alert, notification, email call or Stripe metadata in the ledger code mentions a reason or note", () => {
@@ -80,11 +91,22 @@ describe("owner-written free text on money records stays private", () => {
       .map((f) => relative(".", f))
       .sort();
     expect(readers).toEqual([
+      SESSION_TIMELINE_DATA,
       "lib/billing/billed-visits.ts",
+      "lib/billing/owner-recorded-payment-receipts.ts",
       "lib/billing/visit-payments.ts",
       "lib/dashboard/other-money-forms.ts",
       "lib/finance/statement-money-read.ts",
     ]);
+  });
+
+  it("the owner receipt readers project payment evidence without owner-written text", () => {
+    const recorded = read("lib/billing/owner-recorded-payment-receipts.ts");
+    const card = read("lib/billing/payment-receipt-view.ts");
+    expect(recorded).toContain('"id, currency, status, amount_cents, reversed_tax_cents, confirmed_at"');
+    for (const source of [recorded, card]) expect(source).not.toMatch(/fee_adjustment_reason|void_reason|\bnote\b/);
+    expect(card).toMatch(/receipt_refunds:payment_refunds![^(]+\(id,currency,amount_cents,status\)/);
+    expect(card).toMatch(/open_refund_reviews:payment_refund_reviews![^(]+\(id\)/);
   });
 
   it("the free-text columns stay out of the CSV export until the field review says otherwise", () => {

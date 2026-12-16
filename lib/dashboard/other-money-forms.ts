@@ -23,6 +23,7 @@ export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling:
   { table: "appointment_settlements", form: "paid_cash, paid_e_transfer, paid_other_external", handling: "counted", note: "the amount collected; another currency is never summed" },
   { table: "appointment_settlements", form: "waived", handling: "counted", note: "owner-attested as owing nothing: the visit drops out" },
   { table: "appointment_settlements", form: "still_owes (a note)", handling: "not_money", note: "never creates or changes an amount" },
+  { table: "sale_tax_lines", form: "the tax inside a bill or settlement", handling: "not_money", note: "0446: an audit split of money already counted on its visit bill or settlement; never summed again" },
   { table: "sessions", form: "price_paid_cents recorded on the session", handling: "unavailable", note: "shown on the client page; a paid amount this balance does not subtract" },
   { table: "services", form: "price", handling: "quote", note: "via resolveAuthoritativeSessionPaymentAmount" },
   { table: "client_pricing", form: "custom price", handling: "quote", note: "via resolveAuthoritativeSessionPaymentAmount" },

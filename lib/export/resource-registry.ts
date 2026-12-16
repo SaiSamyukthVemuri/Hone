@@ -266,6 +266,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "probe_label",
       "pulse_delay_seconds",
       "deleted_at",
+      "block_areas_label",
     ],
     includedColumns: [
       "id",
@@ -305,7 +306,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     derivedHeaders: {
       block_primary_area: "session_blocks.primary_area, joined by block_id",
       block_side: "session_blocks.side, joined by block_id",
-      block_areas: "session_block_areas for the block, joined into one label by blockAreasLabel",
+      block_areas: "session_block_areas for the block as stored (for example Left upper_lip), joined with semicolons",
+      block_areas_label: "the same areas as readable labels (for example Left Upper lip), joined with semicolons; appended last so earlier columns keep their positions",
       block_custom_area_detail: "session_blocks.custom_area_detail, joined by block_id",
       probe_key: "session_blocks.probe_key, joined by block_id",
       probe_brand: "session_blocks.probe_brand, joined by block_id",
@@ -1066,7 +1068,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     ticket: "TRUTH-01B",
     tier: 1,
     reason:
-      "Folded into electrolysis_entries.csv as a semicolon-joined block_areas label, which is lossy and cannot be parsed back into rows.",
+      "Folded into electrolysis_entries.csv as two semicolon-joined columns, block_areas (stored values) and block_areas_label (readable labels). Both are lossy and cannot be parsed back into rows.",
   },
   services: {
     kind: "exported",
@@ -1116,11 +1118,38 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Introduced by migration 0281. Append-only record of which concept of a client's name changed (name, preferred name or legal name), when, by which practitioner and at which revision. It stores NO name value. Studio-owned audit history with no representation in any exported file yet.",
   },
   client_intake_forms: {
-    kind: "pending",
-    ticket: "TRUTH-01B",
-    tier: 1,
-    reason:
-      "Client-completed intake responses. Studio-owned clinical intake content with no representation in any exported file.",
+    kind: "exported",
+    file: "client_intake_forms.csv",
+    csvHeaders: [
+      "id","client_id","status","current_step","questionnaire_version","responses","started_at","submitted_at",
+      "reviewed_at","practitioner_notes","requested_at","revision","created_at","updated_at","practitioner_assisted",
+    ],
+    includedColumns: [
+      "id","client_id","status","current_step","questionnaire_snapshot","responses","started_at","submitted_at",
+      "reviewed_at","practitioner_notes","requested_at","revision","created_at","updated_at",
+    ],
+    excludedColumns: [
+      { column: "studio_id", reason: "tenant_key" },
+      { column: "reviewed_by", reason: "pending_review", note: "Reviewer attribution; belongs with the wider actor-attribution export decision." },
+      { column: "requested_by", reason: "pending_review", note: "Requester attribution; see reviewed_by." },
+      { column: "intake_link_last_sent_at", reason: "delivery_mechanics" },
+      { column: "intake_link_expires_at", reason: "delivery_mechanics" },
+      { column: "intake_link_send_count", reason: "delivery_mechanics" },
+      { column: "deleted_at", reason: "internal_state", note: "Constant NULL for every exported row: the read filters deleted_at IS NULL. Soft-deleted intakes are a ROW-scope gap, recorded in rowScope." },
+    ],
+    emittedAs: {
+      questionnaire_snapshot: {
+        headers: ["questionnaire_version"],
+        note: "The questionnaire is pinned to the intake when it is issued (migration 0246); until the issuing code pins it, every intake is legacy. The CSV carries its catalogue_version, or `legacy` for an intake issued before pinning; manifest.json carries each referenced questionnaire once, under intake_questionnaires, so a row is never repeated with the whole form.",
+      },
+    },
+    derivedHeaders: {
+      practitioner_assisted: "true when responses carries the practitioner_assisted_entry provenance record (a practitioner entered the answers with the client). That record is REMOVED from the exported responses: it holds practitioner ids and display names, actor attribution held with reviewed_by and requested_by.",
+    },
+    sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database." },
+    rowScope: "Every intake this studio holds that has not been deleted, in every status (in progress, submitted, reviewed). Soft-deleted intakes are not exported.",
+    description:
+      "Client intake forms: each client's answers (responses, as JSON keyed by question), the practitioner's review notes, status and timestamps. questionnaire_version names the exact questionnaire the client answered; read the answers against the matching entry under intake_questionnaires in manifest.json. Contains clinical history the client disclosed.",
   },
   client_consent_signatures: {
     kind: "exported",
@@ -1294,7 +1323,15 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "Each service's tax choice (migrations 0432 and 0442): exempt, or one of the studio's named taxes added to or included in the price, with who decided and when. A service with no row has no tax configured. Customer-owned configuration with no free text. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
+      "Each service's tax choice (migrations 0432 and 0442): exempt, or one of the studio's named taxes, always added on top of the price, with who decided and when. A service with no row has no tax configured. Customer-owned configuration with no free text. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
+  },
+  sale_tax_lines: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The tax recorded on each sale (migration 0446): which named tax applied to a visit bill or settlement, with the label, rate, tax date, taxable amount and tax copied when the sale was recorded. Insert-only. Customer-owned tax record. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
   },
   studio_taxes: {
     kind: "pending",

@@ -2052,7 +2052,132 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     const run = typeof step.run === "string" ? step.run : "";
     return !/\bmethod\b/i.test(run) && !/\b(POST|PUT|PATCH|DELETE)\b/.test(run);
   }
-  function withoutSanctionedLogins(doc: unknown): unknown {
+  // Deploy before apply (#2206; Sam, 2026-12-11): the THIRD sanctioned
+  // credential. The `production apply evidence` job of the pull_request_target
+  // workflow reads, GET-only, a PR's trees, receipt, migrations and statuses. It
+  // holds the workflow's own token with exactly contents, pull-requests and
+  // statuses READ, uses no action, checks out nothing, and hands the token to ONE
+  // step through ONE env entry; that step names no write verb. Any other shape is
+  // still refused below.
+  function isSanctionedApplyEvidenceStep(job: unknown, step: unknown): boolean {
+    if (!isRecord(job) || !isRecord(step) || !isRecord(step.env)) return false;
+    const perms = job.permissions;
+    if (!isRecord(perms) || Object.keys(perms).sort().join(",") !== "contents,pull-requests,statuses") return false;
+    if (Object.values(perms).some((v) => v !== "read")) return false;
+    if (job.name !== "production apply evidence") return false;
+    const steps = Array.isArray(job.steps) ? job.steps : [];
+    if (steps.length !== 1 || steps.some((s) => isRecord(s) && s.uses !== undefined)) return false;
+    if (Object.keys(step).some((k) => !["name", "env", "run"].includes(k))) return false;
+    if (step.env.APPLY_READ_TOKEN !== "${{ github.token }}") return false;
+    const others = Object.entries(step.env).filter(([k]) => k !== "APPLY_READ_TOKEN").map(([, v]) => String(v)).join("\n");
+    if (/token/i.test(others)) return false;
+    const run = typeof step.run === "string" ? step.run : "";
+    return !/\bmethod\b/i.test(run) && !/\b(POST|PUT|PATCH|DELETE)\b/.test(run);
+  }
+  // Production record refresh (Sam, 2026-12-13): the FOURTH sanctioned
+  // credential. A GitHub App key (the workflow's own token cannot start CI on
+  // the PR it opens) reaches exactly two steps of production-record-refresh.yml.
+  // Each mints its own installation token: the read step contents,
+  // pull_requests and statuses READ, the publish step contents and
+  // pull_requests WRITE. Pinned here in full, because write access is what the
+  // rest of this file exists to refuse:
+  //   - the file runs only on push to main, a schedule or by hand, as one job
+  //     in this repository on main, with no job-level permissions;
+  //   - the job uses only the pinned checkout and setup-node, and names the one
+  //     branch it may write;
+  //   - each step is shell only (no action, no node, npm, npx, python or
+  //     repository script), holds the key in one env entry, asks for its exact
+  //     permission set once, and names no write but the ones listed below:
+  //       POST  $API/app/installations/$inst/access_tokens
+  //       POST  $API/repos/$REPO/pulls
+  //       PATCH $API/repos/$REPO/pulls/$number
+  //       one git push, with a lease, of HEAD to that one branch (publish only).
+  //     No merge, review, label, comment, protection, ruleset, setting or
+  //     GraphQL call can be spelled.
+  const RECORD_REFRESH_FILE = "production-record-refresh.yml";
+  const RECORD_REFRESH_IF = "${{ github.repository == 'SaiSamyukthVemuri/Hone' && github.ref == 'refs/heads/main' }}";
+  const RECORD_REFRESH_BRANCH = "automation/production-record-refresh";
+  const RECORD_REFRESH_ACTIONS = [
+    "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "actions/setup-node@820762786026740c76f36085b0efc47a31fe5020",
+  ];
+  const RECORD_REFRESH_STEPS: Record<string, { permissions: string; env: Record<string, string>; push: boolean }> = {
+    "Read GitHub facts": {
+      permissions: 'permissions:{contents:"read",pull_requests:"read",statuses:"read"}',
+      env: {
+        RECORD_REFRESH_APP_ID: "${{ vars.RECORD_REFRESH_APP_ID }}",
+        RECORD_REFRESH_APP_KEY: "${{ secrets.RECORD_REFRESH_APP_KEY }}",
+        REPO: "${{ github.repository }}",
+      },
+      push: false,
+    },
+    Publish: {
+      permissions: 'permissions:{contents:"write",pull_requests:"write"}',
+      env: {
+        RECORD_REFRESH_APP_ID: "${{ vars.RECORD_REFRESH_APP_ID }}",
+        RECORD_REFRESH_APP_KEY: "${{ secrets.RECORD_REFRESH_APP_KEY }}",
+        REPO: "${{ github.repository }}",
+        ACTION: "${{ steps.decide.outputs.action }}",
+      },
+      push: true,
+    },
+  };
+  const RECORD_REFRESH_PUSH =
+    'push --no-verify --force-with-lease="refs/heads/$REFRESH_BRANCH:$lease" origin "HEAD:refs/heads/$REFRESH_BRANCH"';
+  const RECORD_REFRESH_WRITES = [
+    /^-X POST .*"\$API\/app\/installations\/\$inst\/access_tokens"$/,
+    /^-X POST "\$\{auth\[@\]\}" --data-binary @- "\$API\/repos\/\$REPO\/pulls"$/,
+    /^-X PATCH "\$\{auth\[@\]\}" --data-binary @- "\$API\/repos\/\$REPO\/pulls\/\$number"$/,
+  ];
+  /** Why this step's run text is not the sanctioned shape, or null when it is. */
+  function recordRefreshRunViolation(run: string, spec: { permissions: string; push: boolean }): string | null {
+    const text = run.replace(/\\\n\s*/g, " ");
+    if (/\b(node|npm|npx|pnpm|yarn|python3?|perl|ruby|deno|bun)\b|scripts\//.test(text)) return "runs repository or interpreter code";
+    if (/\b(eval|source|exec|wget|nc|ncat|socat|ssh|scp)\b|\/dev\/tcp|\bbash\s+-c\b|\bsh\s+-c\b/.test(text)) return "runs a shell indirection or another network client";
+    if (/\bgh\b|graphql|\/merge\b|\/reviews|\/labels|\/comments|\/protection|\/rulesets|\/collaborators|\/hooks|\/actions\/|\/environments|\/secrets|\/variables|\/git\/refs|\/dispatches|\/branches\//.test(text)) return "names a forbidden endpoint or tool";
+    if (/--request\b|--json\b|-X\s*(PUT|DELETE)\b/.test(text)) return "names a forbidden request form";
+    for (const line of text.split("\n")) {
+      if (!/\bcurl\b/.test(line)) continue;
+      const curl = line.slice(line.search(/\bcurl\b/));
+      if (!/^curl -fsS /.test(curl)) return `curl is not invoked as 'curl -fsS': ${curl}`;
+      const write = curl.match(/-X .*?(?=\s*(\||>|$))/)?.[0];
+      const sendsBody = /(^|\s)(-d|--data[\w-]*|-F|--form[\w-]*|-T|--upload-file)(\s|=|$)/.test(curl);
+      if (write === undefined) {
+        if (sendsBody) return `a curl sends a body without a sanctioned method: ${curl}`;
+        if (/\s-X/.test(curl)) return `an unparsed method: ${curl}`;
+        continue;
+      }
+      if (!RECORD_REFRESH_WRITES.some((re) => re.test(write.trim()))) return `an unsanctioned write: ${write}`;
+    }
+    const perms = text.match(/permissions:\{[^}]*\}/g) ?? [];
+    if (perms.length !== 1 || perms[0] !== spec.permissions) return `token permissions are ${JSON.stringify(perms)}`;
+    if ((text.match(/access_tokens/g) ?? []).length !== 1) return "mints more than one token";
+    const pushes = text.match(/\bpush\b/g) ?? [];
+    if (spec.push ? pushes.length !== 1 || !text.includes(RECORD_REFRESH_PUSH) : pushes.length !== 0) return "pushes other than the one leased push of the refresh branch";
+    if (/\bgit\b[^\n]*\b(tag|update-ref|branch|config\s+--global|remote\s+(add|set-url))\b/.test(text)) return "changes refs or remotes";
+    return null;
+  }
+  function isSanctionedRecordRefreshStep(file: string, doc: unknown, job: unknown, step: unknown): boolean {
+    if (!file.endsWith(RECORD_REFRESH_FILE) || !isRecord(doc) || !isRecord(job) || !isRecord(step)) return false;
+    const on = doc.on;
+    if (!isRecord(on) || Object.keys(on).sort().join(",") !== "push,schedule,workflow_dispatch") return false;
+    if (JSON.stringify(on.push) !== JSON.stringify({ branches: ["main"] })) return false;
+    if (!isRecord(doc.jobs) || Object.keys(doc.jobs).length !== 1 || doc.jobs.refresh !== job) return false;
+    if (Object.keys(job).some((k) => !["name", "if", "runs-on", "timeout-minutes", "env", "steps"].includes(k))) return false;
+    if (job.name !== "production record refresh" || job.if !== RECORD_REFRESH_IF) return false;
+    if (JSON.stringify(job.env) !== JSON.stringify({ REFRESH_BRANCH: RECORD_REFRESH_BRANCH })) return false;
+    const steps = Array.isArray(job.steps) ? job.steps : [];
+    for (const s of steps) {
+      if (!isRecord(s) || s.uses === undefined) continue;
+      if (!RECORD_REFRESH_ACTIONS.includes(String(s.uses))) return false;
+    }
+    const spec = typeof step.name === "string" ? RECORD_REFRESH_STEPS[step.name] : undefined;
+    if (!spec || steps.filter((s) => isRecord(s) && s.name === step.name).length !== 1) return false;
+    if (Object.keys(step).some((k) => !["name", "id", "if", "env", "run"].includes(k))) return false;
+    if (JSON.stringify(step.env) !== JSON.stringify(spec.env)) return false;
+    return typeof step.run === "string" && recordRefreshRunViolation(step.run, spec) === null;
+  }
+  function withoutSanctionedLogins(doc: unknown, file = ""): unknown {
     if (!isRecord(doc) || !isRecord(doc.jobs)) return doc;
     const jobs: Record<string, unknown> = {};
     for (const [k, job] of Object.entries(doc.jobs)) {
@@ -2064,7 +2189,13 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
             ? { ...s, with: { ...s.with, password: "<sanctioned ghcr.io token>" } }
             : isSanctionedProofStep(job, s) && isRecord(s) && isRecord(s.env)
               ? { ...s, env: { ...s.env, PROOF_READ_TOKEN: "<sanctioned post-merge proof token>" } }
-              : s) }
+              : isSanctionedApplyEvidenceStep(job, s) && isRecord(s) && isRecord(s.env)
+                ? { ...s, env: { ...s.env, APPLY_READ_TOKEN: "<sanctioned production-apply evidence token>" } }
+                // The write is the step's purpose, so its run text is blanked
+                // too, only after recordRefreshRunViolation accepted all of it.
+                : isSanctionedRecordRefreshStep(file, doc, job, s) && isRecord(s) && isRecord(s.env)
+                  ? { ...s, env: { ...s.env, RECORD_REFRESH_APP_KEY: "<sanctioned record refresh key>" }, run: "<sanctioned record refresh step>" }
+                  : s) }
         : job;
     }
     return { ...doc, jobs };
@@ -2073,15 +2204,21 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   function writeCredentialViolations(sources: readonly Workflow[]): string[] {
     const bad: string[] = [];
     for (const { file, doc: parsed } of parseAll(sources)) {
-      const doc = withoutSanctionedLogins(parsed);
+      const doc = withoutSanctionedLogins(parsed, file);
       const strings = taggedStrings(doc);
       const text = strings.map((s) => s.value).join("\n");
+      // A shell line continued with a backslash is one command.
+      const joined = text.replace(/\\\n\s*/g, " ");
       if (/GITHUB_TOKEN/.test(text)) bad.push(`${file}: uses GITHUB_TOKEN`);
       // `github.token` is the same credential without the name the line above
       // looks for; it was invisible to this guard until HON-73 sanctioned one use.
       if (/\bgithub\s*\.\s*token\b|\bgithub\s*\[\s*['"]token['"]\s*\]/i.test(text)) bad.push(`${file}: uses github.token outside the sanctioned post-merge proof step`);
       if (/\bgit (push|tag)\b/.test(text)) bad.push(`${file}: pushes`);
+      // `git -c k=v push` and a push on a continued line are the same push
+      // (the record refresh workflow made this guard spell them out).
+      else if (/\bgit\b[^\n]*\b(push|tag)\b|force-with-lease/.test(joined)) bad.push(`${file}: pushes`);
       if (/\bgh (pr|release|issue|api)\b/.test(text)) bad.push(`${file}: calls a gh write`);
+      if (/-X\s*['"]?(POST|PUT|PATCH|DELETE)\b|--request\b|access_tokens/.test(joined)) bad.push(`${file}: sends an HTTP write or mints a token`);
 
       // The contract is not "no KNOWN write secret" — it is that these
       // workflows need no credential at all, so ANY reference to the secrets
@@ -2186,6 +2323,124 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
     expect(writeCredentialViolations([wf([...IF, ...PERMS], STEP.map((l) => l.replace("PROOF_READ_TOKEN", "OTHER")))]).join("\n"), "another env name").toMatch(/github\.token/);
     expect(writeCredentialViolations([wf([...IF, ...PERMS], [...STEP, "      - name: second", "        env:", "          T: ${{ github.token }}", "        run: true"])]).join("\n"), "a second step").toMatch(/github\.token/);
     expect(writeCredentialViolations([wf([], ["      - run: echo ${{ github['token'] }}"])]).join("\n"), "index spelling").toMatch(/github\.token/);
+  });
+
+  it("deploy before apply: the production-apply evidence token is exempt only in its exact shape", () => {
+    const STEP = [
+      "      - name: evidence",
+      "        env:",
+      "          APPLY_READ_TOKEN: ${{ github.token }}",
+      "          APPLY_HEAD: ${{ github.event.pull_request.head.sha }}",
+      "        run: node --input-type=module -e 1",
+    ];
+    const PERMS = ["    permissions:", "      contents: read", "      pull-requests: read", "      statuses: read"];
+    const NAME = ["    name: production apply evidence"];
+    const wf = (head: string[], steps: string[]): Workflow => [
+      "probe.yml",
+      ["permissions:", "  contents: read", "jobs:", "  j:", "    runs-on: ubuntu-latest", ...head, "    steps:", ...steps].join("\n"),
+    ];
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], STEP)])).toEqual([]);
+    expect(writeCredentialViolations([wf(PERMS, STEP)]).join("\n"), "another job name").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf(NAME, STEP)]).join("\n"), "no job-level scopes").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS, "      checks: read"], STEP)]).join("\n"), "a fourth scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS.map((l) => l.replace("statuses: read", "statuses: write"))], STEP)]).join("\n"), "a write scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS.filter((l) => !l.includes("pull-requests"))], STEP)]).join("\n"), "a missing scope").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], STEP.map((l) => l.replace("node --input-type=module -e 1", "curl -X POST https://api.github.com/x")))]).join("\n"), "a write verb").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], [...STEP, "        if: always()"])]).join("\n"), "an extra step key").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], ["      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "        with:", "          persist-credentials: false", ...STEP])]).join("\n"), "a checkout in the job").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], STEP.map((l) => l.replace("APPLY_READ_TOKEN", "OTHER")))]).join("\n"), "another env name").toMatch(/github\.token/);
+    expect(writeCredentialViolations([wf([...NAME, ...PERMS], [...STEP, "      - name: second", "        run: true"])]).join("\n"), "a second step").toMatch(/github\.token/);
+  });
+
+  it("record refresh: the App key is exempt only in its exact shape", () => {
+    const REAL = readFileSync(path.join(WORKFLOW_DIR, RECORD_REFRESH_FILE), "utf8");
+    const wf = (text: string, file = RECORD_REFRESH_FILE): Workflow => [file, text];
+    expect(writeCredentialViolations([wf(REAL)]), "the real workflow").toEqual([]);
+    const mutate = (from: string | RegExp, to: string) => {
+      const out = REAL.replace(from, to);
+      expect(out, `fixture edit applies: ${String(from)}`).not.toBe(REAL);
+      return out;
+    };
+    const PUBLISH_PUSH = 'push --no-verify --force-with-lease="refs/heads/$REFRESH_BRANCH:$lease" origin "HEAD:refs/heads/$REFRESH_BRANCH"';
+    const FIRST_RUN_LINE = '          OUT="$RUNNER_TEMP/record-refresh"\n          set -euo pipefail\n          API=';
+    const cases: [string, string][] = [
+      ["in another file", REAL],
+      ["on pull requests too", mutate("  push:\n    branches: [main]\n", "  push:\n    branches: [main]\n  pull_request:\n")],
+      ["on pushes to any branch", mutate("    branches: [main]\n", "    branches: ['**']\n")],
+      ["in forks or on other refs", mutate(RECORD_REFRESH_IF, "${{ always() }}")],
+      ["with job-level permissions", mutate("    runs-on: ubuntu-24.04\n", "    runs-on: ubuntu-24.04\n    permissions:\n      contents: write\n")],
+      ["with another branch to write", mutate("      REFRESH_BRANCH: automation/production-record-refresh", "      REFRESH_BRANCH: main")],
+      ["with a third-party action in the job", mutate("      - name: Plan\n", "      - name: Helper\n        uses: someone/action@0000000000000000000000000000000000000000 # v1.0.0\n      - name: Plan\n")],
+      ["with a wider read token", mutate('contents:"read",pull_requests:"read",statuses:"read"', 'contents:"write",pull_requests:"read",statuses:"read"')],
+      ["with a wider publish token", mutate('contents:"write",pull_requests:"write"', 'contents:"write",pull_requests:"write",administration:"write"')],
+      ["with another secret", mutate(/RECORD_REFRESH_APP_KEY: \$\{\{ secrets\.RECORD_REFRESH_APP_KEY \}\}\n          REPO: \$\{\{ github\.repository \}\}\n          ACTION/, "RECORD_REFRESH_APP_KEY: ${{ secrets.ADMIN_PAT }}\n          REPO: ${{ github.repository }}\n          ACTION")],
+      ["with an extra env entry", mutate("          ACTION: ${{ steps.decide.outputs.action }}\n", "          ACTION: ${{ steps.decide.outputs.action }}\n          EXTRA: x\n")],
+      ["with an action on the step", mutate("      - name: Publish\n", "      - name: Publish\n        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0\n")],
+      ["running repository code", mutate(FIRST_RUN_LINE, '          OUT="$RUNNER_TEMP/record-refresh"\n          node scripts/production-record/refresh.mjs plan\n          set -euo pipefail\n          API=')],
+      ["running an indirection", mutate(FIRST_RUN_LINE, '          OUT="$RUNNER_TEMP/record-refresh"\n          eval "$(cat "$OUT/x")"\n          set -euo pipefail\n          API=')],
+      ["merging", mutate(FIRST_RUN_LINE, '          OUT="$RUNNER_TEMP/record-refresh"\n          curl -fsS -X PUT "$API/repos/$REPO/pulls/1/merge"\n          set -euo pipefail\n          API=')],
+      ["approving", mutate(FIRST_RUN_LINE, '          OUT="$RUNNER_TEMP/record-refresh"\n          curl -fsS -X POST "${auth[@]}" --data-binary @- "$API/repos/$REPO/pulls/1/reviews"\n          set -euo pipefail\n          API=')],
+      ["commenting with an implied POST", mutate(FIRST_RUN_LINE, '          OUT="$RUNNER_TEMP/record-refresh"\n          curl -fsS --data-binary @- "$API/repos/$REPO/issues/1/comments"\n          set -euo pipefail\n          API=')],
+      ["labelling", mutate(FIRST_RUN_LINE, '          OUT="$RUNNER_TEMP/record-refresh"\n          curl -fsS -X POST "${auth[@]}" --data-binary @- "$API/repos/$REPO/issues/1/labels"\n          set -euo pipefail\n          API=')],
+      ["changing protection", mutate(FIRST_RUN_LINE, '          OUT="$RUNNER_TEMP/record-refresh"\n          curl -fsS -X PATCH "${auth[@]}" --data-binary @- "$API/repos/$REPO/branches/main/protection"\n          set -euo pipefail\n          API=')],
+      ["using --request", mutate(FIRST_RUN_LINE, '          OUT="$RUNNER_TEMP/record-refresh"\n          curl -fsS --request POST "$API/repos/$REPO/pulls"\n          set -euo pipefail\n          API=')],
+      ["calling gh", mutate(FIRST_RUN_LINE, '          OUT="$RUNNER_TEMP/record-refresh"\n          gh pr merge 1\n          set -euo pipefail\n          API=')],
+      ["calling GraphQL", mutate(FIRST_RUN_LINE, '          OUT="$RUNNER_TEMP/record-refresh"\n          curl -fsS -X POST "${auth[@]}" --data-binary @- "$API/graphql"\n          set -euo pipefail\n          API=')],
+      ["minting a second token", mutate(FIRST_RUN_LINE, '          OUT="$RUNNER_TEMP/record-refresh"\n          echo access_tokens\n          set -euo pipefail\n          API=')],
+      ["force-pushing without a lease", mutate(PUBLISH_PUSH, 'push --no-verify --force origin "HEAD:refs/heads/$REFRESH_BRANCH"')],
+      ["pushing to main", mutate(PUBLISH_PUSH, PUBLISH_PUSH.replace('"HEAD:refs/heads/$REFRESH_BRANCH"', '"HEAD:refs/heads/main"'))],
+      ["pushing twice", mutate(PUBLISH_PUSH, `${PUBLISH_PUSH}\n          git ${PUBLISH_PUSH}`)],
+      ["tagging", mutate(PUBLISH_PUSH, `${PUBLISH_PUSH}\n          git -c x=y tag v1`)],
+      ["pushing from the read step", mutate("              fetch --no-tags --quiet origin", "              push --no-tags --quiet origin")],
+    ];
+    for (const [label, text] of cases) {
+      const file = label === "in another file" ? "other.yml" : RECORD_REFRESH_FILE;
+      expect(writeCredentialViolations([wf(text, file)]).length, label).toBeGreaterThan(0);
+    }
+  });
+
+  it("the push and write-verb checks see every spelling, in any workflow", () => {
+    const wf = (run: string): Workflow => [
+      "probe.yml",
+      ["permissions:", "  contents: read", "jobs:", "  j:", "    runs-on: ubuntu-latest", "    steps:", "      - run: |", ...run.split("\n").map((l) => `          ${l}`)].join("\n"),
+    ];
+    expect(writeCredentialViolations([wf("git fetch origin\ncurl -fsS https://example.com")])).toEqual([]);
+    expect(writeCredentialViolations([wf("git push origin x")]).join("\n")).toMatch(/pushes/);
+    expect(writeCredentialViolations([wf("git -c http.extraheader=x push origin x")]).join("\n"), "config before the verb").toMatch(/pushes/);
+    expect(writeCredentialViolations([wf("git -c a=b \\\n  push origin x")]).join("\n"), "a continued line").toMatch(/pushes/);
+    expect(writeCredentialViolations([wf("git -C . tag v1")]).join("\n"), "a tag").toMatch(/pushes/);
+    expect(writeCredentialViolations([wf("curl -X POST https://api.github.com/x")]).join("\n")).toMatch(/HTTP write/);
+    expect(writeCredentialViolations([wf("curl -XDELETE https://api.github.com/x")]).join("\n")).toMatch(/HTTP write/);
+    expect(writeCredentialViolations([wf("curl --request PUT https://api.github.com/x")]).join("\n")).toMatch(/HTTP write/);
+    expect(writeCredentialViolations([wf("curl https://api.github.com/app/installations/1/access_tokens")]).join("\n")).toMatch(/mints a token/);
+  });
+
+  it("deploy before apply: the evidence workflow runs from the base branch and never runs PR content", () => {
+    const found = parseAll(WORKFLOWS).find((w) => w.file.endsWith("production-apply-evidence.yml"));
+    expect(found, "the evidence workflow exists").toBeDefined();
+    type EvidenceJob = { name?: string; permissions?: unknown; steps: Array<{ name?: string; uses?: string; env?: Record<string, string>; run?: string }> };
+    const doc = found!.doc as { on: Record<string, unknown>; permissions: unknown; jobs: Record<string, EvidenceJob> };
+    expect(Object.keys(doc.on), "pull_request_target (base definition) plus the post-merge detector on push to main").toEqual(["pull_request_target", "push"]);
+    expect(doc.on.push, "the detector runs only on main, from the merged commit's definition").toEqual({ branches: ["main"] });
+    expect(doc.permissions).toEqual({ contents: "read" });
+    expect(Object.keys(doc.jobs)).toEqual(["evidence"]);
+    const job = doc.jobs.evidence;
+    expect(job.permissions).toEqual({ contents: "read", "pull-requests": "read", statuses: "read" });
+    expect(job.steps.map((s) => s.uses ?? null), "no action, so no checkout and no fetched code").toEqual([null]);
+    const step = job.steps[0];
+    expect(Object.keys(step.env ?? {})).toEqual(["APPLY_READ_TOKEN", "APPLY_API", "APPLY_REPO", "APPLY_EVENT", "APPLY_PR", "APPLY_BASE", "APPLY_HEAD", "APPLY_BEFORE", "APPLY_AFTER"]);
+    expect(Object.values(step.env ?? {}).filter((v) => /head\.ref|title|body|label/.test(v)), "no attacker-chosen text in env").toEqual([]);
+    const run = String(step.run);
+    expect(run.startsWith("node --input-type=module <<'APPLY_JS'\n"), "the step is one quoted heredoc").toBe(true);
+    expect(run.trimEnd().endsWith("\nAPPLY_JS")).toBe(true);
+    expect(run.includes("${{"), "no expression is spliced into the script").toBe(false);
+    expect(run.match(/^import .*$/gm), "the only import is node:crypto").toEqual(['import { createPublicKey, verify } from "node:crypto";']);
+    for (const banned of [/\bchild_process\b/, /\beval\s*\(/, /\bFunction\s*\(/, /\bimport\s*\(/, /\brequire\s*\(/, /\bgit\s+(fetch|clone|checkout)\b/, /\bwriteFile/, /\bspawn(Sync)?\b|\bexec(Sync|File|FileSync)\b/]) {
+      expect(banned.test(run), `the script must not contain ${banned}`).toBe(false);
+    }
+    expect(run.match(/^const TRUSTED_CREATORS = .*;$/gm), "the pinned trusted creators of hone/production-apply").toEqual(['const TRUSTED_CREATORS = ["SaiSamyukthVemuri"];']);
+    expect(run.match(/^const PUBLIC_KEY = .*;$/gm)?.length, "exactly one pinned public key line").toBe(1);
+    expect(run, "the key is an ed25519 SPKI DER in base64, or the empty placeholder").toMatch(/^const PUBLIC_KEY = "(?:MCowBQYDK2VwAyEA[A-Za-z0-9+/]{43}=)?";$/m);
   });
 
   // 6. The Supabase CLI pin is a DB-SAFETY invariant, not a preference: a newer
@@ -2343,8 +2598,8 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   it("the checkout count across the workflow directory is the reviewed one", () => {
     expect(
       checkoutCount(WORKFLOWS),
-      "9 in ci.yml (the aggregator has none; canonical-record added by #825 6215529089; storage-photos by E-GAPS; webkit-hon-62 by HON-62; records-preflight by CI-COST-02) + 1 in nightly.yml + 1 in restore-drill.yml (DR-01A)",
-    ).toBe(13);
+      "9 in ci.yml (the aggregator has none; canonical-record added by #825 6215529089; storage-photos by E-GAPS; webkit-hon-62 by HON-62; records-preflight by CI-COST-02) + 1 in nightly.yml + 1 in restore-drill.yml (DR-01A) + 1 in production-record-refresh.yml (automated record refresh)",
+    ).toBe(14);
   });
 
   // -------------------------------------------------------------------------

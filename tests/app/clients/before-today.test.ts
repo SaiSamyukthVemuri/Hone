@@ -184,23 +184,29 @@ describe("buildBeforeToday", () => {
   });
 });
 describe("placement + card", () => {
-  it("renders on Overview below Client info and above Treatment Intelligence", () => {
+  it("Overview: Remember for today sits beside pinned notes; the main column is Last charted treatment then Treatment intelligence, then imported history; no second next-visit reminder", () => {
     const overview = PAGE.slice(
       PAGE.indexOf('{activeTab === "overview"'),
       PAGE.indexOf('{activeTab === "messages"'),
     );
-    const info = overview.indexOf("Client info");
-    const before = overview.indexOf("<BeforeTodayCard");
+    const pinned = overview.indexOf("{pinnedNotesCard}");
+    const remember = overview.indexOf("<RememberToday briefing={beforeToday}");
+    const last = overview.indexOf("<LastVisitCard");
     const intel = overview.indexOf("<TreatmentIntelligenceCard");
-    expect(info).toBeGreaterThan(-1);
-    expect(before).toBeGreaterThan(info);
-    expect(intel).toBeGreaterThan(before);
+    const imported = overview.indexOf("<ImportedTreatmentMemoryPanel importedMemory={importedMemory}");
+    expect(remember).toBeGreaterThan(pinned);
+    expect(last).toBeGreaterThan(remember);
+    expect(intel).toBeGreaterThan(last);
+    expect(imported).toBeGreaterThan(intel);
+    expect(overview).not.toContain("<BeforeTodayCard");
+    expect(overview.match(/<RememberToday\b/g) ?? []).toHaveLength(1);
+    expect(overview.slice(last, intel)).toMatch(/showForToday=\{false\}/);
   });
   it("not in Record Keeping or Settings", () => {
     expect(read("app/(app)/records/page.tsx")).not.toMatch(/BeforeToday/);
   });
   it("PR #237: briefing reading order is Remember today, Last treatment, Client response, Record reminders", () => {
-    const remember = CARD.indexOf("Remember today");
+    const remember = CARD.indexOf("Remember for today");
     const last = CARD.indexOf("Last treatment</SectionLabel>");
     const response = CARD.indexOf("Client response (last recorded)");
     const reminders = CARD.indexOf("Record reminders");
@@ -233,8 +239,8 @@ describe("placement + card", () => {
       /Procedure record looks complete based on recorded fields\./,
     );
   });
-  it("uses the blue treatment-memory styling for Remember today, first in the body", () => {
-    expect(CARD).toMatch(/Remember today/);
+  it("uses the blue treatment-memory styling for Remember for today, first in the body", () => {
+    expect(CARD).toMatch(/Remember for today/);
     expect(CARD).toMatch(/border-blue-200 bg-blue-50/);
     expect(CARD).toMatch(/Watch:<\/span>/);
     expect(CARD).toMatch(/For next visit:<\/span>/);

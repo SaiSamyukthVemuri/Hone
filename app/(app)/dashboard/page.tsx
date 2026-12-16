@@ -14,6 +14,7 @@ import {
 import { createClient } from "@/lib/supabase/server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
+import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 import {
   getAppointmentPaymentStates,
   isBilledVisit,
@@ -111,6 +112,7 @@ import {
   buildTodayWorkflow,
   todayWorkflowByAppointment,
   type TodayCharting,
+  todayChartingState,
   type TodayIntake,
   type TodayWorkflowInput,
   type TodayWorkflowItem,
@@ -502,13 +504,7 @@ export default async function DashboardPage({
     (appt) => {
       const preview = beforeTodayPreviews.get(appt.id) ?? null;
       const linked = sessionByAppointment.get(appt.id) ?? null;
-      const charting: TodayCharting = linked
-        ? linked.hasChartedArea
-          ? "charted"
-          : "started"
-        : appt.status === "completed"
-          ? "needs"
-          : "none";
+      const charting: TodayCharting = todayChartingState(linked, appt.status);
       const intakeStatus = intakeByClient.get(appt.client_id) ?? null;
       const intake: TodayIntake = intakeStatus ?? "none";
       return {
@@ -550,7 +546,7 @@ export default async function DashboardPage({
   return (
     <div className="flex flex-col gap-10">
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] lg:items-start">
-      <header className="flex flex-wrap items-center justify-between gap-3 [--color-accent:#4d405b] [--color-accent-hover:#41354e] [--color-accent-active:#372d43] lg:order-first lg:col-span-2">
+      <header className="flex flex-wrap items-center justify-between gap-3 lg:order-first lg:col-span-2">
         <div className="flex min-w-0 flex-col gap-1">
           <SectionLabel as="p">
             {localWeekdayDate(renderNow, studio.timezone)}
@@ -1031,6 +1027,7 @@ function AppointmentRow({
               dashboardStartsAt={appt.starts_at}
               dashboardVisitLabel={[clientLabel, serviceName, time].filter(Boolean).join(" · ")}
               dashboardCardOnFile={cardOnFile}
+              dashboardChartOpenable={checkoutChartOpenable({ clientId: appt.client_id, practitionerId: appt.practitioner?.id, modality: appt.service?.modality }, viewerId)}
               buttonClassName={VISIT_ACTION_CLASS}
             />
           ) : null}
