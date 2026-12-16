@@ -267,7 +267,7 @@ describe("check-stripe-gates: Stripe client construction is pinned to two files 
   const NEW = "const c = new Stripe(secret, {});\n";
   let dir: string | null = null;
   function runAgainst(files: Record<string, string>) {
-    dir = mkdtempSync(path.join(tmpdir(), "stripe-ctor-"));
+    dir = makeTmpDir("stripe-ctor-");
     for (const [rel, contents] of Object.entries(files)) {
       const abs = path.join(dir, rel);
       mkdirSync(path.dirname(abs), { recursive: true });
@@ -310,7 +310,7 @@ describe("check-stripe-gates: checkout.sessions is the HON-70 billing adapter on
   const CALL = "await stripe.checkout.sessions.create({});\n";
   let dir: string | null = null;
   function runAgainst(files: Record<string, string>) {
-    dir = mkdtempSync(path.join(tmpdir(), "stripe-checkout-"));
+    dir = makeTmpDir("stripe-checkout-");
     for (const [rel, contents] of Object.entries(files)) {
       const abs = path.join(dir, rel);
       mkdirSync(path.dirname(abs), { recursive: true });
