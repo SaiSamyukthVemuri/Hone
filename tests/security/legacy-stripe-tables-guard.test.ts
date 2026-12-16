@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// Privacy R1b on #1356. Five legacy Stripe tables are listed `not_checked` in the dashboard's money-form inventory
+// Five legacy Stripe tables are listed `not_checked` in the dashboard's money-form inventory
 // (lib/dashboard/other-money-forms.ts) because an owner session cannot read them (RLS on, no policy) and no app code touches them.
 // That is only honest while it stays true. This guard fails if any app code starts reading or writing them, or calls one of the
 // database functions that write them, or if one of those functions becomes callable by a browser role. At that point the inventory

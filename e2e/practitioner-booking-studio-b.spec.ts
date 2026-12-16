@@ -10,6 +10,7 @@ import {
   getE2eServiceId,
   seedServiceEligibility,
   getClientAppointmentsWithPractitioner,
+  getOwnerPractitionerId,
   type E2eSeed,
 } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
@@ -40,7 +41,7 @@ test.beforeAll(async () => {
 const SLOT = /^\d{1,2}:\d{2}\s?(AM|PM)$/i;
 async function openBooking(page: import("@playwright/test").Page) {
   await page.goto(`/clients/${clientId}`);
-  await page.getByRole("button", { name: /\+ Book appointment/i }).click();
+  await page.getByRole("button", { name: /^Book appointment$/i }).click();
 }
 test("owner books A, then B — distinct practitioner assignments", async ({ page }) => {
   await loginByMagicLink(page, seed.ownerEmail);
@@ -92,13 +93,17 @@ test("member sees no selector and books only themselves", async ({ page }) => {
   const appts = await getClientAppointmentsWithPractitioner(seed.studioId, clientId);
   expect(appts.some((a) => a.practitioner_id === A.practitionerId)).toBe(true);
 });
-test("Legacy capacity-OFF studio shows no practitioner selector", async ({ page }) => {
+test("Legacy capacity-OFF studio: the owner's selector offers the studio's practitioners (#1320)", async ({ page }) => {
   const legacy = await seedE2eStudio();
   const { clientId: legacyClientId } = await seedE2eClient(legacy);
+  const legacyOwner = await getOwnerPractitionerId(legacy.studioId);
   await loginByMagicLink(page, legacy.ownerEmail);
   await page.goto(`/clients/${legacyClientId}`);
-  await page.getByRole("button", { name: /\+ Book appointment/i }).click();
-  await expect(page.getByLabel("Practitioner")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Book appointment$/i }).click();
+  const selector = page.getByLabel("Practitioner");
+  await expect(selector).toBeVisible({ timeout: 20_000 });
+  await expect(selector.getByRole("option")).toHaveCount(1);
+  await expect(selector).toHaveValue(legacyOwner);
   const slot = page.getByRole("button", { name: SLOT });
   await expect(slot.first()).toBeVisible({ timeout: 20_000 });
 });

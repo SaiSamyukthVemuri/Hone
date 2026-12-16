@@ -28,11 +28,21 @@ const decode = (s: string) =>
     .replace(/&rsquo;/g, "’")
     .replace(/&middot;/g, "·")
     .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&");
+
+/** Removes every match, repeating until none is left, so a removal cannot join two halves into a new match. */
+function removeAll(text: string, pattern: RegExp): string {
+  let out = text;
+  for (let prev = ""; prev !== out; ) {
+    prev = out;
+    out = prev.replace(pattern, "");
+  }
+  return out;
+}
 
 /**
  * The first PREVIEW_CHARS characters, extended to the end of the word the cut
@@ -50,9 +60,7 @@ function wholeWordWindow(text: string): string {
 export function simulatedPreview(html: string): string {
   const body = html.slice(html.search(/<body\b[^>]*>/i));
   const text = decode(
-    body
-      .replace(/<(style|title|head)[\s\S]*?<\/\1>/gi, "")
-      .replace(/<[^>]+>/g, " "),
+    removeAll(body, /<(style|title|head)[\s\S]*?<\/\1>/gi).replace(/<[^>]+>/g, " "),
   );
   // Filler code points render as nothing; drop them and collapse whitespace.
   return wholeWordWindow(
@@ -71,7 +79,7 @@ export function plainTextPreview(text: string): string {
 /** The characters a client takes BEFORE any body text could appear. */
 export function previewWindow(html: string): string {
   const body = html.slice(html.search(/<body\b[^>]*>/i));
-  return decode(body.replace(/<[^>]+>/g, "")).slice(0, PREVIEW_CHARS);
+  return decode(removeAll(body, /<[^>]+>/g)).slice(0, PREVIEW_CHARS);
 }
 
 /**

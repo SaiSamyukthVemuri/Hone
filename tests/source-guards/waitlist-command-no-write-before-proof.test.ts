@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// Vercel Security Review 01M6WR22TXXCQPVTFJB1J98JJM: with WAITLIST_BOOKING_COMMAND=1 the invitation
+// With WAITLIST_BOOKING_COMMAND=1 the invitation
 // capability is proved only INSIDE redeem_and_book_waitlist_invitation. Any write that precedes that
 // command can be triggered with a bogus capability and cannot be undone by the later refusal.
 // This pins the structure; tests/app/book/waitlist-command-no-write-before-proof.test.ts pins the behaviour.

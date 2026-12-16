@@ -176,7 +176,7 @@ describe("0232 at upload: the chosen stage is applied right after the photo is r
   });
 });
 describe("0232 at upload: the panel choice", () => {
-  const mgr = read("TreatmentImagesManager.tsx");
+  const mgr = read("PhotoUploadForm.tsx");
   it("freezes the submitted context and stage choice until the whole upload batch finishes", () => {
     const fieldset = mgr.match(/<fieldset\b([^>]*)>([\s\S]*?)<\/fieldset>/);
     expect(fieldset, "the existing upload context fieldset").toBeTruthy();

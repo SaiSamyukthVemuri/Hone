@@ -1,6 +1,7 @@
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import "server-only";
 import { cache } from "react";
+import { studioTaxesEnabled } from "@/lib/billing/tax/settings-card-server";
 import { resolveSettingsNavWithReachable } from "./nav";
 
 import { launchNav } from "@/app/(app)/settings/launch/nav";
@@ -18,12 +19,12 @@ const OWNER = ["owner"] as const;
 
 export const waitlistVisible: NonNullable<SettingsNavEntry["visibleWhen"]> = async (ctx) => {
   if (ctx.role !== "owner") return false;
+  const hasEntries = createClient()
+    .then((supabase) => hasActiveWaitlistEntries(supabase, ctx.studio.id))
+    .catch(() => false);
   const admission = await getNewClientAdmissionMode(ctx.studio);
   const waitlistLive = newClientWaitlistCommitIsDurable(admission, ctx.studio.slug);
-  return (
-    waitlistLive ||
-    (await hasActiveWaitlistEntries(await createClient(), ctx.studio.id))
-  );
+  return waitlistLive || (await hasEntries);
 };
 
 export async function showWaitlistInPrimaryNav(ctx: SettingsNavContext): Promise<boolean> {
@@ -36,6 +37,14 @@ export async function showWaitlistInPrimaryNav(ctx: SettingsNavContext): Promise
 
 export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
   ...launchNav,
+  {
+    id: "getting-started",
+    group: "setup",
+    label: "Getting started",
+    href: "/getting-started",
+    roles: OWNER,
+    order: 20,
+  },
   {
     id: "profile",
     group: "personal",
@@ -108,6 +117,13 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     roles: OWNER,
     children: [
       { id: "payments-setup", label: "Payment setup", href: "/settings/payments/setup" },
+      {
+        id: "payments-taxes",
+        label: "Taxes",
+        href: "/settings/payments/taxes",
+        roles: OWNER,
+        visibleWhen: ({ studio }) => studioTaxesEnabled(studio.id),
+      },
       { id: "payments-card-on-file", label: "Card-on-file readiness", href: "/settings/payments/card-on-file" },
       { id: "payments-fees", label: "Cancellation & no-show fees", href: "/settings/payments/fees" },
     ],

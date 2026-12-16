@@ -12,6 +12,7 @@ import { NextRequest } from "next/server";
 
 const h = vi.hoisted(() => ({
   getUser: vi.fn(),
+  claimsUser: null as { id: string; email: string | undefined } | null,
   cookies: vi.fn(),
   createServerClient: vi.fn(),
   memberships: [] as { studio_id: string }[],
@@ -46,14 +47,22 @@ function fakeSupabase() {
       reject?: (e: unknown) => unknown,
     ) => Promise.resolve({ data: h.memberships, error: null }).then(resolve, reject),
   };
-  return { auth: { getUser: h.getUser }, from: () => query };
+  // The middleware verifies the session locally (getClaims); the handler still asks
+  // the Auth server (getUser). Both read the same signed-in state below.
+  const getClaims = async () => {
+    const user = h.claimsUser;
+    return { data: user ? { claims: { sub: user.id, email: user.email } } : null, error: null };
+  };
+  return { auth: { getUser: h.getUser, getClaims }, from: () => query };
 }
 
 function anonymous() {
+  h.claimsUser = null;
   h.getUser.mockResolvedValue({ data: { user: null }, error: null });
 }
 
 function signedIn(email: string | undefined) {
+  h.claimsUser = { id: "user-under-test", email };
   h.getUser.mockResolvedValue({
     data: { user: { id: "user-under-test", email } },
     error: null,

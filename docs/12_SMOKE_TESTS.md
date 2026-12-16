@@ -187,6 +187,10 @@ After PR #181 ships, the calendar appointment detail and the session payment car
    ```
 8. Receipt sub-panel + Refund sub-panel still render their own per-section detail and stay reachable.
 
+## Dashboard fee-waiver checkout (synthetic studio only)
+
+Open checkout for a confirmed, started appointment with a positive booked fee. Select **Waive fee**, then repeat on a separate appointment by reducing the final fee to zero. Check the original fee, $0 due, and required reason. Select **Finish & waive fee** once on the same screen. Verify the visit is completed and exactly one waiver records the original fee, zero final fee, and reason. No second checkout dialog or Stripe attempt appears. Repeat from an eligible started treatment chart. On completed visits, repeat from Dashboard, Calendar, and the session payment card using **Record waiver**. Reload and verify Fee waived with no money collected.
+
 ## Appointment completion + session-start smoke (PR #180)
 
 After PR #180 ships, the workflow Chloe could not finish becomes reachable. Run this before the payment smoke chain below.
@@ -1405,6 +1409,21 @@ of them returns anything at all**. Confirm `your name`, `calendar color`,
 
 Search adds no permission — every control it offers was already reachable from
 that practitioner's own Settings tabs. Live payments unchanged.
+
+## Getting started hides once setup is complete (HON-108, no migration)
+
+- The completion check runs only when an owner opens the account menu, the
+  mobile menu or search. Page loads do not run it, and staff never trigger it.
+- With an owner whose studio has finished every detectable setup step, open the
+  account menu and the mobile menu: Getting Started is gone and Settings is
+  still there. Open search with an empty box: the Getting Started shortcut is
+  gone, and typing "getting" still finds the page.
+- With an incomplete studio, or when the check fails, the entry and the
+  shortcut still show.
+- Settings shows owners a permanent "Getting started" link whatever the
+  completion state, so the checklist can always be reopened. Staff do not see
+  it in Settings, because they cannot do setup; their search is unchanged.
+- Finish a step, then reopen a menu: each open re-reads, so no reload is needed.
 
 ## Quick gates a reviewer can run
 

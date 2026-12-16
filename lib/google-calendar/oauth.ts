@@ -58,15 +58,14 @@ export function buildAuthorizationUrl(opts: {
   return `${getAuthorizeEndpoint()}?${params.toString()}`;
 }
 
-export type TokenExchangeResult =
-  | {
-      ok: true;
-      accessToken: string;
-      refreshToken: string | null;
-      expiresInSeconds: number;
-      grantedScopes: string[];
-    }
-  | { ok: false; reason: string };
+type OAuthResult<T> = ({ ok: true } & T) | { ok: false; reason: string };
+
+export type TokenExchangeResult = OAuthResult<{
+  accessToken: string;
+  refreshToken: string | null;
+  expiresInSeconds: number;
+  grantedScopes: string[];
+}>;
 
 export async function exchangeAuthorizationCode(opts: {
   code: string;
@@ -158,9 +157,7 @@ export async function refreshAccessToken(refreshToken: string): Promise<RefreshR
   }
 }
 
-export type TokenInfoResult =
-  | { ok: true; scopes: string[] }
-  | { ok: false; reason: string };
+export type TokenInfoResult = OAuthResult<{ scopes: string[] }>;
 
 export async function fetchTokenInfoScopes(accessToken: string): Promise<TokenInfoResult> {
   try {
@@ -175,9 +172,7 @@ export async function fetchTokenInfoScopes(accessToken: string): Promise<TokenIn
   }
 }
 
-export type UserInfoResult =
-  | { ok: true; sub: string; email: string | null }
-  | { ok: false; reason: string };
+export type UserInfoResult = OAuthResult<{ sub: string; email: string | null }>;
 
 export async function fetchUserInfo(accessToken: string): Promise<UserInfoResult> {
   try {
@@ -199,9 +194,7 @@ export type GoogleCalendarListEntry = {
   accessRole: string;
   primary: boolean;
 };
-export type CalendarListResult =
-  | { ok: true; calendars: GoogleCalendarListEntry[] }
-  | { ok: false; reason: string };
+export type CalendarListResult = OAuthResult<{ calendars: GoogleCalendarListEntry[] }>;
 
 export async function fetchCalendarList(accessToken: string): Promise<CalendarListResult> {
   try {
@@ -228,9 +221,7 @@ export async function fetchCalendarList(accessToken: string): Promise<CalendarLi
   }
 }
 
-export type CreateCalendarResult =
-  | { ok: true; id: string }
-  | { ok: false; reason: string };
+export type CreateCalendarResult = OAuthResult<{ id: string }>;
 
 export async function createSecondaryCalendar(
   accessToken: string,
@@ -260,15 +251,12 @@ export async function createSecondaryCalendar(
   }
 }
 
-export type ReconcileResult =
-  | { ok: true; calendarIds: string[] }
-  | { ok: false; reason: string };
+export type ReconcileResult = OAuthResult<{ calendarIds: string[] }>;
 
 export async function findCalendarsByDescriptionToken(
   accessToken: string,
   attemptToken: string,
 ): Promise<ReconcileResult> {
-  // Security: a blank or short token must never match everything; fail closed.
   if (!attemptToken || attemptToken.length < 16) {
     return { ok: false, reason: "reconcile_token_invalid" };
   }
@@ -293,22 +281,6 @@ export async function findCalendarsByDescriptionToken(
     return { ok: true, calendarIds };
   } catch {
     return { ok: false, reason: "reconcile_network_error" };
-  }
-}
-
-export async function deleteCalendar(
-  accessToken: string,
-  calendarId: string,
-): Promise<{ ok: boolean; reason?: string }> {
-  try {
-    const res = await googleFetch(
-      `${GOOGLE_CALENDARS_ENDPOINT}/${encodeURIComponent(calendarId)}`,
-      { method: "DELETE", headers: { Authorization: `Bearer ${accessToken}` } },
-    );
-    if (res.ok || res.status === 404 || res.status === 410) return { ok: true };
-    return { ok: false, reason: `calendar_delete_http_${res.status}` };
-  } catch {
-    return { ok: false, reason: "calendar_delete_network_error" };
   }
 }
 

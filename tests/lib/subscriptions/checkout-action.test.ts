@@ -27,7 +27,19 @@ vi.mock("@/lib/supabase/server", () => ({
     auth: { getUser: hooks.user },
     rpc: (fn: string) => (fn === "my_pending_invitation" ? hooks.invitation() : Promise.resolve({ data: null, error: { message: fn } })),
     from: () => {
-      const q = { select: () => q, eq: () => q, limit: () => hooks.receptionistRows() };
+      let activeOnly = false;
+      const q = {
+        select: () => q,
+        eq: (column: string, value: unknown) => {
+          if (column === "active") activeOnly = value === true;
+          return q;
+        },
+        limit: async () => {
+          const result = await hooks.receptionistRows();
+          if (!activeOnly || !result.data) return result;
+          return { ...result, data: result.data.filter((row: { active: boolean }) => row.active) };
+        },
+      };
       return q;
     },
   }),
@@ -50,6 +62,7 @@ function attempt(plan = "solo") {
   return {
     id: "00000000-0000-4000-8000-000000000002",
     plan,
+    country: "US",
     state: "open",
     created: Math.floor(Date.now() / 1000),
     email: user.email,
@@ -63,6 +76,7 @@ function submit(plan = "solo") {
   form.set("studio", "Sandbox studio");
   form.set("owner", "Test owner");
   form.set("consent", "on");
+  form.set("country", "US");
   return beginStudioCheckout(form);
 }
 beforeEach(() => {
@@ -74,13 +88,11 @@ beforeEach(() => {
   hooks.invitation.mockResolvedValue({ data: { status: "no_invitation" }, error: null });
 });
 
-// HON-70 (Sam, 6 Dec 2026): a receptionist is NEVER sent into owner signup or payment, so a direct submit of the form is refused before any
-// signup attempt is claimed or any Stripe call is made, whatever the state of the receptionist row or invitation.
+// An active receptionist's direct submit is refused before any signup attempt or Stripe call.
+// 0437 (AUD1878-06, Sam, 7 Dec): a studio's pending receptionist INVITATION no longer stops a purchase, because any owner
+// can invite any address; tests/app/selfserve-invitation-and-page-review.test.ts pins that it is claimed.
 it.each([
-  ["an active receptionist row", () => hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r1" }], error: null })],
-  ["an ended receptionist row", () => hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r2" }], error: null })],
-  ["a pending receptionist invitation", () => hooks.invitation.mockResolvedValue({ data: { status: "ok", role: "receptionist", studio_name: "S" }, error: null })],
-  ["several pending invitations", () => hooks.invitation.mockResolvedValue({ data: { status: "ambiguous" }, error: null })],
+  ["an active receptionist row", () => hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r1", active: true }], error: null })],
   ["a failed read", () => hooks.receptionistRows.mockResolvedValue({ data: null, error: { message: "x" } })],
 ])("refuses checkout for %s without claiming a signup", async (_label, arrange) => {
   arrange();
@@ -91,6 +103,28 @@ it.each([
   expect(stripe.calls.createCheckoutSession).toHaveLength(0);
 });
 afterEach(() => vi.unstubAllEnvs());
+
+it("starts checkout for a former receptionist with no active membership", async () => {
+  hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r2", active: false }], error: null });
+  const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+  hooks.billing.mockReturnValue(stripe);
+  hooks.rpc.mockResolvedValueOnce({ data: attempt() }).mockResolvedValueOnce({ data: 1 }).mockResolvedValueOnce({ data: true });
+
+  await expect(submit()).rejects.toThrow("redirect " + checkoutUrl);
+  expect(hooks.rpc.mock.calls[0]?.[0]).toBe("claim_hone_signup");
+  expect(stripe.calls.createCheckoutSession).toHaveLength(1);
+});
+
+// Codex P2 (#2112): several pending invitations and no membership is not a membership. The gate lets the purchase
+// reach the signup command, which decides; the gate itself no longer refuses it.
+it("several pending invitations reach the signup command instead of being sent to /no-access", async () => {
+  hooks.invitation.mockResolvedValue({ data: { status: "ambiguous" }, error: null });
+  const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+  hooks.billing.mockReturnValue(stripe);
+  hooks.rpc.mockResolvedValue({ data: null, error: { message: "stop after the claim" } });
+  await submit().catch(() => undefined);
+  expect(hooks.rpc.mock.calls[0]?.[0]).toBe("claim_hone_signup");
+});
 
 // Codex P2 4817689370 (#1878): a paid owner accepts the current Terms of Service and Privacy Policy, as an invited owner
 // does on the acceptance page. The box is unchecked by default; without it nothing is claimed and Stripe is never called.
@@ -118,10 +152,11 @@ it("an acceptance sent as \"true\" is accepted like the box's own \"on\", and no
   const form = new FormData();
   form.set("plan", "solo");
   form.set("consent", "true");
+  form.set("country", "US");
   form.set("terms_version", "1999-01-01");
   await expect(beginStudioCheckout(form)).rejects.toThrow("redirect " + checkoutUrl);
   expect(hooks.rpc.mock.calls[0]).toEqual(["claim_hone_signup", expect.not.objectContaining({ terms_version: expect.anything() })]);
-  expect(Object.keys(hooks.rpc.mock.calls[0][1]).sort()).toEqual(["p_owner", "p_plan", "p_studio", "p_user"]);
+  expect(Object.keys(hooks.rpc.mock.calls[0][1]).sort()).toEqual(["p_country", "p_owner", "p_plan", "p_studio", "p_user"]);
 });
 
 it.each([
@@ -568,6 +603,7 @@ describe("names come from the account until onboarding", () => {
     const form = new FormData();
     form.set("plan", plan);
     form.set("consent", "on");
+    form.set("country", "US");
     return beginStudioCheckout(form);
   };
   const claimArgs = () => hooks.rpc.mock.calls.find((c) => c[0] === "claim_hone_signup")?.[1];

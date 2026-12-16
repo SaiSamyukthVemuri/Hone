@@ -68,10 +68,6 @@ export function resetFakeGoogleRun(runId: string): void {
   }
 }
 
-export function cleanupFakeGoogleFiles(runId: string): void {
-  resetFakeGoogleRun(runId);
-}
-
 export function readFakeGoogleScenario(runId: string): FakeGoogleScenario {
   assertAllowed(runId);
   const p = scenarioPath(runId);

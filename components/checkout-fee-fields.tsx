@@ -5,6 +5,7 @@ import type { CheckoutMethod } from "@/components/checkout-method-picker";
 import { centsToAmountInputValue, parseCadAmountToCents } from "@/lib/billing/cad-amount";
 import { currencyLabel, formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH, SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
+import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
 export type CheckoutFeeDraft = {
   referenceCents: number;
@@ -17,23 +18,40 @@ export function createCheckoutFeeDraft(referenceCents: number): CheckoutFeeDraft
   return { referenceCents, finalFee: centsToAmountInputValue(referenceCents), received: null, reason: "" };
 }
 
-export function splitBillFeeFields(draft: CheckoutFeeDraft | undefined, quoteCents: number):
+export function splitBillFeeFields(draft: CheckoutFeeDraft | undefined, quoteCents: number, purpose = "splitting this payment"):
   | { ok: true; fields: { reference_fee_cents: string; final_amount_dollars?: string; adjustment_reason?: string } }
   | { ok: false; message: string } {
   const seen = { reference_fee_cents: String(quoteCents) };
   if (!draft) return { ok: true, fields: seen };
-  if (draft.referenceCents !== quoteCents) return { ok: false, message: "The booked fee changed. Review the current fee before splitting." };
+  if (draft.referenceCents !== quoteCents) return { ok: false, message: `The booked fee changed. Review the current fee before ${purpose}.` };
   const finalCents = checkoutDraftAmount(draft.finalFee);
-  if (finalCents === null) return { ok: false, message: "Enter a valid fee before splitting this payment." };
+  if (finalCents === null) return { ok: false, message: `Enter a valid fee before ${purpose}.` };
   if (finalCents === quoteCents) return { ok: true, fields: seen };
   const reason = draft.reason.trim();
-  if (!reason) return { ok: false, message: "Add a reason for the changed fee before splitting this payment." };
+  if (!reason) return { ok: false, message: `Add a reason for the changed fee before ${purpose}.` };
   return { ok: true, fields: { ...seen, final_amount_dollars: (finalCents / 100).toFixed(2), adjustment_reason: reason } };
 }
 
 export function checkoutDraftAmount(raw: string): number | null {
   const value = parseCadAmountToCents(raw, SESSION_PAYMENT_AMOUNT_CEILING_CENTS);
   return value.ok ? value.cents : null;
+}
+
+export function checkoutTaxedFinalCents(draft: CheckoutFeeDraft, saleTax?: AppointmentSaleTax | null): number | null {
+  const final = checkoutDraftAmount(draft.finalFee);
+  if (final === null || saleTax?.kind === "refused") return null;
+  return saleTax ? taxedTotalCents(final, saleTax) : final;
+}
+
+function receivedInput(draft: CheckoutFeeDraft, saleTax?: AppointmentSaleTax | null): string {
+  if (draft.received !== null) return draft.received;
+  if (saleTax?.kind === "refused") return "";
+  const taxed = checkoutTaxedFinalCents(draft, saleTax);
+  return taxed === null ? draft.finalFee : centsToAmountInputValue(taxed);
+}
+
+export function checkoutReceivedCents(draft: CheckoutFeeDraft, saleTax?: AppointmentSaleTax | null): number | null {
+  return checkoutDraftAmount(receivedInput(draft, saleTax));
 }
 
 export function isReceivedMethod(method: CheckoutMethod | null | undefined) {
@@ -63,15 +81,18 @@ export function waivedVisitData(appointmentId: string, draft: CheckoutFeeDraft, 
   return fd;
 }
 
-export function CheckoutFeeFields({draft, onChange, currency, showReceived, disabled = false}: {
+export function CheckoutFeeFields({draft, onChange, currency, showReceived, disabled = false, saleTax = null}: {
   draft: CheckoutFeeDraft;
   onChange: (next: CheckoutFeeDraft) => void;
   currency: PaymentCurrency | null;
   showReceived: boolean;
   disabled?: boolean;
+  saleTax?: AppointmentSaleTax | null;
 }) {
   const final = checkoutDraftAmount(draft.finalFee);
-  const received = checkoutDraftAmount(draft.received ?? draft.finalFee);
+  const due = checkoutTaxedFinalCents(draft, saleTax);
+  const received = checkoutReceivedCents(draft, saleTax);
+  const taxLine = final !== null && saleTax ? formatSaleTaxLine(saleTaxBreakdown(final, saleTax)) : null;
   const inputClass = "mt-1 block min-h-[44px] w-full rounded-md border border-neutral-300 px-3 py-2 text-sm tabular-nums dark:border-neutral-700 dark:bg-neutral-950";
   return (
     <fieldset disabled={disabled} className="grid gap-3 sm:grid-cols-2">
@@ -82,14 +103,24 @@ export function CheckoutFeeFields({draft, onChange, currency, showReceived, disa
         <span className="mt-1 block text-xs font-normal text-neutral-600 dark:text-neutral-400">
           Booked fee {formatMoney(draft.referenceCents, currency)}
         </span>
+        {saleTax?.kind === "refused" && (
+          <span data-testid="checkout-tax-refused" role="status" className="mt-1 block text-xs font-normal text-amber-800 dark:text-amber-300">
+            {saleTax.message}
+          </span>
+        )}
+        {taxLine && (
+          <span data-testid="checkout-tax-breakdown" className="mt-1 block text-xs font-normal text-neutral-600 dark:text-neutral-400">
+            {taxLine}
+          </span>
+        )}
       </label>
       {showReceived && final !== 0 && <label className="text-sm font-medium">
         Amount received{currency && ` (${currencyLabel(currency)})`}
         <input aria-label="Amount received" data-testid="settlement-amount" inputMode="decimal" maxLength={16} autoComplete="off"
-          className={inputClass} value={draft.received ?? draft.finalFee}
+          className={inputClass} value={receivedInput(draft, saleTax)}
           onChange={e => onChange({...draft, received: e.target.value})} />
-        {received !== null && final !== null && received > 0 && received < final && (
-          <span className="mt-1 block text-xs font-normal">Balance remaining {formatMoney(final - received, currency)}</span>
+        {received !== null && due !== null && received > 0 && received < due && (
+          <span className="mt-1 block text-xs font-normal">Balance remaining {formatMoney(due - received, currency)}</span>
         )}
       </label>}
       {final !== draft.referenceCents && <label className="text-sm font-medium sm:col-span-2">
@@ -97,6 +128,35 @@ export function CheckoutFeeFields({draft, onChange, currency, showReceived, disa
         <input aria-label="Reason for price adjustment" data-testid="checkout-fee-reason" maxLength={SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH}
           className={inputClass} required value={draft.reason} onChange={e => onChange({...draft, reason: e.target.value})} />
       </label>}
+    </fieldset>
+  );
+}
+
+export function WaiverFeeFields({ referenceCents, reason, onReasonChange, currency, disabled = false }: {
+  referenceCents: number;
+  reason: string;
+  onReasonChange: (reason: string) => void;
+  currency: PaymentCurrency | null;
+  disabled?: boolean;
+}) {
+  return (
+    <fieldset disabled={disabled} className="mt-3 grid gap-3">
+      <div className="flex items-center justify-between text-sm">
+        <span className="text-neutral-600 dark:text-neutral-400">Original fee</span>
+        <span className="font-medium tabular-nums">{formatMoney(referenceCents, currency)}</span>
+      </div>
+      <label className="text-sm font-medium">
+        Reason for waiver
+        <input aria-label="Reason for waiver" data-testid="checkout-fee-reason"
+          className="mt-1 block min-h-[44px] w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
+          maxLength={SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH} required
+          value={reason} onChange={e => onReasonChange(e.target.value)} />
+      </label>
+      <div className="flex items-center justify-between border-t border-neutral-200 pt-3 dark:border-neutral-800">
+        <span className="text-sm font-medium">Amount due</span>
+        <strong className="text-lg tabular-nums">{formatMoney(0, currency)}</strong>
+      </div>
+      <p className="text-xs text-neutral-600 dark:text-neutral-400">No payment will be taken.</p>
     </fieldset>
   );
 }

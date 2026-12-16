@@ -54,6 +54,7 @@ export interface CheckoutRequest {
   existing?: ExistingCheckoutState;
   nowSeconds?: number;
   attemptId?: string;
+  country?: "CA" | "US";
   generation?: number;
   restart?: { id: string; customer: string };
   returnPaths?: { success: string; cancel: string };
@@ -131,7 +132,7 @@ export async function createSubscriptionCheckout(
   const refusal = priceRefusal(price, priceId, plan);
   if (refusal) return { ok: false, reason: refusal };
 
-  const metadata = { hone_user_id: req.user.id, hone_plan: planKey, ...(req.restart ? { hone_restart_id: req.restart.id } : {}), ...(req.attemptId ? { hone_attempt_id: req.attemptId } : {}) };
+  const metadata = { hone_user_id: req.user.id, hone_plan: planKey, ...(req.restart ? { hone_restart_id: req.restart.id } : {}), ...(req.attemptId ? { hone_attempt_id: req.attemptId } : {}), ...(req.country ? { hone_payment_country: req.country } : {}) };
   let session: { id: string; url: string | null };
   try {
     session = await req.client.createCheckoutSession({

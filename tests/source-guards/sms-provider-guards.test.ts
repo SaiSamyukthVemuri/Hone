@@ -39,9 +39,7 @@ function code(rel: string): string {
     .join("\n");
 }
 
-// ---------------------------------------------------------------------------
 // 1. Server-only boundary
-// ---------------------------------------------------------------------------
 
 describe("the provisioning boundary is server-only", () => {
   it.each([TWILIO_ADAPTER, FAKE_ADAPTER, PROVIDER_TYPES, PROVIDER_INDEX, ORCHESTRATION, STORE])(
@@ -53,9 +51,7 @@ describe("the provisioning boundary is server-only", () => {
 
 });
 
-// ---------------------------------------------------------------------------
 // 2. LOG_SECRET_NEGATIVE_CONTROL
-// ---------------------------------------------------------------------------
 
 describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
   it("the adapter emits no logs at all", () => {
@@ -112,29 +108,19 @@ describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // 3. One boundary, no SDK, no scattered REST calls
-// ---------------------------------------------------------------------------
 
 describe("provider calls live in exactly one place", () => {
 
   it("nothing outside an allowlisted adapter names a Twilio host", () => {
     // Three files may name a Twilio host. Anything else means a REST call has
     // escaped a boundary into an action, a component or a route.
-    //
-    // `verify` WAS MISSING FROM THIS ALTERNATION AND THAT WAS A REAL HOLE, found
-    // while designing WAIT B2b-2 rather than by this guard. The alternation named
-    // api/messaging/lookups, so `https://verify.twilio.com` was invisible to it:
-    // the Verify adapter would have satisfied this test by accident, and so would
-    // a Verify call that escaped into an action or a route. The most relevant
-    // boundary file in the newest lane was the one file the boundary guard did not
-    // police. A host allowlist that enumerates SUBDOMAINS has this failure mode
-    // every time Twilio grows a product, which is why the fix widens the
-    // alternation AND this comment says what to do next time.
+    // Constraint: the host alternation enumerates SUBDOMAINS, so it must grow with every Twilio product (a missing
+    // `verify` once let a Verify call pass this guard).
     const allowed = new Set([
       TWILIO_ADAPTER,
       "lib/sms/twilio.ts",
-      // WAIT B2b-2. The possession-proof boundary, whose own guards live in
+      // The possession-proof boundary, whose own guards live in
       // tests/source-guards/mobile-verification-provider-guards.test.ts.
       "lib/waitlist/mobile-verification/twilio-verify-provider.ts",
     ]);
@@ -178,9 +164,7 @@ describe("provider calls live in exactly one place", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // 4. Fail-closed parsing
-// ---------------------------------------------------------------------------
 
 describe("provider responses are parsed fail-closed", () => {
   it("SID shapes are validated before anything is trusted", () => {
@@ -217,9 +201,7 @@ describe("provider responses are parsed fail-closed", () => {
 
 });
 
-// ---------------------------------------------------------------------------
 // 5. PROVIDER_IDS_BROWSER_SUPPLIED
-// ---------------------------------------------------------------------------
 
 describe("browser-supplied provider identifiers are never authority", () => {
   it("the orchestration input carries no SID and no claim key", () => {
@@ -262,9 +244,7 @@ describe("browser-supplied provider identifiers are never authority", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // 6. Fake by default
-// ---------------------------------------------------------------------------
 
 describe("live provisioning is opt-in", () => {
   it("credentials alone do not arm the real adapter", () => {

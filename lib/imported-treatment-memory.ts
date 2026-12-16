@@ -65,8 +65,6 @@ export type ImportBatchView = {
 
 const DEFAULT_MEMORY_CAP = 200;
 const MEMORY_SCAN_CAP = 1000;
-const DEFAULT_BATCH_CAP = 100;
-
 function toView(row: ImportedTreatmentMemory): ImportedMemoryView {
   const dateLabel =
     row.occurred_on ??
@@ -174,29 +172,4 @@ export async function getImportedTreatmentMemoriesForClient(
     (data ?? []) as unknown as ImportedTreatmentMemory[],
     { includeVoided: options.includeVoided, limit: options.limit ?? DEFAULT_MEMORY_CAP },
   );
-}
-
-const BATCH_COLUMNS =
-  "id, studio_id, source_type, source_system, source_label, row_count, " +
-  "created_by, created_at, completed_at, voided_at, voided_by, void_reason, " +
-  "updated_at";
-
-export async function getImportBatchesForStudio(
-  studioId: string,
-  options: { includeVoided?: boolean; limit?: number } = {},
-): Promise<ImportBatchView[]> {
-  if (!studioId) return [];
-  const limit = options.limit ?? DEFAULT_BATCH_CAP;
-  const supabase = await createClient();
-  let query = supabase
-    .from("import_batches")
-    .select(BATCH_COLUMNS)
-    .eq("studio_id", studioId);
-  if (!options.includeVoided) {
-    query = query.is("voided_at", null);
-  }
-  const { data } = await query
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  return ((data ?? []) as unknown as ImportBatch[]).map(toImportBatchView);
 }

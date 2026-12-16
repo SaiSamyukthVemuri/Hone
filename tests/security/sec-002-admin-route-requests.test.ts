@@ -112,6 +112,10 @@ function rlsClient() {
   return {
     auth: {
       getUser: async () => ({ data: { user: h.user }, error: null }),
+      getClaims: async () => ({
+        data: h.user ? { claims: { sub: h.user.id, email: h.user.email } } : null,
+        error: null,
+      }),
     },
     from: () => query,
   };

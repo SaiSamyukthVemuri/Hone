@@ -8,12 +8,21 @@ import { cx } from "@/components/ui/control-base";
 import { spinnerClasses } from "@/components/ui/spinner";
 import {
   groupResults,
+  sanitizeQuery,
   SEARCH_MIN_CHARS,
   type SearchResult,
 } from "@/lib/search/global-search";
+import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete";
 
-export function GlobalSearch({ variant }: { variant: "desktop" | "mobile" }) {
+export function GlobalSearch({
+  variant,
+  role,
+}: {
+  variant: "desktop" | "mobile";
+  role: string;
+}) {
   const [open, setOpen] = useState(false);
+  const setupComplete = useGettingStartedCompleteOnOpen(open, role === "owner");
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -140,7 +149,12 @@ export function GlobalSearch({ variant }: { variant: "desktop" | "mobile" }) {
     </span>
   );
 
-  const groups = groupResults(results);
+  const shortcutsOnly = sanitizeQuery(query).length < SEARCH_MIN_CHARS;
+  const groups = groupResults(
+    setupComplete && shortcutsOnly
+      ? results.filter((r) => r.href !== "/getting-started")
+      : results,
+  );
   const panel = open && (
     <div
       className={

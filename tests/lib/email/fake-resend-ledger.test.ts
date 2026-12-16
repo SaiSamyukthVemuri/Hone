@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 import {
   createFakeResendTransport,
   fakeResendLedgerPath,
@@ -11,7 +11,7 @@ let dir: string;
 let file: string;
 const saved = { ...process.env };
 beforeEach(() => {
-  dir = mkdtempSync(path.join(os.tmpdir(), "hone-resend-ledger-test-"));
+  dir = makeTmpDir("hone-resend-ledger-test-");
   file = path.join(dir, "ledger.jsonl");
 });
 afterEach(() => {

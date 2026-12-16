@@ -10,7 +10,10 @@
     "supabase/migrations/0407_release_hone_checkout_generation.sql",
     "supabase/migrations/0413_studio_signup_alerts.sql",
     "supabase/migrations/0424_paid_signup_one_studio_rules.sql",
-    "supabase/migrations/0430_paid_signup_another_studio_and_period_end_cancel.sql"
+    "supabase/migrations/0430_paid_signup_another_studio_and_period_end_cancel.sql",
+    "supabase/migrations/0437_paid_signup_team_invitations_and_page_review.sql"
   ],
-  "release_receipt": "01-ops/1878-release-receipt.json"
+  "release_receipt": "01-ops/1878-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Migration 0437 requires apply before the app ships. The 2026-12-13 Stripe batch record attests that production applied and verified the exact migration bytes carried here."
 }

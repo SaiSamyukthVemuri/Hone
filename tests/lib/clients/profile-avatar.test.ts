@@ -16,7 +16,7 @@ describe("initials avatar", () => {
   });
 });
 const FORBIDDEN =
-  /\b0275\b|identification[_ -]?(photo|image)|id[_-]photo|portrait|ClientPortrait|PortraitControl|signedClientPortraitUrl|clientPortraitEnabled|portrait_image_id/i;
+  /\b0275\b|identification[_ -]?(photo|image)|\bid[_-]photo|portrait|ClientPortrait|PortraitControl|signedClientPortraitUrl|clientPortraitEnabled|portrait_image_id/i;
 function walk(dir: string, out: string[] = []): string[] {
   if (!existsSync(dir)) return out;
   for (const name of readdirSync(dir)) {

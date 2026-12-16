@@ -1,5 +1,6 @@
 "use server";
 
+import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
@@ -41,6 +42,8 @@ import {
   type PaymentRefundResult,
 } from "@/lib/billing/payment-refund";
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
+import { loadAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
+import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 
 export type PrepareSessionPaymentResult =
   | { ok: true; attemptId: string }
@@ -72,6 +75,12 @@ const CURRENCY_UNVERIFIED_ERROR =
   "The currency of this charge could not be verified, so it was not run. Refresh the page and try again.";
 const DUPLICATE_ATTEMPT_ERROR =
   "A session payment attempt is already prepared for this session.";
+const TAXED_TOTAL_TOO_LARGE_ERROR =
+  "With tax added, this total is above the supported session-payment limit. Nothing was prepared.";
+const TAXED_VISIT_BILLED_ERROR =
+  "This visit has a bill, which already includes its tax. Take the card payment from the visit's bill. Nothing was prepared.";
+const TAXED_EXCEEDS_OWED_ERROR =
+  "This is more than the recorded balance before tax, and tax is added on top. Enter the balance before tax, or correct the recorded balance first. Nothing was prepared.";
 
 function logInternal(event: string, detail: unknown) {
   try {
@@ -157,6 +166,12 @@ export async function prepareSessionPaymentChargeAction(
         error: SETTLED_EXTERNALLY_ERROR,
       };
     }
+    const cardGuard = await checkAppointmentCardMoney({
+      studioId, appointmentId, sessionId, livemode: inferStripeLivemode(), countPrepared: true,
+    });
+    if (cardGuard !== "clear") {
+      return { ok: false, error: cardGuard === "unavailable" ? CARD_GUARD_UNAVAILABLE_ERROR : CARD_MONEY_ELSEWHERE_ERROR };
+    }
   }
 
   const priced = await getAuthoritativeSessionPaymentAmount({
@@ -206,6 +221,48 @@ export async function prepareSessionPaymentChargeAction(
   }
 
   const admin = createAdminClient();
+  const saleTax = await loadAppointmentSaleTax(admin, studioId, appointmentId);
+  if (saleTax.kind === "refused") {
+    return { ok: false, error: saleTax.message };
+  }
+  if (saleTax.kind === "taxed") {
+    const { data: taxedRows, error: taxedErr } = await admin.rpc("create_taxed_session_charge_attempt", {
+      p_studio_id: studioId,
+      p_client_id: clientId,
+      p_appointment_id: appointmentId,
+      p_session_id: sessionId,
+      p_practitioner_id: practitionerId,
+      p_subtotal_cents: decision.amountCents,
+      p_currency: eligibility.jurisdiction.currency,
+      p_client_payment_method_id: eligibility.card.id,
+      p_card_authorization_signature_id: eligibility.cardAuthorization.signatureId,
+      p_stripe_account_id: eligibility.stripeAccountId,
+      p_stripe_customer_id: eligibility.stripeCustomerId,
+      p_stripe_payment_method_id: eligibility.stripePaymentMethodId,
+      p_stripe_livemode: inferStripeLivemode(),
+      p_internal_note: decision.internalNote,
+    });
+    if (taxedErr) {
+      if ((taxedErr as { code?: string }).code === "23505") {
+        return { ok: false, error: DUPLICATE_ATTEMPT_ERROR };
+      }
+      logInternal("session_payment_prepare_taxed_failed", { code: dbErrorCode(taxedErr), sessionId });
+      return { ok: false, error: TAX_UNAVAILABLE_MESSAGE };
+    }
+    const taxed = (Array.isArray(taxedRows) ? taxedRows[0] : taxedRows) as
+      | { result?: string; attempt_id?: string | null }
+      | null
+      | undefined;
+    if (taxed?.result === "created" && taxed.attempt_id) {
+      revalidatePath(`/clients/${clientId}/sessions/${sessionId}`);
+      return { ok: true, attemptId: taxed.attempt_id };
+    }
+    if (taxed?.result === "tax_timezone_missing") return { ok: false, error: TAX_TIMEZONE_MISSING_MESSAGE };
+    if (taxed?.result === "amount_too_large") return { ok: false, error: TAXED_TOTAL_TOO_LARGE_ERROR };
+    if (taxed?.result === "visit_billed") return { ok: false, error: TAXED_VISIT_BILLED_ERROR };
+    if (taxed?.result === "exceeds_owed_balance") return { ok: false, error: TAXED_EXCEEDS_OWED_ERROR };
+    return { ok: false, error: TAX_UNAVAILABLE_MESSAGE };
+  }
   const { data: inserted, error: insertErr } = await admin
     .from("payment_charge_attempts")
     .insert({
@@ -244,6 +301,102 @@ export async function prepareSessionPaymentChargeAction(
   revalidatePath(`/clients/${clientId}/sessions/${sessionId}`);
 
   return { ok: true, attemptId: inserted.id };
+}
+
+export type CancelReadySessionPaymentResult =
+  | { ok: true; previousAmountCents: number }
+  | { ok: false; error: string };
+
+const CHANGE_AMOUNT_CANCEL_REASON =
+  "Cancelled before charging so the owner could change the amount.";
+const CHANGE_AMOUNT_ALREADY_CANCELLED_ERROR =
+  "This prepared payment was already cancelled, so nothing was charged. Refresh to prepare it again.";
+const CHANGE_AMOUNT_CHARGE_STARTED_ERROR =
+  "This payment's charge has already started, so its amount can no longer be changed. Refresh to see its current state.";
+const CHANGE_AMOUNT_UNAVAILABLE_ERROR =
+  "This prepared payment can no longer be changed here. Refresh to see its current state.";
+
+// Constraint: only ready -> cancelled, like the settlement retire and fee cancel; never a money column.
+export async function cancelReadySessionPaymentAction(
+  formData: FormData,
+): Promise<CancelReadySessionPaymentResult> {
+  let practitionerId: string;
+  let studioId: string;
+  try {
+    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+    if (practitioner.role !== "owner") {
+      logInternal("session_payment_amount_change_denied_not_owner", {
+        studioId: studio.id,
+        practitionerId: practitioner.id,
+      });
+      return { ok: false, error: OWNER_ONLY_AMOUNT_ERROR };
+    }
+    practitionerId = practitioner.id;
+    studioId = studio.id;
+  } catch (err) {
+    logInternal("session_payment_cancel_ready_auth_failed", { errorClass: thrownErrorClass(err) });
+    return { ok: false, error: NOT_AUTHORIZED_ERROR };
+  }
+
+  const attemptId = strOrEmpty(formData.get("attempt_id"));
+  const clientId = strOrEmpty(formData.get("client_id"));
+  const sessionId = strOrEmpty(formData.get("session_id"));
+  if (!attemptId) {
+    return { ok: false, error: GENERIC_PRACTITIONER_ERROR };
+  }
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("payment_charge_attempts")
+    .update({
+      status: "cancelled",
+      cancelled_at: new Date().toISOString(),
+      cancelled_by_practitioner_id: practitionerId,
+      cancelled_reason: CHANGE_AMOUNT_CANCEL_REASON,
+    })
+    .eq("id", attemptId)
+    .eq("studio_id", studioId)
+    .eq("charge_reason", "session_payment")
+    .eq("status", "ready")
+    .is("stripe_payment_intent_id", null)
+    .is("charged_at", null)
+    .is("visit_bill_id", null)
+    .select("id, amount_cents, subtotal_cents")
+    .maybeSingle();
+  if (error) {
+    logInternal("session_payment_cancel_ready_update_failed", {
+      code: dbErrorCode(error),
+      attemptId,
+    });
+    return { ok: false, error: GENERIC_PRACTITIONER_ERROR };
+  }
+  if (!data) {
+    const { data: current, error: currentErr } = await admin
+      .from("payment_charge_attempts")
+      .select("status, stripe_payment_intent_id, charged_at")
+      .eq("id", attemptId)
+      .eq("studio_id", studioId)
+      .maybeSingle();
+    if (currentErr) return { ok: false, error: CHANGE_AMOUNT_UNAVAILABLE_ERROR };
+    const row = current as { status?: string; stripe_payment_intent_id?: string | null; charged_at?: string | null } | null;
+    if (row && (row.stripe_payment_intent_id || row.charged_at || row.status === "pending_stripe" || row.status === "succeeded")) {
+      return { ok: false, error: CHANGE_AMOUNT_CHARGE_STARTED_ERROR };
+    }
+    if (row?.status === "cancelled") return { ok: false, error: CHANGE_AMOUNT_ALREADY_CANCELLED_ERROR };
+    return { ok: false, error: CHANGE_AMOUNT_UNAVAILABLE_ERROR };
+  }
+
+  if (clientId && sessionId) {
+    revalidatePath(`/clients/${clientId}/sessions/${sessionId}`);
+  } else {
+    revalidatePath("/clients");
+  }
+  return {
+    ok: true,
+    previousAmountCents:
+      (data as { amount_cents: number; subtotal_cents: number | null }).subtotal_cents ??
+      (data as { amount_cents: number }).amount_cents,
+  };
 }
 
 export type ExecuteSessionPaymentResult =

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-// HON-58 source contract: saveLegalIdentityAction must put EVERY loaded name part into the compare of its conditional
+// Source contract: saveLegalIdentityAction must put EVERY loaded name part into the compare of its conditional
 // UPDATE, so dropping one (which would turn a part into a blind overwrite) goes red. The DB tests re-type the statement, so
 // this is what ties them to the action's real code. Spelling-based, not proof.
 

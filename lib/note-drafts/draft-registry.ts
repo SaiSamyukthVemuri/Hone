@@ -52,6 +52,7 @@ function enterScope(scope: string): void {
 function createEntry(key: NoteDraftKey, restored: StoredNoteDraft | null, actions: DraftActions): DraftEntry {
   const entry: DraftEntry = { key, writer: crypto.randomUUID(), scope: actions.scope, actions, saver: undefined as unknown as DraftSaver, busy: false, busyListeners: new Set(), discardRun: null };
   entry.saver = new DraftSaver({
+    kind: key.kind,
     initialRevision: restored?.revision ?? 0,
     generation: restored?.generation,
     onState: () => undefined,
@@ -183,10 +184,6 @@ export function latestDraft(key: NoteDraftKey, fromServer: StoredNoteDraft | nul
   const latest = entry.saver.latestFields();
   if (!latest) return null;
   return { fields: latest, revision: entry.saver.currentRevision(), savedAt: entry.saver.snapshot().savedAt ?? server?.savedAt ?? null, unsaved: false };
-}
-
-export function settleKey(key: NoteDraftKey, scope: string): void {
-  peekEntry(key, scope)?.saver.settle();
 }
 
 export function endIdentity(): void {

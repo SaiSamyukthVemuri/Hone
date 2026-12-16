@@ -55,6 +55,7 @@ const RESTRICTED_SETTINGS = [
   "/settings/studio/details",
   "/settings/payments/setup",
   "/settings/payments/fees",
+  "/settings/payments/taxes",
 ];
 
 const RESTRICTED_BUSINESS = [
@@ -137,7 +138,7 @@ for (const { name, viewport, touch } of VIEWPORTS) {
       await loginByMagicLink(page, member.email);
       for (const url of RESTRICTED_SETTINGS) {
         await page.goto(url);
-        await expect(page, url).toHaveURL(new RegExp(`${url.replace(/\//g, "\\/")}$`));
+        await expect(page, url).toHaveURL(new RegExp(`${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
         await expect(page.getByTestId("owner-only-denied"), url).toBeVisible();
         await expect(page.getByRole("heading", { name: "This page is for the studio owner" }), url).toBeVisible();
       }
@@ -145,7 +146,7 @@ for (const { name, viewport, touch } of VIEWPORTS) {
       await shot(page, `${name}-practitioner-intake-preview-refused`);
       for (const url of RESTRICTED_BUSINESS) {
         await page.goto(url);
-        await expect(page, url).toHaveURL(new RegExp(`${url.replace(/\//g, "\\/")}$`));
+        await expect(page, url).toHaveURL(new RegExp(`${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
         await expect(page.getByText(/Only (the )?studio owners? can see/), url).toBeVisible();
       }
     });

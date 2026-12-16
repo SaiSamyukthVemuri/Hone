@@ -43,7 +43,7 @@ export const DRAFT_COPY = {
   discard: "Discard draft",
   discardConfirmTitle: "Discard this draft?",
   discardConfirmBody: "This draft can no longer be saved or kept anywhere else. Copy your text first if you need it.",
-  latestDraftPointer: "There's also a saved draft for the latest note — use Revise to open it.",
+  latestDraftPointer: "There's also a saved draft for the latest note. Use Revise to open it.",
   olderNote: "A draft for an older note was found",
   budgetFound: "A saved draft of this budget was found. Reload the page to edit it.",
   discardFailed: "Couldn't discard the draft. It is still saved.",
@@ -58,7 +58,7 @@ export function draftSavedLabel(hhmm: string): string {
 export function draftRestoredLabel(hhmm: string): string {
   return `Draft restored (saved ${hhmm})`;
 }
-export const DRAFT_MAYBE_SAVED = "This draft may already be saved — check the notes below before saving.";
+export const DRAFT_MAYBE_SAVED = "This draft may already be saved. Check the notes below before saving.";
 export function draftMatchesSavedLabel(hhmm: string): string {
   return `This matches a note you saved at ${hhmm}. Discard this draft?`;
 }

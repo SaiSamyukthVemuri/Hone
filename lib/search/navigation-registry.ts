@@ -818,6 +818,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Subscription appears in Settings for an owner with an eligible software subscription.",
   },
   {
+    route: "/settings/payments/taxes",
+    reason: "Tax settings are available only to owners in the studio taxes rollout. Global Search cannot check that rollout, so use the gated Payments navigation.",
+  },
+  {
     route: "/clients/groups",
     reason: "A removed feature: the route only redirects to the Clients directory, so it is never offered as a destination.",
   },
@@ -828,6 +832,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   {
     route: "/financials/analytics/clients",
     reason: "The owner-only Clients tab of Analytics is reached from the Overview tab strip, never searched. It lists clients by name, so it must never become discoverable through Global Search.",
+  },
+  {
+    route: "/financials/analytics/sources",
+    reason: "The owner-only Sources tab of Analytics is reached from the Analytics tab strip, never searched. It reports bookings and money by referral source, so it must not become discoverable through Global Search.",
   },
   {
     route: "/financials/analytics/waitlist",

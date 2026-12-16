@@ -255,7 +255,7 @@ export async function bookAppointmentForClientAction(
       );
       return {
         ok: false,
-        error: "That time is no longer available. Please choose another time.",
+        error: "This time overlaps another appointment or a block. Choose a different time.",
         code: "slot_taken",
       };
     }

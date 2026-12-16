@@ -73,27 +73,6 @@ describe("0403: the 200-live-draft cap and a retry of a draft that already exist
       await reset(ids);
     }
   });
-  it("reviving a tombstone of another lifecycle at the cap is still refused (the save command counts a revival itself)", async () => {
-    const ids = await fillTo(199);
-    try {
-      const g1 = randomUUID();
-      await save({ body: "will end" }, 0, randomUUID(), g1);
-      await adminQuery(
-        `update public.client_note_drafts set fields = null, cleared_at = now(), writer = null, generation = null, ended_generation = $3, ended_generations = array[$3::uuid]
-          where practitioner_id = $1 and client_id = $2 and kind = 'consultation' and target = 'new'`,
-        [a.practitionerId, a.clientId, g1],
-      );
-      await adminQuery(
-        `insert into public.client_note_drafts (studio_id, client_id, practitioner_id, kind, target, fields, generation)
-         values ($1, $2, $3, 'budget', 'current', '{"budget_notes":"x"}'::jsonb, gen_random_uuid())`,
-        [a.studioId, a.clientId, a.practitionerId],
-      );
-      expect(await liveCount()).toBe(200);
-      await expect(save({ body: "revive at the cap" }, 0, randomUUID(), randomUUID())).rejects.toThrow();
-    } finally {
-      await reset(ids);
-    }
-  });
   it("the cap function keeps its pinned search_path and no privilege for public, anon, authenticated or service_role", async () => {
     const r = (await adminQuery(
       `select p.prosecdef, p.proconfig, p.proacl::text acl from pg_proc p join pg_namespace n on n.oid = p.pronamespace

@@ -1,4 +1,5 @@
 import { clientPreheader, withPreheader, withTextPreheader } from "@/lib/email/preheader";
+import { escapeHtml } from "@/lib/email/escape-html";
 
 export type WaitlistRecipientProofEmailInput = {
   studioName: string;
@@ -24,15 +25,6 @@ export function minutesPhrase(minutes: number): string {
   return whole === 1 ? "1 minute" : `${whole} minutes`;
 }
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 export function buildWaitlistRecipientProofEmail(
   input: WaitlistRecipientProofEmailInput,
 ): WaitlistRecipientProofEmail {
@@ -51,7 +43,7 @@ export function buildWaitlistRecipientProofEmail(
     `Your confirmation code is ${code}\n\n` +
     `The code expires in ${ttl} and can be used once. ` +
     `If you asked for a new code, any earlier code has already stopped working.\n\n` +
-    `If you did not ask for this, you can ignore this email — nothing will ` +
+    `If you did not ask for this, you can ignore this email. Nothing will ` +
     `happen without the code.\n\n` +
     `${studio} via Hone\n`;
 
@@ -81,7 +73,7 @@ export function buildWaitlistRecipientProofEmail(
           The code expires in ${ttlH} and can be used once. If you asked for a new code, any earlier code has already stopped working.
         </td></tr>
         <tr><td style="padding:12px 0 24px 0; font-family:-apple-system, system-ui, sans-serif; font-size:13px; line-height:1.65; color:#6B6B6B;">
-          If you did not ask for this, you can ignore this email — nothing will happen without the code.
+          If you did not ask for this, you can ignore this email. Nothing will happen without the code.
         </td></tr>
         <tr><td style="padding-top:24px; border-top:1px solid #E5E2DA; font-family:-apple-system, system-ui, sans-serif; font-size:11px; letter-spacing:0.15em; text-transform:uppercase; color:#6B6B6B;">
           ${studioH} via Hone

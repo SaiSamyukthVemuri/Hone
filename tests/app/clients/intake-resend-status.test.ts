@@ -132,9 +132,13 @@ describe("smart status UI on the resend card", () => {
   });
   it("both surfaces compute + pass the status", () => {
     expect(PAGE).toMatch(/status=\{computeIntakeLinkStatus\(intake, Date\.now\(\)\)\}/);
-    expect(OVERVIEW).toMatch(/status=\{computeIntakeLinkStatus\(intake, Date\.now\(\)\)\}/);
+    // The profile's Health block moved into HealthTab; it receives page.tsx's request-time Date.now() as nowMs.
+    const HEALTH = read("app/(app)/clients/[id]/_profile/tabs/HealthTab.tsx");
+    expect(HEALTH).toMatch(/status=\{computeIntakeLinkStatus\(intake, nowMs\)\}/);
+    expect(OVERVIEW).toMatch(/const visitNowMs = Date\.now\(\);/);
+    expect(OVERVIEW).toMatch(/<HealthTab[\s\S]*?nowMs=\{visitNowMs\}/);
     expect(PAGE).toMatch(/linkMaybeExpired=/);
-    expect(OVERVIEW).toMatch(/linkMaybeExpired=/);
+    expect(HEALTH).toMatch(/linkMaybeExpired=/);
   });
 });
 const issue = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, inserts: [] as Array<Record<string, unknown>> }));

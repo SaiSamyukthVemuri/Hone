@@ -57,6 +57,7 @@ import {
 } from "@/lib/email/send-appointment";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
+import { isTextablePhone, SMS_CA_US_ONLY } from "@/lib/sms/phone";
 import { normalizePhoneForMatch } from "@/lib/sms/twilio";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
 import {
@@ -310,6 +311,8 @@ export type PublicBookResult =
       startsAt?: string;
     };
 
+const PUBLIC_BOOKING_SMS_CA_US_ONLY = `${SMS_CA_US_ONLY} Enter one, or untick the text message option.`;
+
 export async function publicBookAppointmentAction(formData: FormData): Promise<PublicBookResult> {
   const slug = trimmed(formData.get("slug"));
   const serviceId = trimmed(formData.get("service_id"));
@@ -351,6 +354,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     return { ok: false, error: "Enter a valid email address." };
   if (!phone) {
     return { ok: false, error: "Please enter a phone number." };
+  }
+  if (smsConsent && !isTextablePhone(phone)) {
+    return { ok: false, error: PUBLIC_BOOKING_SMS_CA_US_ONLY };
   }
 
   const bookGate = await limitPublicBooking({

@@ -115,7 +115,7 @@ async function seedCase(
   blockFirstDays: number | "all",
 ): Promise<void> {
   const studio = await seedStudio(`booknext-${key.toLowerCase()}`);
-  const slug = `booknext-${key.toLowerCase()}-${studio.studioId.slice(0, 8)}`;
+  const slug = `booknext-${key.toLowerCase().replace(/_/g, "-")}-${studio.studioId.slice(0, 8)}`;
   await adminQuery(
     `update public.studios
         set slug = $2,

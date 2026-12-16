@@ -7,6 +7,14 @@ import { selectBrowserGroups, specsForGroups, BROWSER_GROUPS, EXTENDED } from ".
 // CI-SELECT-01. lib/machines/**, components/machines/** and the Settings -> Machines page select the `sessions` group instead of falling to the
 // unattributed extended fail-safe. This file proves the mapping by SELECTION and by the real IMPORT GRAPH, so it cannot narrow coverage as the
 // code grows.
+// legacy-machine and profile-contract were excluded first. HON-69 added the
+// rest: the client profile reads machine readings for its last-treatment and
+// intelligence cards through the session page's reader, so the client page
+// (unattributed, extended) now reaches them too.
+const CLIENT_PAGE_MACHINE_MODULES = [
+  "lib/machines/legacy-machine.ts", "lib/machines/profile-contract.ts", "lib/machines/apilus-3g.ts", "lib/machines/capture-chronology.ts", "lib/machines/catalogue.ts", "lib/machines/charting.ts", "lib/machines/display-name.ts", "lib/machines/entry-policy.ts", "lib/machines/machine-queries.ts", "lib/machines/profile-machine-setups.ts", "lib/machines/recorded-summary.ts", "lib/machines/save-attempt.ts", "lib/machines/selection.ts", "lib/machines/slice-gate.ts", "lib/machines/validate-reading.ts", "lib/machines/xcell-pur.ts",
+];
+
 type Sel = { groups: string[]; extended: boolean; reason: string };
 const sel = (...files: string[]) => selectBrowserGroups(files) as Sel;
 
@@ -28,8 +36,11 @@ describe("machines code selects its own group, not the whole suite", () => {
     }
   });
 
-  it("FAIL-SAFE: the two machine modules the client page and the export also import stay unattributed, so they still run extended", () => {
-    for (const f of ["lib/machines/legacy-machine.ts", "lib/machines/profile-contract.ts"]) {
+  it("FAIL-SAFE: the machine modules the client page and the export also import stay unattributed, so they still run extended", () => {
+    for (const f of CLIENT_PAGE_MACHINE_MODULES) {
+      // charting.ts is attributed by its NAME (/charting/ -> sessions), not by
+      // this directory rule, so it cannot fall back to extended here.
+      if (f === "lib/machines/charting.ts") continue;
       expect(sel(f).extended, f).toBe(true);
       expect(sel(f).groups, f).toEqual([EXTENDED]);
     }
@@ -84,7 +95,7 @@ describe("the mapping is proved against the real import graph", () => {
     return [...routes];
   };
   const mapped = files.filter(
-    (f) => (/^lib\/machines\//.test(f) && !/^lib\/machines\/(legacy-machine|profile-contract)\.ts$/.test(f)) || /^components\/machines\//.test(f),
+    (f) => (/^lib\/machines\//.test(f) && !CLIENT_PAGE_MACHINE_MODULES.includes(f)) || /^components\/machines\//.test(f),
   );
 
   it("finds the mapped files (the walk is not vacuous)", () => {
@@ -103,8 +114,8 @@ describe("the mapping is proved against the real import graph", () => {
     expect(offenders, "a route that is NOT covered by the sessions group now imports a mapped machines file: map it, or take the file out of the rule").toEqual([]);
   });
 
-  it("the two excluded modules really do reach a route that no group covers (the exclusion is still needed)", () => {
-    for (const f of ["lib/machines/legacy-machine.ts", "lib/machines/profile-contract.ts"]) {
+  it("each excluded module really does reach a route that no group covers (the exclusion is still needed)", () => {
+    for (const f of CLIENT_PAGE_MACHINE_MODULES) {
       expect(routesReaching(f).some((r) => sel(r).extended), f).toBe(true);
     }
   });

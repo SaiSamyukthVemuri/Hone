@@ -76,8 +76,6 @@ describe("the real migrations", () => {
   });
 });
 
-// ---- the census itself, on synthetic SQL: each case is a shape the real files could take tomorrow ----------------------------------------------------
-
 const run = (...sqls: string[]) => buildCensus(sqls.map((sql, i) => ({ name: `${String(i + 1).padStart(4, "0")}_t.sql`, sql })));
 const fn = (name: string, body: string, args = "p uuid") => `create or replace function public.${name}(${args}) returns void language plpgsql as $$ begin ${body} end; $$;`;
 const direct = (c: Census) => appointmentCreationSurface(c).direct;

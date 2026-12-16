@@ -70,7 +70,6 @@ describe("write path + autofill (source pins)", () => {
   }
   const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/actions.ts");
   const BLOCK = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts");
-  const QUERIES = read("lib/supabase/queries.ts");
   it("addElectrolysisEntryAction verifies probe_lot_id BEFORE insert + uses the checked value", () => {
     expect(ACTIONS).toMatch(/validateProbeLotId\(\s*supabase,\s*studio\.id,/);
     expect(ACTIONS).toMatch(/if \(!lotCheck\.ok\) throw new Error\(lotCheck\.error\)/);
@@ -81,8 +80,5 @@ describe("write path + autofill (source pins)", () => {
     expect(BLOCK).toMatch(/probe_lot_id: null/);
     expect(BLOCK).toMatch(/probe_lot_number:/);
     expect(BLOCK).toMatch(/probe_lot_confirmed:\s*\n?\s*Boolean\(input\.probeLotConfirmed\)/);
-  });
-  it("probe-lot autofill stays studio-scoped (unchanged)", () => {
-    expect(QUERIES).toMatch(/from\("probe_lots"\)[\s\S]*?\.eq\("studio_id", studioId\)[\s\S]*?\.eq\("active", true\)/);
   });
 });

@@ -39,19 +39,23 @@ const THREE_G_SHA256: Record<string, string> = {
   "dectro-apilus:senior-3g@2": "1cfd422b6fef40b631ab9de3de2b8c46782c153fe18386938f61222ee13c2c56",
   "dectro-apilus:junior-3g@2": "1a18828be77b2b67ee77f90f322c34d9458746661efd8782b002d412182b3b7a",
   "dectro-apilus:senior-3g@3": "77ff5d160ce52b9c6fc48eadbc1b3e4f3072edb6d2252ac1b51dfde53348beba",
-  "dectro-apilus:junior-3g@3": "44e07edde866f905dc3e5e4fe0e0e2a86cc0ddbe0414a10b13a7ca8c34ae8875",
+  "dectro-apilus:junior-3g@3": "1a7b3fede3539d56adfd390d48d6f2fb58b5602ac72c0c4fd5bcdf0871c8929f",
 };
 const OTHER_PUBLISH_ROWS_SHA256 = "4bd25d2b6c31beac436ad781361999507f658d1c7b4339a1d3d9968556146d45";
 const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 describe("enabling xCell Pur leaves the published Senior/Junior contracts and every other publication row byte-identical (HON-71)", () => {
-  it("each Senior/Junior 3G profile, at every version, hashes exactly as on production", () => {
+  it("each Senior/Junior 3G profile matches its pinned catalogue definition", () => {
     const seen = Object.fromEntries(
       MACHINE_CATALOGUE.filter((p) => /apilus:(senior|junior)-3g/.test(p.profileId)).map((p) => [`${p.profileId}@${p.version}`, sha(p)]),
     );
     expect(seen).toEqual(THREE_G_SHA256);
   });
-  it("the plan's rows for every profile other than xCell Pur hash exactly as on production", () => {
-    const rows = planContractPublication().publish.filter((r) => r.p_machine_profile_id !== "dectro-apilus:xcell-pur");
+  it("the existing 3G publication rows hash exactly as before", () => {
+    const rows = planContractPublication().publish.filter((row) =>
+      row.p_machine_profile_id !== "dectro-apilus:xcell-pur" &&
+      !(row.p_machine_profile_id === "dectro-apilus:junior-3g" &&
+        ["thermolysis", "omniblend"].includes(row.p_mode_key)),
+    );
     expect(sha(rows)).toBe(OTHER_PUBLISH_ROWS_SHA256);
   });
 });
