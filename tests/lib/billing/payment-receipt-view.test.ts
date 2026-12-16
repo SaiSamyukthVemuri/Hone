@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import os from "node:os";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractPdfText } from "./helpers/pdf-text";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => h.deploymentLive }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
@@ -91,7 +91,7 @@ function seed(over: { attempt?: Record<string, unknown>; client?: Record<string,
 }
 beforeEach(() => {
   vi.resetModules();
-  dir = mkdtempSync(path.join(os.tmpdir(), "hone-receipt-view-"));
+  dir = makeTmpDir("hone-receipt-view-");
   ledgerFile = path.join(dir, "ledger.jsonl");
   for (const k of DEPLOY_SIGNALS) delete process.env[k];
   delete process.env.RESEND_API_KEY;
