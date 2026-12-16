@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 319,
+    "count": 321,
     "last": "0498_owner_tax_confirmation.sql",
-    "sha256": "90b2f5c88b76766645111617915f22aeb33dbabd8fc5fa8d002d57ddf95b2fd9"
+    "sha256": "d29be844e0d9dfd53b9e922629cc92da95f3dc9f34010f99d82b0e33039fa11a"
   },
   "public": {
     "tables": [
@@ -206,6 +206,7 @@
       "appointment_has_live_card_money",
       "appointment_participates_in_capacity",
       "appointment_quoted_amount_cents",
+      "appointment_sale_tax_rate",
       "appointment_settlement_lock_key",
       "appointment_settlements_append_only",
       "appointment_settlements_currency_from_jurisdiction",
@@ -330,6 +331,7 @@
       "create_recurring_break_rule_and_materialize",
       "create_session_block_with_areas",
       "create_studio_tax",
+      "create_taxed_session_charge_attempt",
       "create_treatment_image_metadata",
       "create_waitlist_invitation_batch",
       "create_waitlist_public_appointment",
@@ -764,6 +766,7 @@
       "validate_public_booking_slot_v2",
       "validate_public_reschedule_slot",
       "validate_schedule_scope",
+      "visit_bill_reduction_tax",
       "visit_bill_supersede",
       "visit_bills_guard",
       "visit_card_money_elsewhere",
