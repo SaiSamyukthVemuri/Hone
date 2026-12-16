@@ -1,3 +1,5 @@
+export const TEXTING_INCLUDED_COPY = "Appointment texting is included in your Hone plan.";
+
 export const PICKER_CONSENT_VERSION = "sms_sender_owner_consent_v2";
 export const PICKER_CONSENT_WORDING = {
   testText: "Send one test text from this number to the mobile number I entered, which is my own. Message and data rates may apply.",
@@ -41,8 +43,6 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
     return `Number set up and test text sent. ${WAITING_FOR_APPROVAL[texting]}`;
   }
   switch (outcome.reason) {
-    case "pricing_not_confirmed":
-      return "Pricing is not yet confirmed, so numbers cannot be set up yet. Nothing was set up.";
     case "consent_record_failed":
       return "Your confirmation could not be saved, so nothing was set up. Try again.";
     case "identity_invalid":
