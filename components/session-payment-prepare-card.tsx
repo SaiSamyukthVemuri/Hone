@@ -49,6 +49,7 @@ import { PaymentSummaryCard } from "@/components/payment/payment-summary-card";
 import { ReceiptStatus } from "@/components/payment/receipt-status";
 import { TechnicalPaymentDetails } from "@/components/payment/technical-payment-details";
 import { AppointmentSettlementControls } from "@/components/appointment-settlement-controls";
+import { formatSaleTaxLine, saleTaxBreakdown, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
 
 type PrepareResult =
@@ -150,6 +151,7 @@ export function SessionPaymentPrepareCard({
   settledQuotedCents = null,
   settledSubtotalCents = null,
   settlementQuotedAmountCents = null,
+  saleTax = null,
   canRecordSettlement = true,
   visitBilled = false,
   billedMoney = null,
@@ -177,6 +179,7 @@ export function SessionPaymentPrepareCard({
   settledQuotedCents?: number | null;
   settledSubtotalCents?: number | null;
   settlementQuotedAmountCents?: number | null;
+  saleTax?: AppointmentSaleTax | null;
   canRecordSettlement?: boolean;
   visitBilled?: boolean;
   billedMoney?: VisitMoneySummary | null;
@@ -263,8 +266,9 @@ export function SessionPaymentPrepareCard({
   const [feeDraft, setFeeDraft] = useCheckoutFeeDraft(
     canOfferSettlement && isOwner && !settledMethod ? draftReference : null, initialFeeDraft,
   );
-  const outstanding = settledMethod === "still_owes" && settledAmountCents !== null && settledAmountCents > 0
-    ? settledAmountCents : null;
+  const outstandingBeforeTax = saleTax?.kind === "taxed" ? settledSubtotalCents ?? settledAmountCents : settledAmountCents;
+  const outstanding = settledMethod === "still_owes" && outstandingBeforeTax !== null && outstandingBeforeTax > 0
+    ? outstandingBeforeTax : null;
   useEffect(() => { onDraftObserved?.(feeDraft); });
   const formAmount = presentation.prepareFormAmount;
   const entryBasis = `${formAmount?.amountCents ?? ""}:${outstanding ?? ""}:${feeDraft ? "draft" : "local"}`;
@@ -312,6 +316,7 @@ export function SessionPaymentPrepareCard({
       onAmountChange={changeAmount}
       onReasonChange={changeReason}
       confirmWaiver={confirmWaiver}
+      saleTax={saleTax}
       sessionId={sessionId}
       eligibility={eligibleDetails}
       amount={presentation.prepareFormAmount}
@@ -436,6 +441,7 @@ export function SessionPaymentPrepareCard({
           settledAmountCents={settledAmountCents}
           settledQuotedCents={settledQuotedCents}
           settledSubtotalCents={settledSubtotalCents}
+          saleTax={saleTax}
           defaultAmountCents={
             presentation.prepareFormAmount?.amountCents ??
             settlementQuotedAmountCents
@@ -1476,6 +1482,7 @@ function PrepareForm({
   error,
   noChargeRequired,
   blockingReasons,
+  saleTax = null,
   onSubmit,
 }: {
   focusAmountOnMount?: boolean;
@@ -1492,6 +1499,7 @@ function PrepareForm({
   error: string | null;
   noChargeRequired: string | null;
   blockingReasons: string[];
+  saleTax?: AppointmentSaleTax | null;
   onSubmit: (formData: FormData) => void;
 }) {
   const amountInputRef = useRef<HTMLInputElement>(null);
@@ -1612,6 +1620,18 @@ function PrepareForm({
         >
           Adjusted from {formatCadFromCents(amount.amountCents)} to{" "}
           {formatCadFromCents(finalCents)}
+        </p>
+      )}
+
+      {saleTax?.kind === "taxed" && finalCents !== null && !isZero && formatSaleTaxLine(saleTaxBreakdown(finalCents, saleTax)) && (
+        <p data-testid="checkout-tax-breakdown" className="text-xs tabular-nums text-neutral-700 dark:text-neutral-300">
+          {formatSaleTaxLine(saleTaxBreakdown(finalCents, saleTax))}
+        </p>
+      )}
+
+      {saleTax?.kind === "refused" && (
+        <p data-testid="checkout-tax-refused" role="status" className="text-xs text-amber-800 dark:text-amber-300">
+          {saleTax.message}
         </p>
       )}
 
