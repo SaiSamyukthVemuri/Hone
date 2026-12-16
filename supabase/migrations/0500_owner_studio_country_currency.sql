@@ -20,7 +20,8 @@
 -- CHANGE (a row exists). Refused once the studio has any Stripe trace or any money row (an account's country is fixed
 -- and every money row already carries the studio's currency), refused while tax collection is on, and refused over
 -- configured prices unless the owner confirms them. The money check reads the whole 0446 money-table universe, not
--- 0214's shorter list, and fails closed on a money-shaped table it does not know (0214's F5 rule).
+-- 0214's shorter list, plus a paid amount recorded on a session, and fails closed on a money-shaped table it does not
+-- know (0214's F5 rule). Configured prices include fixed cancellation fee tiers (0357), on the first save too.
 --
 -- RACE. The save is a compare-and-set on the country the page showed (stale otherwise), so two tabs never silently
 -- overwrite each other.
@@ -54,7 +55,8 @@ begin
      or to_regprocedure('public.is_studio_owner(uuid)') is null
      or to_regclass('public.studio_payment_jurisdictions') is null
      or to_regclass('public.studio_payment_jurisdiction_changes') is null
-     or to_regclass('public.studio_tax_settings') is null then
+     or to_regclass('public.studio_tax_settings') is null
+     or to_regclass('public.studio_cancellation_fee_rules') is null then
     raise exception '0500: an object this migration builds on is missing' using errcode = 'check_violation';
   end if;
   if to_regprocedure('public.set_studio_payment_country_as_owner(uuid,text,text,boolean)') is not null
@@ -67,7 +69,8 @@ $$;
 -- The studio's first Stripe or money trace: 'payment_account', 'payment_history', 'unlisted_money_table' (a public
 -- table with a currency, stripe_account_id or *_cents column that is not in the lists below), or null. The three lists
 -- together are 0446's money-table universe. A list member that does not exist on this database (for example
--- sale_tax_lines before 0446) is skipped.
+-- sale_tax_lines before 0446) is skipped. A session's recorded paid amount (price_paid_cents) is payment history too;
+-- sessions stays a price table for 0214's first-save rule.
 create function public.studio_payment_trace(p_studio_id uuid)
 returns text
 language plpgsql
@@ -130,11 +133,15 @@ begin
       end if;
     end if;
   end loop;
+  if exists (select 1 from public.sessions se where se.studio_id = p_studio_id and se.price_paid_cents is not null) then
+    return 'payment_history';
+  end if;
   return null;
 end;
 $$;
 
--- 0214's configured-price rule: numbers that mean the studio's currency.
+-- 0214's configured-price rule (numbers that mean the studio's currency), plus a fixed cancellation fee tier (0357),
+-- which stores cents in notice_value or same_day_value. A tier saved but not enabled still counts.
 create function public.studio_has_configured_prices(p_studio_id uuid)
 returns boolean
 language sql
@@ -148,7 +155,9 @@ as $$
                   where st.id = p_studio_id
                     and (coalesce(st.late_cancel_fee_cents, 0) > 0 or coalesce(st.no_show_fee_cents, 0) > 0))
       or exists (select 1 from public.sessions se
-                  where se.studio_id = p_studio_id and se.price_paid_cents is not null);
+                  where se.studio_id = p_studio_id and se.price_paid_cents is not null)
+      or exists (select 1 from public.studio_cancellation_fee_rules r
+                  where r.studio_id = p_studio_id and (r.notice_mode = 'fixed' or r.same_day_mode = 'fixed'));
 $$;
 
 -- What the owner's Settings page shows. No row for anyone who is not an active owner of the studio.
@@ -230,6 +239,11 @@ begin
   end if;
 
   if v_row.studio_id is null then
+    -- 0214's own price list does not know fixed cancellation fee tiers, so the confirmation is checked here first.
+    if not v_confirmed and public.studio_has_configured_prices(p_studio_id) then
+      return query select 'prices_unconfirmed'::text, null::text, null::text;
+      return;
+    end if;
     select r.out_result into v_result
       from public.initialize_studio_payment_jurisdiction_from_history(
         p_studio_id, v_country, v_currency, 'owner:' || v_actor::text, c_reason, c_reference, v_confirmed, null, null) r;
@@ -300,9 +314,9 @@ grant execute on function public.get_studio_payment_country_display(uuid) to aut
 grant execute on function public.set_studio_payment_country_as_owner(uuid, text, text, boolean) to authenticated;
 
 comment on function public.studio_payment_trace(uuid) is
-  '0500 (HON-90): the studio''s first Stripe trace (payment_account) or recorded money (payment_history) across 0446''s money-table universe, or unlisted_money_table when a money-shaped public table is outside it (fail closed). Internal; no role holds EXECUTE.';
+  '0500 (HON-90): the studio''s first Stripe trace (payment_account) or recorded money (payment_history) across 0446''s money-table universe and session paid amounts, or unlisted_money_table when a money-shaped public table is outside it (fail closed). Internal; no role holds EXECUTE.';
 comment on function public.studio_has_configured_prices(uuid) is
-  '0500 (HON-90): 0214''s configured-price rule (service prices, client prices, studio fees, recorded session prices). Internal; no role holds EXECUTE.';
+  '0500 (HON-90): 0214''s configured-price rule (service prices, client prices, studio fees, recorded session prices) plus fixed cancellation fee tiers. Internal; no role holds EXECUTE.';
 comment on function public.get_studio_payment_country_display(uuid) is
   '0500 (HON-90): the owner''s view of the studio''s country and currency: the saved pair, whether prices are configured, and why a change would be refused. No row unless the caller is an active owner of the studio. authenticated only.';
 comment on function public.set_studio_payment_country_as_owner(uuid, text, text, boolean) is
