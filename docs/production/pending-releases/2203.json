@@ -1,6 +1,10 @@
 {
   "pr": 2203,
   "runtime": true,
-  "migrations": ["supabase/migrations/0457_payment_refund_event_read.sql"],
-  "release_receipt": "01-ops/2203-release-receipt.json"
+  "migrations": [
+    "supabase/migrations/0457_payment_refund_event_read.sql"
+  ],
+  "release_receipt": "01-ops/2203-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The webhook uses read_payment_refund_for_event to identify the matching pending partial refund. Verify its service-only grant before deploying."
 }

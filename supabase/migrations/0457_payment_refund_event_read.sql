@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships. The signed refund handler requires read_payment_refund_for_event.
 -- HON-122: the signed Stripe webhook settles Hone's own pending partial card refund (lib/billing/payment-refund-event-settle.ts). To do that it
 -- must first read the payment_refunds row the event names. It cannot read the table directly: 0393 grants payment_refunds to authenticated
 -- (owner RLS) only, and service_role holds nothing on it, because the row carries the owner's free-text reason.
