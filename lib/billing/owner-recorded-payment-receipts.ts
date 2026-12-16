@@ -1,3 +1,4 @@
+import { receiptRegistration, type TaxRegistrationSnapshot } from "./tax/receipt-registration";
 import "server-only";
 
 import { addDays, localDateString } from "@/lib/booking/tz";
@@ -43,7 +44,7 @@ type PaymentRow = {
   superseded_at?: string | null;
 };
 
-type TaxRow = { tax_settings_id: string | null; tax_date: string | null; subtotal_cents: number | null; tax_cents: number | null };
+type TaxRow = TaxRegistrationSnapshot & { tax_settings_id: string | null; tax_date: string | null; subtotal_cents: number | null; tax_cents: number | null };
 type BillRow = TaxRow & { supersedes_id: string | null; id: string; studio_id: string; appointment_id: string; currency: string; total_cents: number };
 type TaxLineRow = { id: string; label: string; rate_milli_pct: number; tax_cents: number };
 type RefundRow = {
@@ -76,8 +77,8 @@ function paymentQuery(
     ? "appointment_settlements_appointment_same_studio_fk"
     : "visit_external_payments_appointment_fk";
   const sourceColumns = isLegacy ? "superseded_at" : "confirmed_at, state, voided_at";
-  const sourcesForDetails = isLegacy ? TAX_COLUMNS
-    : `bill_id, bill:visit_bills!visit_external_payments_bill_id_fkey!inner(id, studio_id, appointment_id, supersedes_id, total_cents, currency, ${TAX_COLUMNS})`;
+  const sourcesForDetails = isLegacy ? `${TAX_COLUMNS}, receipt_settings:studio_tax_settings!appointment_settlements_tax_settings_fk(id,studio_id,registration_number)`
+    : `bill_id, bill:visit_bills!visit_external_payments_bill_id_fkey!inner(id, studio_id, appointment_id, supersedes_id, total_cents, currency, ${TAX_COLUMNS}, receipt_settings:studio_tax_settings!visit_bills_tax_settings_fk(id,studio_id,registration_number))`;
   const columns = [
     "id, studio_id, appointment_id, method, amount_cents, currency, recorded_at",
     `appointment:appointments!${appointmentFk}!inner(id, studio_id, client_id)`,
@@ -189,7 +190,7 @@ async function readTax(
   if (lines.length > 0 && lines.reduce((sum, line) => sum + line.taxCents, 0) !== tax_cents) {
     return { ok: false, reason: "not_viewable" };
   }
-  return { ok: true, tax: { subtotalCents: subtotal_cents, taxCents: tax_cents, taxDate: tax_date, lines } };
+  return { ok: true, tax: { subtotalCents: subtotal_cents, taxCents: tax_cents, taxDate: tax_date, registration: receiptRegistration(row, studioId, tax_settings_id), lines } };
 }
 
 async function readRefunds(supabase: SignedInClient, studioId: string, payment: RecordedPaymentSummary) {

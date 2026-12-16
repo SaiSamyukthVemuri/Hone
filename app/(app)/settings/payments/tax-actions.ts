@@ -10,7 +10,7 @@ import { studioTaxesEnabled } from "@/lib/billing/tax/settings-card-server";
 export type TaxActionResult = { ok: true } | { ok: false; error: string };
 
 const TRY_AGAIN = "We couldn't save the tax. Please try again.";
-const CONFIRM_RATE = "Confirm this rate with your accountant, then tick the box.";
+const CONFIRM_RATE = "Confirm that the rate is correct before saving.";
 
 async function ownerStudio(): Promise<{ id: string; timezone: string } | { error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
@@ -148,6 +148,54 @@ export async function setServiceTaxAction(formData: FormData): Promise<TaxAction
     if (result !== "saved") return { ok: false, error: TRY_AGAIN };
   } catch {
     return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/settings/payments/taxes");
+  return { ok: true };
+}
+
+export async function confirmTaxCollectionAction(formData: FormData): Promise<TaxActionResult> {
+  const studio = await ownerStudio();
+  if ("error" in studio) return { ok: false, error: studio.error };
+  if (formData.get("responsibility") !== "on") return { ok: false, error: "Confirm your tax responsibilities to continue." };
+  const expected = text(formData, "version");
+  if (!/^(0|[1-9][0-9]{0,8})$/.test(expected)) return { ok: false, error: "Reload your tax settings." };
+  const registration = text(formData, "registration");
+  if (registration.length > 50 || /\p{Cc}/u.test(registration)) return { ok: false, error: "Check the registration number or leave it blank." };
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("confirm_studio_tax_collection", {
+      p_studio_id: studio.id, p_expected_version: Number(expected),
+      p_registration_number: registration || null, p_accept_responsibility: true,
+    });
+    const result = firstRow(data)?.result;
+    if (error) return { ok: false, error: TRY_AGAIN };
+    if (result === "stale") return { ok: false, error: "Tax settings have changed. Refresh and review them before continuing." };
+    if (result === "invalid_input") return { ok: false, error: "Check the registration number or leave it blank." };
+    if (result === "services_undecided") return { ok: false, error: "Choose a rate or Exempt for every active service." };
+    if (result === "no_taxed_service") return { ok: false, error: "Assign a current or scheduled tax to an active service." };
+    if (result !== "on") return { ok: false, error: "Collection could not be enabled. Review the studio’s payment and tax settings." };
+  } catch {
+    return { ok: false, error: "Refresh to check the current collection status before trying again." };
+  }
+  revalidatePath("/settings/payments/taxes");
+  return { ok: true };
+}
+
+export async function disableTaxCollectionAction(formData: FormData): Promise<TaxActionResult> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return { ok: false, error: "Only the studio owner can change taxes." };
+  const expected = text(formData, "version");
+  if (!/^[1-9][0-9]{0,8}$/.test(expected) || formData.get("disable") !== "on") {
+    return { ok: false, error: "Confirm that you want to stop collecting tax." };
+  }
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("set_studio_tax_collection", {
+      p_studio_id: studio.id, p_expected_version: Number(expected), p_on: false,
+    });
+    if (error || firstRow(data)?.result !== "off") return { ok: false, error: "Refresh to check the current tax settings." };
+  } catch {
+    return { ok: false, error: "Refresh to check the current tax settings." };
   }
   revalidatePath("/settings/payments/taxes");
   return { ok: true };
