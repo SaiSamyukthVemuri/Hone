@@ -106,6 +106,15 @@ describe("owner-only recorded payment receipt source", () => {
     expect(preview).not.toContain("Confirmed:");
   });
 
+  it("renders a supplied number on a recorded split payment PDF from the original settings", async () => {
+    const receipt_settings = { studio_id: studioId, id: taxSnapshot.tax_settings_id, registration_number: "TX-871" };
+    respond({ visit_external_payments: [{ ...splitPayment, bill: { ...bill, receipt_settings } }], sale_tax_lines: [saleTax], payment_refunds: [refund] });
+    const result = await loadOwnerRecordedPaymentReceipt(external);
+    if (!result.ok) throw new Error(result.reason);
+    const pdf = await renderReceiptPdf(buildRecordedPaymentReceiptDocument(result.payment, identity));
+    expect(await extractPdfText(pdf)).toContain("TX-871");
+  });
+
   it("queries signed-in data for the exact studio, client, payment, bill and refund lineage", async () => {
     respond({ visit_external_payments: [splitPayment], sale_tax_lines: [saleTax], payment_refunds: [refund] });
     const result = await loadOwnerRecordedPaymentReceipt(external);
@@ -191,6 +200,30 @@ describe("owner-only recorded payment receipt source", () => {
   ])("rejects a mismatched or uncertain refund (%j)", async (change) => {
     respond({ visit_external_payments: [splitPayment], sale_tax_lines: [saleTax], payment_refunds: [{ ...refund, ...change }] });
     await expect(loadOwnerRecordedPaymentReceipt(external)).resolves.toEqual({ ok: false, reason: "not_viewable" });
+  });
+
+  it("bounds restored tax by the original sale and preserves the payment-time snapshot", async () => {
+    const historical = { ...bill, supersedes_id: uid(10), total_cents: 500, subtotal_cents: 500, tax_cents: 0 };
+    const tables = {
+      visit_external_payments: [{ ...splitPayment, method: "paid_cash", amount_cents: 450, bill: historical }],
+      sale_tax_lines: [],
+      payment_refunds: [{ ...refund, amount_cents: 450, reversed_tax_cents: 1 }],
+    };
+    const original = { ...bill, id: uid(11), total_cents: 1001, subtotal_cents: 1000, tax_cents: 1 };
+    respond({ ...tables, visit_bills: [original] });
+    expect(await loadOwnerRecordedPaymentReceipt(external)).toMatchObject({
+      ok: true, payment: { netCents: 0, visitBill: { id: billId, totalCents: 500 },
+        tax: { taxCents: 0 }, refunds: [{ reversedTaxCents: 1 }] },
+    });
+    const query = requests("visit_bills")[0]?.searchParams;
+    expect(query?.get("studio_id")).toBe(`eq.${studioId}`);
+    expect(query?.get("appointment_id")).toBe(`eq.${appointmentId}`);
+    expect(query?.get("supersedes_id")).toBe("is.null");
+    for (const visit_bills of [[], [{ ...original, subtotal_cents: 1001, tax_cents: 0 }],
+      [{ ...original, currency: "usd" }], [{ ...original, tax_settings_id: uid(12) }]]) {
+      respond({ ...tables, visit_bills });
+      expect(await loadOwnerRecordedPaymentReceipt(external)).toEqual({ ok: false, reason: "not_viewable" });
+    }
   });
 
   it("distinguishes an empty owner-authorized read from data unavailability", async () => {

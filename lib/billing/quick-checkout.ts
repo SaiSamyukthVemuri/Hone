@@ -12,6 +12,8 @@ import {
   resolveAppointmentQuotedAmountCents,
 } from "@/lib/billing/appointment-settlement";
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
+import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
+import type { AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
 export type AppointmentSettlementContext = {
   appointmentId: string;
@@ -23,6 +25,7 @@ export type AppointmentSettlementContext = {
   settledSubtotalCents?: number | null;
   quotedAmountCents: number | null;
   currency?: PaymentCurrency | null;
+  saleTax?: AppointmentSaleTax | null;
 };
 
 export type QuickCheckoutContext =
@@ -126,6 +129,7 @@ export async function resolveQuickCheckoutContext(
       args.studioTimezone,
       args.viewerIsOwner,
     ),
+    saleTax: await getAppointmentSaleTax(args.studioId, args.appointmentId),
   };
 
   const { data: sessionRow, error: sessionError } = await supabase
