@@ -17,8 +17,11 @@ export const REFRESH_BRANCH = "automation/production-record-refresh";
 export const PRODUCTION_BRANCH = "main";
 export const CURRENT_STATE = "docs/production/current-state.md";
 export const CHANGELOG = "docs/production/release-changelog.md";
+export const CAPABILITY_REGISTER = "docs/production/capability-register.md";
 export const PENDING_DIR = "docs/production/pending-releases";
 const RECORD_ONLY = /^docs\/production\//;
+const MERGE_SUBJECT = /^Merge pull request #(\d+) from /;
+const RECONCILIATION_BASE = "b9e0003f";
 const SQUASH_SUBJECT = /^(?!Revert\b).*\(#(\d+)\)\s*$/;
 const GITHUB_COMMITTER = "GitHub <noreply@github.com>";
 export const PENDING_STATUS_GRACE_SECONDS = 60 * 60;
@@ -94,26 +97,30 @@ export function listBatch(g, recorded, tip) {
   if (listed === null) throw new Blocked("the first-parent history cannot be listed");
   const late = lateReceipts(g, tip);
   const batch = [];
+  let previous = recorded;
   for (const sha of listed.split("\n").filter(Boolean)) {
     const parents = (g("rev-list", "--parents", "-n", "1", sha) ?? "").split(" ").slice(1);
     const subject = g("log", "-1", "--format=%s", sha) ?? "";
     const committer = g("log", "-1", "--format=%cn <%ce>", sha);
     const time = Number(g("log", "-1", "--format=%ct", sha));
-    const files = (g("diff", "--name-only", "--no-renames", parents[0], sha) ?? "").split("\n").filter(Boolean);
     const at = sha.slice(0, 9);
-    if (parents.length !== 1) {
-      throw new Blocked(`${at} is a ${parents.length}-parent commit; it changes the merge counts, so this refresh needs a person`);
+    if (parents[0] !== previous) throw new Blocked(`${at} does not follow the recorded first-parent chain`);
+    previous = sha;
+    const isMerge = parents.length === 2;
+    const pr = Number(subject.match(isMerge ? MERGE_SUBJECT : SQUASH_SUBJECT)?.[1]);
+    if (!Number.isInteger(pr) || (!isMerge && (parents.length !== 1 || committer !== GITHUB_COMMITTER))) {
+      throw new Blocked(`${at} is not a GitHub pull-request merge or squash merge; main's own guard is red on it`);
     }
-    const pr = Number(subject.match(SQUASH_SUBJECT)?.[1] ?? NaN);
-    const isSquash = committer === GITHUB_COMMITTER && Number.isInteger(pr);
+    const diff = g("diff", "--name-only", "--no-renames", parents[0], sha);
+    if (diff === null) throw new Blocked(`${at} has no readable first-parent diff`);
+    const files = diff.split("\n").filter(Boolean);
     const recordOnly = files.length > 0 && files.every((f) => RECORD_ONLY.test(f));
-    const entry = { sha, short: at, pr: Number.isInteger(pr) ? pr : null, subject, title: titleOf(subject), time, recordOnly, files, covered: false, runtime: false, migrations: [], receipt: null };
+    const label = isMerge ? (g("log", "-1", "--format=%b", sha) ?? "").split("\n").find((line) => line.trim()) ?? subject : subject;
+    const entry = { sha, short: at, pr, subject, title: titleOf(label), time, isMerge, recordOnly, files, covered: false, runtime: false, migrations: [], receipt: null };
     if (recordOnly) {
-      if (!isSquash) throw new Blocked(`${at} is record-only but is not a GitHub squash merge, so it has no PR to record`);
       batch.push(entry);
       continue;
     }
-    if (!isSquash) throw new Blocked(`${at} is neither record-only nor a GitHub squash merge; main's own guard is red on it`);
     const named = late.filter((r) => r.merge === sha);
     let receipt = null;
     let file = null;
@@ -169,6 +176,19 @@ export function decide(batch, now) {
   return { ...base, due: false, reason: `${covered.length} covered merge(s), oldest ${Math.floor(lagSeconds / 3600)}h: not due` };
 }
 
+function mergeAncestry(g, tip) {
+  if (g("merge-base", "--is-ancestor", RECONCILIATION_BASE, tip) === null) {
+    throw new Blocked("the canonical reconciliation base is missing or is not an ancestor");
+  }
+  const log = g("log", "--first-parent", "--merges", "--format=%s", `${RECONCILIATION_BASE}..${tip}`);
+  if (!log) throw new Blocked("the canonical first-parent merge ancestry cannot be read");
+  const prs = [...log.matchAll(/Merge pull request #(\d{3,4})\b|\(#(\d{3,4})\)\s*$/gm)]
+    .map((match) => Number(match[1] ?? match[2]))
+    .filter((pr) => pr >= 632);
+  if (!prs.length) throw new Blocked("the canonical changelog has no production pull requests in its range");
+  return { count: log.split("\n").length, highestPr: Math.max(...prs) };
+}
+
 export function plan(g, { now, ref = `refs/remotes/origin/${PRODUCTION_BRANCH}` } = {}) {
   const tip = g("rev-parse", "--verify", "-q", `${ref}^{commit}`);
   if (!tip) throw new Blocked(`${ref} cannot be resolved`);
@@ -177,7 +197,8 @@ export function plan(g, { now, ref = `refs/remotes/origin/${PRODUCTION_BRANCH}` 
   const record = readRecord(text);
   try {
     const batch = listBatch(g, record.recorded, tip);
-    return { tip, record, batch, ...decide(batch, now), blocked: null };
+    const ancestry = batch.some((entry) => entry.isMerge) ? mergeAncestry(g, tip) : null;
+    return { tip, record, batch, ancestry, ...decide(batch, now), blocked: null };
   } catch (e) {
     if (!(e instanceof Blocked)) throw e;
     return { tip, record, batch: [], covered: 0, lagSeconds: 0, due: false, reason: e.message, blocked: e.message };
@@ -263,7 +284,7 @@ export function waitForStatuses(p, statuses, now) {
 
 const isoDate = (t) => new Date(t * 1000).toISOString().slice(0, 10);
 
-export function renderRecord({ currentState, changelog, p, statuses, now }) {
+export function renderRecord({ currentState, capabilityRegister, changelog, p, statuses, now }) {
   const batch = p.batch;
   if (!batch.length) throw new Blocked("nothing follows the recorded HEAD");
   const tip = batch[batch.length - 1];
@@ -272,6 +293,23 @@ export function renderRecord({ currentState, changelog, p, statuses, now }) {
   const runtime = covered.filter((c) => c.runtime);
   const recordOnly = batch.filter((c) => c.recordOnly);
   const refreshNo = p.record.refreshNo + 1;
+  if (p.ancestry) {
+    const countClaim = /^- Verified the full merge ancestry back to `b9e0003f` \(\d+ merges\).*$/m;
+    const capabilityClaim = /^\*\*\d+\*\* production merges landed between `b9e0003f`.*$/m;
+    const rangeClaim = /first-parent merge commit from `b9e0003f` through `[a-f0-9]{7,40}` \(\*\*#632[–-]#?\d{3,4}\*\*/g;
+    if (!countClaim.test(currentState) || !capabilityClaim.test(capabilityRegister ?? "") || !changelog.match(rangeClaim)) {
+      throw new Blocked("the current canonical ancestry claims do not have a recognized form");
+    }
+    const { count, highestPr } = p.ancestry;
+    currentState = currentState.replace(countClaim,
+      `- Verified the full merge ancestry back to \`b9e0003f\` (${count} merges) through \`${tip.short}\`.`);
+    capabilityRegister = capabilityRegister.replace(capabilityClaim,
+      `**${count}** production merges landed between \`b9e0003f\` and the recorded production branch head \`${tip.short}\`.`);
+    changelog = changelog.replace(rangeClaim,
+      `first-parent merge commit from \`b9e0003f\` through \`${tip.short}\` (**#632–#${highestPr}**`)
+      .replace("Photos #2262 is the highest-numbered merge commit, followed on main by Sessions #2261.",
+        "At refresh #135, Photos #2262 was the highest-numbered merge commit, followed on main by Sessions #2261.");
+  }
   const lines = currentState.split("\n");
 
   const date = headerRow(lines, "Reconciliation date");
@@ -325,12 +363,12 @@ export function renderRecord({ currentState, changelog, p, statuses, now }) {
     .filter((c) => !has.has(c.pr))
     .map((c) => {
       const receipt = c.covered ? `\`01-ops/${c.pr}-release-receipt.json\`` : "none";
-      return `| **#${c.pr}** | ${receipt} | Squash-merged | ${cell(cap(c.title))} | \`${c.short}\`. ${statusText(statuses[c.sha])} |`;
+      return `| **#${c.pr}** | ${receipt} | ${c.isMerge ? "Merge commit" : "Squash-merged"} | ${cell(cap(c.title))} | \`${c.short}\`. ${statusText(statuses[c.sha])} |`;
     });
   const nextChangelog = rows.length ? changelog.replace(/\n*$/, "\n") + rows.join("\n") + "\n" : changelog;
 
   const deletes = covered.map((c) => c.receipt).filter((f) => f && f.startsWith(`${PENDING_DIR}/`));
-  return { currentState: lines.join("\n"), changelog: nextChangelog, deletes: [...new Set(deletes)].sort(), refreshNo };
+  return { currentState: lines.join("\n"), capabilityRegister, changelog: nextChangelog, deletes: [...new Set(deletes)].sort(), refreshNo };
 }
 
 export function renderMessages(p, r, decision, statuses) {
@@ -451,12 +489,14 @@ export function main(argv, cwd = process.cwd()) {
       const r = renderRecord({
         currentState: readFileSync(path.join(cwd, CURRENT_STATE), "utf8"),
         changelog: readFileSync(path.join(cwd, CHANGELOG), "utf8"),
+        capabilityRegister: p.ancestry ? readFileSync(path.join(cwd, CAPABILITY_REGISTER), "utf8") : undefined,
         p,
         statuses,
         now,
       });
       writeFileSync(path.join(cwd, CURRENT_STATE), r.currentState);
       writeFileSync(path.join(cwd, CHANGELOG), r.changelog);
+      if (p.ancestry) writeFileSync(path.join(cwd, CAPABILITY_REGISTER), r.capabilityRegister);
       for (const f of r.deletes) rmSync(path.join(cwd, f), { force: true });
       const decision = a.decision && existsSync(a.decision) ? readJson(a.decision) : { reason: p.reason };
       const m = renderMessages(p, r, decision, statuses);
