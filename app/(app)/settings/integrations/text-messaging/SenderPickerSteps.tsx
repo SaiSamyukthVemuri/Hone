@@ -3,11 +3,11 @@ import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import {
   PICKER_CONSENT_WORDING,
+  TEXTING_INCLUDED_COPY,
   type PickerActionState,
   type PickerCandidate,
   type pickerVisibility,
 } from "@/lib/sms/sender-picker-copy";
-import type { SenderPricing } from "@/lib/sms/sender-pricing";
 
 
 const place = (c: PickerCandidate) => [c.locality, c.region].filter(Boolean).join(", ");
@@ -73,32 +73,15 @@ export function PickerIdentityFields({
   );
 }
 
-export function PickerCosts({ pricing }: { pricing: SenderPricing }) {
+export function PickerIncluded() {
   return (
-    <div data-picker-costs className="flex flex-col gap-1 text-sm">
-      <p className="font-medium">What this costs</p>
-      <ul className="flex flex-col gap-1">
-        {pricing.lines.map((l) => (
-          <li key={l.item} data-cost-line>
-            {l.item}: {l.amount}
-          </li>
-        ))}
-      </ul>
-      <p>{pricing.note}</p>
-      {pricing.payer ? <p>Charged to: {pricing.payer}</p> : null}
-      <p className="text-xs">Prices as of {pricing.asOf}.</p>
-    </div>
+    <p data-picker-included className="text-sm">
+      {TEXTING_INCLUDED_COPY}
+    </p>
   );
 }
 
-export function PickerSubmit({ pricing, pending, label, busyLabel }: { pricing: SenderPricing; pending: boolean; label: string; busyLabel: string }) {
-  if (!pricing.payer) {
-    return (
-      <Button type="submit" variant="primary" disabled>
-        Pricing not yet confirmed
-      </Button>
-    );
-  }
+export function PickerSubmit({ pending, label, busyLabel }: { pending: boolean; label: string; busyLabel: string }) {
   return (
     <Button type="submit" variant="primary" pending={pending} busyLabel={busyLabel}>
       {label}
@@ -119,7 +102,6 @@ export function PickerConfirm({
   country,
   areaCode,
   pending,
-  pricing,
   onBack,
   testNumber,
   identity,
@@ -130,7 +112,6 @@ export function PickerConfirm({
   country: string;
   areaCode: string | null;
   pending: boolean;
-  pricing: SenderPricing;
   onBack?: () => void;
 }) {
   return (
@@ -143,13 +124,13 @@ export function PickerConfirm({
         {place(candidate) ? ` (${place(candidate)})` : ""} as this studio&apos;s sending number. Texts to clients start only once the
         carrier approves it.
       </p>
-      <PickerCosts pricing={pricing} />
+      <PickerIncluded />
       {identity ?? null}
       <PickerConsentFields />
       {testNumber ?? <PickerTestDestination />}
       <div className="flex flex-wrap gap-2">
         {onBack ? <Button onClick={onBack}>Choose another</Button> : null}
-        <PickerSubmit pricing={pricing} pending={pending} label="Set up this number" busyLabel="Setting up…" />
+        <PickerSubmit pending={pending} label="Set up this number" busyLabel="Setting up…" />
       </div>
     </div>
   );
