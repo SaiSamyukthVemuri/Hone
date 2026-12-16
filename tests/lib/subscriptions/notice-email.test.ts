@@ -90,6 +90,18 @@ describe("owner subscription email", () => {
     ])
       expect(result.text).toContain(value);
   });
+  // The deadline is failed_at + 168 hours in the database (tests/db/paid-studio-signup.db.test.ts pins that). This pins how
+  // the email shows it in the studio's confirmed zone when the seven days cross the 14 March 2027 spring-forward: New York
+  // shows 11:00 AM for a 10:00 AM failure, Vancouver (UTC-7 all year from November 2026) keeps 10:00 AM.
+  it.each([
+    { timezone: "America/New_York", failedAt: "2027-03-10T15:00:00.000Z", shown: "Mar 17, 2027, 11:00 AM EDT" },
+    { timezone: "America/Vancouver", failedAt: "2027-03-10T17:00:00.000Z", shown: "Mar 17, 2027, 10:00 AM" },
+  ])("shows a grace deadline across the spring-forward in the studio's zone ($timezone)", ({ timezone, failedAt, shown }) => {
+    const deadline = new Date(Date.parse(failedAt) + 168 * 3_600_000).toISOString();
+    const mail = subscriptionEmail({ ...notice, kind: "warning", timezone, deadline }, unpaid, ENV_ON, billingUrl, from)!;
+    expect(mail.text).toContain(shown);
+    expect(mail.text).not.toContain("EST");
+  });
   it("warns with the exact local deadline, and makes paused access and recovery explicit", () => {
     for (const kind of ["warning", "paused"] as const) {
       const mail = subscriptionEmail(
