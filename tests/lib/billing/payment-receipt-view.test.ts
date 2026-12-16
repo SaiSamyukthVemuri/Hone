@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   last4: "4242" as string | null,
   eqs: [] as Array<{ table: string; col: string; val: unknown }>,
   selects: [] as Array<{ table: string; cols: string }>,
+  taxLines: [] as Array<Record<string, unknown>>,
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => receiptDatabase("admin") }));
 
@@ -42,6 +43,7 @@ function receiptDatabase(realm: "signed-in" | "admin") {
         if (table === "clients") return { data: h.client, error: null };
         if (table === "studios") return { data: h.studio, error: null };
         if (table === "client_payment_methods") return { data: h.last4 ? { last4: h.last4 } : null, error: null };
+        if (table === "sale_tax_lines") return { data: h.taxLines, error: null };
         return { data: null, error: null };
       };
       q.select = (cols?: string) => {
@@ -58,6 +60,7 @@ function receiptDatabase(realm: "signed-in" | "admin") {
       q.is = () => q;
       q.order = () => q;
       q.limit = () => q;
+      q.overrideTypes = () => q;
       q.maybeSingle = async () => result();
       q.single = async () => result();
       q.then = (resolve: (v: unknown) => unknown) => resolve(result());
@@ -102,6 +105,7 @@ beforeEach(() => {
   h.writes = [];
   h.eqs = [];
   h.selects = [];
+  h.taxLines = [];
   h.last4 = "4242";
   seed();
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -178,6 +182,7 @@ describe("HON-140 viewing a card payment receipt", () => {
     const r = await view("owner");
     expect(r.ok).toBe(true);
     expect(rowsOf(r)).toEqual({
+      "Receipt number": `C-${ATTEMPT.toUpperCase()}`,
       Studio: "Maple Test Studio",
       Reason: "Session payment",
       Amount: "$225.00 CAD",
@@ -205,7 +210,10 @@ describe("HON-140 viewing a card payment receipt", () => {
     });
     if (!r.ok) throw new Error(r.reason);
     expect(email.subject).toBe(r.document.subject);
-    for (const row of r.document.detailRows) expect(email.text).toContain(`${row.label}: ${row.value}`);
+    // The receipt number is view-only until the emailed card copy is re-approved.
+    for (const row of r.document.detailRows.filter((detail) => detail.label !== "Receipt number")) {
+      expect(email.text).toContain(`${row.label}: ${row.value}`);
+    }
     expect(ledger()).toHaveLength(0);
   });
 
@@ -242,6 +250,17 @@ describe("HON-140 viewing a card payment receipt", () => {
     expect(h.writes).toEqual([]);
   });
 
+  it("itemizes the charge's own recorded tax lines, in capitals, scoped to the charge", async () => {
+    const snapshot = { tax_settings_id: TAX_SETTINGS, tax_date: "2026-11-30", subtotal_cents: 20000, tax_cents: 2500 };
+    seed({ attempt: { ...snapshot, visit_bill_id: null, receipt_visit: { service: { name: "Laser, underarms" } } } });
+    h.taxLines = [{ label: "gst", rate_milli_pct: 5000, tax_cents: 1000 }, { label: "pst", rate_milli_pct: 7500, tax_cents: 1500 }];
+    expect(rowsOf(await view("owner"))).toMatchObject({ Service: "Laser, underarms", Tax: "$25.00 CAD", "GST (5%)": "$10.00 CAD", "PST (7.5%)": "$15.00 CAD" });
+    const scope = Object.fromEntries(h.eqs.filter((eq) => eq.table === "sale_tax_lines").map((eq) => [eq.col, eq.val]));
+    expect(scope).toEqual({ studio_id: STUDIO, sale_kind: "charge_attempt", sale_id: ATTEMPT, tax_date: "2026-11-30" });
+    h.taxLines = [{ label: "gst", rate_milli_pct: 5000, tax_cents: 1000 }];
+    expect(await view("owner")).toEqual({ ok: false, reason: "not_viewable" });
+  });
+
   it("presents a split card payment separately from the persisted original visit bill, even if the bill was later retired", async () => {
     seed({ attempt: {
       amount_cents: 10000,
@@ -267,7 +286,7 @@ describe("HON-140 viewing a card payment receipt", () => {
     expect(pdfText).toContain("Tax figures apply to the original visit bill as a whole.");
     expect(h.selects.find((read) => read.table === "payment_charge_attempts")?.cols)
       .toContain("receipt_bill:visit_bills!payment_charge_attempts_visit_bill_id_fkey");
-    expect(h.froms).not.toContain("sale_tax_lines");
+    expect(h.eqs.filter((eq) => eq.table === "sale_tax_lines" && eq.col === "sale_id").map((eq) => eq.val)).toEqual([BILL]);
     expect(h.froms).not.toContain("visit_bills");
   });
 

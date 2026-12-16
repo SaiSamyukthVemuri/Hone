@@ -9,7 +9,10 @@ import { clientCommunicationName, clientLegalName } from "@/lib/clients/identity
 import { readLegalIdentity } from "@/lib/clients/legal-identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { withRecordedCardRefunds, type CardReceiptRefundEvidence, type ReceiptRefundRow } from "@/lib/billing/receipt-refunds";
-import { withRecordedCardTax, type CardReceiptTaxEvidence } from "@/lib/billing/card-receipt-tax";
+import { cardTaxSale, withRecordedCardTax, type CardReceiptTaxEvidence } from "@/lib/billing/card-receipt-tax";
+import { interimReceiptNumber, withReceiptNumber } from "@/lib/billing/receipt-number";
+import type { ReceiptTaxLine } from "@/lib/billing/receipt-tax-rows";
+import { readSaleTaxLines } from "@/lib/billing/sale-tax-lines-read";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
 import { PERIOD_RECEIPT_PDF_MAX_RECEIPTS } from "@/lib/billing/receipt-period";
@@ -34,12 +37,13 @@ type AttemptRow = CardReceiptRefundEvidence & CardReceiptTaxEvidence & {
   client_payment_method_id: string | null;
   receipt_refunds?: ReceiptRefundRow[];
   open_refund_reviews?: { id: string }[];
+  receipt_visit?: { service: { name: string | null } | null } | null;
 };
 
 const PAYMENT_FIELDS = "id, client_id, charge_reason, amount_cents, currency, status, stripe_livemode, stripe_payment_intent_id, stripe_charge_id, charged_at, client_payment_method_id";
 const TAX_FIELDS = "tax_settings_id, tax_date, subtotal_cents, tax_cents";
 const TAX_REGISTRATION = "receipt_settings:studio_tax_settings!payment_charge_attempts_tax_settings_fk(id,studio_id,registration_number)";
-const CARD_TAX_FIELDS = `appointment_id, visit_bill_id, ${TAX_FIELDS}, ${TAX_REGISTRATION}, receipt_bill:visit_bills!payment_charge_attempts_visit_bill_id_fkey(id, studio_id, appointment_id, currency, total_cents, ${TAX_FIELDS}, receipt_settings:studio_tax_settings!visit_bills_tax_settings_fk(id,studio_id,registration_number))`;
+const CARD_TAX_FIELDS = `appointment_id, visit_bill_id, ${TAX_FIELDS}, ${TAX_REGISTRATION}, receipt_bill:visit_bills!payment_charge_attempts_visit_bill_id_fkey(id, studio_id, appointment_id, currency, total_cents, ${TAX_FIELDS}, receipt_settings:studio_tax_settings!visit_bills_tax_settings_fk(id,studio_id,registration_number)), receipt_visit:appointments!payment_charge_attempts_appointment_studio_fk(service:services!appointments_service_same_studio_fk(name))`;
 const REFUND_FIELDS = "refund_status, refund_amount_cents, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id, receipt_refunds:payment_refunds!payment_refunds_attempt_id_fkey(id,currency,amount_cents,status), open_refund_reviews:payment_refund_reviews!payment_refund_reviews_attempt_id_fkey(id)";
 const REFUND_ROW_LIMIT = 500;
 
@@ -82,7 +86,12 @@ async function readReceiptIdentity(admin: ReturnType<typeof createAdminClient>, 
   return { client, studio };
 }
 
-function buildViewDocument(attempt: ViewableAttempt, { client, studio }: NonNullable<Awaited<ReturnType<typeof readReceiptIdentity>>>, last4: string | null, legalName: string | null, studioId: string): ReceiptDocument | null {
+async function readCardTaxLines(supabase: Awaited<ReturnType<typeof createSignedInClient>>, attempt: AttemptRow, studioId: string) {
+  const sale = cardTaxSale(attempt);
+  return sale ? readSaleTaxLines(supabase, { studioId, ...sale }) : [];
+}
+
+function buildViewDocument(attempt: ViewableAttempt, { client, studio }: NonNullable<Awaited<ReturnType<typeof readReceiptIdentity>>>, last4: string | null, legalName: string | null, studioId: string, taxLines: readonly ReceiptTaxLine[]): ReceiptDocument | null {
   const facts = toReceiptFacts({
     studioName: studio.name,
     studioContactEmail: studioClientContactEmail(studio),
@@ -101,7 +110,8 @@ function buildViewDocument(attempt: ViewableAttempt, { client, studio }: NonNull
     clientName: clientCommunicationName({ name: client.name, preferred_name: client.preferred_name }),
     documentClientName: legalName,
   });
-  return withRecordedCardTax(document, attempt, studioId);
+  const taxed = withRecordedCardTax(document, attempt, studioId, taxLines);
+  return taxed && withReceiptNumber(taxed, interimReceiptNumber("charge_attempt", attempt.id), attempt.receipt_visit?.service?.name);
 }
 
 function receiptAttempts(db: ReturnType<typeof createAdminClient>, { studioId, clientId, includeRefunds }: ReceiptScope) {
@@ -161,8 +171,12 @@ export async function loadPaymentReceiptView(args: ReceiptScope & {
     const raw = (cardRow?.last4 as string | null | undefined)?.trim();
     last4 = raw ? raw : null;
   }
-  const legalName = await (args.legalNameReader ?? readSignedInLegalName)(attempt.client_id);
-  const document = buildViewDocument(attempt, identity, last4, legalName, args.studioId);
+  const [legalName, taxLines] = await Promise.all([
+    (args.legalNameReader ?? readSignedInLegalName)(attempt.client_id),
+    readCardTaxLines(supabase, attempt, args.studioId),
+  ]);
+  if (!taxLines) return { ok: false, reason: "not_viewable" };
+  const document = buildViewDocument(attempt, identity, last4, legalName, args.studioId, taxLines);
   if (!document) return { ok: false, reason: "not_viewable" };
   return args.includeRefunds ? addRefunds(document, attempt) : { ok: true, document };
 }
@@ -209,7 +223,9 @@ export async function loadPaymentReceiptCollectionView(args: ReceiptScope & { at
   const documents: ReceiptDocument[] = [];
   for (const attempt of ordered) {
     const last4 = last4ById.get(attempt.client_payment_method_id ?? "") ?? null;
-    const document = buildViewDocument(attempt, identity, last4, legalName, args.studioId);
+    const taxLines = await readCardTaxLines(supabase, attempt, args.studioId);
+    if (!taxLines) return { ok: false, reason: "not_viewable" };
+    const document = buildViewDocument(attempt, identity, last4, legalName, args.studioId, taxLines);
     if (!document) return { ok: false, reason: "not_viewable" };
     const result = args.includeRefunds ? addRefunds(document, attempt) : { ok: true as const, document };
     if (!result.ok) return result;

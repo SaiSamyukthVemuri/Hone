@@ -166,7 +166,7 @@ describe("owner-only recorded payment receipt source", () => {
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
   });
 
-  it.each([{ superseded_at: confirmed }, { method: "waived" }, { method: "still_owes" }])(
+  it.each([{ superseded_at: confirmed }, { method: "still_owes" }])(
     "rejects a legacy record that does not represent a current collected outcome (%j)", async (change) => {
       respond({ appointment_settlements: [{ ...settledPayment, ...change }] });
       await expect(loadOwnerRecordedPaymentReceipt(legacy)).resolves.toEqual({ ok: false, reason: "not_viewable" });

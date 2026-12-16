@@ -2,6 +2,7 @@ import { receiptRegistration, type TaxRegistrationSnapshot } from "./tax/receipt
 import { formatReceiptAmount, type ReceiptDocument } from "@/lib/billing/receipt-document";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
 import { isRealLocalDate } from "@/lib/business-analytics/period";
+import { receiptTaxLineRows, type ReceiptTaxLine } from "@/lib/billing/receipt-tax-rows";
 
 type TaxSnapshot = TaxRegistrationSnapshot & {
   tax_settings_id?: string | null;
@@ -30,7 +31,23 @@ function isNonnegativeCents(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-export function withRecordedCardTax(document: ReceiptDocument, attempt: CardReceiptTaxEvidence, studioId: string): ReceiptDocument | null {
+export type CardTaxSale = { kind: "visit_bill" | "charge_attempt"; id: string; taxDate: string; taxCents: number };
+
+export function cardTaxSale(attempt: CardReceiptTaxEvidence & { id: string }): CardTaxSale | null {
+  const bill = attempt.receipt_bill;
+  const snapshot = bill ?? attempt;
+  if (!isRealLocalDate(snapshot.tax_date) || !isNonnegativeCents(snapshot.tax_cents) || snapshot.tax_cents === 0) return null;
+  return bill
+    ? { kind: "visit_bill", id: bill.id, taxDate: snapshot.tax_date, taxCents: snapshot.tax_cents }
+    : { kind: "charge_attempt", id: attempt.id, taxDate: snapshot.tax_date, taxCents: snapshot.tax_cents };
+}
+
+export function withRecordedCardTax(
+  document: ReceiptDocument,
+  attempt: CardReceiptTaxEvidence,
+  studioId: string,
+  lines: readonly ReceiptTaxLine[] = [],
+): ReceiptDocument | null {
   const billId = attempt.visit_bill_id;
   const bill = attempt.receipt_bill;
   if (billId != null && (!isReceiptRouteId(billId) || !bill || bill.id !== billId
@@ -56,11 +73,13 @@ export function withRecordedCardTax(document: ReceiptDocument, attempt: CardRece
       { label: "Original visit total", value: money(total), monospace: false },
       { label: "Visit subtotal", value: money(subtotal_cents), monospace: false },
       { label: "Visit tax", value: money(tax_cents), monospace: false },
+      ...receiptTaxLineRows(lines, money),
     ]
     : [
       ...document.detailRows,
       { label: "Subtotal", value: money(subtotal_cents), monospace: false },
       { label: "Tax", value: money(tax_cents), monospace: false },
+      ...receiptTaxLineRows(lines, money),
     ];
   const registration = receiptRegistration(snapshot, studioId, tax_settings_id);
   if (registration && tax_cents > 0) detailRows.push({ label: "Tax registration", value: registration, monospace: false });

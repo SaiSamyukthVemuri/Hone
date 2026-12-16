@@ -9,7 +9,7 @@ import { TreatmentTimeCard } from "@/components/treatment-time-card";
 import { buttonClasses } from "@/components/ui/button";
 import { CONTROL_COMPACT_FINE_POINTER, FOCUS_RING, cx } from "@/components/ui/control-base";
 import { formatReceiptAmount } from "@/lib/billing/receipt-document";
-import { receiptViewHref } from "@/lib/billing/receipt-view-href";
+import { receiptViewHref, recordedPaymentReceiptViewHref } from "@/lib/billing/receipt-view-href";
 import { formatTimeForStudio, type TimeFormat } from "@/lib/booking/tz";
 import { formatStudioDate } from "@/lib/clients/last-visit";
 import { apilusModalityLabel } from "@/lib/constants";
@@ -18,7 +18,7 @@ import type { MachineSetupRead } from "@/lib/sessions/machine-setup-line";
 import { reactionLabelsFromChips } from "@/lib/sessions/reaction-unified";
 import { sessionPerformerName, sessionRecordedByName, type AttributionPractitioner } from "@/lib/supabase/queries";
 import { formatMinutes } from "@/lib/treatment-time/format";
-import type { TimelineAttachments, TimelinePage, TimelineRow } from "./session-timeline-data";
+import type { TimelineAttachments, TimelinePage, TimelineReceipt, TimelineRow } from "./session-timeline-data";
 
 type Props = {
   clientId: string;
@@ -44,6 +44,12 @@ const SESSION_STATUS = {
 } as const;
 
 const TIMELINE_TEXT_ACTION = cx(PROFILE_TEXT_ACTION, CONTROL_COMPACT_FINE_POINTER);
+
+function timelineReceiptHref(clientId: string, receipt: TimelineReceipt, sessionId: string | undefined): string {
+  return receipt.source === "charge_attempt"
+    ? receiptViewHref(clientId, receipt.id, sessionId)
+    : recordedPaymentReceiptViewHref(clientId, receipt, sessionId);
+}
 
 function unique(values: Array<string | null | undefined>): string[] {
   const cleaned = values.flatMap((value) => value?.trim() || []);
@@ -181,9 +187,10 @@ function TreatmentRow({ row, props }: { row: TimelineRow; props: Props }) {
                 {payment.amount && <span className="whitespace-nowrap font-medium tabular-nums text-fg">
                   {formatReceiptAmount(payment.amount.cents, payment.amount.currency)}
                 </span>}
-                {payment.receiptId && session && (
-                  <PendingLink href={receiptViewHref(clientId, payment.receiptId, session.id)} className={TIMELINE_TEXT_ACTION} pendingLabel="Opening the receipt…">View receipt</PendingLink>
+                {payment.receipt && (
+                  <PendingLink href={timelineReceiptHref(clientId, payment.receipt, session?.id)} className={TIMELINE_TEXT_ACTION} pendingLabel="Opening the receipt…">View receipt</PendingLink>
                 )}
+                {payment.outstanding && <span className="text-xs text-fg-muted">Outstanding, not a receipt</span>}
               </div>
             ))}
             {cardPayments.length === 0 && visitPayments.length === 0 && recordedPrice && (
