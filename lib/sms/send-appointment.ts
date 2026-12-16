@@ -31,7 +31,7 @@ import {
   type ConsentGateInput,
 } from "./consent-gate";
 import { checkAppointmentSmsPermission, noteProviderOptOut } from "./consent-ledger-store";
-import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderResolution } from "./studio-sender";
+import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderRefusal, type StudioSenderResolution } from "./studio-sender";
 
 type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
@@ -50,6 +50,15 @@ async function phoneWideStopSkip(
 }
 
 
+
+// Constraint: the alarm never changes the refusal; the consent gate already passed, so texting is on.
+async function alarmIfAllowlistRefused(studioId: string, refusal: StudioSenderRefusal): Promise<void> {
+  if (refusal !== "no_active_sender") return;
+  try {
+    const { alarmActiveStudioNotAllowlisted } = await import("./allowlist-alarm");
+    await alarmActiveStudioNotAllowlisted({ studioId, textingEnabled: true });
+  } catch {}
+}
 
 export type SmsSendResult =
   | { ok: true; messageSid: string }
@@ -386,6 +395,7 @@ async function sendReminder(
 
   const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
   if (!sender.ok) {
+    await alarmIfAllowlistRefused(args.studio.id, sender.reason);
     return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
   }
 
@@ -646,6 +656,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
 
   const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
   if (!sender.ok) {
+    await alarmIfAllowlistRefused(args.studio.id, sender.reason);
     return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
   }
 
