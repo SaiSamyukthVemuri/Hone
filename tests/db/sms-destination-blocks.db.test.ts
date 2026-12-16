@@ -143,6 +143,21 @@ describe("a 30034 blocks that destination for that studio and sender", () => {
     expect(await blocked(B, OLD, SENDER)).toBe(false);
   });
 
+  it("a client who changes number after a block: the new number is not blocked, and the old block stays (no clearing)", async () => {
+    const OLD = "+15555550177";
+    const NEW = "+15555550188";
+    const t = await sentAppointmentText(A, OLD);
+    await report(t.messageId, t.sid, "undelivered", 30034);
+    expect(await block(t.messageId)).toBe("blocked");
+    await q(`update public.clients set phone = $2 where id = $1`, [A.clientId, NEW]);
+    expect(await blocked(A, NEW)).toBe(false);
+    expect(await blocked(A, OLD)).toBe(true);
+    const next = await sentAppointmentText(A, NEW);
+    await report(next.messageId, next.sid, "delivered", null);
+    expect(await block(next.messageId)).toBe("not_blocking");
+    expect(await blocked(A, NEW)).toBe(false);
+  });
+
   it("a row with no send note writes no block, and the first note wins", async () => {
     const appt = await seedAppointment(B, "+15555550166");
     const [row] = await q<{ id: string }>(`select public.begin_appointment_sms_message($1,$2,'appointment_reminder_2h') as id`, [
