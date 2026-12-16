@@ -348,7 +348,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     endStudioTaxAction: "owner?(ownerStudio)",
     withdrawStudioTaxAction: "owner?(ownerStudio)",
     setServiceTaxAction: "owner?(ownerStudio)",
-    confirmTaxCollectionAction: "owner?(ownerStudio)",
+    enableTaxesFromSetupAction: "owner?(ownerStudio)",
     // An owner can stop collection even while the platform switch is off.
     disableTaxCollectionAction: "owner(self)",
   },
