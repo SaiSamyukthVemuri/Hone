@@ -6,7 +6,7 @@ import Link from "next/link";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { splitBillFeeFields, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
 import type { CheckoutMethod } from "@/components/checkout-method-picker";
-import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-card";
+import { SessionPaymentPrepareCard, type ReceiptHrefFor } from "@/components/session-payment-prepare-card";
 import { AppointmentSettlementControls } from "@/components/appointment-settlement-controls";
 import {
   prepareSessionPaymentChargeAction,
@@ -34,7 +34,9 @@ export function QuickCheckoutModal({
   initialMethod,
   initialFeeDraft,
   stayOnPage = false,
+  receiptHrefFor,
 }: {
+  receiptHrefFor?: ReceiptHrefFor;
   appointmentId: string;
   open: boolean;
   onClose: () => void;
@@ -290,6 +292,7 @@ export function QuickCheckoutModal({
             </div>
 
             <SessionPaymentPrepareCard
+              receiptHrefFor={receiptHrefFor}
               initialFeeDraft={initialFeeDraft}
               onWaiverSelected={setWaiverSelected}
               onDraftObserved={(d) => { feeDraftRef.current = d; }}

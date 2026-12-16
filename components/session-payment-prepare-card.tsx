@@ -172,7 +172,9 @@ export function SessionPaymentPrepareCard({
   sendReceiptAction,
   refundAction,
   cancelReadyAction,
+  receiptHrefFor,
 }: {
+  receiptHrefFor?: ReceiptHrefFor;
   sessionId: string;
   clientId: string;
   eligibility: SessionPaymentEligibility;
@@ -380,6 +382,7 @@ export function SessionPaymentPrepareCard({
       : "Card payment is unavailable for this visit.";
 
   return (
+    <ReceiptHrefContext.Provider value={receiptHrefFor ?? null}>
     <VisitBilledContext.Provider value={visitBilled}>
     <section
       className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
@@ -509,6 +512,7 @@ export function SessionPaymentPrepareCard({
 
     </section>
     </VisitBilledContext.Provider>
+    </ReceiptHrefContext.Provider>
   );
 }
 
@@ -693,6 +697,7 @@ function ReadyPanel({
   reopenPending: boolean;
 }) {
   const visitBilled = useContext(VisitBilledContext);
+  const receiptHrefFor = useContext(ReceiptHrefContext);
   const [changePending, startChangeTransition] = useTransition();
   const [changeError, setChangeError] = useState<string | null>(null);
   const [confirmExecute, setConfirmExecute] = useState(false);
@@ -744,6 +749,7 @@ function ReadyPanel({
           currency: attempt.currency,
         }}
         subLine="Refresh to see the full receipt options."
+        receiptHref={receiptHrefFor?.({ kind: "card_charge", attemptId: attempt.id }) ?? null}
       >
         <TechnicalPaymentDetails
           isOwner={isOwner}
@@ -995,6 +1001,7 @@ function SucceededPanel({
 }) {
   const summary = derivePaymentSummary(attempt);
   const refunded = summary.kind === "refunded";
+  const receiptHrefFor = useContext(ReceiptHrefContext);
   return (
     <div
       className={
@@ -1007,6 +1014,7 @@ function SucceededPanel({
     >
       <PaymentSummaryCard
         summary={summary}
+        receiptHref={receiptHrefFor?.({ kind: "card_charge", attemptId: attempt.id }) ?? null}
         subLine={
           refunded ? (
             attempt.refundedAt ? (
@@ -1168,6 +1176,8 @@ function ReceiptSubPanel({
 }
 
 const VisitBilledContext = createContext(false);
+export type ReceiptHrefFor = (payment: { kind: "card_charge"; attemptId: string }) => string | null;
+const ReceiptHrefContext = createContext<ReceiptHrefFor | null>(null);
 
 function RefundSubPanelGate(props: RefundSubPanelProps) {
   const billed = useContext(VisitBilledContext);
