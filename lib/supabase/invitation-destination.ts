@@ -1,3 +1,4 @@
+import { createAdminClient } from "./admin-server";
 import { isDeskEnabled } from "@/lib/desk/flag";
 import { scheduleOwnerSignupAlerts } from "@/lib/platform-alerts/signup-alert-server";
 import type { createClient } from "./server";
@@ -35,6 +36,7 @@ export async function invitationDestination(
     }
     if (status?.status === "acceptance_required" || status?.status === "ambiguous") {
       dest = studio ? "/accept-invitation?studio=" + studio : "/accept-invitation";
+      if (next.startsWith("/no-access?plan=") && await hasOnlyTeamInvitations(supabase, userId)) dest = next;
     } else if (status?.status === "conflict") {
       dest = "/no-access?reason=invite-conflict";
     } else if (
@@ -57,4 +59,26 @@ export async function invitationDestination(
   }
 
   return { dest, clearSelection, answered };
+}
+
+async function hasOnlyTeamInvitations(supabase: Awaited<ReturnType<typeof createClient>>, userId: string): Promise<boolean> {
+  const { data: { user }, error: authError } = await supabase.auth.getUser();
+  if (authError || !user?.email || !user.email_confirmed_at || user.id !== userId) return false;
+
+  const admin = createAdminClient();
+  const email = user.email;
+  const lookup = () => {
+    const pending = admin.from("pending_invitations")
+      .select("id")
+      .eq("status", "pending")
+      .eq("operator_origin", true);
+    // Security: Escape wildcard characters in the verified address before the privileged lookup.
+    return email.includes("*")
+      ? pending.in("email", [...new Set([email, email.toLowerCase()])])
+      : pending.ilike("email", email.replace(/[\\%_]/g, "\\$&"));
+  };
+  const current = await lookup().gt("expires_at", new Date().toISOString()).limit(1);
+  // Constraint: Before 0447 the expiry column does not exist; keep the same verified-address lookup on that schema.
+  const { data, error } = current.error?.code === "42703" ? await lookup().limit(1) : current;
+  return !error && Array.isArray(data) && data.length === 0;
 }

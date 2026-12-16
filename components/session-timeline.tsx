@@ -6,7 +6,7 @@ import {
   type SessionWithEntries,
 } from "@/lib/supabase/queries";
 import { ElectrolysisEntryRow, LaserEntryRow } from "./entry-row";
-import { FormattedDateTime } from "./formatted-date-time";
+import { formatStudioDateTime } from "@/lib/clients/last-visit";
 
 function formatPrice(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
@@ -22,10 +22,12 @@ export function SessionTimeline({
   clientId,
   sessions,
   practitioners,
+  timeZone,
 }: {
   clientId: string;
   sessions: SessionWithEntries[];
   practitioners: ReadonlyArray<AttributionPractitioner>;
+  timeZone: string;
 }) {
   if (sessions.length === 0) {
     return (
@@ -51,7 +53,7 @@ export function SessionTimeline({
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 hover:bg-neutral-50 dark:hover:bg-neutral-900">
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium">
-                    <FormattedDateTime iso={s.started_at} />
+                    {formatStudioDateTime(s.started_at, timeZone)}
                   </div>
                   <div className="text-xs text-neutral-500">
                     {s.modality} · {entryCount(s)}{" "}

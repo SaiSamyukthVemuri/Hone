@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { browserShardTotal as untypedShardTotal, EXTENDED_SHARDS as untypedExtendedShards } from "../../scripts/browser-groups.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // js-yaml ships no types; reached the way tests/ci/ci-config.test.ts reaches it.
 const yaml = createRequire(path.resolve("package.json"))("js-yaml") as { load(src: string): unknown };
@@ -112,7 +112,7 @@ type ProofRecord = {
 type Result = { status: number | null; stderr: string; record: ProofRecord; outputs: Record<string, string>; summary: string; calls: { url: string; auth: string; method: string }[] };
 
 function runProof(fx: Fixtures, env: Record<string, string> = {}): Result {
-  const dir = mkdtempSync(path.join(tmpdir(), "hone-postmerge-proof-"));
+  const dir = makeTmpDir("hone-postmerge-proof-");
   try {
     const fxFile = path.join(dir, "fixtures.json");
     const callFile = path.join(dir, "calls.jsonl");
@@ -459,7 +459,7 @@ describe("HON-73 post-merge proof: candidates are every shard ci.yml can schedul
   // Run the changed-path job's own "Select browser groups" step, unchanged but
   // for where it finds the module and the changed-file list.
   function shardOutputs(): Record<string, string> {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-postmerge-shards-"));
+    const dir = makeTmpDir("hone-postmerge-shards-");
     try {
       writeFileSync(path.join(dir, "changed.txt"), "app/(app)/settings/waitlist/page.tsx\n");
       const out = path.join(dir, "out.txt");

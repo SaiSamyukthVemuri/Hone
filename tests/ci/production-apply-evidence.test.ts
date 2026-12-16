@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 // @ts-expect-error plain .mjs utility without type declarations
 import * as order from "../../scripts/deploy-before-apply.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const { declaresApplyFirst, declaresAppIndependent, ORDER_RULE_CUTOFF } = order;
 const ROOT = path.resolve(__dirname, "../..");
 const parse = (createRequire(path.join(ROOT, "package.json"))("js-yaml") as { load(src: string): unknown }).load;
@@ -18,7 +18,7 @@ type Job = { name?: string; if?: string; needs?: unknown; permissions?: unknown;
 const DOC = parse(WORKFLOW) as { on: Record<string, { types?: string[]; paths?: unknown; branches?: unknown }>; jobs: Record<string, Job> };
 const STEP = DOC.jobs.evidence.steps.find((s) => s.name === "Production apply evidence");
 if (!STEP?.run || !STEP.run.includes("hone/production-apply")) throw new Error("Production apply evidence step not found");
-const PINNED_KEY_LINE = 'const PUBLIC_KEY = "";';
+const PINNED_KEY_LINE = 'const PUBLIC_KEY = "MCowBQYDK2VwAyEArZDPf7cBaiJAMEDJDgUGcWTnXzLZgMP7jgOzSs3BsKM=";';
 const KEYS = generateKeyPairSync("ed25519");
 const STRANGER = generateKeyPairSync("ed25519");
 const TEST_KEY_LINE = `const PUBLIC_KEY = "${KEYS.publicKey.export({ format: "der", type: "spki" }).toString("base64")}";`;
@@ -32,7 +32,7 @@ const M453 = "supabase/migrations/0453_refund_review_per_failure.sql";
 const APPLY_FIRST = "-- Export map.\n-- ORDER: apply this BEFORE the application change ships\n\nbegin;\n";
 const PLAIN = "-- Additive column.\n\nbegin;\n";
 const INDEPENDENT = "-- Backfill.\n-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)\n\nbegin;\n";
-const DIR = mkdtempSync(path.join(tmpdir(), "apply-evidence-"));
+const DIR = makeTmpDir("apply-evidence-");
 const STUB = path.join(DIR, "stub.mjs");
 writeFileSync(STUB, `import { appendFileSync, readFileSync } from "node:fs";
 const fx = JSON.parse(readFileSync(process.env.APPLY_FIXTURE, "utf8"));
@@ -284,12 +284,12 @@ describe("deploy before apply: the production-apply evidence gate", () => {
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/lists 0455,0454, but this PR needs exactly 0454,0455/);
   });
-  it("the shipped placeholder key holds every apply-first PR and still passes a PR with nothing to hold", () => {
-    const shipped = STEP!.run!;
-    const r = gate({ ...pr(SHIPS), ...statusesAt(HEAD, [status("success", GOOD)]) }, {}, shipped);
+  it("an empty key holds every apply-first PR and still passes a PR with nothing to hold", () => {
+    const unpinned = STEP!.run!.replace(PINNED_KEY_LINE, 'const PUBLIC_KEY = "";');
+    const r = gate({ ...pr(SHIPS), ...statusesAt(HEAD, [status("success", GOOD)]) }, {}, unpinned);
     expect(r.code).toBe(1);
     expect(r.out).toMatch(/no production-apply public key is pinned/);
-    expect(gate(pr(["app/page.tsx"]), {}, shipped).code).toBe(0);
+    expect(gate(pr(["app/page.tsx"]), {}, unpinned).code).toBe(0);
   });
   it("its definition comes from the base branch on every PR event including a retarget, and from main's own file after a merge", () => {
     expect(Object.keys(DOC.on)).toEqual(["pull_request_target", "push"]);

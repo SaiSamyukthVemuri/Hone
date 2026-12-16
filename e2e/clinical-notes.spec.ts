@@ -128,16 +128,10 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
     expect(box!.height).toBeGreaterThanOrEqual(44);
     await cta.click();
     await expect(page).toHaveURL(new RegExp(`/clients/${clientId}\\?tab=notes`));
+    const sectionTabs = page.getByRole("tablist", { name: "Client profile sections" });
+    await expect(sectionTabs.getByRole("tab", { name: "Notes", exact: true })).toBeVisible();
     await expect(
-      page
-        .getByRole("navigation", { name: "Client profile sections" })
-        .locator("select"),
-    ).toContainText("Notes");
-    await expect(
-      page
-        .getByRole("navigation", { name: "Client profile sections" })
-        .locator("select")
-        .locator("option", { hasText: /^Treatment$/ }),
+      sectionTabs.getByRole("tab", { name: /^Treatment$/ }),
     ).toHaveCount(0);
   });
 });

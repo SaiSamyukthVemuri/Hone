@@ -225,7 +225,7 @@ export type PriorSetupView = {
 function displayValue(v: ReadingValue, decimals: number): string {
   if (v.kind === "absent") {
     return v.reason === "not-applicable"
-      ? "—"
+      ? "N/A"
       : v.reason === "not-legible"
         ? "not legible"
         : "not recorded";
