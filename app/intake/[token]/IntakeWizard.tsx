@@ -24,7 +24,6 @@ import {
 import { saveIntakeStepAction, submitIntakeAction } from "./actions";
 
 type Responses = Record<string, unknown>;
-// One request per press, applied after React has rendered the page it points into.
 type Reveal = { to: { field: string } | "top"; n: number };
 
 const NO_KEYS: readonly string[] = [];

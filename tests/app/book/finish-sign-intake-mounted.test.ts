@@ -138,7 +138,7 @@ it("does not ask again for contact details already given on the booking page", a
 
 it("asks how they heard about the studio once and keeps that answer on the intake too", async () => {
   calls.finish.mockReset().mockResolvedValue({ ok: false, error: "Synthetic booking reply" });
-  const { host, root, findButton, click, edit } = harness();
+  const { host, root, findButton, click } = harness();
   try {
     await act(async () => root.render(createElement(FinishSign, {
       holdId: "synthetic-hold", intake: intakeAt(INTAKE_STEPS.length, completeResponses()),

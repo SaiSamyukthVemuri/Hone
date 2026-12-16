@@ -74,7 +74,6 @@ export function IntakeQuestionField({
   );
 }
 
-// Constraint: every question type renders one element with id={q.key}, so a missing answer can be revealed and focused.
 const GROUP_TYPES = new Set<Question["type"]>(["yes_no", "single_select", "multi_select"]);
 
 function groupProps(q: Question, error?: string) {

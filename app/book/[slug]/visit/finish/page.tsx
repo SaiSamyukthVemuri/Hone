@@ -107,7 +107,6 @@ export default async function FinishPage({
   const portalEnabled = clientSelfServicePolicyFromStudio(studio).portal;
   const policy = [studio.cancellation_policy_text, studio.no_show_policy_text].map((t) => (t ?? "").trim()).filter(Boolean).join("\n\n");
 
-  // Constraint: a first visit accepted the policy and signed its forms on the booking page; only forms owed now are asked again.
   const intakeConsentIds = new Set(intake?.ok ? intake.consentForms.map((f) => f.templateId) : []);
   const consents = steps.steps.consents
     .filter((t) => !intakeConsentIds.has(t.id))

@@ -97,7 +97,6 @@ export function FinishSign({
   const [pending, startPending] = useTransition();
 
   const accuracyFromIntake = intakeReady?.responses.ack_accurate === true;
-  // Constraint: a typed name is asked here only for forms still unsigned now; a first visit signed its forms before the intake.
   const signing = consents.length > 0;
   const showReview = phase === "review" && (!needsIntake || intakeReady !== null);
 
