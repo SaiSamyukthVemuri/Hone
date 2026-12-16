@@ -1,4 +1,5 @@
 import issued from "./questionnaire-v1.json";
+import { buildIntakeForm } from "./intake-form";
 import { INTAKE_STEPS, CLIENT_OWNED_RESPONSE_KEYS, NONE_VALUE, type Step } from "./questions";
 
 export const QUESTIONNAIRE_UNAVAILABLE = "This intake's questionnaire could not be verified. Your changes have not been submitted. Please contact the studio.";
@@ -42,6 +43,14 @@ export type Questionnaire = {
 };
 export function questionnaireForRow(value: unknown): Questionnaire {
   if (value === null) return { kind: "legacy", steps: INTAKE_STEPS, clientOwnedKeys: CLIENT_OWNED_RESPONSE_KEYS, noneValue: NONE_VALUE };
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const row = value as Record<string, unknown>;
+    if (row.schema_version === 3 && row.base_version === ISSUED_QUESTIONNAIRE.catalogue_version) {
+      const base = questionnaireForRow(ISSUED_QUESTIONNAIRE);
+      const steps = buildIntakeForm(row, base.steps);
+      if (steps) return { ...base, steps: freeze(steps) };
+    }
+  }
   if (!approved(value)) return { kind: "invalid", steps: [], clientOwnedKeys: new Set(), noneValue: NONE_VALUE };
   return { kind: "known", steps: ISSUED_QUESTIONNAIRE.catalogue.steps as ReadonlyArray<Step>,
     clientOwnedKeys: new Set([...ISSUED_QUESTIONNAIRE.catalogue.client_owned_keys, ...CLIENT_OWNED_RESPONSE_KEYS]), noneValue: ISSUED_QUESTIONNAIRE.catalogue.none_value };
