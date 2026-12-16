@@ -129,3 +129,43 @@ for (const size of WIDTHS) {
     }
   });
 }
+
+for (const size of WIDTHS) {
+  test(`the portal checks the client again when the link is opened, not only when the page rendered (${size.name})`, async ({ browser, baseURL }) => {
+    test.setTimeout(180_000);
+    const context = await browser.newContext({ baseURL, viewport: { width: size.width, height: size.height } });
+    try {
+      const page = await context.newPage();
+      const studio = await seedE2eStudio();
+      const b = await bookedClient(page, studio);
+      const a = await seedE2eDashboardClient(studio, { label: "Other tab" });
+      const tokenB = await getCancellationToken(studio.studioId, b.appointmentId);
+
+      // Signed out when B's page rendered; A signs in at the same studio in another tab before B clicks.
+      await page.goto(`/manage/${tokenB}`);
+      const other = await context.newPage();
+      await signInFromEmail(other, await portalLink(studio, a.clientId));
+      await page.getByRole("link", { name: /back to client portal/i }).click();
+      await expect(page.getByRole("heading", { name: "You’re signed in as someone else" })).toBeVisible();
+      await expect(page.getByTestId("studio-portal")).toHaveCount(0);
+      await expect(page.getByText(a.name)).toHaveCount(0);
+
+      // Signed in as B when the page rendered; A signs in at the same studio in another tab before B clicks.
+      await signInFromEmail(page, await portalLink(studio, b.clientId));
+      await page.goto(`/manage/${tokenB}`);
+      await signInFromEmail(other, await portalLink(studio, a.clientId));
+      await page.getByRole("link", { name: /back to client portal/i }).click();
+      await expect(page.getByRole("heading", { name: "You’re signed in as someone else" })).toBeVisible();
+      await expect(page.getByTestId("studio-portal")).toHaveCount(0);
+      await expect(page.getByText(a.name)).toHaveCount(0);
+
+      // B signs back in: the same link now opens B's own portal and visit.
+      await signInFromEmail(page, await portalLink(studio, b.clientId));
+      await page.goto(`/manage/${tokenB}`);
+      await page.getByRole("link", { name: /back to client portal/i }).click();
+      await expect(appointmentRow(page, b.appointmentId)).toHaveCount(1);
+    } finally {
+      await context.close();
+    }
+  });
+}
