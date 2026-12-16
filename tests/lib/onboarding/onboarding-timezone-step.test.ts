@@ -81,4 +81,13 @@ describe("the timezone step", () => {
     const m = buildOnboardingModel(READY, FRESH);
     expect(m.timezone).toEqual({ current: "America/Toronto", choices: ["America/Toronto", "America/Vancouver"] });
   });
+
+  it("dismissing onboarding does not confirm the timezone: the step stays required", () => {
+    const dismissed = buildOnboardingModel(READY, { ...FRESH, completedSteps: ["welcome"], dismissedAt: "2026-12-01T00:00:00Z" });
+    expect(dismissed.dismissed).toBe(true);
+    expect(status(dismissed, "timezone")).toBe("todo");
+    expect(dismissed.timezoneUnconfirmed).toBe(true);
+    expect(buildOnboardingModel(READY, { ...FRESH, completedSteps: ["welcome", "timezone"], dismissedAt: "2026-12-01T00:00:00Z" }).timezoneUnconfirmed).toBe(false);
+    expect(buildOnboardingModel(READY, { ...FRESH, completedAt: "2026-07-21T00:00:00Z" }).timezoneUnconfirmed).toBe(false);
+  });
 });
