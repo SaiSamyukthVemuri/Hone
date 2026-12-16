@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const fake = vi.hoisted(() => ({ reschedule: vi.fn() }));
@@ -50,9 +51,15 @@ it("keeps Cancel after a failed attempt", async () => {
   expect(link("Cancel")?.getAttribute("href")).toBe("/manage/tok");
 });
 
-// The reschedule page must not refresh itself after success: the original token
-// no longer qualifies, so a refresh replaces this screen with "link can't be used".
-// The portal is revalidated on the server instead (revalidatePath("/portal")).
+// The page must not re-render after success: the moved original's token no longer
+// qualifies, so a refresh (router.refresh, or revalidatePath inside the action)
+// replaces this screen with "link can't be used". /portal is dynamic and never
+// reused from the router cache (staleTimes.dynamic is 0), so it is fresh on arrival.
+it("never re-renders the reschedule page from the action", () => {
+  const source = readFileSync("app/reschedule/[token]/actions.ts", "utf8");
+  expect(source).not.toMatch(/revalidatePath|refresh\(/);
+});
+
 it("keeps the success screen and links to the refreshed appointments", async () => {
   fake.reschedule.mockResolvedValueOnce({ ok: true, newAppointmentId: "new", manageUrl: "/manage/next", confirmationEmailStatus: "sent" });
   await pickAndConfirm();
