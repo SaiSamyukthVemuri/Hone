@@ -1,4 +1,5 @@
 import "server-only";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { ensureIntakeForClient } from "@/lib/intake/queries";
 import type { ClientPortalMessage } from "@/lib/types/database";
@@ -57,7 +58,7 @@ export async function getPortalIdentity(
 
   const { data: clientRow, error: clientErr } = await admin
     .from("clients")
-    .select("id, name, studio_id, archived_at")
+    .select("id, name, preferred_name, studio_id, archived_at")
     .eq("id", clientId)
     .eq("studio_id", studioId)
     .maybeSingle();
@@ -75,7 +76,7 @@ export async function getPortalIdentity(
   if (studioErr) return undefined;
   if (!studioRow) return null;
 
-  const fullName = (clientRow.name as string).trim() || "Client";
+  const fullName = clientDisplayName(clientRow as { name: string; preferred_name: string | null }) || "Client";
   const firstName = fullName.split(/\s+/)[0] || fullName;
 
   return {

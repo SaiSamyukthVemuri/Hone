@@ -9,7 +9,7 @@ export const STALE_STATE_NOTICES = {
   "requeue.already_active": "That person is already on the waitlist again under the same email.",
   "requeue.not_requeueable": "Only a released or expired entry can be returned to the queue.",
   "requeue.already_redeemed":
-    "They already used an invitation, so this entry cannot go back on the waitlist. Remove it — they can join again themselves.",
+    "They already used an invitation, so this entry cannot go back on the waitlist. Remove it. They can join again themselves.",
   "close.not_found": "That waitlist entry no longer exists.",
   "close.not_invited": "There is no used invitation on that entry to close.",
   "close.not_redeemed": "That invitation has not been used yet. Cancel it instead to end it early.",

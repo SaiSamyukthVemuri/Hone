@@ -439,6 +439,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     entryId: "settings-payments",
   },
   {
+    page: "/settings/payments/taxes",
+    label: "Rate (%)",
+    role: "owner",
+    decision: "excluded",
+    reason: "Only studios in the taxes rollout can see this field. Global Search cannot check the studio rollout.",
+  },
+  {
     page: "/settings/payments/card-on-file",
     label: "Card-on-file readiness",
     role: "owner",
