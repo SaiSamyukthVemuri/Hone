@@ -26,8 +26,8 @@ describe("confirmation for a first visit booked with an existing client's email"
   it("tells the address owner that signing in moves the visit to their account", () => {
     const { html, text } = buildClientConfirmationEmail({ ...base, returningClientMatch: true });
     expect(text).toContain(`Already a client of Willow? Sign in to your client portal with this email and this visit moves to your account:\n${PORTAL}`);
-    expect(html).toContain(`Already a client of Willow? <a href="${PORTAL}"`);
-    expect(html).toContain("with this email and this visit moves to your account.");
+    expect(html).toContain("Already a client of Willow? Sign in to your client portal with this email and this visit moves to your account.");
+    expect(html).toMatch(/<a href="https:\/\/hone\.care\/portal\/login\?studio=willow"[^>]*>\s*Sign in to your client portal\s*<\/a>/);
     expect(text).not.toContain("View your forms, appointments, and care instructions");
   });
 

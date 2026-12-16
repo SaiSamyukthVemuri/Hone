@@ -236,3 +236,15 @@ describe("HON-48 internal booking: the client confirmation never names the pract
     expect(booking.practitionerEmail).toHaveBeenCalledWith(expect.objectContaining({ practitionerEmail: PRACTITIONER_EMAIL }));
   });
 });
+
+describe("HON-142 item 7: a staff booking sends one client confirmation", () => {
+  it("emails the client on file once for a created booking, and never for a refused one", async () => {
+    expect(await bookFor()).toEqual({ ok: true, appointmentId: "appointment" });
+    expect(booking.clientEmail).toHaveBeenCalledOnce();
+    expect(booking.clientEmail).toHaveBeenCalledWith(expect.objectContaining({ clientEmail: "client@example.test", appointment: expect.objectContaining({ id: "appointment" }) }));
+
+    booking.rpcResult = "time_unavailable";
+    expect((await bookFor()) as { ok: boolean }).toMatchObject({ ok: false });
+    expect(booking.clientEmail).toHaveBeenCalledOnce();
+  });
+});
