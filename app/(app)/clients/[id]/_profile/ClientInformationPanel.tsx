@@ -15,6 +15,7 @@ export function ClientInformationPanel({
   birthday,
   emergencyContactName,
   emergencyContactPhone,
+  portalChanges,
 }: {
   clientId: string;
   email: string | null;
@@ -24,6 +25,7 @@ export function ClientInformationPanel({
   birthday: ReactNode;
   emergencyContactName: string | null;
   emergencyContactPhone: string | null;
+  portalChanges?: ReactNode;
 }) {
   const hasContact = Boolean(email || phone || address);
   const hasEmergency = Boolean(emergencyContactName || emergencyContactPhone);
@@ -38,6 +40,7 @@ export function ClientInformationPanel({
         </PendingLink>
       }
     >
+      {portalChanges}
       {!hasContact && <p className="pb-3 text-[13px] text-fg-muted">No contact on file</p>}
       {hasContact && (
         <div data-testid="profile-contact" className="flex flex-col gap-1.5 pb-3 text-[13px]">

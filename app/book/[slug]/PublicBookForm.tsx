@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { requestPortalMagicLinkAction } from "@/app/portal/login/actions";
+import { addDays } from "@/lib/booking/tz";
 import type { Service } from "@/lib/types/database";
 import {
   formatServiceLabel,
@@ -47,6 +49,8 @@ type Props = {
   newClientAdmission?: "open" | "waitlist" | "closed" | "unknown";
   structurallyBookable?: boolean;
   clientPortalEnabled?: boolean;
+  returningLogin?: React.ReactNode;
+  timeZone?: string;
 };
 
 type Confirmation = {
@@ -107,6 +111,8 @@ export function PublicBookForm({
   newClientAdmission = "open",
   structurallyBookable = true,
   clientPortalEnabled = true,
+  returningLogin,
+  timeZone,
 }: Props) {
   const consultationServices = useMemo(
     () => services.filter((s) => isConsultationService(s)),
@@ -141,7 +147,9 @@ export function PublicBookForm({
   const firstServiceId = groups[0]?.services[0]?.id ?? "";
   const [serviceId, setServiceId] = useState(firstServiceId);
   const [date, setDate] = useState(defaultDate);
-  const [slots, setSlots] = useState<Slot[]>([]);
+  const [weekStart, setWeekStart] = useState(defaultDate);
+  const [days, setDays] = useState<{ date: string; slots: Slot[] }[]>([]);
+  const slots = days.find((day) => day.date === date)?.slots ?? [];
   const [slotsFailed, setSlotsFailed] = useState(false);
   const [slotsRetry, setSlotsRetry] = useState(0);
   const [picked, setPicked] = useState<Slot | null>(null);
@@ -172,8 +180,9 @@ export function PublicBookForm({
   }, [clientType, visibleServices, serviceId]);
 
   useEffect(() => {
-    if (clientType == null || newClientBlocked || !serviceId || !date) {
-      setSlots([]);
+    if (done || submitLockRef.current) return;
+    if (clientType !== "new" || newClientBlocked || !serviceId || !weekStart || !consultationServices.some((s) => s.id === serviceId)) {
+      setDays([]);
       setPicked(null);
       setError(null);
       setSlotsFailed(false);
@@ -189,29 +198,35 @@ export function PublicBookForm({
     setNextSearched(false);
     setNoneInHorizon(false);
     startLoading(async () => {
-      const r = await fetchPublicSlotsAction({ slug, serviceId, date });
+      const r = await fetchPublicSlotsAction({ slug, serviceId, date: weekStart, week: true });
       if (cancelled) return;
       if (!r.ok) {
         setError(r.error);
-        setSlots([]);
+        setDays([]);
         setSlotsFailed(true);
         return;
       }
-      setSlots(r.slots);
+      setDays(r.days ?? [{ date: weekStart, slots: r.slots }]);
     });
     return () => {
       cancelled = true;
     };
-  }, [slug, serviceId, date, clientType, newClientBlocked, slotsRetry]);
+  }, [slug, serviceId, weekStart, clientType, newClientBlocked, slotsRetry, consultationServices, done]);
 
   useEffect(() => {
     setDateHistory([]);
   }, [serviceId]);
 
   function onService(v: string) {
+    setPicked(null);
     setServiceId(v);
   }
   function onDate(v: string) {
+    setPicked(null);
+    setError(null);
+    setNextSearched(false);
+    setNoneInHorizon(false);
+    if (!days.some((day) => day.date === v)) setWeekStart(v);
     setDate(v);
   }
 
@@ -238,6 +253,7 @@ export function PublicBookForm({
         return;
       }
       setDateHistory((h) => pushAvailabilityHistory(h, date));
+      setWeekStart(r.date);
       setDate(r.date);
     });
   }
@@ -249,6 +265,7 @@ export function PublicBookForm({
     setNextSearched(false);
     setNoneInHorizon(false);
     setDateHistory(rest);
+    setWeekStart(previous);
     setDate(previous);
   }
 
@@ -286,10 +303,12 @@ export function PublicBookForm({
       let r: Awaited<ReturnType<typeof publicBookAppointmentAction>>;
       try {
         r = await publicBookAppointmentAction(fd);
-      } finally {
+      } catch (error) {
         submitLockRef.current = false;
+        throw error;
       }
       if (!r.ok) {
+        submitLockRef.current = false;
         if (r.code === "slot_taken") {
           setPicked(null);
           keepErrorOnRefetchRef.current = true;
@@ -334,6 +353,40 @@ export function PublicBookForm({
       directly.
     </p>
   );
+
+  if (surface === "chooser" && returningLogin && clientPortalEnabled && structurallyBookable) {
+    const waitlist = newClientAdmission === "waitlist";
+    const consult = newClientAdmission === "open" && consultationServices.length > 0;
+    return (
+      <WithProgress progress={consult ? progress : null}>
+      <div className="grid gap-5 md:grid-cols-2">
+        <section className="flex flex-col gap-5 rounded-2xl border border-[#dedfd8] bg-white p-6 md:p-8">
+          <h2 className="font-[var(--font-fraunces)] text-[28px] leading-tight tracking-tight">Welcome back</h2>
+          <p className="text-[15px] leading-relaxed text-[#55574f]">
+            Enter the email {studioName} has on file. Open the secure link and confirm to sign in.
+          </p>
+          {returningLogin}
+        </section>
+        <section className="flex flex-col items-start gap-5 rounded-2xl border border-[#dedfd8] bg-[#eeefe9] p-6 md:p-8">
+          <h2 className="font-[var(--font-fraunces)] text-[28px] leading-tight tracking-tight">First visit?</h2>
+          <p className="text-[15px] leading-relaxed text-[#55574f]">
+            {waitlist ? "Leave your contact details so the studio can reach you when an appointment opens."
+              : consult ? "Choose a consultation time to discuss your goals and treatment plan."
+              : newClientAdmission === "closed" ? `${studioName} is only booking returning clients right now.`
+              : newClientAdmission === "unknown" ? "We couldn’t check availability for new clients. Please try again later."
+              : `Please contact ${studioName} to arrange your first consultation.`}
+          </p>
+          {(consult || waitlist) && (
+            <button type="button" onClick={() => setClientType("new")}
+              className="mt-auto min-h-12 rounded-full border border-[#171914] px-6 py-3 text-sm font-medium transition hover:bg-[#171914] hover:text-white">
+              {waitlist ? "New clients · Join the waitlist" : "New clients · Book a consultation"}
+            </button>
+          )}
+        </section>
+      </div>
+      </WithProgress>
+    );
+  }
 
   if (surface === "chooser") {
     return (
@@ -425,6 +478,7 @@ export function PublicBookForm({
             Sign in to your secure client portal to manage your upcoming
             appointments.
           </p>
+          {returningLogin ?? (
           <a
             href={`/portal/login?studio=${encodeURIComponent(slug)}`}
             className="self-start px-6 py-3 text-[13px] font-medium uppercase"
@@ -436,6 +490,7 @@ export function PublicBookForm({
           >
             Sign in to client portal
           </a>
+          )}
           <p className="text-[12px]" style={{ color: "#6B6B6B" }}>
             Use the email {studioName} has on file.
           </p>
@@ -535,6 +590,7 @@ export function PublicBookForm({
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="Service" required>
           <select
+            disabled={findingNext || submitting}
             value={serviceId}
             onChange={(e) => onService(e.target.value)}
             className="w-full bg-transparent py-2 text-[16px] outline-none"
@@ -562,6 +618,7 @@ export function PublicBookForm({
         <Field label="Date" required>
           <input
             type="date"
+            disabled={findingNext || submitting}
             value={date}
             min={minDate}
             max={maxDate}
@@ -572,6 +629,37 @@ export function PublicBookForm({
         </Field>
       </div>
 
+      {!loadingSlots && !slotsFailed && days.length > 0 && (
+        <div role="group" aria-label="Week availability" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <button type="button" disabled={findingNext || submitting || weekStart <= minDate}
+              className="min-h-11 underline underline-offset-4 disabled:opacity-40"
+              onClick={() => onDate(addDays(weekStart, -7) < minDate ? minDate : addDays(weekStart, -7))}>
+              Previous week
+            </button>
+            <span className="text-center text-[#62655b]">{timeZone?.replaceAll("_", " ") ?? "Studio time"}</span>
+            <button type="button" disabled={findingNext || submitting || addDays(weekStart, 7) > maxDate}
+              className="min-h-11 underline underline-offset-4 disabled:opacity-40"
+              onClick={() => onDate(addDays(weekStart, 7))}>
+              Next week
+            </button>
+          </div>
+          <div className="grid grid-cols-7 gap-1 sm:gap-2">
+            {days.map((day) => (
+              <button type="button" key={day.date} aria-pressed={day.date === date}
+                aria-label={`${formatLocalDate(day.date)}, ${day.slots.length} times`}
+                disabled={findingNext || submitting}
+                className="flex min-h-20 flex-col items-center justify-center gap-1 rounded-xl border border-[#dedfd8] bg-white text-xs aria-pressed:border-[#171914] aria-pressed:bg-[#171914] aria-pressed:text-white"
+                onClick={() => onDate(day.date)}>
+                <span>{new Date(day.date + "T12:00:00Z").toLocaleDateString("en-CA", { weekday: "short", timeZone: "UTC" })}</span>
+                <span className="text-lg font-medium">{Number(day.date.slice(-2))}</span>
+                <span className="text-[11px] opacity-80">{day.slots.length || "None"}</span>
+              </button>
+            ))}
+          </div>
+          <span className="text-xs text-[#62655b]">The number under each day is how many times are open.</span>
+        </div>
+      )}
       <div className="flex flex-col gap-3">
         <span
           className="text-[12px] font-medium uppercase"
@@ -988,6 +1076,24 @@ function ConfirmationView({
   studioSlug: string;
   clientPortalEnabled: boolean;
 }) {
+  const [sending, startSending] = useTransition();
+  const [linkStatus, setLinkStatus] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  function sendPortalLink() {
+    setLinkError(null);
+    const fields = new FormData();
+    fields.set("studio_slug", studioSlug);
+    fields.set("email", confirmation.email);
+    startSending(async () => {
+      try {
+        const result = await requestPortalMagicLinkAction(fields);
+        if (result.ok) setLinkStatus(result.message);
+        else setLinkError(result.error);
+      } catch {
+        setLinkError("We couldn’t request a secure link. Try again or contact the studio.");
+      }
+    });
+  }
   const formattedDate = formatLocalDate(confirmation.dateLocal);
   const serviceName = confirmation.service?.name ?? null;
   const durationMinutes =
@@ -1088,19 +1194,25 @@ function ConfirmationView({
       )}
 
       {clientPortalEnabled && (
-      <div className="flex flex-col gap-2">
-        <a
-          href={`/portal/login?studio=${encodeURIComponent(studioSlug)}`}
-          className="self-start text-[13px] underline"
-          style={{ color: "#6B6B6B" }}
-        >
-          Or sign in to your {studioName} client portal
-        </a>
-        <p className="text-[12px]" style={{ color: "#6B6B6B" }}>
-          Use the email you booked with. Your upcoming appointments are always
-          there.
-        </p>
-      </div>
+        <section className="flex flex-col items-start gap-3 rounded-2xl border border-[#dedfd8] bg-white p-6">
+          <h3 className="font-[var(--font-fraunces)] text-2xl">Prepare for your visit</h3>
+          <p className="text-sm leading-relaxed text-[#55574f]">
+            Sign in to check for forms, consent requests and payment details from {studioName}.
+            We’ll use {confirmation.email}.
+          </p>
+          {linkStatus ? (
+            <p role="status">{linkStatus} Open it and confirm to continue.</p>
+          ) : (
+            <button type="button" disabled={sending} onClick={sendPortalLink}
+              className="min-h-12 rounded-full bg-[#171914] px-6 py-3 text-sm font-medium text-white disabled:opacity-60">
+              {sending ? "Sending…" : "Email me a secure portal link"}
+            </button>
+          )}
+          {linkError && <p role="alert" className="text-sm text-red-700">{linkError}</p>}
+          <a href={`/portal/login?studio=${encodeURIComponent(studioSlug)}`} className="text-sm underline">
+            Sign in with a different email
+          </a>
+        </section>
       )}
 
       <p className="text-[13px]" style={{ color: "#6B6B6B" }}>

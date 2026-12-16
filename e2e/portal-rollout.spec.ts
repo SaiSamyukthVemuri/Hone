@@ -183,7 +183,9 @@ test("original link shows the rescheduled visit once across the default portal, 
     await expect(page.locator(`[data-portal-appointment-id="${appointmentId}"]`)).toHaveCount(0);
     await page.goto("/portal?view=records");
     await expect(page.getByText(message, { exact: true })).toBeVisible();
-    await expect(page.getByText(title, { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: new RegExp("Download " + title + " · v1") })).toBeVisible();
+    await page.getByRole("navigation", { name: "Client portal" }).getByRole("link", { name: "Payments" }).click();
+    await expectPortalPath(page, "/portal?view=payments");
     await expect(page.getByText(/visa ending in 4242/i)).toBeVisible();
     await expect(page.getByRole("button", { name: "Replace card" })).toBeVisible();
 
@@ -229,7 +231,7 @@ test("original link shows the rescheduled visit once across the default portal, 
     await checkActiveSession(page, originalSession);
     await assertAppointment(page, confirmed[0]);
     await expect(page.getByText(message, { exact: true })).toBeVisible();
-    await expect(page.getByText(title, { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: new RegExp("Download " + title + " · v1") })).toBeVisible();
     await expect(page.getByText(/visa ending in 4242/i)).toBeVisible();
     expect(await signature()).toEqual([signed]);
     const [unread] = await sql<{ client_reviewed_at: Date | null }>(

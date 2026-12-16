@@ -151,15 +151,13 @@ describe("portal page computes current vs out-of-date state", () => {
     );
   });
 
-  it("the unsigned-templates filter does NOT special-case other form_types", () => {
-    // Defense against accidentally forcing every consent re-sign
-    // on every edit. Only card_authorization gets the re-sign
-    // treatment in v1.
+  it("requires re-signing only for card authorization and required treatment consent", () => {
     const filterBlock =
       PORTAL_PAGE.match(/const unsignedConsentTemplates = consentTemplates\.filter[\s\S]{0,800}\}\)\;/)?.[0] ?? "";
-    expect(filterBlock).not.toMatch(/treatment_consent/);
-    expect(filterBlock).not.toMatch(/photo_consent/);
-    expect(filterBlock).not.toMatch(/policy_acknowledgement/);
+    expect(filterBlock).toMatch(/if \(t\.treatmentState\) return t\.treatmentState !== "signed"/);
+    expect(filterBlock).toMatch(/t\.form_type === "card_authorization"/);
+    expect(filterBlock).not.toMatch(/photo_consent|policy_acknowledgement|"general"/);
+    expect(PORTAL_PAGE).toMatch(/treatmentState: template\.form_type === "treatment_consent"\s*\? treatmentConsentState\(/);
   });
 });
 

@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
+    "count": 326,
     "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "sha256": "6bff72b922b1fde43bd7f625feea5594d3aa99fc99e17b4cc1d4397ef580038c"
   },
   "public": {
     "tables": [
@@ -46,6 +46,8 @@
       "client_portal_messages",
       "client_portal_sessions",
       "client_pricing",
+      "client_profile_changes",
+      "client_reminder_preferences",
       "client_stripe_customers",
       "client_tags",
       "clients",
@@ -120,6 +122,7 @@
       "studio_cancellation_fee_rules",
       "studio_client_id_photo_settings",
       "studio_client_id_photo_switch_log",
+      "studio_intake_questions",
       "studio_legal_name_access",
       "studio_machine_default",
       "studio_machine_models",
@@ -500,9 +503,12 @@
       "payment_refunds_tax_guard",
       "pending_client_id_photo_object_deletions",
       "pending_invitations_final_status_guard",
+      "pin_studio_intake_questions",
       "platform_lead_alerts_guard",
       "platform_rollout_check_actor",
       "platform_rollout_enabled_for",
+      "portal_edit_profile",
+      "portal_identification_photo",
       "practitioner_cancel_appointment",
       "practitioner_capacity_retirement_blockers",
       "practitioners_receptionist_membership_guard",

@@ -134,7 +134,8 @@ export async function fetchPublicSlotsAction(params: {
   slug: string;
   serviceId: string;
   date: string;
-}): Promise<{ ok: true; slots: Slot[] } | { ok: false; error: string }> {
+  week?: boolean;
+}): Promise<{ ok: true; slots: Slot[]; days?: { date: string; slots: Slot[] }[] } | { ok: false; error: string }> {
   const slotGate = await limitPublicSlots({
     headers: await headers(),
     slug: params.slug,
@@ -180,6 +181,27 @@ export async function fetchPublicSlotsAction(params: {
 
   try {
     throwIfSlotReadFaulted(params.slug);
+    if (params.week === true) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(params.date) ||
+          !Number.isFinite(Date.parse(params.date)) || addDays(params.date, 0) !== params.date) {
+        return { ok: false, error: "Choose a valid date." };
+      }
+      const dates = Array.from({ length: 7 }, (_, i) => addDays(params.date, i))
+        .filter((day) => day <= horizon.maxDateStr);
+      const range = await loadPublicSlotsByDate(admin, {
+        studioId: studio.id,
+        timezone: studio.timezone,
+        publicBookingHorizonMonths: studio.public_booking_horizon_months,
+        bufferMinutes: studio.buffer_minutes,
+        serviceDurationMinutes: service.default_duration_minutes,
+      }, dates);
+      if (!range.ok) return { ok: false, error: PUBLIC_BOOKING_GENERIC_ERROR };
+      const days = range.scanned.map((date) => ({
+        date,
+        slots: range.byDate.find((d) => d.date === date)?.slots ?? [],
+      }));
+      return { ok: true, slots: days[0]?.slots ?? [], days };
+    }
     const slots = await getAvailableSlots(
       admin,
       {
