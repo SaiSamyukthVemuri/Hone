@@ -145,7 +145,7 @@ import { NeedsAttention } from "./_profile/NeedsAttention";
 import { buttonClasses } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
 import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
-import { readClientLatestEmailDelivered, readClientSmsDeliveryFailure } from "@/lib/sms/owner-delivery-notice";
+import { readClientEmailFailing, readClientSmsDeliveryFailure } from "@/lib/sms/owner-delivery-notice";
 import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 function parseStudioToday(yyyymmdd: string): { month: number; day: number } {
@@ -238,8 +238,8 @@ export default async function ClientCheatSheetPage({
     isOverview && isOwner
       ? readClientSmsDeliveryFailure({ studioId: studio.id, clientId: client.id, isOwner })
       : Promise.resolve(null);
-  const latestEmailDeliveredRead = isOverview
-    ? readClientLatestEmailDelivered({ studioId: studio.id, clientId: client.id, isOwner })
+  const emailFailingRead = isOverview
+    ? readClientEmailFailing({ studioId: studio.id, clientId: client.id, isOwner })
     : Promise.resolve(false);
   const needsIntake = isOverview || activeTab === "health" || activeTab === "messages";
   const isMessages = activeTab === "messages";
@@ -284,7 +284,7 @@ export default async function ClientCheatSheetPage({
     receipts,
     photosData,
     smsFailure,
-    latestEmailDelivered,
+    emailFailing,
   ] = await Promise.all([
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
@@ -359,7 +359,7 @@ export default async function ClientCheatSheetPage({
       : Promise.resolve(null),
     loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone, photoSession: sp.photo_session }),
     smsFailureRead,
-    latestEmailDeliveredRead,
+    emailFailingRead,
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -880,7 +880,7 @@ export default async function ClientCheatSheetPage({
       <div data-testid="profile-tab-content" className="mt-[17px] flex min-w-0 flex-col gap-5 md:mt-[23px]">
 
       {activeTab === "overview" && (
-        <SmsDeliveryNotice failure={smsFailure} latestEmailDelivered={latestEmailDelivered} />
+        <SmsDeliveryNotice failure={smsFailure} emailFailing={emailFailing} />
       )}
 
       {activeTab === "overview" && (

@@ -20,12 +20,6 @@ export type ServiceRoleAllowlistEntry = {
 
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
-    path: "lib/sms/owner-delivery-notice.ts",
-    purpose: "HON-214: whether a client's most recent email was delivered, so the owner's blocked-text notice says email still reaches them only when it does.",
-    why: "Read-only, and makes no call until the email sentence is approved (EMAIL_SENTENCE_AWAITING_COPY_APPROVAL, shipped off) and the viewer is the owner. email_outbound_messages has no browser grant and no owner read returns a delivered status. Scoped by the server-derived studio id and the client id; returns only a boolean.",
-    scopeGuard: ".eq(\"studio_id\", input.studioId)",
-  },
-  {
     path: "lib/billing/appointment-card-guard.ts",
     purpose: "HON-255: read a visit's card charge attempts (and its charts, deleted ones included) so a second card charge, or deleting a chart that holds card money, is refused.",
     why: "Read-only. Called only after the owner-gated prepare action, the session-payment executor, or the delete action has resolved the studio server-side and proved the session is visible. A deleted chart's payment must still be seen, and a staff practitioner deleting a chart has no RLS read on payment attempts. Every query is scoped by the server-derived studio id and by the appointment or session id; it writes nothing and returns only a verdict.",

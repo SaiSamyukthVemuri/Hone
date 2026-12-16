@@ -1,7 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin-server";
 
 export type SmsDeliveryFailure = "us_carrier_blocked" | "not_delivered";
 
@@ -53,47 +52,66 @@ export async function readOwnerSmsDeliveryFailures(
   }
 }
 
-// AWAITING SAM'S COPY APPROVAL (HON-214). Ships off: the notice never mentions email. Turned on, the sentence is added
-// only when the client's most recent email was delivered, so it never claims email reaches a client whose email fails.
-export const EMAIL_SENTENCE_AWAITING_COPY_APPROVAL: { readonly approved: boolean; readonly text: string } = {
-  approved: false,
-  text: "This client gets email.",
-};
+// HON-214 (Sam, 16 Dec): the notice never says the client gets email. It adds a warning only when an open email delivery
+// incident still holds a failed email for one of this client's appointments. Exact copy awaits Sam's review on the PR.
+export const EMAIL_FAILING_WARNING = {
+  enabled: true,
+  text: "Email to this client has also failed recently. Check their email address, or contact them another way.",
+} as const;
 
 export function smsDeliveryNoticeText(
   kind: SmsDeliveryFailure,
-  input: { latestEmailDelivered: boolean; emailSentenceApproved?: boolean },
+  input: { emailFailing: boolean; warningEnabled?: boolean },
 ): string {
   const lead = kind === "us_carrier_blocked" ? "Text not delivered: US carrier blocked." : "Text not delivered.";
-  const approved = input.emailSentenceApproved ?? EMAIL_SENTENCE_AWAITING_COPY_APPROVAL.approved;
-  return approved && input.latestEmailDelivered ? `${lead} ${EMAIL_SENTENCE_AWAITING_COPY_APPROVAL.text}` : lead;
+  const enabled = input.warningEnabled ?? EMAIL_FAILING_WARNING.enabled;
+  return enabled && input.emailFailing ? `${lead} ${EMAIL_FAILING_WARNING.text}` : lead;
 }
 
-// Security: owner-only, and only once the email sentence is approved; until then it makes no call. The email ledger has
-// no browser grant, so this reads it with the service role, scoped to the studio and to this client's appointments.
-export async function readClientLatestEmailDelivered(input: {
+// The appointments an OPEN email incident still holds a failed email for. Owner session only: owner_delivery_incidents
+// refuses anyone else (42501), so no service-role read is needed.
+export function emailFailedAppointmentIds(incidents: unknown): Set<string> {
+  const ids = new Set<string>();
+  if (!Array.isArray(incidents)) return ids;
+  for (const incident of incidents as IncidentRow[]) {
+    if (incident.channel !== "email" || incident.resolved_at != null) continue;
+    const retained = Array.isArray(incident.retained_failed_appointments)
+      ? (incident.retained_failed_appointments as RetainedFailure[])
+      : [];
+    for (const item of retained) if (typeof item.appointment_id === "string") ids.add(item.appointment_id);
+  }
+  return ids;
+}
+
+export async function readClientEmailFailing(input: {
   studioId: string;
   clientId: string;
   isOwner: boolean;
-  emailSentenceApproved?: boolean;
+  warningEnabled?: boolean;
 }): Promise<boolean> {
-  const approved = input.emailSentenceApproved ?? EMAIL_SENTENCE_AWAITING_COPY_APPROVAL.approved;
-  if (!input.isOwner || !approved) return false;
+  const enabled = input.warningEnabled ?? EMAIL_FAILING_WARNING.enabled;
+  if (!input.isOwner || !enabled) return false;
   try {
-    const { data, error } = await createAdminClient()
-      .from("email_outbound_messages")
-      .select("status, appointments!inner(client_id)")
-      .eq("studio_id", input.studioId)
-      .eq("appointments.client_id", input.clientId)
-      .order("claimed_at", { ascending: false })
-      .limit(1);
-    if (error || !Array.isArray(data)) {
-      log("latest_email");
+    const supabase = (await createClient()) as unknown as SupabaseClient;
+    const { data, error } = await supabase.rpc("owner_delivery_incidents", { p_studio_id: input.studioId });
+    if (error) {
+      log("email_incidents");
       return false;
     }
-    return (data as Array<{ status?: unknown }>)[0]?.status === "delivered";
+    const failed = emailFailedAppointmentIds(data);
+    if (failed.size === 0) return false;
+    const appts = await supabase
+      .from("appointments")
+      .select("id")
+      .eq("studio_id", input.studioId)
+      .eq("client_id", input.clientId);
+    if (appts.error || !Array.isArray(appts.data)) {
+      log("email_client_appointments");
+      return false;
+    }
+    return (appts.data as Array<{ id: unknown }>).some((row) => typeof row.id === "string" && failed.has(row.id));
   } catch {
-    log("latest_email_threw");
+    log("email_threw");
     return false;
   }
 }
