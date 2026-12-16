@@ -100,6 +100,17 @@ afterEach(() => {
 });
 
 describe("the charge step cannot be confirmed by a double click", () => {
+  it("shows the prepared tax even when the current rate and booked price differ", async () => {
+    await render([attempt({ amountCents: 9040, taxCents: 1040 })], false, {
+      saleTax: { kind: "taxed", label: "New rate", rateMilliPct: 5000 },
+    });
+    await act(async () => byText(/^Run charge$/)!.click());
+    expect(host.textContent).toContain("Subtotal$80.00 CAD");
+    expect(host.textContent).toContain("Tax$10.40 CAD");
+    expect(byText(/^Confirm Stripe charge · \$90\.40 CAD$/)).toBeDefined();
+    expect(executeAction).not.toHaveBeenCalled();
+  });
+
   it("two clicks on Run charge arm the confirmation but never run the charge", async () => {
     await render([attempt()], false);
     const run = byText(/^Run charge$/);
@@ -217,6 +228,35 @@ describe("Change amount on a prepared payment", () => {
     expect(reason).not.toBeNull();
     expect(reason!.value).toBe("");
     expect(reason!.required).toBe(true);
+  });
+
+  it("moves focus to the final-charge input when the reopened form first renders (HON-206 P3)", async () => {
+    await render([attempt()], false);
+    const change = host.querySelector<HTMLButtonElement>('[data-testid="ready-change-amount"]')!;
+    change.focus();
+    await act(async () => { change.click(); });
+    await render([attempt({ status: "cancelled" })], true);
+    const input = host.querySelector<HTMLInputElement>('[data-testid="final-charge-input"]')!;
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("does not take focus back from the reason field on a later render", async () => {
+    await render([attempt()], false);
+    await act(async () => { byText(/^Change amount$/)!.click(); });
+    await render([attempt({ status: "cancelled" })], true);
+    const reason = host.querySelector<HTMLInputElement>('[data-testid="adjustment-reason-input"]')!;
+    reason.focus();
+    await render([attempt({ status: "cancelled" })], true);
+    expect(document.activeElement).toBe(reason);
+  });
+
+  it("an ordinary first prepare form does not move focus", async () => {
+    const outside = document.body.appendChild(document.createElement("button"));
+    outside.focus();
+    await render([], true);
+    expect(host.querySelector('[data-testid="final-charge-input"]')).not.toBeNull();
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
   });
 
   it("between a successful Change amount and the refresh, the old panel accepts nothing", async () => {

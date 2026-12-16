@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, REQUIRED_REVOKES, grantedRoles, normalizeSql, revokedRoles } from "./helpers/grant-posture";
-import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0447")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0447_pending_invitations_per_studio_expiry.down.sql", "utf8");
@@ -26,8 +26,7 @@ const fnBody = (src: string, head: string) => {
 };
 
 describe("0447 pending invitations per studio, with expiry", () => {
-  it("is the repository max, one file, and opens its own transaction with lock_timeout, up and down", () => {
-    expect(isRepoMax("0447")).toBe(true);
+  it("is one file, and opens its own transaction with lock_timeout, up and down", () => {
     expect(countVersion("0447")).toBe(1);
     for (const f of [UP, DOWN]) {
       expect(f).toMatch(/^begin;$/m);

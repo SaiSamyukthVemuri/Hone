@@ -1,6 +1,7 @@
 "use client";
 
 import { copyText } from "@/lib/clipboard/copy-text";
+import { formatStudioDate, formatStudioDateTime } from "@/lib/clients/last-visit";
 import { useState, useTransition } from "react";
 import type { IntakeLinkStatus } from "@/lib/intake/link-status";
 import { getIntakeLinkAction, resendIntakeEmailAction } from "./actions";
@@ -11,6 +12,7 @@ type Props = {
   clientHasEmail: boolean;
   linkMaybeExpired: boolean;
   status: IntakeLinkStatus;
+  timeZone?: string;
 };
 
 function fmtDate(iso: string): string {
@@ -33,7 +35,10 @@ export function IntakeResendCard({
   clientHasEmail,
   linkMaybeExpired,
   status,
+  timeZone,
 }: Props) {
+  const sentAt = (iso: string) => (timeZone ? formatStudioDateTime(iso, timeZone) : fmtDateTime(iso));
+  const expiresOn = (iso: string) => (timeZone ? formatStudioDate(iso, timeZone) : fmtDate(iso));
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [sent, setSent] = useState(false);
@@ -111,13 +116,13 @@ export function IntakeResendCard({
         <div className="mt-3 space-y-0.5 text-sm text-neutral-600 dark:text-neutral-400">
           <p>
             {status.lastSentAt
-              ? `Intake link emailed ${fmtDateTime(status.lastSentAt)}`
+              ? `Intake link emailed ${sentAt(status.lastSentAt)}`
               : "Not emailed yet: use Copy link to share it."}
             {status.sendCount >= 2 ? ` · sent ${status.sendCount} times` : ""}
           </p>
           {status.state !== "expired" && (
             <p>
-              Current link expires {fmtDate(status.expiresAt)} ·{" "}
+              Current link expires {expiresOn(status.expiresAt)} ·{" "}
               {status.daysLeft} {status.daysLeft === 1 ? "day" : "days"} left
             </p>
           )}

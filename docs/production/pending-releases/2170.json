@@ -1,6 +1,0 @@
-{
-  "pr": 2170,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0447_pending_invitations_per_studio_expiry.sql"],
-  "release_receipt": "01-ops/2170-release-receipt.json"
-}

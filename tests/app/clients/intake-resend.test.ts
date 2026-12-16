@@ -68,33 +68,36 @@ describe("Health & Forms tab renders the resend CTA for in-progress intakes (PR 
   });
 });
 describe("overview Health & Forms card renders the resend CTA for in-progress intake (PR #293 follow-up)", () => {
-  it("the overview client page imports IntakeResendCard + INTAKE_LINK_TTL_DAYS", () => {
-    expect(OVERVIEW).toMatch(
-      /import \{ IntakeResendCard \} from "\.\/intake\/IntakeResendCard"/,
+  // The Health & Forms block moved from page.tsx into the HealthTab component; page.tsx mounts it.
+  const HEALTH = read("app/(app)/clients/[id]/_profile/tabs/HealthTab.tsx");
+  it("the Health tab imports IntakeResendCard + INTAKE_LINK_TTL_DAYS", () => {
+    expect(HEALTH).toMatch(
+      /import \{ IntakeResendCard \} from "\.\.\/\.\.\/intake\/IntakeResendCard"/,
     );
-    expect(OVERVIEW).toMatch(/INTAKE_LINK_TTL_DAYS/);
+    expect(HEALTH).toMatch(/import \{ INTAKE_LINK_TTL_DAYS \} from "@\/lib\/intake\/queries"/);
+    expect(OVERVIEW).toMatch(/import \{ HealthTab \} from "\.\/_profile\/tabs\/HealthTab"/);
   });
   it("renders <IntakeResendCard> inside the in_progress Health intake branch", () => {
-    const inProg = OVERVIEW.indexOf('intake?.status === "in_progress"');
+    const inProg = HEALTH.indexOf('{intake?.status === "in_progress" && (');
     expect(inProg).toBeGreaterThan(-1);
-    const submittedAfter = OVERVIEW.indexOf(
-      'intake?.status === "submitted"',
-      inProg,
-    );
-    expect(submittedAfter).toBeGreaterThan(inProg);
-    const inProgressBlock = OVERVIEW.slice(inProg, submittedAfter);
-    expect(inProgressBlock).toMatch(/<IntakeResendCard/);
+    const end = HEALTH.indexOf("</ProfilePanel>", inProg);
+    expect(end).toBeGreaterThan(inProg);
+    expect(HEALTH.slice(inProg, end)).toMatch(/<IntakeResendCard/);
+    expect(HEALTH.slice(0, inProg)).not.toMatch(/<IntakeResendCard/);
   });
   it("wires the card to the same intake (intake.id) and the client's email", () => {
-    expect(OVERVIEW).toMatch(/intakeId=\{intake\.id\}/);
-    expect(OVERVIEW).toMatch(/clientHasEmail=\{!!client\.email\}/);
+    expect(HEALTH).toMatch(/intakeId=\{intake\.id\}/);
+    expect(HEALTH).toMatch(/clientHasEmail=\{clientHasEmail\}/);
+    expect(OVERVIEW).toMatch(/<HealthTab[\s\S]*?clientHasEmail=\{!!client\.email\}[\s\S]*?intake=\{intake\}/);
   });
   it("computes linkMaybeExpired from INTAKE_LINK_TTL_DAYS + intake.started_at", () => {
-    expect(OVERVIEW).toMatch(/linkMaybeExpired=/);
-    expect(OVERVIEW).toMatch(/INTAKE_LINK_TTL_DAYS \* 24/);
+    expect(HEALTH).toMatch(/linkMaybeExpired=\{nowMs - new Date\(intake\.started_at\)\.getTime\(\) > INTAKE_LINK_TTL_DAYS \* 24/);
+    expect(OVERVIEW).toMatch(/const visitNowMs = Date\.now\(\);/);
+    expect(OVERVIEW).toMatch(/<HealthTab[\s\S]*?nowMs=\{visitNowMs\}/);
   });
   it("surfaces the CTA on the overview tab, not ONLY the dedicated /intake page", () => {
-    expect(OVERVIEW).toMatch(/<IntakeResendCard/);
+    expect(HEALTH).toMatch(/<IntakeResendCard/);
+    expect(OVERVIEW).toMatch(/<HealthTab/);
     expect(PAGE).toMatch(/<IntakeResendCard/);
   });
 });
