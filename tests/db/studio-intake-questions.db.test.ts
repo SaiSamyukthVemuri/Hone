@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
+import { questionnaireForRow } from "@/lib/intake/questionnaire";
 
 // 0468: an intake issued after the owner saves questions pins them into its own snapshot; earlier
 // and unconfigured intakes keep the base questionnaire (NULL snapshot).
@@ -38,6 +39,37 @@ describe("0468 studio intake questions", () => {
       catalogue_version: `studio_${rows[0].revision}`,
       studio_questions: [q],
     });
+  });
+
+  it("keeps an issued intake on its own wording and order after the owner edits the form", async () => {
+    const owner = await seedStudio("intake-questions-versions");
+    const first = { ...question(), label: "Any events coming up?" };
+    const second = { ...question(), label: "Preferred appointment time?", required: true };
+    const { rows: [v1] } = await adminQuery(
+      `insert into public.studio_intake_questions (studio_id, questions) values ($1, $2::jsonb) returning revision`,
+      [owner.studioId, JSON.stringify([first, second])],
+    );
+    const { rows: [issued] } = await adminQuery(
+      `insert into public.client_intake_forms (studio_id, client_id) values ($1, $2) returning id`,
+      [owner.studioId, owner.clientId],
+    );
+    const edited = [{ ...second, required: false }, { ...first, label: "Any weddings or events coming up?" }];
+    const { rows: [v2] } = await adminQuery(
+      `update public.studio_intake_questions set revision = gen_random_uuid(), questions = $2::jsonb
+       where studio_id = $1 and revision = $3 returning revision`,
+      [owner.studioId, JSON.stringify(edited), v1.revision],
+    );
+    const later = await issue(owner);
+
+    const { rows: [kept] } = await adminQuery(
+      `select questionnaire_snapshot from public.client_intake_forms where id = $1`, [issued.id],
+    );
+    const studioLabels = (snapshot: unknown) =>
+      questionnaireForRow(snapshot).steps[1].questions.filter(q => q.key.startsWith("studio_"));
+    expect(kept.questionnaire_snapshot.catalogue_version).toBe(`studio_${v1.revision}`);
+    expect(studioLabels(kept.questionnaire_snapshot)).toEqual([first, second]);
+    expect(later?.catalogue_version).toBe(`studio_${v2.revision}`);
+    expect(studioLabels(later).map(q => q.label)).toEqual(["Preferred appointment time?", "Any weddings or events coming up?"]);
   });
 
   it("leaves a studio without saved questions on the base questionnaire", async () => {

@@ -5,6 +5,7 @@ import { INTAKE_STEPS as standardSteps, type Question } from "@/lib/intake/quest
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { OwnerOnlyNotice, SettingsViewHeading } from "@/components/settings/view-heading";
 import { SectionLabel } from "@/components/ui/section-label";
+import { standardSectionLock } from "@/lib/intake/standard-section-locks";
 
 export const metadata = { title: "Intake form preview" };
 
@@ -30,8 +31,8 @@ export default async function IntakePreviewPage() {
   return (
     <section className="flex flex-col gap-8">
       <SettingsViewHeading title="Intake form preview">
-        This is the current health intake form. Inspect each step end to end
-        without creating a test client.
+        Add, edit and reorder your own questions. Standard health and safety
+        questions stay on every intake and show why they are locked.
       </SettingsViewHeading>
 
       {questions
@@ -56,6 +57,7 @@ export default async function IntakePreviewPage() {
           const requiredCount = step.questions.filter(
             (q) => q.required === true,
           ).length;
+          const lock = standardSectionLock(step.id);
           return (
             <li key={step.id}>
               <details
@@ -78,6 +80,17 @@ export default async function IntakePreviewPage() {
                         <> &middot; {requiredCount} required</>
                       )}
                     </span>
+                    {lock && (
+                      <span data-testid={`intake-lock-${step.id}`} className="mt-1 flex items-start gap-1.5 text-xs text-neutral-600 dark:text-neutral-400">
+                        <svg aria-hidden viewBox="0 0 16 16" className="mt-0.5 size-3.5 shrink-0 fill-current">
+                          <path d="M5 7V5a3 3 0 1 1 6 0v2h.5A1.5 1.5 0 0 1 13 8.5v5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-5A1.5 1.5 0 0 1 4.5 7H5Zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2Z" />
+                        </svg>
+                        <span>
+                          <span className="font-medium text-neutral-800 dark:text-neutral-200">Standard questions are locked.</span>{" "}
+                          {lock}
+                        </span>
+                      </span>
+                    )}
                   </div>
                   <span
                     aria-hidden
@@ -126,6 +139,11 @@ function QuestionPreview({
         <label className="text-sm font-medium text-neutral-800 dark:text-neutral-200">
           {q.label}
           {q.required && <span className="ml-1 text-red-600">*</span>}
+          {q.key.startsWith("studio_") && (
+            <span className="ml-2 rounded-sm bg-neutral-100 px-1.5 py-0.5 text-xs font-normal text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+              Your question
+            </span>
+          )}
         </label>
         {q.helpText && (
           <span className="text-xs text-neutral-500">{q.helpText}</span>

@@ -72,6 +72,7 @@ export const BROWSER_GROUPS = {
       "intake-review-consent-visibility.spec.ts",
       "intake-diabetes-thyroid-subtypes.spec.ts",
       "intake-identity-journey.spec.ts",
+      "intake-form-editor.spec.ts",
     ],
   },
   portal: {

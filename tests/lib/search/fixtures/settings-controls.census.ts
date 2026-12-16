@@ -373,7 +373,7 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
   {
     page: "/settings/forms/intake-preview",
     label: "Intake form preview",
-    helper: "This is the current health intake form",
+    helper: "Add, edit and reorder your own questions",
     role: "owner",
     decision: "searchable",
     entryId: "settings-intake-preview",
