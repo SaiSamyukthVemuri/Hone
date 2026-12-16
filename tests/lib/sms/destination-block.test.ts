@@ -101,6 +101,7 @@ const { send24hReminderSmsToClient, send2hReminderSmsToClient, sendBookingConfir
   "@/lib/sms/send-appointment"
 );
 const { sendWaitlistInvitationSms } = await import("@/lib/waitlist/delivery/sms");
+const { sendWaitlistJoinAckSms } = await import("@/lib/waitlist/delivery/join-ack-sms");
 
 const TOKEN = "test-auth-token";
 const BASE = "https://hone.care";
@@ -256,11 +257,48 @@ describe("no text to a US number while the sender is Canadian", () => {
     expect(providerCalls).toEqual([]);
   });
 
-  it("a waitlist send to a US number reads as blocked without asking the database", async () => {
+  it.each([
+    ["invitation", "claim_waitlist_invitation_sms"],
+    ["join acknowledgement", "claim_waitlist_join_ack_sms"],
+  ])("a waitlist %s to a US number is settled skipped with zero provider calls and no block read", async (_label, claimFn) => {
     process.env.TWILIO_FROM_NUMBER = CA_SENDER;
-    const { isSmsDestinationBlocked } = await import("@/lib/sms/destination-block");
-    expect(await isSmsDestinationBlocked(fakeAdmin(), { studioId: STUDIO, to: US_TO })).toBe(true);
-    expect(db.rpcs).toEqual([]);
+    const settles: Array<Record<string, unknown>> = [];
+    const base = fakeAdmin();
+    const admin = {
+      rpc(fn: string, args: Record<string, unknown>) {
+        if (fn === claimFn) {
+          return Promise.resolve({
+            data: [{
+              result: "claimed",
+              message_id: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d11",
+              phone: US_TO,
+              sms_consent_at: "2026-09-01T00:00:00Z",
+              sms_opted_out_at: null,
+              mobile_verified_at: "2026-09-01T00:05:00Z",
+              expires_at: "2026-12-21T17:00:00.000Z",
+            }],
+            error: null,
+          });
+        }
+        if (fn === "settle_sms_message") settles.push(args);
+        return base.rpc(fn, args);
+      },
+    } as unknown as SupabaseClient;
+    const phoneSuppression = async () => ({ ok: true as const, suppressed: false });
+    const out =
+      claimFn === "claim_waitlist_invitation_sms"
+        ? await sendWaitlistInvitationSms({
+            admin,
+            studio: { id: STUDIO, name: "Test Studio", timezone: "America/Toronto" },
+            invitationId: "inv-us",
+            invitationUrl: "https://hone.care/invitation/x",
+            phoneSuppression,
+          })
+        : await sendWaitlistJoinAckSms({ admin, studio: { id: STUDIO, name: "Test Studio" }, entryId: "entry-us", phoneSuppression });
+    expect(out).toEqual({ state: "skipped", reason: "destination_blocked" });
+    expect(settles).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "destination_blocked" })]);
+    expect(db.rpcs).not.toContain("sms_destination_blocked");
+    expect(providerCalls).toEqual([]);
   });
 
   it.each([

@@ -304,7 +304,7 @@ export default async function AppointmentDetailPage({
   }
 
   const activePlans = treatmentPlans.filter((p) => p.status === "active");
-  const smsFailure = (await smsFailuresRead).get(id) ?? usNumberSmsNotice({ client: data.client ?? null, isOwner });
+  const smsFailure = (await smsFailuresRead).get(id) ?? usNumberSmsNotice({ studio, client: data.client ?? null, isOwner });
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);
 
   return (

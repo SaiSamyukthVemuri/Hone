@@ -876,7 +876,7 @@ export default async function ClientCheatSheetPage({
 
       {activeTab === "overview" && (
         <SmsDeliveryNotice
-          failure={smsFailure ?? usNumberSmsNotice({ client, isOwner })}
+          failure={smsFailure ?? usNumberSmsNotice({ studio, client, isOwner })}
           clientHasEmail={Boolean(client.email)}
         />
       )}

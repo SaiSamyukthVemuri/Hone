@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import type { Studio } from "@/lib/types/database";
 import { isUsDestinationFromCanadianSender } from "./destination-block";
 
 export type SmsDeliveryFailure = "us_carrier_blocked" | "not_delivered" | "us_number_canadian_sender";
@@ -66,13 +67,17 @@ export function smsDeliveryNoticeText(kind: SmsDeliveryFailure, clientHasEmail: 
 }
 
 type SmsClient = { phone: string | null; sms_consent_at: string | null; sms_opted_out_at: string | null };
+type SmsStudio = Pick<Studio, "send_confirmation_sms" | "send_24h_sms_reminders" | "send_2h_sms_reminders">;
 
 export function usNumberSmsNotice(
-  input: { client: SmsClient | null; isOwner: boolean },
+  input: { studio: SmsStudio; client: SmsClient | null; isOwner: boolean },
   env: NodeJS.ProcessEnv = process.env,
 ): SmsDeliveryFailure | null {
-  const client = input.client;
-  if (!input.isOwner || !client?.phone || !client.sms_consent_at || client.sms_opted_out_at) return null;
+  const { studio, client } = input;
+  const studioTexts =
+    studio.send_confirmation_sms === true || studio.send_24h_sms_reminders === true || studio.send_2h_sms_reminders === true;
+  if (!input.isOwner || !studioTexts) return null;
+  if (!client?.phone || !client.sms_consent_at || client.sms_opted_out_at) return null;
   return isUsDestinationFromCanadianSender(client.phone, env) ? "us_number_canadian_sender" : null;
 }
 

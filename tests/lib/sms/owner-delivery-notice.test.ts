@@ -129,31 +129,42 @@ describe("a US number while the sender is Canadian", () => {
   const consented = { phone: "(212) 555-0123", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null };
   const sender = (from: string) => ({ TWILIO_FROM_NUMBER: from }) as unknown as NodeJS.ProcessEnv;
   const CA_SENDER = sender("+14165550111");
+  const texting = { send_confirmation_sms: false, send_24h_sms_reminders: true, send_2h_sms_reminders: false };
+  const silent = { send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false };
 
   it("an owner sees that texts do not go to a consented US number, before any text is tried", () => {
-    expect(usNumberSmsNotice({ client: consented, isOwner: true }, CA_SENDER)).toBe("us_number_canadian_sender");
+    expect(usNumberSmsNotice({ studio: texting, client: consented, isOwner: true }, CA_SENDER)).toBe("us_number_canadian_sender");
     expect(smsDeliveryNoticeText("us_number_canadian_sender", true)).toBe(
       "Texts don't go to US numbers from this studio's Canadian number. This client gets email.",
     );
   });
 
   it("no notice for a Canadian number, a US sender, a client without SMS consent, an opted-out client or a non-owner", () => {
-    expect(usNumberSmsNotice({ client: { ...consented, phone: "+16045550199" }, isOwner: true }, CA_SENDER)).toBeNull();
+    expect(usNumberSmsNotice({ studio: texting, client: { ...consented, phone: "+16045550199" }, isOwner: true }, CA_SENDER)).toBeNull();
     expect(
-      usNumberSmsNotice({ client: consented, isOwner: true }, sender("+12025550111")),
+      usNumberSmsNotice({ studio: texting, client: consented, isOwner: true }, sender("+12025550111")),
     ).toBeNull();
-    expect(usNumberSmsNotice({ client: { ...consented, sms_consent_at: null }, isOwner: true }, CA_SENDER)).toBeNull();
+    expect(usNumberSmsNotice({ studio: texting, client: { ...consented, sms_consent_at: null }, isOwner: true }, CA_SENDER)).toBeNull();
     expect(
-      usNumberSmsNotice({ client: { ...consented, sms_opted_out_at: "2026-10-01T00:00:00Z" }, isOwner: true }, CA_SENDER),
+      usNumberSmsNotice({ studio: texting, client: { ...consented, sms_opted_out_at: "2026-10-01T00:00:00Z" }, isOwner: true }, CA_SENDER),
     ).toBeNull();
-    expect(usNumberSmsNotice({ client: consented, isOwner: false }, CA_SENDER)).toBeNull();
-    expect(usNumberSmsNotice({ client: null, isOwner: true }, CA_SENDER)).toBeNull();
+    expect(usNumberSmsNotice({ studio: texting, client: consented, isOwner: false }, CA_SENDER)).toBeNull();
+    expect(usNumberSmsNotice({ studio: texting, client: null, isOwner: true }, CA_SENDER)).toBeNull();
+  });
+
+  it("no notice when the studio sends no texts at all", () => {
+    expect(usNumberSmsNotice({ studio: silent, client: consented, isOwner: true }, CA_SENDER)).toBeNull();
+    for (const toggle of ["send_confirmation_sms", "send_24h_sms_reminders", "send_2h_sms_reminders"] as const) {
+      expect(usNumberSmsNotice({ studio: { ...silent, [toggle]: true }, client: consented, isOwner: true }, CA_SENDER)).toBe(
+        "us_number_canadian_sender",
+      );
+    }
   });
 
   it("both pages fall back to the US-number notice when no delivery failure is recorded", async () => {
     const { readFileSync } = await import("node:fs");
     for (const page of ["app/(app)/calendar/[id]/page.tsx", "app/(app)/clients/[id]/page.tsx"]) {
-      expect(readFileSync(page, "utf8")).toMatch(/\?\? usNumberSmsNotice\(\{ client(: [^,}]+)?, isOwner \}\)/);
+      expect(readFileSync(page, "utf8")).toMatch(/\?\? usNumberSmsNotice\(\{ studio, client(: [^,}]+)?, isOwner \}\)/);
     }
   });
 });
