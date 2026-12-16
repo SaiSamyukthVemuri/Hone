@@ -2,32 +2,51 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { studioQuestions, QUESTION_VERSION } from "@/lib/intake/studio-questions";
+import { ISSUED_QUESTIONNAIRE, questionnaireForRow } from "@/lib/intake/questionnaire";
+import { buildIntakeForm } from "@/lib/intake/intake-form";
+import { definitionOf, onlyStudioQuestionsChanged, type EditableForm } from "@/lib/intake/intake-form-edit";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { intakeCustomizationFor } from "./rollout";
 
-export async function saveStudioQuestions(value: unknown, revision: string | null) {
+export type PublishResult = { version: number; error?: undefined } | { error: string; version?: undefined };
+
+export async function publishIntakeForm(
+  form: EditableForm,
+  expectedVersion: number,
+  action: "publish" | "restore_defaults",
+): Promise<PublishResult> {
   const { studio, practitioner } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner" || !practitioner.active) {
-    return { error: "Only an active studio owner can change intake questions." };
+    return { error: "Only an active studio owner can change the intake form." };
   }
-  const questions = studioQuestions(value);
-  if (!questions || (revision !== null && (typeof revision !== "string" || !QUESTION_VERSION.test("studio_" + revision)))) {
-    return { error: "Check that each question has a unique label of 1–200 characters." };
+  if (!Number.isInteger(expectedVersion) || expectedVersion < 0 || (action !== "publish" && action !== "restore_defaults")) {
+    return { error: "Refresh the page and try again." };
+  }
+  const base = questionnaireForRow(ISSUED_QUESTIONNAIRE).steps;
+  let definition;
+  try {
+    definition = definitionOf(form, ISSUED_QUESTIONNAIRE.catalogue_version, `form_${randomUUID()}`, base);
+  } catch {
+    definition = null;
+  }
+  if (!definition || !buildIntakeForm(definition, base)) {
+    return { error: "Check each question has wording of 1 to 200 characters, and no more than 12 of your own questions." };
+  }
+  if (!onlyStudioQuestionsChanged(form, base) && !(await intakeCustomizationFor(studio.id))) {
+    return { error: "Changing standard questions is not available for this studio yet." };
   }
 
-  const nextRevision = randomUUID();
-  const changes = { revision: nextRevision, questions };
-  const table = createAdminClient().from("studio_intake_questions");
-  const write = revision === null
-    ? table.insert({ studio_id: studio.id, ...changes })
-    : table.update(changes).eq("studio_id", studio.id).eq("revision", revision);
-  const { data, error } = await write.select("revision").maybeSingle();
-  if (error && error.code !== "23505") {
-    return { error: "Couldn’t save your questions. Please try again." };
-  }
-  if (!data || error) return { error: "Someone updated this form. Refresh to see the latest version." };
+  const { data, error } = await createAdminClient().rpc("publish_studio_intake_form", {
+    p_studio: studio.id,
+    p_actor: practitioner.id,
+    p_expected_version: expectedVersion,
+    p_definition: definition,
+    p_action: action,
+  });
+  if (error?.code === "40001") return { error: "Someone updated this form. Refresh to see the latest version." };
+  if (error || typeof data !== "number") return { error: "Couldn’t publish the form. Please try again." };
 
   revalidatePath("/settings/forms/intake-preview");
-  return { revision: nextRevision };
+  return { version: data };
 }

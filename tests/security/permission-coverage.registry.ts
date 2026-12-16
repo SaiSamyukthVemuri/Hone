@@ -642,10 +642,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/monitoring/route.ts": {
     POST: "not_staff(telemetry)",
   },
-  // Portal V6 (#2249): only an active owner saves the studio's intake questions; the service-role write is scoped to
-  // the owner's own studio and guarded by the revision it read.
+  // 0503: only an active owner publishes the studio's intake form; the service-role command is scoped to the owner's
+  // own studio and guarded by the version it read.
   "app/(app)/settings/forms/intake-preview/actions.ts": {
-    saveStudioQuestions: "owner(self)+admin",
+    publishIntakeForm: "owner(self)+admin",
   },
   // Portal V6 (#2249): the client acts from the hone_portal_session cookie, never a staff session; each action scopes
   // its service-role reads and writes to the session's studio and client.
@@ -821,6 +821,7 @@ export const RPC_NAMES: readonly string[] = [
   "practitioner_cancel_appointment",
   "preview_waitlist_over_invite",
   "public_cancel_appointment_with_token",
+  "publish_studio_intake_form",
   "read_waitlist_followup_status",
   "read_waitlist_followups",
   "reconcile_bound_payment_event",
@@ -1073,6 +1074,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   preview_waitlist_over_invite: "--sD",
   withdraw_studio_tax: "-u-D",
   public_cancel_appointment_with_token: "--sD,--sD",
+  publish_studio_intake_form: "--sD",
   read_waitlist_followup_status: "--sD",
   read_waitlist_followups: "--sD",
   reconcile_bound_payment_event: "--sD",
