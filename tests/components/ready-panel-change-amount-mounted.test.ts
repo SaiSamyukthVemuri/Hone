@@ -100,6 +100,17 @@ afterEach(() => {
 });
 
 describe("the charge step cannot be confirmed by a double click", () => {
+  it("shows the prepared tax even when the current rate and booked price differ", async () => {
+    await render([attempt({ amountCents: 9040, taxCents: 1040 })], false, {
+      saleTax: { kind: "taxed", label: "New rate", rateMilliPct: 5000 },
+    });
+    await act(async () => byText(/^Run charge$/)!.click());
+    expect(host.textContent).toContain("Subtotal$80.00 CAD");
+    expect(host.textContent).toContain("Tax$10.40 CAD");
+    expect(byText(/^Confirm Stripe charge · \$90\.40 CAD$/)).toBeDefined();
+    expect(executeAction).not.toHaveBeenCalled();
+  });
+
   it("two clicks on Run charge arm the confirmation but never run the charge", async () => {
     await render([attempt()], false);
     const run = byText(/^Run charge$/);

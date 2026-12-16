@@ -40,7 +40,7 @@ describe("/admin/rollouts shows every allow-listed rollout", () => {
   it("checks the operator first, then reads exactly the allow-listed keys", async () => {
     await render();
     expect(DB.admin).toBe(1);
-    expect(DB.reads).toEqual(["charting_new_view_xcell", "machine_switches"]);
+    expect(DB.reads).toEqual(["charting_new_view_xcell", "machine_switches", "studio_taxes"]);
   });
   it("the xCell rollout keeps its current mode, Off/Pilot/All, confirm phrase, pilot studios and add list", async () => {
     const doc = await render();
@@ -86,4 +86,12 @@ describe("/admin/rollouts shows every allow-listed rollout", () => {
     expect(doc.querySelector('[data-testid="rollout-studios-error"]')?.textContent).toContain("The studio list could not be read");
     expect(modeOptions(section(doc, "charting_new_view_xcell"))).toEqual(["off", "pilot", "all"]);
   });
+});
+
+it("offers tax availability and emergency Off without studio enrollment", async () => {
+  DB.rows.studio_taxes = [row("off")];
+  const el = section(await render(), "studio_taxes");
+  expect(modeOptions(el)).toEqual(["off", "all"]);
+  expect(el?.querySelector('[name="confirm"]')).toBeTruthy();
+  expect(el?.querySelector('[name="studioId"]')).toBeNull();
 });
