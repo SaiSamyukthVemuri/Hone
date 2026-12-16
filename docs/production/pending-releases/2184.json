@@ -1,6 +1,10 @@
 {
   "pr": 2184,
   "runtime": true,
-  "migrations": ["supabase/migrations/0448_sms_short_links.sql"],
-  "release_receipt": "01-ops/2184-release-receipt.json"
+  "migrations": [
+    "supabase/migrations/0448_sms_short_links.sql"
+  ],
+  "release_receipt": "01-ops/2184-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "0448 is apply-first because the short-link page and issuer read sms_short_links and its two commands, even though the app tolerates its absence."
 }
