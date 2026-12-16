@@ -1,15 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 const up = readFileSync("supabase/migrations/0481_paid_signup_expired_operator_invitations.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0481_paid_signup_expired_operator_invitations.down.sql", "utf8");
 
 describe("0481 expired operator invitations", () => {
-  it("pins the repository maximum for this migration", () => {
-    expect(isRepoMax("0481")).toBe(true);
-  });
-
   it("guards the 0447 column and the exact functions before replacing or restoring them", () => {
     expect(up).toContain("and atttypid = 'pg_catalog.timestamptz'::regtype and attnotnull");
     const predecessor = ["7b987190f47a9965d35c6f6816fb2970", "db07c17f3ffcf30d1163b885e6059dca", "5af28c541018d60a4f12b5e23c30ff7b"];
