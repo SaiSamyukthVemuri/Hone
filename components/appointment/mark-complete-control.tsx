@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useId, useState, useTransition, type RefObject, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { markAppointmentCompleteAction } from "@/app/(app)/calendar/actions";
@@ -18,6 +18,7 @@ export type MarkAppointmentCompleteControlProps = {
   buttonClassName?: string;
   label?: string;
   testId?: string;
+  externalTrigger?: RefObject<(() => void) | null>;
   checkout?: {
     visitLabel?: string;
     confirmLabel?: string;
@@ -40,6 +41,7 @@ export function MarkAppointmentCompleteControl({
   buttonClassName,
   label,
   testId = "mark-appointment-complete",
+  externalTrigger,
 }: MarkAppointmentCompleteControlProps) {
   const reasonId = useId();
   const router = useRouter();
@@ -67,6 +69,12 @@ export function MarkAppointmentCompleteControl({
     checkout?.onOpen();
     setConfirming(true);
   }
+
+  useEffect(() => {
+    if (!externalTrigger) return;
+    externalTrigger.current = () => { if (!pending) openConfirm(); };
+    return () => { externalTrigger.current = null; };
+  });
 
   function handleCancel() {
     if (pending) return;
@@ -119,7 +127,7 @@ export function MarkAppointmentCompleteControl({
 
   return (
     <div className={block ? "flex w-full flex-col gap-2" : "flex flex-col gap-2"}>
-      <button
+      {!externalTrigger && <button
         type="button"
         data-testid={testId}
         disabled={pending || !canComplete}
@@ -138,8 +146,8 @@ export function MarkAppointmentCompleteControl({
         }
       >
         {checkout ? "Checkout" : label ?? "Mark completed"}
-      </button>
-      {!canComplete && (
+      </button>}
+      {!externalTrigger && !canComplete && (
         <p id={reasonId} data-testid="mark-complete-not-started" className="text-xs text-neutral-500">
           {notStartedHint}
         </p>

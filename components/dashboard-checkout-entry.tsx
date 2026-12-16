@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
 import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import { getDashboardCheckoutQuoteAction, getDashboardCheckoutStateAction } from "@/app/(app)/quick-checkout-actions";
@@ -44,6 +44,8 @@ export function DashboardCheckoutEntry({
   chartOpenable = false,
   visitLabel,
   buttonClassName,
+  externalTrigger,
+  stayOnPage = false,
   children,
 }: {
   appointmentId: string;
@@ -55,6 +57,8 @@ export function DashboardCheckoutEntry({
   children: ReactNode;
   visitLabel?: string;
   buttonClassName?: string;
+  externalTrigger?: RefObject<(() => void) | null>;
+  stayOnPage?: boolean;
 }) {
   const [method, setMethod] = useState<CheckoutMethod | null>(null);
   const [open, setOpen] = useState(false);
@@ -175,6 +179,7 @@ export function DashboardCheckoutEntry({
           appointmentId={appointmentId}
           startsAt={startsAt}
           buttonClassName={buttonClassName}
+          externalTrigger={externalTrigger}
           checkout={newPayment || existingOutcome ? {
             visitLabel,
             confirmLabel: reviewWaiver ? "Finish & waive fee" : reviewCard ? reviewCardLabel : undefined,
@@ -238,6 +243,7 @@ export function DashboardCheckoutEntry({
           open
           initialMethod={!chosen && method === "paid_e_transfer" && !stripeUnavailable ? "stripe" : method ?? undefined}
           initialFeeDraft={feeDraft}
+          stayOnPage={stayOnPage}
           onClose={() => setOpen(false)}
         />
       )}

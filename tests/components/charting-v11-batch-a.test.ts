@@ -110,7 +110,7 @@ describe("Charting V11 batch A", () => {
   it("shows the bottom Payment due card with the amount and Checkout only when checkout is available, in New view", () => {
     const card = (appointmentId: string | null, view: "current" | "new" = "new") => {
       const el = document.createElement("div");
-      el.innerHTML = renderToStaticMarkup(inView(view, h(ChartCheckout, { appointmentId, children: h(ChartPaymentDue, { amount: "$135.60" }) })));
+      el.innerHTML = renderToStaticMarkup(inView(view, h(ChartCheckout, { entry: appointmentId ? { kind: "checkout", appointmentId } : null, children: h(ChartPaymentDue, { amount: "$135.60" }) })));
       return el;
     };
     const shown = card("appt");
@@ -120,7 +120,7 @@ describe("Charting V11 batch A", () => {
     expect(card(null).textContent).toBe("");
     expect(card("appt", "current").textContent).toBe("");
     const noAmount = document.createElement("div");
-    noAmount.innerHTML = renderToStaticMarkup(inView("new", h(ChartCheckout, { appointmentId: "appt", children: h(ChartPaymentDue, { amount: null }) })));
+    noAmount.innerHTML = renderToStaticMarkup(inView("new", h(ChartCheckout, { entry: { kind: "checkout", appointmentId: "appt" }, children: h(ChartPaymentDue, { amount: null }) })));
     expect(noAmount.querySelector("h2")?.textContent).toBe("Payment due");
   });
 });
@@ -128,7 +128,7 @@ describe("Charting V11 batch A", () => {
 describe("Charting V11 batch C", () => {
   const bar = (props: Record<string, unknown>) => {
     const el = document.createElement("div");
-    el.innerHTML = renderToStaticMarkup(inView("new", h(ChartCheckout, { appointmentId: null, children: h(ChartActionBarForTest as never, props as never) })));
+    el.innerHTML = renderToStaticMarkup(inView("new", h(ChartCheckout, { entry: null, children: h(ChartActionBarForTest as never, props as never) })));
     return el;
   };
   let ChartActionBarForTest: unknown;

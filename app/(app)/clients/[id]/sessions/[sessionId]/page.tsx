@@ -1,8 +1,8 @@
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
-import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartPaymentDetails, ChartPaymentDue, type ChartComplete } from "./ChartWorkspace";
+import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartFinishCheckout, ChartPaymentDetails, ChartPaymentDue, ChartUnlinkedCheckout, type ChartComplete } from "./ChartWorkspace";
 import { FocusActionRow } from "./FocusActionRow";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
-import { chartCheckoutAppointmentId, chartPaymentBadge } from "./chart-checkout-entry";
+import { chartCheckoutEntry, chartPaymentBadge } from "./chart-checkout-entry";
 import { getAppointmentPaymentStates } from "@/lib/billing/appointment-payment-state";
 import styles from "./workspace.module.css";
 import Link from "next/link";
@@ -963,6 +963,8 @@ export default async function SessionDetailPage({
       </section>
 
       <ChartPaymentDue amount={dueAmount} />
+      <ChartFinishCheckout />
+      {isOwner && !linkedAppointmentId && !isFinalized && <ChartUnlinkedCheckout />}
       <ChartActionBar blocks={chartBlockCount} complete={chartComplete} paymentLabel={paymentBadge} />
       </div>
       {isOwner && sessionPaymentEligibility && (
@@ -1016,7 +1018,7 @@ export default async function SessionDetailPage({
       summary={null}
     >
       <ChartCheckout
-        appointmentId={isOwner ? chartCheckoutAppointmentId(sessionPaymentEligibility, chartPaymentState) : null}
+        entry={isOwner ? chartCheckoutEntry(sessionPaymentEligibility, chartPaymentState) : null}
       >
         <ChartRailProvider>{page}</ChartRailProvider>
       </ChartCheckout>

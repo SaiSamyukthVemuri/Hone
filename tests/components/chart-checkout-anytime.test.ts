@@ -129,6 +129,10 @@ describe("chart checkout for a visit that is not finished yet", () => {
     expect(complete).toHaveBeenCalledTimes(1);
     expect(complete.mock.calls[0][0].get("appointment_id")).toBe("appt");
     expect(host.querySelector('[data-testid="quick-checkout-modal"]')?.getAttribute("data-appointment")).toBe("appt");
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await renderChart({ kind: "checkout", appointmentId: "appt" });
+    expect(host.querySelectorAll('[data-testid="quick-checkout-modal"]')).toHaveLength(1);
+    expect(draft()).toBe("Upper lip, 0.2 mA");
     await click(buttons("Close checkout")[0]);
     expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBeNull();
     expect(draft()).toBe("Upper lip, 0.2 mA");
