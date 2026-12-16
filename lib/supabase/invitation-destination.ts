@@ -65,14 +65,20 @@ async function hasOnlyTeamInvitations(supabase: Awaited<ReturnType<typeof create
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user?.email || !user.email_confirmed_at || user.id !== userId) return false;
 
-  const pending = createAdminClient().from("pending_invitations")
-    .select("id")
-    .eq("status", "pending")
-    .eq("operator_origin", true);
-  // Security: Escape wildcard characters in the verified address before the privileged lookup.
-  const lookup = user.email.includes("*")
-    ? pending.in("email", [...new Set([user.email, user.email.toLowerCase()])])
-    : pending.ilike("email", user.email.replace(/[\\%_]/g, "\\$&"));
-  const { data, error } = await lookup.limit(1);
+  const admin = createAdminClient();
+  const email = user.email;
+  const lookup = () => {
+    const pending = admin.from("pending_invitations")
+      .select("id")
+      .eq("status", "pending")
+      .eq("operator_origin", true);
+    // Security: Escape wildcard characters in the verified address before the privileged lookup.
+    return email.includes("*")
+      ? pending.in("email", [...new Set([email, email.toLowerCase()])])
+      : pending.ilike("email", email.replace(/[\\%_]/g, "\\$&"));
+  };
+  const current = await lookup().gt("expires_at", new Date().toISOString()).limit(1);
+  // Constraint: Before 0447 the expiry column does not exist; keep the same verified-address lookup on that schema.
+  const { data, error } = current.error?.code === "42703" ? await lookup().limit(1) : current;
   return !error && Array.isArray(data) && data.length === 0;
 }

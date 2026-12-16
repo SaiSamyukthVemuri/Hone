@@ -109,12 +109,15 @@ export function SourcesScreen({ view, params, notices, practitionerOptions, form
             {!figure.value.collected.available ? (
               <p className="text-xs text-fg" role="status" data-collected-unavailable="">Collected: {FIGURE_UNAVAILABLE_COPY[figure.value.collected.reason]}</p>
             ) : null}
-            <ul className="space-y-1 text-xs text-fg-muted" data-sources-notes="">
-              <li>{SOURCES_BOOKINGS_NOTE}</li>
-              <li>{SOURCES_NEW_CLIENTS_NOTE}</li>
-              <li>{SOURCES_COLLECTED_NOTE}</li>
-              <li>{SOURCES_NOT_RECORDED_NOTE}</li>
-            </ul>
+            <details>
+              <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium hover:underline">How these figures are calculated</summary>
+              <ul className="space-y-1 text-xs text-fg-muted" data-sources-notes="">
+                <li>{SOURCES_BOOKINGS_NOTE}</li>
+                <li>{SOURCES_NEW_CLIENTS_NOTE}</li>
+                <li>{SOURCES_COLLECTED_NOTE}</li>
+                <li>{SOURCES_NOT_RECORDED_NOTE}</li>
+              </ul>
+            </details>
           </>
         ) : (
           <p className="rounded-xl border border-line bg-surface p-4 text-sm text-fg" role="status" data-figure="src-table">{FIGURE_UNAVAILABLE_COPY[figure.reason]}</p>
