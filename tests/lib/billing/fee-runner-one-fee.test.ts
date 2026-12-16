@@ -4,6 +4,7 @@ import { tierStudio, tierRules, tierFrozen, TIER_TIMING } from "./helpers/cancel
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { feeExecuteBlock, feePrepareBlock } from "@/lib/billing/manual-fee-one-per-appointment";
+vi.mock("@/lib/billing/prepared-charge-expiry", async (actual) => ({ ...(await actual<object>()), isPreparedChargeExpired: () => false, expireStalePreparedCharges: async () => ({ ok: true, expired: 0 }) }));
 const h = vi.hoisted(() => ({
   createError: null as unknown,
   createReply: null as Record<string, unknown> | null,

@@ -2,10 +2,9 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { preparedChargeCutoff } from "@/lib/billing/prepared-charge-expiry";
 
-// Constraint: a charge attempt pins its card, so card changes wait while one is in flight.
-export const IN_FLIGHT_CHARGE_STATUSES = ["ready", "pending_stripe"] as const;
-
+// Constraint: a sent charge, or a prepared one under 24 hours old, blocks card changes (Sam, #2301).
 // Security: studioId and clientId come from the verified session, never from input.
 export async function readCardChargeInFlight(studioId: string, clientId: string): Promise<boolean | undefined> {
   const { data, error } = await createAdminClient()
@@ -14,7 +13,7 @@ export async function readCardChargeInFlight(studioId: string, clientId: string)
     .eq("studio_id", studioId)
     .eq("client_id", clientId)
     .eq("stripe_livemode", inferStripeLivemode())
-    .in("status", [...IN_FLIGHT_CHARGE_STATUSES])
+    .or(`status.eq.pending_stripe,and(status.eq.ready,created_at.gt.${preparedChargeCutoff()})`)
     .limit(1);
   if (error) {
     console.error(JSON.stringify({ event: "card_charge_in_flight_lookup_failed", code: dbErrorCode(error), timestamp: new Date().toISOString() }));

@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   pmRetrieves: [] as string[],
   pm: { customer: "cus_test" } as { customer: string | null } | Error,
   rows: {} as Record<string, unknown>,
+  updates: [] as Array<{ table: string; patch: Record<string, unknown> }>,
 }));
 const fakeStripe = {
   paymentIntents: {
@@ -55,7 +56,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       q.maybeSingle = async () => read();
       q.single = async () => read();
       q.then = (resolve: (v: unknown) => unknown) => resolve(isUpdate ? { data: [{ id: ATTEMPT }], error: null } : read());
-      q.update = () => { isUpdate = true; return q; };
+      q.update = (patch: Record<string, unknown>) => { isUpdate = true; h.updates.push({ table, patch }); return q; };
+      q.lte = () => q;
       q.insert = () => { throw new Error(`unexpected insert on ${table}`); };
       return q;
     },
@@ -109,6 +111,7 @@ beforeEach(() => {
   h.createParams = [];
   h.pmRetrieves = [];
   h.pm = { customer: "cus_test" };
+  h.updates = [];
 });
 
 describe("a card replacement does not disrupt or redirect a charge in flight", () => {
@@ -158,5 +161,26 @@ describe("a card replacement does not disrupt or redirect a charge in flight", (
     expect(retired).toMatchObject({ ok: false, outcome: "lineage_mismatch" });
     expect(active).toMatchObject({ ok: false, outcome: "lineage_mismatch" });
     expect(charged()).toEqual([]);
+  });
+});
+
+describe("an abandoned prepared charge expires after 24 hours (Sam, #2301)", () => {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const DAY = 24 * 60 * 60 * 1000;
+
+  it("a ready charge prepared 24 hours ago is never charged, and its expiry is recorded", async () => {
+    setup({ stored: NEW_CARD, attemptCreatedAt: ago(DAY + 1000), card: { ...NEW_CARD, status: "active", removed_at: null } });
+    const r = await run();
+    expect(r).toMatchObject({ ok: false, outcome: "blocked", message: expect.stringContaining("expired") });
+    expect(charged()).toEqual([]);
+    expect(h.updates).toEqual([{ table: "payment_charge_attempts", patch: expect.objectContaining({ status: "cancelled", cancelled_by_practitioner_id: null }) }]);
+  });
+
+  it("a ready charge prepared just under 24 hours ago still charges", async () => {
+    setup({ stored: NEW_CARD, attemptCreatedAt: ago(DAY - 60_000), card: { ...NEW_CARD, status: "active", removed_at: null } });
+    const r = await run();
+    expect(r).toMatchObject({ ok: true });
+    expect(charged()).toEqual(["pm_new"]);
+    expect(h.updates.some((u) => u.patch.status === "cancelled")).toBe(false);
   });
 });

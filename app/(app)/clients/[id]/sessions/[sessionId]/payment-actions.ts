@@ -1,5 +1,6 @@
 "use server";
 
+import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry";
 import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -132,6 +133,7 @@ export async function prepareSessionPaymentChargeAction(
     return { ok: false, error: NOTE_TOO_LONG_ERROR };
   }
 
+  await expireStalePreparedCharges(createAdminClient(), { studioId, sessionId });
   const eligibility = await getSessionPaymentEligibility({
     studioId,
     sessionId,

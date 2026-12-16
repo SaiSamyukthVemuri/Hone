@@ -1,4 +1,5 @@
 import "server-only";
+import { expireStalePreparedCharges, isPreparedChargeExpired, PREPARED_CHARGE_EXPIRED_MESSAGE } from "@/lib/billing/prepared-charge-expiry";
 import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
 import Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -1011,6 +1012,10 @@ export async function runSessionPaymentCharge(args: {
   const liveHold = liveChargeReasonBlockMessage(attemptRow.charge_reason, livemode, args.studioId);
   if (liveHold) {
     return { ok: false, outcome: "live_mode_blocked", message: liveHold };
+  }
+  if (isPreparedChargeExpired(attemptRow)) {
+    await expireStalePreparedCharges(admin, { studioId: attemptRow.studio_id, attemptId: attemptRow.id });
+    return { ok: false, outcome: "blocked", message: PREPARED_CHARGE_EXPIRED_MESSAGE };
   }
   const isNewManualFee = attemptRow.status === "ready";
   if (isNewManualFee) {
