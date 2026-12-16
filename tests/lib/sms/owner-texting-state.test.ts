@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import {
+  OWNER_TEXTING_LABEL,
+  projectOwnerTextingState,
+  type OwnerTextingFacts,
+  type OwnerTextingGates,
+} from "@/lib/sms/owner-texting-state";
+
+// Sam, 16 Dec 2026: the nine owner states, each with one actionable instruction.
+const ALL_GATES: OwnerTextingGates = { eligible: true, consent: true, configured: true, productionAuthorized: true };
+const NUMBER = "+18445550100";
+const facts = (over: Partial<OwnerTextingFacts> = {}): OwnerTextingFacts => ({
+  sender: { status: "awaiting_verification", phoneNumber: NUMBER },
+  approval: "not_filed",
+  profile: null,
+  gates: ALL_GATES,
+  ...over,
+});
+
+describe("projectOwnerTextingState", () => {
+  it.each<[string, Partial<OwnerTextingFacts>, keyof typeof OWNER_TEXTING_LABEL]>([
+    ["no sender", { sender: null }, "setup_not_started"],
+    ["a released sender", { sender: { status: "released", phoneNumber: null } }, "setup_not_started"],
+    ["a claim being bought", { sender: { status: "provisioning", phoneNumber: null } }, "setup_in_progress"],
+    ["a failed attempt that can be retried", { sender: { status: "error", phoneNumber: null } }, "setup_in_progress"],
+    ["a number held, verification not filed", {}, "setup_in_progress"],
+    ["business profile submitted, verification not filed yet", { profile: "in_review" }, "submitted_for_verification"],
+    ["the carrier is reviewing", { approval: "pending" }, "verification_pending"],
+    ["an unreadable verification never claims more than pending", { approval: "unknown" }, "verification_pending"],
+    ["the carrier asked for changes", { approval: "needs_changes" }, "additional_information_required"],
+    ["the carrier rejected it", { approval: "rejected" }, "rejected"],
+    ["the carrier suspended it", { approval: "suspended" }, "suspended"],
+    ["Hone paused the studio's texting", { approval: "paused" }, "suspended"],
+    ["approved, still awaiting activation", { approval: "approved" }, "approved"],
+    ["approved and active, every gate passes", { approval: "approved", sender: { status: "active", phoneNumber: NUMBER } }, "active"],
+  ])("%s", (_l, over, state) => {
+    const out = projectOwnerTextingState(facts(over));
+    expect(out.state).toBe(state);
+    expect(out.label).toBe(OWNER_TEXTING_LABEL[state]);
+    expect(out.instruction).toMatch(/^[A-Z][^.]*\.$/);
+  });
+
+  it.each<keyof OwnerTextingGates>(["eligible", "consent", "configured", "productionAuthorized"])(
+    "an active, approved number with %s unmet is Approved, never Active, and the instruction names that gate",
+    (gate) => {
+      const out = projectOwnerTextingState(
+        facts({ approval: "approved", sender: { status: "active", phoneNumber: NUMBER }, gates: { ...ALL_GATES, [gate]: false } }),
+      );
+      expect(out.state).toBe("approved");
+      expect(out.unmetGate).toBe(gate);
+    },
+  );
+
+  it("uses exactly the nine owner labels", () => {
+    expect(Object.values(OWNER_TEXTING_LABEL)).toEqual([
+      "Setup not started",
+      "Setup in progress",
+      "Submitted for verification",
+      "Verification pending",
+      "Additional information required",
+      "Approved",
+      "Active",
+      "Rejected",
+      "Suspended",
+    ]);
+  });
+
+  it("each state has one distinct instruction sentence", () => {
+    const seen = new Set<string>();
+    const cases: Partial<OwnerTextingFacts>[] = [
+      { sender: null }, {}, { profile: "in_review" }, { approval: "pending" }, { approval: "needs_changes" },
+      { approval: "approved" }, { approval: "approved", sender: { status: "active", phoneNumber: NUMBER } },
+      { approval: "rejected" }, { approval: "suspended" },
+    ];
+    for (const c of cases) seen.add(projectOwnerTextingState(facts(c)).instruction);
+    expect(seen.size).toBe(9);
+  });
+
+  it("rejected tells the owner to resubmit for the same number, never to buy another", () => {
+    expect(projectOwnerTextingState(facts({ approval: "rejected" })).instruction).toMatch(/same number/);
+  });
+});

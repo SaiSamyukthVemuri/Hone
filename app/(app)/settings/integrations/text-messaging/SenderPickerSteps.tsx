@@ -18,10 +18,15 @@ export function PickerCandidates({ candidates, chosen }: { candidates: PickerCan
     <fieldset data-picker-step="choose" className="flex flex-col gap-2">
       <legend className="text-sm font-medium">Choose one number</legend>
       {candidates.map((c, i) => (
-        <label key={c.phoneNumber} className="flex items-center gap-2 text-sm">
+        <label
+          key={c.phoneNumber}
+          data-picker-candidate
+          className="flex items-center gap-2 rounded-md border border-line p-3 text-sm has-[:checked]:border-2 has-[:checked]:border-current has-[:checked]:font-semibold"
+        >
           <input type="radio" name="phoneNumber" value={c.phoneNumber} required defaultChecked={chosen ? chosen === c.phoneNumber : i === 0} />
-          {c.formatted}
+          <span className="tabular-nums">{c.formatted}</span>
           {place(c) ? ` (${place(c)})` : ""}
+          <span className="ml-auto text-xs font-normal">Included in your plan</span>
         </label>
       ))}
     </fieldset>
@@ -132,7 +137,7 @@ export function PickerConfirm({
       {isTollFreeNumber(candidate.phoneNumber) ? null : (testNumber ?? <PickerTestDestination />)}
       <div className="flex flex-wrap gap-2">
         {onBack ? <Button onClick={onBack}>Choose another</Button> : null}
-        <PickerSubmit pending={pending} label="Set up this number" busyLabel="Setting up…" />
+        <PickerSubmit pending={pending} label="Enable texting" busyLabel="Enabling texting…" />
       </div>
     </div>
   );

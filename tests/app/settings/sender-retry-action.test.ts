@@ -3,6 +3,9 @@ import { PICKER_IDLE } from "@/lib/sms/sender-picker-copy";
 
 const mocks = vi.hoisted(() => ({ actor: vi.fn(), recover: vi.fn(), connect: vi.fn(), read: vi.fn(), admin: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: async () => ({ ok: true, jurisdiction: { country: "CA", currency: "cad" } }) }));
+vi.mock("@/lib/rate-limit/public", () => ({ limitTokenRoute: async () => ({ allowed: true }) }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: mocks.actor }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ session: true }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: mocks.admin }));

@@ -39,7 +39,7 @@ describe("confirm", () => {
   it("says texts to clients start only after carrier approval, and asks for the owner's own test number", () => {
     expect(out).toMatch(/carrier approves/i);
     expect(out).toContain('name="testDestination"');
-    expect(out).toContain("Set up this number");
+    expect(out).toContain("Enable texting");
   });
   it("the connect form asks for the same two consents", () => {
     const connect = html(createElement(steps.PickerConsentFields));

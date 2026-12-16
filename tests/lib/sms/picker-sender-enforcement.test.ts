@@ -27,6 +27,9 @@ const ctx = (): PickerContext => ({
   store,
   consents: new InMemoryOwnerConsentRecorder(),
   testVerifications: verifications,
+  confirmedCountry: "CA" as const,
+  holdsClaim: store.rows.some((r) => r.status !== "released"),
+  rateLimit: async () => ({ allowed: true as const }),
 });
 const PICKER_ENV = {
   TWILIO_WEBHOOK_BASE_URL: "https://twin.example.test",

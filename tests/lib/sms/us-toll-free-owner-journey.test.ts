@@ -124,6 +124,9 @@ const ctx = () => ({
   store,
   consents,
   testVerifications: verifications,
+  confirmedCountry: "US" as const,
+  holdsClaim: store.rows.some((r) => r.status !== "released"),
+  rateLimit: async () => ({ allowed: true as const }),
 });
 
 async function verifiedTestPhone(): Promise<string> {
@@ -297,6 +300,26 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(c.html).toContain("email reminders still go out");
     expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("resubmission after a rejection reuses the same number: the verification reopens for it and nothing new is bought (Sam, 16 Dec)", async () => {
+    const chosen = await provisionTollFree();
+    provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499]) };
+    expect(await sweep()).toMatchObject({ result: "recorded", status: "rejected" });
+    const row = store.live(STUDIO)!;
+    const resubmit = await startTollFreeVerification({
+      actor: { role: "owner", studioId: STUDIO },
+      sender: { status: row.status, phone_number: row.phoneNumber },
+      starter: provider,
+      env: { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" },
+      businessType: "sole_proprietor",
+    });
+    expect(resubmit).toMatchObject({ ok: true });
+    expect(provider.inquiries.map((i) => i.phoneNumber)).toEqual([chosen]);
+    const again = await pickerSelect(ctx(), { country: "US", areaCode: null, phoneNumber: chosen, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT });
+    expect(again).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: chosen });
+    expect(provider.calls.purchase).toBe(1);
+    expect(store.live(STUDIO)!.phoneNumber).toBe(chosen);
   });
 
   it("rejected: the card shows the carrier's codes, texting cannot be turned on, and client texts stay skipped", async () => {

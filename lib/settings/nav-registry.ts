@@ -135,7 +135,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     roles: OWNER,
     children: [
       { id: "integrations-google", label: "Google Calendar", href: "/settings/integrations/google-calendar" },
-      { id: "integrations-sms", label: "Text-message setup", href: "/settings/integrations/text-messaging" },
+      { id: "integrations-sms", label: "Messages", href: "/settings/integrations/text-messaging" },
       { id: "integrations-marketing", label: "Marketing & analytics", href: "/settings/integrations/marketing" },
     ],
     order: 110,

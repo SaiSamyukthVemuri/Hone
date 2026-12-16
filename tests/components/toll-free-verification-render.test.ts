@@ -20,6 +20,11 @@ describe("the toll-free verification step on the texting page", () => {
     expect(h).toContain("Open the verification form");
     expect(h).toContain("Check the carrier&#x27;s answer now");
   });
+  it("the pathway question says why it is asked, and that Hone pays (Sam, 16 Dec)", () => {
+    const h = html(true);
+    expect(h).toContain("Why we ask: carriers check a sole proprietor and a registered business differently");
+    expect(h).toContain("Hone pays for the number and its verification");
+  });
   it("while the carrier is reviewing, it offers only the status check", () => {
     const h = html(false);
     expect(h).not.toContain("Open the verification form");

@@ -14,7 +14,7 @@ import {
   FakeSmsProvisioningProvider,
   type FakeProviderScript,
 } from "@/lib/sms/provider/fake-provider";
-import type { ProviderErrorCode } from "@/lib/sms/provider/types";
+import { SEARCH_LIMITS, type ProviderErrorCode } from "@/lib/sms/provider/types";
 
 // COMMS-01B — per-studio SMS sender provisioning.
 //
@@ -1320,7 +1320,7 @@ describe("number search", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.candidates.length).toBeGreaterThanOrEqual(3);
-    expect(result.candidates.length).toBeLessThanOrEqual(10);
+    expect(result.candidates.length).toBeLessThanOrEqual(SEARCH_LIMITS.max);
 
     for (const candidate of result.candidates) {
       expect(candidate.phoneNumber).toMatch(/^\+[1-9][0-9]{7,14}$/);
@@ -1346,7 +1346,7 @@ describe("number search", () => {
       limit: 500,
     });
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.candidates.length).toBeLessThanOrEqual(10);
+    if (result.ok) expect(result.candidates.length).toBeLessThanOrEqual(SEARCH_LIMITS.max);
   });
 
   it("refuses a malformed country or area code without calling the provider", async () => {

@@ -35,8 +35,8 @@ export function pickerVisibility(
 export type PickerCandidate = { phoneNumber: string; formatted: string; locality: string | null; region: string | null };
 
 export type PickerActionState =
-  | { ok: true; message: string | null; candidates?: PickerCandidate[]; country?: string; areaCode?: string | null }
-  | { ok: false; message: string };
+  | { ok: true; message: string | null; candidates?: PickerCandidate[]; country?: string; areaCode?: string | null; page?: number; hasMore?: boolean }
+  | { ok: false; message: string; taken?: string };
 
 export const PICKER_IDLE: PickerActionState = { ok: true, message: null };
 
@@ -57,6 +57,12 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
     return `Number set up and test text sent. ${WAITING_FOR_APPROVAL[texting]}`;
   }
   switch (outcome.reason) {
+    case "number_taken":
+      return "That number was just taken, choose another.";
+    case "rate_limited":
+      return "Too many tries for now. Wait a few minutes, then try again. Nothing was set up.";
+    case "country_not_confirmed":
+      return "Confirm your studio's country first. Texting setup follows it. Nothing was set up.";
     case "consent_record_failed":
       return "Your confirmation could not be saved, so nothing was set up. Try again.";
     case "identity_invalid":
