@@ -26,9 +26,9 @@ afterEach(async () => {
 });
 
 it("leads with the client portal and keeps Manage appointment second", async () => {
-  await act(async () => root.render(createElement(BookingConfirmed, { ...base, portal: { kind: "session" } })));
+  await act(async () => root.render(createElement(BookingConfirmed, { ...base, portal: { kind: "session", studioSlug: "glow studio" } })));
   expect(actionsInOrder()).toEqual(["Go to client portal", "Manage appointment"]);
-  expect(host.querySelector("a")?.getAttribute("href")).toBe("/portal");
+  expect(host.querySelector("a")?.getAttribute("href")).toBe("/portal?studio=glow%20studio");
   expect(host.querySelector('[data-testid="booking-confirmed-visit"]')?.textContent).toContain("Tue, Jan 12");
 });
 

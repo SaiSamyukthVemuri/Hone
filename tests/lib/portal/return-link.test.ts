@@ -50,14 +50,14 @@ describe("resolvePortalReturn", () => {
   });
 });
 
-describe("appointment-link pages", () => {
-  it("never link to a bare /portal, which opens whatever session the browser holds", async () => {
+describe("appointment and booking pages", () => {
+  it("never link to a bare /portal from a token or booking page, which opens whatever session the browser holds", async () => {
     const { readFileSync, readdirSync } = await import("node:fs");
     const path = await import("node:path");
-    const offenders = ["app/manage/[token]", "app/cancel/[token]", "app/reschedule/[token]"].flatMap((dir) =>
+    const offenders = ["app/manage/[token]", "app/cancel/[token]", "app/reschedule/[token]", "app/book/[slug]/visit", "app/book/[slug]/visit/finish", "components/booking"].flatMap((dir) =>
       readdirSync(path.resolve(__dirname, "../../..", dir))
         .filter((file) => file.endsWith(".tsx") || file.endsWith(".ts"))
-        .filter((file) => /["'`]\/portal["'`?]/.test(readFileSync(path.resolve(__dirname, "../../..", dir, file), "utf8")))
+        .filter((file) => /["'`]\/portal(["'`]|\?(?!studio=))/.test(readFileSync(path.resolve(__dirname, "../../..", dir, file), "utf8")))
         .map((file) => `${dir}/${file}`),
     );
     expect(offenders).toEqual([]);
