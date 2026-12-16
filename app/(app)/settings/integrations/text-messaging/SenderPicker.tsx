@@ -5,7 +5,6 @@ import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { PICKER_IDLE, type PickerCandidate, type PickerResume } from "@/lib/sms/sender-picker-copy";
-import type { SenderPricing } from "@/lib/sms/sender-pricing";
 import {
   connectSenderNumberAction,
   retrySavedSenderNumberAction,
@@ -17,7 +16,7 @@ import {
   PickerConfirm,
   PickerConsentFields,
   PickerIdentityFields,
-  PickerCosts,
+  PickerIncluded,
   PickerResult,
   PickerSubmit,
 } from "./SenderPickerSteps";
@@ -35,11 +34,9 @@ function CountrySelect() {
 }
 
 export function SenderPicker({
-  pricing,
   identityPrefill,
   resume = null,
 }: {
-  pricing: SenderPricing;
   identityPrefill: { displayName: string | null; helpContact: string | null };
   resume?: PickerResume | null;
 }) {
@@ -104,7 +101,6 @@ export function SenderPicker({
             country={resume?.country ?? (found.ok ? (found.country ?? "US") : "US")}
             areaCode={resume ? resume.areaCode : found.ok ? (found.areaCode ?? null) : null}
             pending={selecting}
-            pricing={pricing}
             onBack={resume ? undefined : () => setChosen(null)}
             testNumber={<TestNumberVerification setupResult={selected} />}
             identity={identityFields}
@@ -135,11 +131,11 @@ export function SenderPicker({
               </FieldLabel>
             </>
           ) : null}
-          <PickerCosts pricing={pricing} />
+          <PickerIncluded />
           {identityFields}
           <PickerConsentFields />
           <TestNumberVerification setupResult={connected} />
-          <PickerSubmit pricing={pricing} pending={connecting} label={saved ? "Retry this number" : "Connect this number"} busyLabel={saved ? "Retrying…" : "Connecting…"} />
+          <PickerSubmit pending={connecting} label={saved ? "Retry this number" : "Connect this number"} busyLabel={saved ? "Retrying…" : "Connecting…"} />
           <PickerResult state={connected} />
         </form>
       ) : null}
