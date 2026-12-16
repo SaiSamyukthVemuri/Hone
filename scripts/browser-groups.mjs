@@ -158,6 +158,7 @@ export const BROWSER_GROUPS = {
     description: "owner/admin, onboarding, studio setup and capacity",
     specs: [
       "cancellation-fee-rules.spec.ts",
+      "studio-country-currency.spec.ts",
       "disabled-button-feedback.spec.ts",
       "invitation-reconciliation.spec.ts",
       "invite-only.spec.ts",
