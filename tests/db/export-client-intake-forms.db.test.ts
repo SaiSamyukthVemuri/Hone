@@ -69,8 +69,13 @@ let deletedId = "";
 let otherStudioId = "";
 let loginEmail = "";
 let loginPassword = "";
+// A NULL snapshot is an intake issued before 0503, when unconfigured studios stored none; 0503's trigger now pins a copy into
+// every new row, so the historic shape is written with triggers off.
 async function insertIntake(studio: SeededStudio, responses: unknown, snapshot: unknown): Promise<string> {
-  const res = await adminQuery(
+  const insert = snapshot === null
+    ? (text: string, params: unknown[]) => adminTx(async (q) => { await q(`set local session_replication_role = replica`); return q(text, params); })
+    : adminQuery;
+  const res = await insert(
     `insert into public.client_intake_forms (studio_id, client_id, responses, questionnaire_snapshot, practitioner_notes)
      values ($1, $2, $3::jsonb, $4::jsonb, 'fixture review note') returning id`,
     [studio.studioId, studio.clientId, JSON.stringify(responses), snapshot === null ? null : JSON.stringify(snapshot)],

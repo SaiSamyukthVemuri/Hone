@@ -5,12 +5,12 @@ import { findMissingRequiredAnswers } from "@/lib/intake/questions";
 import { FITZ_QUESTION_KEYS } from "@/lib/intake/fitzpatrick";
 import { buildIntakeQuestionnaireCatalogue, type IntakeExportSource } from "@/lib/export/intake-forms";
 import {
-  STANDARD_QUESTION_POLICY, allows, standardDefinition, topLevelKeys, type IntakeFormDefinition,
+  STANDARD_QUESTION_POLICY, allows, standardDefinition, topLevelKeys,
 } from "@/lib/intake/intake-form";
 
 const BASE = ISSUED_QUESTIONNAIRE.catalogue_version;
 const base = questionnaireForRow(ISSUED_QUESTIONNAIRE).steps;
-const form = (change: Partial<IntakeFormDefinition> = {}) => ({
+const form = (change: Record<string, unknown> = {}) => ({
   ...standardDefinition(BASE), catalogue_version: "form_11111111-1111-4111-8111-111111111111", ...change,
 });
 const keys = (section: number) => topLevelKeys(base.find(s => s.id === section)!).map(key => ({ key } as Record<string, unknown>));
@@ -84,7 +84,7 @@ describe("v3 intake form copies", () => {
     ["a multi-line label", { questions: { personal: withItem(1, "address", { label: "a\nb" }) } }],
     ["a bad form version", { catalogue_version: "studio_x" }],
   ])("refuses %s", (_, change) => {
-    expect(read(form(change as Partial<IntakeFormDefinition>)).kind).toBe("invalid");
+    expect(read(form(change as Record<string, unknown>)).kind).toBe("invalid");
   });
 
   it("refuses another base or an extra field", () => {

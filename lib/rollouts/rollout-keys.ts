@@ -17,6 +17,12 @@ export const ADMIN_ROLLOUTS = [
     description: "All makes tax settings available to owners. Each owner must enable collection. Off stops tax collection across studios without changing past sales or owner settings.",
     modes: ["off", "all"],
   },
+  {
+    key: "intake_customization",
+    title: "Intake form customization",
+    description: "Off: owners keep today's intake settings. Pilot: owners of the studios listed below can hide, reword and reorder the questions that are not locked, then publish. Intakes already sent keep their questions.",
+    modes: ["off", "pilot"],
+  },
 ] as const;
 
 export type AdminRollout = (typeof ADMIN_ROLLOUTS)[number];

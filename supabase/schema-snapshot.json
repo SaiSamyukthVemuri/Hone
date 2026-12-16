@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 330,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "e432f51322d66269aaea90f67b830bffbc259bfe2a5b420356a47a684ac5ddbe"
+    "count": 331,
+    "last": "0503_intake_form_versions.sql",
+    "sha256": "d7060a47bc95dfb6136df62d6e4e91849507f836d9fd5789e6c2c356b161c304"
   },
   "public": {
     "tables": [
@@ -70,6 +70,7 @@
       "import_batches",
       "imported_treatment_memories",
       "imported_treatment_memory_audit_events",
+      "intake_standard_question_policy",
       "laser_entries",
       "machine_profile_field_contract",
       "machine_profile_mode_contract",
@@ -125,6 +126,7 @@
       "studio_cancellation_fee_rules",
       "studio_client_id_photo_settings",
       "studio_client_id_photo_switch_log",
+      "studio_intake_form_versions",
       "studio_intake_questions",
       "studio_legal_name_access",
       "studio_machine_default",
@@ -431,6 +433,7 @@
       "guard_scoped_source_capacity",
       "guard_service_practitioner_active",
       "guard_snapshot_append_only",
+      "guard_studio_intake_form_version",
       "guard_treatment_reading_history_immutable",
       "handle_new_user",
       "hone_before_user_created",
@@ -440,6 +443,7 @@
       "imported_treatment_memory_audit_row",
       "initialize_studio_payment_jurisdiction_from_history",
       "initialize_studio_payment_jurisdiction_from_history_v2",
+      "intake_form_changes_allowed",
       "invalidate_waitlist_invitation_proof",
       "is_studio_member",
       "is_studio_owner",
@@ -538,6 +542,7 @@
       "public_booking_tz_offset_minutes",
       "public_cancel_appointment_with_token",
       "public_reschedule_slot_candidates",
+      "publish_studio_intake_form",
       "read_waitlist_admission_round_consumed",
       "read_waitlist_followup_status",
       "read_waitlist_followups",
