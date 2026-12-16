@@ -1,0 +1,10 @@
+{
+  "pr": 2275,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0493_calendar_keep_booked_buffers.sql"
+  ],
+  "release_receipt": "01-ops/2275-release-receipt.json",
+  "deploy_before_apply": "safe",
+  "deploy_before_apply_reason": "The migration changes internal scheduling checks and the application continues to use the existing booking commands and conflict responses."
+}
