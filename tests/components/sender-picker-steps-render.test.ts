@@ -137,9 +137,8 @@ describe("HON-250: a toll-free number is set up without a test text", () => {
     const { createElement: h } = await import("react");
     const { PickerConfirm } = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
     const { PICKER_CONSENT_WORDING, PICKER_CONSENT_WORDING_TOLL_FREE } = await import("@/lib/sms/sender-picker-copy");
-    const pricing = PRICING;
     const html = (phoneNumber: string, country: string) =>
-      render(h(PickerConfirm, { candidate: { phoneNumber, formatted: phoneNumber, locality: null, region: null }, country, areaCode: null, pending: false, pricing }) as never);
+      render(h(PickerConfirm, { candidate: { phoneNumber, formatted: phoneNumber, locality: null, region: null }, country, areaCode: null, pending: false }) as never);
     const escape = (t: string) => t.replace(/'/g, "&#x27;");
     const tollFree = html("+18445550123", "US");
     expect(tollFree).toContain(escape(PICKER_CONSENT_WORDING_TOLL_FREE.testText));
