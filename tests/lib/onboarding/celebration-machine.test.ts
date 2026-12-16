@@ -21,6 +21,7 @@ function serverModel(shouldCelebrate: boolean): OnboardingModel {
     dismissed: false,
     publicBookingUrl: "https://example.test/book/studio",
     timezone: { current: "America/Toronto", choices: ["America/Toronto"] },
+    timezoneUnconfirmed: false,
   };
 }
 function drive(

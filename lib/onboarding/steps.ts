@@ -140,6 +140,7 @@ export type OnboardingModel = {
   dismissed: boolean;
   publicBookingUrl: string;
   timezone: { current: string | null; choices: string[] };
+  timezoneUnconfirmed: boolean;
 };
 
 function isDataStepDone(
@@ -265,5 +266,6 @@ export function buildOnboardingModel(
     dismissed: !!persisted.dismissedAt,
     publicBookingUrl: signals.publicBookingUrl,
     timezone: { current: signals.studioTimezone, choices: signals.timezoneChoices },
+    timezoneUnconfirmed: stepByKey.get("timezone")?.status !== "done",
   };
 }
