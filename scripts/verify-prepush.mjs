@@ -2,6 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { trackedFilesWithBypassValue } from "./lib/bypass-token-scan.mjs";
 
 const RED = "[31m";
 const GREEN = "[32m";
@@ -93,6 +94,13 @@ check("no unresolved conflict markers in tracked files", () => {
     if (/^<{7} |^={7}$|^>{7} /m.test(content)) bad.push(f);
   }
   return bad.length ? `conflict markers in:\n${bad.map((f) => `  ${f}`).join("\n")}` : null;
+});
+
+check("no Vercel protection-bypass secret in tracked files", () => {
+  const bad = trackedFilesWithBypassValue();
+  return bad.length
+    ? `a full bypass value is written in:\n${bad.map((f) => `  ${f}`).join("\n")}\n  -> replace it with an env reference or a masked ****abcd form, then rotate the token`
+    : null;
 });
 
 check("recently edited source files are present in the committed tree", () => {
