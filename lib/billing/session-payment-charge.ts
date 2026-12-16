@@ -125,12 +125,31 @@ type CardRow = {
   studio_id: string;
   client_id: string;
   status: string;
+  removed_at: string | null;
   stripe_livemode: boolean;
   stripe_account_id: string;
   stripe_customer_id: string;
   stripe_payment_method_id: string;
   card_authorization_signature_id: string | null;
 };
+
+// Constraint: a charge prepared before its card was replaced keeps that stored card (Sam, #2301).
+function preparedBeforeReplacement(card: CardRow, attemptCreatedAt: string | null): boolean {
+  if (card.status !== "removed" || !card.removed_at || !attemptCreatedAt) return false;
+  const preparedAt = Date.parse(attemptCreatedAt);
+  const replacedAt = Date.parse(card.removed_at);
+  return Number.isFinite(preparedAt) && Number.isFinite(replacedAt) && preparedAt < replacedAt;
+}
+
+async function replacedCardStillAttached(sender: Stripe, card: CardRow): Promise<boolean> {
+  try {
+    const pm = await sender.paymentMethods.retrieve(card.stripe_payment_method_id, {}, { stripeAccount: card.stripe_account_id });
+    const customer = typeof pm.customer === "string" ? pm.customer : pm.customer?.id ?? null;
+    return customer === card.stripe_customer_id;
+  } catch {
+    return false;
+  }
+}
 
 async function loadCardAndVerifyLineage(args: {
   studioId: string;
@@ -140,6 +159,7 @@ async function loadCardAndVerifyLineage(args: {
   expectedStripeAccountId: string;
   expectedStripeCustomerId: string;
   expectedStripePaymentMethodId: string;
+  attemptCreatedAt: string | null;
   requireAccountReady: boolean;
 }): Promise<
   | { ok: true; card: CardRow }
@@ -152,7 +172,7 @@ async function loadCardAndVerifyLineage(args: {
   const { data: cardRow } = await admin
     .from("client_payment_methods")
     .select(
-      "id, studio_id, client_id, status, stripe_livemode, stripe_account_id, stripe_customer_id, stripe_payment_method_id, card_authorization_signature_id",
+      "id, studio_id, client_id, status, removed_at, stripe_livemode, stripe_account_id, stripe_customer_id, stripe_payment_method_id, card_authorization_signature_id",
     )
     .eq("id", args.clientPaymentMethodId)
     .maybeSingle();
@@ -166,7 +186,7 @@ async function loadCardAndVerifyLineage(args: {
     if (card.client_id !== args.clientId) {
       reasons.push("Card on file does not belong to this client.");
     }
-    if (card.status !== "active") {
+    if (card.status !== "active" && !preparedBeforeReplacement(card, args.attemptCreatedAt)) {
       reasons.push("Card on file is not active.");
     }
     if (card.stripe_livemode !== livemode) {
@@ -1093,6 +1113,7 @@ export async function runSessionPaymentCharge(args: {
     expectedStripeAccountId: attemptRow.stripe_account_id,
     expectedStripeCustomerId: attemptRow.stripe_customer_id,
     expectedStripePaymentMethodId: attemptRow.stripe_payment_method_id,
+    attemptCreatedAt: attemptRow.created_at ?? null,
     requireAccountReady: attemptRow.status === "ready",
   });
   if (!lineage.ok) {
@@ -1118,6 +1139,23 @@ export async function runSessionPaymentCharge(args: {
         ok: false,
         outcome: "blocked",
         message: STRIPE_UNAVAILABLE_MESSAGE,
+      };
+    }
+  }
+
+  if (card.status !== "active") {
+    let checker: Stripe;
+    try {
+      checker = stripe ?? (await getSessionPaymentStripe(attemptRow.studio_id, "new_money", { accountId: card.stripe_account_id, livemode }));
+    } catch {
+      return { ok: false, outcome: "blocked", message: STRIPE_UNAVAILABLE_MESSAGE };
+    }
+    if (!(await replacedCardStillAttached(checker, card))) {
+      return {
+        ok: false,
+        outcome: "lineage_mismatch",
+        message: GENERIC_LINEAGE_MISMATCH_MESSAGE,
+        blockingReasons: ["The replaced card's Stripe payment method is no longer attached."],
       };
     }
   }
