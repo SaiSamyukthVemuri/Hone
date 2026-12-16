@@ -17,7 +17,6 @@ import { createCustomerProfileStore, customerProfileStatusLine } from "@/lib/sms
 import { TOLL_FREE_E164 } from "@/lib/sms/provider/types";
 import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
-import { senderPricing } from "@/lib/sms/sender-pricing";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import {
   presentSenderStatus,
@@ -84,7 +83,6 @@ export default async function TextMessagingSetupPage() {
         <p className="text-sm">Hone could not load the saved setup. Reload to try again.</p>
       )}
       {!recoveryUnavailable && (visibility === "picker" ? <SenderPicker
-          pricing={senderPricing(process.env)}
           resume={recovery?.attempt ?? null}
           identityPrefill={{
             displayName: studio.name && studio.name.trim().length <= 30 ? studio.name.trim() : null,
