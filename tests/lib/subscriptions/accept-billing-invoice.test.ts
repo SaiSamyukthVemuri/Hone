@@ -350,6 +350,16 @@ describe("acceptBillingInvoice: a subscription Stripe cancels while the first in
     p.cancel.mockRejectedValueOnce(new Error("billing_store_unavailable"));
     await expect(p.run()).rejects.toThrow("billing_store_unavailable");
   });
+  it("Codex P2: the redelivery after a failed cancellation record reaches apply-and-reconcile again and records the cancellation", async () => {
+    const p = interleaved({ status: "canceled" });
+    p.cancel.mockRejectedValueOnce(new Error("billing_store_unavailable"));
+    await expect(p.run()).rejects.toThrow("billing_store_unavailable");
+    expect(await p.run()).toBe(200);
+    expect(p.apply).toHaveBeenCalledTimes(2);
+    expect(p.apply.mock.calls[1][0].p_kind).toBe("initial_paid");
+    expect(p.cancel).toHaveBeenCalledTimes(2);
+    expect(p.cancel).toHaveBeenLastCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER });
+  });
 });
 
 // HON-89 (Sam, 7 Dec): Stripe Tax is a setting, HONE_BILLING_AUTOMATIC_TAX, off by default. With it on, Stripe adds tax on

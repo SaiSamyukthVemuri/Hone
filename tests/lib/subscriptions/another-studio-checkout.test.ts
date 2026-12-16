@@ -39,12 +39,12 @@ const user = {
 const TOKEN = "5f2b0c1e-8a5d-4c1b-9d3e-2a7f6b1c0d9e";
 const checkoutUrl = "https://checkout.stripe.com/c/pay/another";
 const attempt = (over: Record<string, unknown> = {}) => ({
-  id: "00000000-0000-4000-8000-000000000009", state: "open", plan: "solo", email: user.email, intent: "another",
+  id: "00000000-0000-4000-8000-000000000009", state: "open", plan: "solo", country: "US", email: user.email, intent: "another",
   request: TOKEN, studio: null, created: Math.floor(Date.now() / 1000), session: null, url: null, ...over,
 });
 function submit(fields: Record<string, string> = {}) {
   const form = new FormData();
-  for (const [k, v] of Object.entries({ plan: "solo", confirm_another: "yes", request: TOKEN, consent: "on", ...fields })) form.set(k, v);
+  for (const [k, v] of Object.entries({ plan: "solo", confirm_another: "yes", request: TOKEN, consent: "on", country: "US", ...fields })) form.set(k, v);
   return beginAnotherStudioCheckout(form);
 }
 
@@ -97,7 +97,7 @@ describe("create another studio: intentional only", () => {
     await expect(submit({ plan: "studio" })).rejects.toThrow("redirect " + checkoutUrl);
     expect(hooks.rpc.mock.calls.map((c) => c[0])).toEqual(["claim_hone_another_studio", "claim_hone_checkout_generation", "bind_hone_checkout"]);
     expect(hooks.rpc.mock.calls[0][1]).toEqual({
-      p_user: user.id, p_plan: "studio", p_request: TOKEN, p_studio: "Avery Example's new studio", p_owner: "Avery Example",
+      p_user: user.id, p_plan: "studio", p_request: TOKEN, p_studio: "Avery Example's new studio", p_owner: "Avery Example", p_country: "US",
     });
     expect(stripe.calls.createCheckoutSession).toHaveLength(1);
     expect(stripe.calls.createCheckoutSession[0]).toMatchObject({
@@ -143,6 +143,7 @@ describe("create another studio: intentional only", () => {
     const form = new FormData();
     form.set("plan", "solo");
     form.set("consent", "on");
+    form.set("country", "US");
     await expect(beginStudioCheckout(form)).rejects.toThrow("redirect " + checkoutUrl);
     expect(hooks.rpc.mock.calls[0][0]).toBe("claim_hone_signup");
     expect(stripe.calls.createCheckoutSession[0]).toMatchObject({
