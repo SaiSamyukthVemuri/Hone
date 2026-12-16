@@ -1,3 +1,4 @@
+import { displayArea } from "@/lib/sessions/display-area";
 import type { ReactNode } from "react";
 import { PROFILE_SIDE_PANEL, PROFILE_TEXT_ACTION, ProfilePanelHeading } from "@/components/profile-panel";
 import Link from "next/link";
@@ -81,7 +82,7 @@ export function ClinicalNotesSummary({
                       key={area}
                       className="rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
                     >
-                      {area}
+                      {displayArea(area)}
                     </span>
                   ))}
                 </div>

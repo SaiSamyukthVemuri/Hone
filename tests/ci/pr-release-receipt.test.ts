@@ -4,8 +4,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 // @ts-expect-error plain .mjs utility without type declarations
 import * as order from "../../scripts/deploy-before-apply.mjs";
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, mkdirSync } from "node:fs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const { checkDeployFields, declaresApplyFirst, declaresAppIndependent, ORDER_RULE_CUTOFF } = order;
 const ROOT = path.resolve(__dirname, "../..");
 const RECORD_ONLY = /^docs\/production\//;
@@ -187,7 +187,7 @@ describe("G1: PR-time pending-release receipt", () => {
       });
     });
     it("records pre-flight wiring: a new header-less 0448 in a real git diff is refused", () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const dir = makeTmpDir("preflight-");
       const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
       g("init", "-q"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
       const base = g("rev-parse", "HEAD").trim();
@@ -201,7 +201,7 @@ describe("G1: PR-time pending-release receipt", () => {
       expect(v.ok === false && v.reason).toMatch(/0448_late_slot\.sql has no ORDER header/);
     });
     it("records pre-flight wiring: a header-less migration above the cutoff in a real git diff is refused", () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const dir = makeTmpDir("preflight-");
       const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
       g("init", "-q"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
       const base = g("rev-parse", "HEAD").trim();
@@ -447,7 +447,7 @@ describe("G1: PR-time pending-release receipt", () => {
       expect(named.filter((f) => !order.touchesSmsOrConsent(readFileSync(path.join(dir, f), "utf8")))).toEqual([]);
     });
     it("records pre-flight wiring: an apply-first migration on main re-headed deploy-first-compatible in a real git diff is refused", () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const dir = makeTmpDir("preflight-");
       const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
       const commit = (m: string) => { g("add", "-A"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", m); };
       g("init", "-q");
@@ -465,7 +465,7 @@ describe("G1: PR-time pending-release receipt", () => {
       expect(reason(v)).toMatch(/already exists.*keeps that order/);
     });
     it("records pre-flight wiring: an apply-first migration renamed and re-headed deploy-first-compatible in a real git diff is refused", () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const dir = makeTmpDir("preflight-");
       const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
       const commit = (m: string) => { g("add", "-A"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", m); };
       g("init", "-q");
@@ -486,7 +486,7 @@ describe("G1: PR-time pending-release receipt", () => {
       expect(reason(v)).toMatch(/0460_sms_send_window_v2\.sql already exists at the merge base as apply-first and keeps that order/);
     });
     it("records pre-flight wiring: a new deploy-first-compatible migration reads its proofs from the head tree", () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const dir = makeTmpDir("preflight-");
       const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
       const commit = (m: string) => { g("add", "-A"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", m); };
       g("init", "-q");

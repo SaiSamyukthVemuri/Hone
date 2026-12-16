@@ -135,7 +135,7 @@ test.describe("preparing a future day", () => {
       await expect(
         row(page, newClient.name).locator('[data-card-status="no_card"]'),
       ).toBeVisible();
-      await expect(page.getByRole("link", { name: /consultation notes/i }).first()).toBeVisible();
+      await expect(page.getByRole("link", { name: "Notes", exact: true }).first()).toBeVisible();
       await expect(page.getByRole("link", { name: /review intake/i }).first()).toBeVisible();
     });
 
