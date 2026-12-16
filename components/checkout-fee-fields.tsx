@@ -81,7 +81,6 @@ export function waivedVisitData(appointmentId: string, draft: CheckoutFeeDraft, 
   return fd;
 }
 
-// Constraint: the one place a settlement's form fields are built, for the checkout dialog and the settlement controls alike.
 export function settlementFormData(input: {
   appointmentId: string;
   method: Exclude<CheckoutMethod, "stripe" | "waived">;

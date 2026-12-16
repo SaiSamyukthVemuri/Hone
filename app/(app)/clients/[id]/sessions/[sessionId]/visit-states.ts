@@ -3,8 +3,6 @@ import { saleTaxBreakdown, type AppointmentSaleTax } from "@/lib/billing/tax/sal
 
 export type VisitState = { done: boolean; label: string };
 
-// Each state reads only its own record: the appointment row, the chart's saved
-// blocks or entries, and the payment state. None is inferred from another.
 export type VisitStates = {
   appointment: VisitState | null;
   chart: VisitState;
