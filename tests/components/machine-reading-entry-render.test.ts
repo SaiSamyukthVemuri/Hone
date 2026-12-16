@@ -136,7 +136,7 @@ const BASELINE_TEXT = [
   "2",
   "3",
   "4",
-  "No probe recorded for this group. This is saved as no association — not as every probe.",
+  "No probe recorded for this group. This is saved as no association, not as every probe.",
   "Galvanic",
   "Current",
   "(µA)",

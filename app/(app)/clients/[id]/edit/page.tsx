@@ -93,7 +93,7 @@ export default async function EditClientPage({
         </p>
       )}
 
-      <section className="flex flex-col gap-3 border-t border-neutral-200 pt-6 dark:border-neutral-800">
+      <section id="client-archive" tabIndex={-1} className="flex scroll-mt-24 flex-col gap-3 border-t border-neutral-200 pt-6 dark:border-neutral-800">
         <h2 className="text-base font-medium text-neutral-900 dark:text-neutral-100">
           {isArchived ? "Archived client" : "Archive this client"}
         </h2>
@@ -119,7 +119,7 @@ export default async function EditClientPage({
               preserved and remain reachable from this page. Real
               client deletion is not supported.
             </p>
-            <ArchiveClientControl clientId={id} clientName={c.name} />
+            <ArchiveClientControl clientId={id} clientName={clientDisplayName({ name: c.name, preferred_name: preferredName })} />
           </>
         )}
       </section>

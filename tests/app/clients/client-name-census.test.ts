@@ -40,13 +40,11 @@ const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
   ["app/(app)/calendar/actions.ts", 4, "helper"],
   ["app/(app)/calendar/check-practitioner/page.tsx", 1, "helper"],
   ["app/(app)/calendar/postcare-auto-send.ts", 1, "unrendered"],
-  ["app/(app)/clients/[id]/clinical-notes/print/page.tsx", 1, "gap"],
   ["app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", 1, "fine"],
   ["app/(app)/financials/statements/statement-print-view.tsx", 2, "fine"],
   ["app/(app)/global-search-actions.ts", 3, "helper"],
   ["app/api/cron/appointment-reminders/route.ts", 2, "fine"],
-  ["lib/billing/manual-fee-card-view.ts", 1, "gap"],
-  ["lib/billing/manual-fee-eligibility.ts", 1, "gap"],
+  ["lib/billing/manual-fee-card-view.ts", 1, "fine"],
   ["lib/billing/payment-receipt.ts", 3, "helper"],
   ["lib/billing/payment-receipt-view.ts", 2, "helper"],
   ["lib/clients/identity.ts", 2, "helper"],
@@ -60,14 +58,12 @@ const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
 
 // Why each "gap" is one. Confirmed by reading the file; NOT fixed in the PR that records them (each is a separate decision or change).
 const GAP_EVIDENCE: Record<string, string> = {
-  "app/(app)/clients/[id]/clinical-notes/print/page.tsx": "clinical output prints the stored name; the rule is the legal identity (clientClinicalName) when one is set",
-  "lib/billing/manual-fee-card-view.ts": "owner-facing fee card shows the client by the stored name",
-  "lib/billing/manual-fee-eligibility.ts": "reads client:clients(id, name) and hands the stored name to the fee card",
 };
 const UNRENDERED_EVIDENCE: Record<string, string> = {
   "app/(app)/calendar/postcare-auto-send.ts": "tests/app/calendar/calendar-communication-preview-name.test.ts (the postcare email renders no client name; the send is pinned to the stored name so preview and send agree)",
 };
 const FINE_REASON: Record<string, string> = {
+  "lib/billing/manual-fee-card-view.ts": "renders client.name from the eligibility summary, which lib/billing/manual-fee-eligibility.ts now fills with clientDisplayName (preferred, else stored)",
   "app/(app)/financials/statements/statement-print-view.tsx": "renders document.client.name, which the statement document model has already resolved to the display name; the view reads no stored name field itself. The page title is the fixed words \"Client statement\", so the name now appears only through that one resolved value",
   "lib/finance/statement-csv.ts": "writes document.client.name (the model's resolved display name) into the header block only; the file reads no stored name field itself",
   "app/api/cron/appointment-reminders/route.ts": "the treatment-time line now names the client through the shared loader (communication name); the two stored-name reads left are the loader's fallback argument and a template parameter the client reminder does not render",

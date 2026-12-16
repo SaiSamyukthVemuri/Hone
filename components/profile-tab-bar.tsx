@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type KeyboardEvent } from "react";
 import { PRESS_TRANSITION, cx } from "./ui/control-base";
 import { useAppHeaderHeight } from "./use-app-header-height";
 import type { ProfileTab } from "./profile-tab";
@@ -29,6 +29,28 @@ export function ProfileTabBar({ active, tabs }: Props) {
     if (top < headerHeight) window.scrollBy(0, top - headerHeight);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on a tab change only, never on a resize
   }, [active]);
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const row = rowRef.current;
+    const tab = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!row || !tab) return;
+    const left = tab.offsetLeft - row.offsetLeft;
+    const right = left + tab.offsetWidth;
+    if (left < row.scrollLeft) row.scrollLeft = left;
+    else if (right > row.scrollLeft + row.clientWidth) row.scrollLeft = right - row.clientWidth;
+  }, [active]);
+  function moveFocus(e: KeyboardEvent<HTMLDivElement>) {
+    const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+    if (!keys.includes(e.key)) return;
+    const buttons = Array.from(rowRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? []);
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (at === -1) return;
+    e.preventDefault();
+    const next =
+      e.key === "Home" ? 0 : e.key === "End" ? buttons.length - 1 : (at + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+    buttons[next]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -40,7 +62,7 @@ export function ProfileTabBar({ active, tabs }: Props) {
     TABS.find((tab) => tab.value === pendingTab)?.label ?? null;
 
   function pick(next: ProfileTab) {
-    if (next === active) return;
+    if (next === (pending && requested ? requested : active)) return;
     const params = new URLSearchParams(searchParams.toString());
     if (next === "overview") {
       params.delete("tab");
@@ -61,26 +83,15 @@ export function ProfileTabBar({ active, tabs }: Props) {
     <nav
       aria-label="Client profile sections"
       style={headerHeight > 0 ? { top: headerHeight } : undefined}
-      className="sticky top-14 z-20 -mx-1 bg-white px-1 pt-1 border-b border-neutral-200 pb-3 dark:border-neutral-800 dark:bg-neutral-950 md:pb-0"
+      className="sticky top-14 z-20 -mx-1 border-b border-line bg-surface px-1 dark:bg-neutral-950"
     >
-      <label className="flex flex-col gap-1 md:hidden">
-        <span className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
-          Section
-        </span>
-        <select
-          value={active}
-          aria-busy={pending || undefined}
-          onChange={(e) => pick(e.target.value as ProfileTab)}
-          className="min-h-[44px] w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-base font-medium outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100"
-        >
-          {TABS.map((tab) => (
-            <option key={tab.value} value={tab.value}>
-              {tab.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className="hidden gap-x-5 overflow-x-auto whitespace-nowrap [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex md:gap-x-6">
+      <div
+        ref={rowRef}
+        role="tablist"
+        aria-label="Client profile sections"
+        onKeyDown={moveFocus}
+        data-testid="profile-tab-row"
+        className="flex gap-x-5 overflow-x-auto whitespace-nowrap [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:gap-x-[25px]">
         {TABS.map((tab) => {
           const isActive = tab.value === active;
           const isPendingTarget = tab.value === pendingTab;
@@ -88,13 +99,15 @@ export function ProfileTabBar({ active, tabs }: Props) {
             <button
               key={tab.value}
               type="button"
+              role="tab"
+              aria-selected={isActive}
               onClick={() => pick(tab.value)}
               aria-current={isActive ? "page" : undefined}
               aria-busy={isPendingTarget || undefined}
-              className={`relative min-h-[44px] px-1 pb-3 pt-2 text-sm font-medium transition ${
+              className={`relative min-h-[44px] flex-none pb-2 pt-2 text-[13px] transition ${
                 isActive
-                  ? "text-neutral-900 dark:text-neutral-100"
-                  : "text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
+                  ? "font-semibold text-neutral-900 dark:text-neutral-100"
+                  : "font-medium text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
               }`}
             >
               <span

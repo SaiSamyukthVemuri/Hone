@@ -353,23 +353,18 @@ describe("mobile sheets (PR #234)", () => {
 });
 
 describe("client page mobile polish (PR #233)", () => {
-  it("tabs: select on phones (PR #238), contained one-row scroller on md+, never a wrapping grid", () => {
+  it("tabs: one contained, horizontally scrolling row at every width, never a wrapping grid", () => {
     const TABBAR = read("components/profile-tab-bar.tsx");
-    // PR #238 (Chloe pilot): the phone scroller moved under the
-    // finger and felt unstable; phones get a native select instead.
-    expect(TABBAR).toMatch(/<select/);
-    expect(TABBAR).toMatch(/md:hidden/);
-    // md+ keeps the underlined row, hidden on phones.
-    expect(TABBAR).toMatch(/hidden gap-x-5 overflow-x-auto whitespace-nowrap/);
-    expect(TABBAR).toMatch(/md:flex/);
+    expect(TABBAR).not.toMatch(/<select/);
+    expect(TABBAR).toMatch(/flex gap-x-5 overflow-x-auto whitespace-nowrap/);
     expect(TABBAR).not.toMatch(/flex-wrap/);
   });
 
   it("client header is compact on phones with paired actions", () => {
     const CLIENT_PAGE = read("app/(app)/clients/[id]/page.tsx");
-    expect(CLIENT_PAGE).toMatch(/text-2xl font-semibold tracking-tight md:text-3xl/);
-    // Actions sit together in one row (stacked on phones).
-    expect(CLIENT_PAGE).toMatch(/flex flex-col gap-2 sm:flex-row sm:items-center/);
+    expect(CLIENT_PAGE).toMatch(/text-\[25px\] font-semibold[^"]*md:text-\[29px\]/);
+    // Phones pair the actions in a two-column grid; wider screens wrap them in one cluster beside the name.
+    expect(CLIENT_PAGE).toMatch(/data-testid="client-profile-actions"\s*className="grid w-full grid-cols-2 [^"]*sm:flex sm:w-auto sm:flex-wrap/);
     expect(CLIENT_PAGE).toMatch(/\+ Log session/);
     expect(CLIENT_PAGE).toMatch(/<BookAppointment/);
     // The oversized centered button + detached booking block are gone.

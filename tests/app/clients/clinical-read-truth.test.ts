@@ -145,7 +145,7 @@ describe("read SUCCESS: recorded history still renders", () => {
   });
   it("Treatment Intelligence renders the recorded stats", () => {
     const markup = html(
-      createElement(TreatmentIntelligenceCard, {
+      createElement(TreatmentIntelligenceCard, { timeZone: "America/Toronto",
         intelligence: INTEL_WITH_HISTORY,
         unavailable: false,
       }),
@@ -158,7 +158,7 @@ describe("read SUCCESS: recorded history still renders", () => {
     const briefing = buildBeforeToday(beforeTodayInput());
     expect(briefing.unavailable).toBe(false);
     expect(briefing.hasHistory).toBe(true);
-    const markup = html(createElement(BeforeTodayCard, { briefing }));
+    const markup = html(createElement(BeforeTodayCard, { timeZone: "America/Toronto", briefing }));
     expect(markup).toContain("Start lower on upper lip");
     expect(markup).toContain("do not treat the jawline");
     expect(markup).not.toContain("could not be loaded");
@@ -170,7 +170,7 @@ describe("read SUCCESS + genuinely no history: the truthful none-state stays", (
       beforeTodayInput({ lastTreatment: null, watchPlan: null }),
     );
     expect(briefing.unavailable).toBe(false);
-    const markup = html(createElement(BeforeTodayCard, { briefing }));
+    const markup = html(createElement(BeforeTodayCard, { timeZone: "America/Toronto", briefing }));
     expect(markup).toContain("No charted treatment history yet.");
     expect(markup).not.toContain("could not be loaded");
   });
@@ -211,7 +211,7 @@ describe("Watch/Plan absence is NOT asserted under read failure", () => {
       }),
     );
     expect(briefing.unavailable).toBe(true);
-    const markup = html(createElement(BeforeTodayCard, { briefing }));
+    const markup = html(createElement(BeforeTodayCard, { timeZone: "America/Toronto", briefing }));
     expect(markup).toContain("Clinical history could not be loaded.");
     expect(markup).toContain('data-testid="before-today-unavailable"');
     expectNoNegativeClaim(markup);
@@ -219,11 +219,13 @@ describe("Watch/Plan absence is NOT asserted under read failure", () => {
   it("caution fields cannot disappear into a confident none", () => {
     const recorded = html(
       createElement(BeforeTodayCard, {
+        timeZone: "America/Toronto",
         briefing: buildBeforeToday(beforeTodayInput()),
       }),
     );
     const noCaution = html(
       createElement(BeforeTodayCard, {
+        timeZone: "America/Toronto",
         briefing: buildBeforeToday(
           beforeTodayInput({ watchPlan: { watchLines: [], nextSessionNote: null } }),
         ),
@@ -231,6 +233,7 @@ describe("Watch/Plan absence is NOT asserted under read failure", () => {
     );
     const failed = html(
       createElement(BeforeTodayCard, {
+        timeZone: "America/Toronto",
         briefing: buildBeforeToday(
           beforeTodayInput({
             lastTreatment: null,
@@ -255,7 +258,7 @@ describe("Watch/Plan absence is NOT asserted under read failure", () => {
       beforeTodayInput({ lastTreatment: null, clinicalUnavailable: true }),
     );
     expect(briefing.reminders).toEqual([]);
-    const markup = html(createElement(BeforeTodayCard, { briefing }));
+    const markup = html(createElement(BeforeTodayCard, { timeZone: "America/Toronto", briefing }));
     expect(markup).not.toContain(
       "Procedure record looks complete based on recorded fields.",
     );
@@ -280,7 +283,7 @@ describe("Watch/Plan absence is NOT asserted under read failure", () => {
     expect(briefing.reminders).not.toContain(
       "Treatment area not recorded on the last session",
     );
-    const markup = html(createElement(BeforeTodayCard, { briefing }));
+    const markup = html(createElement(BeforeTodayCard, { timeZone: "America/Toronto", briefing }));
     expect(markup).toContain("Client date of birth not recorded");
     expectNoNegativeClaim(markup);
   });
@@ -288,7 +291,7 @@ describe("Watch/Plan absence is NOT asserted under read failure", () => {
 describe("Treatment Intelligence read failure is not a numeric/known-empty result", () => {
   it("renders unavailable instead of the empty-history statement", () => {
     const markup = html(
-      createElement(TreatmentIntelligenceCard, {
+      createElement(TreatmentIntelligenceCard, { timeZone: "America/Toronto",
         intelligence: INTEL_EMPTY,
         unavailable: true,
       }),
@@ -299,7 +302,7 @@ describe("Treatment Intelligence read failure is not a numeric/known-empty resul
   });
   it("renders no zeroed stats", () => {
     const markup = html(
-      createElement(TreatmentIntelligenceCard, {
+      createElement(TreatmentIntelligenceCard, { timeZone: "America/Toronto",
         intelligence: buildTreatmentIntelligence({
           sessionsNewestFirst: [INTEL_SESSION],
           blocks: [],
@@ -346,7 +349,7 @@ describe("the client profile preserves both session_blocks read errors", () => {
       /const \{ data: recentBlocks, error: recentBlocksError \} =/,
     );
     expect(PAGE_CODE).toMatch(
-      /if \(recentBlocksError\) \{[\s\S]{0,400}?clinicalHistoryUnavailable = true;/,
+      /if \(recentBlocksError \|\| \(recentBlocks\?\.length \?\? 0\) >= 1000\) \{[\s\S]{0,400}?clinicalHistoryUnavailable = true;/,
     );
   });
   it("reads the intelligence blocks through the chunked reader and flags a failed read", () => {
@@ -369,8 +372,10 @@ describe("the client profile preserves both session_blocks read errors", () => {
     expect(PAGE_CODE).toMatch(
       /clinicalUnavailable:\s*clinicalHistoryUnavailable \|\| intelligenceUnavailable/,
     );
-    expect(PAGE_CODE).toMatch(
-      /\{clinicalHistoryUnavailable \? \(\s*<ClinicalUnavailableNotice/,
+    // The Sessions block moved into SessionsTab; page.tsx hands it the same flag.
+    expect(PAGE_CODE).toMatch(/<SessionsTab[\s\S]*?clinicalHistoryUnavailable=\{clinicalHistoryUnavailable\}/);
+    expect(read("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx")).toMatch(
+      /\{clinicalHistoryUnavailable && <ClinicalUnavailableNotice/,
     );
   });
   it("logs classification only — never clinical text or the raw message", () => {
@@ -382,15 +387,19 @@ describe("the client profile preserves both session_blocks read errors", () => {
     expect(logger).not.toMatch(/\.message/);
     expect(logger).not.toMatch(/client\.|client_id|caution|notes|email|name/);
   });
-  it("does not add a query or widen the reads", () => {
+  it("shares the existing block query between the Overview recap and the visible Sessions page", () => {
     expect(PAGE_CODE.match(/\.from\("session_blocks"\)/g)?.length).toBe(1);
     expect(PAGE_CODE.match(/readProfileIntelligenceBlocks</g)?.length).toBe(1);
     const INTEL_CODE = codeOnly(read("lib/clients/profile-intelligence-blocks.ts"));
     expect(INTEL_CODE.match(/\.from\("session_blocks"\)/g)?.length).toBe(1);
     expect(PAGE_CODE).toMatch(
-      /if \(needsLastTreatment && recentSessions\.length > 0\) \{/,
+      /if \(needsLastTreatment && summarySessionIds\.length > 0\) \{/,
     );
-    expect(PAGE_CODE).toMatch(/if \(isOverview && sessions\.length > 0\) \{/);
+    expect(PAGE_CODE).toMatch(/const sessionTimeline = needsSessionsData \? planSessionTimeline/);
+    expect(PAGE_CODE).toMatch(/\.in\("session_id", summarySessionIds\)/);
+    expect(PAGE_CODE).toMatch(/summarySessionIds = \[\.\.\.new Set\(\[\.\.\.recentSessions\.map[\s\S]{0,90}?visibleTimelineSessionIds/);
+    // The charted-sessions stat sits above the tabs, so the intelligence read serves every tab.
+    expect(PAGE_CODE).toMatch(/if \(sessions\.length > 0\) \{/);
     expect(PAGE_CODE).not.toMatch(/service_role|createServiceClient/);
   });
 });

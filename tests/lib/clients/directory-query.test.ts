@@ -33,12 +33,17 @@ describe("search lists the best match first (G2), from shown fields only", () =>
     const rows = [src("2", "Bea"), src("1", "Bea"), src("3", "Al")];
     expect(queryDirectory(rows, agg({}, {}), P({})).rows.map((r) => r.id)).toEqual(["3", "1", "2"]);
   });
-  it("ranks the SHOWN name: a stored name behind a preferred name changes nothing", () => {
+  it("finds a client by the stored name behind a preferred name (HON-58), shows only the preferred name, and never hands the stored name on", () => {
     const rows = [
-      projectStaffRow({ id: "1", name: "Ann Stored", preferred_name: "Zoe", pronouns: null, email: null, phone: null, archived_at: null }),
-      src("2", "Ann Shown"),
+      projectStaffRow({ id: "1", name: "Zachary Quill", preferred_name: "Mia Bern", pronouns: null, email: null, phone: null, archived_at: null }),
+      src("2", "Quillon Shown"),
     ];
-    expect(names(queryDirectory(rows, agg({}, {}), P({ q: "ann" })))).toEqual(["Ann Shown"]);
+    const page = queryDirectory(rows, agg({}, {}), P({ q: "quill" }));
+    expect(names(page)).toEqual(["Quillon Shown", "Mia Bern"]);
+    const mia = page.rows.find((r) => r.id === "1")!;
+    expect(JSON.stringify(mia)).not.toContain("Zachary");
+    expect(JSON.stringify(mia)).not.toContain("Quill");
+    expect(names(queryDirectory(rows, agg({}, {}), P({ q: "mia" })))).toEqual(["Mia Bern"]);
   });
   it("the next-appointment sort is not reordered by the search", () => {
     const rows = [src("1", "Ann Late"), src("2", "Zed Ann")];

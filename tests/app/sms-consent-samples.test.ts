@@ -39,7 +39,7 @@ describe("/sms-consent samples stay true before and after short links", () => {
 
   it("shows the short-link form beside it, labelled as the form used once short links are on", () => {
     expect(html.match(/https:\/\/hone\.care\/i\/Example0Link1Sample2xy/g)?.length).toBe(4);
-    expect(html).toContain("Today");
-    expect(html).toContain("Once short links are on");
+    const labelled = html.match(/Today:.*?https:\/\/hone\.care\/(?!i\/).*?Once short links are on:.*?https:\/\/hone\.care\/i\//gs);
+    expect(labelled?.length).toBe(4);
   });
 });

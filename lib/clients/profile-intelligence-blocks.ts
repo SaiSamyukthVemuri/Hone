@@ -3,7 +3,7 @@ import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
 export const PROFILE_INTELLIGENCE_BLOCK_COLUMNS =
-  "id, session_id, primary_area, side, block_name, mode, apilus_modality, energy_level, machine_frequency, probe_label, minutes_performed, tolerance_rating, reaction_type, caution_for_next_session, caution_note, electrolysis_entries(hairs_treated, observation_chips, deleted_at)";
+  "id, session_id, primary_area, side, block_name, mode, apilus_modality, energy_level, machine_frequency, machine_profile_id, machine_mode_key, studio_machine_id, probe_label, minutes_performed, tolerance_rating, reaction_type, caution_for_next_session, caution_note, electrolysis_entries(hairs_treated, observation_chips, deleted_at)";
 
 export type ProfileIntelligenceBlocksRead<Row> =
   | { ok: true; rows: Row[] }

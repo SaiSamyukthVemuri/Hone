@@ -8,9 +8,15 @@ const S = vi.hoisted(() => ({
   rpcCalls: [] as Array<[string, Record<string, unknown>]>,
   scheduled: [] as string[],
   audit: [] as Array<Record<string, unknown>>,
+  redirects: [] as string[],
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  redirect: (url: string) => {
+    S.redirects.push(url);
+  },
+}));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: S.user } }) } }),
 }));
@@ -53,6 +59,7 @@ beforeEach(() => {
   S.rpcCalls = [];
   S.scheduled = [];
   S.audit = [];
+  S.redirects = [];
 });
 
 describe("retryLeadAlertAction: only a platform operator may retry", () => {
@@ -127,6 +134,34 @@ describe("retryLeadAlertAction: the database decides, the action sends at most o
     S.rpcResult = { data: "not_failed", error: null };
     await retryLeadAlertAction(form({ id: ALERT }));
     expect(S.scheduled).toEqual([ALERT]);
+  });
+});
+
+describe("retryLeadAlertAction: the operator sees what happened (HON-84 review P3)", () => {
+  it.each([
+    ["requeued", "requeued"],
+    ["not_failed", "not_failed"],
+    ["possible_duplicate", "possible_duplicate"],
+    ["not_found", "not_found"],
+    ["invalid_input", "invalid_input"],
+    ["something_new_from_the_database", "refused"],
+  ])("%s: returns to the panel with the fixed notice code %s", async (result, code) => {
+    S.rpcResult = { data: result, error: null };
+    await retryLeadAlertAction(form({ id: ALERT }));
+    expect(S.redirects).toEqual([`/admin?leadAlertRetry=${code}#lead-alerts`]);
+  });
+
+  it("a refused retry still sends nothing, and the notice never carries the database's raw text", async () => {
+    S.rpcResult = { data: "possible_duplicate<script>", error: null };
+    await retryLeadAlertAction(form({ id: ALERT }));
+    expect(S.scheduled).toEqual([]);
+    expect(S.redirects).toEqual(["/admin?leadAlertRetry=refused#lead-alerts"]);
+  });
+
+  it("an unauthorized caller is refused before any redirect", async () => {
+    S.user = null;
+    await expect(retryLeadAlertAction(form({ id: ALERT }))).rejects.toThrow("Not authorized.");
+    expect(S.redirects).toEqual([]);
   });
 });
 

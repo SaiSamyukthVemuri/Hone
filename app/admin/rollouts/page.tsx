@@ -89,7 +89,7 @@ function RolloutControls({ rollout, read, studios, actions, keyInput }: { rollou
           <button className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">Save</button>
         </form>
       </div>
-      <div className="mt-6">
+      {rollout.key !== "studio_taxes" && <div className="mt-6">
         <h3 className="text-lg font-medium">Pilot studios</h3>
         {pilots.length === 0 ? <p className="mt-2 text-sm">None.</p> : (
           <ul className="mt-2 divide-y">
@@ -111,7 +111,7 @@ function RolloutControls({ rollout, read, studios, actions, keyInput }: { rollou
           </label>
           <button className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">Add</button>
         </form>
-      </div>
+      </div>}
     </>
   );
 }
