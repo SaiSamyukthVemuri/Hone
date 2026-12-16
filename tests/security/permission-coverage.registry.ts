@@ -714,7 +714,6 @@ export const RPC_NAMES: readonly string[] = [
   "booking_card_requirement_met",
   "public_booking_practitioner_options_for_service",
   "start_first_visit_booking",
-  "link_first_visit_to_verified_client",
   "portal_edit_profile",
   "portal_identification_photo",
   "pending_client_id_photo_object_deletions",
