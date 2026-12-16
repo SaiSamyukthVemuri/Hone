@@ -1,4 +1,8 @@
-import { BILLING_LOCK_STAFF_MESSAGE } from "@/lib/subscriptions/lock-message";
+import {
+  BILLING_LOCK_OWNER_CANCELED_MESSAGE,
+  BILLING_LOCK_OWNER_MESSAGE,
+  BILLING_LOCK_STAFF_MESSAGE,
+} from "@/lib/subscriptions/lock-message";
 export const SESSION_START_REFUSALS = [
   "assigned_elsewhere",
   "other_client",
@@ -16,12 +20,19 @@ export function parseSessionStartRefusal(value: unknown): SessionStartRefusal | 
     : null;
 }
 
+export type BillingPauseOwnerReason = "unpaid" | "canceled";
+
+const OWNER_PAUSE_MESSAGE: Record<BillingPauseOwnerReason, string> = {
+  unpaid: BILLING_LOCK_OWNER_MESSAGE,
+  canceled: BILLING_LOCK_OWNER_CANCELED_MESSAGE,
+};
+
 export const ASSIGNED_ELSEWHERE_RAISED = "Appointment is assigned to a different practitioner.";
 
 export function sessionStartRefusalCopy(
   code: SessionStartRefusal,
   assignedName: string | null,
-  opts: { assigneeInactive?: boolean } = {},
+  opts: { assigneeInactive?: boolean; billingOwnerReason?: BillingPauseOwnerReason | null } = {},
 ): { title: string; body: string } {
   switch (code) {
     case "assigned_elsewhere": {
@@ -54,7 +65,9 @@ export function sessionStartRefusalCopy(
     case "billing_paused":
       return {
         title: "New chart entries are paused",
-        body: BILLING_LOCK_STAFF_MESSAGE + " Existing records stay open to view.",
+        body:
+          (opts.billingOwnerReason ? OWNER_PAUSE_MESSAGE[opts.billingOwnerReason] : BILLING_LOCK_STAFF_MESSAGE) +
+          " Existing records stay open to view.",
       };
     case "appointment_missing":
       return {
