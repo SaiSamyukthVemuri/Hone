@@ -164,14 +164,17 @@ test.describe("HON-142 P6 rescheduling", () => {
       await expect(page.getByRole("heading", { name: "Reschedule appointment" })).toBeVisible();
       const picked = await pickSlotAfterOriginal(page);
       const day = await page.locator('input[type="date"]').inputValue();
-      // Another booking takes the picked time while the client is deciding.
+      // Another client's booking takes the picked time while this client is deciding.
+      const [{ id: otherClient }] = await sql<{ id: string }>(
+        `insert into public.clients (studio_id, name, email) values ($1, 'E2E Other Client', $2) returning id`,
+        [seed.studioId, `other-${appointmentId.slice(0, 8)}@harness.local`]);
       await sql(
         `insert into public.appointments (studio_id, client_id, practitioner_id, service_id, starts_at, ends_at, duration_minutes, status)
-         select a.studio_id, a.client_id, a.practitioner_id, a.service_id, t.at, t.at + make_interval(mins => a.duration_minutes), a.duration_minutes, 'confirmed'
+         select a.studio_id, $4::uuid, a.practitioner_id, a.service_id, t.at, t.at + make_interval(mins => a.duration_minutes), a.duration_minutes, 'confirmed'
            from public.appointments a join public.studios s on s.id = a.studio_id
            cross join lateral (select (($2 || ' ' || $3)::timestamp at time zone s.timezone) as at) t
           where a.id = $1`,
-        [appointmentId, day, picked],
+        [appointmentId, day, picked, otherClient],
       );
       await page.getByRole("button", { name: "Confirm new time" }).click();
       await expect(page.getByText("That time is no longer available. Please choose another time.")).toBeVisible({ timeout: 20_000 });
@@ -188,7 +191,8 @@ test.describe("HON-142 P6 rescheduling", () => {
       await shot(page, `p6-success-${vp.name}`);
       await page.getByRole("link", { name: "View my appointments" }).click();
       const list = page.locator("#view-appointments");
-      await expect(list.locator(`[data-portal-appointment-id="${successor.id}"]`)).toBeVisible();
+      await expect(list.locator(`[data-portal-appointment-id="${successor.id}"]`)).toHaveCount(1);
+      await expect(list.locator("[data-portal-appointment-id]")).toHaveCount(1);
       await expect(list.locator(`[data-portal-appointment-id="${appointmentId}"]`)).toHaveCount(0);
       await noSideways(page);
       await shot(page, `p6-refreshed-${vp.name}`);
