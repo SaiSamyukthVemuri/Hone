@@ -103,6 +103,8 @@ function googleCalendarConfigGate() {
 const SMS_STUDIO_ALLOWLIST_ENV = "HONE_SMS_STUDIO_ALLOWLIST";
 const SMS_SHARED_SENDER_COUNTRIES_ENV = "HONE_SMS_SHARED_SENDER_COUNTRIES";
 const STUDIO_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// Constraint: literal E.164 +1 NANP, the same rule as SHARED_CA_FROM in lib/sms/studio-sender.ts.
+const SHARED_CA_FROM_RE = /^\+1[0-9]{10}$/;
 
 function sharedSmsNumberGate() {
   const problems = [];
@@ -114,6 +116,10 @@ function sharedSmsNumberGate() {
     const ids = raw.split(",").map((part) => part.trim().toLowerCase());
     if (ids.some((id) => !STUDIO_UUID_RE.test(id))) problems.push(`${SMS_STUDIO_ALLOWLIST_ENV} (malformed: must be comma-separated studio UUIDs)`);
     else studios = new Set(ids).size;
+  }
+  const from = process.env.TWILIO_FROM_NUMBER;
+  if (from !== undefined && !SHARED_CA_FROM_RE.test(from)) {
+    problems.push("TWILIO_FROM_NUMBER (not a literal +1 E.164 number such as +16045550100: the runtime would refuse every shared-number text)");
   }
   const countries = process.env[SMS_SHARED_SENDER_COUNTRIES_ENV];
   if (countries !== undefined && countries.trim() !== "") {
@@ -179,9 +185,10 @@ function main() {
     failed = true;
     process.stderr.write(
       `FAIL shared-sms-number-env: ${sms.problems.join("; ")}.\n` +
-        `The shared notification number fails closed (HON-93): without a well-formed allowlist no studio texts from it, ` +
+        `The shared notification number fails closed (HON-93): without a well-formed allowlist and a literal E.164 From no studio texts from it, ` +
         `which would silence the studios that text from it today. Fix: set ${SMS_STUDIO_ALLOWLIST_ENV} in the Vercel ` +
-        `Production environment to the studios approved for the shared number (docs/runbooks/sms-p0-activation.md), then redeploy.\n`,
+        `Production environment to the studios approved for the shared number (docs/runbooks/sms-p0-activation.md), and TWILIO_FROM_NUMBER to the ` +
+        `shared number written exactly as +1 and ten digits, then redeploy.\n`,
     );
   }
 

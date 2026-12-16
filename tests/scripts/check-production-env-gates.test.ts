@@ -917,4 +917,21 @@ describe("HON-93: the shared notification number's allowlist must be set and wel
   it("is not checked off production", () => {
     expect(run({ VERCEL_ENV: "preview" }).status).toBe(0);
   });
+  it("FAILS a production build when TWILIO_FROM_NUMBER is set but not a literal +1 E.164 number, and never prints it", () => {
+    for (const value of ["604-555-0177", "16045550177", "+1 604 555 0177", " +16045550177", "+16045550177 ", "+447700900177", "+1604555017"]) {
+      const r = run({ ...PRODUCTION_BASELINE, TWILIO_FROM_NUMBER: value });
+      expect(r.status, JSON.stringify(value)).toBe(1);
+      expect(r.stderr).toMatch(/^FAIL shared-sms-number-env: TWILIO_FROM_NUMBER \(not a literal \+1 E\.164 number/m);
+      expect(r.stdout + r.stderr, JSON.stringify(value)).not.toMatch(/0177/);
+    }
+  });
+  it("PASSES with a literal +1 E.164 TWILIO_FROM_NUMBER, or with it unset (the runtime refuses an unset From)", () => {
+    for (const value of ["+16045550177", undefined]) {
+      const env: Record<string, string> = { ...PRODUCTION_BASELINE };
+      if (value !== undefined) env.TWILIO_FROM_NUMBER = value;
+      const r = run(env);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout + r.stderr).not.toMatch(/0177/);
+    }
+  });
 });

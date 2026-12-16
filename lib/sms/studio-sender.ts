@@ -22,6 +22,8 @@ export type StudioSenderResolution =
 type SenderRow = { messaging_service_sid: string | null; phone_number: string | null };
 
 const E164 = /^\+[1-9][0-9]{7,14}$/;
+// Constraint: the shared Canadian From is taken literally; a value that only normalizes refuses.
+const SHARED_CA_FROM = /^\+1[0-9]{10}$/;
 const CANADA_ONLY: SmsDestinationScope = new Set(["CA"] as const);
 
 export async function resolveStudioSmsSender(
@@ -79,9 +81,11 @@ async function sharedSenderFor(
     return { ok: false, reason: "no_active_sender" };
   }
   const service = currentMessagingServiceSid(env);
+  const raw = env.TWILIO_FROM_NUMBER;
+  if (raw === undefined || !SHARED_CA_FROM.test(raw)) return { ok: false, reason: "no_active_sender" };
   const from = currentSmsSender(env);
   // Security: use the same verified number for consent and provider delivery.
-  if (from === null || !E164.test(from)) return { ok: false, reason: "no_active_sender" };
+  if (from !== raw) return { ok: false, reason: "no_active_sender" };
   const pause = await readStudioSmsPauseState(admin, studioId);
   if (pause === "unknown") return { ok: false, reason: "read_failed" };
   if (pause === "paused") return { ok: false, reason: "no_active_sender" };

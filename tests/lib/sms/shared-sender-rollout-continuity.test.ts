@@ -184,6 +184,12 @@ const GATES: Gate[] = [
   { gate: "3 payment jurisdiction unreadable", change: () => (jurisdictions[ACTIVE_CA] = BROKEN), reason: "sender_read_failed" },
   { gate: "4 TWILIO_FROM_NUMBER unset", change: () => delete process.env.TWILIO_FROM_NUMBER, reason: "no_approved_sender" },
   { gate: "4 TWILIO_FROM_NUMBER not a phone number", change: () => (process.env.TWILIO_FROM_NUMBER = "not-a-number"), reason: "no_approved_sender" },
+  // Gate 4 is literal E.164 (+1 NANP for the shared Canadian number). The dashed form below used to be normalized and SENT; it now refuses.
+  { gate: "4 TWILIO_FROM_NUMBER dashed local form 604-555-0100", change: () => (process.env.TWILIO_FROM_NUMBER = "604-555-0100"), reason: "no_approved_sender" },
+  { gate: "4 TWILIO_FROM_NUMBER without the plus", change: () => (process.env.TWILIO_FROM_NUMBER = "16045550100"), reason: "no_approved_sender" },
+  { gate: "4 TWILIO_FROM_NUMBER with spaces", change: () => (process.env.TWILIO_FROM_NUMBER = "+1 604 555 0100"), reason: "no_approved_sender" },
+  { gate: "4 TWILIO_FROM_NUMBER with surrounding whitespace", change: () => (process.env.TWILIO_FROM_NUMBER = " +16045550100 "), reason: "no_approved_sender" },
+  { gate: "4 TWILIO_FROM_NUMBER an E.164 number outside +1", change: () => (process.env.TWILIO_FROM_NUMBER = "+447700900123"), reason: "no_approved_sender" },
   { gate: "5 the active Canadian studio paused", change: () => (pauseRead = { data: { paused: true }, error: null }), reason: "no_approved_sender" },
   { gate: "5 pause state unreadable", change: () => (pauseRead = BROKEN), reason: "sender_read_failed" },
   { gate: "6 shared fallback refused", change: () => (fallbackRead = { data: true, error: null }), reason: "no_approved_sender" },
