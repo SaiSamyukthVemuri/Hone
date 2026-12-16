@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { claimRowV2 } from "../../../fixtures/reminder-claim-v2";
 import { matchesPostgrestOr } from "../../../fixtures/postgrest-or-filter";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const h = vi.hoisted(() => {
@@ -77,16 +78,17 @@ const h = vi.hoisted(() => {
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args: Record<string, unknown>) => {
-      if (fn === "claim_reminder_sms_send") {
+      if (fn === "appointment_reminder_claim_is_current") return Promise.resolve({ data: true, error: null });
+      if (fn === "claim_appointment_reminder_v2") {
         const start = String(args.p_window_start), end = String(args.p_window_end);
         state.claims.push({ start, end });
         const s = Date.parse(state.startsAt);
-        if (s < Date.parse(start) || s > Date.parse(end)) return Promise.resolve({ data: [{ result: "outside_window", starts_at: state.startsAt }], error: null });
-        if (state.sentAt || state.claimed) return Promise.resolve({ data: [{ result: "not_claimed", starts_at: state.startsAt }], error: null });
+        if (s < Date.parse(start) || s > Date.parse(end)) return Promise.resolve({ data: [claimRowV2({ result: "outside_window", starts_at: state.startsAt })], error: null });
+        if (state.sentAt || state.claimed) return Promise.resolve({ data: [claimRowV2({ result: "not_claimed", starts_at: state.startsAt })], error: null });
         state.claimed = true;
-        return Promise.resolve({ data: [{ result: "claimed", starts_at: state.startsAt }], error: null });
+        return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: state.startsAt })], error: null });
       }
-      if (fn === "record_sms_result") {
+      if (fn === "record_appointment_reminder_v2") {
         state.recorded.push(args.p_success === true);
         state.claimed = false;
         if (args.p_success === true) state.sentAt = new Date().toISOString();

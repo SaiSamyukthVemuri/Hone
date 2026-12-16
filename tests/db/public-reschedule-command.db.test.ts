@@ -1085,6 +1085,7 @@ describe("0171 — the financial census is complete", () => {
         "sms_outbound_messages", //        SMS-00 delivery ledger, ON DELETE CASCADE; no money
         "email_outbound_messages", //      0212 email delivery ledger, ON DELETE CASCADE; no money
         "delivery_concerns", //            0221 owner-reported delivery concern, ON DELETE CASCADE; no money
+        "appointment_reminder_deliveries", // 0501 SMS-03 reminder delivery history, ON DELETE CASCADE; no money
         // 0313 invitation-to-appointment link (appointment_id, ON DELETE CASCADE). Holds ids
         // only, no amount, no payment reference, no client text. It records which
         // appointment a waitlist invitation produced so a reopened link can say so;

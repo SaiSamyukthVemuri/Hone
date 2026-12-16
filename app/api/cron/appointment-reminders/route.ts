@@ -5,9 +5,7 @@ import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { detectReminderAuthorityMode, type ReminderAuthorityMode } from "@/lib/email/reminder-authority-mode";
 import {
   sendAppointmentReminderOperation,
-  claimEmailSendOutcome,
   logEmailFailure,
-  recordEmailResult,
   send24hReminderToClient,
   send2hReminderToClient,
   sendIntakeReminderToClient,
@@ -33,6 +31,7 @@ import type { Appointment, Client, Service, Studio } from "@/lib/types/database"
 import { generateCancellationToken } from "@/lib/booking/tokens";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { claimAppointmentReminder, recordAppointmentReminder, reminderClaimIsCurrent } from "@/lib/reminders/appointment-reminder-claim";
 import { createUpstashReminderScanCoordinator, runReminderScanBatch, ReminderScanReadFailure, type ReminderScanPass, type ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
@@ -268,13 +267,16 @@ async function sendReminderPass(opts: {
     }
   }
 
-  const claimOutcome = await claimEmailSendOutcome(admin, appt.id, emailType);
-  if (claimOutcome === "unavailable") return "claim_unavailable";
-  const claimed = claimOutcome === "claimed";
-  if (!claimed) {
+  const claimOutcome = await claimAppointmentReminder(admin, {
+    appointmentId: appt.id, channel: "email", kind: emailType,
+    windowStartIso: opts.windowStartIso, windowEndIso: opts.windowEndIso,
+  });
+  if (claimOutcome.result === "unavailable") return "claim_unavailable";
+  if (claimOutcome.result !== "claimed") {
     stats.skipped += 1;
     return;
   }
+  const held = claimOutcome.claim;
 
   const { data: fresh, error: freshError } = await admin
     .from("appointments")
@@ -295,7 +297,7 @@ async function sendReminderPass(opts: {
     .maybeSingle();
   if (liveClientError) throw new Error("reminder client state unavailable");
   if (liveClient?.archived_at) {
-    await recordEmailResult(admin, appt.id, emailType, false);
+    await recordAppointmentReminder(admin, held, false);
     stats.skipped += 1;
     return;
   }
@@ -328,7 +330,7 @@ async function sendReminderPass(opts: {
     intakeEnabled = liveIntakeEnabled;
   }
   if (!wantsReminder && !liveIntakeEnabled) {
-    await recordEmailResult(admin, appt.id, emailType, false);
+    await recordAppointmentReminder(admin, held, false);
     stats.skipped += 1;
     return;
   }
@@ -339,7 +341,7 @@ async function sendReminderPass(opts: {
   const intakeIncomplete = intake?.status === "in_progress";
 
   if (!wantsReminder && !intakeIncomplete) {
-    await recordEmailResult(admin, appt.id, emailType, false);
+    await recordAppointmentReminder(admin, held, false);
     stats.skipped += 1;
     return;
   }
@@ -352,12 +354,15 @@ async function sendReminderPass(opts: {
       ? generateIntakeLinkUrl(intake.id, appOrigin)
       : null;
 
-  let result: EmailSendResult;
+  const studio = appt.studio;
+  const clientName = appt.client.name;
+  const clientEmail = appt.client.email;
+  let dispatch: () => Promise<EmailSendResult>;
 
   if (wantsReminder) {
     const token = generateCancellationToken(appt.id, new Date(appt.starts_at));
     if (!token) {
-      await recordEmailResult(admin, appt.id, emailType, false);
+      await recordAppointmentReminder(admin, held, false);
       logEmailFailure({
         appointmentId: appt.id,
         emailType,
@@ -398,31 +403,40 @@ async function sendReminderPass(opts: {
       : null;
     const sendFn =
       opts.kind === "24h" ? send24hReminderToClient : send2hReminderToClient;
-    result = await sendFn({
+    dispatch = () => sendFn({
       appointment: appt,
       service: appt.service,
-      studio: appt.studio,
+      studio,
       practitionerDisplayName: practitionerName,
-      clientName: appt.client.name,
-      clientEmail: appt.client.email,
+      clientName,
+      clientEmail,
       cancellationUrl,
       rescheduleUrl,
       treatmentTimeLine,
       intakeUrl,
     });
   } else {
-    result = await sendIntakeReminderToClient({
+    dispatch = () => sendIntakeReminderToClient({
       kind: opts.kind,
       appointmentId: appt.id,
-      clientEmail: appt.client.email,
-      studioName: appt.studio.name,
+      clientEmail,
+      studioName: studio.name,
       startsAt: new Date(appt.starts_at),
-      timezone: appt.studio.timezone,
+      timezone: studio.timezone,
       intakeUrl: intakeUrl as string,
     });
   }
 
-  await recordEmailResult(admin, appt.id, emailType, result.ok);
+  // Constraint: all preparation reads must finish before the final check for a move or cancellation.
+  const currency = await reminderClaimIsCurrent(admin, held);
+  if (currency !== "current") {
+    await recordAppointmentReminder(admin, held, false);
+    stats.skipped += 1;
+    return currency === "unavailable" ? "claim_unavailable" : undefined;
+  }
+
+  const result = await dispatch();
+  await recordAppointmentReminder(admin, held, result.ok);
   if (result.ok) {
     // Constraint: stamp intake-link metadata only when the sent email actually carried the link.
     if (intakeUrl && intake) {
