@@ -106,9 +106,9 @@ describe("check-stripe-gates: non-money Stripe writes are pinned (PR #309)", () 
       ["accounts.createLoginLink", "lib/stripe/account.ts"],
       ["confirmSetup (browser)", "app/portal/PortalPaymentMethodForm.tsx"],
     ] as const) {
-      const esc = name.replace(/[.()]/g, (c) => `\\${c}`);
+      const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const re = new RegExp(
-        `name:\\s*"${esc}"[\\s\\S]{0,600}allowlist:\\s*\\[[\\s\\S]{0,400}"${file.replace(/\//g, "\\/")}"[\\s\\S]{0,200}exactly:\\s*1`,
+        `name:\\s*"${esc}"[\\s\\S]{0,600}allowlist:\\s*\\[[\\s\\S]{0,400}"${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"[\\s\\S]{0,200}exactly:\\s*1`,
       );
       expect(SCRIPT_SOURCE, `expected pinned rule for ${name}`).toMatch(re);
     }

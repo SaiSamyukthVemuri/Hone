@@ -7,6 +7,7 @@ import {
 import { isAnalyticsUuid } from "@/lib/analytics/ids";
 import { RETURN_TO_COOKIE, returnToDestination, returnToKeyFromCookieHeader } from "@/lib/auth/return-to";
 import { resolvePostSignInDestination, sameOriginDestination } from "@/lib/auth/post-sign-in";
+import { issueSignInBrowserCookie } from "@/lib/auth/sign-in-browser";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -34,6 +35,8 @@ export async function GET(request: Request) {
       if (clearSelection) {
         response.cookies.delete("hone_selected_studio");
       }
+      const trusted = data.user.email ? issueSignInBrowserCookie(data.user.email, { secure: new URL(origin).protocol === "https:" }) : null;
+      if (trusted) response.cookies.set(trusted.name, trusted.value, trusted.options);
       return clearReturnKey(request, response);
     }
   }

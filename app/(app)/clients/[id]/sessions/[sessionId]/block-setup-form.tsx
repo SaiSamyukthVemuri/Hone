@@ -180,6 +180,7 @@ type Props = {
   defaultPrimaryArea?: string | null;
   defaultMachineFrequency?: string | null;
   multiplexOffer?: { deviceId: string } | null;
+  openMachineForNewArea?: boolean;
   multiplexConvertOffer?: { deviceId: string } | null;
   probeLotSuggestions?: ProbeLotSuggestions;
   probeLotInventory?: ProbeLotOption[];
@@ -346,6 +347,7 @@ export function BlockSetupForm({
   defaultPrimaryArea,
   defaultMachineFrequency,
   multiplexOffer = null,
+  openMachineForNewArea = false,
   multiplexConvertOffer = null,
   priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
@@ -382,7 +384,10 @@ export function BlockSetupForm({
         firstEntry?.thermolysis_duration_seconds != null ||
         firstEntry?.galvanic_ma != null ||
         firstEntry?.galvanic_duration_seconds != null ||
-        firstEntry?.units_of_lye != null),
+        firstEntry?.units_of_lye != null ||
+        firstEntry?.intensity != null ||
+        firstEntry?.duration_seconds != null ||
+        firstEntry?.galvanic_intensity_percent != null),
   );
   const [retainedBaseline, setRetainedBaseline] = useRetainedState<string | null>(
     retainKey ? `${retainKey}:baseline` : null,
@@ -450,7 +455,8 @@ export function BlockSetupForm({
     },
     [],
   );
-  const [multiplexReadingsHost, setMultiplexReadingsHost] = useState<HTMLDivElement | null>(null);
+  const [readingsHost, setReadingsHost] = useState<HTMLDivElement | null>(null);
+  const [modeHost, setModeHost] = useState<HTMLDivElement | null>(null);
   const [multiplexRoute, setMultiplexRoute] = useState<{ deviceId: string } | null>(multiplexOffer);
   const [multiplexState, dispatchMultiplex] = useReducer(multiplexLoadStep, MULTIPLEX_LOAD_INITIAL);
   const multiplexStateRef = useRef(multiplexState);
@@ -1253,6 +1259,7 @@ export function BlockSetupForm({
         settingDraftFrozen={draftFrozen}
         onIdentityWritePending={setIdentityWritePending}
         holdAutoSelect={autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
+        openOnMount={!block && openMachineForNewArea}
         savedIdentity={
           block
             ? {
@@ -1269,7 +1276,8 @@ export function BlockSetupForm({
         onMultiplexSettled={(token, result) => dispatchMultiplex({ t: "settled", token, result })}
         onMultiplexOutcome={(token, outcome) => dispatchMultiplex({ t: outcome === "applied" ? "applied" : "notApplied", token })}
         onPanelPresence={onMultiplexPanelPresence}
-        multiplexReadingsHost={multiplexReadingsHost}
+        readingsHost={readingsHost}
+        modeHost={modeHost}
         onSavedDeviceChange={(id) => {
           setWrittenDeviceId(id);
           dispatchMultiplex({ t: "identityWritten" });
@@ -1365,6 +1373,7 @@ export function BlockSetupForm({
             machineSection,
           ]
         : [machineSection, areasSection]}
+      <div ref={setModeHost} className="flex flex-col gap-3 empty:hidden" />
 
       {showLegacyFields && (
       <div className="flex flex-col gap-2">
@@ -1599,7 +1608,7 @@ export function BlockSetupForm({
 
       <section aria-label="Treatment readings" className="flex flex-col gap-4 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         <span className="text-sm font-medium">Treatment readings</span>
-        <div ref={setMultiplexReadingsHost} className="flex flex-col gap-3 empty:hidden" />
+        <div ref={setReadingsHost} className="flex flex-col gap-3 empty:hidden" />
 
         {showLegacyFields && (
         <label className="flex flex-col gap-1.5">

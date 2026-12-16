@@ -2,8 +2,6 @@ import { directoryHref } from "@/lib/clients/directory-query";
 import { notFound, redirect } from "next/navigation";
 import { PendingLink } from "@/components/pending-link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
-import { loadStudioLegacyGraceRoster, readGraceClientRows, type GraceClientRow } from "@/lib/sms/legacy-grace-roster";
-import { LegacyGraceNotice } from "@/components/sms-legacy-grace";
 import { createClient } from "@/lib/supabase/server";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import {
@@ -22,6 +20,8 @@ import {
 import {
   readCurrentIntake,
   readDirectoryClients,
+  readDirectoryCount,
+  type DirectoryCountSupabase,
   readNextAppointments,
   type DirectorySupabase,
 } from "@/lib/clients/directory-read";
@@ -33,7 +33,6 @@ import {
   lastVisitCell,
   type DirectoryState,
 } from "./ClientsDirectory";
-
 
 type View = ClientListView;
 
@@ -57,21 +56,6 @@ export default async function ClientsPage({
   }
   const supabase = await createClient();
   const db = supabase as unknown as DirectorySupabase;
-  const graceRoster = archived
-    ? null
-    : await loadStudioLegacyGraceRoster(studio.id, () =>
-        readGraceClientRows((from, to) =>
-          supabase
-            .from("clients")
-            .select("id, name, preferred_name, phone, sms_consent_at, sms_opt_out_source, sms_opted_out_at, archived_at")
-            .eq("studio_id", studio.id)
-            .is("archived_at", null)
-            .not("sms_consent_at", "is", null)
-            .order("id", { ascending: true })
-            .range(from, to)
-            .then(({ data, error }) => ({ data: (data ?? null) as GraceClientRow[] | null, error })),
-        ),
-      );
   const domain = startPerfSpan("clients.domain");
   const nowIso = new Date().toISOString();
 
@@ -81,8 +65,9 @@ export default async function ClientsPage({
   const clock = { nowIso, timeZone: studio.timezone };
   const none = <T,>() => Promise.resolve(new Map<string, T>());
 
-  const [source, wholeNext, wholeIntake, wholeLastVisits] = await Promise.all([
+  const [source, otherViewCount, wholeNext, wholeIntake, wholeLastVisits] = await Promise.all([
     readDirectoryClients(db, studio.id, archived),
+    readDirectoryCount(supabase as unknown as DirectoryCountSupabase, studio.id, !archived),
     needAllNext ? readNextAppointments(db, studio.id, nowIso) : none<string>(),
     needAllIntake ? readCurrentIntake(db, studio.id) : none<"in_progress">(),
     needAllLastVisit
@@ -154,11 +139,11 @@ export default async function ClientsPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Clients</h1>
-          {archived && (
-            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-              Archived clients are hidden from active lists and booking pickers. Historical records are preserved.
-            </p>
-          )}
+          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+            {archived
+              ? "Archived clients are hidden from active lists and booking pickers. Historical records are preserved."
+              : "Find a client and get back to their treatment history."}
+          </p>
         </div>
         <PendingLink
           href="/clients/new"
@@ -168,9 +153,7 @@ export default async function ClientsPage({
         </PendingLink>
       </div>
 
-      <LegacyGraceNotice roster={graceRoster} timeZone={studio.timezone} />
-
-      <ViewTabs current={view} />
+      <ViewTabs current={view} counts={{ [view]: identityRows.length, [archived ? "active" : "archived"]: otherViewCount }} />
 
       <DirectoryControls state={state} />
 
@@ -193,7 +176,7 @@ export default async function ClientsPage({
   );
 }
 
-function ViewTabs({ current }: { current: View }) {
+function ViewTabs({ current, counts }: { current: View; counts: Partial<Record<View, number | null>> }) {
   const tabs = CLIENT_LIST_VIEWS.map((v) => ({
     ...v,
     href: clientListViewHref(v.value),
@@ -218,6 +201,11 @@ function ViewTabs({ current }: { current: View }) {
             }
           >
             {tab.label}
+            {typeof counts[tab.value] === "number" && (
+              <span data-testid={`directory-count-${tab.value}`} className="ml-2 rounded-full bg-neutral-100 px-1.5 py-px text-[11px] font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
+                {counts[tab.value]}
+              </span>
+            )}
           </PendingLink>
         );
       })}

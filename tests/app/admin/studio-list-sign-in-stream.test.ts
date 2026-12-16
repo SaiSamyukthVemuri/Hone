@@ -31,7 +31,7 @@ it("streams the studio list and the rest of the admin page before the last sign-
   vi.mocked(loadStudioListSignIns).mockImplementationOnce(() => new Promise((resolve) => {
     finish = () => resolve(new Map([["studio-1", { state: "signed_in", at }]]));
   }));
-  const stream = await renderToReadableStream(await AdminIndexPage());
+  const stream = await renderToReadableStream(await AdminIndexPage({}));
   const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
   let shell = "";
   while (!shell.includes("Operator references")) {
@@ -51,7 +51,7 @@ it("streams the studio list and the rest of the admin page before the last sign-
 });
 it("shows Unknown, and still renders the page, when the sign-in loader throws", async () => {
   vi.mocked(loadStudioListSignIns).mockImplementationOnce(() => Promise.reject(new Error("boom")));
-  const stream = await renderToReadableStream(await AdminIndexPage());
+  const stream = await renderToReadableStream(await AdminIndexPage({}));
   let html = "";
   for (const reader = stream.pipeThrough(new TextDecoderStream()).getReader(); ;) {
     const chunk = await reader.read();

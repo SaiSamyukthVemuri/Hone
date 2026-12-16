@@ -8,9 +8,9 @@ import {
   APPOINTMENT_SMS_CONSENT_VERSION_FIELD,
   appointmentSmsConsentWording,
 } from "@/lib/sms/appointment-sms-copy";
-const decode = (s: string) => s.replace(/&amp;/g, "&").replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+const decode = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 describe("stored consent wording = rendered consent wording", () => {
-  for (const studio of ["Willow Electrolysis", "  ", "O'Brien & Co"]) {
+  for (const studio of ["Maple Test Studio", "  ", "O'Brien & Co", "Fern &lt; Co"]) {
     it(`every stored line is rendered, in order, for studio "${studio}"`, () => {
       const html = decode(renderToStaticMarkup(createElement(AppointmentSmsConsent, { studioName: studio, checked: false, onChange: () => {} })));
       const spans = [...html.matchAll(/<span class="block"[^>]*>([^<]+)<\/span>/g)].map((m) => m[1]);

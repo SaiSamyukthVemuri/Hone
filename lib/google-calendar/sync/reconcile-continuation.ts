@@ -1,6 +1,6 @@
 import "server-only";
-import { Redis } from "@upstash/redis";
 import { reconcileLockKey } from "./reconcile-lock";
+import { ownershipRedisFromEnv, writeWhileOwned, type OwnershipRedis } from "./upstash";
 import type { ReconcileContinuation, ReconcileContinuationStore } from "./reconcile";
 
 const CONT_PREFIX = "gcal_reconcile:cursor:";
@@ -10,15 +10,7 @@ function contKey(studioId: string): string {
   return `${CONT_PREFIX}${studioId}`;
 }
 
-const WRITE_LUA =
-  "if redis.call('get', KEYS[1]) == ARGV[1] then redis.call('set', KEYS[2], ARGV[2]); return 1 else return 0 end";
-const CLEAR_LUA =
-  "if redis.call('get', KEYS[1]) == ARGV[1] then redis.call('del', KEYS[2]); return 1 else return 0 end";
-
-export type ContinuationRedis = {
-  get(key: string): Promise<unknown>;
-  eval(script: string, keys: string[], args: (string | number)[]): Promise<unknown>;
-};
+export type ContinuationRedis = Pick<OwnershipRedis, "get" | "eval">;
 
 function isValid(v: unknown): v is ReconcileContinuation {
   if (!v || typeof v !== "object") return false;
@@ -46,40 +38,12 @@ export function createReconcileContinuationStore(redis: ContinuationRedis | null
       }
     },
 
-    async write(studioId: string, ownerToken: string, value: ReconcileContinuation) {
-      if (!redis) return false;
-      try {
-        const payload = JSON.stringify({ ...value, schemaVersion: SCHEMA_VERSION });
-        const r = await redis.eval(WRITE_LUA, [reconcileLockKey(studioId), contKey(studioId)], [ownerToken, payload]);
-        return r === 1 || r === "1";
-      } catch {
-        return false;
-      }
-    },
-
-    async clear(studioId: string, ownerToken: string) {
-      if (!redis) return false;
-      try {
-        const r = await redis.eval(CLEAR_LUA, [reconcileLockKey(studioId), contKey(studioId)], [ownerToken]);
-        return r === 1 || r === "1";
-      } catch {
-        return false;
-      }
-    },
-  };
-}
-
-function getContinuationRedis(): ContinuationRedis | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
-  const client = new Redis({ url, token });
-  return {
-    get: (k) => client.get(k),
-    eval: (script, keys, args) => client.eval(script, keys, args),
+    write: (studioId: string, ownerToken: string, value: ReconcileContinuation) =>
+      writeWhileOwned(redis, reconcileLockKey(studioId), ownerToken, contKey(studioId), JSON.stringify({ ...value, schemaVersion: SCHEMA_VERSION })),
+    clear: (studioId: string, ownerToken: string) => writeWhileOwned(redis, reconcileLockKey(studioId), ownerToken, contKey(studioId), null),
   };
 }
 
 export function createUpstashReconcileContinuationStore(): ReconcileContinuationStore {
-  return createReconcileContinuationStore(getContinuationRedis());
+  return createReconcileContinuationStore(ownershipRedisFromEnv());
 }

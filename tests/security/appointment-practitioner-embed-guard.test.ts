@@ -3,63 +3,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readdirSync, statSync } from "node:fs";
 
-// ===========================================================================
-// PostgREST embed disambiguation guard — added by B5 / migration 0174.
-// ===========================================================================
-//
-// WHAT WENT WRONG, so this guard's existence is not a mystery later.
-//
-// Before 0174, `public.appointments` had exactly ONE foreign key to
-// `public.practitioners` (`appointments_practitioner_same_studio_fk`), so
-// PostgREST could resolve a bare embed:
-//
-//     .from("appointments").select("*, practitioner:practitioners(id, ...)")
-//
-// 0174 added THREE more — created_by, cancelled_by and the outside-hours
-// authoriser. PostgREST then refuses to guess and fails the whole request:
-//
-//     PGRST201: Could not embed because more than one relationship
-//               was found for 'appointments' and 'practitioners'
-//
-// That is a RUNTIME 500 on the dashboard and the calendar detail page, and it
-// is invisible to `npm run test:db`: that lane talks to Postgres directly
-// through `pg`, so it never exercises PostgREST's relationship resolution. It
-// was caught only by the browser e2e lane, several minutes into a full-matrix
-// CI run, as a cascade of timeouts rather than as a clear error.
-//
-// The fix is to name the constraint in every such embed:
-//
+// Security: with more than one FK from appointments to practitioners, a bare `practitioner:practitioners(...)` embed fails
+// at runtime with PGRST201 (a 500). The DB lane talks to Postgres directly and bypasses PostgREST relationship resolution,
+// so only this guard sees it. Every embed names the constraint:
 //     practitioner:practitioners!appointments_practitioner_same_studio_fk(...)
-//
-// This guard makes the next occurrence a fast unit-test failure instead. It
-// matters beyond B5: B6, B7 and B8 all touch this table, and ANY future
-// migration that adds a second FK between two tables reintroduces the hazard
-// for whatever embed already existed.
-//
-// SHIPPED AHEAD OF 0174, DELIBERATELY. The qualified form is valid on the
-// CURRENT schema too — `appointments_practitioner_same_studio_fk` has existed
-// since 0151 — so naming the constraint is backward compatible. Deploying the
-// app first means the migration never lands on code that cannot express an
-// unambiguous embed. Migration-first would put PGRST201 in production.
-//
-// KNOWN LIMITS, verified against this production tree rather than assumed, and
-// left as P3 follow-ups instead of being fixed here (this is an emergency
-// ordering shim, not a static-analysis project):
-//
-//   * ROOTS omits `scripts/`. Checked: `scripts/` currently contains zero
-//     `.from("appointments")` calls and zero practitioner embeds, so nothing
-//     escapes today. A future script that queried appointments would not be
-//     covered.
-//   * The scan is FILE-LOCAL, so a select string held in one file and used with
-//     `.from("appointments")` in another would not be attributed. Checked: the
-//     only shared-looking constant (`BASE` in lib/booking/queries.ts) is a
-//     function-local const in the same file as its query.
-//   * It does not model the REVERSE ambiguity (`practitioners` embedding
-//     `appointments`). Checked: there are currently zero such runtime embeds.
-//
-// Each of those is a real gap in the ABSTRACTION, not in today's coverage. If
-// any of the three conditions stops being true, widen the guard in the same
-// change that introduces the call site.
+// Constraint: known limits. ROOTS omits scripts/; the scan is file-local (a select string defined in one file and used with
+// .from("appointments") in another is not attributed); the reverse embed (practitioners -> appointments) is not modelled.
+// When such a call site appears, widen the guard in the same change.
 
 const ROOTS = ["app", "lib", "components"] as const;
 const REPO = join(__dirname, "..", "..");

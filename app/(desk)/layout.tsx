@@ -2,6 +2,9 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { requireReceptionistWithStudio } from "@/lib/desk/guard";
 import { signOutFromGate } from "@/app/(auth)/no-access/actions";
+import { PageStudioGuard } from "@/components/page-studio-guard";
+import { chooseDeskStudioAction } from "@/lib/desk/choose-actions";
+import { deskPageStudioStatusAction } from "./desk/page-studio-actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Front desk", robots: { index: false, follow: false } };
@@ -10,6 +13,13 @@ export default async function DeskLayout({ children }: { children: ReactNode }) 
   const identity = await requireReceptionistWithStudio();
   return (
     <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+      <PageStudioGuard
+        key={identity.studioId}
+        studioId={identity.studioId}
+        studioName={null}
+        checkAction={deskPageStudioStatusAction}
+        switchBackAction={chooseDeskStudioAction}
+      />
       <header className="border-b border-neutral-200 dark:border-neutral-800">
         <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-5">

@@ -73,8 +73,13 @@ const view = newViewRef();
 const connectedEl = (props: Record<string, unknown>) => withRegistry(view, createElement(MachineFirstSetupConnected, props as never));
 let host: HTMLElement | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
+// The identity write replays after IDENTITY_REPLAY_DELAY_MS; fake setTimeout so a replay costs no wall time.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+});
 afterEach(() => {
   act(() => root?.unmount());
+  vi.useRealTimers();
   host?.remove();
   host = root = null;
   vi.clearAllMocks();
@@ -473,7 +478,7 @@ describe("an existing area's reading entry reports its unsaved draft to the host
       sel.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 700));
+      await vi.advanceTimersByTimeAsync(700);
     });
     expect(sel.value).toBe("room-9");
     const after = host!.querySelector<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]')!;
@@ -963,7 +968,7 @@ describe("the panel cannot be opened while a create is unresolved", () => {
 });
 describe("a lost identity-write answer is recovered by its key", () => {
   beforeEach(async () => {
-    await new Promise((r) => setTimeout(r, 700));
+    await vi.advanceTimersByTimeAsync(700);
   });
   const pickValue = async (value: string) => {
     const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
@@ -973,7 +978,7 @@ describe("a lost identity-write answer is recovered by its key", () => {
       sel.dispatchEvent(new Event("change", { bubbles: true }));
     });
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 700));
+      await vi.advanceTimersByTimeAsync(700);
     });
   };
   const STORED = { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" };
@@ -1206,7 +1211,7 @@ describe("an unrelated draft field survives each lost-answer recovery, and the n
       note().dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
-  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 700)); });
+  const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(700); });
   async function mountHost() {
     const { useState } = await import("react");
     function HostForm() {

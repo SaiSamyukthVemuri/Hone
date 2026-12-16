@@ -38,6 +38,10 @@ import { splitCurrency } from "@/lib/finance/statement-money";
 import { latestFirst, slicePage } from "@/lib/finance/statement-paging";
 import type { StatementView as View } from "@/lib/finance/statement-read";
 import type { YearMonth } from "@/lib/finance/statement-period";
+
+import type { QuickbooksDateFormat } from "@/lib/finance/quickbooks-export";
+
+import { QuickbooksExportForm } from "./quickbooks-export-form";
 import { FINDER_TOO_MANY, STATEMENT_READ_UNAVAILABLE } from "@/lib/finance/statement-screen";
 
 import { ClientFinder } from "../statements/client-finder";
@@ -163,7 +167,7 @@ function VisitRow({ v, view, format }: { v: Row; view: OkView; format: (c: numbe
           {status.reason ? <span className="block text-xs text-fg-muted">{status.reason}</span> : null}
           {methods.map((l, i) => <span key={i} className="block text-xs text-fg-muted">{SHORT_METHOD_LABEL[l.kind] ?? STATEMENT_METHOD_LABELS[l.kind]}</span>)}
         </span>
-        <span className="text-right font-medium tabular-nums text-fg max-[780px]:text-[13px]">{collected === null ? <><span aria-hidden="true">—</span><span className="sr-only">{STATEMENT_NO_TOTAL}</span></> : splitCurrency(format(collected)).amount}</span>
+        <span className="text-right font-medium tabular-nums text-fg max-[780px]:text-[13px]">{collected === null ? <><span aria-hidden="true">N/A</span><span className="sr-only">{STATEMENT_NO_TOTAL}</span></> : splitCurrency(format(collected)).amount}</span>
         <span aria-hidden="true" className="inline-flex size-[26px] items-center justify-center rounded-lg border border-line-strong bg-white text-fg group-open:bg-surface-sunken">
           <span className="group-open:hidden">+</span>
           <span className="hidden group-open:inline">−</span>
@@ -203,6 +207,8 @@ export function StatementView({
   tabs,
   studioName,
   finder,
+  studioId,
+  quickbooksDateFormat = "DD/MM/YYYY",
 }: {
   view: View;
   currency: string | null;
@@ -213,6 +219,8 @@ export function StatementView({
   tabs?: ReactNode;
   studioName?: string | null;
   finder?: ClientsViewProps["finder"];
+  studioId?: string;
+  quickbooksDateFormat?: QuickbooksDateFormat;
 }) {
   if (view.access === "refused") {
     return <section className="rounded-lg border border-line bg-surface-sunken p-6 text-sm text-fg">Only the studio owner can see the money statement.</section>;
@@ -259,6 +267,8 @@ export function StatementView({
       </header>
 
       <SummaryCard bucket={statement.all} visitCount={statement.visits.length} monthLabel={view.label} studioName={studioName} format={format} />
+
+      {studioId ? <QuickbooksExportForm studioId={studioId} startLocal={view.startLocal} endLocalExclusive={view.endLocalExclusive} dateFormat={quickbooksDateFormat} /> : null}
 
       <details className="rounded-xl border border-line bg-white px-[22px] py-4 max-[540px]:px-3">
         <summary className={cx("cursor-pointer font-semibold text-fg", FOCUS_RING)}>Full payment breakdown</summary>

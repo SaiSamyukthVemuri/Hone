@@ -4,7 +4,11 @@ const ID = (profileId: string, modeKey: string, fieldKey: string) => `${profileI
 
 const RETIRED_FROM_NEW_ENTRY: ReadonlySet<string> = new Set([ID(XCELL_PUR_PROFILE_ID, "multiplex", "displayed_ul")]);
 
-const QUIET_ON_ENTRY: ReadonlySet<string> = new Set([ID(XCELL_PUR_PROFILE_ID, "multiplex", "displayed_el")]);
+const QUIET_ON_ENTRY: ReadonlySet<string> = new Set([
+  ID(XCELL_PUR_PROFILE_ID, "multiplex", "displayed_el"),
+  ID("dectro-apilus:senior-3g", "omniblend", "max_hf"),
+  ID("dectro-apilus:junior-3g", "electrolysis", "galvanic_current"),
+]);
 
 export function isRetiredFromNewEntry(profileId: string, modeKey: string, fieldKey: string): boolean {
   return RETIRED_FROM_NEW_ENTRY.has(ID(profileId, modeKey, fieldKey));

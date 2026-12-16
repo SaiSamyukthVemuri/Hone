@@ -11,11 +11,23 @@ describe("owner settings list needs a published contract (HON-8, no unfinished c
     expect(listableProfiles(active, () => [])).toEqual([]);
     expect(listableProfiles(active, () => null)).toEqual([]);
   });
-  it("lists a model only when every active mode is published at its version", () => {
-    const [first, second] = active.filter((p) => p.profileId.match(/apilus:(senior|junior)-3g/));
+  it("lists a 3G model only once something of it is published at its version", () => {
+    const [first] = active.filter((p) => p.profileId.match(/apilus:(senior|junior)-3g/));
     const threeG = active.filter((p) => p.profileId.match(/apilus:(senior|junior)-3g/));
     const all = (p: typeof first) => activeModes(p).map((m) => m.key);
     expect(listableProfiles(threeG, (p) => (p === first ? all(p) : [])).map((p) => p.profileId)).toEqual([first.profileId]);
-    expect(listableProfiles(threeG, (p) => (p === second ? all(p).slice(1) : all(p))).map((p) => p.profileId)).toEqual([first.profileId]);
+  });
+  it("a profile OUTSIDE the publication gate (xCell Pur) still needs EVERY active mode published", () => {
+    const pur = active.find((p) => p.profileId === "dectro-apilus:xcell-pur")!;
+    const all = activeModes(pur).map((m) => m.key);
+    expect(listableProfiles([pur], () => all)).toEqual([pur]);
+    expect(listableProfiles([pur], () => all.slice(1))).toEqual([]);
+  });
+  it("a 3G first-slice model deployed BEFORE its new modes are published stays listed: those modes are withheld, never a reason to hide the machine", () => {
+    const junior = active.find((p) => p.profileId === "dectro-apilus:junior-3g")!;
+    expect(activeModes(junior).map((m) => m.key)).toEqual(["thermolysis", "flash", "blend", "omniblend", "electrolysis"]);
+    expect(listableProfiles([junior], () => ["flash", "blend", "electrolysis"])).toEqual([junior]);
+    expect(listableProfiles([junior], () => [])).toEqual([]);
+    expect(listableProfiles([junior], () => null)).toEqual([]);
   });
 });

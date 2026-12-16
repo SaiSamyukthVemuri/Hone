@@ -11,7 +11,10 @@ import {
 } from "@/lib/sms/twilio";
 import {
   HONE_SUPPRESSION_SCOPE,
+  rowIdsForPhone,
+  studioIdsForPhone,
   selectHoneSuppressionTargets,
+  type SuppressionCandidate,
 } from "@/lib/sms/suppression";
 import {
   readClientSuppressionCandidates,
@@ -30,9 +33,11 @@ import {
   readStopEventState,
   readTextingResumes,
   recordSmsKeyword,
+  recordSmsStopHolds,
 } from "@/lib/sms/consent-ledger-store";
 import { chooseFreeTextStopReply, chooseStartReply, unknownSenderStopStands } from "@/lib/sms/consent-ledger";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
+import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 
 
@@ -143,6 +148,11 @@ export async function POST(req: Request): Promise<Response> {
   if (isStartKeyword(body)) {
     const startAdmin = createAdminClient();
     const recorded = await recordSmsKeyword(startAdmin, { sender: to, phone: from, kind: "start", messageSid });
+    // Constraint: before 0410 is applied START changes nothing, as in production today.
+    if (recorded === "not_applied") {
+      logEvent("twilio_inbound_start_not_applied", { messageSid });
+      return twimlResponse(EMPTY_TWIML);
+    }
     if (recorded === "error") {
       logError("twilio_inbound_start_record_failed", { messageSid });
       try {
@@ -159,9 +169,16 @@ export async function POST(req: Request): Promise<Response> {
       return twimlResponse(EMPTY_TWIML);
     }
     const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from, to) : null;
+    const phoneWide =
+      readBack && readBack.ok
+        ? await lookupPhoneWideSuppression(startAdmin, from, { scope: "appointment", sender: normalizePhoneForSms(to) })
+        : null;
     const reply = chooseStartReply({
       outcome: recorded === "restored" ? "restored" : recorded === "duplicate" ? "duplicate" : "noop",
-      readBack: readBack && readBack.ok ? { resumes: readBack.resumes, stillBlocked: readBack.stillBlocked } : null,
+      readBack:
+        readBack && readBack.ok && phoneWide && phoneWide.ok
+          ? { resumes: readBack.resumes && !phoneWide.suppressed, stillBlocked: readBack.stillBlocked || phoneWide.suppressed }
+          : null,
     });
     logEvent("twilio_inbound_start", { messageSid, outcome: recorded, reply });
     if (reply === "resumed") return twimlResponse(messageTwiml(START_RESUMED_REPLY));
@@ -185,7 +202,9 @@ export async function POST(req: Request): Promise<Response> {
   const admin = createAdminClient();
 
   const stopRecorded = await recordSmsKeyword(admin, { sender: to, phone: from, kind: "stop", messageSid });
-  if (freeText && stopRecorded !== "error") {
+  if (freeText && stopRecorded === "not_applied") {
+    stopDoneTwiml = messageTwiml(FREE_TEXT_STOP_EMAIL_REPLY);
+  } else if (freeText && stopRecorded !== "error") {
     const stopOnKnownSender =
       (stopRecorded === "recorded" || stopRecorded === "duplicate") && normalizePhoneForSms(to) !== null;
     const keywords = await readSmsPermissionFacts(admin, null, from);
@@ -195,18 +214,20 @@ export async function POST(req: Request): Promise<Response> {
     });
     stopDoneTwiml = messageTwiml(choice === "start_can_lift" ? FREE_TEXT_STOP_REPLY : FREE_TEXT_STOP_EMAIL_REPLY);
   }
-  if (stopRecorded === "error") {
-    logError("twilio_inbound_stop_record_failed", { messageSid });
-    return NextResponse.json({ ok: false }, { status: 500 });
-  }
+  // Constraint: a ledger failure still stamps the client and waitlist rows below, then answers 500 so Twilio retries.
+  const stopLedgerFailed = stopRecorded === "error";
+  if (stopLedgerFailed) logError("twilio_inbound_stop_record_failed", { messageSid });
+  if (stopRecorded === "not_applied") logEvent("twilio_inbound_stop_ledger_not_applied", { messageSid });
 
   let matchedClients: Array<{ id: string; studio_id: string }> = [];
   let alreadyOptedOutCount = 0;
   let clientScanFailed = false;
+  let clientCandidates: SuppressionCandidate[] = [];
   try {
     const scan = await readClientSuppressionCandidates(admin, { optedOutOnly: false });
     if (!scan.ok) throw new Error("client scan failed or incomplete");
     const candidates = scan.candidates;
+    clientCandidates = candidates ?? [];
     const selection = selectHoneSuppressionTargets({
       candidates: candidates ?? [],
       fromPhone: from,
@@ -263,9 +284,11 @@ export async function POST(req: Request): Promise<Response> {
   let matchedProspects: Array<{ id: string; studio_id: string }> = [];
   let prospectsAlreadyOptedOutCount = 0;
   let prospectScanFailed = false;
+  let prospectCandidates: SuppressionCandidate[] = [];
   try {
     const scan = await readProspectSuppressionCandidates(admin, { optedOutOnly: false });
     if (!scan.ok) throw new Error("prospect scan failed or incomplete");
+    prospectCandidates = scan.candidates;
     const prospectSelection = selectHoneSuppressionTargets({
       candidates: scan.candidates,
       fromPhone: from,
@@ -278,6 +301,39 @@ export async function POST(req: Request): Promise<Response> {
       errorClass: thrownErrorClass(err),
       messageSid,
     });
+  }
+
+  // Security: a stamped row cannot be re-stamped (0211), so an unrecorded STOP holds its rows instead.
+  if (stopLedgerFailed) {
+    const hold = await recordSmsStopHolds(admin, {
+      messageSid,
+      heldAt: optedAt,
+      clientIds: rowIdsForPhone(clientCandidates, from),
+      entryIds: rowIdsForPhone(prospectCandidates, from),
+    });
+    if (!hold.ok) logError("twilio_inbound_stop_hold_failed", { messageSid });
+    // Security: a failed hold or scan may leave a row textable, so page the operator.
+    const holdIncomplete = !hold.ok || clientScanFailed || prospectScanFailed;
+    try {
+      await recordOpsAlert({
+        severity: holdIncomplete ? "critical" : "warning",
+        event: "twilio_inbound_stop_record_failed",
+        message: holdIncomplete
+          ? "An inbound STOP could not be recorded, and not every row with its number could be held. Record it by hand from the MessageSid (runbook §6)."
+          : "An inbound STOP could not be recorded; its rows are held stopped until a retry records it.",
+        route: "/api/twilio/inbound-sms",
+        safeDetails: {
+          twilio_message_sid: messageSid,
+          held: hold.ok ? hold.held : null,
+          ...(holdIncomplete ? { fallback_stamp_at: optedAt } : {}),
+          studio_ids: [...new Set([...studioIdsForPhone(clientCandidates, from), ...studioIdsForPhone(prospectCandidates, from)])].sort(),
+          ...(clientScanFailed ? { client_scan_failed: true } : {}),
+          ...(prospectScanFailed ? { prospect_scan_failed: true } : {}),
+        },
+      });
+    } catch {
+      logError("twilio_inbound_stop_alert_failed", { messageSid });
+    }
   }
 
   const successfullyOptedOutProspects: Array<{ id: string; studio_id: string }> = [];
@@ -363,6 +419,8 @@ export async function POST(req: Request): Promise<Response> {
       });
     }
   }
+
+  if (stopLedgerFailed) return NextResponse.json({ ok: false }, { status: 500 });
 
   if (
     (!stopLifted && clientScanFailed) ||

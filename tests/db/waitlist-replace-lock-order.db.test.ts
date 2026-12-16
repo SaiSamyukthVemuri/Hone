@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl, seedStudio } from "./helpers/harness";
+import { waitUntilBlocked } from "./helpers/waitlist-concurrency";
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> => (await adminQuery(text, params)).rows as T[];
 afterAll(async () => { await closePool(); });
 // Security: fixture states are reached without disabling or bypassing the append-only guard.
@@ -47,8 +48,11 @@ const replace = (l: L, expected: string = l.invId) =>
   q(`select * from public.replace_waitlist_invitation($1,$2,$3,$4)`, [l.studioId, l.userId, l.entryId, expected]);
 describe("a replace is for a LIVE invitation only", () => {
   it("an invitation whose time has run out (status still invited) is refused: invitation_expired, nothing written, no new invitation", async () => {
-    const l = await seedInserted({ expiresInSeconds: 2 });
-    await new Promise((r) => setTimeout(r, 3500));
+    const l = await seedInserted({ expiresInSeconds: 1 });
+    // Wait on the DATABASE clock until the invitation's own expiry has passed, rather than a fixed 3.5s past a 2s window.
+    // Real time has to pass: the append-only guard forbids backdating expires_at.
+    await q(`select pg_sleep(greatest(0, extract(epoch from (expires_at - clock_timestamp())) + 0.05)) from public.new_client_waitlist_invitations where id = $1`, [l.invId]);
+    expect((await q(`select clock_timestamp() > expires_at as past from public.new_client_waitlist_invitations where id = $1`, [l.invId]))[0].past, "the invitation's time has not run out yet").toBe(true);
     const before = await q(`select count(*)::int n from public.new_client_waitlist_invitations where entry_id = $1`, [l.entryId]);
     const r = await replace(l);
     expect(r[0].result).toBe("invitation_expired");
@@ -83,11 +87,13 @@ describe("a replace and a redemption on one invitation never deadlock", () => {
     const R = new pg.Client({ connectionString: url });
     await D.connect(); await R.connect();
     try {
+      const rPid = (await R.query("select pg_backend_pid() as pid")).rows[0].pid as number;
       await D.query("begin");
       await D.query(`select 1 from public.studio_waitlist_admission_rounds where id = $1 for update`, [l.roundId]);
       const rPromise = R.query(`select * from public.replace_waitlist_invitation($1,$2,$3,$4)`, [l.studioId, l.userId, l.entryId, l.invId]).then(
         (res) => ({ ok: true as const, res }), (err) => ({ ok: false as const, err }));
-      await new Promise((r) => setTimeout(r, 1500));
+      // Seen parked on D's round lock (D holds nothing else), R has taken everything it takes before the round.
+      expect(await waitUntilBlocked(rPid), "the replace must wait on the round D holds").not.toBeNull();
       let dErr: any = null;
       try { await D.query(`select 1 from public.new_client_waitlist_invitations where id = $1 for update`, [l.invId]); } catch (e) { dErr = e; }
       expect(dErr?.code, "redemption's second lock must not deadlock").toBeUndefined();
@@ -108,10 +114,11 @@ describe("lock order with the other takers", () => {
     const D = new pg.Client({ connectionString: url }); const R = new pg.Client({ connectionString: url });
     await D.connect(); await R.connect();
     try {
+      const rPid = (await R.query("select pg_backend_pid() as pid")).rows[0].pid as number;
       await D.query("begin");
       await D.query(`select 1 from public.new_client_waitlist_invitations where id = $1 for update`, [l.invId]);
       const rp = R.query(`select * from public.replace_waitlist_invitation($1,$2,$3,$4)`, [l.studioId, l.userId, l.entryId, l.invId]).then((res) => ({ ok: true as const, res }), (err) => ({ ok: false as const, err }));
-      await new Promise((r) => setTimeout(r, 1500));
+      expect(await waitUntilBlocked(rPid), "the replace must wait on the invitation lock D holds").not.toBeNull();
       await D.query("commit");
       const out = await rp;
       if (!out.ok) expect((out.err as any).code).not.toBe("40P01");
@@ -124,10 +131,11 @@ describe("lock order with the other takers", () => {
     const D = new pg.Client({ connectionString: url }); const R = new pg.Client({ connectionString: url });
     await D.connect(); await R.connect();
     try {
+      const rPid = (await R.query("select pg_backend_pid() as pid")).rows[0].pid as number;
       await D.query("begin");
       await D.query(`select 1 from public.new_client_waitlist_entries where id = $1 for update`, [l.entryId]);
       const rp = R.query(`select * from public.replace_waitlist_invitation($1,$2,$3,$4)`, [l.studioId, l.userId, l.entryId, l.invId]).then((res) => ({ ok: true as const, res }), (err) => ({ ok: false as const, err }));
-      await new Promise((r) => setTimeout(r, 1500));
+      expect(await waitUntilBlocked(rPid), "the replace must wait on the entry D holds").not.toBeNull();
       let dErr: any = null;
       try { await D.query(`select 1 from public.new_client_waitlist_invitations where id = $1 for update`, [l.invId]); } catch (e) { dErr = e; }
       expect(dErr?.code).toBeUndefined();

@@ -239,9 +239,14 @@ const START_KEYWORDS = new Set<string>(["START", "UNSTOP"]);
 
 const HELP_KEYWORDS = new Set<string>(["HELP", "INFO"]);
 
+const TRAILING_PUNCTUATION = new Set([".", "!", "?", ",", ";", ":"]);
+
 function keywordOf(body: string | null | undefined): string | null {
   if (typeof body !== "string") return null;
-  return body.trim().toUpperCase().replace(/[.!?,;:]+$/, "").trim();
+  const upper = body.trim().toUpperCase();
+  let end = upper.length;
+  while (end > 0 && TRAILING_PUNCTUATION.has(upper[end - 1]!)) end -= 1;
+  return upper.slice(0, end).trim();
 }
 
 export const FREE_TEXT_STOP_PHRASES: ReadonlyArray<string> = [

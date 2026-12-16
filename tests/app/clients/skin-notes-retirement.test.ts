@@ -19,7 +19,14 @@ import {
   describeSites,
   supabaseWriteSites,
   writesToColumn,
+  type WriteSite,
 } from "../../security/helpers/supabase-write-census";
+
+// ONE CENSUS PER FILE RUN. Three tests below read the same write census, which
+// parses every runtime file. It is a pure function of the tree and no test here
+// writes to the tree, so the first test to ask walks it and the others reuse it.
+let census: WriteSite[] | undefined;
+const runtimeWriteSites = (): WriteSite[] => (census ??= supabaseWriteSites());
 
 // ===========================================================================
 // Chloe Session 1A — `clients.skin_notes` is RETIRED as a practitioner editor.
@@ -112,7 +119,7 @@ describe("no runtime writer persists clients.skin_notes", () => {
   // TypeScript compiler API, resolves the table AND the payload through
   // same-scope bindings, and FAILS CLOSED on anything it cannot follow.
   it("the runtime tree contains ZERO writers of clients.skin_notes", () => {
-    const { definite } = writesToColumn("clients", "skin_notes");
+    const { definite } = writesToColumn("clients", "skin_notes", runtimeWriteSites());
     expect(
       definite,
       `clients.skin_notes is written at:\n${describeSites(definite)}`,
@@ -123,7 +130,7 @@ describe("no runtime writer persists clients.skin_notes", () => {
     // Silence is not absence. A computed table, an opaque spread, a chained
     // factory receiver, a conditional target or a helper-returned patch object
     // means the analyzer cannot prove the column is untouched — so it fails.
-    const { unresolved } = writesToColumn("clients", "skin_notes");
+    const { unresolved } = writesToColumn("clients", "skin_notes", runtimeWriteSites());
     expect(
       unresolved,
       "the census could not analyse these write sites, so it cannot prove " +
@@ -136,7 +143,7 @@ describe("no runtime writer persists clients.skin_notes", () => {
     // on an empty set and prove nothing. The runtime tree contains plenty of
     // legitimate Supabase writes; at least one must be visible, and the
     // `clients` table specifically must still be reachable for OTHER columns.
-    const all = supabaseWriteSites();
+    const all = runtimeWriteSites();
     expect(all.length).toBeGreaterThan(20);
     const clientWrites = all.filter((s) => s.table === "clients");
     expect(

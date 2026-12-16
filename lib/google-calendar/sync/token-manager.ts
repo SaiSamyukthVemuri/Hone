@@ -75,13 +75,15 @@ export function createTokenManager(deps: TokenManagerDeps): TokenManager {
   const coordinator = deps.coordinator ?? inProcessOnlyCoordinator;
   const inflight = new Map<string, Promise<TokenResult>>();
 
-  async function markOrLog(connectionId: string, studioId: string, code: string): Promise<void> {
+  async function reconnectRequired(connectionId: string, studioId: string, code: string): Promise<TokenResult> {
     try {
       await deps.store.markReconnectRequired(connectionId, studioId, code);
     } catch (e) {
       if (!(e instanceof ConnectionWriteError)) throw e;
       console.error(`google_calendar_error:token_refresh:${e.step}`);
     }
+    deps.cache.clear(connectionId);
+    return { ok: false, kind: "reconnect_required", code };
   }
 
   async function refreshUnderLock(connectionId: string, studioId: string): Promise<TokenResult> {
@@ -104,26 +106,14 @@ export function createTokenManager(deps: TokenManagerDeps): TokenManager {
       }
       throw e;
     }
-    if (!cipher) {
-      await markOrLog(connectionId, studioId, "no_refresh_token");
-      deps.cache.clear(connectionId);
-      return { ok: false, kind: "reconnect_required", code: "no_refresh_token" };
-    }
+    if (!cipher) return reconnectRequired(connectionId, studioId, "no_refresh_token");
     const dec = deps.crypto.decrypt(cipher);
-    if (!dec.ok) {
-      await markOrLog(connectionId, studioId, "decrypt_failed");
-      deps.cache.clear(connectionId);
-      return { ok: false, kind: "reconnect_required", code: "decrypt_failed" };
-    }
+    if (!dec.ok) return reconnectRequired(connectionId, studioId, "decrypt_failed");
 
     const refreshed = await deps.client.refreshToken(dec.secret);
     if (!refreshed.ok) {
       const e = refreshed.error;
-      if (e.kind === "invalid_grant") {
-        await markOrLog(connectionId, studioId, "invalid_grant");
-        deps.cache.clear(connectionId);
-        return { ok: false, kind: "reconnect_required", code: "invalid_grant" };
-      }
+      if (e.kind === "invalid_grant") return reconnectRequired(connectionId, studioId, "invalid_grant");
       if (e.kind === "insufficient_scope") {
         return { ok: false, kind: "insufficient_scope", code: e.code };
       }

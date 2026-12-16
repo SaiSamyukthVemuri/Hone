@@ -1,12 +1,5 @@
-// Test-facing wrapper over the canonical migration-state utility.
-//
-// Per-migration test files must NOT hard-code the repository max, nor carry a
-// hand-maintained "nothing above me exists yet" filename regex that has to be
-// bumped by hand whenever a migration lands. Those pins previously lived in 18 files
-// across tests/migrations, tests/docs and tests/scripts, so adding a migration
-// meant editing all of them — and a local run scoped to one directory silently
-// missed the rest, which is how 0163, 0164 and 0165 each went red after push.
-// Import from here instead.
+// Test-facing wrapper over scripts/migration-state.mjs. Per-migration tests must not hard-code the repository max or a
+// "nothing above me" filename regex (CLAUDE.md §2); import from here instead.
 
 // @ts-expect-error - .mjs utility ships without type declarations
 import { getMigrationState, scanMigrations } from "../../../scripts/migration-state.mjs";
@@ -47,11 +40,7 @@ export function isRepoMax(version: string): boolean {
   return migrationState().repo_migration_max === version;
 }
 
-/**
- * Every version strictly greater than `version`. Replaces the old
- * hand-maintained filename regexes that enumerated "the next few numbers" and
- * had to be widened by hand in a dozen files each time a migration landed.
- */
+/** Every version strictly greater than `version`. */
 export function versionsAbove(version: string): string[] {
   const n = Number.parseInt(version, 10);
   return migrationVersions().filter((v) => Number.parseInt(v, 10) > n);

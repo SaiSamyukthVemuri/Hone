@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "crypto";
+import { createHash, randomBytes } from "crypto";
 
 const TOKEN_BYTES = 32;
 
@@ -12,14 +12,6 @@ export function generateRawToken(): string {
 
 export function hashToken(raw: string): string {
   return createHash("sha256").update(raw, "utf8").digest("hex");
-}
-
-export function timingSafeHashEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  if (a.length !== 64) return false;
-  const ab = Buffer.from(a, "utf8");
-  const bb = Buffer.from(b, "utf8");
-  return timingSafeEqual(ab, bb);
 }
 
 const FINGERPRINT_SALT_ENV = process.env.PORTAL_FINGERPRINT_SALT;

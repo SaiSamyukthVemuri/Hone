@@ -185,10 +185,6 @@ export function latestDraft(key: NoteDraftKey, fromServer: StoredNoteDraft | nul
   return { fields: latest, revision: entry.saver.currentRevision(), savedAt: entry.saver.snapshot().savedAt ?? server?.savedAt ?? null, unsaved: false };
 }
 
-export function settleKey(key: NoteDraftKey, scope: string): void {
-  peekEntry(key, scope)?.saver.settle();
-}
-
 export function endIdentity(): void {
   for (const e of entries.values()) e.saver.dispose();
   entries.clear();

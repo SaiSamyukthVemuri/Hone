@@ -21,6 +21,10 @@
 --      studio holds a worded consent for (0409), whether a client of the studio at that number holds only an OLD unworded consent on its
 --      row (clients.sms_consent_at: not sendable, needs a fresh opt-in), and, per sender, the latest STOP and START. The verdict over those facts is a pure TypeScript function
 --      (lib/sms/consent-ledger.ts); it is not decided here. There is no listing path.
+--   3b. sms_stop_holds (Codex 4900936200): when the ledger write of an inbound STOP fails, the route holds every client and waitlist row
+--      with that number under the STOP's MessageSid. The facts report each hold whose MessageSid the ledger has not recorded as a standing
+--      unknown-sender STOP, so the person stays blocked whatever stamp their rows already carry; once a retry records that MessageSid, the
+--      ledger STOP decides and a later START lifts it. A hold names rows, never a number. Written only by record_sms_stop_holds.
 --   4. A ONE-TIME backfill of existing Twilio-STOP opt-outs (clients and waitlist entries), sender NULL, so the ledger knows every STOP
 --      the rows know. A practitioner-recorded withdrawal is the studio's record and is NOT copied; it stays terminal on its row.
 --
@@ -37,12 +41,24 @@
 -- Ported from the local 0369 draft: the table shape, the definer-only access, the backfill and the self-check. NOT ported: the ten-minute
 -- window, delete-on-START, and the consent-refusal triggers (STOP is now a gate at send time, so recording a consent never unblocks).
 --
--- OWNERSHIP. Runs as the migration owner. Creates one table, three functions and two triggers; reads clients and
+-- OWNERSHIP. Runs as the migration owner. Creates three tables, five functions and their guard triggers; reads clients and
 -- new_client_waitlist_entries once for the backfill; changes no existing row.
 -- ROLLBACK: supabase/rollbacks/0410_sms_stop_start_ledger.down.sql.
 -- ===========================================================================
+-- GUARD: a preamble refuses to run unless the hosted claim_waitlist_invitation_sms is exactly the 0207 body (md5 of prosrc 5587fb173ec2545d4aae77c06bc49f83).
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
 begin;
 set local lock_timeout = '5s';
+
+do $guard$
+begin
+  if not exists (select 1 from pg_catalog.pg_proc p
+                  where p.oid = pg_catalog.to_regprocedure('public.claim_waitlist_invitation_sms(uuid,uuid)')
+                    and pg_catalog.md5(p.prosrc) = '5587fb173ec2545d4aae77c06bc49f83') then
+    raise exception '0410 refuses to run: claim_waitlist_invitation_sms is not the 0207 body';
+  end if;
+end
+$guard$;
 
 -- ---------------------------------------------------------------------------
 -- 1. The ledger
@@ -112,6 +128,48 @@ create trigger sms_inbound_receipts_row_guard before update or delete on public.
 drop trigger if exists sms_inbound_receipts_truncate_guard on public.sms_inbound_receipts;
 create trigger sms_inbound_receipts_truncate_guard before truncate on public.sms_inbound_receipts
   for each statement execute function public.sms_keyword_events_guard();
+
+-- STOP HOLDS (Codex 4900936200). A STOP whose ledger write failed must still block, even on a row that already carries an older (lifted)
+-- STOP stamp, which 0211 keeps terminal. Keep each distinct fallback stamp time per MessageSid and held row because a retry can stamp
+-- a row the first attempt could only hold. A hold stores no number and goes with its row on erasure. It stops counting when the ledger
+-- holds a STOP with the same MessageSid.
+create table if not exists public.sms_stop_holds (
+  id          uuid primary key default gen_random_uuid(),
+  message_sid text check (message_sid is null or message_sid ~ '^[A-Za-z0-9]{2,64}$'),
+  -- the fallback attempt's stamp time explains a row stamp once the ledger records this MessageSid
+  held_at     timestamptz not null,
+  client_id   uuid references public.clients (id) on delete cascade,
+  entry_id    uuid references public.new_client_waitlist_entries (id) on delete cascade,
+  created_at  timestamptz not null default pg_catalog.clock_timestamp(),
+  constraint sms_stop_holds_one_row_check check ((client_id is null) <> (entry_id is null)),
+  constraint sms_stop_holds_client_unique unique (message_sid, client_id, held_at),
+  constraint sms_stop_holds_entry_unique unique (message_sid, entry_id, held_at)
+);
+create index if not exists sms_stop_holds_client_idx on public.sms_stop_holds (client_id) where client_id is not null;
+create index if not exists sms_stop_holds_entry_idx on public.sms_stop_holds (entry_id) where entry_id is not null;
+create index if not exists sms_stop_holds_sid_idx on public.sms_stop_holds (message_sid);
+alter table public.sms_stop_holds enable row level security;
+alter table public.sms_stop_holds force row level security;
+revoke all on public.sms_stop_holds from public, anon, authenticated, service_role;
+comment on table public.sms_stop_holds is
+  'Platform-owned: the client and waitlist rows an inbound STOP held while its ledger write failed (Codex 4900936200). Counts as a standing unknown-sender STOP until the ledger records the same MessageSid. Stores no number. Written only by record_sms_stop_holds, read only by sms_send_permission_facts. No policy; no API role reads or writes it.';
+-- Its own guard: the ledger's guard gains column-specific exceptions later (0423), which a hold row does not have.
+create or replace function public.sms_stop_holds_guard()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  raise exception 'sms_stop_holds is never edited; a hold goes only with its row' using errcode = 'check_violation';
+end;
+$$;
+revoke all privileges on function public.sms_stop_holds_guard() from public, anon, authenticated, service_role;
+drop trigger if exists sms_stop_holds_row_guard on public.sms_stop_holds;
+create trigger sms_stop_holds_row_guard before update on public.sms_stop_holds
+  for each row execute function public.sms_stop_holds_guard();
+drop trigger if exists sms_stop_holds_truncate_guard on public.sms_stop_holds;
+create trigger sms_stop_holds_truncate_guard before truncate on public.sms_stop_holds
+  for each statement execute function public.sms_stop_holds_guard();
 
 -- ---------------------------------------------------------------------------
 -- 2. The one writer
@@ -189,6 +247,41 @@ begin
 end;
 $$;
 
+-- The fallback when record_sms_keyword fails for a STOP: holds the given client and waitlist rows under the STOP's MessageSid, at the time
+-- the route stamps them with. Idempotent per (MessageSid, row, stamp time). Returns the number of holds written. Lifts nothing.
+create or replace function public.record_sms_stop_holds(
+  p_message_sid text,
+  p_held_at     timestamptz,
+  p_client_ids  uuid[],
+  p_entry_ids   uuid[]
+) returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_sid     text := nullif(p_message_sid, '');
+  v_clients integer;
+  v_entries integer;
+begin
+  if p_held_at is null then
+    raise exception 'record_sms_stop_holds: a hold needs its stamp time' using errcode = '22023';
+  end if;
+  if v_sid is not null and v_sid !~ '^[A-Za-z0-9]{2,64}$' then
+    raise exception 'record_sms_stop_holds: not a message id' using errcode = '22023';
+  end if;
+  insert into public.sms_stop_holds (message_sid, held_at, client_id)
+  select v_sid, p_held_at, c.id from public.clients c where c.id = any (coalesce(p_client_ids, '{}'::uuid[]))
+  on conflict do nothing;
+  get diagnostics v_clients = row_count;
+  insert into public.sms_stop_holds (message_sid, held_at, entry_id)
+  select v_sid, p_held_at, w.id from public.new_client_waitlist_entries w where w.id = any (coalesce(p_entry_ids, '{}'::uuid[]))
+  on conflict do nothing;
+  get diagnostics v_entries = row_count;
+  return v_clients + v_entries;
+end;
+$$;
+
 -- ---------------------------------------------------------------------------
 -- 3. The one reader: the facts for ONE (studio, phone). Never a list of numbers.
 -- ---------------------------------------------------------------------------
@@ -244,19 +337,46 @@ as $$
       select jsonb_agg(jsonb_build_object(
                'sender', k.sender_e164, 'last_stop_at', k.last_stop_at, 'last_start_at', k.last_start_at,
                -- the pair's latest STOP has no later START, by SEQUENCE
+               'start_after_known_stops', coalesce(k.start_seq > k.latest_known_stop_seq, false),
                'stop_stands', k.stop_seq is not null and (k.start_seq is null or k.start_seq < k.stop_seq),
                -- a START on this sender later than the client row's stamp (microseconds; a tie is not later)
-               'start_after_row_stamp', coalesce(k.last_start_at > p_row_stop_at, false)))
+               'start_after_row_stamp', coalesce(k.last_start_at > p_row_stop_at, false),
+               -- one of this sender's STOPs wrote the row stamp: the route stamps the STOP's own time, cut to milliseconds
+               'stop_wrote_row_stamp', coalesce(k.wrote_row_stamp, false)))
         from (
           select s.sender_e164,
+                 max(max(s.seq) filter (where s.kind = 'stop' and s.sender_e164 is not null)) over () as latest_known_stop_seq,
                  max(s.seq) filter (where s.kind = 'stop')          as stop_seq,
                  max(s.seq) filter (where s.kind = 'start')         as start_seq,
                  max(s.occurred_at) filter (where s.kind = 'stop')  as last_stop_at,
-                 max(s.occurred_at) filter (where s.kind = 'start') as last_start_at
+                 max(s.occurred_at) filter (where s.kind = 'start') as last_start_at,
+                 -- or the route stamped it while this STOP's ledger write had failed: its hold carries the same MessageSid and stamp time
+                 bool_or(s.kind = 'stop'
+                         and (date_trunc('milliseconds', s.occurred_at) = date_trunc('milliseconds', p_row_stop_at)
+                              or exists (select 1 from public.sms_stop_holds h
+                                          where h.message_sid = s.message_sid
+                                            and date_trunc('milliseconds', h.held_at) = date_trunc('milliseconds', p_row_stop_at)))) as wrote_row_stamp
             from public.sms_keyword_events s
            where v.phone is not null and s.phone_e164 = v.phone
            group by s.sender_e164
         ) k
+    ), '[]'::jsonb)
+    -- Codex 4900936200: a STOP whose ledger write failed, held on a row with this number and not yet recorded, stands as an
+    -- unknown-sender STOP (no START lifts it until the ledger records its MessageSid).
+    || coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'sender', null, 'last_stop_at', hh.held_at, 'last_start_at', null, 'stop_stands', true,
+               'start_after_row_stamp', false, 'stop_wrote_row_stamp', false))
+        from (
+          select h.message_sid, max(h.held_at) as held_at
+            from public.sms_stop_holds h
+            left join public.clients c on c.id = h.client_id
+            left join public.new_client_waitlist_entries w on w.id = h.entry_id
+           where v.phone is not null
+             and public.sms_normalized_phone(coalesce(c.phone, w.phone)) = v.phone
+             and not exists (select 1 from public.sms_keyword_events k where k.kind = 'stop' and k.message_sid = h.message_sid)
+           group by h.message_sid
+        ) hh
     ), '[]'::jsonb)
   )
   from v;
@@ -264,10 +384,9 @@ $$;
 
 -- The provider's own block (Twilio error 21610, an unsubscribed recipient): the carrier or Twilio already blocks this (sender, phone), so
 -- Hone records it as a STOP on that sender, which only a START from that phone to that sender lifts. Idempotent while it stands: nothing
--- is written while the pair's latest STOP is newer than its latest START AND newer than the phone's latest worded consent. A 21610 that
--- arrives AFTER a fresh VERIFIED consent (which lifts an unknown-sender STOP for that studio) or after a START is a fresh fact and writes a new STOP,
--- so the verdict blocks again instead of every later reminder failing at the provider. A NULL sender (a Messaging Service whose number
--- is unknown) is kept as an unknown-sender STOP.
+-- is written while the pair's latest STOP has no later START. A 21610 that arrives after a START is a fresh fact and writes a new STOP,
+-- so the verdict blocks again instead of every later reminder failing at the provider. No consent lifts any STOP. A NULL sender (a
+-- Messaging Service whose number is unknown) is kept as an unknown-sender STOP.
 -- Returns 'recorded' | 'already_stopped' | 'nothing_to_stop' (no usable phone).
 create or replace function public.record_sms_provider_stop(
   p_sender text,
@@ -280,25 +399,20 @@ as $$
 declare
   v_phone  text := public.sms_normalized_phone(coalesce(p_phone, ''));
   v_sender text := public.sms_normalized_phone(coalesce(p_sender, ''));
-  v_stop      timestamptz;
   v_stop_seq  bigint;
   v_start_seq bigint;
-  v_consent   timestamptz;
 begin
   if v_phone is null then
     return 'nothing_to_stop';
   end if;
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || coalesce(v_sender, '-') || ':' || v_phone, 0));
-  select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start'),
-         max(k.occurred_at) filter (where k.kind = 'stop')
-    into v_stop_seq, v_start_seq, v_stop
+  -- The same phone-wide lock as record_sms_keyword, so a provider STOP and an inbound STOP or START for this phone never interleave.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0));
+  select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start')
+    into v_stop_seq, v_start_seq
     from public.sms_keyword_events k
    where k.phone_e164 = v_phone and k.sender_e164 is not distinct from v_sender;
-  -- Only a VERIFIED consent lifts an unknown-sender STOP, so only one can make a standing provider STOP stale.
-  select max(e.created_at) into v_consent from public.sms_consent_events e where e.phone_e164 = v_phone and e.phone_verified_at is not null;
-  -- Standing: by sequence within the pair. Stale: a verified consent later than the STOP (a cross-table comparison, microseconds, a tie is
-  -- not later).
-  if v_stop_seq is not null and (v_start_seq is null or v_start_seq < v_stop_seq) and (v_consent is null or v_consent <= v_stop) then
+  -- Standing: by sequence within the pair.
+  if v_stop_seq is not null and (v_start_seq is null or v_start_seq < v_stop_seq) then
     return 'already_stopped';
   end if;
   insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, message_sid)
@@ -337,6 +451,11 @@ grant execute on function public.record_sms_provider_stop(text, text) to service
 comment on function public.record_sms_provider_stop(text, text) is
   'Records the provider''s own block (Twilio 21610) as a STOP for (sender, phone), idempotently. Server path (service_role) only.';
 
+revoke all privileges on function public.record_sms_stop_holds(text, timestamptz, uuid[], uuid[]) from public, anon, authenticated, service_role;
+grant execute on function public.record_sms_stop_holds(text, timestamptz, uuid[], uuid[]) to service_role;
+comment on function public.record_sms_stop_holds(text, timestamptz, uuid[], uuid[]) is
+  'When an inbound STOP could not be recorded: holds the given client and waitlist rows under its MessageSid (Codex 4900936200), so the number stays blocked until the ledger records that STOP. Lifts nothing. Server path (service_role) only.';
+
 revoke all privileges on function public.record_sms_keyword(text, text, text, text) from public, anon, authenticated, service_role;
 revoke all privileges on function public.sms_send_permission_facts(uuid, text, timestamptz) from public, anon, authenticated, service_role;
 grant execute on function public.record_sms_keyword(text, text, text, text) to service_role;
@@ -348,10 +467,11 @@ comment on function public.sms_send_permission_facts(uuid, text, timestamptz) is
   'The send-time facts for ONE studio and ONE phone: the consented purposes (0409) and, per sender, the latest STOP and START. The verdict is lib/sms/consent-ledger.ts. Server path (service_role) only; there is no listing function.';
 
 -- ---------------------------------------------------------------------------
--- 4. ONE-TIME BACKFILL: existing Twilio-STOP opt-outs, one STOP per number at its latest opt-out time, sender unknown.
+-- 4. ONE-TIME BACKFILL: existing Twilio-STOP opt-outs, one STOP per number and stamp time, oldest first, sender unknown. Every stamp
+-- then has the STOP that explains it, so a later START that lifts them lifts every stamp, not only the latest.
 -- ---------------------------------------------------------------------------
 insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, message_sid, occurred_at)
-select null, s.phone, 'stop', 'legacy_row_opt_out', null, max(s.t)
+select null, s.phone, 'stop', 'legacy_row_opt_out', null, s.t
   from (
     select public.sms_normalized_phone(c.phone) as phone, c.sms_opted_out_at as t
       from public.clients c
@@ -362,8 +482,10 @@ select null, s.phone, 'stop', 'legacy_row_opt_out', null, max(s.t)
      where w.sms_opted_out_at is not null and w.sms_opt_out_source = 'twilio_stop' and w.phone is not null
   ) s
  where s.phone is not null
-   and not exists (select 1 from public.sms_keyword_events k where k.phone_e164 = s.phone and k.source = 'legacy_row_opt_out')
- group by s.phone;
+   and not exists (select 1 from public.sms_keyword_events k
+                    where k.phone_e164 = s.phone and k.source = 'legacy_row_opt_out' and k.occurred_at = s.t)
+ group by s.phone, s.t
+ order by s.t, s.phone;
 
 -- ---------------------------------------------------------------------------
 -- 5. Waitlist invitation texts: an owner attestation without wording is not sendable.
@@ -490,7 +612,8 @@ declare
   v_expected bigint;
 begin
   foreach v_fn in array array['public.record_sms_keyword(text, text, text, text)', 'public.sms_send_permission_facts(uuid, text, timestamptz)',
-                               'public.record_sms_provider_stop(text, text)', 'public.sms_stop_event_state(text)'] loop
+                               'public.record_sms_provider_stop(text, text)', 'public.sms_stop_event_state(text)',
+                               'public.record_sms_stop_holds(text, timestamptz, uuid[], uuid[])'] loop
     foreach v_role in array array['anon', 'authenticated'] loop
       if has_function_privilege(v_role, v_fn, 'execute') then
         raise exception '0410 self-check: % can execute %', v_role, v_fn using errcode = 'check_violation';
@@ -502,23 +625,25 @@ begin
   end loop;
   foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
     if has_table_privilege(v_role, 'public.sms_keyword_events', 'select, insert, update, delete, truncate, references, trigger')
-       or has_table_privilege(v_role, 'public.sms_inbound_receipts', 'select, insert, update, delete, truncate, references, trigger') then
-      raise exception '0410 self-check: % holds a privilege on the keyword ledger or its receipts', v_role using errcode = 'check_violation';
+       or has_table_privilege(v_role, 'public.sms_inbound_receipts', 'select, insert, update, delete, truncate, references, trigger')
+       or has_table_privilege(v_role, 'public.sms_stop_holds', 'select, insert, update, delete, truncate, references, trigger') then
+      raise exception '0410 self-check: % holds a privilege on the keyword ledger, its receipts or its holds', v_role using errcode = 'check_violation';
     end if;
   end loop;
-  select count(distinct s.phone) into v_expected
+  select count(distinct (s.phone, s.t)) into v_expected
     from (
-      select public.sms_normalized_phone(c.phone) as phone
+      select public.sms_normalized_phone(c.phone) as phone, c.sms_opted_out_at as t
         from public.clients c
        where c.sms_opted_out_at is not null and c.sms_opt_out_source = 'twilio_stop' and c.phone is not null
       union all
-      select public.sms_normalized_phone(w.phone)
+      select public.sms_normalized_phone(w.phone), w.sms_opted_out_at
         from public.new_client_waitlist_entries w
        where w.sms_opted_out_at is not null and w.sms_opt_out_source = 'twilio_stop' and w.phone is not null
     ) s
    where s.phone is not null;
+  -- Section 4 writes one STOP per (number, stamp time), so the check counts the same pairs.
   if (select count(*) from public.sms_keyword_events where source = 'legacy_row_opt_out') <> v_expected then
-    raise exception '0410 self-check: backfill row count differs from the distinct stopped numbers' using errcode = 'check_violation';
+    raise exception '0410 self-check: backfill row count differs from the distinct stopped (number, stamp time) pairs' using errcode = 'check_violation';
   end if;
 end $$;
 

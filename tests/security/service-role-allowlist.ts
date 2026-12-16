@@ -8,10 +8,10 @@ export type ServiceRoleAllowlistEntry = {
 };
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
-    path: "lib/sms/legacy-grace-roster.ts",
-    purpose: "HON-93 legacy-consent grace: show staff which of their studio's clients are still texted under an earlier row-only consent (Clients notice and list, chart badge).",
-    why: "0410's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadStudioLegacyGraceRoster creates the admin client only when the server-resolved studio has a current grace, and passes it only to readSmsPermissionFacts for that studio id and the phones of clients the member already read through their own RLS-scoped client. It returns client ids, display names and the end date; never a phone. No table DML.",
-    scopeGuard: "loadLegacyGraceRoster({ admin: createAdminClient(), studioId",
+    path: "lib/billing/appointment-card-guard.ts",
+    purpose: "HON-255: read a visit's card charge attempts (and its charts, deleted ones included) so a second card charge, or deleting a chart that holds card money, is refused.",
+    why: "Read-only. Called only after the owner-gated prepare action, the session-payment executor, or the delete action has resolved the studio server-side and proved the session is visible. A deleted chart's payment must still be seen, and a staff practitioner deleting a chart has no RLS read on payment attempts. Every query is scoped by the server-derived studio id and by the appointment or session id; it writes nothing and returns only a verdict.",
+    scopeGuard: ".eq(\"studio_id\", args.studioId)",
   },
   {
     path: "lib/portal/presentation-server.ts",
@@ -396,6 +396,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "platform_rollout_enabled_for",
   },
   {
+    path: "lib/billing/tax/settings-card-server.ts",
+    purpose: "Settings → Payment setup's per-request read of whether studio taxes (HON-137) are switched on for the owner's own studio, to decide whether to show the read-only Taxes card.",
+    why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the page derived from the signed-in owner. It runs only after the owner check, is read-only and fails closed; the taxes themselves are read with the owner's session under RLS.",
+    scopeGuard: "platform_rollout_enabled_for",
+  },
+  {
+    path: "lib/billing/tax/sale-tax-rate-server.ts",
+    purpose: "Checkout's read of the tax rate and label for one visit (HON-137 PR 4b), so the card and settlement forms can show the price, the tax and the total before anything is recorded.",
+    why: "studio_tax_active and appointment_sale_tax_rate are service-role-only commands over the rollout and tax tables, which have no client grant. Callers pass the studio derived from the signed-in member and that studio's own appointment; the read returns one rate and label, writes nothing, and fails closed. The recorded tax is always recomputed by the database.",
+    scopeGuard: "loadAppointmentSaleTax(createAdminClient(), studioId, appointmentId)",
+  },
+  {
     path: "lib/rollouts/charting-rollout.ts",
     purpose: "The server's per-request read of whether a studio is enabled for xCell MultiPlex and New view.",
     why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the CALLER derived from its own authenticated scope. It is read-only, never cached, and fails closed.",
@@ -446,7 +458,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(auth)/accept-invitation/actions.ts",
     purpose: "Authoritative invitation-acceptance adapter (existing-user onboarding).",
-    why: "The user is being provisioned and has no practitioner session yet; the acceptance command admin_accept_pending_invitation is service-role ONLY (browser roles revoked). The adapter validates the current-policy checkbox and resolves the user from the verified session (auth.getUser), then passes ONLY that session user id — the command self-derives the email + policy versions and accepts nothing else from the browser.",
+    why: "The user is being provisioned and has no practitioner session yet; the acceptance command admin_accept_pending_invitation is service-role ONLY (browser roles revoked). The adapter validates the current-policy checkbox and resolves the user from the verified session (auth.getUser), then passes ONLY that session user id, plus, for the HON-212 chooser and the single-invitation form, an invitation id that must be among the session user's own invitations (my_pending_invitations) — the command self-derives the email + policy versions, refuses an id for any other address or an expired one, and accepts no email, studio or role from the browser.",
     scopeGuard: "auth.getUser",
   },
   {
@@ -756,8 +768,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "lib/billing/payment-receipt-view.ts",
-    purpose: "HON-140: read one succeeded card attempt and its studio, client and card last four to show the receipt in Hone, read-only.",
-    why: "Same reads the receipt sender makes (the attempt, card and studio rows are not member-readable in full). The loader refuses any viewer whose server-derived role is not owner before its first read, scopes the attempt by id, studio_id and client_id, and writes nothing.",
+    purpose: "Read-only receipt documents for individual card attempts and receipt periods.",
+    why: "Both loaders require an owner before reading. The single view scopes the attempt by id, studio and client. The period view reads attempts under owner RLS in the same scope. Identity and card last-four lookups are scoped to the studio and client, plus Stripe mode for cards. Neither loader writes.",
     scopeGuard: '.eq("studio_id", args.studioId)',
   },
   {

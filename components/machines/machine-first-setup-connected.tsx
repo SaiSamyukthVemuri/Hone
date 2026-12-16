@@ -25,7 +25,8 @@ export const LEGACY_AREA_NATIVE_MACHINE_REFUSED =
   "This area already has xCell Pur readings. Add a new area to chart another machine.";
 
 export type MachineFirstSetupConnectedProps = {
-  multiplexReadingsHost?: HTMLDivElement | null;
+  readingsHost?: HTMLDivElement | null;
+  modeHost?: HTMLDivElement | null;
   multiplexRequest?: { seq: number; want: boolean } | null;
   onMultiplexRoute?: (route: { deviceId: string } | null) => void;
   multiplexLoadToken?: number | null;
@@ -43,6 +44,7 @@ export type MachineFirstSetupConnectedProps = {
   settingDraftFrozen?: boolean;
   onIdentityWritePending?: (pending: boolean) => void;
   holdAutoSelect?: boolean;
+  openOnMount?: boolean;
   onSettingDraft?: NonNullable<
     Parameters<typeof MachineFirstSetupPanel>[0]["onSettingDraft"]
   >;
@@ -125,6 +127,7 @@ export function MachineFirstSetupConnected({
   settingDraftFrozen = false,
   onIdentityWritePending,
   holdAutoSelect = false,
+  openOnMount = false,
   savedIdentity: savedIdentityProp = null,
   onKindChange,
   onSavedDeviceChange,
@@ -133,7 +136,8 @@ export function MachineFirstSetupConnected({
   blockVersion,
   onBlockVersion,
   legacyReadingsLocked = false,
-  multiplexReadingsHost,
+  readingsHost,
+  modeHost,
   multiplexRequest = null,
   onMultiplexRoute,
   multiplexLoadToken = null,
@@ -209,6 +213,10 @@ export function MachineFirstSetupConnected({
     if (hasSavedIdentity && state === "idle" && ctx === null) void open();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasSavedIdentity]);
+  useEffect(() => {
+    if (openOnMount && !blockId && state === "idle" && ctx === null) void open();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   if (!ctx) {
     return (
       <section
@@ -424,9 +432,12 @@ export function MachineFirstSetupConnected({
   const hold = holdAutoSelect;
   const newAreaLast = !hasSaved && !blockId && !hold ? (ctx.clientLastMachine ?? null) : null;
   const autoRemembered = hold ? null : (ctx.remembered ?? null);
+  const freshArea = !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered;
   const onlyChoice =
-    isNewView && !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered && ctx.scope
-      ? preselectOnlyChoice(selectableDevices(ctx.scope, ctx.devices, ctx.catalogue.length > 0 ? ctx.catalogue : undefined), ctx.legacyMachine !== null, ctx.multiplexRoute !== null && ctx.legacyMachine !== null)
+    freshArea && ctx.scope
+      ? ((isNewView ? preselectOnlyChoice(selectableDevices(ctx.scope, ctx.devices, ctx.catalogue.length > 0 ? ctx.catalogue : undefined), ctx.legacyMachine !== null, ctx.multiplexRoute !== null && ctx.legacyMachine !== null) : null) ??
+        ctx.defaultMachine ??
+        null)
       : null;
 
   if (refusedAfterSave) {
@@ -455,11 +466,13 @@ export function MachineFirstSetupConnected({
             : ctx.restoredSelection
       }
       legacyMachine={ctx.legacyMachine}
+      singleMachineAsText={openOnMount && !blockId}
       multiplexRoute={ctx.multiplexRoute}
       multiplexRequest={ctx.multiplexRoute ? multiplexRequest : null}
       applyRequestOnMount={multiplexLoadToken !== null && multiplexLoadToken === multiplexRequest?.seq}
       onMultiplexOutcome={onMultiplexOutcome}
-      multiplexReadingsHost={multiplexReadingsHost}
+      readingsHost={readingsHost}
+      modeHost={modeHost}
       nativeLocked={Boolean(blockId) && legacyReadingsLocked}
       savedDeviceId={blockId ? (savedIdentity?.deviceId ?? null) : null}
       savedModeKey={blockId ? (savedIdentity?.modeKey ?? null) : null}

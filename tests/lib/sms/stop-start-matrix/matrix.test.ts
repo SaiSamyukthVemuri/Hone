@@ -393,15 +393,16 @@ describe("legacy and carrier STOPs", () => {
     expect(verdict(again, "appointment_reminders", B)).toEqual(blocked);
     expect(verdict(facts({ keywords: [stoppedAt(null), stoppedAt(A, at(9000), at(9500))], verifiedConsentAt: { appointment_reminders: consent } }), "appointment_reminders", A)).toEqual(blocked);
   });
-  row("L3", "a row-only STOP stamp blocks every sender; a later same-sender START lifts it; no consent and no earlier START does", () => {
+  row("L3", "a row-only STOP stamp blocks every sender and no START lifts it; a stamp a known-sender STOP wrote is lifted by a later same-sender START", () => {
     const stamp = T0;
     const blocked = { ok: false, reason: "stopped" } as const;
     for (const sender of [A, B, null]) expect(verdict(facts(), "appointment_reminders", sender, stamp)).toEqual(blocked);
     expect(verdict(facts(), "appointment_reminders", A, null)).toEqual({ ok: true });
-    const laterStartA = facts({ keywords: [{ sender: A, lastStopAt: null, lastStartAt: at(1000) }] });
-    expect(verdict(laterStartA, "appointment_reminders", A, stamp)).toEqual({ ok: true });
-    expect(verdict(laterStartA, "appointment_reminders", B, stamp)).toEqual(blocked);
-    expect(verdict(facts({ keywords: [{ sender: A, lastStopAt: null, lastStartAt: at(-1000) }] }), "appointment_reminders", A, stamp)).toEqual(blocked);
+    expect(verdict(facts({ keywords: [{ sender: A, lastStopAt: null, lastStartAt: at(1000) }] }), "appointment_reminders", A, stamp)).toEqual(blocked);
+    const wroteA = facts({ keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: at(1000), stopWroteRowStamp: true }] });
+    expect(verdict(wroteA, "appointment_reminders", A, stamp)).toEqual({ ok: true });
+    expect(verdict(wroteA, "appointment_reminders", B, stamp)).toEqual(blocked);
+    expect(verdict(facts({ keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: at(-1000), stopWroteRowStamp: true }] }), "appointment_reminders", A, stamp)).toEqual(blocked);
     expect(verdict(facts({ verifiedConsentAt: { appointment_reminders: at(5000) } }), "appointment_reminders", A, stamp)).toEqual(blocked);
     expect(verdict(facts({ verifiedConsentAt: { appointment_reminders: at(-5000) } }), "appointment_reminders", A, stamp)).toEqual(blocked);
     expect(verdict(facts({ consentAt: { appointment_reminders: at(5000) } }), "appointment_reminders", A, stamp)).toEqual(blocked);

@@ -1,4 +1,5 @@
 import "server-only";
+import type { LockAcquire } from "./upstash";
 
 export type ReconcileApptRow = { id: string; syncVersion: number };
 export type ReconcileApptState = { id: string; status: string; syncVersion: number; cancellationKind: string | null };
@@ -44,7 +45,7 @@ export type ReconcileStore = {
   pageStudiosWithDeadOutbox(afterStudioId: string | null, limit: number): Promise<{ studioId: string; deadCount: number }[]>;
 };
 
-export type LockAcquire = { ok: true; token: string } | { ok: false; reason: "held" | "unavailable" };
+export type { LockAcquire };
 export type ReconcileLock = {
   acquire(studioId: string): Promise<LockAcquire>;
   release(studioId: string, token: string): Promise<void>;
@@ -52,7 +53,7 @@ export type ReconcileLock = {
 };
 
 export type ReconcileCoordinator = {
-  acquire(): Promise<{ ok: true; token: string } | { ok: false; reason: "held" | "unavailable" }>;
+  acquire(): Promise<LockAcquire>;
   release(token: string): Promise<void>;
   renew(token: string): Promise<boolean>;
   readCursor(): Promise<{ ok: true; cursor: string | null } | { ok: false }>;
@@ -277,20 +278,9 @@ function computeStudioOutcome(res: StudioReconcileResult): StudioOutcome {
   return "ok";
 }
 
-function isValidContinuation(v: unknown): v is ReconcileContinuation {
-  if (!v || typeof v !== "object") return false;
-  const c = v as Record<string, unknown>;
-  return (
-    typeof c.snapshotStartedAtIso === "string" &&
-    typeof c.activationStartedAtIso === "string" &&
-    (c.pass === "appointments" || c.pass === "links") &&
-    (c.cursor === null || typeof c.cursor === "string")
-  );
-}
-
 type ActuationResult = "acted" | "skipped" | "ownership_lost" | "intent_lost";
 type PassStopReason = "deadline" | "ownership" | "intent" | "page_budget";
-type PassResult = { drained: boolean; cursor: string | null; stopped: PassStopReason | null };
+type PassStop = { reason: PassStopReason; cursor: string | null };
 
 export async function reconcileStudio(studioId: string, deps: ReconcileDeps, runStartedAtIso: string): Promise<StudioReconcileResult> {
   const res = initResult(studioId);
@@ -311,10 +301,7 @@ export async function reconcileStudio(studioId: string, deps: ReconcileDeps, run
     if (!cont.ok) {
       res.continuationRead = false;
     } else {
-      const ctx: ReconcileContinuation =
-        cont.value && isValidContinuation(cont.value)
-          ? cont.value
-          : { snapshotStartedAtIso: runStartedAtIso, activationStartedAtIso: runStartedAtIso, pass: "appointments", cursor: null };
+      const ctx: ReconcileContinuation = cont.value ?? { snapshotStartedAtIso: runStartedAtIso, activationStartedAtIso: runStartedAtIso, pass: "appointments", cursor: null };
       const guard = new LockGuard(deps.lock, studioId, lock.token, now, renewIntervalMs(deps));
       const passes = await processStudioPasses(studioId, deps, ctx, guard, deadlineMs, now, res);
       if (passes.done) {
@@ -343,36 +330,51 @@ async function processStudioPasses(
   now: () => number,
   res: StudioReconcileResult,
 ): Promise<{ done: true } | { done: false; continuation: ReconcileContinuation }> {
-  let pass: ReconcilePass = ctx.pass;
-  let cursor = ctx.cursor;
+  const resumeAt = (pass: ReconcilePass, cursor: string | null) => ({
+    done: false as const,
+    continuation: { snapshotStartedAtIso: ctx.snapshotStartedAtIso, activationStartedAtIso: ctx.activationStartedAtIso, pass, cursor },
+  });
+  const truncate = (pass: ReconcilePass, stop: PassStop) => {
+    res.truncated = true;
+    if (stop.reason === "deadline") res.deadlineHit = true;
+    if (stop.reason === "ownership") res.ownershipLost = true;
+    return resumeAt(pass, stop.cursor);
+  };
+  const run = (pass: ReconcilePass, cursor: string | null) => runPass(studioId, deps, pass, ctx, cursor, guard, deadlineMs, now, res);
 
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
-    const pr = await runPass(studioId, deps, pass, ctx, cursor, guard, deadlineMs, now, res);
-    if (pr.stopped) {
+  if (ctx.pass === "appointments") {
+    const stop = await run("appointments", ctx.cursor);
+    if (stop) return truncate("appointments", stop);
+    if (!(await guard.ensureOwnedNow())) {
       res.truncated = true;
-      if (pr.stopped === "deadline") res.deadlineHit = true;
-      if (pr.stopped === "ownership") res.ownershipLost = true;
-      return {
-        done: false,
-        continuation: { snapshotStartedAtIso: ctx.snapshotStartedAtIso, activationStartedAtIso: ctx.activationStartedAtIso, pass, cursor: pr.cursor },
-      };
+      res.ownershipLost = true;
+      return resumeAt("links", null);
     }
-    if (pass === "appointments") {
-      if (!(await guard.ensureOwnedNow())) {
-        res.truncated = true;
-        res.ownershipLost = true;
-        return {
-          done: false,
-          continuation: { snapshotStartedAtIso: ctx.snapshotStartedAtIso, activationStartedAtIso: ctx.activationStartedAtIso, pass: "links", cursor: null },
-        };
-      }
-      pass = "links";
-      cursor = null;
-      continue;
-    }
-    return { done: true };
   }
+  const stop = await run("links", ctx.pass === "links" ? ctx.cursor : null);
+  return stop ? truncate("links", stop) : { done: true };
+}
+
+async function loadPassPage(
+  studioId: string,
+  deps: ReconcileDeps,
+  pass: ReconcilePass,
+  ctx: ReconcileContinuation,
+  after: string | null,
+  pageSize: number,
+): Promise<Array<{ id: string; decide: () => ReconcileDecision }>> {
+  if (pass === "appointments") {
+    const appts = await deps.store.pageConfirmedFutureAppointments(studioId, ctx.activationStartedAtIso, ctx.snapshotStartedAtIso, after, pageSize);
+    if (appts.length === 0) return [];
+    const ids = appts.map((a) => a.id);
+    const [links, jobs] = await Promise.all([deps.store.getActiveLinksForEntities(studioId, ids), deps.store.getOpenJobsForEntities(studioId, ids)]);
+    return appts.map((a) => ({ id: a.id, decide: () => classifyConfirmedAppointment(a, links.get(a.id), jobs.get(a.id) ?? []) }));
+  }
+  const links = await deps.store.pageActiveAppointmentLinks(studioId, after, pageSize);
+  if (links.length === 0) return [];
+  const ids = links.map((l) => l.honeEntityId);
+  const [appts, jobs] = await Promise.all([deps.store.getAppointmentStates(studioId, ids), deps.store.getOpenJobsForEntities(studioId, ids)]);
+  return links.map((l) => ({ id: l.id, decide: () => classifyActiveLink(l, appts.get(l.honeEntityId), jobs.get(l.honeEntityId) ?? []) }));
 }
 
 async function runPass(
@@ -385,59 +387,34 @@ async function runPass(
   deadlineMs: number,
   now: () => number,
   res: StudioReconcileResult,
-): Promise<PassResult> {
+): Promise<PassStop | null> {
   const pageSize = clampPageSize(deps.pageSize);
   const maxPages = Math.max(1, Math.floor(deps.maxPagesPerStudioPerPass ?? 50));
+  const cursorField = pass === "appointments" ? "appointmentCursor" : "linkCursor";
   let after = startCursor;
 
   for (let page = 0; page < maxPages; page++) {
-    if (now() >= deadlineMs) return { drained: false, cursor: after, stopped: "deadline" };
-    if (!(await guard.ensureOwned())) return { drained: false, cursor: after, stopped: "ownership" };
+    if (now() >= deadlineMs) return { reason: "deadline", cursor: after };
+    if (!(await guard.ensureOwned())) return { reason: "ownership", cursor: after };
 
-    const items: Array<ReconcileApptRow | ReconcileLinkRow> =
-      pass === "appointments"
-        ? await deps.store.pageConfirmedFutureAppointments(studioId, ctx.activationStartedAtIso, ctx.snapshotStartedAtIso, after, pageSize)
-        : await deps.store.pageActiveAppointmentLinks(studioId, after, pageSize);
-    if (items.length === 0) return { drained: true, cursor: after, stopped: null };
-
-    const entityIds = pass === "appointments" ? (items as ReconcileApptRow[]).map((a) => a.id) : (items as ReconcileLinkRow[]).map((l) => l.honeEntityId);
-    const [links, appts, jobs] =
-      pass === "appointments"
-        ? await Promise.all([
-            deps.store.getActiveLinksForEntities(studioId, entityIds),
-            Promise.resolve(new Map<string, ReconcileApptState>()),
-            deps.store.getOpenJobsForEntities(studioId, entityIds),
-          ])
-        : await Promise.all([
-            Promise.resolve(new Map<string, ReconcileLinkRow>()),
-            deps.store.getAppointmentStates(studioId, entityIds),
-            deps.store.getOpenJobsForEntities(studioId, entityIds),
-          ]);
+    const items = await loadPassPage(studioId, deps, pass, ctx, after, pageSize);
+    if (items.length === 0) return null;
 
     for (const item of items) {
-      if (now() >= deadlineMs) return { drained: false, cursor: after, stopped: "deadline" };
-      if (!(await guard.ensureOwned())) return { drained: false, cursor: after, stopped: "ownership" };
+      if (now() >= deadlineMs) return { reason: "deadline", cursor: after };
+      if (!(await guard.ensureOwned())) return { reason: "ownership", cursor: after };
 
       res.candidates++;
-      let decision: ReconcileDecision;
-      if (pass === "appointments") {
-        const appt = item as ReconcileApptRow;
-        res.appointmentCursor = appt.id;
-        decision = classifyConfirmedAppointment(appt, links.get(appt.id), jobs.get(appt.id) ?? []);
-      } else {
-        const link = item as ReconcileLinkRow;
-        res.linkCursor = link.id;
-        decision = classifyActiveLink(link, appts.get(link.honeEntityId), jobs.get(link.honeEntityId) ?? []);
-      }
-      const ar = await applyDecision(studioId, deps, decision, guard, res);
-      if (ar === "ownership_lost") return { drained: false, cursor: after, stopped: "ownership" };
-      if (ar === "intent_lost") return { drained: false, cursor: after, stopped: "intent" };
+      res[cursorField] = item.id;
+      const ar = await applyDecision(studioId, deps, item.decide(), guard, res);
+      if (ar === "ownership_lost") return { reason: "ownership", cursor: after };
+      if (ar === "intent_lost") return { reason: "intent", cursor: after };
       after = item.id;
     }
 
-    if (items.length < pageSize) return { drained: true, cursor: after, stopped: null };
+    if (items.length < pageSize) return null;
   }
-  return { drained: false, cursor: after, stopped: "page_budget" };
+  return { reason: "page_budget", cursor: after };
 }
 
 async function applyDecision(studioId: string, deps: ReconcileDeps, decision: ReconcileDecision, guard: LockGuard, res: StudioReconcileResult): Promise<ActuationResult> {
@@ -478,17 +455,13 @@ async function applyDecision(studioId: string, deps: ReconcileDeps, decision: Re
     }
 
     const outcome = await deps.store.enqueueOrphanLinkDelete(fresh.linkId);
-    if (outcome === "delete_in_flight" || outcome === "suppressed") {
+    if (outcome === "delete_in_flight" || outcome === "suppressed" || outcome === "no_active_link") {
       res.skipped++;
       if (outcome === "delete_in_flight") res.superseded++;
-      return "acted";
+    } else {
+      res.enqueued++;
+      res.byClass[fresh.class]++;
     }
-    if (outcome === "no_active_link") {
-      res.skipped++;
-      return "acted";
-    }
-    res.enqueued++;
-    res.byClass[fresh.class]++;
     return "acted";
   } catch {
     res.errors++;
@@ -621,7 +594,6 @@ export async function runReconciliation(deps: ReconcileDeps): Promise<ReconcileR
       result.studiosDeferred = Math.max(0, eligible.length - attempted);
     }
   } catch {
-    result.cursorPersistFailed = result.cursorPersistFailed || false;
     result.outcome = "error";
   } finally {
     await deps.coordinator.release(coord.token);

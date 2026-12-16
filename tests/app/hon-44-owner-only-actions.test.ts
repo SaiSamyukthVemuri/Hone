@@ -49,6 +49,7 @@ import {
   prepareSessionPaymentChargeAction,
   executeSessionPaymentChargeAction,
   sendPaymentChargeReceiptAction,
+  cancelReadySessionPaymentAction,
 } from "@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions";
 import {
   prepareManualFeeChargeAction,
@@ -105,6 +106,11 @@ const CASES: Case[] = [
     name: "sendPaymentChargeReceiptAction",
     run: () => sendPaymentChargeReceiptAction(form({ attempt_id: ID_A, client_id: ID_B, session_id: ID_A })),
     refused: (o) => notAuthorized(o) && (o.value as { outcome?: string }).outcome === "not_authorized",
+  },
+  {
+    name: "cancelReadySessionPaymentAction",
+    run: () => cancelReadySessionPaymentAction(form({ attempt_id: ID_A, client_id: ID_B, session_id: ID_A })),
+    refused: notAuthorized,
   },
   {
     name: "prepareManualFeeChargeAction",

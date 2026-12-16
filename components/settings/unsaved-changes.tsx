@@ -12,6 +12,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { NAVIGATION_HELD_EVENT } from "@/lib/navigation/held-event";
 
 export const UNSAVED_CHANGES_MESSAGE = "You have unsaved changes. If you leave, they will be lost.";
 
@@ -75,6 +76,7 @@ export function UnsavedChangesProvider({
       if (!isLeavingNavigation(anchor, window.location)) return;
       e.preventDefault();
       e.stopPropagation();
+      window.dispatchEvent(new CustomEvent(NAVIGATION_HELD_EVENT, { detail: e }));
       heldAnchor.current = anchor;
       onHoldRef.current?.(anchor);
       setLeaving(anchor.href);
