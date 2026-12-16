@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { bookAppointment } from "./helpers/flows";
 import {
   getAppointmentsForClient, getCancellationToken, getClientIdByEmail,
-  seedE2eDashboardClient, seedE2eStudio, sql, type E2eSeed,
+  seedE2eActiveCardOnFile, seedE2eDashboardClient, seedE2eIntake, seedE2eStudio, sql, type E2eSeed,
 } from "./helpers/seed";
 
 // Sessions and appointment links must stay out of downloadable browser artifacts.
@@ -71,10 +71,17 @@ for (const size of WIDTHS) {
       const studioY = await seedE2eStudio();
       const a = await bookedClient(page, studioX);
       const b = await bookedClient(page, studioY);
+      // Different clients sharing one phone number, as in the case that found this.
+      const phone = "+15555550123";
+      await sql(`update public.clients set phone = $1, sms_phone = $1 where id = any($2::uuid[])`, [phone, [a.clientId, b.clientId]]);
+      await seedE2eActiveCardOnFile(studioX, a.clientId);
+      const intakeA = await seedE2eIntake(studioX.studioId, a.clientId, "submitted");
 
-      // Client A in studio X signs in on this browser and sees their own visit.
+      // Client A in studio X signs in on this browser and sees their own visit and card.
       await signInFromEmail(page, await portalLink(studioX, a.clientId));
       await expect(appointmentRow(page, a.appointmentId)).toHaveCount(1);
+      await page.goto("/portal?view=records");
+      await expect(page.getByText(/visa ending in 4242/i)).toBeVisible();
 
       // Client B's manage link in studio Y must not lead back into A's portal.
       const tokenB = await getCancellationToken(studioY.studioId, b.appointmentId);
@@ -115,15 +122,44 @@ for (const size of WIDTHS) {
       await page.getByRole("link", { name: /back to client portal/i }).click();
       await expect(appointmentRow(page, confirmed[0].id)).toHaveCount(1);
       await expect(appointmentRow(page, a.appointmentId)).toHaveCount(0);
+      await page.goto(`/portal?studio=${encodeURIComponent(studioY.slug)}&view=records`);
+      await expect(page.getByText(/visa ending in 4242/i)).toHaveCount(0);
 
       // Another client of the SAME studio signed in on this browser is refused as well.
       const twin = await seedE2eDashboardClient(studioY, { label: "Same studio" });
+      await sql(`update public.clients set phone = $1, sms_phone = $1 where id = $2`, [phone, twin.clientId]);
       await signInFromEmail(page, await portalLink(studioY, twin.clientId));
       await page.goto(`/manage/${tokenNew}`);
       await page.getByRole("link", { name: /back to client portal/i }).click();
       await expect(page.getByRole("heading", { name: "You’re signed in as someone else" })).toBeVisible();
       await expect(page.getByTestId("studio-portal")).toHaveCount(0);
       await expect(page.getByText(twin.name)).toHaveCount(0);
+
+      // B cancels from B's link while the twin is signed in: still no way into the twin's portal.
+      await page.goto(`/cancel/${tokenNew}`);
+      const ack = page.getByRole("checkbox", { name: /policy|policies|acknowledge/i });
+      if (await ack.isVisible()) await ack.check();
+      await page.getByRole("button", { name: /cancel appointment/i }).click();
+      await expect(page.getByText(/Your appointment is cancelled\./i)).toBeVisible();
+      await page.getByRole("link", { name: /back to client portal/i }).click();
+      await expect(page.getByRole("heading", { name: "You’re signed in as someone else" })).toBeVisible();
+
+      // Nothing was linked or moved on the shared phone: every record kept its own owner.
+      const owners = await sql<{ id: string; archived: boolean; linked: boolean }>(
+        `select id, archived_at is not null archived, first_visit_linked_client_id is not null linked
+           from public.clients where id = any($1::uuid[]) order by id`,
+        [[a.clientId, b.clientId, twin.clientId]],
+      );
+      expect(owners.every((o) => !o.archived && !o.linked)).toBe(true);
+      expect(owners).toHaveLength(3);
+      expect(await sql(`select client_id from public.appointments where id = $1`, [a.appointmentId])).toEqual([{ client_id: a.clientId }]);
+      expect((await getAppointmentsForClient(studioY.studioId, b.clientId)).map((x) => x.status).sort()).toEqual(["cancelled", "cancelled"]);
+      expect(await sql(`select client_id from public.client_intake_forms where id = $1`, [intakeA])).toEqual([{ client_id: a.clientId }]);
+      const cards = await sql<{ client_id: string }>(
+        `select client_id from public.client_payment_methods where client_id = any($1::uuid[])`,
+        [[a.clientId, b.clientId, twin.clientId]],
+      );
+      expect(cards.map((c) => c.client_id)).toEqual([a.clientId]);
     } finally {
       await context.close();
     }
