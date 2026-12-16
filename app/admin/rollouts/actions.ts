@@ -2,7 +2,6 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAdmin } from "@/lib/admin";
 import { addPilotStudio, ALL_CONFIRM_PHRASE, logBlockedAttempt, removePilotStudio, ROLLOUT_MODES, setRolloutMode, type RolloutMode } from "@/lib/rollouts/admin-commands";
 import { CHARTING_ROLLOUT_KEY } from "@/lib/rollouts/charting-rollout";
@@ -48,25 +47,10 @@ export async function setRolloutModeAction(formData: FormData): Promise<RolloutA
   if (mode === "all" && formData.get("confirm") !== ALL_CONFIRM_PHRASE) {
     return { ok: false, message: `To turn this on for every studio, type ${ALL_CONFIRM_PHRASE} exactly.` };
   }
-  if (key === "studio_taxes" && mode === "all") {
-    // Security: Require a complete newest-first read before restoring availability.
-    try {
-      const { data, error, count } = await createAdminClient()
-        .from("studio_tax_settings")
-        .select("studio_id,version,collection", { count: "exact" })
-        .order("version", { ascending: false });
-      if (error || !data || count !== data.length) return { ok: false, message: REFUSED };
-      const seen = new Set<string>();
-      for (const row of data) {
-        if (seen.has(row.studio_id)) continue;
-        if (row.collection !== "off") return { ok: false, message: "A studio has collection enabled. Review existing settings before making taxes available." };
-        seen.add(row.studio_id);
-      }
-    } catch {
-      return { ok: false, message: REFUSED };
-    }
-  }
   const out = await setRolloutMode(key, mode as RolloutMode, auth.actor);
+  if (key === "studio_taxes" && out.kind === "ok" && out.value === "collection_enabled") {
+    return { ok: false, message: "A studio has collection enabled. Review existing settings before making taxes available." };
+  }
   if (out.kind === "refused") return { ok: false, message: REFUSED };
   if (out.kind === "unknown") {
     revalidatePath("/admin/rollouts");

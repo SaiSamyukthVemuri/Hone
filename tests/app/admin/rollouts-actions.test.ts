@@ -5,10 +5,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: S.user } }) } }) }));
 vi.mock("@/lib/admin", () => ({ isAdmin: (u: { email?: string | null } | null | undefined) => !!u?.email && S.admins.includes(u.email) }));
-const taxSettings = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ from: () => ({ select: () => ({ order: taxSettings }) }) }),
-}));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("no real client"); } }));
 vi.mock("@/lib/rollouts/admin-commands", async (orig) => {
   const real = await orig<typeof import("@/lib/rollouts/admin-commands")>();
   return {
@@ -158,16 +155,14 @@ describe("studio tax availability", () => {
     expect((await removePilotStudioAction(form({ key, studioId: STUDIO }))).ok).toBe(false);
     expect(S.calls.filter(c => c[0] !== "blocked")).toEqual([]);
   });
-  it("refuses partial reads and enabled studios, but always allows emergency Off", async () => {
-    taxSettings.mockResolvedValueOnce({ data: [], count: 1 });
-    expect((await all()).ok).toBe(false);
-    taxSettings.mockResolvedValueOnce({ data: [{ studio_id: STUDIO, collection: "on" }], count: 1 });
+  it("reports the database refusal and keeps emergency Off independent", async () => {
+    const { setRolloutMode } = await import("@/lib/rollouts/admin-commands");
+    vi.mocked(setRolloutMode).mockResolvedValueOnce({ kind: "ok", value: "collection_enabled" });
     expect((await all()).ok).toBe(false);
     expect((await setRolloutModeAction(form({ key, mode: "off" }))).ok).toBe(true);
     expect(S.calls).toEqual([["set", key, "off", { userId: ADMIN.id, email: ADMIN.email }]]);
   });
-  it("uses the latest owner choice and the audited mode command", async () => {
-    taxSettings.mockResolvedValueOnce({ data: [{ studio_id: STUDIO, collection: "off" }, { studio_id: STUDIO, collection: "on" }], count: 2 });
+  it("uses the audited mode command with the session actor", async () => {
     expect((await all()).ok).toBe(true);
     expect(S.calls).toEqual([["set", key, "all", { userId: ADMIN.id, email: ADMIN.email }]]);
   });

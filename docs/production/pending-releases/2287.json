@@ -1,6 +1,10 @@
 {
   "pr": 2287,
   "runtime": true,
-  "migrations": [],
-  "release_receipt": "01-ops/2287-release-receipt.json"
+  "migrations": [
+    "supabase/migrations/0499_atomic_tax_availability.sql"
+  ],
+  "release_receipt": "01-ops/2287-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The admin tax switch requires the atomic all-off guard in 0499 before exposure."
 }
