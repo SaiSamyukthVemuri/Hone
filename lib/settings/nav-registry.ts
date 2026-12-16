@@ -117,6 +117,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     roles: OWNER,
     children: [
       { id: "payments-setup", label: "Payment setup", href: "/settings/payments/setup" },
+      { id: "payments-country", label: "Country & currency", href: "/settings/payments/country" },
       {
         id: "payments-taxes",
         label: "Taxes",

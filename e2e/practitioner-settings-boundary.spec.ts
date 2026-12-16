@@ -55,6 +55,7 @@ const RESTRICTED_SETTINGS = [
   "/settings/studio/details",
   "/settings/payments/setup",
   "/settings/payments/fees",
+  "/settings/payments/country",
 ];
 
 const RESTRICTED_BUSINESS = [

@@ -429,6 +429,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 410,
   },
   {
+    id: "settings-country-currency",
+    title: "Country & currency",
+    category: "Settings",
+    href: "/settings/payments/country",
+    description: "Where your studio operates and the currency your clients pay in",
+    keywords: ["country", "currency", "country and currency", "payment currency", "client currency", "canada", "united states", "cad", "usd", "canadian dollars", "us dollars"],
+    visibility: "owner",
+    priority: 413,
+  },
+  {
     id: "settings-card-on-file",
     title: "Card-on-file readiness",
     category: "Settings",
