@@ -156,3 +156,9 @@ describe("adoptCreated", () => {
     expect(next.assignments).toEqual({ "svc-1": "t-hst", "svc-2": "r2" });
   });
 });
+
+describe("initialDraft registration", () => {
+  it("starts from the studio's saved registration number", () => {
+    expect(initialDraft({ rates: [], services: [], registration: "123456789RT0001", newKey: () => "r1" }).registration).toBe("123456789RT0001");
+  });
+});

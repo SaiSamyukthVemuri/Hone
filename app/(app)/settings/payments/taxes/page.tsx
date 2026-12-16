@@ -34,6 +34,7 @@ export default async function TaxesPage() {
           country={jurisdiction?.country ?? null}
           currency={jurisdiction?.currency ?? null}
           countryView={countryView}
+          registration={settings.registration}
           savedRates={settings.rows.map((row) => ({ id: row.id, label: row.label, rateMilliPct: row.rateMilliPct, effectiveFrom: row.effectiveFrom }))}
           services={settings.services.map((s) => ({
             serviceId: s.serviceId,

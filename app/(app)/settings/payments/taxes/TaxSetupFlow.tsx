@@ -42,6 +42,7 @@ export type TaxSetupFlowProps = {
   country: PaymentCountry | null;
   currency: PaymentCurrency | null;
   countryView: StudioCountryView | null;
+  registration: string | null;
   savedRates: SavedRate[];
   services: SetupService[];
 };
@@ -143,10 +144,10 @@ function StepIndicator({ step }: { step: SetupStep }) {
 }
 
 export function TaxSetupFlow(props: TaxSetupFlowProps) {
-  const { studioId, userId, version, country, currency, countryView, savedRates, services } = props;
+  const { studioId, userId, version, country, currency, countryView, registration, savedRates, services } = props;
   const router = useRouter();
   const storageKey = draftStorageKey(studioId, userId);
-  const [draft, dispatch] = useReducer(reducer, undefined, () => initialDraft({ rates: savedRates, services, newKey: () => "r1" }));
+  const [draft, dispatch] = useReducer(reducer, undefined, () => initialDraft({ rates: savedRates, services, registration, newKey: () => "r1" }));
   const [restored, setRestored] = useState(false);
   const [wantsCountry, setWantsCountry] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
@@ -338,6 +339,7 @@ export function TaxSetupFlow(props: TaxSetupFlowProps) {
               </ul>
             </>
           )}
+          <p className="text-sm text-fg-muted">Tax applies by visit date. No-show and late cancellation fees are not taxed.</p>
           <label className="flex items-start gap-2 text-sm text-fg">
             <input type="checkbox" name="responsibility" checked={responsibility} onChange={(e) => setResponsibility(e.target.checked)} className="mt-0.5" />
             I accept responsibility for tax registration, rates, which services are taxable, and remitting the taxes collected.

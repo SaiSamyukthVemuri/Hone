@@ -35,7 +35,7 @@ export function NewTaxForm() {
         });
       }}
     >
-            <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-3">
         <FieldLabel label="Name" required>
           <input name="label" required maxLength={50} autoComplete="off" onBlur={(e) => { e.currentTarget.value = normalizeTaxName(e.currentTarget.value); }} className={fieldControlClass()} />
         </FieldLabel>

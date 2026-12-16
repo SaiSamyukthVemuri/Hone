@@ -33,6 +33,7 @@ const PROPS: TaxSetupFlowProps = {
   country: "CA",
   currency: "cad",
   countryView: { saved: { country: "CA", currency: "cad" }, hasPrices: true, blocked: null },
+  registration: null,
   savedRates: [],
   services: SERVICES,
 };

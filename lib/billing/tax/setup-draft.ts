@@ -83,7 +83,7 @@ export function emptyRate(key: string): NewRate {
   return { kind: "new", key, label: "", ratePercent: "", effectiveFrom: "" };
 }
 
-export function initialDraft(input: { rates: readonly SavedRate[]; services: readonly SetupService[]; newKey: () => string }): TaxSetupDraft {
+export function initialDraft(input: { rates: readonly SavedRate[]; services: readonly SetupService[]; registration?: string | null; newKey: () => string }): TaxSetupDraft {
   const rates: DraftRate[] = input.rates.map((r) => ({ kind: "existing", ...r }));
   const known = new Set(rates.map(rateRef));
   const assignments: Record<string, string> = {};
@@ -94,7 +94,7 @@ export function initialDraft(input: { rates: readonly SavedRate[]; services: rea
     schema: 1,
     step: 1,
     rates: rates.length > 0 ? rates : [emptyRate(input.newKey())],
-    registration: "",
+    registration: input.registration ?? "",
     ratesConfirmed: false,
     assignments,
   };
