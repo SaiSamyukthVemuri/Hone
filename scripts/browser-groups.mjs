@@ -83,6 +83,7 @@ export const BROWSER_GROUPS = {
       "portal-consent-signing-integrity.spec.ts",
       "portal-rebook.spec.ts",
       "portal-rollout.spec.ts",
+      "portal-session-identity.spec.ts",
       "personal-notes-bullets-mobile.spec.ts",
       "pinned-note-edit-mobile.spec.ts",
     ],
