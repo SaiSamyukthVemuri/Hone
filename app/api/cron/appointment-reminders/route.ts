@@ -49,7 +49,7 @@ type Joined = Appointment & {
   studio: Studio | null;
   client: Pick<
     Client,
-    "name" | "email" | "phone" | "sms_consent_at" | "sms_opted_out_at" | "archived_at"
+    "name" | "email" | "phone" | "sms_consent_at" | "sms_opted_out_at" | "sms_opt_out_source" | "archived_at"
   > | null;
   practitioner: { display_name: string | null; email: string | null } | null;
 };
@@ -518,14 +518,14 @@ async function sendSmsReminderPass(opts: {
 
   const { data: recipient, error: recipientError } = await admin
     .from("appointments")
-    .select("status, client_id, client:clients(phone, sms_consent_at, sms_opted_out_at, archived_at), studio:studios(send_24h_sms_reminders, send_2h_sms_reminders)")
+    .select("status, client_id, client:clients(phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source, archived_at), studio:studios(send_24h_sms_reminders, send_2h_sms_reminders)")
     .eq("id", appt.id)
     .eq("studio_id", appt.studio.id)
     .maybeSingle();
   const current = recipient as unknown as {
     status: string;
     client_id: string;
-    client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at" | "archived_at"> | Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at" | "archived_at">[] | null;
+    client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at" | "sms_opt_out_source" | "archived_at"> | Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at" | "sms_opt_out_source" | "archived_at">[] | null;
     studio: Pick<Studio, "send_24h_sms_reminders" | "send_2h_sms_reminders"> | Pick<Studio, "send_24h_sms_reminders" | "send_2h_sms_reminders">[] | null;
   } | null;
   const currentClient = pickRel(current?.client ?? null);
@@ -629,7 +629,7 @@ export async function GET(req: Request) {
               message: "The reminder email authority could not be determined; email reminders are held this run.",
               route: "/api/cron/appointment-reminders", safeDetails: { reason: "authority_probe_inconclusive" },
             });
-          } catch { }
+          } catch {}
         }
         return mode;
       });
@@ -696,7 +696,7 @@ export async function GET(req: Request) {
             read_timeouts: batch.readRetry.timeouts, read_retries: batch.readRetry.attempted ? 1 : 0,
             read_retry_recovered: true, candidate_queries: batch.queries },
         });
-      } catch { }
+      } catch {}
     }
     if (batch.kind !== "complete" || batch.coverageUnconfirmed) {
       try {
@@ -717,7 +717,7 @@ export async function GET(req: Request) {
             } : {}),
           },
         });
-      } catch { }
+      } catch {}
       const lead_alerts = await runLeadAlertRecovery(startedAt);
       return NextResponse.json(
         { ok: false, error: "cron_failed", lead_alerts },
@@ -763,7 +763,7 @@ export async function GET(req: Request) {
             : failureStage === "heartbeat" ? "heartbeat_failed" : "scan_failed",
         },
       });
-    } catch { }
+    } catch {}
     const lead_alerts = await runLeadAlertRecovery(startedAt);
     return NextResponse.json(
       { ok: false, error: "cron_failed", lead_alerts },

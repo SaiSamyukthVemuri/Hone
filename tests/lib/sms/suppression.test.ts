@@ -7,6 +7,8 @@ import {
   selectHoneSuppressionTargets,
   type SuppressionCandidate,
 } from "@/lib/sms/suppression";
+import { stopBlocks } from "@/lib/sms/consent-ledger";
+import { passesConsentGate } from "@/lib/sms/consent-gate";
 const OPTED_OUT = "2026-09-01T10:00:00.000Z";
 function client(over: Partial<SuppressionCandidate> = {}): SuppressionCandidate {
   return {
@@ -24,20 +26,20 @@ describe("the two suppression scopes are named and different", () => {
     expect(CARRIER_SUPPRESSION_SCOPE).not.toBe(HONE_SUPPRESSION_SCOPE);
   });
 });
-describe("PHONE_WIDE_HONE_SUPPRESSION across two studio senders", () => {
-  it("STOP on studio A's number opts the same person out of studio B", () => {
-    const candidates = [
-      client({ id: "a-client", studio_id: "studio-a" }),
-      client({ id: "b-client", studio_id: "studio-b" }),
-    ];
+describe("STOP across two studio senders (phone-wide STOP; START per number; phone-wide row record)", () => {
+  const A = "+16045550100";
+  const B = "+16045550200";
+  it("STOP on studio A's number blocks A's number and studio B's (Sam, 7 Dec 2026); a START to B lifts B only", () => {
+    const keywords = [{ sender: A, lastStopAt: OPTED_OUT, lastStartAt: null }];
+    expect(stopBlocks(keywords, A)).toBe(true);
+    expect(stopBlocks(keywords, B)).toBe(true);
+    const startedB = [...keywords, { sender: B, lastStopAt: null, lastStartAt: "2099-01-01T00:00:00Z" }];
+    expect(stopBlocks(startedB, B)).toBe(false);
+    expect(stopBlocks(startedB, A)).toBe(true);
     const { targets } = selectHoneSuppressionTargets({
-      candidates,
+      candidates: [client({ id: "a-client", studio_id: "studio-a" }), client({ id: "b-client", studio_id: "studio-b" })],
       fromPhone: "+14165550100",
     });
-    expect(targets.map((t) => t.studio_id).sort()).toEqual([
-      "studio-a",
-      "studio-b",
-    ]);
     expect(targets.map((t) => t.id).sort()).toEqual(["a-client", "b-client"]);
   });
   it("the number the STOP arrived on is not an input at all", () => {
@@ -49,10 +51,17 @@ describe("PHONE_WIDE_HONE_SUPPRESSION across two studio senders", () => {
     expect(Object.keys(shape)).not.toContain("studioId");
     expect(Object.keys(shape)).not.toContain("messagingServiceSid");
   });
-  it("opting out through one studio blocks sending from the other", () => {
-    const optedOut = { sms_consent_at: "2026-01-01T00:00:00Z", sms_opted_out_at: OPTED_OUT };
-    expect(honeSuppressionAllowsSend(optedOut)).toBe(false);
-    expect(honeSuppressionAllowsSend.length).toBe(1);
+  it("a Twilio STOP's row stamp is handed to the number-scoped ledger; a practitioner's withdrawal stays terminal", () => {
+    const studio = { id: "studio-b", send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true };
+    const stamped = { phone: "+14165550100", sms_consent_at: "2026-01-01T00:00:00Z", sms_opted_out_at: OPTED_OUT };
+    expect(passesConsentGate({ studio, client: { ...stamped, sms_opt_out_source: "twilio_stop" }, smsType: "reminder_24h" }).ok).toBe(true);
+    expect(passesConsentGate({ studio, client: { ...stamped, sms_opt_out_source: "practitioner" }, smsType: "reminder_24h" })).toEqual({
+      ok: false,
+      reason: "client_opted_out",
+    });
+    expect(passesConsentGate({ studio, client: stamped, smsType: "reminder_24h" })).toEqual({ ok: false, reason: "client_opted_out" });
+    expect(honeSuppressionAllowsSend({ sms_consent_at: "2026-01-01T00:00:00Z", sms_opted_out_at: OPTED_OUT })).toBe(false);
+    expect(stopBlocks([{ sender: A, lastStopAt: OPTED_OUT, lastStartAt: null }], B)).toBe(true);
   });
   it("matches across stored formats, so a real STOP cannot miss", () => {
     const candidates = [
@@ -99,8 +108,8 @@ describe("PHONE_WIDE_HONE_SUPPRESSION across two studio senders", () => {
     expect(targets).toEqual([]);
   });
 });
-describe("MUTATION CONTROL (suppression rule)", () => {
-  it("scoping the opt-out to the receiving studio leaves studio B sending", () => {
+describe("MUTATION CONTROL (the phone-wide row record)", () => {
+  it("scoping the row stamps to the receiving studio leaves studio B's row unrecorded", () => {
     function mutatedSelect(input: {
       candidates: readonly SuppressionCandidate[];
       fromPhone: string;

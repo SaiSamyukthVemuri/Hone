@@ -1,7 +1,10 @@
 import crypto from "node:crypto";
 import { isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms } from "./phone";
 
+
+
 export { normalizePhoneForMatch, normalizePhoneForSms };
+
 
 export type SendSmsAttempt = "none" | "refused" | "ambiguous";
 
@@ -186,6 +189,7 @@ export async function sendSmsSafely(
   }
 }
 
+
 type ValidateTwilioParams = {
   authToken: string;
   signature: string;
@@ -219,6 +223,7 @@ export function validateTwilioFormRequest(
   }
 }
 
+
 const STOP_KEYWORDS = new Set<string>([
   "STOP",
   "STOPALL",
@@ -226,20 +231,76 @@ const STOP_KEYWORDS = new Set<string>([
   "CANCEL",
   "END",
   "QUIT",
+  "OPTOUT",
+  "REVOKE",
 ]);
 
-export function isStopKeyword(body: string | null | undefined): boolean {
-  if (typeof body !== "string") return false;
-  const normalized = body.trim().toUpperCase();
-  return STOP_KEYWORDS.has(normalized);
-}
+const START_KEYWORDS = new Set<string>(["START", "UNSTOP"]);
 
 const HELP_KEYWORDS = new Set<string>(["HELP", "INFO"]);
 
-export function isHelpKeyword(body: string | null | undefined): boolean {
-  if (typeof body !== "string") return false;
-  return HELP_KEYWORDS.has(body.trim().toUpperCase());
+const TRAILING_PUNCTUATION = new Set([".", "!", "?", ",", ";", ":"]);
+
+function keywordOf(body: string | null | undefined): string | null {
+  if (typeof body !== "string") return null;
+  const upper = body.trim().toUpperCase();
+  let end = upper.length;
+  while (end > 0 && TRAILING_PUNCTUATION.has(upper[end - 1]!)) end -= 1;
+  return upper.slice(0, end).trim();
 }
+
+export const FREE_TEXT_STOP_PHRASES: ReadonlyArray<string> = [
+  "stop texting me",
+  "stop texting",
+  "do not text me again",
+  "no more texts please",
+  "please stop",
+  "stop please",
+  "unsubscribe me",
+  "remove me",
+  "opt me out",
+  "opt out",
+  "dont text me",
+  "do not text me",
+  "no more texts",
+];
+const FREE_TEXT_STOP_SET = new Set(FREE_TEXT_STOP_PHRASES);
+
+function plainWords(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\u2018\u2019'`]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function isFreeTextOptOut(body: string | null | undefined): boolean {
+  if (typeof body !== "string") return false;
+  const whole = plainWords(body);
+  const firstClause = plainWords(body.split(/[.!?,;\n]/, 1)[0] ?? "");
+  return FREE_TEXT_STOP_SET.has(whole) || FREE_TEXT_STOP_SET.has(firstClause);
+}
+
+export function isOptOutKeyword(body: string | null | undefined): boolean {
+  const k = keywordOf(body);
+  return k !== null && STOP_KEYWORDS.has(k);
+}
+
+export function isStopKeyword(body: string | null | undefined): boolean {
+  return isOptOutKeyword(body) || isFreeTextOptOut(body);
+}
+
+export function isStartKeyword(body: string | null | undefined): boolean {
+  const k = keywordOf(body);
+  return k !== null && START_KEYWORDS.has(k);
+}
+
+export function isHelpKeyword(body: string | null | undefined): boolean {
+  const k = keywordOf(body);
+  return k !== null && HELP_KEYWORDS.has(k);
+}
+
 
 export function maskedPhone(raw: string | null | undefined): string {
   if (typeof raw !== "string" || raw.trim().length === 0) {
