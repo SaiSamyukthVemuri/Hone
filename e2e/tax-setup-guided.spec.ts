@@ -23,16 +23,17 @@ async function taxStudio(withCountry: boolean): Promise<E2eSeed> {
   // Pilot mode reaches only enrolled studios, so other workers' studios are unaffected.
   await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'studio_taxes' and mode = 'off'`);
   await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('studio_taxes', $1) on conflict do nothing`, [seed.studioId]);
+  if (withCountry) {
+    const [row] = await sql<{ out_result: string }>(`select * from public.set_studio_payment_jurisdiction($1,'CA','cad',$2,$3,false,$4)`, [
+      seed.studioId, "fixture:tax-setup", "Synthetic country for the e2e run", `fixture:${seed.runId}`,
+    ]);
+    expect(row?.out_result).toBe("initialized");
+  }
   await sql(
     `insert into public.services (studio_id, name, modality, default_duration_minutes, price_cents, active, sort_order)
      values ($1, 'Facial', 'consultation', 30, 8000, true, 1), ($1, 'Peel', 'consultation', 30, 12000, true, 2)`,
     [seed.studioId],
   );
-  if (withCountry) {
-    await sql(`select * from public.set_studio_payment_jurisdiction($1,'CA','cad',$2,$3,false,$4)`, [
-      seed.studioId, "fixture:tax-setup", "Synthetic country for the e2e run", `fixture:${seed.runId}`,
-    ]);
-  }
   return seed;
 }
 
