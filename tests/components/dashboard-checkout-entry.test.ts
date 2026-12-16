@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
-const { complete, refresh, loadQuote, loadState } = vi.hoisted(() => ({ complete: vi.fn(), refresh: vi.fn(), loadQuote: vi.fn(), loadState: vi.fn() }));
+const { complete, finishWaive, refresh, loadQuote, loadState } = vi.hoisted(() => ({ complete: vi.fn(), finishWaive: vi.fn(), refresh: vi.fn(), loadQuote: vi.fn(), loadState: vi.fn() }));
 vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getDashboardCheckoutQuoteAction: loadQuote, getDashboardCheckoutStateAction: loadState }));
+vi.mock("@/app/(app)/appointment-settlement-actions", () => ({ finishVisitAndWaiveFeeAction: finishWaive }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("@/app/(app)/calendar/actions", () => ({ markAppointmentCompleteAction: complete }));
 vi.mock("@/components/quick-checkout-modal", () => ({
@@ -20,6 +21,7 @@ const past = new Date(Date.now() - 60_000).toISOString();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => {
   vi.clearAllMocks();
+  finishWaive.mockResolvedValue({ ok: true, message: "Visit completed and fee waived." });
   loadQuote.mockResolvedValue(null);
   loadState.mockResolvedValue(null);
   host = document.body.appendChild(document.createElement("div"));
@@ -34,9 +36,10 @@ async function render(
   startsAt?: string,
   paymentState: AppointmentPaymentState = "chargeable",
   dashboardCardOnFile?: CardOnFileStatus | null,
+  dashboardChartOpenable?: boolean,
 ) {
   await act(async () => root.render(
-    createElement(AppointmentCheckoutCell, { appointmentId, status, paymentState, dashboardStartsAt: startsAt, dashboardCardOnFile }),
+    createElement(AppointmentCheckoutCell, { appointmentId, status, paymentState, dashboardStartsAt: startsAt, dashboardCardOnFile, dashboardChartOpenable }),
   ));
 }
 function button(label: string) {
@@ -53,10 +56,10 @@ describe("checkout for a confirmed dashboard visit", () => {
     await render("confirmed", past, "chargeable", "card_on_file");
     await click("Checkout");
     expect(button("Stripe").getAttribute("aria-pressed")).toBe("true");
-    expect(button("Finish visit and review card charge").disabled).toBe(false);
+    expect(button("Finish visit and review card charge · $90.00 CAD").disabled).toBe(false);
     expect([...host.querySelectorAll("button")].some(b => b.textContent?.startsWith("Confirm payment"))).toBe(false);
     expect(complete).not.toHaveBeenCalled();
-    await click("Finish visit and review card charge");
+    await click("Finish visit and review card charge · $90.00 CAD");
     expect(complete).toHaveBeenCalledTimes(1);
     expect([...complete.mock.calls[0][0].entries()]).toEqual([["appointment_id", appointmentId]]);
     expect(checkout()?.getAttribute("data-method")).toBe("stripe");
@@ -67,7 +70,7 @@ describe("checkout for a confirmed dashboard visit", () => {
     complete.mockResolvedValue({ ok: true });
     await render("confirmed", past);
     await click("Checkout");
-    for (const label of ["Stripe", "E-transfer", "Cash", "Other external", "Still owes", "Fee waived"]) {
+    for (const label of ["Stripe", "E-transfer", "Cash", "Other external", "Still owes", "Waive fee"]) {
       expect(button(label).disabled).toBe(false);
     }
     expect(button("Confirm payment").disabled).toBe(true);
@@ -85,6 +88,18 @@ describe("checkout for a confirmed dashboard visit", () => {
     await render("completed", past);
     expect(checkout()?.getAttribute("data-appointment")).toBe(appointmentId);
     expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+  });
+  it("HON-206: the card-review label names the final fee as the owner edits it", async () => {
+    loadQuote.mockResolvedValue({ referenceCents: 9000, currency: "cad" });
+    await render("confirmed", past, "chargeable", "card_on_file");
+    await click("Checkout");
+    expect(button("Finish visit and review card charge · $90.00 CAD").disabled).toBe(false);
+    const input = host.querySelector<HTMLInputElement>('[data-testid="checkout-final-fee"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "60.00");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(button("Finish visit and review card charge · $60.00 CAD")).toBeDefined();
   });
   it("carries the edited fee and partial receipt into review without sending either to the finish action", async () => {
     loadQuote.mockResolvedValue({ referenceCents: 9000, currency: "cad" });
@@ -111,6 +126,60 @@ describe("checkout for a confirmed dashboard visit", () => {
       referenceCents: 9000, finalFee: "75.50", received: "50.25", reason: "Agreed visit fee",
     });
   });
+  it.each(["explicit waiver", "zero final fee"] as const)("finishes and waives in one action for %s", async outcome => {
+    loadQuote.mockResolvedValue({ referenceCents: 9000, currency: "cad" });
+    await render("confirmed", past, "chargeable", "no_card");
+    await click("Checkout");
+    async function type(id: string, value: string) {
+      const input = host.querySelector<HTMLInputElement>(`[data-testid="${id}"]`)!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    if (outcome === "explicit waiver") {
+      await click("Waive fee");
+      expect(host.textContent).toContain("Original fee");
+      expect(host.textContent).toContain("Amount due$0.00 CAD");
+      expect(host.querySelector('[data-testid="checkout-final-fee"]')).toBeNull();
+    } else {
+      await type("checkout-final-fee", "0.00");
+    }
+    expect(host.textContent).toContain("No payment will be taken.");
+    expect(button("Finish & waive fee").disabled).toBe(false);
+    await click("Finish & waive fee");
+    expect(host.textContent).toContain("Enter a reason for the fee waiver.");
+    expect(finishWaive).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+    await type("checkout-fee-reason", "Courtesy");
+    await click("Finish & waive fee");
+    expect(finishWaive).toHaveBeenCalledTimes(1);
+    expect(Object.fromEntries(finishWaive.mock.calls[0][0])).toEqual({
+      appointment_id: appointmentId, amount_cents: "9000", reference_fee_cents: "9000",
+      final_fee_cents: "0", fee_adjustment_reason: "Courtesy",
+    });
+    expect(complete).not.toHaveBeenCalled();
+    expect(checkout()).toBeNull();
+    expect(host.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not say waived when completion succeeds but settlement fails", async () => {
+    loadQuote.mockResolvedValue({ referenceCents: 9000, currency: "cad" });
+    finishWaive.mockResolvedValue({ ok: false, completed: true, error: "Visit completed, but the fee waiver was not recorded." });
+    await render("confirmed", past, "chargeable", "no_card");
+    await click("Checkout");
+    await click("Waive fee");
+    const input = host.querySelector<HTMLInputElement>('[data-testid="checkout-fee-reason"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Courtesy");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Finish & waive fee");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("fee waiver was not recorded");
+    expect(checkout()).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
   it("honours a fresh zero quote even if the cached roster showed a chargeable visit", async () => {
     loadQuote.mockResolvedValue({ referenceCents: 0, currency: "cad" });
     complete.mockResolvedValue({ ok: true });
@@ -134,12 +203,35 @@ describe("checkout for a confirmed dashboard visit", () => {
     expect(button("Cash").getAttribute("aria-pressed")).toBe("false");
     await click("Still owes");
     expect(button("Record amount owed").disabled).toBe(true);
-    await click("Fee waived");
-    expect(button("Confirm fee waiver").disabled).toBe(true);
     await click("Finish visit");
     expect(host.querySelector('[role="alertdialog"]')?.textContent).toContain("Could not complete.");
     expect(refresh).not.toHaveBeenCalled();
     expect(checkout()).toBeNull();
+  });
+  it("HON-11: the owner's own uncharted visit offers the saved card, preselected, with no chart requirement", async () => {
+    await render("confirmed", past, "no_session", "card_on_file", true);
+    await click("Checkout");
+    expect(button("Stripe").disabled).toBe(false);
+    expect(button("Stripe").getAttribute("aria-pressed")).toBe("true");
+    expect(host.textContent).not.toContain("treatment chart");
+    expect(button("Finish visit and review card charge").disabled).toBe(false);
+  });
+  it("HON-11: another practitioner's or an unassigned uncharted visit keeps today's rule: no card, chart wording, nothing completed", async () => {
+    complete.mockResolvedValue({ ok: true });
+    await render("confirmed", past, "no_session", "card_on_file", false);
+    await click("Checkout");
+    expect(button("Stripe").disabled).toBe(true);
+    expect(host.textContent).toContain("A treatment chart is needed for card checkout.");
+    expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
+    expect([...host.querySelectorAll("button")].some(b => b.textContent?.startsWith("Finish visit and review card charge"))).toBe(false);
+    expect(complete).not.toHaveBeenCalled();
+  });
+  it("HON-11: the fresh read decides chart openability, so a visit reassigned away while the page was open loses the card", async () => {
+    loadState.mockResolvedValue({ paymentState: "no_session", cardOnFile: "card_on_file", chartOpenable: false });
+    await render("confirmed", past, "no_session", "card_on_file", true);
+    await click("Checkout");
+    expect(button("Stripe").disabled).toBe(true);
+    expect(host.textContent).toContain("A treatment chart is needed for card checkout.");
   });
   it.each([
     ["chargeable", "no_card", "no saved card"],

@@ -190,6 +190,12 @@ email/studio/role/timestamps/versions):**
   practitioner row with **both** current-version terms **and** privacy (the four
   exact values — **never `now()`**). No reusable evidence, or a same-user
   **inactive** target row → `acceptance_required`. Never stamps fresh acceptance.
+  **From `0447` (HON-212, operator decision 9 Dec 2026) consent never crosses
+  studios:** reconcile no longer copies evidence from a membership at another
+  studio, so an invitation from a studio the person is not already an active
+  member of always returns `acceptance_required`. Each studio needs its own
+  explicit acceptance; a sign-in never silently joins another studio. Only an
+  active same-studio membership reconciles silently (`already_linked`).
 - **`admin_accept`** (the ONE authoritative acceptance): service-role only, so
   the browser cannot self-accept. The `/accept-invitation` server action
   validates the unchecked-by-default current-policy checkbox, resolves the user
@@ -233,7 +239,7 @@ stay as informational links.
 | `linked` / `already_linked` (+ `choose_studio`) | clear selection cookie → `/dashboard` → chooser |
 | `acceptance_required` | `/accept-invitation` |
 | `conflict` | `/no-access?reason=invite-conflict` |
-| `ambiguous` | `/no-access?reason=invite-ambiguous` |
+| `ambiguous` (two or more unexpired invitations) | `/accept-invitation` (the invitation chooser, HON-212) |
 | `no_invitation` / other | default (`/dashboard`) |
 
 Reconciliation **never blocks sign-in** (failures fall through to the default).
@@ -245,6 +251,28 @@ in middleware, so a pending-invite user with no membership can reach it. Shows
 only safe self-scoped info (studio name + role). An **unchecked-by-default**
 current-policy checkbox gates the submit — **no app access before affirmative
 consent**.
+
+**Invitation chooser (HON-212).** When the address holds two or more unexpired
+pending invitations (possible only after `0447`), the page lists each one from
+`my_pending_invitations()` with only the studio name and the role, and the
+person picks one. `acceptChosenInvitationAction` takes only an invitation id
+from the form: it must be one of the session user's own invitations, and
+`admin_accept_pending_invitation(user, id)` re-derives the address from the
+session user and refuses an id for another address (`no_invitation`) or an
+expired one (`expired`). Email, studio and role are never read from the form.
+The single-invitation form also posts the id of the invitation it displays and
+accepts by id (from `0447`), so consent given for one studio can only link that
+studio; if that invitation is gone by submit time, nothing is linked. Before
+`0447` (no by-id functions) the single form keeps the zero-argument accept.
+Only the chosen invitation is accepted. The others stay pending until the person
+accepts each one on this page: from `0447` reconcile never joins a studio from
+consent given at another, so a later sign-in routes the next invitation here
+(`acceptance_required`) instead of linking it. If the database reports several
+invitations but none is still unexpired by the app's clock, the page asks the
+person to refresh rather than saying there is none. Before `0447`
+the cross-studio unique index allows one pending invitation per address, so the
+chooser cannot be reached; if it is, the missing function fails closed with
+"contact the studio or Hone support" and nothing is accepted.
 
 ## 6. Multi-studio chooser
 
@@ -265,8 +293,33 @@ Safe, self-scoped copy (no DB/Auth text, no cross-tenant info):
   the studio or Hone support." (The invited email already has a membership held
   by a different account.)
 - `?reason=invite-ambiguous` → more than one pending invitation for the account;
-  contact support.
+  contact support. Sign-in and acceptance now send this case to the chooser at
+  `/accept-invitation` instead (HON-212); the reason stays for old links.
 - no reason (0 memberships) → the invite-only gate.
+
+### Invitation expiry and several studios (0447, HON-186)
+
+From migration `0447` an address can hold one pending invitation **per studio**,
+so two studios can invite the same person. Each invitation carries `expires_at`,
+14 days after it is created (operator decision, 9 Dec 2026); after that it
+counts as gone everywhere (acceptance, the signup hook, the chooser list) and
+`expire_pending_invitations()` (service role) marks it `expired`, which is final
+like `accepted` and `revoked`. At apply, `0447` first revokes every invitation
+still pending that was created more than 14 days earlier (operator decision,
+9 Dec 2026), so no stale invitation becomes acceptable again; the invitations
+still pending take `expires_at` = apply time + 14 days. The revocation is final
+and the rollback does not reopen it; the rollback also revokes every pending
+invitation whose `expires_at` has passed before it drops the column, so an
+overdue invitation the sweeper never reached cannot become acceptable again.
+The admin new-studio wizard blocks an owner address only while one of its
+pending invitations is unexpired, at any studio. `my_pending_invitations()` lists the
+caller's unexpired invitations, and `reconcile_my_pending_invitation(id)` /
+`admin_accept_pending_invitation(user, id)` accept the chosen one. The original
+zero-argument calls still work; with more than one unexpired invitation they
+pick none and answer `ambiguous`, and the app sends the person to the chooser
+(HON-212, §5 `/accept-invitation`). Reconcile also stops reusing consent from
+another studio's membership, so a second studio's invitation always waits for
+its own explicit acceptance (HON-212, operator decision 9 Dec 2026).
 
 ## 8. Analytics event catalogue
 
@@ -333,9 +386,10 @@ Go to dashboard closes it and hides the card. Close (X) preserves progress; the
 pinned card re-opens it. Flag OFF: no wizard, legacy link only.
 
 Reconciliation (existing account): (1) no evidence → `/accept-invitation`,
-blocked from the app until consent, then in; (2) valid current-version evidence →
-straight to the dashboard, no consent screen; (3) one-studio user + a second
-invite → chooser, nothing auto-selected; (4) stale/one-policy evidence → the
+blocked from the app until consent, then in; (2) valid current-version evidence
+at another studio → still `/accept-invitation` (from `0447`, HON-212); (3)
+one-studio user + a second invite → explicit acceptance, then the chooser,
+nothing auto-selected; (4) stale/one-policy evidence → the
 current-policy gate appears; (5) refresh/repeat → no duplicate membership /
 invitation / onboarding row; (6) conflicting membership → safe support message;
 (7) a same-user **inactive** target membership → explicit accept **reactivates

@@ -1,6 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useId, useRef, useState } from "react";
+import { displayArea } from "@/lib/sessions/display-area";
+import { buttonClasses } from "@/components/ui/button";
+import { cx } from "@/components/ui/control-base";
+import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { discardKey, latestDraft, subscribeSaved, type DraftActions } from "@/lib/note-drafts/draft-registry";
@@ -44,6 +47,8 @@ type Props = {
   reviseAction: ClinicalNoteAction;
   profileHref?: string;
   printHref?: string;
+  autoOpenAdd?: ClinicalNoteKind;
+  lead?: Partial<Record<ClinicalNoteKind, ReactNode>>;
   drafts?: StoredNoteDraft[];
   draftActions?: DraftActions;
   draftsUnavailable?: boolean;
@@ -99,6 +104,8 @@ export function ClinicalNotesSection({
   drafts,
   draftActions,
   draftsUnavailable = false,
+  autoOpenAdd,
+  lead,
 }: Props) {
   const compact = variant === "compact";
   return (
@@ -134,6 +141,8 @@ export function ClinicalNotesSection({
           reviseAction={reviseAction}
           drafts={drafts}
           draftActions={draftActions}
+          autoOpenAdd={autoOpenAdd === section.kind}
+          lead={lead?.[section.kind]}
         />
       ))}
     </div>
@@ -160,7 +169,11 @@ function KindCard({
   reviseAction,
   drafts,
   draftActions,
+  autoOpenAdd = false,
+  lead,
 }: {
+  autoOpenAdd?: boolean;
+  lead?: ReactNode;
   clientId: string;
   section: ClinicalNoteSectionData;
   compact: boolean;
@@ -183,9 +196,23 @@ function KindCard({
     const derived = withDerivedSupersede(section.notes);
     const rev = mine.find((d) => derived.some((n) => n.id === d.key.target));
     const note = rev ? derived.find((n) => n.id === rev.key.target) : undefined;
-    return note ? { mode: "revise", note } : null;
+    if (note) return { mode: "revise", note };
+    return autoOpenAdd ? { mode: "add" } : null;
   };
   const [openForm, setOpenForm] = useState<OpenForm>(initialOpen);
+  useEffect(() => {
+    if (!autoOpenAdd) return;
+    setOpenForm((cur) => cur ?? { mode: "add" });
+    document.getElementById(`clinical-notes-${section.kind}`)?.scrollIntoView({ block: "start" });
+  }, [autoOpenAdd, section.kind]);
+  const router = useRouter();
+  function releaseAutoOpen() {
+    if (!autoOpenAdd || typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("note")) return;
+    url.searchParams.delete("note");
+    router.replace(`${url.pathname}${url.search}`, { scroll: false });
+  }
   const [historyOpen, setHistoryOpen] = useState(!compact);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -239,6 +266,7 @@ function KindCard({
     });
     setTotal((t) => t + 1);
     setOpenForm((cur) => (savedTarget === undefined || cur === null || targetFor(section.kind, cur.mode === "revise" ? cur.note.id : null) === savedTarget ? null : cur));
+    releaseAutoOpen();
   }
   const handleSavedRef = useRef(handleSaved);
   handleSavedRef.current = handleSaved;
@@ -252,32 +280,38 @@ function KindCard({
   }, [scope, clientId, section.kind]);
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800 md:p-5">
-      <header className="flex flex-col gap-0.5">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-700 dark:text-neutral-300">
-          {section.label}
-        </h2>
-        <p className="text-xs text-neutral-500">{section.description}</p>
-      </header>
-
-      {latest ? (
-        <NoteBlock note={latest} areaEnabled={areaEnabled} current />
-      ) : (
-        <p className="rounded-md border border-dashed border-neutral-300 px-3 py-4 text-sm text-neutral-500 dark:border-neutral-700">
-          No {section.label.toLowerCase()} recorded yet.
-        </p>
-      )}
-
-      {openForm === null && (
-        <div className="flex flex-wrap items-center gap-2">
+    <section id={`clinical-notes-${section.kind}`} className="flex scroll-mt-32 flex-col gap-3 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]">
+      <header className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="text-lg font-semibold tracking-tight text-fg">
+            {section.label}
+          </h2>
+          <p className="text-xs text-neutral-500">{section.description}</p>
+        </div>
+        {openForm === null && (
           <button
             type="button"
             onClick={() => setOpenForm({ mode: "add" })}
             disabled={busy}
-            className="min-h-[44px] rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+            className={cx(buttonClasses({ variant: "secondary", size: "sm" }), "shrink-0")}
           >
             Add note
           </button>
+        )}
+      </header>
+
+      {lead}
+
+      {latest ? (
+        <NoteBlock note={latest} areaEnabled={areaEnabled} current />
+      ) : (
+        <p className="text-[13px] text-fg-muted">
+          No {section.label.toLowerCase()} recorded yet.
+        </p>
+      )}
+
+      {openForm === null && latest && (
+        <div className="flex flex-wrap items-center gap-2">
           {latest && (
             <button
               type="button"
@@ -305,7 +339,10 @@ function KindCard({
           draftActions={draftActions}
           sectionNotes={notes}
           onSaved={handleSaved}
-          onCancel={() => setOpenForm(null)}
+          onCancel={() => {
+            setOpenForm(null);
+            releaseAutoOpen();
+          }}
           busy={busy}
           onBusy={setBusy}
         />
@@ -316,7 +353,7 @@ function KindCard({
         <div key={d.key.target} className="rounded-md border border-neutral-300 p-3 text-xs" data-testid="note-draft-orphan">
           <p className="font-medium">{DRAFT_COPY.olderNote}</p>
           <pre className="whitespace-pre-wrap">{shown(d).body ?? ""}</pre>
-          {areaEnabled && shown(d).areas && shown(d).areas!.length > 0 && <p>Areas: {shown(d).areas!.join(", ")}</p>}
+          {areaEnabled && shown(d).areas && shown(d).areas!.length > 0 && <p>Areas: {shown(d).areas!.map(displayArea).join(", ")}</p>}
           {shown(d).occurred_at && <p>Date: {shown(d).occurred_at}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={busy} className="min-h-[44px] px-2 font-medium underline" onClick={() => setConfirmOrphan(d)}>{DRAFT_COPY.discard}</button>
@@ -408,7 +445,7 @@ function NoteBlock({
               key={area}
               className="rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
             >
-              {area}
+              {displayArea(area)}
             </span>
           ))}
         </div>

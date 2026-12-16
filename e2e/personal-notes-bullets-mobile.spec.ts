@@ -19,6 +19,8 @@ test("owner adds bullets to Personal Notes on iPhone; plain text persists", asyn
     const page = await ctx.newPage();
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}?tab=personal`);
+    await expect(page.getByTestId("personal-notes-text")).toHaveText("Loves gardening.", { timeout: 20_000 });
+    await page.getByRole("button", { name: "Edit personal notes" }).tap();
     const ta = page.locator('textarea[name="personal_notes"]');
     await expect(ta).toBeVisible({ timeout: 20_000 });
     await expect(ta).toHaveValue("Loves gardening.");
@@ -38,7 +40,7 @@ test("owner adds bullets to Personal Notes on iPhone; plain text persists", asyn
       "Loves gardening.\n• Ask about vacation\n• Prefers afternoons",
     );
     await page.reload();
-    await expect(page.locator('textarea[name="personal_notes"]')).toHaveValue(
+    await expect(page.getByTestId("personal-notes-text")).toHaveText(
       "Loves gardening.\n• Ask about vacation\n• Prefers afternoons",
     );
     await noOverflow(page, "personal tab @390 (after reload)");

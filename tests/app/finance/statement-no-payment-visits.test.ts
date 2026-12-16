@@ -161,12 +161,12 @@ async function renderRows(noPayment: ReturnType<typeof noPay>[], page = 1) {
 }
 const region = (h: string, from: string, to: string) => h.slice(h.indexOf(from), h.indexOf(to, h.indexOf(from)));
 describe("the table row says only that no payment is recorded", () => {
-  it("label 'No payment recorded' in the neutral pill, an em dash for the amount, and NO dollar figure, owed or due wording anywhere in the visit table", async () => {
+  it("label 'No payment recorded' in the neutral pill, N/A for the amount, and NO dollar figure, owed or due wording anywhere in the visit table", async () => {
     const out = await renderRows([noPay("np1", 4)]);
     const visits = region(out, 'aria-labelledby="stmt-visits"', "</section>");
     const row1 = region(visits, "Client np1", "</details>");
     expect(row1).toMatch(/bg-status-neutral-surface[^"]*"[^>]*>No payment recorded</);
-    expect(row1).toMatch(/<span aria-hidden="true">—<\/span><span class="sr-only">no amount<\/span>/);
+    expect(row1).toMatch(/<span aria-hidden="true">N\/A<\/span><span class="sr-only">no amount<\/span>/);
     expect(row1).not.toMatch(/\$\d/);
     expect(row1).toContain("No payment recorded for this visit.");
     expect(visits).not.toMatch(/\bowed?\b|\bowing\b|\bdue\b|balance|outstanding|unpaid/i);

@@ -1,4 +1,5 @@
 import "server-only";
+import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
 import Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
@@ -1148,6 +1149,16 @@ export async function runSessionPaymentCharge(args: {
     }
   }
 
+  if (countryCheckedBeforeClaim && attemptRow.charge_reason === "session_payment" && attemptRow.appointment_id && attemptRow.session_id) {
+    const cardGuard = await checkAppointmentCardMoney({
+      studioId: attemptRow.studio_id, appointmentId: attemptRow.appointment_id, sessionId: attemptRow.session_id,
+      livemode, countPrepared: false, excludeAttemptId: attemptRow.id,
+    });
+    if (cardGuard !== "clear") {
+      return { ok: false, outcome: "blocked", message: cardGuard === "unavailable" ? CARD_GUARD_UNAVAILABLE_ERROR : CARD_MONEY_ELSEWHERE_ERROR };
+    }
+  }
+
   // Constraint: the idempotency key is deterministic so a retry reuses it.
   const idempotencyKey = buildIdempotencyKey(attemptRow.id, attemptRow.charge_reason ?? "session_payment");
   const { data: claimRows, error: claimErr } = await admin.rpc(
@@ -1201,6 +1212,17 @@ export async function runSessionPaymentCharge(args: {
     };
   }
 
+  // Constraint: 0477 refuses as not_ready when another chart of the visit holds card money.
+  if (claim.result === "not_ready" && attemptRow.charge_reason === "session_payment" && attemptRow.appointment_id && attemptRow.session_id) {
+    const elsewhere = await checkAppointmentCardMoney({
+      studioId: attemptRow.studio_id, appointmentId: attemptRow.appointment_id, sessionId: attemptRow.session_id,
+      livemode, countPrepared: false, excludeAttemptId: attemptRow.id,
+    });
+    if (elsewhere === "card_money_elsewhere") {
+      return { ok: false, outcome: "blocked", message: CARD_MONEY_ELSEWHERE_ERROR };
+    }
+  }
+
   if (
     claim.result === "not_found" ||
     claim.result === "not_authorized" ||
@@ -1215,6 +1237,12 @@ export async function runSessionPaymentCharge(args: {
           ? "You don't have permission to charge this session payment."
           : "This session payment is not in a chargeable state.",
     };
+  }
+
+  // Security: only a won claim, or a pending one being reconciled, may reach Stripe.
+  if (claim.result !== "claimed" && claim.result !== "already_pending") {
+    logInternal("session_payment_claim_result_unknown", { attemptId: attemptRow.id });
+    return { ok: false, outcome: "blocked", message: "This session payment is not in a chargeable state." };
   }
 
   if (claim.result === "already_pending") {
@@ -1378,6 +1406,16 @@ export async function runSessionPaymentCharge(args: {
           safeDetails: { attempt_id: attemptRow.id, stripe_payment_intent_id: piId, stripe_status: piStatus } });
         return { ok: false, outcome: "needs_manual_review", message: NEEDS_MANUAL_REVIEW_MESSAGE,
           attemptId: attemptRow.id, ...(piId ? { stripePaymentIntentId: piId } : {}) };
+      }
+      // Constraint: a refused replay proves nothing about the first send, so the attempt keeps its slot.
+      if (claim.result !== "claimed" && !piId && !piStatus && !(err instanceof Stripe.errors.StripeCardError)) {
+        logInternal("session_payment_stripe_error", { attemptId: attemptRow.id, ...stripeErrorFields(err) });
+        await recordOpsAlert({ severity: "critical", event: "session_payment_needs_manual_review",
+          message: "Stripe refused a replayed charge before it could return the first attempt's result. The attempt stays pending.",
+          studioId: attemptRow.studio_id, clientId: attemptRow.client_id,
+          route: "lib/billing/session-payment-charge:runSessionPaymentCharge",
+          safeDetails: { attempt_id: attemptRow.id, stripe_error_type: err.type, stripe_error_code: err.code ?? null } });
+        return { ok: false, outcome: "needs_manual_review", message: NEEDS_MANUAL_REVIEW_MESSAGE, attemptId: attemptRow.id };
       }
       // Constraint: record "no PaymentIntent created" only on a definitive non-card refusal that carries no intent.
       const noIntentProven =

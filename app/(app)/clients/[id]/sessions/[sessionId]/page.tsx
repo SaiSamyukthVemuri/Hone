@@ -29,10 +29,12 @@ import { markAftercareExplainedAction } from "@/app/(app)/records/actions";
 import { DoneChartingButton } from "./DoneChartingButton";
 import { todayInTz } from "@/lib/booking/tz";
 import { getAuthoritativeSessionPaymentAmount } from "@/lib/billing/authoritative-session-payment";
+import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
 import {
   executeSessionPaymentChargeAction,
   prepareSessionPaymentChargeAction,
   refundPaymentChargeAttemptAction,
+  cancelReadySessionPaymentAction,
   sendPaymentChargeReceiptAction,
 } from "./payment-actions";
 import { getClientTags } from "@/lib/client-tags/queries";
@@ -211,6 +213,7 @@ export default async function SessionDetailPage({
     previousVisit,
     lastTreatment,
     copyDescriptorResult,
+    checkoutSaleTax,
   ] = await Promise.all([
     timed("session-chart.photos", () =>
       signedSessionPhotos({ studioId: studio.id, clientId: id, sessionId: session.id }),
@@ -272,6 +275,9 @@ export default async function SessionDetailPage({
       }),
     ),
     timed("session-chart.copy-descriptor", readCopyDescriptor),
+    isOwner
+      ? timed("session-chart.sale-tax", () => getAppointmentSaleTax(studio.id, linkedAppointmentId))
+      : Promise.resolve(null),
   ]);
 
   const sessionEntryIds = new Set([
@@ -882,8 +888,11 @@ export default async function SessionDetailPage({
           settledId={liveSettlement?.id ?? null}
           settledAmountCents={liveSettlement?.amountCents ?? null}
           settledQuotedCents={liveSettlement?.quotedAmountCents ?? null}
+          settledSubtotalCents={liveSettlement?.subtotalCents ?? null}
           settlementQuotedAmountCents={settlementQuotedAmountCents}
+          saleTax={checkoutSaleTax}
           canRecordSettlement={finishAppt?.status === "completed" && !visitBilled}
+          canFinishAndWaive={finishAppt?.status === "confirmed" && finishState.completion.kind === "ready" && !visitBilled}
           visitBilled={visitBilled}
           billedMoney={billedMoney}
           billedCurrency={billedCurrency}
@@ -894,6 +903,7 @@ export default async function SessionDetailPage({
           executeAction={executeSessionPaymentChargeAction}
           sendReceiptAction={sendPaymentChargeReceiptAction}
           refundAction={refundPaymentChargeAttemptAction}
+          cancelReadyAction={cancelReadySessionPaymentAction}
         />
       </div>
       )}

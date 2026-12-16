@@ -572,7 +572,7 @@ describe("an obsolete setup is rendered from the RECORDING, never from today's c
 // ---------------------------------------------------------------------------
 describe("a stored machine that cannot be used says so", () => {
   const WHY =
-    "Room 1 demo was taken out of service. Choose a replacement — nothing is selected for you.";
+    "Room 1 demo was taken out of service. Choose a replacement. Nothing is selected for you.";
   // DATABASE_PERSISTENCE deliberately: with NO_PERSISTENCE the status line
   // takes its "no. <reason>" branch and never prints "nothing yet" at all, so
   // the assertions below would hold whatever the component did. The control at
@@ -1247,7 +1247,12 @@ describe("the owner hint says what to send for an unlisted model", () => {
   it("renders EXACTLY the shared owner-input wording after the ownership sentence", () => {
     const inner = owner.match(/data-testid="machine-owner-hint"[^>]*>([\s\S]*?)<\/p>/);
     expect(inner, "the owner hint is not rendered").toBeTruthy();
-    const text = inner![1]!.replace(/<!--.*?-->/g, "").replace(/\s+/g, " ").trim();
+    let text = inner![1]!;
+    for (let markup = ""; markup !== text; ) {
+      markup = text;
+      text = markup.replace(/<!--[\s\S]*?--!?>/g, "");
+    }
+    text = text.replace(/\s+/g, " ").trim();
     expect(text).toBe(`You own this studio, so you can register its machines. ${OWNER_INPUT_REQUEST}`);
   });
 

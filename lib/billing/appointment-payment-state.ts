@@ -8,7 +8,7 @@ import { getAppointmentSettlements } from "@/lib/billing/appointment-settlement"
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
 import { settlementCoverage } from "@/lib/billing/settlement-coverage";
 import { readBilledVisits, billedPaymentState } from "@/lib/billing/billed-visits";
-import { billedRefundAnswer, type BilledVisitRows } from "@/lib/billing/visit-payments-core";
+import { billedRefundAnswer, billedRefundReviewedLabel, type BilledVisitRows } from "@/lib/billing/visit-payments-core";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
 
 export type AppointmentPaymentState =
@@ -44,8 +44,9 @@ export function settlementDisplayState(s: {
   method: SettlementMethod;
   amountCents: number;
   quotedAmountCents: number | null;
+  subtotalCents?: number | null;
 }): AppointmentPaymentState {
-  const cover = settlementCoverage(s.method, s.amountCents, s.quotedAmountCents);
+  const cover = settlementCoverage(s.method, s.amountCents, s.quotedAmountCents, s.subtotalCents);
   if (cover.kind === "part" && s.amountCents <= 0) return "settled_collected_none";
   if (cover.kind === "part") return PART_STATE_BY_METHOD[s.method] ?? SETTLEMENT_STATE_BY_METHOD[s.method];
   return SETTLEMENT_STATE_BY_METHOD[s.method];
@@ -113,6 +114,10 @@ export function billedVisitPaymentState(
 ): AppointmentPaymentState {
   if (bill.reviewOpen) return "refund_review";
   return billedRefundAnswer(bill.refunds) ?? billedPaymentState(bill, cards);
+}
+
+export function billedRefundReviewedNote(bill: BilledVisitRows): string | null {
+  return billedRefundReviewedLabel(bill.refunds);
 }
 
 export function deriveAppointmentPaymentState(
@@ -227,6 +232,10 @@ const BILLED_IDS = new WeakMap<object, Set<string>>();
 export function isBilledVisit(states: ReadonlyMap<string, AppointmentPaymentState>, appointmentId: string): boolean {
   return BILLED_IDS.get(states)?.has(appointmentId) ?? false;
 }
+const REVIEWED_NOTES = new WeakMap<object, Map<string, string>>();
+export function refundReviewedNote(states: ReadonlyMap<string, AppointmentPaymentState>, appointmentId: string): string | null {
+  return REVIEWED_NOTES.get(states)?.get(appointmentId) ?? null;
+}
 
 export async function getAppointmentPaymentStates(
   studioId: string,
@@ -237,6 +246,8 @@ export async function getAppointmentPaymentStates(
   const out = new Map<string, AppointmentPaymentState>();
   const billedIds = new Set<string>();
   BILLED_IDS.set(out, billedIds);
+  const reviewedNotes = new Map<string, string>();
+  REVIEWED_NOTES.set(out, reviewedNotes);
   const ids = [...new Set(appointmentIds)].filter(Boolean);
   if (ids.length === 0) return out;
 
@@ -254,22 +265,25 @@ export async function getAppointmentPaymentStates(
     pending.catch(() => undefined);
   }
 
+  // Constraint: deleted charts are read too, so card money on a deleted chart still counts for its visit.
   const { data: sessionRows, error: sessionError } = await supabase
     .from("sessions")
-    .select("id, appointment_id")
+    .select("id, appointment_id, deleted_at")
     .eq("studio_id", studioId)
-    .in("appointment_id", ids)
-    .is("deleted_at", null);
+    .in("appointment_id", ids);
 
   const sessionToAppt = new Map<string, string>();
+  const deletedCharts = new Set<string>();
   const apptHasSession = new Set<string>();
   for (const s of (sessionRows ?? []) as Array<{
     id: string;
     appointment_id: string | null;
+    deleted_at?: string | null;
   }>) {
     if (!s.appointment_id) continue;
     sessionToAppt.set(s.id, s.appointment_id);
-    apptHasSession.add(s.appointment_id);
+    if (s.deleted_at != null) deletedCharts.add(s.id);
+    else apptHasSession.add(s.appointment_id);
   }
 
   let attemptsUntrusted = false;
@@ -300,6 +314,11 @@ export async function getAppointmentPaymentStates(
     }>) {
       const apptId = sessionToAppt.get(a.session_id);
       if (!apptId) continue;
+      if (deletedCharts.has(a.session_id)) {
+        if (a.status !== "succeeded" && a.status !== "pending_stripe") continue;
+        if (a.refund_status === "succeeded" && (a.refund_amount_cents ?? 0) >= (a.amount_cents ?? 0)) continue;
+        apptHasSession.add(apptId);
+      }
       const bucket = attemptsByAppt.get(apptId) ?? [];
       bucket.push({
         status: a.status,
@@ -336,6 +355,8 @@ export async function getAppointmentPaymentStates(
     }
     if (bill) {
       billedIds.add(apptId);
+      const note = billedRefundReviewedNote(bill);
+      if (note) reviewedNotes.set(apptId, note);
       out.set(apptId, billedVisitPaymentState(bill, bill.cards ? bill.cards.map((c) => ({ status: c.status, amount_cents: c.amountCents, currency: c.currency })) : (attemptsByAppt.get(apptId) ?? [])));
       continue;
     }

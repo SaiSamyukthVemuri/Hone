@@ -53,7 +53,7 @@ describe("the header block", () => {
       ["Prepared", "2026-11-19"],
       ["Currency", "CAD"],
     ]);
-    expect(STATEMENT_NOT_AN_INVOICE).toBe("Statement — not an invoice");
+    expect(STATEMENT_NOT_AN_INVOICE).toBe("Statement (not an invoice)");
   });
   it("names the selection: a month, the full history, a range, chosen visits", () => {
     expect(scopeLabel({ kind: "month", month: "2026-11" })).toBe("November 2026");

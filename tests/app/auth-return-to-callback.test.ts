@@ -52,7 +52,7 @@ describe("existing sign-in flows are unchanged", () => {
   it("no cookie and no next goes to /dashboard", async () => {
     expect(await loc(request())).toBe(`${ORIGIN}/dashboard`);
   });
-  it.each([["acceptance_required", "/accept-invitation"], ["conflict", "/no-access?reason=invite-conflict"], ["ambiguous", "/no-access?reason=invite-ambiguous"]])(
+  it.each([["acceptance_required", "/accept-invitation"], ["conflict", "/no-access?reason=invite-conflict"], ["ambiguous", "/accept-invitation"]])(
     "a %s reconciliation still overrides the remembered page",
     async (status, path) => {
       h.reconcile.mockResolvedValue({ data: { status }, error: null });

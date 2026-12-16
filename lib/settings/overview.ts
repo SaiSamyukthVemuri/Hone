@@ -9,9 +9,10 @@ import {
 import type { SettingsNavItem } from "./nav";
 
 const categories = [
+  { name: "Getting started", ids: ["getting-started"] },
   { name: "Booking & availability", ids: ["booking-link", "availability", "booking-window", "studio-client-self-service", "waitlist"] },
   { name: "Messages", ids: ["studio-email", "studio-text-messages", "integrations-sms"] },
-  { name: "Payments & fees", ids: ["payments-setup", "payments-card-on-file", "payments-fees"] },
+  { name: "Payments & fees", ids: ["payments-setup", "payments-taxes", "payments-card-on-file", "payments-fees"] },
   { name: "Client forms & care", ids: ["studio-client-portal", "consent", "forms-intake-preview", "forms-postcare", "forms-cancellation-policy"] },
   { name: "Studio & team", ids: ["studio-details", "team", "calendar-display", "launch"] },
   { name: "Services & machines", ids: ["services", "machines"] },

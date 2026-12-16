@@ -18,7 +18,7 @@ describe("scope label is unified (no more 'Block photo')", () => {
     expect(CONTEXT).toMatch(/"Treatment area photo"/);
   });
   it("card + upload selector use the SAME 'Treatment area photo' label", () => {
-    expect(MANAGER).toMatch(/\["block", "Treatment area photo"\]/);
+    expect(read("app/(app)/clients/[id]/images/PhotoUploadForm.tsx")).toMatch(/\["block", "Treatment area photo"\]/);
   });
 });
 describe("gallery no longer shows the raw filename", () => {
@@ -29,7 +29,7 @@ describe("gallery no longer shows the raw filename", () => {
     expect(MANAGER).toMatch(/sessionDate: string \| null;/);
   });
   it("titles a session-attached photo with its session date", () => {
-    const matches = MANAGER.match(/Session \{sessionDateLabel\((?:img|modal)\.sessionDate\)\}/g) ?? [];
+    const matches = MANAGER.match(/Session \{photoSessionDateLabel\((?:img|modal)\.sessionDate\)\}/g) ?? [];
     expect(matches.length).toBeGreaterThanOrEqual(2);
   });
   it("falls back to the upload date when there is no session", () => {

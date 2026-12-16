@@ -11,14 +11,46 @@ vi.mock("@/lib/waitlist/operator-queue-presence", () => ({
   hasActiveWaitlistEntries: async () => false,
 }));
 import { resolveSettingsNav, type SettingsNavEntry } from "@/lib/settings/nav";
+import { buildSettingsOverview } from "@/lib/settings/overview";
 import { SETTINGS_NAV } from "@/lib/settings/nav-registry";
+import { NAV_ENTRIES, isNavEntryVisible, matchNavEntries } from "@/lib/search/navigation-registry";
 import type { Studio } from "@/lib/types/database";
+const enabled = vi.hoisted(() => vi.fn<(id: string) => Promise<boolean>>().mockResolvedValue(false));
+vi.mock("@/lib/billing/tax/settings-card-server", () => ({ studioTaxesEnabled: enabled }));
 const studio = { id: "s", slug: "x" } as unknown as Studio;
 const hrefs = async (role: "owner" | "practitioner") =>
   (await resolveSettingsNav(SETTINGS_NAV, { role, studio })).flatMap((i) =>
     i.children.length ? i.children.map((c) => c.href) : [i.href],
   );
 describe("settings nav registry", () => {
+  it("shows Payments → Taxes only for owners in the studio rollout", async () => {
+    enabled.mockResolvedValueOnce(true);
+    const items = await resolveSettingsNav(SETTINGS_NAV, { role: "owner", studio });
+    const sections = buildSettingsOverview(items, { isOwner: true, googleCalendarEnabled: false });
+    const tabs = sections.find((section) => section.name === "Payments & fees")?.links;
+    expect(tabs?.[1]).toMatchObject({ label: "Taxes", href: "/settings/payments/taxes" });
+    expect(enabled).toHaveBeenCalledWith(studio.id);
+    expect(await hrefs("owner")).not.toContain("/settings/payments/taxes");
+    enabled.mockClear();
+    expect(await hrefs("practitioner")).not.toContain("/settings/payments/taxes");
+    expect(enabled).not.toHaveBeenCalled();
+  });
+  it("HON-108: Getting started is in Settings for owners only, whatever the setup state", async () => {
+    const entry = SETTINGS_NAV.find((e) => e.id === "getting-started");
+    expect(entry?.href).toBe("/getting-started");
+    expect(entry?.roles).toEqual(["owner"]);
+    expect(entry?.visibleWhen).toBeUndefined();
+    expect(await hrefs("owner")).toContain("/getting-started");
+    expect(await hrefs("practitioner")).not.toContain("/getting-started");
+  });
+  it("HON-108: staff search still finds Getting started, unchanged by the owner-only Settings link", () => {
+    const search = NAV_ENTRIES.find((e) => e.id === "getting-started");
+    expect(search?.visibility).toBe("practitioner");
+    const staff = { isOwner: false, googleCalendarEnabled: false };
+    expect(search && isNavEntryVisible(search, staff)).toBe(true);
+    expect(matchNavEntries("getting started", staff).map((m) => m.entry.href)).toContain("/getting-started");
+    expect(matchNavEntries("", staff).map((m) => m.entry.href)).toContain("/getting-started");
+  });
   it("an owner sees every studio view, including Marketing & analytics", async () => {
     const owner = await hrefs("owner");
     for (const h of [

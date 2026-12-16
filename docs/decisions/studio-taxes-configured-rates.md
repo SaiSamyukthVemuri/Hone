@@ -36,6 +36,7 @@
    - The tax covered so far is `round_half_up(amount refunded so far × sale tax / sale total)`.
    - This step's share is that figure minus what earlier steps already took, spread across the lines in proportion to the tax each line still has, using the same largest-remainder rule.
    - When the refunds reach the sale total, all the tax has been reversed. The tax reversed can never exceed what the sale carried, and the subtotal of a share is never negative.
+   - A price reduction of a taxed bill follows this rule from `0461` (HON-236; see 12 December 2026 below). Before `0461`, `0446` refuses one (`tax_reduction_unsupported`).
 5. **Which taxes apply.** A tax applies when its period covers the sale's tax date, with both the from and to dates counted, and the item is assigned to it. A date that cannot be read means no tax applies. Choosing which date counts as the tax date is up to the caller.
 6. **With no tax lines** the total is exactly the price minus the discount, which is today's behaviour.
 
@@ -62,3 +63,38 @@ What replaces it (migration `0442`):
 - Turning collection on stays an operator step for the pilot. There is no owner screen for it.
 - Collection can be turned on only when at least one service has a named tax.
 - Everything stays behind the `studio_taxes` per-studio rollout, which is off by default.
+
+## 12 December 2026: tax on the single card payment and the settlement form (HON-137, PR 4b)
+
+Sam's decisions of 11 December 2026 (HON-137): checkout shows the breakdown, for example "$80.00 + $8.00 HST = $88.00"; the single card payment is taxed; card and cash collect the same total. Tax activation stays held.
+
+What `0460` and the application change:
+
+- **One computation, written once.** The single card payment is prepared by `create_taxed_session_charge_attempt`, a service-role command. It computes the tax with `studio_sale_tax` (the same function as bills and settlements), then writes the attempt and its `sale_tax_lines` row in one transaction. `amount_cents` is the taxed total, `subtotal_cents` is the owner's final price before tax, and `tax_cents` is the tax, so `0432`'s `subtotal + tax = amount` holds. The refusals match `0446`: `tax_timezone_missing` and `tax_unavailable`.
+- **Stripe moves the stored total.** Run charge already sends the attempt's `amount_cents` to Stripe and checks Stripe's amount against it, so an $80 visit at 10% is charged $88.00. A retry reuses the stored amount and never recomputes the tax.
+- **Apply first.** Verify 0442 and 0446, then apply and verify 0460 before deploying the checkout change. The prepare action asks `studio_tax_active` (from `0432`, already in production) first. While tax is off, it writes the attempt exactly as before, with no tax columns and no line. While tax is on, it uses the command, and if the command is missing it refuses the charge rather than charging without tax.
+- **What the screen shows.** `appointment_sale_tax_rate` (service role) returns the rate and label `studio_sale_tax` would use for the visit. The checkout and the settlement form show the price, the tax and the total. They work out the tax with the same half-up rule (`lib/billing/tax/engine.ts`), and a database test pins that both give the same cents. The figure that is recorded always comes from the database.
+- **Settlement form.** A received amount is the money collected, tax included, as `0446` expects. The amount offered by default is the taxed total. The upper limit is the taxed total of the final price. "Still owes" with an adjusted fee records the taxed total of that fee.
+- **Change amount.** Cancelling a prepared taxed charge to change its amount gives back the price before tax, so preparing it again does not tax the tax.
+- **Refunds.** A single card payment is refunded in full only, and the refund is recorded on the attempt itself, not in `payment_refunds`. A fully refunded attempt therefore reverses exactly its recorded tax by definition, and no reversal row is written. Partial refunds and reductions of a taxed bill are HON-236's.
+- **Taxed once, on the server.** The command refuses a visit with a live bill (`visit_billed`): the bill already records the tax, and its card payment is a split payment against the bill. It also refuses a price before tax above a live "still owes" record's own price before tax (`exceeds_owed_balance`), so a request carrying the tax-inclusive balance cannot be taxed a second time. The card form starts from that recorded price before tax.
+- **Unchanged.** Split payments carry no tax of their own: their bill carries it. Cancellation and no-show fees stay untaxed.
+
+## 12 December 2026: reversing tax when a taxed bill is reduced (HON-236, migration 0461)
+
+Sam's decisions of 11 December 2026, as built.
+
+- **The owner enters the total refunded, tax included** (option A). For an $80 visit at 10%, billed at $88, a reduction of $11 leaves a bill of $70 + $7 = $77 and records $1 of tax reversed.
+- **The breakdown is shown before confirming.** The refund form shows the pre-tax amount, the tax reversed and the total for a price reduction, and the bill it leaves. It is worked out with the engine (`computeRefundReversal`) from the recorded figures, and a database test proves the command records the same cents.
+- **The sale is the bill chain's first version**, the one `ensure_visit_bill` taxed. Its recorded total and tax, and so its recorded rate, decide every reversal; the studio's current rate is never read.
+- **Rule 4's running totals apply to the reductions of one visit.**
+  - A reduction's tax is `round_half_up(total reduced so far × sale tax / sale total)`, less the tax already reversed by earlier reductions that have not failed, kept between 0 and the tax still on the bill.
+  - The reduced bill version carries the split: its tax is the sale's tax less the tax reversed, and its pre-tax amount is the rest. It copies the sale's tax settings and tax date, and gets no tax line of its own. The sale's tax line is never edited.
+  - The refund records its share in `reversed_tax_cents`. 0432's guard keeps the reversals of one sale within the sale's tax; 0461 makes that guard count every version of the bill as the one sale.
+  - A full reduction reverses exactly the recorded tax. The pre-tax amounts reduced never add up to more than the recorded pre-tax amount.
+- **A failed card refund restores the bill and its split exactly**: the failed refund's reversal no longer counts, so the restored version's tax is what it was before.
+- **A payment reversal does not reverse tax.** The price is unchanged, the bill keeps its tax and its tax line, and `reversed_tax_cents` stays empty. Whether a reversal reopens a balance is `0394`'s rule and is not changed here.
+- **Tax is added on top for this release.** A database test proves tax-included pricing cannot be set up.
+- **Records first.** Receipts, statements, analytics and the QuickBooks export will read this recorded breakdown later; none of them computes its own.
+- `0446`'s `tax_reduction_unsupported` refusal and `visit_bill_supersede`'s taxed-bill refusal are removed. The app keeps its message for `tax_reduction_unsupported` until `0461` is applied.
+- Nothing is activated. Tax stays off for every studio, Willow included.

@@ -14,6 +14,7 @@ import {
   sessionPaymentRegion,
 } from "./helpers/checkout-flow";
 import { captureActionPosts, replayAction } from "./helpers/action-replay";
+import { invocationsForAccount } from "./helpers/fake-stripe-ledger-e2e";
 
 // ===========================================================================
 // Checkout default amount + optional internal note (Chloe production feedback)
@@ -523,6 +524,160 @@ test.describe("an operator-authored final charge", () => {
 });
 
 // ---------------------------------------------------------------------------
+// 5a. HON-206 slice 1. An owner double-clicked through Run charge and charged the
+//     booked $90 for a visit that should have been $60. The charge step now
+//     shows both numbers, Confirm is not under Run charge, and a prepared
+//     amount can be changed. Nothing here runs a charge.
+// ---------------------------------------------------------------------------
+test.describe("changing a prepared amount before the charge", () => {
+  let seed: PaymentSeed;
+
+  test.beforeAll(async () => {
+    seed = await seedEligiblePaymentWithLogin({
+      label: "change-amount",
+      bookedService: {
+        name: `${SERVICE_NAME_PREFIX} Change`,
+        priceCents: SERVICE_PRICE_CENTS,
+      },
+    });
+    await adminQuery(`update public.sessions set price_paid_cents = null where id = $1`, [
+      seed.sessionId,
+    ]);
+  });
+
+  test.afterAll(async () => {
+    await cleanupPaymentScenario(seed.studioId);
+    await closePool();
+  });
+
+  test("shows booked and charging amounts, keeps Confirm off Run charge, and re-prepares at a new amount", async ({
+    page,
+  }) => {
+    await loginAsOwner(page, seed);
+    await openSessionDetail(page, seed);
+    const region = sessionPaymentRegion(page);
+
+    await finalChargeField(page).fill("120.00");
+    await reasonField(page).fill("Client discount");
+    await page.getByRole("button", { name: /checkout with stripe/i }).click();
+    await expectPreparedDurable(region);
+    await expect(region.getByTestId("ready-amount-line")).toHaveText(
+      "Booked $145.00 CAD · Charging $120.00 CAD",
+    );
+
+    // A second click where Run charge was lands on a disabled Run charge, not Confirm.
+    const run = region.getByRole("button", { name: /^run charge$/i });
+    const box = (await run.boundingBox())!;
+    await run.click();
+    const confirm = region.getByRole("button", { name: "Confirm Stripe charge · $120.00 CAD", exact: true });
+    await expect(confirm).toBeVisible();
+    await expect(run).toBeDisabled();
+    const underCursor = await page.evaluate(
+      ({ x, y }) => document.elementFromPoint(x, y)?.closest("button")?.textContent ?? null,
+      { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+    );
+    expect(underCursor).toBe("Run charge");
+    await region.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+
+    // Change amount: the prepared row is cancelled and the form returns with $120.
+    await region.getByTestId("ready-change-amount").click();
+    await expect(finalChargeField(page)).toHaveValue("120.00", { timeout: 20_000 });
+    await expect(reasonField(page)).toHaveValue("");
+    let rows = await attemptsFor(seed.sessionId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe("cancelled");
+    expect(Number(rows[0].amount_cents)).toBe(12000);
+
+    await finalChargeField(page).fill("60.00");
+    await reasonField(page).fill("Shorter session");
+    await page.getByRole("button", { name: /checkout with stripe/i }).click();
+    await expectPreparedDurable(region);
+    await expect(region.getByTestId("ready-amount-line")).toHaveText(
+      "Booked $145.00 CAD · Charging $60.00 CAD",
+    );
+
+    // A new row at the new amount; the cancelled one keeps its original amount.
+    rows = await attemptsFor(seed.sessionId);
+    expect(rows).toHaveLength(2);
+    expect(rows[0].status).toBe("ready");
+    expect(Number(rows[0].amount_cents)).toBe(6000);
+    expect(rows[1].status).toBe("cancelled");
+    expect(Number(rows[1].amount_cents)).toBe(12000);
+  });
+});
+
+// 5a-ii. The same double click on a phone, starting from a panel that already
+//        shows an earlier error. Arming must not move Run charge, and Confirm is
+//        unclickable for a moment after it appears, so the second click charges nothing.
+test.describe("a double click on Run charge after an earlier error, at phone width", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  let seed: PaymentSeed;
+
+  test.beforeAll(async () => {
+    seed = await seedEligiblePaymentWithLogin({
+      label: "dblclick-after-error",
+      bookedService: { name: `${SERVICE_NAME_PREFIX} Phone`, priceCents: SERVICE_PRICE_CENTS },
+    });
+    await adminQuery(`update public.sessions set price_paid_cents = null where id = $1`, [
+      seed.sessionId,
+    ]);
+  });
+
+  test.afterAll(async () => {
+    await cleanupPaymentScenario(seed.studioId);
+    await closePool();
+  });
+
+  const setChargesEnabled = (enabled: boolean) =>
+    adminQuery(`update public.studio_payment_settings set stripe_charges_enabled = $2 where studio_id = $1`, [
+      seed.studioId,
+      enabled,
+    ]);
+
+  test("never confirms the charge", async ({ page }) => {
+    await loginAsOwner(page, seed);
+    await openSessionDetail(page, seed);
+    const region = sessionPaymentRegion(page);
+    await page.getByRole("button", { name: /checkout with stripe/i }).click();
+    await expectPreparedDurable(region);
+
+    // An earlier attempt to charge is blocked, so an error and a reason sit above Run charge.
+    await setChargesEnabled(false);
+    try {
+      await region.getByRole("button", { name: /^run charge$/i }).click();
+      await region.getByTestId("ready-confirm-charge").click();
+      await expect(region.getByText(/not ready to take charges/i)).toBeVisible({ timeout: 20_000 });
+    } finally {
+      await setChargesEnabled(true);
+    }
+    const piCreates = () =>
+      invocationsForAccount(seed.connectedAccountId).filter((c) => c.method === "pi_create").length;
+    expect(piCreates()).toBe(0);
+
+    const run = region.getByRole("button", { name: /^run charge$/i });
+    await expect(run).toBeEnabled();
+    const box = (await run.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.dblclick(x, y);
+
+    await expect(region.getByTestId("ready-confirm-charge")).toBeVisible();
+    await page.waitForTimeout(1500);
+    const underCursor = await page.evaluate(
+      ({ px, py }) => document.elementFromPoint(px, py)?.closest("button")?.textContent ?? null,
+      { px: x, py: y },
+    );
+    expect(underCursor).toBe("Run charge");
+    await expect(region.getByText(/not ready to take charges/i)).toBeVisible();
+    const rows = await attemptsFor(seed.sessionId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].status).toBe("ready");
+    expect(piCreates()).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 5b. The $0 decision (24 Nov 2026). The AGREED price for the client and visit decides what $0 means:
 //   - ALREADY FREE: an explicit $0 price (service or client-specific) shows "No payment due". The visit finishes with
 //     no waiver reason, no payment receipt and no Stripe attempt. A MISSING price is never $0 (see "no resolvable price").
@@ -588,10 +743,10 @@ test.describe("what $0 means is decided by the agreed price", () => {
     const region = sessionPaymentRegion(page);
     await expect(referenceField(page)).toContainText("$145.00");
     await finalChargeField(page).fill("0.00");
-    await expect(page.getByTestId("zero-charge-hint")).toContainText(/Confirm the fee waiver/i);
+    await expect(page.getByTestId("zero-charge-hint")).toContainText(/No payment will be taken/i);
     await expect(referenceField(page)).toContainText("$145.00");
     await expect(reasonField(page)).toBeVisible();
-    const confirm = region.getByRole("button", { name: "Confirm fee waiver", exact: true });
+    const confirm = region.getByRole("button", { name: "Record waiver", exact: true });
     // No reason: refused, nothing recorded.
     await reasonField(page).evaluate((el) => el.removeAttribute("required"));
     await confirm.click();
@@ -615,6 +770,32 @@ test.describe("what $0 means is decided by the agreed price", () => {
     expect(await settlementsFor(seed.scenario.appointmentId!)).toHaveLength(1);
   });
 
+  for (const appointmentStatus of ["completed", "confirmed"] as const) {
+    test(`explicit waiver inside the ${appointmentStatus} treatment chart records zero without charging`, async ({ page }) => {
+      const seed = await seedEligiblePaymentWithLogin({
+        label: `explicit-waiver-${appointmentStatus}`, appointmentStatus,
+        bookedService: { name: `${SERVICE_NAME_PREFIX} Waive`, priceCents: SERVICE_PRICE_CENTS },
+      });
+      await adminQuery(`update public.sessions set price_paid_cents = null where id = $1`, [seed.sessionId]);
+      await loginAsOwner(page, seed);
+      await openSessionDetail(page, seed);
+      const region = sessionPaymentRegion(page);
+      await region.getByRole("button", { name: "Waive fee", exact: true }).click();
+      await expect(region.getByText("Amount due")).toBeVisible();
+      await expect(region.getByText("$0.00 CAD", { exact: true })).toBeVisible();
+      await region.getByLabel("Reason for waiver", { exact: true }).fill("Courtesy");
+      await region.getByRole("button", { name: appointmentStatus === "confirmed" ? "Finish & waive fee" : "Record waiver", exact: true }).click();
+      await expect.poll(async () => (await settlementsFor(seed.appointmentId)).length).toBe(1);
+      expect(await settlementsFor(seed.appointmentId)).toMatchObject([{ method: "waived", amount_cents: SERVICE_PRICE_CENTS,
+        reference_fee_cents: SERVICE_PRICE_CENTS, quoted_amount_cents: 0, fee_adjustment_reason: "Courtesy" }]);
+      const result = await adminQuery("select status from public.appointments where id = $1", [seed.appointmentId]);
+      expect(result.rows[0].status).toBe("completed");
+      expect(await chargeAttemptsFor(seed.sessionId)).toEqual([]);
+      await page.reload();
+      await expect(sessionPaymentRegion(page)).toContainText(/fee waived/i);
+      expect(await settlementsFor(seed.appointmentId)).toHaveLength(1);
+    });
+  }
   test("STILL OWES: a $145 fee with $0 paid today keeps the full $145 outstanding", async ({ page }) => {
     const seed = await seedEligiblePaymentWithLogin({
       label: "zero-owes",

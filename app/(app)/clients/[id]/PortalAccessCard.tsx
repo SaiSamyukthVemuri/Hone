@@ -6,6 +6,9 @@ import { sendPortalLinkAction } from "./portal-link-actions";
 import { PORTAL_OFF_STAFF_MESSAGE } from "@/lib/booking/client-self-service-policy";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import type { PortalPendingTasks } from "@/lib/portal/pending-tasks";
+import { PROFILE_SIDE_PANEL } from "@/components/profile-panel";
+import { buttonClasses } from "@/components/ui/button";
+import { cx } from "@/components/ui/control-base";
 
 type RecentPortalEvent = {
   id: string;
@@ -69,15 +72,25 @@ export function PortalAccessCard({
   }
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-950">
-      <div>
-        <h3 className="text-sm font-semibold">Client portal access</h3>
-        <p className="mt-1 text-xs text-neutral-500">
-          Send a secure sign-in link, or copy the studio portal address. The
-          client enters their email to receive a one-hour, single-use link: you
-          never send a password or a raw token.
-        </p>
+    <section data-testid="portal-access-card" className={cx(PROFILE_SIDE_PANEL, "flex flex-col gap-3")}>
+      <h2 className="text-[15px] font-semibold tracking-tight text-fg">Client portal</h2>
+      <div className="flex items-center justify-between gap-3">
+        <strong className="text-sm font-semibold text-fg">Portal access</strong>
+        <span
+          className={cx(
+            "whitespace-nowrap rounded-full px-2 py-[3px] text-[11px] font-medium",
+            portalEnabled ? "bg-success-surface text-success-fg" : "bg-status-neutral-surface text-status-neutral-fg",
+          )}
+        >
+          {portalEnabled ? "Enabled" : "Not enabled"}
+        </span>
       </div>
+      <p className="text-[13px] text-fg-muted">
+        Clients can view their own portal and contact the studio. Send a secure
+        sign-in link, or copy the studio portal address. The client enters
+        their email to receive a one-hour, single-use link: you never send a
+        password or a raw token.
+      </p>
 
       {portalEnabled ? (
       <div className="flex flex-wrap gap-2">
@@ -85,14 +98,14 @@ export function PortalAccessCard({
             type="button"
             onClick={handleSend}
             disabled={pending || !clientHasEmail}
-            className="rounded-md bg-neutral-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-white dark:text-neutral-900"
+            className={buttonClasses({ variant: "secondary", size: "sm" })}
           >
             {pending ? "Sending…" : "Send portal link"}
           </button>
           <button
             type="button"
             onClick={handleCopy}
-            className="rounded-md border border-neutral-300 px-3 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-900"
+            className={buttonClasses({ variant: "secondary", size: "sm" })}
           >
             Copy login URL
           </button>
@@ -108,7 +121,7 @@ export function PortalAccessCard({
       )}
 
       {portalEnabled && !clientHasEmail && (
-        <p className="text-xs text-amber-600 dark:text-amber-400">
+        <p className="text-xs text-fg-muted">
           Add an email to this client to send a portal link.
         </p>
       )}
@@ -127,7 +140,7 @@ export function PortalAccessCard({
         <p className="text-xs text-red-600 dark:text-red-400">{hint.message}</p>
       )}
 
-      <dl className="flex flex-col gap-1 border-t border-neutral-100 pt-2 text-xs text-neutral-500 dark:border-neutral-900">
+      <dl className="flex flex-col gap-1 border-t border-line pt-2 text-xs text-fg-muted">
         <div className="flex justify-between gap-2">
           <dt>Last link sent</dt>
           <dd>
@@ -141,7 +154,7 @@ export function PortalAccessCard({
       </dl>
 
       {pendingTasks && (
-        <div className="border-t border-neutral-100 pt-2 dark:border-neutral-900">
+        <div className="border-t border-line pt-2">
           <p className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
             Pending portal tasks
           </p>
@@ -177,7 +190,7 @@ export function PortalAccessCard({
       )}
 
       {recentEvents.length > 0 && (
-        <div className="border-t border-neutral-100 pt-2 dark:border-neutral-900">
+        <div className="border-t border-line pt-2">
           <p className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
             Recent activity
           </p>

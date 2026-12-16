@@ -501,3 +501,11 @@ describe("lookupOwnedNumber: provider failures keep their classification", () =>
     expect(r.ok && r.facts.association.kind).toBe("unavailable");
   });
 });
+describe("sendProvisioningTest refuses a destination outside Canada and the US", () => {
+  it.each(["+18765559999", "+16715559999", "+447700900123"])("%s is refused before any request", async (to) => {
+    stubFetch([{ status: 201, json: { sid: "SM1", from: NUMBER } }]);
+    const res = await (await adapter()).sendProvisioningTest({ messagingServiceSid: MG("b"), to, body: "test" });
+    expect(res).toEqual({ ok: false, code: "provider_rejected", retryable: false });
+    expect(calls).toHaveLength(0);
+  });
+});

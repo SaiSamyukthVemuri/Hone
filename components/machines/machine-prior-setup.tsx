@@ -24,7 +24,7 @@ export type MachinePriorSetupProps = {
 function formatValue(r: RecordedReading): string {
   if (r.value.kind === "absent") {
     return r.value.reason === "not-applicable"
-      ? "—"
+      ? "N/A"
       : r.value.reason === "not-legible"
         ? "not legible"
         : "not recorded";
@@ -64,7 +64,7 @@ export function MachinePriorSetup({
         <SectionLabel size="caption">Previous treatment</SectionLabel>
         <p className="text-xs text-neutral-600 dark:text-neutral-400" role="status">
           Previous settings could not be loaded just now. This does NOT mean
-          there are none — reload if you want to see them before charting.
+          there are none. Reload if you want to see them before charting.
         </p>
       </div>
     );
@@ -137,7 +137,7 @@ export function MachinePriorSetup({
         className="text-xs text-neutral-500"
         data-testid="prior-setup-reference-note"
       >
-        For reference only — these are the previous values, not today&apos;s
+        For reference only. These are the previous values, not today&apos;s
         entries. Enter today&apos;s settings below.
       </p>
 
