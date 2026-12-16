@@ -1,4 +1,5 @@
 -- 0448 SMS SHORT LINKS. Forward migration. Depends only on public.studios (0001); independent of the unapplied 0442 and 0447.
+-- ORDER: apply this BEFORE the application change ships
 --
 -- Why. Appointment and waitlist texts carry signed links of about 200 characters, so most texts go out as three segments. A text
 -- can instead carry https://<app>/i/<short id>, which the app resolves on the server to the SAME long link. The destination page
