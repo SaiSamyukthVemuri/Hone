@@ -64,7 +64,7 @@ export function FinishSign({
   scopedFirstVisit = false,
   hiddenIntakeKeys = NO_KEYS,
   askReferral = firstBooking !== null,
-  portal = scopedFirstVisit ? null : { kind: "session" },
+  portal = scopedFirstVisit || !hold ? null : { kind: "session", studioSlug: hold.slug },
 }: {
   holdId: string;
   hold?: HeldVisit | null;

@@ -11,7 +11,8 @@ export async function portalLogoutAction(): Promise<void> {
 export async function portalSwitchAction(formData: FormData): Promise<void> {
   await destroyPortalSession();
   const studio = formData.get("studio");
-  redirect(typeof studio === "string" && studio.length > 0
-    ? `/portal/login?studio=${encodeURIComponent(studio)}`
-    : "/portal/login");
+  if (typeof studio !== "string" || studio.length === 0) redirect("/portal/login");
+  redirect(formData.get("next") === "book"
+    ? `/book/${encodeURIComponent(studio)}`
+    : `/portal/login?studio=${encodeURIComponent(studio)}`);
 }
