@@ -11,10 +11,20 @@ export function revealField(id: string): boolean {
     if (node instanceof HTMLDetailsElement && !node.open) node.open = true;
   }
   const focusable = target.matches(CONTROL) || target.hasAttribute("tabindex") ? target : target.querySelector<HTMLElement>(CONTROL) ?? target;
-  const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-  focusable.scrollIntoView?.({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
+  const frame = target.closest<HTMLElement>("[data-question]") ?? focusable;
+  const fits = frame.getBoundingClientRect().height <= window.innerHeight * 0.8;
+  frame.scrollIntoView?.({ block: fits ? "center" : "start", behavior: scrollBehavior() });
   focusable.focus({ preventScroll: true });
   return true;
+}
+
+export function revealTop(top: HTMLElement, focus: HTMLElement = top): void {
+  top.scrollIntoView?.({ block: "start", behavior: scrollBehavior() });
+  focus.focus({ preventScroll: true });
+}
+
+function scrollBehavior(): ScrollBehavior {
+  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true ? "auto" : "smooth";
 }
 
 export function revealFirstInvalid<K extends string>(

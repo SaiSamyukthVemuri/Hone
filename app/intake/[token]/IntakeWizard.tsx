@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { questionnaireForRow, QUESTIONNAIRE_UNAVAILABLE } from "@/lib/intake/questionnaire";
 import { useRouter } from "next/navigation";
 import {
@@ -14,7 +14,7 @@ import {
   type IntakeConsentResponse,
 } from "@/lib/intake/consent-forms";
 import { IntakeQuestionField } from "@/components/intake/intake-question-field";
-import { revealFirstInvalid } from "@/lib/forms/reveal-first-invalid";
+import { firstInvalid, revealField, revealTop } from "@/lib/forms/reveal-first-invalid";
 import {
   buildIntakeConsentClaims,
   findIncompleteConsentForms,
@@ -24,6 +24,8 @@ import {
 import { saveIntakeStepAction, submitIntakeAction } from "./actions";
 
 type Responses = Record<string, unknown>;
+// One request per press, applied after React has rendered the page it points into.
+type Reveal = { to: { field: string } | "top"; n: number };
 
 const NO_KEYS: readonly string[] = [];
 
@@ -72,6 +74,18 @@ export function IntakeWizard({
     Record<string, IntakeConsentResponse>
   >({});
   const [consentErrors, setConsentErrors] = useState<Record<string, string>>({});
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const topRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (!reveal) return;
+    if (reveal.to === "top") {
+      if (topRef.current && headingRef.current) revealTop(topRef.current, headingRef.current);
+    } else revealField(reveal.to.field);
+  }, [reveal]);
+
+  const revealNext = (to: Reveal["to"]) => setReveal((prev) => ({ to, n: (prev?.n ?? 0) + 1 }));
 
   const hasConsentPhase = consentForms.length > 0;
   const lastPhase = hasConsentPhase ? CONSENT_PHASE : TOTAL_STEPS;
@@ -145,6 +159,7 @@ export function IntakeWizard({
     const nextStep = step - 1;
     setSavingError(null);
     setStep(nextStep);
+    revealNext("top");
     startTransition(async () => {
       const res = await saveIntakeStepAction({
         token,
@@ -159,7 +174,8 @@ export function IntakeWizard({
 
   function showErrors(stepErrors: Record<string, string>, questions: ReadonlyArray<{ key: string }>) {
     setErrors(stepErrors);
-    revealFirstInvalid(questions.map((q) => q.key), stepErrors);
+    const key = firstInvalid(questions.map((q) => q.key), stepErrors);
+    if (key) revealNext({ field: key });
   }
 
   function firstIncompleteStep(): { stepId: number; stepErrors: Record<string, string>; questions: ReadonlyArray<{ key: string }> } | null {
@@ -201,7 +217,8 @@ export function IntakeWizard({
       );
       if (Object.keys(incomplete).length > 0) {
         setConsentErrors(incomplete);
-        revealFirstInvalid(consentForms.map((f) => f.templateId), incomplete, (id) => `consent-form-${id}`);
+        const id = firstInvalid(consentForms.map((f) => f.templateId), incomplete);
+        if (id) revealNext({ field: `consent-form-${id}` });
         return;
       }
       setConsentErrors({});
@@ -238,6 +255,7 @@ export function IntakeWizard({
         }
         setRevision(res.revision);
         setStep(nextStep);
+        revealNext("top");
       });
       return;
     }
@@ -246,11 +264,11 @@ export function IntakeWizard({
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div ref={topRef} data-intake-top className="flex scroll-mt-4 flex-col gap-6">
       <StepIndicator steps={INTAKE_STEPS} currentStep={step} showConsent={hasConsentPhase} />
 
       <div>
-        <h2 className="text-[24px] font-semibold leading-tight tracking-tight">
+        <h2 ref={headingRef} tabIndex={-1} className="text-[24px] font-semibold leading-tight tracking-tight focus:outline-none">
           {onConsentPhase ? "Consent forms" : current!.title}
         </h2>
         {onConsentPhase ? (
