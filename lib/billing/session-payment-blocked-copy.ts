@@ -6,7 +6,7 @@ const AUTH_OUT_OF_DATE = "The client's card authorization is out of date. Ask th
 const PLAIN: ReadonlyArray<[RegExp, (status: string) => string]> = [
   [/^Session is not linked to a confirmed appointment/, () => "This chart is not linked to an appointment. Check out from the appointment on the Dashboard or Calendar."],
   [/^Appointment is not completed \(current status: ([^)]*)\)/, (status) =>
-    status === "confirmed" ? "The visit is not finished yet. Use Checkout to finish it and take payment."
+    status === "confirmed" ? "The visit is not finished yet. Finish the visit to take payment."
       : status === "cancelled" ? "This appointment was cancelled, so there is nothing to check out."
       : status === "no_show" ? "This appointment was marked no-show, so there is nothing to check out."
       : "This appointment cannot be checked out. Open it from the Calendar to check its status."],

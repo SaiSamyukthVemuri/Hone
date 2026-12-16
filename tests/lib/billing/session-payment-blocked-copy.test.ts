@@ -8,7 +8,7 @@ describe("plainCardBlock", () => {
       ["Session is not linked to a confirmed appointment. Freeform-session payments are not supported in v1.",
         "This chart is not linked to an appointment. Check out from the appointment on the Dashboard or Calendar."],
       ["Appointment is not completed (current status: confirmed). Mark the appointment complete before preparing a session payment.",
-        "The visit is not finished yet. Use Checkout to finish it and take payment."],
+        "The visit is not finished yet. Finish the visit to take payment."],
       ["Appointment is not completed (current status: cancelled). Mark the appointment complete before preparing a session payment.",
         "This appointment was cancelled, so there is nothing to check out."],
       ["Appointment is not completed (current status: no_show). Mark the appointment complete before preparing a session payment.",
