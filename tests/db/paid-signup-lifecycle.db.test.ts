@@ -27,7 +27,7 @@ async function newUser() {
 const claim = async (user: string, plan: "solo" | "studio") =>
   (
     await adminQuery(
-      "select public.claim_hone_signup($1,$2,'Test studio','Test owner') as a",
+      "select public.claim_hone_signup($1,$2,'Test studio','Test owner','US') as a",
       [user, plan],
     )
   ).rows[0].a as { id?: string; state: string; plan?: string };
