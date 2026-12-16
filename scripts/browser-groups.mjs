@@ -282,6 +282,7 @@ export const PUBLIC_BOOKING_SPECS = [
   "onboarding.spec.ts",
   "perceived-speed.spec.ts",
   "portal-rollout.spec.ts",
+  "portal-session-identity.spec.ts",
   "portal-v6-booking-steps.spec.ts",
   "public-booking-after-staff-change.spec.ts",
   "public-booking-error-containment.spec.ts",

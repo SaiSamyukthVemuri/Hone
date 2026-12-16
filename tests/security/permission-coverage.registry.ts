@@ -672,6 +672,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/portal/logout/actions.ts": {
     portalLogoutAction: "not_staff(portal)",
+    portalSwitchAction: "not_staff(portal)",
   },
   "app/portal/payment-method-actions.ts": {
     createCardSetupIntentAction: "not_staff(portal)+admin",
