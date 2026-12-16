@@ -10,8 +10,17 @@ vi.mock("@/lib/supabase/server", () => ({
     return server.client;
   },
 }));
+const admin = vi.hoisted(() => ({ client: null as unknown, created: 0 }));
+vi.mock("@/lib/supabase/admin-server", () => ({
+  createAdminClient: () => {
+    admin.created += 1;
+    return admin.client;
+  },
+}));
 
 import {
+  EMAIL_SENTENCE_AWAITING_COPY_APPROVAL,
+  readClientLatestEmailDelivered,
   readClientSmsDeliveryFailure,
   readOwnerSmsDeliveryFailures,
   smsDeliveryNoticeText,
@@ -104,23 +113,85 @@ describe("owner read of SMS delivery failures", () => {
   });
 });
 
+function emailLedger(rows: Array<{ status: string }> | "error") {
+  const calls: Array<[string, ...unknown[]]> = [];
+  const query = {
+    select: (...a: unknown[]) => (calls.push(["select", ...a]), query),
+    eq: (...a: unknown[]) => (calls.push(["eq", ...a]), query),
+    order: (...a: unknown[]) => (calls.push(["order", ...a]), query),
+    limit: (...a: unknown[]) => (calls.push(["limit", ...a]), query),
+    then: (resolve: (v: unknown) => unknown) =>
+      resolve(rows === "error" ? { data: null, error: { code: "42501" } } : { data: rows, error: null }),
+  };
+  const from = vi.fn((table: string) => (calls.push(["from", table]), query));
+  return { client: { from }, calls, from };
+}
+
 describe("notice wording", () => {
-  it("says the text was not delivered, why, and that email still goes", () => {
-    expect(smsDeliveryNoticeText("us_carrier_blocked", true)).toBe(
-      "Text not delivered: US carrier blocked. This client gets email.",
+  it("ships with the email sentence off: the copy is the default sentence only", () => {
+    expect(EMAIL_SENTENCE_AWAITING_COPY_APPROVAL.approved).toBe(false);
+    expect(smsDeliveryNoticeText("us_carrier_blocked", { latestEmailDelivered: true })).toBe(
+      "Text not delivered: US carrier blocked.",
     );
-    expect(smsDeliveryNoticeText("not_delivered", true)).toBe("Text not delivered. This client gets email.");
-    expect(smsDeliveryNoticeText("us_carrier_blocked", false)).toBe(
-      "Text not delivered: US carrier blocked. Add an email so this client gets reminders.",
+    expect(smsDeliveryNoticeText("us_carrier_blocked", { latestEmailDelivered: false })).toBe(
+      "Text not delivered: US carrier blocked.",
     );
+    expect(smsDeliveryNoticeText("not_delivered", { latestEmailDelivered: true })).toBe("Text not delivered.");
+  });
+
+  it("approved and the latest email was delivered: adds the email sentence", () => {
+    expect(
+      smsDeliveryNoticeText("us_carrier_blocked", { latestEmailDelivered: true, emailSentenceApproved: true }),
+    ).toBe(`Text not delivered: US carrier blocked. ${EMAIL_SENTENCE_AWAITING_COPY_APPROVAL.text}`);
+  });
+
+  it("approved but the client's email is also failing: no email sentence", () => {
+    expect(
+      smsDeliveryNoticeText("us_carrier_blocked", { latestEmailDelivered: false, emailSentenceApproved: true }),
+    ).toBe("Text not delivered: US carrier blocked.");
+    expect(
+      smsDeliveryNoticeText("not_delivered", { latestEmailDelivered: false, emailSentenceApproved: true }),
+    ).toBe("Text not delivered.");
   });
 
   it("renders as a status line, and renders nothing when there is no failure", () => {
-    const html = renderToStaticMarkup(createElement(SmsDeliveryNotice, { failure: "us_carrier_blocked", clientHasEmail: true }));
+    const html = renderToStaticMarkup(
+      createElement(SmsDeliveryNotice, { failure: "us_carrier_blocked", latestEmailDelivered: true }),
+    );
     expect(html).toContain('role="status"');
-    expect(html).toContain("Text not delivered: US carrier blocked. This client gets email.");
-    expect(html).not.toMatch(/\bsent\b/i);
-    expect(renderToStaticMarkup(createElement(SmsDeliveryNotice, { failure: null, clientHasEmail: true }))).toBe("");
+    expect(html).toContain(">Text not delivered: US carrier blocked.</p>");
+    expect(html).not.toMatch(/email/i);
+    expect(renderToStaticMarkup(createElement(SmsDeliveryNotice, { failure: null, latestEmailDelivered: true }))).toBe("");
+  });
+});
+
+describe("latest email delivery for the client", () => {
+  const input = { studioId: STUDIO, clientId: "c", isOwner: true };
+
+  it("does not read the email ledger while the sentence awaits approval, or for a non-owner", async () => {
+    admin.client = emailLedger([{ status: "delivered" }]).client;
+    admin.created = 0;
+    expect(await readClientLatestEmailDelivered(input)).toBe(false);
+    expect(await readClientLatestEmailDelivered({ ...input, isOwner: false, emailSentenceApproved: true })).toBe(false);
+    expect(admin.created).toBe(0);
+  });
+
+  it("approved: true only when the client's most recent email is delivered, scoped to the studio and client", async () => {
+    const delivered = emailLedger([{ status: "delivered" }]);
+    admin.client = delivered.client;
+    expect(await readClientLatestEmailDelivered({ ...input, emailSentenceApproved: true })).toBe(true);
+    expect(delivered.calls).toContainEqual(["from", "email_outbound_messages"]);
+    expect(delivered.calls).toContainEqual(["eq", "studio_id", STUDIO]);
+    expect(delivered.calls).toContainEqual(["eq", "appointments.client_id", "c"]);
+    expect(delivered.calls).toContainEqual(["order", "claimed_at", { ascending: false }]);
+    expect(delivered.calls).toContainEqual(["limit", 1]);
+
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    for (const rows of [[{ status: "bounced" }], [{ status: "sent" }], [], "error" as const]) {
+      admin.client = emailLedger(rows).client;
+      expect(await readClientLatestEmailDelivered({ ...input, emailSentenceApproved: true })).toBe(false);
+    }
+    vi.restoreAllMocks();
   });
 });
 

@@ -64,7 +64,7 @@ import type {
   TreatmentPlan,
 } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
-import { readOwnerSmsDeliveryFailures } from "@/lib/sms/owner-delivery-notice";
+import { readClientLatestEmailDelivered, readOwnerSmsDeliveryFailures } from "@/lib/sms/owner-delivery-notice";
 import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 type ClientBriefing = Pick<
@@ -133,6 +133,9 @@ export default async function AppointmentDetailPage({
   }
 
   const smsFailuresRead = readOwnerSmsDeliveryFailures(supabase, { studioId: studio.id, isOwner });
+  const latestEmailDeliveredRead = data.client
+    ? readClientLatestEmailDelivered({ studioId: studio.id, clientId: data.client.id, isOwner })
+    : Promise.resolve(false);
 
   const clientWave = data.client
     ? (() => {
@@ -303,6 +306,7 @@ export default async function AppointmentDetailPage({
 
   const activePlans = treatmentPlans.filter((p) => p.status === "active");
   const smsFailure = (await smsFailuresRead).get(id) ?? null;
+  const latestEmailDelivered = await latestEmailDeliveredRead;
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);
 
   return (
@@ -331,7 +335,7 @@ export default async function AppointmentDetailPage({
         displayStatus={displayStatus}
       />
 
-      <SmsDeliveryNotice failure={smsFailure} clientHasEmail={Boolean(data.client?.email)} />
+      <SmsDeliveryNotice failure={smsFailure} latestEmailDelivered={latestEmailDelivered} />
 
       {data.client && data.service && (
         <div>
