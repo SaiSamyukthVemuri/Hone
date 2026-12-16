@@ -268,7 +268,8 @@ export default function PrivacyPolicyPage() {
           to get help, or email Hone support at support@hone.care. Reply <strong>STOP</strong> at any
           time to opt out. {PUBLIC_SMS_STOP_SCOPE} Email may still be used for
           appointment messages. See section 9 for what we keep so that we can
-          honour it.
+          honour it. If Hone records your opt-out only on a client or waitlist
+          record, the block lasts only while a matching opt-out remains on file.
         </li>
         <li>
           <strong>Not a condition of booking:</strong> the box is optional and
@@ -565,6 +566,18 @@ export default function PrivacyPolicyPage() {
         controller of the record.
       </P>
       <P>
+        <strong>Opt-outs on existing records.</strong> When you
+        reply STOP or ask us to stop texting in your own words, Hone marks
+        existing client and waitlist records that match your phone number.
+        If all matching records are permanently deleted, the block can be lost.
+        Before Hone saves replies separately, replying START does not restore
+        texts in Hone.
+      </P>
+      <P>
+        The following opt-out rules apply only to replies saved in a separate
+        record.
+      </P>
+      <P>
         <strong>Text-message opt-outs.</strong> When you reply STOP to a text
         from a studio that uses Hone, or send a clear request such as &ldquo;stop texting
         me&rdquo;, we keep a short record so that we keep honouring it: your
@@ -626,6 +639,12 @@ export default function PrivacyPolicyPage() {
         even when you ask us to delete your information. You can still email
         privacy@hone.care with questions about it. We keep only what we need to
         honour your opt-out.
+      </P>
+      <P>
+        <strong>Booking consent recorded by date only.</strong>
+        Your client record shows when you agreed to texts. It does not include
+        the exact wording or version of the question. The following description
+        applies only when Hone saves the wording with your agreement.
       </P>
       <P>
         <strong>Text-message consent.</strong> If you agree to appointment
