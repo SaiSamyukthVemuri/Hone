@@ -9,6 +9,7 @@ import { revalidatePath } from "next/cache";
 import { ensureCheckoutChart, type CheckoutChartResult } from "@/lib/billing/checkout-chart";
 import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
 import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import {
@@ -89,6 +90,7 @@ export async function getDashboardCheckoutQuoteAction(appointmentId: string) {
   return referenceCents === null ? null : {
     referenceCents,
     currency: jurisdiction.ok ? jurisdiction.jurisdiction.currency : null,
+    saleTax: await getAppointmentSaleTax(studio.id, appointmentId),
   };
 }
 
