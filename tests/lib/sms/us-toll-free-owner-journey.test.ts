@@ -371,6 +371,70 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
   });
 });
 
+describe("a toll-free number taken between the availability check and the purchase", () => {
+  const select = (phoneNumber: string) =>
+    pickerSelect(ctx(), { country: "US", areaCode: null, phoneNumber, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT });
+
+  async function twoCandidates(): Promise<[string, string]> {
+    const found = await pickerSearch(ctx(), { country: "US", areaCode: null });
+    if (!found.ok) throw new Error(found.reason);
+    return [found.candidates[0]!.phoneNumber, found.candidates[1]!.phoneNumber];
+  }
+
+  it("a definitive 'no longer available' releases the claim, says pick another, and the next pick buys exactly one number", async () => {
+    const [taken, next] = await twoCandidates();
+    provider.script.purchaseFails = "number_no_longer_available";
+
+    const first = await select(taken);
+    expect(first).toEqual({ ok: false, result: "refused", reason: "number_taken" });
+    expect(store.live(STUDIO)).toBeUndefined();
+    expect(store.rows).toHaveLength(1);
+    expect(store.rows[0]).toMatchObject({ status: "released", claimedPhoneNumber: taken, phoneNumberSid: null });
+
+    provider.script.purchaseFails = undefined;
+    const second = await select(next);
+    expect(second).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: next, adopted: false });
+    expect(provider.calls.purchase).toBe(2);
+    expect(provider.ownedNumbers()).toEqual([next]);
+    expect(store.live(STUDIO)).toMatchObject({ status: "awaiting_verification", claimedPhoneNumber: next, phoneNumber: next });
+    expect(store.rows.filter((r) => r.status !== "released")).toHaveLength(1);
+  });
+
+  it("an ambiguous purchase failure keeps the claim, and the retry finds and keeps the number it bought without buying again", async () => {
+    const [chosen, other] = await twoCandidates();
+    provider.script.purchaseThenLoseResponse = true;
+
+    const first = await select(chosen);
+    expect(first).toMatchObject({ ok: false, result: "failed", reason: "provider_timeout", mayOwnUnfinalizedResources: true });
+    expect(store.releaseCalls).toEqual([]);
+    const kept = store.live(STUDIO)!;
+    expect(kept).toMatchObject({ status: "error", claimedPhoneNumber: chosen });
+
+    expect(await select(other)).toMatchObject({ ok: false, result: "refused", reason: "number_mismatch" });
+
+    provider.script.purchaseThenLoseResponse = false;
+    const retry = await select(chosen);
+    expect(retry).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: chosen, adopted: true });
+    expect(provider.calls.purchase).toBe(1);
+    expect(provider.ownedNumbers()).toEqual([chosen]);
+    expect(store.live(STUDIO)).toMatchObject({ id: kept.id, claimKey: kept.claimKey, status: "awaiting_verification" });
+    expect(store.releaseCalls).toEqual([]);
+  });
+
+  it("a 5xx on the purchase keeps the claim too: no release is asked for and the same number is retried", async () => {
+    const [chosen] = await twoCandidates();
+    provider.script.purchaseFails = "provider_unavailable";
+
+    expect(await select(chosen)).toMatchObject({ ok: false, result: "failed", reason: "provider_unavailable" });
+    expect(store.releaseCalls).toEqual([]);
+    expect(store.live(STUDIO)).toMatchObject({ status: "error", claimedPhoneNumber: chosen });
+
+    provider.script.purchaseFails = undefined;
+    expect(await select(chosen)).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: chosen });
+    expect(provider.ownedNumbers()).toEqual([chosen]);
+  });
+});
+
 describe("pending or rejected means email only: email sending never reads the SMS sender", () => {
   it("no email sender imports anything from lib/sms", () => {
     const files = readdirSync("lib/email").filter((f) => f.endsWith(".ts"));
