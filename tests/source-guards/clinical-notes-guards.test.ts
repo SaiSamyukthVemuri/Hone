@@ -171,7 +171,8 @@ describe("surfaces + placement", () => {
     expect(set).toMatch(/value: "notes"/);
     expect(set).toMatch(/treatment: \{ tab: "notes" \}/);
     expect(set).toMatch(/consultation: \{ tab: "notes" \}/);
-    expect(read("app/(app)/clients/[id]/page.tsx")).toMatch(/activeTab === "notes" && clinicalNoteSections/);
+    const page = read("app/(app)/clients/[id]/page.tsx");
+    expect(page.slice(page.indexOf('{activeTab === "notes" && (')).match(/\{clinicalNoteSections && \(\s*<ClinicalNotesSection/)).not.toBeNull();
   });
 
   it("the section + summary + print components render note bodies as pre-wrapped text", () => {

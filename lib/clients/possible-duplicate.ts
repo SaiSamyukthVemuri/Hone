@@ -1,3 +1,4 @@
+import { clientDisplayName } from "@/lib/clients/identity";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeName } from "@/lib/import/quick-import";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
@@ -16,9 +17,9 @@ export type PossibleDuplicateCheck =
   | { kind: "match"; duplicates: PossibleDuplicate[] }
   | { kind: "unavailable"; code: string | null };
 
-type Candidate = { id: string; name: string; archived_at: string | null };
+type Candidate = { id: string; name: string; preferred_name: string | null; archived_at: string | null };
 
-const CANDIDATE_COLUMNS = "id, name, archived_at";
+const CANDIDATE_COLUMNS = "id, name, preferred_name, archived_at";
 const CANDIDATE_PAGE = 1000;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -52,7 +53,7 @@ async function readAllCandidates(
 }
 
 function asDuplicate(reason: PossibleDuplicateReason, c: Candidate): PossibleDuplicate {
-  return { reason, clientId: c.id, clientName: c.name, archived: c.archived_at != null };
+  return { reason, clientId: c.id, clientName: clientDisplayName(c), archived: c.archived_at != null };
 }
 
 export async function findPossibleDuplicateClient(

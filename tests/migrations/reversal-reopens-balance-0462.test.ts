@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 // 0462 (Sam, 12 Dec 2026; HON-128, HON-236; liability rule 12 Dec): SOURCE contract. Behaviour is proved on a real database by tests/db/reversal-reopens-balance-0462.db.test.ts.
 
@@ -19,10 +18,6 @@ describe("0462 is shaped like a sealed migration", () => {
       expect(f).toMatch(/^commit;$/m);
       expect(f.indexOf("begin;")).toBeLessThan(f.indexOf("set local lock_timeout = '5s'"));
     }
-  });
-  // The current maximum's own test may pin this; it is the one place, and it moves on with the next migration (CLAUDE.md section 2).
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0462")).toBe(true);
   });
   it("depends on nothing held: it names no tax object", () => {
     expect(UP).not.toMatch(/sale_tax|studio_tax|reversed_tax_cents|request_payment_refund|finish_payment_refund/);

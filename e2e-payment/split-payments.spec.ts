@@ -339,14 +339,15 @@ test("charge again after a full refund: a new $60 attempt, the refunded $225 row
   await modal.getByRole("button", { name: `Confirm Stripe charge · ${money(22500)}`, exact: true }).click();
   await expect.poll(async () => (await attempts()).map((a) => a.status), { timeout: 30_000 }).toEqual(["succeeded"]);
   const [first] = await attempts();
+  const firstRow = async () => (await adminQuery(`select to_jsonb(a) - 'updated_at' as r from public.payment_charge_attempts a where id = $1`, [first.id])).rows[0].r;
+  // The automatic receipt is claimed after the charge commits and is skipped once refund activity exists, so it must land before the refund.
+  await expect.poll(async () => (await firstRow()).receipt_status, { timeout: 30_000 }).toBe("sent");
   // The fake lane cannot answer a legacy full refund with the charge's currency, so Hone's own refund outcome is written as 0240's action_response branch writes it.
   await adminQuery(
     `update public.payment_charge_attempts set stripe_refund_id = $2, stripe_refund_status = 'succeeded', refund_status = 'succeeded',
        refund_amount_cents = amount_cents, refunded_at = now() where id = $1`,
     [first.id, `re_test_charge_again_${seed.scenario.runId}`],
   );
-  const firstRow = async () => (await adminQuery(`select to_jsonb(a) - 'updated_at' as r from public.payment_charge_attempts a where id = $1`, [first.id])).rows[0].r;
-  await expect.poll(async () => (await firstRow()).receipt_status, { timeout: 30_000 }).toBe("sent");
   const before = await firstRow();
   expect(before).toMatchObject({ status: "succeeded", refund_status: "succeeded", refund_amount_cents: 22500, visit_bill_id: null });
 

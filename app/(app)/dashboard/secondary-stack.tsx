@@ -252,18 +252,17 @@ function BirthdaysThisMonth({
     ...birthdays.filter((b) => b.day !== todayDay),
   ];
   const VISIBLE = 4;
-  const shown = ordered.slice(0, VISIBLE);
   const rest = ordered.slice(VISIBLE);
   const chip = (b: (typeof birthdays)[number]) => {
     const isToday = b.day === todayDay;
     return (
       <li
         key={b.id}
-        className={`flex min-w-0 max-w-full flex-wrap items-baseline gap-x-2 rounded-md border px-2.5 py-1 ${accent.card}`}
+        className={`flex min-w-0 max-w-full items-center gap-x-2 rounded-md border px-2.5 py-1 ${accent.card}`}
       >
         <Link
           href={`/clients/${b.id}?tab=personal`}
-          className="min-w-0 text-sm font-medium [overflow-wrap:anywhere] hover:underline"
+          className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere] hover:underline"
         >
           {b.name}
         </Link>
@@ -283,15 +282,20 @@ function BirthdaysThisMonth({
   return (
     <section data-testid="dashboard-birthdays" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-neutral-200 px-4 py-2.5 lg:-order-1 lg:col-span-2 dark:border-neutral-800">
       <h2 className="text-sm font-semibold">Birthdays this month</h2>
-      <ul className="flex flex-wrap gap-2">{shown.map(chip)}</ul>
       {rest.length > 0 && (
-        <details>
-          <summary className="cursor-pointer text-sm text-neutral-600 dark:text-neutral-400">
-            {rest.length} more this month
+        <details className="group peer ml-auto">
+          <summary aria-controls="dashboard-birthday-list" className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-surface-sunken focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
+            <span className="group-open:hidden">Show {rest.length} more</span>
+            <span className="hidden group-open:inline">Show fewer</span>
+            <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 fill-none stroke-current stroke-2 group-open:rotate-180 motion-safe:transition-transform motion-safe:duration-150">
+              <path d="m4 6 4 4 4-4" />
+            </svg>
           </summary>
-          <ul className="mt-2 flex flex-wrap gap-2">{rest.map(chip)}</ul>
         </details>
       )}
+      <ul id="dashboard-birthday-list" className="grid w-full min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2 [&>li:nth-child(n+5)]:hidden peer-open:[&>li:nth-child(n+5)]:flex">
+        {ordered.map(chip)}
+      </ul>
     </section>
   );
 }
@@ -313,7 +317,7 @@ const MONTH_NAMES: ReadonlyArray<string> = [
 
 function formatMonthDay(month: number, day: number): string {
   const name = MONTH_NAMES[month - 1] ?? "";
-  return `${name} ${day}`;
+  return `${name.slice(0, 3)} ${day}`;
 }
 
 type NeedsAttentionInputs = {

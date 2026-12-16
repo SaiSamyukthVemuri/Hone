@@ -240,7 +240,7 @@ export async function BookingView({
         {!admission.ok ? (
           <p className="max-w-2xl text-sm text-neutral-600">
             We couldn&rsquo;t check this setting just now, so it isn&rsquo;t shown.
-            Reload to try again &mdash; nothing has changed.
+            Reload to try again. Nothing has changed.
           </p>
         ) : (
           <form

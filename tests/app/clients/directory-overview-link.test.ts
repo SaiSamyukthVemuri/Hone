@@ -66,7 +66,7 @@ describe("directory interaction contract (HON-58)", () => {
 describe("empty states and the archived view (Insurance K5, K6)", () => {
   it("an empty last visit says only that nothing is recorded, and a studio date renders on the server", async () => {
     const { LastVisitText, lastVisitCell } = await import("@/app/(app)/clients/ClientsDirectory");
-    expect(renderToStaticMarkup(createElement(LastVisitText, { cell: { kind: "none" } }))).toContain("No recorded visit");
+    expect(renderToStaticMarkup(createElement(LastVisitText, { cell: { kind: "none" } }))).toContain("No visits");
     const cell = lastVisitCell(new Map([["c1", "2030-03-02T03:30:00Z"]]), "c1", "America/Los_Angeles");
     expect(renderToStaticMarkup(createElement(LastVisitText, { cell }))).toContain(">Mar 1, 2030</time>");
   });

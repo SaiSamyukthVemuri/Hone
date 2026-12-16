@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 const DIR = path.join(process.cwd(), "app/(app)/financials/analytics");
 const read = (f: string) => readFileSync(path.join(DIR, f), "utf8");
-const SCREENS = ["overview-screen.tsx", "clients-screen.tsx", "waitlist-screen.tsx"];
+const SCREENS = ["overview-screen.tsx", "clients-screen.tsx", "waitlist-screen.tsx", "analytics-tabs.tsx"];
 describe("HON-109 analytics controls acknowledge a press", () => {
   for (const file of SCREENS) {
     it(`${file}: no plain navigating anchor and no native GET form`, () => {

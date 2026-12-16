@@ -240,6 +240,15 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/dashboard/prep-memory/route.ts": {
     GET: "staff",
   },
+  "app/(app)/clients/[id]/receipts/[attemptId]/download/route.ts": {
+    GET: "owner(self)",
+  },
+  "app/(app)/clients/[id]/receipts/recorded/[source]/[paymentId]/download/route.ts": {
+    GET: "owner(self)",
+  },
+  "app/(app)/clients/[id]/receipts/download/route.ts": {
+    POST: "owner(self)",
+  },
   "app/(app)/financials/analytics/clients/export.csv/route.ts": {
     GET: "owner(self)",
   },
@@ -275,6 +284,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     getDashboardCheckoutQuoteAction: "owner(self)",
     getDashboardCheckoutStateAction: "owner(self)",
     getQuickCheckoutContextAction: "owner(self)",
+    openCheckoutChartAction: "owner(self)",
   },
   "app/(app)/records/actions.ts": {
     addSterileItemRecordAction: "staff",
