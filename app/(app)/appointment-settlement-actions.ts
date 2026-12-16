@@ -4,7 +4,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
-import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
+import { getAppointmentSettlements, resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { safeLog } from "@/lib/logging/safe-log";
 import {
@@ -236,6 +236,15 @@ export async function waiveAppointmentFeeAction(
   const code = readCode(data);
   if (!code) return { ok: false, code: "unavailable", message: NOT_AUTHORIZED };
   if (code === "recorded" || code === "already_settled") {
+    if (code === "already_settled") {
+      const load = await getAppointmentSettlements(studioId, [appointmentId], isOwner).catch(() => ({ ok: false } as const));
+      const existing = load.ok ? load.byAppointmentId.get(appointmentId) : undefined;
+      if (!existing || existing.id !== readId(data) || existing.method !== "waived" || existing.amountCents !== amountCents ||
+          (adjustment && existing.quotedAmountCents !== adjustment.p_final_fee_cents)) {
+        await refresh();
+        return failure("already_settled");
+      }
+    }
     await refresh();
     return {
       ok: true,
@@ -245,6 +254,92 @@ export async function waiveAppointmentFeeAction(
     };
   }
   return failure(code);
+}
+
+type FinishVisitAndWaiveResult =
+  | { ok: true; message: string }
+  | { ok: false; error: string; completed?: boolean };
+
+export async function finishVisitAndWaiveFeeAction(formData: FormData): Promise<FinishVisitAndWaiveResult> {
+  let studioId: string;
+  let timezone: string;
+  let isOwner: boolean;
+  try {
+    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+    if (!practitioner.active || practitioner.role !== "owner") {
+      return { ok: false, error: SETTLEMENT_RESULT_MESSAGE.owner_only };
+    }
+    isOwner = practitioner.role === "owner";
+    studioId = studio.id;
+    timezone = studio.timezone;
+  } catch {
+    return { ok: false, error: NOT_AUTHORIZED };
+  }
+
+  const rawId = formData.get("appointment_id");
+  const appointmentId = typeof rawId === "string" ? rawId.trim() : "";
+  const amountCents = parseAmountCents(formData.get("amount_cents"));
+  const adjustment = readFeeAdjustment(formData);
+  if (!appointmentId || !adjustment || adjustment === "invalid" || "unchanged" in adjustment ||
+      adjustment.p_final_fee_cents !== 0 || amountCents !== adjustment.p_reference_fee_cents ||
+      (formData.has("note") && parseNote(formData.get("note")) === null)) {
+    return { ok: false, error: "Enter a valid booked fee and a reason for the fee waiver." };
+  }
+
+  let completed = false;
+  try {
+    const supabase = await createClient();
+    async function readStatus() {
+      const { data, error } = await supabase.from("appointments").select("status")
+        .eq("studio_id", studioId).eq("id", appointmentId).maybeSingle();
+      return error ? null : data?.status ?? null;
+    }
+    const status = await readStatus();
+    completed = status === "completed";
+    if (!completed) {
+      if (status !== "confirmed") return { ok: false, error: "This appointment cannot be completed. Refresh checkout and try again." };
+      if (await staleSeenFee(adjustment.p_reference_fee_cents, studioId, appointmentId, timezone, isOwner)) {
+        return { ok: false, error: SETTLEMENT_RESULT_MESSAGE.fee_changed };
+      }
+      const { getAppointmentPaymentStates, isBilledVisit } = await import("@/lib/billing/appointment-payment-state");
+      const states = await getAppointmentPaymentStates(studioId, [appointmentId], timezone, isOwner);
+      const state = states.get(appointmentId);
+      if (isBilledVisit(states, appointmentId) || (state !== "chargeable" && state !== "no_session")) {
+        return { ok: false, error: "This visit's payment status changed or could not be confirmed. Reopen checkout to review it." };
+      }
+
+      const { markAppointmentCompleteAction } = await import("@/app/(app)/calendar/actions");
+      const completeForm = new FormData();
+      completeForm.set("appointment_id", appointmentId);
+      try {
+        const result = await markAppointmentCompleteAction(completeForm);
+        completed = result.ok || await readStatus() === "completed";
+        if (!completed) return { ok: false, error: result.ok ? "Could not confirm completion." : result.error };
+      } catch {
+        completed = await readStatus() === "completed";
+        if (!completed) return { ok: false, error: "Visit completion could not be confirmed. Reopen checkout before trying again." };
+      }
+    }
+
+    const waiverForm = new FormData();
+    waiverForm.set("appointment_id", appointmentId);
+    waiverForm.set("amount_cents", String(amountCents));
+    waiverForm.set("reference_fee_cents", String(adjustment.p_reference_fee_cents));
+    waiverForm.set("final_fee_cents", String(adjustment.p_final_fee_cents));
+    waiverForm.set("fee_adjustment_reason", adjustment.p_fee_adjustment_reason);
+    const note = parseNote(formData.get("note"));
+    if (note !== null) waiverForm.set("note", note);
+    const waiver = await waiveAppointmentFeeAction(waiverForm);
+    if (!waiver.ok) {
+      await refresh();
+      return { ok: false, completed: true, error: `Visit completed, but the fee waiver was not recorded. ${waiver.message}` };
+    }
+    return { ok: true, message: "Visit completed and fee waived." };
+  } catch {
+    return completed
+      ? { ok: false, completed: true, error: "Visit completed, but the fee waiver could not be confirmed. Reopen checkout before trying again." }
+      : { ok: false, error: "Visit completion could not be confirmed. Reopen checkout before trying again." };
+  }
 }
 
 export async function supersedeAppointmentSettlementAction(
