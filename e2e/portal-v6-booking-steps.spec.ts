@@ -97,7 +97,7 @@ test.describe("Portal V6 booking steps", () => {
       await page.getByLabel(/My health information is accurate/).check();
       const policy = page.getByLabel(/booking policy/);
       if (await policy.count()) await policy.check();
-      await page.getByLabel("Type your name to sign").fill("E2E Steps Client");
+      await expect(page.getByLabel("Type your name to sign")).toHaveCount(0);
       const note = "Please treat my chin and upper lip.";
       await page.getByRole("textbox", { name: "Note for your practitioner (optional)" }).fill(note);
       let confirmationRequests = 0;
@@ -105,7 +105,7 @@ test.describe("Portal V6 booking steps", () => {
         if (request.method() === "POST" && new URL(request.url()).pathname === `/book/${seed.slug}/visit/finish`
           && request.headers()["next-action"]) confirmationRequests++;
       });
-      await page.getByRole("button", { name: "Sign & confirm booking" }).click();
+      await page.getByRole("button", { name: "Confirm booking" }).click();
       try {
         await expect(page.getByRole("heading", { name: "You're booked." })).toBeVisible({ timeout: 20_000 });
       } catch (error) {
@@ -150,7 +150,7 @@ test.describe("Portal V6 booking steps", () => {
     await expect(page.getByRole("heading", { name: "Your intake" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Review & sign" })).toHaveCount(0);
     await expect(page.getByText("Step 1 of 2")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Sign & confirm booking" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Confirm booking" })).toHaveCount(0);
     expect(await sql(`select 1 from public.appointments where client_id = $1`, [clientId])).toEqual([]);
   });
 
@@ -213,8 +213,10 @@ test.describe("Portal V6 first visit acceptance (HON-142 fixes 1-6)", () => {
       await expect(page.locator("#first-visit-phone")).toHaveAttribute("aria-required", "true");
       await page.locator("#first-visit-name").fill(name);
       await page.locator("#first-visit-phone").fill("12");
-      await expect(page.getByText("Synthetic treatment consent")).toHaveCount(0);
-      await expect(page.locator("#first-visit-signature")).toHaveCount(0);
+      // P3: the studio's forms and policy are agreed and signed once here, before the intake.
+      await expect(page.getByText("Synthetic treatment consent")).toBeVisible();
+      await expect(page.getByText("Booking policy")).toBeVisible();
+      await expect(page.locator("#first-visit-signature-hint")).toContainText("This is your only signature");
       await page.getByRole("button", { name: "Continue to intake" }).click();
       await expect(page.locator("#first-visit-email-error")).toHaveText("Enter your email address.");
       await expect(page.locator("#first-visit-phone-error")).toHaveText("Enter a phone number with at least 7 digits.");
@@ -224,6 +226,9 @@ test.describe("Portal V6 first visit acceptance (HON-142 fixes 1-6)", () => {
       await page.screenshot({ path: testInfo.outputPath(`first-visit-details-${vp.name}.png`), fullPage: true });
       await page.locator("#first-visit-email").fill(email);
       await page.locator("#first-visit-phone").fill("4165550142");
+      await page.locator(`#first-visit-agree-${consent.id}`).check();
+      await page.locator("#first-visit-policy").check();
+      await page.locator("#first-visit-signature").fill(name);
       await page.getByRole("button", { name: "Continue to intake" }).click();
       await expect(page).toHaveURL(/\/visit\/finish\?hold=/, { timeout: 20_000 });
       const clients = await sql<{ id: string }>(`select id from public.clients where studio_id = $1 and normalized_email = $2`, [seed.studioId, email]);
@@ -263,35 +268,34 @@ test.describe("Portal V6 first visit acceptance (HON-142 fixes 1-6)", () => {
       await page.getByRole("button", { name: "Continue to review" }).click();
       await expect(page.getByRole("heading", { name: "Review & sign" })).toBeVisible();
 
-      // Fix 2 on the review: the first unchecked form takes focus.
-      await page.getByRole("button", { name: "Confirm appointment" }).click();
-      await expect(page.locator(`#finish-agree-${consent.id}-error`)).toBeVisible();
-      await expect(page.locator(`#finish-agree-${consent.id}`)).toBeFocused();
-      await expect(page.locator("#finish-signature-error")).toBeVisible();
+      // P3: nothing is signed twice; the intake's own acknowledgement confirms the answers are accurate.
+      await expect(page.locator("#finish-signature")).toHaveCount(0);
+      await expect(page.locator(`#finish-agree-${consent.id}`)).toHaveCount(0);
+      await expect(page.locator("#finish-policy")).toHaveCount(0);
+      await expect(page.locator("#finish-accuracy")).toHaveCount(0);
       await page.screenshot({ path: testInfo.outputPath(`first-visit-review-${vp.name}.png`), fullPage: true });
 
       // Fix 4: one place for communication choices, referral asked once.
       const preferences = page.getByTestId("communication-preferences");
       await expect(preferences.getByRole("checkbox", { name: /Text me appointment/ })).toBeVisible();
       await expect(page.locator("select[name=referral_source]")).toHaveCount(1);
-      await page.locator(`#finish-agree-${consent.id}`).check();
-      await page.locator("#finish-policy").check();
       await preferences.getByRole("checkbox", { name: /Text me appointment/ }).check();
       await page.locator("select[name=referral_source]").selectOption("instagram");
-      await page.locator("#finish-signature").fill(name);
       const mark = markResendLedger();
       await page.getByRole("button", { name: "Confirm appointment" }).click();
       await expect(page.getByRole("heading", { name: "You're booked." })).toBeVisible({ timeout: 20_000 });
       await noSideways(page);
       await page.screenshot({ path: testInfo.outputPath(`first-visit-booked-${vp.name}.png`), fullPage: true });
 
-      // Fix 5: one signature, one record per form at its own version; nothing else was signed.
-      const signatures = await sql<{ template_id: string; template_version: number; signature_name: string; response: string }>(
-        `select template_id, template_version, signature_name, response from public.client_consent_signatures where client_id = $1`, [clientId]);
-      expect(signatures).toEqual([{ template_id: consent.id, template_version: consent.version, signature_name: name, response: "accepted" }]);
-      const [intake] = await sql<{ status: string; responses: Record<string, unknown> }>(
-        `select status, responses from public.client_intake_forms where client_id = $1 and deleted_at is null`, [clientId]);
+      // Fix 5: one signature, one record per form at its own version, signed before the intake answers were submitted.
+      const signatures = await sql<{ template_id: string; template_version: number; signature_name: string; response: string; signed_at: string }>(
+        `select template_id, template_version, signature_name, response, signed_at from public.client_consent_signatures where client_id = $1`, [clientId]);
+      expect(signatures.map((row) => ({ ...row, signed_at: undefined }))).toEqual([{ template_id: consent.id, template_version: consent.version, signature_name: name, response: "accepted", signed_at: undefined }]);
+      const [intake] = await sql<{ status: string; responses: Record<string, unknown>; submitted_at: string }>(
+        `select status, responses, submitted_at from public.client_intake_forms where client_id = $1 and deleted_at is null`, [clientId]);
       expect(intake!.status).toBe("submitted");
+      expect(intake!.responses.ack_accurate).toBe(true);
+      expect(new Date(signatures[0]!.signed_at).getTime()).toBeLessThan(new Date(intake!.submitted_at).getTime());
       expect(intake!.responses).toMatchObject({ legal_name: name, email, phone: "4165550142", referral_source: "Instagram", date_of_birth: "1990-01-01" });
       expect(await sql(
         `select a.status, a.referral_source, c.sms_consent_at is not null as sms, b.marketing_analytics_consent as marketing
@@ -323,7 +327,7 @@ test.describe("Portal V6 first visit acceptance (HON-142 fixes 1-6)", () => {
     });
   }
 
-  test("with a card to save, the booking page asks only for the card authorization signature", async ({ page }) => {
+  test("with a card to save, the booking page signs the card authorization, forms and policy with one signature", async ({ page }) => {
     const seed = await seedE2eStudio();
     await sql(`update public.studios set booking_steps_v6_enabled = true, booking_card_policy = 'required',
                  cancellation_policy_text = 'Synthetic cancellation policy.' where id = $1`, [seed.studioId]);
@@ -336,9 +340,9 @@ test.describe("Portal V6 first visit acceptance (HON-142 fixes 1-6)", () => {
     await expect(firstTime).toBeVisible({ timeout: 20_000 });
     await firstTime.click();
     await expect(page.getByText("Card authorization", { exact: true })).toBeVisible();
-    await expect(page.getByText("Synthetic treatment consent")).toHaveCount(0);
-    await expect(page.getByText("Booking policy")).toHaveCount(0);
-    await expect(page.getByLabel("Type your name to authorize your card")).toBeVisible();
-    await expect(page.getByText("This signature covers the card authorization only.", { exact: false })).toBeVisible();
+    await expect(page.getByText("Synthetic treatment consent")).toBeVisible();
+    await expect(page.getByText("Booking policy")).toBeVisible();
+    await expect(page.getByLabel("Type your name to sign")).toHaveCount(1);
+    await expect(page.locator("#first-visit-signature-hint")).toContainText("This is your only signature");
   });
 });
