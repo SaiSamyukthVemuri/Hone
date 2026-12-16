@@ -1,4 +1,4 @@
-import { PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
+import { planPriceLabel, PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
 
 export const STUDIO_WELCOME_SUPPORT_EMAIL = "hello@hone.care";
 
@@ -41,7 +41,7 @@ export function buildStudioWelcomeEmail(params: StudioWelcomeParams): StudioWelc
     ? `${greeting}Hone has set up ${studio} for you. Accept your invitation to join it as the owner: sign in with this email address, then confirm Hone's current Terms of Service and Privacy Policy.`
     : `${greeting}${studio} is ready on Hone. Sign in to finish setting it up: your studio details, services, hours and booking page.`;
   const planLine = plan
-    ? `Plan: ${plan.label}${params.paid ? `, US$${plan.unitAmount / 100} a month` : ""} (${teamAllowance(plan.key)}).`
+    ? `Plan: ${plan.label}${params.paid ? `, ${planPriceLabel(plan.key)}` : ""} (${teamAllowance(plan.key)}).`
     : null;
   const cta = params.invited ? "Accept your invitation" : "Finish setting up";
   const support = `Questions? Email ${STUDIO_WELCOME_SUPPORT_EMAIL}.`;

@@ -1,6 +1,6 @@
 import { escapeHtml } from "@/lib/email/escape-html";
 import type { SignupAlertMessage, SignupAlertSummary } from "@/lib/platform-alerts/signup-alert";
-import { PLANS, parsePlanKey } from "./plans";
+import { PLANS, parsePlanKey, subscriptionMoney } from "./plans";
 import type { PaidInvoiceCommand } from "./paid-signup";
 
 export type PaidSignupAlertClaim = { attempt: string; studio: string; plan: string; created: string };
@@ -18,7 +18,7 @@ export type PaidSignupAlertDrain = "settled" | "retry" | "none";
 export function renderPaidStudioAlert(alert: { plan: string; created: string }, origin: string): Required<SignupAlertMessage> {
   const key = parsePlanKey(alert.plan);
   const plan = key ? PLANS[key] : null;
-  const amount = plan ? `$${(plan.unitAmount / 100).toFixed(2)} USD per month` : "amount unavailable";
+  const amount = plan ? `${subscriptionMoney(plan.unitAmount)} per month` : "amount unavailable";
   const created = new Date(alert.created).toISOString();
   let base = origin;
   while (base.endsWith("/")) base = base.slice(0, -1);

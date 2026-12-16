@@ -2,7 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { startOwnerSignIn, confirmOwnerCode } from "./actions";
-import { PLAN_KEYS, PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
+import { PLAN_KEYS, planPriceLabel, PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
 
 export function SignupForm({
   plan: initialPlan,
@@ -56,7 +56,7 @@ export function SignupForm({
       {starting && plan && !choosing && (
         <div>
           <strong>
-            {PLANS[plan].label} · US${PLANS[plan].unitAmount / 100}/month
+            {PLANS[plan].label} · {planPriceLabel(plan)}
           </strong>
           <p>{teamAllowance(plan)}</p>
           <button
@@ -88,7 +88,7 @@ export function SignupForm({
               />
               <span>
                 <strong>
-                  {PLANS[key].label} · US${PLANS[key].unitAmount / 100}/month
+                  {PLANS[key].label} · {planPriceLabel(key)}
                 </strong>
                 <span className="block text-sm">{teamAllowance(key)}</span>
               </span>

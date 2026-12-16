@@ -3,7 +3,8 @@
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
-import type { InvoicePage, InvoiceRow } from "@/lib/subscriptions/billing-overview";
+import type { InvoicePage } from "@/lib/subscriptions/billing-overview";
+import { subscriptionMoney } from "@/lib/subscriptions/plans";
 import { loadOlderInvoices } from "./actions";
 
 const statuses = {
@@ -11,13 +12,6 @@ const statuses = {
   void: ["Void", "neutral"], uncollectible: ["Uncollectible", "neutral"],
 } as const;
 const linkStyle = "inline-flex min-h-11 items-center text-sm font-medium underline decoration-line-strong underline-offset-4 hover:decoration-current";
-
-function invoiceAmount(row: InvoiceRow) {
-  const currency = row.currency.toUpperCase();
-  const money = new Intl.NumberFormat("en-US", { style: "currency", currency });
-  const digits = money.resolvedOptions().maximumFractionDigits ?? 2;
-  return (currency === "USD" ? "US" : "") + money.format(row.total / 10 ** digits);
-}
 
 export function InvoiceHistory({ initial, studioId, timezone }: {
   initial: InvoicePage; studioId: string; timezone: string;
@@ -54,7 +48,7 @@ export function InvoiceHistory({ initial, studioId, timezone }: {
         <tbody className="divide-y divide-line">{rows.map(row => {
           const [label, tone] = statuses[row.status];
           const date = formatter.format(row.date * 1000);
-          const amount = invoiceAmount(row);
+          const amount = subscriptionMoney(row.total, row.currency);
           return <tr key={row.id}>
             <td className="px-2.5 py-3 sm:px-4"><time dateTime={new Date(row.date * 1000).toISOString()}>{date}</time>
               <span className="mt-1 block text-xs text-fg-muted sm:hidden">{amount}</span></td>
