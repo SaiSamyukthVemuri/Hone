@@ -3,8 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const fake = vi.hoisted(() => ({ refresh: vi.fn(), reschedule: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: fake.refresh }) }));
+const fake = vi.hoisted(() => ({ reschedule: vi.fn() }));
 vi.mock("@/app/reschedule/[token]/actions", () => ({
   fetchRescheduleSlotsAction: async () => ({ ok: true, slots: [{ start: "2030-01-08T15:00:00.000Z", end: "2030-01-08T15:30:00.000Z", startLabel: "10:00 AM" }] }),
   fetchNextAvailableDateForRescheduleAction: async () => ({ ok: true, date: null }),
@@ -18,7 +17,6 @@ let host: HTMLElement;
 let root: Root;
 
 beforeEach(async () => {
-  fake.refresh.mockReset();
   fake.reschedule.mockReset();
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -45,18 +43,19 @@ it("offers Cancel back to the appointment details before anything is submitted",
   expect(fake.reschedule).not.toHaveBeenCalled();
 });
 
-it("keeps Cancel after a failed attempt and does not refresh the portal", async () => {
+it("keeps Cancel after a failed attempt", async () => {
   fake.reschedule.mockResolvedValueOnce({ ok: false, error: "That time is no longer available. Please choose another time.", code: "slot_taken" });
   await pickAndConfirm();
   expect(host.textContent).toContain("That time is no longer available");
   expect(link("Cancel")?.getAttribute("href")).toBe("/manage/tok");
-  expect(fake.refresh).not.toHaveBeenCalled();
 });
 
-it("refreshes upcoming appointments right after a successful move", async () => {
+// The reschedule page must not refresh itself after success: the original token
+// no longer qualifies, so a refresh replaces this screen with "link can't be used".
+// The portal is revalidated on the server instead (revalidatePath("/portal")).
+it("keeps the success screen and links to the refreshed appointments", async () => {
   fake.reschedule.mockResolvedValueOnce({ ok: true, newAppointmentId: "new", manageUrl: "/manage/next", confirmationEmailStatus: "sent" });
   await pickAndConfirm();
   expect(host.textContent).toContain("You’re rescheduled.");
-  expect(fake.refresh).toHaveBeenCalledTimes(1);
   expect(link("View my appointments")?.getAttribute("href")).toBe("/portal?view=appointments");
 });

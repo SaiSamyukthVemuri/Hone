@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import {
   fetchNextAvailableDateForRescheduleAction,
   fetchRescheduleSlotsAction,
@@ -95,7 +94,6 @@ export function RescheduleForm({
   requiresAcknowledgement,
   presentedPolicyHash,
 }: Props) {
-  const router = useRouter();
   const detailsHref = `/manage/${encodeURIComponent(token)}`;
   const horizon = horizonInStudio(
     studioTimezone,
@@ -196,7 +194,6 @@ export function RescheduleForm({
         manageUrl: r.manageUrl,
         emailStatus: r.confirmationEmailStatus,
       });
-      router.refresh();
     });
   }
 

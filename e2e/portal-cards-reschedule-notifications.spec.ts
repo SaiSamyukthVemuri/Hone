@@ -150,16 +150,18 @@ test.describe("HON-142 P6 rescheduling", () => {
       await pickSlotAfterOriginal(page);
       await noSideways(page);
       await shot(page, `p6-picked-${vp.name}`);
-      await page.getByRole("link", { name: "Cancel" }).click();
+      await page.getByRole("link", { name: "Cancel", exact: true }).click();
       await expect(page).toHaveURL(detailsUrl);
       expect(await appointment(appointmentId)).toEqual(original);
 
       await page.getByRole("link", { name: "Reschedule appointment" }).click();
-      await page.getByRole("link", { name: "Back" }).click();
+      await expect(page.getByRole("heading", { name: "Reschedule appointment" })).toBeVisible();
+      await page.getByRole("link", { name: "Back", exact: true }).click();
       await expect(page).toHaveURL(detailsUrl);
       expect(await appointment(appointmentId)).toEqual(original);
 
       await page.getByRole("link", { name: "Reschedule appointment" }).click();
+      await expect(page.getByRole("heading", { name: "Reschedule appointment" })).toBeVisible();
       const picked = await pickSlotAfterOriginal(page);
       const day = await page.locator('input[type="date"]').inputValue();
       // Another booking takes the picked time while the client is deciding.
@@ -222,6 +224,7 @@ test.describe("HON-142 P7 notification preferences", () => {
       await expect(page.locator('[data-reminder="email_2h"]').getByRole("checkbox")).toBeChecked({ checked: !initial });
 
       await page.getByRole("button", { name: "Sign out" }).click();
+      await expect(page).toHaveURL(/\/portal\/login/);
       await signIn(page, seed.studioId, clientId);
       await page.goto("/portal?view=notifications");
       await expect(page.locator('[data-reminder="email_2h"]').getByRole("checkbox")).toBeChecked({ checked: !initial });
