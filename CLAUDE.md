@@ -559,14 +559,3 @@ never a blanket reset or email-domain deletion.
 ## Agent instructions
 
 @AGENTS.md
-
-## Webhook output and handoffs
-
-Never return raw webhook destinations, headers, environment dumps or provider
-errors to a tool transcript, log, screenshot or engineering handoff.
-Pipe webhook inventory JSON directly into node scripts/webhook-summary.mjs
-within one shell call with tracing off, pipefail on and provider stderr
-suppressed. Check exit status and pagination. Use only the summary in handoffs.
-For connectors, project the same allowlisted fields before emitting anything.
-If raw output would be captured first, skip that path. Never pass credentials
-as command arguments.

@@ -1,5 +1,5 @@
-import { containsWebhookSecret } from "@/lib/logging/webhook-secret";
 import "server-only";
+import { redactCredentials } from "@/lib/logging/webhook-secret";
 import { safeLog } from "@/lib/logging/safe-log";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { routeOperatorOnly } from "@/lib/ops/operator-only";
@@ -59,7 +59,7 @@ export async function recordOpsAlertDurably(
 ): Promise<boolean> {
   const signal = opts.signal ?? null;
   let persisted = false;
-  const route = input.route && containsWebhookSecret(input.route) ? null : input.route ?? null;
+  const route = input.route == null ? null : redactCredentials(input.route);
   const redacted = redactSafeDetails(input.safeDetails);
   const message = truncate(
     redactOpsAlertMessage(input.message),

@@ -1,4 +1,4 @@
-// Only emit fixed labels and booleans. Never echo input or parsing errors.
+// Security: emit fixed labels and booleans only; never echo input or parse errors.
 import { readFileSync } from "node:fs";
 
 try {
