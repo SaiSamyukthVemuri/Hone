@@ -122,6 +122,7 @@ describe("census integrity — every audited control is still real", () => {
       "/settings/forms/postcare",
       "/settings/forms/cancellation-policy",
       "/settings/payments/setup",
+      "/settings/payments/taxes",
       "/settings/payments/card-on-file",
       "/settings/payments/fees",
       "/settings/integrations/google-calendar",

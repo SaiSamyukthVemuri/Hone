@@ -60,6 +60,8 @@ begin
   if public.appointment_has_live_card_money(p_studio_id, p_appointment_id, coalesce(p_livemode, true)) then
     return query select 'card_payment_exists'::text, null::uuid, null::integer, null::text; return;
   end if;
+  -- A card payment already PREPARED the old way (a 'ready' attempt, no bill) could still be charged on top of split tenders, so the visit is refused a
+  -- bill until that attempt is finished or cancelled.
   if exists (
     select 1 from public.payment_charge_attempts a
       left join public.sessions s on s.id = a.session_id and s.studio_id = a.studio_id
@@ -117,6 +119,9 @@ begin
     return query select 'invalid_input'::text, null::uuid, null::timestamptz;
     return;
   end if;
+
+  -- The closed vocabulary MINUS waived. Stated positively so a future value
+  -- added to the CHECK does not silently become practitioner-recordable.
   if p_method is null or p_method not in (
        'paid_cash', 'paid_e_transfer', 'paid_other_external', 'still_owes'
      ) then
@@ -127,6 +132,7 @@ begin
     return query select 'invalid_input'::text, null::uuid, null::timestamptz;
     return;
   end if;
+
   if p_amount_cents is null
      or p_amount_cents < 0
      or p_amount_cents > 200000
@@ -134,11 +140,22 @@ begin
     return query select 'invalid_input'::text, null::uuid, null::timestamptz;
     return;
   end if;
+
+  -- THE TRUST BOUNDARY. Raises for a non-member / inactive caller with a
+  -- mapped safe message, exactly as every other 0167/0181 command does.
   v_practitioner := public.session_actor_practitioner(p_studio_id);
+
+  -- HON-44 (Sam decision 12): recording what a client paid is a financial act and
+  -- is OWNER-ONLY. Decided before the appointment is looked at, so a
+  -- non-owner learns nothing about it. Same closed code the waived path uses.
   if not public.is_studio_owner(p_studio_id) then
     return query select 'owner_only'::text, null::uuid, null::timestamptz;
     return;
   end if;
+
+  -- The appointment is scoped by BOTH id and studio, so a forged or borrowed
+  -- id from another tenant is NOT FOUND rather than FORBIDDEN: the caller
+  -- learns nothing about whether it exists elsewhere.
   select a.status into v_status
     from public.appointments a
    where a.id = p_appointment_id
@@ -147,11 +164,42 @@ begin
     return query select 'not_found'::text, null::uuid, null::timestamptz;
     return;
   end if;
+
+  -- A disposition is a fact about a visit that HAPPENED. Recording one against
+  -- a cancelled or no-show appointment would put revenue against a visit the
+  -- calendar says did not occur; those have their own fee reasons in the
+  -- charge ledger.
   if v_status is distinct from 'completed' then
     return query select 'not_completed'::text, null::uuid, null::timestamptz;
     return;
   end if;
+
+  -- SERIALIZE THE DECISION BEFORE LOOKING AT IT. Taken AFTER authority is
+  -- proven, so an unauthenticated or cross-tenant caller can never make the
+  -- database take a lock on its behalf. Released automatically at commit.
   perform pg_advisory_xact_lock(public.appointment_settlement_lock_key(p_appointment_id));
+
+  -- ---------------------------------------------------------------------
+  -- SIDE-EFFECT ORDERING. EVERY REFUSAL IS DECIDED BEFORE ANYTHING IS WRITTEN.
+  --
+  -- The first draft retired the prepared card attempt and only then asked
+  -- whether the settlement could be recorded. A refusal below is a plain
+  -- `return query` — a NORMAL RETURN, which COMMITS — so a practitioner could
+  -- be told `card_payment_exists` or `already_settled` while her prepared
+  -- charge had already been silently cancelled. Reachable in ordinary use:
+  -- payment_charge_attempts_active_session_payment_uniq is scoped to
+  -- (session_id, stripe_livemode), so one appointment can legitimately carry a
+  -- ready attempt on one session and a pending_stripe or succeeded attempt on
+  -- another, or across two modes.
+  --
+  -- So retirement is now the LAST thing before the insert, and every refusal
+  -- happens above it. A refused settlement mutates ZERO payment-charge rows.
+  -- If the insert itself raises, the transaction rolls back and the retirement
+  -- goes with it.
+  -- ---------------------------------------------------------------------
+  -- 1. IS THIS VISIT ALREADY SETTLED? Asked directly rather than inferred from
+  --    a unique-index conflict after the fact, because by then the retirement
+  --    would already have happened.
   select t.id, t.recorded_at into v_id, v_at
     from public.appointment_settlements t
    where t.studio_id = p_studio_id
@@ -162,39 +210,65 @@ begin
     return query select 'already_settled'::text, v_id, v_at;
     return;
   end if;
+
+  -- 2. CARD MONEY THAT CANNOT BE RETIRED. pending_stripe is in flight;
+  --    succeeded-and-retained is money Hone holds; a ready row carrying
+  --    execution evidence is not safely "merely prepared".
   if public.appointment_has_live_card_money(p_studio_id, p_appointment_id, coalesce(p_livemode, true)) then
     return query select 'card_payment_exists'::text, null::uuid, null::timestamptz;
     return;
   end if;
+
+  -- 3. THE SERVICE-VALUE SNAPSHOT, derived ONCE into a local. Called a second
+  --    time it could return a different number than the one validated, because
+  --    pricing is ordinary mutable data.
   v_quoted := public.appointment_quoted_amount_cents(p_studio_id, p_appointment_id);
   if v_quoted is not null and (v_quoted < 0 or v_quoted > 200000) then
+    -- A RESOLVED price outside this column's domain. NOT clamped, because
+    -- 200000 would be a fabricated service value in the number FIN-01A divides
+    -- by; NOT nulled, because NULL means "could not be resolved" and this price
+    -- resolved perfectly well. A closed refusal instead, so the table CHECK is
+    -- never the control flow and no raw database error reaches a practitioner.
     return query select 'invalid_input'::text, null::uuid, null::timestamptz;
     return;
   end if;
+
+  -- 4. ONLY NOW. Choosing a non-card outcome is the decision not to use the
+  --    prepared charge, and by this point the settlement WILL be written.
   perform public.retire_ready_card_attempts(
     p_studio_id, p_appointment_id, v_practitioner);
+
   insert into public.appointment_settlements (
     studio_id, appointment_id, method, amount_cents,
     quoted_amount_cents, recorded_by_practitioner_id, note
   )
   values (
     p_studio_id, p_appointment_id, p_method, p_amount_cents,
+    -- The value validated above, not a second call: pricing is mutable, and a
+    -- re-derivation could store a number that was never checked.
     v_quoted,
     v_practitioner, v_note
   )
   on conflict (studio_id, appointment_id) where superseded_at is null
   do nothing
   returning id, appointment_settlements.recorded_at into v_id, v_at;
+
   if v_id is not null then
     return query select 'recorded'::text, v_id, v_at;
     return;
   end if;
+
+  -- The insert conflicted, so a live settlement already exists. REPLAY AND
+  -- DOUBLE-SUBMIT LAND HERE: the caller gets the SAME business result and the
+  -- id of the record that actually holds the truth, never a second row and
+  -- never a raised unique violation.
   select t.id, t.recorded_at into v_id, v_at
     from public.appointment_settlements t
    where t.studio_id = p_studio_id
      and t.appointment_id = p_appointment_id
      and t.superseded_at is null
    limit 1;
+
   return query select 'already_settled'::text, v_id, v_at;
 end;
 $$;
@@ -237,7 +311,10 @@ begin
     return query select 'not_found'::text, null::uuid, null::timestamptz;
     return;
   end if;
+
   perform pg_advisory_xact_lock(public.appointment_settlement_lock_key(p_appointment_id));
+  -- Locking the appointment after the advisory lock also closes a concurrent
+  -- status correction while this checkout is being committed.
   select a.status into visit_status from public.appointments a
    where a.id = p_appointment_id and a.studio_id = p_studio_id for share;
   if visit_status is distinct from 'completed' then
@@ -259,6 +336,9 @@ begin
     return query select 'fee_changed'::text, null::uuid, null::timestamptz;
     return;
   end if;
+
+  -- The established settlement currency trigger derives the studio currency.
+  -- Retirement happens after every refusal and rolls back if the insert fails.
   perform public.retire_ready_card_attempts(p_studio_id, p_appointment_id, actor);
   return query
     insert into public.appointment_settlements as s (
@@ -305,12 +385,18 @@ begin
     return query select 'invalid_input'::text, null::uuid, null::uuid, null::timestamptz;
     return;
   end if;
+
+  -- The full vocabulary is available to a correction, waived included: the
+  -- command is already owner-gated, which is the authority a waiver requires.
   if p_method is null or p_method not in (
        'paid_cash', 'paid_e_transfer', 'paid_other_external', 'waived', 'still_owes'
      ) then
     return query select 'invalid_input'::text, null::uuid, null::uuid, null::timestamptz;
     return;
   end if;
+
+  -- A CORRECTION MUST SAY WHY. Enforced here as well as by CHECK so the caller
+  -- gets a closed result code instead of a constraint violation.
   if v_reason is null
      or length(v_reason) > 500
      or p_amount_cents is null
@@ -320,11 +406,17 @@ begin
     return query select 'invalid_input'::text, null::uuid, null::uuid, null::timestamptz;
     return;
   end if;
+
   v_practitioner := public.session_actor_practitioner(p_studio_id);
+
   if not public.is_studio_owner(p_studio_id) then
     return query select 'not_owner'::text, null::uuid, null::uuid, null::timestamptz;
     return;
   end if;
+
+  -- Scoped by BOTH id and studio: a cross-studio settlement id is NOT FOUND.
+  -- Read WITHOUT a row lock first, purely to learn the appointment the lock
+  -- key is derived from. Advisory first, row second — the global ordering.
   select t.appointment_id into v_appointment_id
     from public.appointment_settlements t
    where t.id = p_expected_settlement_id
@@ -333,7 +425,9 @@ begin
     return query select 'not_found'::text, null::uuid, null::uuid, null::timestamptz;
     return;
   end if;
+
   perform pg_advisory_xact_lock(public.appointment_settlement_lock_key(v_appointment_id));
+
   select * into v_old
     from public.appointment_settlements t
    where t.id = p_expected_settlement_id
@@ -343,28 +437,49 @@ begin
     return query select 'not_found'::text, null::uuid, null::uuid, null::timestamptz;
     return;
   end if;
+
+  -- Somebody else corrected this record between the owner opening the screen
+  -- and submitting. Report it; do not silently correct a different record.
   if v_old.superseded_at is not null then
     return query select 'stale_target'::text, null::uuid, v_old.id, null::timestamptz;
     return;
   end if;
+
+  -- A correction cannot conjure external money for a visit Hone was actually
+  -- paid for. Refund the card charge first if the card fact is the wrong one;
+  -- the card fact is never mutated from here.
+  -- SAME ORDERING LAW. stale_target above, then card money, then the snapshot,
+  -- and only then retirement — so a refused correction mutates zero
+  -- payment-charge rows and leaves the settlement history untouched.
   if p_method <> 'still_owes'
      and public.appointment_has_live_card_money(p_studio_id, v_old.appointment_id, coalesce(p_livemode, true)) then
     return query select 'card_payment_exists'::text, null::uuid, v_old.id, null::timestamptz;
     return;
   end if;
+
   v_quoted := public.appointment_quoted_amount_cents(p_studio_id, v_old.appointment_id);
   if v_quoted is not null and (v_quoted < 0 or v_quoted > 200000) then
     return query select 'invalid_input'::text, null::uuid, v_old.id, null::timestamptz;
     return;
   end if;
+
   perform public.retire_ready_card_attempts(
     p_studio_id, v_old.appointment_id, v_practitioner);
+
+  -- RETIRE FIRST, THEN INSERT. The single-truth partial unique index counts
+  -- LIVE rows and is checked immediately, so inserting the replacement while
+  -- the original is still live raises a duplicate-key error every time. The
+  -- successor id is therefore minted up front, the original is retired
+  -- pointing AT it, and the replacement is inserted with that id — legal only
+  -- because appointment_settlements_superseded_by_fk is deferred to commit.
   v_id := gen_random_uuid();
+
   update public.appointment_settlements t
      set superseded_at = now(),
          superseded_by_settlement_id = v_id
    where t.id = v_old.id
      and t.superseded_at is null;
+
   insert into public.appointment_settlements (
     id, studio_id, appointment_id, method, amount_cents,
     quoted_amount_cents, recorded_by_practitioner_id, note,
@@ -377,6 +492,7 @@ begin
     v_old.id, v_reason
   )
   returning appointment_settlements.recorded_at into v_at;
+
   return query select 'corrected'::text, v_id, v_old.id, v_at;
 end;
 $$;
@@ -495,6 +611,8 @@ begin
       new.reference_fee_cents := previous.reference_fee_cents;
       new.fee_adjustment_reason := previous.fee_adjustment_reason;
       if previous.method = 'waived' and previous.quoted_amount_cents = 0 and new.method <> 'waived' then
+        -- An explicit owner correction reverses the zero-fee waiver. Keep the
+        -- original waiver in the history and restore the actual booking quote.
         new.quoted_amount_cents := previous.reference_fee_cents;
       else
         new.quoted_amount_cents := previous.quoted_amount_cents;
