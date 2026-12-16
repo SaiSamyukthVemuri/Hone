@@ -1,52 +1,41 @@
 import { describe, expect, it } from "vitest";
-import { resolvePortalReturn, type PortalReturnTarget } from "@/lib/portal/return-link";
+import { decidePortalAccess, portalLinkForAppointment, type PortalOwner } from "@/lib/portal/return-link";
 import type { PortalSessionState } from "@/lib/portal/session";
 
-const target: PortalReturnTarget = {
-  studioId: "studio-y",
-  clientId: "client-b",
-  studioSlug: "studio y",
-  portalEnabled: true,
-};
+const owner: PortalOwner = { studioId: "studio-y", clientId: "client-b", studioSlug: "studio-y" };
 
 function active(studioId: string, clientId: string): PortalSessionState {
   return { kind: "active", session: { id: "s", studioId, clientId, expiresAt: "2099-01-01T00:00:00Z" } };
 }
 
-describe("resolvePortalReturn", () => {
-  it("opens the portal only for this appointment's own client in its own studio", () => {
-    expect(resolvePortalReturn(active("studio-y", "client-b"), target)).toEqual({
-      kind: "open",
-      href: "/portal?studio=studio%20y",
-    });
+describe("decidePortalAccess, checked when the link is opened", () => {
+  it("renders only for the appointment's own client in its own studio", () => {
+    expect(decidePortalAccess(active("studio-y", "client-b"), owner)).toEqual({ kind: "render" });
   });
 
-  it("asks to switch when the session belongs to another studio", () => {
-    expect(resolvePortalReturn(active("studio-x", "client-a"), target)).toEqual({
-      kind: "switch",
-      href: "/portal?studio=studio%20y&switch=1",
-    });
+  it("asks to switch for a session from another studio or another client of the same studio", () => {
+    expect(decidePortalAccess(active("studio-x", "client-a"), owner)).toEqual({ kind: "switch" });
+    expect(decidePortalAccess(active("studio-y", "client-a"), owner)).toEqual({ kind: "switch" });
   });
 
-  it("asks to switch when the session is another client of the same studio", () => {
-    expect(resolvePortalReturn(active("studio-y", "client-a"), target).kind).toBe("switch");
+  it("asks to switch, never renders, when the link's owner is unknown or the session cannot be checked", () => {
+    expect(decidePortalAccess(active("studio-y", "client-b"), null)).toEqual({ kind: "switch" });
+    expect(decidePortalAccess({ kind: "unavailable" }, owner)).toEqual({ kind: "switch" });
+    expect(decidePortalAccess({ kind: "disabled", studioName: null }, owner)).toEqual({ kind: "switch" });
   });
 
-  it("asks to switch, never opens, when the session cannot be checked or its portal is off", () => {
-    expect(resolvePortalReturn({ kind: "unavailable" }, target).kind).toBe("switch");
-    expect(resolvePortalReturn({ kind: "disabled", studioName: null }, target).kind).toBe("switch");
+  it("sends a signed-out visitor to sign in", () => {
+    expect(decidePortalAccess({ kind: "none" }, owner)).toEqual({ kind: "sign_in" });
+  });
+});
+
+describe("portalLinkForAppointment", () => {
+  it("carries the appointment token, never a client or studio id", () => {
+    expect(portalLinkForAppointment("a.b+c", true)).toBe("/portal?for=a.b%2Bc");
   });
 
-  it("sends a signed-out visitor to this studio's sign-in", () => {
-    expect(resolvePortalReturn({ kind: "none" }, target)).toEqual({
-      kind: "sign_in",
-      href: "/portal/login?studio=studio%20y",
-    });
-  });
-
-  it("offers no portal link when the studio's portal is off or has no slug", () => {
-    expect(resolvePortalReturn(active("studio-y", "client-b"), { ...target, portalEnabled: false })).toEqual({ kind: "none" });
-    expect(resolvePortalReturn({ kind: "none" }, { ...target, studioSlug: null })).toEqual({ kind: "none" });
+  it("offers no link when the studio's portal is off", () => {
+    expect(portalLinkForAppointment("a.b", false)).toBeNull();
   });
 });
 
@@ -57,7 +46,7 @@ describe("appointment-link pages", () => {
     const offenders = ["app/manage/[token]", "app/cancel/[token]", "app/reschedule/[token]"].flatMap((dir) =>
       readdirSync(path.resolve(__dirname, "../../..", dir))
         .filter((file) => file.endsWith(".tsx") || file.endsWith(".ts"))
-        .filter((file) => /["'`]\/portal["'`?]/.test(readFileSync(path.resolve(__dirname, "../../..", dir, file), "utf8")))
+        .filter((file) => /["'`]\/portal(["'`]|\?(?!(studio|for)=))/.test(readFileSync(path.resolve(__dirname, "../../..", dir, file), "utf8")))
         .map((file) => `${dir}/${file}`),
     );
     expect(offenders).toEqual([]);

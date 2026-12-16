@@ -12,8 +12,7 @@ import {
 } from "@/lib/booking/client-self-service-policy";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
 import { dbErrorCode } from "@/lib/logging/error-class";
-import { portalReturnFor } from "@/lib/portal/session";
-import { portalReturnHref } from "@/lib/portal/return-link";
+import { portalLinkForAppointment } from "@/lib/portal/return-link";
 
 const PUBLIC_MANAGE_GENERIC_ERROR =
   "This manage link can't be used right now.";
@@ -91,7 +90,7 @@ export async function fetchAppointmentForManageAction(
   const { data, error } = await admin
     .from("appointments")
     .select(
-      "id, status, starts_at, client_id, studio:studios(id, name, slug, timezone, cancellation_policy_text, no_show_policy_text), service:services(name, modality, price_cents)",
+      "id, status, starts_at, studio:studios(id, name, slug, timezone, cancellation_policy_text, no_show_policy_text), service:services(name, modality, price_cents)",
     )
     .eq("id", resolved.appointment_id)
     .maybeSingle();
@@ -118,7 +117,6 @@ export async function fetchAppointmentForManageAction(
   };
   type Joined = {
     id: string;
-    client_id: string;
     status: string;
     starts_at: string;
     studio: JoinedStudio | JoinedStudio[] | null;
@@ -153,10 +151,6 @@ export async function fetchAppointmentForManageAction(
     };
   }
 
-  const portal = studio
-    ? await portalReturnFor({ studioId: studio.id, clientId: row.client_id, studioSlug: studio.slug, portalEnabled: policy.portal })
-    : null;
-
   return {
     ok: true,
     summary: {
@@ -172,7 +166,7 @@ export async function fetchAppointmentForManageAction(
       }),
       cancellationEnabled: policy.cancellation,
       rescheduleEnabled: policy.reschedule,
-      portalHref: portal ? portalReturnHref(portal) : null,
+      portalHref: portalLinkForAppointment(token, policy.portal),
     },
   };
 }

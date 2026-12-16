@@ -13,11 +13,15 @@ import { PortalLoginForm } from "./LoginForm";
 export default async function PortalLoginPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ studio?: string }>;
+  searchParams?: Promise<{ studio?: string; for?: string }>;
 }) {
   const session = await getCurrentPortalSession();
 
   const params = (await searchParams) ?? {};
+  // Security: an appointment link goes back to /portal, which checks the session against its client.
+  if (session && typeof params.for === "string" && params.for.length > 0) {
+    redirect(`/portal?for=${encodeURIComponent(params.for)}`);
+  }
   const slug = (params.studio ?? "").trim();
   const studio = slug.length > 0 ? await getStudioBySlug(slug) : null;
   if (session && (!slug || studio?.id === session.studioId)) {
