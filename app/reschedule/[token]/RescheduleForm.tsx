@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   fetchNextAvailableDateForRescheduleAction,
   fetchRescheduleSlotsAction,
@@ -94,6 +95,8 @@ export function RescheduleForm({
   requiresAcknowledgement,
   presentedPolicyHash,
 }: Props) {
+  const router = useRouter();
+  const detailsHref = `/manage/${encodeURIComponent(token)}`;
   const horizon = horizonInStudio(
     studioTimezone,
     studioPublicBookingHorizonMonths,
@@ -193,6 +196,7 @@ export function RescheduleForm({
         manageUrl: r.manageUrl,
         emailStatus: r.confirmationEmailStatus,
       });
+      router.refresh();
     });
   }
 
@@ -227,7 +231,7 @@ export function RescheduleForm({
         </a>
 
         <a
-          href="/portal"
+          href="/portal?view=appointments"
           className="self-start px-6 py-3 text-[13px] font-medium uppercase"
           style={{
             border: "1px solid #0A0A0A",
@@ -235,7 +239,7 @@ export function RescheduleForm({
             letterSpacing: "0.1em",
           }}
         >
-          Back to client portal
+          View my appointments
         </a>
       </div>
     );
@@ -351,7 +355,18 @@ export function RescheduleForm({
         >
           {submitting ? "Rescheduling…" : "Confirm new time"}
         </button>
+        {!submitting && (
+          <a
+            href={detailsHref}
+            className="inline-flex min-h-11 items-center rounded-md border border-[#0A0A0A] px-5 py-3 text-base font-medium text-[#0A0A0A]"
+          >
+            Cancel
+          </a>
+        )}
       </div>
+      <p className="text-sm text-neutral-600">
+        Your current appointment stays booked until the new time is confirmed.
+      </p>
 
       {blockedReason && (
         <p id={BLOCKED_HINT_ID} className="text-sm text-neutral-600">

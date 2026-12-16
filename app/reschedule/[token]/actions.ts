@@ -5,6 +5,7 @@ import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-n
 import { notificationClientName } from "@/lib/notifications/client-name";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { headers } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
 import {
@@ -685,6 +686,14 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
     }
   }
 
+  try {
+    revalidatePath("/portal");
+  } catch (err) {
+    logInternal("public_reschedule_portal_revalidate_failed", {
+      studioId: asserted.original.studio_id,
+      errorName: err instanceof Error ? err.name : "unknown",
+    });
+  }
   const parsed = parseRescheduleSuccessRow(row);
   if (!parsed) {
     logInternal("public_reschedule_malformed_success_row", {
