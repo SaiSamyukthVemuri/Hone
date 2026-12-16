@@ -115,7 +115,18 @@ describe("independent reads run in one parallel wave", () => {
     // Keep this ceiling equal to the measured count, never slack: a ceiling
     // with headroom stops catching the drift it exists to catch.
     const waves = serialWaves();
-    expect(waves.length).toBeLessThanOrEqual(9);
+    // HON-69 raised 9 to 10 for exactly one stage: the machine readings for
+    // the last-treatment and intelligence cards, which need the blocks and the
+    // structured areas the earlier stages return. The tenth slot is reserved
+    // for it below; any other new serial read still fails here.
+    expect(waves.length).toBeLessThanOrEqual(10);
+    const machine = waves.filter((w) => w.getText(SF).includes("readMachineSetups"));
+    expect(machine).toHaveLength(1);
+    expect(machine[0]!.getText(SF)).toContain("isOverview || needsSessionsData");
+    expect(SF.getText()).toContain('const needsSessionsData = activeTab === "sessions"');
+    expect(machine[0]!.getText(SF)).toContain("visibleTimelineSessionIds.has(b.session_id)");
+    expect(machine[0]!.getText(SF)).toContain("timelineAttachmentsTask");
+    expect(waves.length - machine.length).toBeLessThanOrEqual(9);
   });
 
   // PERF-02A. The invariant the ceiling above cannot express, and the one this
@@ -208,6 +219,11 @@ describe("independent reads run in one parallel wave", () => {
       // depends on the output of BOTH session_blocks reads — and it replaced
       // two such stages rather than adding one.
       "attachStructuredAreas",
+      // HON-69: machine readings for the last-treatment and intelligence
+      // cards. Serial because it needs the blocks the wave returned and the
+      // last treatment picked from them; it reads only machine-charted blocks
+      // on the Overview and Sessions tabs.
+      "readMachineSetups",
     ];
     for (const w of serialWaves()) {
       const text = w.getText(SF);

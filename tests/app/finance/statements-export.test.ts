@@ -95,7 +95,7 @@ describe("the CSV route", () => {
     const bytes = new Uint8Array(await r.clone().arrayBuffer());
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const body = await r.text();
-    expect(body.startsWith("Statement — not an invoice\n")).toBe(true);
+    expect(body.startsWith("Statement (not an invoice)\n")).toBe(true);
     expect(body).toContain("Client,Ada Lovelace");
     expect(body).toContain("Selection,November 2026");
     expect(r.headers.get("content-disposition")).not.toMatch(/Ada|Lovelace|Studio|[0-9a-f]{8}-/);
@@ -150,7 +150,7 @@ const html = (document: ReturnType<typeof printDoc>, off = 0) => renderToStaticM
 describe("the print view", () => {
   it("carries the fixed not-an-invoice label, the attribution, the client, the selection and the prepared date", () => {
     const out = html(printDoc());
-    expect(out).toContain("Statement — not an invoice");
+    expect(out).toContain("Statement (not an invoice)");
     expect(out).toContain("Prepared by Hone for Studio One");
     expect(out).toContain("Ada Lovelace");
     expect(out).toContain("November 2026");
@@ -175,7 +175,7 @@ describe("the print view", () => {
   it("hides the app's chrome and its own controls when printed, and shows no internal id or contact detail", () => {
     const out = html(printDoc());
     expect(PRINT_CSS).toMatch(/@media print[\s\S]*header:not\(\[data-statement-header\]\), footer, nav, \[data-print-hide\] \{ display: none !important; \}/);
-    expect(out).toMatch(/<header data-statement-header[^>]*>[\s\S]*Statement — not an invoice[\s\S]*Ada Lovelace[\s\S]*Prepared by Hone for Studio One[\s\S]*<\/header>/);
+    expect(out).toMatch(/<header data-statement-header[^>]*>[\s\S]*Statement \(not an invoice\)[\s\S]*Ada Lovelace[\s\S]*Prepared by Hone for Studio One[\s\S]*<\/header>/);
     expect(PRINT_CSS.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/(^|[\s,{])header\s*[,{]/m);
     expect(out).toContain("data-print-hide");
     expect(out).toContain("Print / Save as PDF");
@@ -220,5 +220,15 @@ describe("print: what a visit's amount is called leaves the app too", () => {
     expect(text).toMatch(/Agreed fee,60\.00/);
     expect(text).toMatch(/Charged,70\.00/);
     expect(text).not.toMatch(/Fee recorded/);
+  });
+});
+
+describe("the print view names a partly paid visit Part paid", () => {
+  it("says Part paid when money was collected but some is still owed, and Not paid when none was", () => {
+    const part = visit({ appointmentId: "a-part", localDate: "2026-11-21", feeCandidates: [{ source: "settlement_quote" as const, cents: 12000 }], lines: [{ kind: "collected_e_transfer", cents: 8000 }, { kind: "still_owes_note", cents: null }] });
+    const none = visit({ appointmentId: "a-none", localDate: "2026-11-22", feeCandidates: [{ source: "settlement_quote" as const, cents: 9000 }], lines: [{ kind: "still_owes_note", cents: null }] });
+    const out = html(printDoc([part, none]));
+    expect(out.match(/>Part paid</g)?.length).toBe(1);
+    expect(out.match(/>Not paid</g)?.length).toBe(1);
   });
 });

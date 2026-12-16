@@ -149,10 +149,11 @@ test("the $225 / $40 / $185 case reads the same on checkout, the visit page and 
   await expect(page.getByTestId("statement-money-net")).toHaveText("$185.00");
   await expect(page.locator("main")).not.toContainText("Total paid");
   await expect(page.locator("main")).not.toContainText("Not paid"); // the refund did not reopen the visit
+  await expect(page.locator("main")).not.toContainText("Part paid");
   await shots(page, "3-statement");
 });
 
-test("a genuinely unpaid bill still shows what is owed: $225 bill, $185 received -> Still to collect $40.00, Not paid, and the Checkout prompt", async ({ page }) => {
+test("a genuinely unpaid bill still shows what is owed: $225 bill, $185 received -> Still to collect $40.00, Part paid, and the Checkout prompt", async ({ page }) => {
   await loginAsOwner(page, seed);
   await page.goto("/dashboard");
   const modal = await openCheckout(page);
@@ -195,7 +196,8 @@ test("a genuinely unpaid bill still shows what is owed: $225 bill, $185 received
 
   await page.goto(`/financials/statements/${seed.clientId}`);
   await expect(page.getByTestId("statement-money-net")).toHaveText("$185.00");
-  await expect(page.locator("main")).toContainText("Not paid");
+  await expect(page.locator("main")).toContainText("Balance due $40.00");
+  await expect(page.locator("main")).toContainText("Part paid");
   await shots(page, "u3-statement");
 });
 

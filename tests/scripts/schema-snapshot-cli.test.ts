@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const ROOT = path.resolve(__dirname, "../..");
 const scratch: string[] = [];
 afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 function copyRoot(): string {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "hone-schema-cli-")));
+  const dir = realpathSync(makeTmpDir("hone-schema-cli-"));
   scratch.push(dir);
   mkdirSync(path.join(dir, "scripts"));
   cpSync(path.join(ROOT, "scripts/schema-snapshot.mjs"), path.join(dir, "scripts/schema-snapshot.mjs"));

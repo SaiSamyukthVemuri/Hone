@@ -1,6 +1,7 @@
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import "server-only";
 import { cache } from "react";
+import { studioTaxesEnabled } from "@/lib/billing/tax/settings-card-server";
 import { resolveSettingsNavWithReachable } from "./nav";
 
 import { launchNav } from "@/app/(app)/settings/launch/nav";
@@ -114,6 +115,13 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     roles: OWNER,
     children: [
       { id: "payments-setup", label: "Payment setup", href: "/settings/payments/setup" },
+      {
+        id: "payments-taxes",
+        label: "Taxes",
+        href: "/settings/payments/taxes",
+        roles: OWNER,
+        visibleWhen: ({ studio }) => studioTaxesEnabled(studio.id),
+      },
       { id: "payments-card-on-file", label: "Card-on-file readiness", href: "/settings/payments/card-on-file" },
       { id: "payments-fees", label: "Cancellation & no-show fees", href: "/settings/payments/fees" },
     ],

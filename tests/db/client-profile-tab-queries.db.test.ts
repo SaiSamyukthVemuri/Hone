@@ -135,9 +135,19 @@ const ALWAYS = {
   services: 1,
 };
 
+// HON-69 approved design: the four visit stats (last visit, next appointment, last charted with its areas, charted
+// sessions) sit above the tab row and render on EVERY tab. They reuse the reads Overview already made: the two bounded
+// .limit(1) appointment reads, the last-treatment and intelligence session_blocks reads, and ONE area attach.
+const STATS = {
+  appointments: 2,
+  session_blocks: 2,
+  session_block_areas: 1,
+};
+
 const EXPECTED: Record<string, Record<string, number>> = {
   overview: {
     ...ALWAYS,
+    ...STATS,
     // 2 base + 2 for getClinicalNotesSummary attributing the seeded notes to
     // the practitioner who wrote them. With no notes on file that loader
     // returns before its lookup, which is why this used to read 2.
@@ -163,21 +173,34 @@ const EXPECTED: Record<string, Record<string, number>> = {
   },
   sessions: {
     ...ALWAYS,
+    ...STATS,
     // 3 + the second `sessions` request inside getAppointmentsForClientProfile,
     // which resolves the session linked to each appointment. It returns early
     // before that request when the client has no appointments, which is why
     // this used to read 3.
     sessions: 4,
-    appointments: 1,
+    appointments: 3, // the stats' two bounded reads + the Sessions list
     treatment_goals: 1,
-    session_blocks: 1, // last treatment only
-    session_block_areas: 1,
+    treatment_images: 1,
+    payment_charge_attempts: 1,
+    appointment_settlements: 1,
+    visit_external_payments: 1,
   },
-  photos: { ...ALWAYS },
+  photos: {
+    ...ALWAYS,
+    ...STATS,
+    treatment_images: 1,
+    consent_form_templates: 1,
+    sessions: 2, // The shared profile read and the bounded upload chooser.
+    session_block_areas: 2, // Shared treatment summary and upload chooser labels.
+  },
   // Notes: personal notes and the (shared) pinned notes, plus what the Treatment tab held (Chloe,
   // 6 Dec 2026: one "Notes" tab): plans + consultation / skin-hair notes + budget.
   notes: {
     ...ALWAYS,
+    ...STATS,
+    // HON-69: the Skin & hair panel shows the self-reported Fitzpatrick estimate from the latest intake.
+    client_intake_forms: 1,
     client_personal_notes: 1,
     client_pinned_notes: 1,
     // 2 base + 2 for the note loaders attributing the seeded notes.
@@ -189,6 +212,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
   // Messages: portal access, pending tasks (intake + consent + messages), activity.
   messages: {
     ...ALWAYS,
+    ...STATS,
     client_portal_magic_links: 1,
     client_portal_sessions: 1,
     client_portal_access_events: 1,
@@ -198,47 +222,79 @@ const EXPECTED: Record<string, Record<string, number>> = {
     consent_form_templates: 1,
     client_consent_signatures: 1,
   },
-  health: { ...ALWAYS, client_intake_forms: 1 },
+  // HON-69: the Health & Forms summary shows the consent status, so Health reads the consent templates and signatures.
+  // HON-69 Health tab (approved design): the current intake plus the latest submitted one for Intake history (2 intake
+  // reads), and the Consultation and Skin & hair panels from getClinicalNotesSummary (2 notes reads + 2 author lookups).
+  health: {
+    ...ALWAYS,
+    ...STATS,
+    client_intake_forms: 2,
+    consent_form_templates: 1,
+    client_consent_signatures: 1,
+    client_clinical_notes: 2,
+    practitioners: 4,
+  },
   // Billing (owner only): card on file and the card-authorization state.
   billing: {
     ...ALWAYS,
+    ...STATS,
     client_payment_methods: 1,
     consent_form_templates: 1,
     client_consent_signatures: 1,
     // HON-90: the card form's publishable key is the key of the platform that owns the studio's account, resolved from the studio's own
-    // payment jurisdiction. ONE read, only here (the card block renders on Billing only); every other tab is still held to zero.
-    studio_payment_jurisdictions: 1,
+    // payment jurisdiction: one read for the card block. HON-69's statement loader below makes the second (counted there).
     // 0402 (Codex P1): the platform that owns the studio's account is RECORDED on its studio_payment_settings row, so resolving the key's platform
     // (resolveStudioPlatform -> readAccountBinding, via studio-publishable-key) reads that table ONCE as well: a studio created before #1821 can be
     // US-stamped with a CA-owned account, and its card form needs the CA key. One bounded read of one studio's rows, Billing only.
     studio_payment_settings: 1,
+    // HON-69 Billing metrics and payment history: loadOwnerClientStatement (view=history), the same loader and owner
+    // gate as the client statement page. Its reads, counted as that loader makes them:
+    appointments: 3,
+    clients: 2,
+    sessions: 2,
+    studio_payment_jurisdictions: 2, // the card block's key read (HON-90, above) + the statement loader's currency read
+    appointment_settlements: 2, // statement and recent recorded receipts
+    manual_fee_charge_attempts: 1,
+    payment_charge_attempts: 4, // three statement reads and one recent card receipt read
+    payment_refund_reviews: 1,
+    payment_refunds: 1,
+    visit_bills: 1,
+    visit_external_payments: 2, // statement and recent recorded receipts
   },
 };
 
-// Tables no other tab may touch. This is the optimization's whole point.
-// (Pinned notes and consent templates/signatures are shared by design and are
-// pinned in EXPECTED per tab instead.)
-// (`appointments` is shared: Overview's two bounded visit reads and the Sessions list, each pinned
-// in EXPECTED, so every other tab is still held to zero by its exact-tally expectation.)
-const TAB_EXCLUSIVE: Record<string, string> = {
-  treatment_goals: "sessions",
-  treatment_plans: "notes",
-  client_budget_context: "notes",
-  client_personal_notes: "notes",
-  client_portal_message_replies: "messages",
-  client_portal_magic_links: "messages",
-  client_payment_methods: "billing",
-  studio_payment_jurisdictions: "billing",
-  studio_payment_settings: "billing",
-  imported_treatment_memories: "overview",
+const TABLE_TABS: Record<string, readonly string[]> = {
+  treatment_goals: ["sessions"],
+  treatment_plans: ["notes"],
+  client_budget_context: ["notes"],
+  client_personal_notes: ["notes"],
+  client_portal_message_replies: ["messages"],
+  client_portal_magic_links: ["messages"],
+  client_payment_methods: ["billing"],
+  studio_payment_jurisdictions: ["billing"],
+  studio_payment_settings: ["billing"],
+  imported_treatment_memories: ["overview"],
+  treatment_images: ["photos", "sessions"],
+  appointment_settlements: ["billing", "sessions"],
+  manual_fee_charge_attempts: ["billing"],
+  payment_charge_attempts: ["billing", "sessions"],
+  payment_refund_reviews: ["billing"],
+  payment_refunds: ["billing"],
+  visit_bills: ["billing"],
+  visit_external_payments: ["billing", "sessions"],
 };
 
 const SESSION_BLOCK_PROJECTIONS = [
-  "id,session_id,sort_order,block_name,primary_area,side,custom_area_detail,mode,apilus_modality,energy_level,minutes_performed,probe_label,probe_lot_number,tolerance_rating,reaction_type,reaction_notes,caution_for_next_session,caution_note,electrolysis_entries(observation_chips,deleted_at)",
-  "id,session_id,primary_area,side,block_name,mode,apilus_modality,energy_level,machine_frequency,probe_label,minutes_performed,tolerance_rating,reaction_type,caution_for_next_session,caution_note,electrolysis_entries(hairs_treated,observation_chips,deleted_at)",
+  "id,session_id,sort_order,block_name,primary_area,side,custom_area_detail,mode,apilus_modality,energy_level,minutes_performed,machine_profile_id,machine_mode_key,studio_machine_id,probe_label,probe_lot_number,tolerance_rating,reaction_type,reaction_notes,caution_for_next_session,caution_note,electrolysis_entries(observation_chips,deleted_at)",
+  "id,session_id,primary_area,side,block_name,mode,apilus_modality,energy_level,machine_frequency,machine_profile_id,machine_mode_key,studio_machine_id,probe_label,minutes_performed,tolerance_rating,reaction_type,caution_for_next_session,caution_note,electrolysis_entries(hairs_treated,observation_chips,deleted_at)",
 ];
 
 let clientId = "";
+let studioId = "";
+let practitionerId = "";
+let sessionId = "";
+let sessionBlockId = "";
+let appointmentId = "";
 let renderPage: (props: {
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | undefined>>;
@@ -277,6 +333,8 @@ const tally = (taken: Captured[]): Record<string, number> => {
   return counts;
 };
 
+const queryParams = ({ url }: Captured) => new URLSearchParams(url.split("?", 2)[1]);
+
 describe("Client Profile — real per-tab query behaviour", () => {
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
@@ -284,9 +342,9 @@ describe("Client Profile — real per-tab query behaviour", () => {
     process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
 
     const seed = await seedStudio(`perf2-${randomUUID().slice(0, 6)}`);
-    clientId = seed.clientId;
+    ({ clientId, studioId, practitionerId } = seed);
     // A session with a block, so the gated session_blocks reads are reachable.
-    const { sessionId } = await seedSession(seed);
+    ({ sessionId, blockId: sessionBlockId } = await seedSession(seed));
 
     // The data-dependent follow-up paths. Several reads below only happen when
     // there is something to follow up on, so an empty client silently pins the
@@ -297,7 +355,7 @@ describe("Client Profile — real per-tab query behaviour", () => {
     //     there are no note rows to attribute.
     // Seeding both means the counts asserted here are the counts a real client
     // with history produces.
-    const appointmentId = randomUUID();
+    appointmentId = randomUUID();
     await adminQuery(
       `insert into public.appointments
          (id, studio_id, client_id, starts_at, ends_at, duration_minutes,
@@ -374,16 +432,87 @@ describe("Client Profile — real per-tab query behaviour", () => {
     }, 30_000);
   }
 
-  it("leaves every tab-exclusive table untouched on other tabs", async () => {
+  it("keeps the Photos gallery and upload session chooser scoped and bounded", async () => {
+    const reads = await requestsFor("photos");
+    const gallery = reads.filter((read) => read.table === "treatment_images");
+    const chooser = reads.filter((read) => read.table === "sessions" && read.select.replace(/\s/g, "").startsWith(
+      "id,started_at,record_status,session_blocks(",
+    ));
+    expect(gallery).toHaveLength(1);
+    expect(chooser).toHaveLength(1);
+    for (const [read, limit] of [[gallery[0], "25"], [chooser[0], "12"]] as const) {
+      const params = new URLSearchParams(read.url.split("?")[1]);
+      expect(params.get("studio_id")).toBe(`eq.${studioId}`);
+      expect(params.get("client_id")).toBe(`eq.${clientId}`);
+      expect(params.get("limit")).toBe(limit);
+      expect(read.select).not.toMatch(/\*|storage_path|portrait_image_id/);
+    }
+    expect(new URLSearchParams(gallery[0].url.split("?")[1]).get("deleted_at")).toBe("is.null");
+  }, 30_000);
+
+  it("leaves tab-scoped tables untouched on all other tabs", async () => {
     for (const tab of ALL_TABS) {
       const tables = new Set(Object.keys(tally(await requestsFor(tab))));
-      for (const [table, owner] of Object.entries(TAB_EXCLUSIVE)) {
-        if (owner !== tab) {
+      for (const [table, allowed] of Object.entries(TABLE_TABS)) {
+        if (!allowed.includes(tab)) {
           expect(tables, `${table} was read on ${tab}`).not.toContain(table);
         }
       }
     }
   }, 60_000);
+
+  it("uses scoped photo counts and payment summaries on the Sessions timeline", async () => {
+    const reads = await requestsFor("sessions");
+    const clientScope = { studio_id: `eq.${studioId}`, client_id: `eq.${clientId}`, session_id: `in.(${sessionId})` };
+    const visitScope = { studio_id: `eq.${studioId}`, appointment_id: `in.(${appointmentId})` };
+    const summaries = [
+      { table: "treatment_images", select: "session_id", filters: { ...clientScope, deleted_at: "is.null" } },
+      {
+        table: "payment_charge_attempts",
+        select: "id,session_id,status,amount_cents,currency,stripe_payment_intent_id,charged_at,refund_status,refund_amount_cents,stripe_refund_status,stripe_refund_id,stripe_charge_refund_event_id",
+        filters: { ...clientScope, charge_reason: "eq.session_payment", status: "eq.succeeded" },
+      },
+      { table: "appointment_settlements", select: "id,appointment_id,method,amount_cents,currency,superseded_at", filters: { ...visitScope, superseded_at: "is.null" } },
+      { table: "visit_external_payments", select: "id,appointment_id,method,amount_cents,currency,state", filters: { ...visitScope, state: "eq.confirmed" } },
+    ];
+    for (const { table, select, filters } of summaries) {
+      const matching = reads.filter((read) => read.table === table);
+      expect(matching, table).toHaveLength(1);
+      const [request] = matching;
+      expect(request!.select, table).toBe(select);
+      const params = queryParams(request!);
+      for (const [field, value] of Object.entries(filters)) expect(params.get(field), `${table}.${field}`).toBe(value);
+      if (table === "payment_charge_attempts") expect(params.get("stripe_livemode")).toMatch(/^eq\.(true|false)$/);
+    }
+  }, 30_000);
+
+  it("scopes the Photos session choices and area labels to this client's history", async () => {
+    const reads = await requestsFor("photos");
+    const options = reads.filter((read) => read.table === "sessions" && queryParams(read).get("limit") === "12");
+    expect(options).toHaveLength(1);
+    expect(options[0]!.select).toBe("id,started_at,record_status,session_blocks(id,primary_area,side,custom_area_detail)");
+    expect(queryParams(options[0]!).get("studio_id")).toBe(`eq.${studioId}`);
+    expect(queryParams(options[0]!).get("client_id")).toBe(`eq.${clientId}`);
+    const areas = reads.filter((read) => read.table === "session_block_areas");
+    expect(areas).toHaveLength(2);
+    for (const read of areas) {
+      expect(queryParams(read).get("studio_id")).toBe(`eq.${studioId}`);
+      expect(queryParams(read).get("session_block_id")).toBe(`in.(${sessionBlockId})`);
+    }
+  }, 30_000);
+
+  it("does not fetch timeline payment summaries for a treating practitioner", async () => {
+    await adminQuery("update public.practitioners set role = 'practitioner' where id = $1", [practitionerId]);
+    try {
+      const queries = tally(await requestsFor("sessions"));
+      expect(queries.treatment_images).toBe(1);
+      for (const table of ["payment_charge_attempts", "appointment_settlements", "visit_external_payments"]) {
+        expect(queries[table], table).toBeUndefined();
+      }
+    } finally {
+      await adminQuery("update public.practitioners set role = 'owner' where id = $1", [practitionerId]);
+    }
+  }, 30_000);
 
   it("keeps the pending-task inputs on the tabs that render them", async () => {
     // The pending-tasks card moved to Messages (Q3), so Overview no longer reads portal messages.
@@ -392,7 +521,8 @@ describe("Client Profile — real per-tab query behaviour", () => {
     const overview = tally(await requestsFor("overview"));
     expect(overview.client_intake_forms).toBe(2);
     expect(overview.client_portal_messages).toBeUndefined();
-    expect(tally(await requestsFor("health")).client_intake_forms).toBe(1);
+    // Health: the current intake plus the latest submitted one for its Intake history panel (HON-69).
+    expect(tally(await requestsFor("health")).client_intake_forms).toBe(2);
     expect(tally(await requestsFor("messages")).client_portal_messages).toBe(1);
   }, 30_000);
 
@@ -431,11 +561,11 @@ describe("Client Profile — real per-tab query behaviour", () => {
     // above are measured against.
   }, 30_000);
 
-  it("leaves nothing in flight once the page has resolved", async () => {
+  it.each(["overview", "billing"])("leaves nothing in flight after %s has resolved", async (tab) => {
     // The counts above are only a boundary if the page has no read that
     // arrives late. Render, let the window settle, then wait a further
     // quarter-second: a detached read would land in this gap.
-    await requestsFor("overview");
+    await requestsFor(tab);
     const settled = ALL_REQUESTS.length;
     await settle(250);
     expect(
@@ -444,13 +574,9 @@ describe("Client Profile — real per-tab query behaviour", () => {
     ).toEqual([]);
   }, 30_000);
 
-  it("reads session_blocks only on the tabs that render it", async () => {
-    expect(tally(await requestsFor("overview")).session_blocks).toBe(2);
-    expect(tally(await requestsFor("sessions")).session_blocks).toBe(1);
-    for (const tab of ALL_TABS.filter((t) => t !== "overview" && t !== "sessions")) {
-      expect(tally(await requestsFor(tab)).session_blocks, `${tab} read session_blocks`).toBe(
-        undefined,
-      );
+  it("reads session_blocks exactly twice on every tab, for the stats above the tab row", async () => {
+    for (const tab of ALL_TABS) {
+      expect(tally(await requestsFor(tab)).session_blocks, `${tab} read session_blocks`).toBe(2);
     }
   }, 60_000);
 

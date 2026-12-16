@@ -1,5 +1,7 @@
 import type { ActiveCardSummary } from "@/lib/payment-methods/queries";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { PROFILE_SIDE_PANEL } from "@/components/profile-panel";
+import { cx } from "@/components/ui/control-base";
 
 export function PaymentMethodCard({
   clientName,
@@ -19,14 +21,13 @@ export function PaymentMethodCard({
   cardSetupBlockedByEnvironment?: boolean;
 }) {
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
+    <section data-testid="payment-method-card" className={cx(PROFILE_SIDE_PANEL, "flex flex-col gap-3")}>
       <div>
-        <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
+        <h2 className="text-[15px] font-semibold tracking-tight text-fg">
           Payment method
         </h2>
-        <p className="mt-1 min-w-0 [overflow-wrap:anywhere] text-xs text-neutral-500">
-          Card on file for {clientName}. Managed by the client in the
-          secure portal.
+        <p className="mt-0.5 text-xs leading-snug text-fg-muted">
+          Saved card and card authorization
         </p>
       </div>
 
@@ -47,6 +48,10 @@ export function PaymentMethodCard({
       ) : (
         <AuthorizedButNoCardBlock cardSetupBlockedByEnvironment={cardSetupBlockedByEnvironment} />
       )}
+      <p className="min-w-0 [overflow-wrap:anywhere] text-xs text-fg-muted">
+        Card on file for {clientName}. Managed by the client in the
+        secure portal.
+      </p>
     </section>
   );
 }
@@ -59,18 +64,24 @@ function ActiveCardBlock({
   authorizationSignedAt: string | null;
 }) {
   return (
-    <div className="flex flex-col gap-1 rounded-md border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950">
-      <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
-        Card on file: {activeCard.brand} ending in {activeCard.last4},
-        expires {String(activeCard.expMonth).padStart(2, "0")}/
-        {activeCard.expYear}
-      </p>
-      {authorizationSignedAt && (
-        <p className="text-[11px] text-neutral-500">
-          Authorization signed{" "}
-          <FormattedDateTime iso={authorizationSignedAt} />
+    <div data-testid="payment-method-active-card" className="flex items-start gap-2.5">
+      <svg aria-hidden viewBox="0 0 24 24" className="mt-0.5 size-5 shrink-0 fill-none stroke-current text-fg [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:1.65]">
+        <rect x="2" y="5" width="20" height="14" rx="2" />
+        <path d="M2 10h20M6 15h4" />
+      </svg>
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-fg">
+          Card on file: {activeCard.brand} ending in {activeCard.last4},
+          expires {String(activeCard.expMonth).padStart(2, "0")}/
+          {activeCard.expYear}
         </p>
-      )}
+        {authorizationSignedAt && (
+          <p className="text-[11px] text-fg-muted">
+            Authorization signed{" "}
+            <FormattedDateTime iso={authorizationSignedAt} />
+          </p>
+        )}
+      </div>
     </div>
   );
 }
