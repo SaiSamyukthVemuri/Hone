@@ -6,6 +6,7 @@ import {
   type FinalizeResult,
   type ProvisioningStore,
   type ParkResult,
+  ReleaseResult,
 } from "@/lib/sms/provisioning";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import {
@@ -49,6 +50,9 @@ class TakeoverStore implements ProvisioningStore {
   }
   async parkForVerification(): Promise<ParkResult> {
     return "not_toll_free";
+  }
+  async releaseUnpurchased(): Promise<ReleaseResult> {
+    return "not_releasable";
   }
   async renewLease(): Promise<boolean> {
     this.fenceChecks += 1;

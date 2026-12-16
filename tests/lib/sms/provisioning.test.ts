@@ -9,6 +9,7 @@ import {
   type FinalizeResult,
   type ProvisioningStore,
   type ParkResult,
+  ReleaseResult,
 } from "@/lib/sms/provisioning";
 import {
   FakeSmsProvisioningProvider,
@@ -349,6 +350,9 @@ class InMemoryStore implements ProvisioningStore {
 
   }
 
+  async releaseUnpurchased(): Promise<ReleaseResult> {
+    return "not_releasable";
+  }
   async renewLease(input: {
     studioId: string;
     claimKey: string;
@@ -676,6 +680,7 @@ describe("at most one purchase per studio attempt", () => {
         fail: store.fail.bind(store),
         parkForVerification: async () => "not_toll_free" as const,
         renewLease: store.renewLease.bind(store),
+        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
@@ -733,6 +738,7 @@ describe("at most one purchase per studio attempt", () => {
         fail: store.fail.bind(store),
         parkForVerification: async () => "not_toll_free" as const,
         renewLease: store.renewLease.bind(store),
+        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
@@ -788,6 +794,7 @@ describe("at most one purchase per studio attempt", () => {
         // where the database reveals the takeover.
         parkForVerification: async () => "not_toll_free" as const,
         renewLease: async () => true,
+        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
@@ -837,6 +844,7 @@ describe("at most one purchase per studio attempt", () => {
         fail: store.fail.bind(store),
         parkForVerification: async () => "not_toll_free" as const,
         renewLease: store.renewLease.bind(store),
+        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,

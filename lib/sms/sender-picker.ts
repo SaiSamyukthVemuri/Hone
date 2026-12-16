@@ -228,7 +228,7 @@ export async function pickerSelect(
   );
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
   if (!(await numberStillAvailable(ctx, country, chosen))) return { ok: false, result: "refused", reason: "number_taken" };
-  return provisionStudioSmsSender({
+  const outcome = await provisionStudioSmsSender({
     store: ctx.store,
     provider: ctx.provider!,
     studioId: ctx.actor.studioId,
@@ -242,6 +242,8 @@ export async function pickerSelect(
     serviceLabel: `Hone studio ${ctx.actor.studioId}`,
     testBody: pickerTestBody(ctx.actor.studioName),
   });
+  if (outcome.result === "failed" && outcome.claimReleased) return { ok: false, result: "refused", reason: "number_taken" };
+  return outcome;
 }
 
 export async function pickerConnect(
