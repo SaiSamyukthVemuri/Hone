@@ -1,8 +1,9 @@
+import { receiptRegistration, type TaxRegistrationSnapshot } from "./tax/receipt-registration";
 import { formatReceiptAmount, type ReceiptDocument } from "@/lib/billing/receipt-document";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
 import { isRealLocalDate } from "@/lib/business-analytics/period";
 
-type TaxSnapshot = {
+type TaxSnapshot = TaxRegistrationSnapshot & {
   tax_settings_id?: string | null;
   tax_date?: string | null;
   subtotal_cents?: number | null;
@@ -61,6 +62,8 @@ export function withRecordedCardTax(document: ReceiptDocument, attempt: CardRece
       { label: "Subtotal", value: money(subtotal_cents), monospace: false },
       { label: "Tax", value: money(tax_cents), monospace: false },
     ];
+  const registration = receiptRegistration(snapshot, studioId, tax_settings_id);
+  if (registration && tax_cents > 0) detailRows.push({ label: "Tax registration", value: registration, monospace: false });
   return {
     ...document,
     detailRows,
