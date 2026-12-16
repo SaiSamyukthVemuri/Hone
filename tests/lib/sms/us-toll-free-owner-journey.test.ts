@@ -29,7 +29,6 @@ const CLIENT_PHONE = "+12125550188";
 const ENV = {
   TWILIO_WEBHOOK_BASE_URL: "https://twin.example.test",
   HONE_SMS_PROVISIONING_FAKE: "allow",
-  HONE_SMS_SENDER_COST_PAYER: "studio",
   SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") }),
   SMS_PHONE_HASH_ACTIVE_KEY: "k1",
 };

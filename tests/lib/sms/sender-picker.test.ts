@@ -28,7 +28,6 @@ const STATUS = `${BASE}/api/twilio/message-status`;
 const ENV = {
   TWILIO_WEBHOOK_BASE_URL: BASE,
   HONE_SMS_PROVISIONING_FAKE: "allow",
-  HONE_SMS_SENDER_COST_PAYER: "studio",
   SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") }),
   SMS_PHONE_HASH_ACTIVE_KEY: "k1",
 };
@@ -247,23 +246,6 @@ describe("the owner's consent is captured before any number is claimed", () => {
   it("an unticked box is refused before any write: nothing is recorded", async () => {
     await pickerSelect(ctx(), { country: "CA", areaCode: "416", phoneNumber: "+14165550123", testDestination: OWNER_PHONE, testVerificationId: await verified(), identity: IDENTITY, consent: { testText: true, clientsOptIn: false } });
     expect(consents.records).toEqual([]);
-  });
-});
-describe("who pays is confirmed before any number is set up", () => {
-  it("with the payer unset, select and connect are refused (pricing_not_confirmed) before consent, claim or provider", async () => {
-    const env = { ...ENV, HONE_SMS_SENDER_COST_PAYER: "" };
-    expect(await pickerSelect(ctx({ env }), { country: "CA", areaCode: "416", phoneNumber: "+14165550123", testDestination: OWNER_PHONE, testVerificationId: await verified(), identity: IDENTITY, consent: CONSENT })).toEqual({
-      ok: false,
-      result: "refused",
-      reason: "pricing_not_confirmed",
-    });
-    const noPayer: Record<string, string | undefined> = { ...ENV };
-    delete noPayer.HONE_SMS_SENDER_COST_PAYER;
-    expect(
-      await pickerConnect(ctx({ env: noPayer }), { country: "CA", phoneNumber: EXISTING_NUMBER, messagingServiceSid: EXISTING_MG, testDestination: OWNER_PHONE, testVerificationId: await verified(), identity: IDENTITY, consent: CONSENT }),
-    ).toEqual({ ok: false, result: "refused", reason: "pricing_not_confirmed" });
-    expect(consents.records).toEqual([]);
-    expect(totalCalls()).toBe(0);
   });
 });
 describe("the owner's test number persists nowhere (privacy review 2.1.5)", () => {
