@@ -267,7 +267,7 @@ export function IntakeWizard({
       <StepIndicator steps={INTAKE_STEPS} currentStep={step} showConsent={hasConsentPhase} />
 
       <div>
-        <h2 ref={headingRef} tabIndex={-1} className="text-[24px] font-semibold leading-tight tracking-tight focus:outline-none">
+        <h2 ref={headingRef} tabIndex={-1} className="text-[24px] font-semibold leading-tight tracking-tight focus-visible:outline-hidden">
           {onConsentPhase ? "Consent forms" : current!.title}
         </h2>
         {onConsentPhase ? (
