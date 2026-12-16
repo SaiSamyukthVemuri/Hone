@@ -661,6 +661,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "issue_sms_short_link",
+  "resolve_sms_short_link",
   "appointment_sale_tax_rate",
   "create_taxed_session_charge_attempt",
   "studio_tax_active",
@@ -1016,6 +1018,9 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   receptionist_find_openings_v2: "-u-D",
   receptionist_studio_timezone: "-u-D",
   record_email_attempt: "--sD",
+  // 0448: service_role only, security definer. The SMS senders issue short links and the public /i page resolves them through the service-role client.
+  issue_sms_short_link: "--sD",
+  resolve_sms_short_link: "--sD",
   record_email_result: "--sD",
   record_new_client_waitlist_conversion: "--sD",
   // 0213: service_role only, security definer. The two public lead forms call these through the service-role client; no signed-in or anonymous role can run them.

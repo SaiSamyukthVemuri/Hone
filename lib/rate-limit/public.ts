@@ -286,6 +286,39 @@ export async function limitTokenRoute(args: {
   }
 }
 
+export const SHORT_LINK_RESOLVE_LIMIT = { limit: 30, window: "5 m" } as const;
+
+let cachedShortLink: Ratelimit | null | undefined;
+function shortLinkLimiter(): Ratelimit | null {
+  if (cachedShortLink !== undefined) return cachedShortLink;
+  const redis = getRedis();
+  cachedShortLink = redis
+    ? new Ratelimit({
+        redis,
+        limiter: Ratelimit.slidingWindow(SHORT_LINK_RESOLVE_LIMIT.limit, SHORT_LINK_RESOLVE_LIMIT.window),
+        prefix: "rl:short_link_resolve",
+        analytics: false,
+      })
+    : null;
+  return cachedShortLink;
+}
+
+// Security: keyed on the IP alone. A guesser tries a new id each time, so an id-plus-IP key would never fill.
+export async function limitShortLinkResolve(headers: Headers): Promise<RateLimitResult> {
+  const limiter = shortLinkLimiter();
+  if (!limiter) return { allowed: true };
+  try {
+    const { success, reset } = await limiter.limit(hashId(clientIpFromHeaders(headers)));
+    if (success) return { allowed: true };
+    const retry = retryAfterSeconds(reset);
+    logRateLimitExceeded("short_link_resolve", retry, "ip");
+    return { allowed: false, retryAfterSeconds: retry };
+  } catch (err) {
+    logBackendUnavailable("short_link_resolve", err);
+    return { allowed: true };
+  }
+}
+
 let cachedPortalIp: Ratelimit | null | undefined;
 let cachedPortalEmail: Ratelimit | null | undefined;
 
