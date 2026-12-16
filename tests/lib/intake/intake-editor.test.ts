@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ISSUED_QUESTIONNAIRE, questionnaireForRow } from "@/lib/intake/questionnaire";
 import { INTAKE_STEPS } from "@/lib/intake/questions";
-import { STANDARD_SECTION_LOCKS, standardSectionLock } from "@/lib/intake/standard-section-locks";
+import { STANDARD_SECTION_LOCKS, standardSectionLock } from "@/app/(app)/settings/forms/intake-preview/section-locks";
 import { moveQuestion } from "@/app/(app)/settings/forms/intake-preview/move";
 
 describe("locked standard intake sections", () => {
@@ -24,7 +24,7 @@ describe("locked standard intake sections", () => {
 
   it("keeps each reason short, plain and free of raw keys", () => {
     for (const reason of Object.values(STANDARD_SECTION_LOCKS)) {
-      expect(reason.length).toBeLessThanOrEqual(140);
+      expect(reason.length).toBeLessThanOrEqual(64);
       expect(reason).not.toMatch(/[—_]/);
     }
   });

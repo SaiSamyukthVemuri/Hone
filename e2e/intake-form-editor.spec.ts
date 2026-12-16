@@ -23,6 +23,16 @@ async function issueIntake(studioId: string, clientId: string) {
   return row.questionnaire_snapshot;
 }
 
+async function atMostTwoLines(page: Page, testIds: string[]) {
+  for (const id of testIds) {
+    const lines = await page.getByTestId(id).evaluate((el) => {
+      const text = el.lastElementChild ?? el;
+      return Math.round(text.getBoundingClientRect().height / parseFloat(getComputedStyle(text).lineHeight));
+    });
+    expect(lines, `${id} wraps to at most two lines`).toBeLessThanOrEqual(2);
+  }
+}
+
 async function noSideways(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow, "no horizontal scroll").toBeLessThanOrEqual(0);
@@ -37,7 +47,7 @@ for (const vp of VIEWPORTS) {
     await page.goto("/settings/forms/intake-preview");
 
     const medical = page.getByTestId("intake-lock-3");
-    await expect(medical).toContainText("Standard questions are locked.", { timeout: T });
+    await expect(medical).toContainText("Locked", { timeout: T });
     await expect(medical).toContainText("allergies");
     await expect(page.getByTestId("intake-lock-4")).toContainText("Fitzpatrick");
 
@@ -74,6 +84,7 @@ for (const vp of VIEWPORTS) {
     await expect(page.getByLabel("Question 1", { exact: true })).toHaveValue("Preferred appointment time?", { timeout: T });
     await expect(page.getByText("Your question").first()).toBeAttached();
     await noSideways(page);
+    await atMostTwoLines(page, ["studio-questions-help", ...[1, 2, 3, 4, 5].map(n => `intake-lock-${n}`)]);
     if (SHOTS) {
       mkdirSync(SHOTS, { recursive: true });
       await page.getByRole("group", { name: "Studio questions" }).scrollIntoViewIfNeeded();

@@ -5,7 +5,7 @@ import { INTAKE_STEPS as standardSteps, type Question } from "@/lib/intake/quest
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { OwnerOnlyNotice, SettingsViewHeading } from "@/components/settings/view-heading";
 import { SectionLabel } from "@/components/ui/section-label";
-import { standardSectionLock } from "@/lib/intake/standard-section-locks";
+import { standardSectionLock } from "./section-locks";
 
 export const metadata = { title: "Intake form preview" };
 
@@ -31,8 +31,8 @@ export default async function IntakePreviewPage() {
   return (
     <section className="flex flex-col gap-8">
       <SettingsViewHeading title="Intake form preview">
-        Add, edit and reorder your own questions. Standard health and safety
-        questions stay on every intake and show why they are locked.
+        Add and reorder your own questions. Health and safety questions are
+        locked.
       </SettingsViewHeading>
 
       {questions
@@ -86,7 +86,8 @@ export default async function IntakePreviewPage() {
                           <path d="M5 7V5a3 3 0 1 1 6 0v2h.5A1.5 1.5 0 0 1 13 8.5v5a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 3 13.5v-5A1.5 1.5 0 0 1 4.5 7H5Zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2Z" />
                         </svg>
                         <span>
-                          <span className="font-medium text-neutral-800 dark:text-neutral-200">Standard questions are locked.</span>{" "}
+                          <span className="font-medium text-neutral-800 dark:text-neutral-200">Locked</span>
+                          {" \u00b7 "}
                           {lock}
                         </span>
                       </span>

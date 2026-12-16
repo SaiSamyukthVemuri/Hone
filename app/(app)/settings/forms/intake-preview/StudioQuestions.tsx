@@ -46,9 +46,8 @@ export function StudioQuestions({ initial, version }: { initial: StudioQuestion[
     <form onSubmit={event => { event.preventDefault(); save(); }} className="rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
         <legend className="mb-1 font-medium">Studio questions</legend>
-        <p className="text-sm leading-relaxed text-neutral-500">
-          Add up to {MAX_STUDIO_QUESTIONS} questions to Treatment goals and history. Saving creates a new version for new intakes.
-          Intakes already sent keep the questions and wording they were sent with.
+        <p data-testid="studio-questions-help" className="text-sm leading-relaxed text-neutral-500">
+          Added to Treatment goals and history. Sent intakes keep their wording.
         </p>
         {questions.map((q, i) => (
           <div key={q.key} className="flex flex-col gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
