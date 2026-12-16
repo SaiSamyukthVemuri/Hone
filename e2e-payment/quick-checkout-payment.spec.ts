@@ -144,7 +144,7 @@ test("iPad success journey: dashboard → prepare → confirm → execute → pe
   // --- Open quick checkout; confirm context, amount, saved-card, no ids (9-13).
   await checkoutButton.click();
   const draft = page.getByRole("alertdialog");
-  await expect(draft.getByRole("button", { name: "Stripe", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(draft.getByRole("button", { name: "Card", exact: true })).toHaveAttribute("aria-pressed", "true");
   // HON-206: the handoff names the final fee before the visit is finished.
   await draft.getByRole("button", { name: "Finish visit and review card charge · $225.00 CAD", exact: true }).click();
   const modal = page.getByTestId("quick-checkout-modal");
@@ -173,7 +173,7 @@ test("iPad success journey: dashboard → prepare → confirm → execute → pe
     .getByPlaceholder(/note explaining the session payment/i)
     .fill("E2E success-path session payment");
   // Selecting a tender is reversible. Only the explicit confirmation may record it.
-  const stripeMethod = modal.getByRole("button", { name: "Stripe", exact: true });
+  const stripeMethod = modal.getByRole("button", { name: "Card", exact: true });
   const eTransferMethod = modal.getByRole("button", { name: "E-transfer", exact: true });
   await expect(stripeMethod).toHaveAttribute("aria-pressed", "true");
   await eTransferMethod.click();
@@ -185,7 +185,7 @@ test("iPad success journey: dashboard → prepare → confirm → execute → pe
   await expect(modal.getByPlaceholder(/note explaining the session payment/i)).toHaveValue("E2E success-path session payment");
   expect(await getSessionPaymentAttemptRows(seed.sessionId)).toHaveLength(0);
   expect(readFakeStripeCalls()).toHaveLength(0);
-  await modal.getByRole("button", { name: /checkout with stripe/i }).click();
+  await modal.getByRole("button", { name: /review card charge/i }).click();
 
   // --- Chloe workflow fix (CTA discoverability): the "Run charge" button now
   //     surfaces IN PLACE right after Prepare — no close/reopen. The modal
@@ -209,7 +209,7 @@ test("iPad success journey: dashboard → prepare → confirm → execute → pe
   // --- Execute the charge with the explicit two-click confirmation (21-23),
   //     WITHOUT any close/reopen dance.
   await runCharge.click(); // arms the confirm step
-  const confirmCharge = modal.getByRole("button", { name: "Confirm Stripe charge · $225.00 CAD", exact: true });
+  const confirmCharge = modal.getByRole("button", { name: "Confirm card charge · $225.00 CAD", exact: true });
   await expect(confirmCharge).toBeVisible();
   // HON-45 (prepare is not charge): ARMING the two-click confirm is not a charge either. Between the first click and the confirm there is still exactly
   // one prepared attempt and the processor was never called. Only the explicit confirm below creates the effect.
@@ -272,7 +272,7 @@ test("iPad success journey: dashboard → prepare → confirm → execute → pe
   await page.goto(`/calendar/${seed.appointmentId}`);
   await expect(page.getByTestId("appointment-payment-paid")).toBeVisible();
   await expect(page.getByTestId("checkout-button")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /checkout with stripe/i })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /review card charge/i })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /run charge/i })).toHaveCount(0);
 
   // --- Attempt + fake call counts unchanged; no second charge (steps 38-39).

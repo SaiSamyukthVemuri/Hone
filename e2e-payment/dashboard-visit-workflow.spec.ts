@@ -117,10 +117,10 @@ for (const screen of SCREENS) {
       await test.step("4. Checkout offers all six choices and an editable fee; $90 becomes $75.50 with $50.25 by e-transfer", async () => {
         await row(page).getByRole("button", { name: "Checkout", exact: true }).click();
         const draft = page.getByRole("alertdialog");
-        for (const name of ["Stripe", "Cash", "E-transfer", "Other external", "Still owes", "Waive fee"]) {
+        for (const name of ["Card", "Cash", "E-transfer", "Other external", "Still owes", "Waive fee"]) {
           await expect(draft.getByRole("button", { name, exact: true }), `${name} is offered and usable`).toBeEnabled();
         }
-        for (const name of ["Stripe", "Cash", "Other external", "Still owes", "Waive fee", "E-transfer"]) {
+        for (const name of ["Card", "Cash", "Other external", "Still owes", "Waive fee", "E-transfer"]) {
           await draft.getByRole("button", { name, exact: true }).click();
           await expect(draft.getByRole("button", { name, exact: true })).toHaveAttribute("aria-pressed", "true");
         }

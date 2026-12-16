@@ -131,7 +131,7 @@ for (const w of WIDTHS) {
         const modal = page.getByTestId("quick-checkout-modal");
         await expect(modal).toBeVisible({ timeout: T });
         await expect(modal).toHaveCount(1);
-        await expect(modal.getByRole("button", { name: "Stripe", exact: true })).toBeVisible({ timeout: T });
+        await expect(modal.getByRole("button", { name: "Card", exact: true })).toBeVisible({ timeout: T });
         await page.getByTestId("quick-checkout-close").click();
         await expect(modal).toHaveCount(0);
         expect(page.url()).toBe(url);
@@ -194,14 +194,14 @@ test("linked visit after charting: the bottom Checkout charges the saved card on
     const modal = page.getByTestId("quick-checkout-modal");
     await expect(modal).toBeVisible({ timeout: T });
     await expect(page.getByTestId("quick-checkout-modal")).toHaveCount(1);
-    await modal.getByRole("button", { name: "Stripe", exact: true }).click();
-    await modal.getByRole("button", { name: /checkout with stripe/i }).click();
+    await modal.getByRole("button", { name: "Card", exact: true }).click();
+    await modal.getByRole("button", { name: /review card charge/i }).click();
     const runCharge = modal.getByRole("button", { name: /^run charge$/i });
     await expect(runCharge).toBeVisible({ timeout: T });
     const [prepared] = await getSessionPaymentAttemptRows(seed.sessionId);
     configureFakeStripeOutcome(idempotencySelectorForAttempt(prepared.id), "success");
     await runCharge.click();
-    await modal.getByRole("button", { name: "Confirm Stripe charge · $225.00 CAD", exact: true }).click();
+    await modal.getByRole("button", { name: "Confirm card charge · $225.00 CAD", exact: true }).click();
     await expect(modal.getByTestId("payment-summary-paid")).toContainText("$225.00", { timeout: 30_000 });
     await page.getByTestId("quick-checkout-close").click();
     await expect(page.getByTestId("additional-notes")).toHaveValue(NOTE);

@@ -82,7 +82,7 @@ test("Checkout keeps a partial e-transfer draft through completion and records o
   await loginAsOwner(page, studio);
   await page.locator(`#appointment-${appointmentId}`).getByRole("button", { name: "Checkout", exact: true }).click();
   const draft = page.getByRole("alertdialog");
-  await expect(draft.getByRole("button", { name: "Stripe", exact: true })).toBeDisabled();
+  await expect(draft.getByRole("button", { name: "Card", exact: true })).toBeDisabled();
   for (const name of ["Cash", "E-transfer", "Other external", "Still owes", "Waive fee"]) {
     await expect(draft.getByRole("button", { name, exact: true })).toBeEnabled();
   }

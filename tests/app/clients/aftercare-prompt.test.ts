@@ -57,12 +57,12 @@ describe("Done-charting guard: non-blocking aftercare prompt", () => {
 
 describe("session page wires the guard from the existing stamp", () => {
   it("passes aftercareExplained derived from aftercare_and_risks_explained_at + the Done href + the existing action", () => {
-    expect(PAGE).toMatch(/<DoneChartingButton/);
-    expect(PAGE).toMatch(
-      /aftercareExplained=\{\s*session\.aftercare_and_risks_explained_at != null\s*\}/,
-    );
-    expect(PAGE).toMatch(/doneHref=\{`\/clients\/\$\{id\}\?tab=sessions`\}/);
-    expect(PAGE).toMatch(/markAction=\{markAftercareExplainedAction\}/);
+    const workspace = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace.tsx", "utf8");
+    expect(PAGE).toMatch(/<FinishChartButton finish=\{chartFinish\}/);
+    expect(PAGE).toMatch(/aftercareExplained: session\.aftercare_and_risks_explained_at != null/);
+    expect(PAGE).toMatch(/doneHref: `\/clients\/\$\{id\}\?tab=sessions`/);
+    expect(workspace).toMatch(/<DoneChartingButton/);
+    expect(workspace).toMatch(/markAction=\{markAftercareExplainedAction\}/);
   });
 });
 

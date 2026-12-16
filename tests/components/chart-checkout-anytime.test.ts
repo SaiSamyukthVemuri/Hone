@@ -5,12 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPaymentEligibility } from "@/lib/billing/session-payment-types";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 
-const { complete, finishWaive, refresh, push, loadQuote, loadState } = vi.hoisted(() => ({
-  complete: vi.fn(), finishWaive: vi.fn(), refresh: vi.fn(), push: vi.fn(), loadQuote: vi.fn(), loadState: vi.fn(),
+const { complete, finishWaive, record, refresh, push, loadQuote, loadState } = vi.hoisted(() => ({
+  complete: vi.fn(), finishWaive: vi.fn(), record: vi.fn(), refresh: vi.fn(), push: vi.fn(), loadQuote: vi.fn(), loadState: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push, replace: push }) }));
 vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getDashboardCheckoutQuoteAction: loadQuote, getDashboardCheckoutStateAction: loadState }));
-vi.mock("@/app/(app)/appointment-settlement-actions", () => ({ finishVisitAndWaiveFeeAction: finishWaive }));
+vi.mock("@/app/(app)/appointment-settlement-actions", () => ({ finishVisitAndWaiveFeeAction: finishWaive, recordAppointmentSettlementAction: record }));
 vi.mock("@/app/(app)/calendar/actions", () => ({ markAppointmentCompleteAction: complete }));
 vi.mock("next/dynamic", () => ({
   default: () => ({ appointmentId, onClose }: { appointmentId: string; onClose: () => void }) =>
@@ -115,26 +115,25 @@ describe("chart checkout for a visit that is not finished yet", () => {
     expect(buttons("E-transfer")).toHaveLength(1);
   });
 
-  it("finishes the visit once on a double submit and keeps an unsaved chart draft through checkout", async () => {
+  it("completes the visit and records the payment once on a double submit, keeping an unsaved chart draft", async () => {
     let finish!: (v: { ok: true }) => void;
     complete.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    record.mockResolvedValue({ ok: true, code: "recorded", message: "ok", settlementId: "st" });
     await renderChart(entry);
     await typeDraft("Upper lip, 0.2 mA");
     await click(host.querySelector<HTMLButtonElement>('[data-testid="top"] button')!);
     await click(buttons("E-transfer")[0]);
-    const confirm = buttons("Finish visit")[0];
+    const confirm = buttons("Record $90.00 CAD")[0];
     await click(confirm);
     await click(confirm);
     await act(async () => finish({ ok: true }));
     expect(complete).toHaveBeenCalledTimes(1);
     expect(complete.mock.calls[0][0].get("appointment_id")).toBe("appt");
-    expect(host.querySelector('[data-testid="quick-checkout-modal"]')?.getAttribute("data-appointment")).toBe("appt");
-    expect(refresh).toHaveBeenCalledTimes(1);
-    await renderChart({ kind: "checkout", appointmentId: "appt" });
-    expect(host.querySelectorAll('[data-testid="quick-checkout-modal"]')).toHaveLength(1);
-    expect(draft()).toBe("Upper lip, 0.2 mA");
-    await click(buttons("Close checkout")[0]);
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0][0].get("method")).toBe("paid_e_transfer");
     expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await renderChart(null);
     expect(draft()).toBe("Upper lip, 0.2 mA");
     expect(push).not.toHaveBeenCalled();
   });

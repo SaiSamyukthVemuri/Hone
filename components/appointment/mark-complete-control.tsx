@@ -23,8 +23,8 @@ export type MarkAppointmentCompleteControlProps = {
     visitLabel?: string;
     confirmLabel?: string;
     confirmDescription?: string;
-    finishAndWaive?: () => Promise<{ ok: true; message: string } | { ok: false; error: string; completed?: boolean }>;
-    onWaiverFailure?: (error: string) => void;
+    finishAndSettle?: () => Promise<{ ok: true; message: string } | { ok: false; error: string; completed?: boolean }>;
+    onSettleFailure?: (error: string) => void;
     onCompleted: () => void;
     onOpen: () => void;
     onCancel?: () => void;
@@ -91,13 +91,13 @@ export function MarkAppointmentCompleteControl({
     const fd = new FormData();
     fd.set("appointment_id", appointmentId);
     startTransition(async () => {
-      if (checkout?.finishAndWaive) {
+      if (checkout?.finishAndSettle) {
         try {
-          const result = await checkout.finishAndWaive();
+          const result = await checkout.finishAndSettle();
           if (!result.ok) {
             if (result.completed) {
               setConfirming(false);
-              checkout.onWaiverFailure?.(result.error);
+              checkout.onSettleFailure?.(result.error);
               router.refresh();
             } else {
               setError(result.error);
@@ -109,7 +109,7 @@ export function MarkAppointmentCompleteControl({
           checkout.onCompleted();
           router.refresh();
         } catch {
-          setError("Could not verify the visit or waiver. Refresh checkout before retrying.");
+          setError("Could not verify the visit or payment. Refresh checkout before retrying.");
         }
         return;
       }
@@ -162,7 +162,7 @@ export function MarkAppointmentCompleteControl({
           ? "Finish the visit to review payment. You’ll confirm the amount before the client is charged."
           : COMPLETE_CONFIRM_MESSAGE)}
         confirmLabel={checkout ? checkout.confirmLabel ?? "Finish visit" : label ?? "Mark completed"}
-        busyLabel={checkout?.finishAndWaive ? "Finishing and waiving…" : "Marking completed…"}
+        busyLabel={checkout?.finishAndSettle ? "Recording…" : checkout ? "Completing…" : "Marking completed…"}
         pending={pending}
         error={confirming ? error : null}
         onConfirm={handleConfirm}

@@ -89,7 +89,7 @@ test("an old saved card is charged from Dashboard checkout before charting: one 
 
   // The review opened the visit's one chart; the existing payment form follows.
   const modal = modalOf(page);
-  await expect(modal.getByRole("button", { name: /checkout with stripe/i })).toBeVisible({ timeout: 30_000 });
+  await expect(modal.getByRole("button", { name: /review card charge/i })).toBeVisible({ timeout: 30_000 });
   const charts = await linkedCharts();
   expect(charts).toHaveLength(1);
   expect(charts[0].ended_at).toBeNull();
@@ -101,7 +101,7 @@ test("an old saved card is charged from Dashboard checkout before charting: one 
   expect(prepared[0].session_id).toBe(chartId);
   configureFakeStripeOutcome(idempotencySelectorForAttempt(prepared[0].id), "success");
   await modal.getByRole("button", { name: /^run charge$/i }).click();
-  await modal.getByRole("button", { name: "Confirm Stripe charge · $225.00 CAD", exact: true }).click();
+  await modal.getByRole("button", { name: "Confirm card charge · $225.00 CAD", exact: true }).click();
   await expect(
     modal.getByTestId("payment-summary-paid").or(page.getByTestId("appointment-payment-paid")).first(),
   ).toBeVisible({ timeout: 30_000 });

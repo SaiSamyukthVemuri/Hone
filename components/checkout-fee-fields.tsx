@@ -81,6 +81,37 @@ export function waivedVisitData(appointmentId: string, draft: CheckoutFeeDraft, 
   return fd;
 }
 
+// Constraint: the one place a settlement's form fields are built, for the checkout dialog and the settlement controls alike.
+export function settlementFormData(input: {
+  appointmentId: string;
+  method: Exclude<CheckoutMethod, "stripe" | "waived">;
+  draft: CheckoutFeeDraft | undefined;
+  saleTax: AppointmentSaleTax | null | undefined;
+  receivedCents: number | null;
+  note?: string;
+}): { ok: true; fd: FormData } | { ok: false; error: string } {
+  const { draft, method, saleTax } = input;
+  const finalCents = draft ? checkoutDraftAmount(draft.finalFee) : null;
+  if (draft && (finalCents === null || (finalCents !== draft.referenceCents && !draft.reason.trim()))) {
+    return { ok: false, error: finalCents === null ? "Enter a valid final fee." : "Enter a reason for the adjusted fee." };
+  }
+  if (saleTax?.kind === "refused") return { ok: false, error: saleTax.message };
+  const dueCents = draft ? checkoutTaxedFinalCents(draft, saleTax) : null;
+  const cents = draft && method === "still_owes" ? dueCents
+    : draft && !isReceivedMethod(method) ? finalCents : input.receivedCents;
+  if (isReceivedMethod(method) && (cents === 0 || (cents !== null && dueCents !== null && cents > dueCents))) {
+    return { ok: false, error: "Enter a positive amount received up to the final fee. Choose Still owes if nothing was received." };
+  }
+  if (cents === null) return { ok: false, error: "Enter an amount like 45 or 45.00." };
+  const fd = new FormData();
+  fd.set("appointment_id", input.appointmentId);
+  fd.set("amount_cents", String(cents));
+  if (draft && finalCents !== null) writeFeeAdjustment(fd, draft, finalCents);
+  if (input.note?.trim()) fd.set("note", input.note.trim());
+  fd.set("method", method);
+  return { ok: true, fd };
+}
+
 export function CheckoutFeeFields({draft, onChange, currency, showReceived, disabled = false, saleTax = null}: {
   draft: CheckoutFeeDraft;
   onChange: (next: CheckoutFeeDraft) => void;

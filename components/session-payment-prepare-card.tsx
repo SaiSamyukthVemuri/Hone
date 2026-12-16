@@ -50,6 +50,7 @@ import { ReceiptStatus } from "@/components/payment/receipt-status";
 import { TechnicalPaymentDetails } from "@/components/payment/technical-payment-details";
 import { AppointmentSettlementControls } from "@/components/appointment-settlement-controls";
 import { CheckoutTaxRows } from "@/components/checkout-tax-rows";
+import { savedCardLabel } from "@/lib/payment-methods/card-label";
 import { saleTaxBreakdown, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
 import { plainCardBlock } from "@/lib/billing/session-payment-blocked-copy";
@@ -375,8 +376,8 @@ export function SessionPaymentPrepareCard({
   const stripeUnavailable = freeVisit || stripeForm
     ? undefined
     : needsSavedCard
-      ? "Stripe needs an authorized saved card."
-      : "Stripe is unavailable for this visit.";
+      ? "Card payment needs an authorized saved card."
+      : "Card payment is unavailable for this visit.";
 
   return (
     <VisitBilledContext.Provider value={visitBilled}>
@@ -443,6 +444,7 @@ export function SessionPaymentPrepareCard({
           currency={eligibility.jurisdiction?.currency ?? null}
           stripeForm={offerFinishWaiver ? undefined : stripeForm}
           stripeUnavailable={offerFinishWaiver ? undefined : stripeUnavailable}
+          savedCard={savedCardLabel(eligibility.card)}
           preparingCard={preparePending}
           appointmentId={appointmentId}
           isOwner={isOwner}
@@ -925,7 +927,7 @@ function ReadyPanel({
               >
                 {executePending
                   ? "Running charge..."
-                  : `Confirm Stripe charge · ${charging}`}
+                  : `Confirm card charge · ${charging}`}
               </button>
             </div>
           </div>
@@ -1733,7 +1735,7 @@ function PrepareForm({
         disabled={pending}
         className="inline-flex min-h-[44px] items-center justify-center self-start rounded-md bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
       >
-        {pending ? (confirmWaiver ? "Recording..." : "Preparing...") : confirmWaiver ? "Record waiver" : "Checkout with Stripe"}
+        {pending ? (confirmWaiver ? "Recording..." : "Preparing...") : confirmWaiver ? "Record waiver" : "Review card charge"}
       </button>
     </form>
   );

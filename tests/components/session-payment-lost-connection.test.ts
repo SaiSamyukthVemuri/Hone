@@ -68,7 +68,7 @@ describe("a payment action whose answer never reaches the page", () => {
     await show(attempt("ready", 12000), { executeAction });
     await click(/^Run charge$/);
     await act(async () => { vi.advanceTimersByTime(600); });
-    await click(/^Confirm Stripe charge/);
+    await click(/^Confirm card charge/);
     expect(executeAction).toHaveBeenCalledTimes(1);
     expect(uncaught).toEqual([]);
     expect(text()).toContain("The connection dropped before Stripe's answer reached this page.");

@@ -108,7 +108,7 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     await expect(modal).toBeVisible();
     await expect(modal.locator('[data-testid="settlement-open-stripe"]')).toBeEnabled();
     await expect(modal.locator('[data-testid="settlement-open-stripe"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(modal).not.toContainText("Stripe is unavailable for this visit.");
+    await expect(modal).not.toContainText("Card payment is unavailable for this visit.");
     expect(await attempts(studio.studioId)).toEqual([]);
   });
 
@@ -163,7 +163,7 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     await expect(modal).toBeVisible();
     await expect(modal.locator('[data-testid="settlement-open-stripe"]')).toBeEnabled();
     await expect(modal.locator('[data-testid="settlement-open-stripe"]')).toHaveAttribute("aria-pressed", "true");
-    await expect(modal).not.toContainText("Stripe is unavailable for this visit.");
+    await expect(modal).not.toContainText("Card payment is unavailable for this visit.");
     expect(await attempts(studio.studioId)).toEqual([]);
   });
 
@@ -183,8 +183,8 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
 
     const modal = page.getByRole("dialog");
     await expect(modal).toBeVisible();
-    await expect(modal.getByRole("button", { name: /checkout with stripe/i })).toBeVisible({ timeout: 30_000 });
-    await expect(modal).not.toContainText("Stripe is unavailable for this visit.");
+    await expect(modal.getByRole("button", { name: /review card charge/i })).toBeVisible({ timeout: 30_000 });
+    await expect(modal).not.toContainText("Card payment is unavailable for this visit.");
     expect(await attempts(studio.studioId)).toEqual([]);
   });
 
