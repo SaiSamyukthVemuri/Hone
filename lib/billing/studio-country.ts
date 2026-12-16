@@ -5,6 +5,7 @@ import {
   type PaymentCountry,
   type StudioPaymentJurisdiction,
 } from "@/lib/billing/payment-jurisdiction";
+import { CONTACT_EMAIL } from "@/lib/marketing/content";
 
 export const COUNTRY_CURRENCY_PATH = "/settings/payments/country";
 
@@ -114,12 +115,12 @@ export const COUNTRY_REFUSALS: Readonly<Record<Exclude<OwnerCountryResult, "init
 };
 
 export const SUPPORT_NOTIFIED = "Hone support has been told and will contact you.";
-export const SUPPORT_CONTACT = "Email hello@hone.care and Hone support will sort it out.";
+export const SUPPORT_CONTACT = `Email ${CONTACT_EMAIL} and Hone support will sort it out.`;
 export const SAVE_FAILED = "We couldn't save the country. Please try again.";
 
 export const COUNTRY_BLOCK_MESSAGES: Readonly<Record<CountryChangeBlock, string>> = {
-  payment_account: "Your studio is connected to Stripe, so its country can't be changed here. Email hello@hone.care to change it.",
-  payment_history: "Your studio already has payments recorded in this currency, so its country can't be changed here. Email hello@hone.care to change it.",
-  unlisted_money_table: "Hone support needs to review your studio's payment records before the country can be changed. Email hello@hone.care.",
+  payment_account: `Your studio is connected to Stripe, so its country can't be changed here. Email ${CONTACT_EMAIL} to change it.`,
+  payment_history: `Your studio already has payments recorded in this currency, so its country can't be changed here. Email ${CONTACT_EMAIL} to change it.`,
+  unlisted_money_table: `Hone support needs to review your studio's payment records before the country can be changed. Email ${CONTACT_EMAIL}.`,
   tax_collection_on: "Turn off tax collection in Taxes before you change the country.",
 };

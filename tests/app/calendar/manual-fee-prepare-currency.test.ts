@@ -52,7 +52,7 @@ describe("fee prepare: displayed currency must equal the eligibility currency", 
     expect(inserted).toHaveLength(0);
   });
   it("unknown jurisdiction (ineligible, currency null): refused, nothing inserted", async () => {
-    eligibility = { eligible: false, blockingReasons: ["The studio's payment country and currency could not be verified. Refresh and try again."], currency: null, existingAttempts: [] };
+    eligibility = { eligible: false, blockingReasons: ["The studio's payment country and currency could not be verified. If they are not set yet, the studio owner can set them in Settings, under Country & currency."], currency: null, existingAttempts: [] };
     const res = await prepareManualFeeChargeAction(form("cad"));
     expect(res.ok).toBe(false);
     expect(inserted).toHaveLength(0);
