@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, asUser, closePool, purgeAppointmentAudit, seedMember } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, asUser, closePool, purgeAppointmentAudit, seedMember } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
 const ACTOR = randomUUID();
@@ -184,6 +184,37 @@ describe("0442 per-service choice", () => {
     await expect(adminQuery(
       `insert into public.studio_tax_services (studio_id, service_id, choice, set_by_practitioner_id) values ($1, $2, 'named_tax', $3)`,
       [s.studioId, s.serviceId, s.practitionerId])).rejects.toThrow(/studio_tax_services_choice_shape_check/);
+  });
+});
+
+describe("0499 atomic tax availability", () => {
+  it("serializes an owner enable with All and refuses implicit collection while allowing emergency Off", async () => {
+    const s = await studio();
+    await adminQuery("update public.services set active = false where studio_id = $1 and id <> $2", [s.studioId, s.serviceId]);
+    const tax = await createTax(s, "Owner tax", 13000, "2099-01-01");
+    await choose(s, "named_tax", tax.studio_tax_id, "exclusive");
+    const mode = async (q: Q, value: string) => (await q(
+      "select public.set_platform_rollout_mode('studio_taxes',$1,$2,$3) as result", [value, ACTOR, EMAIL],
+    )).rows[0].result;
+    await asOwner(s, async q => {
+      expect((await q("select * from public.confirm_studio_tax_collection($1,0,null,true)", [s.studioId])).rows[0].result).toBe("on");
+      await expect(adminTx(async other => {
+        await other("set local lock_timeout='300ms'");
+        return mode(other, "all");
+      })).rejects.toMatchObject({ code: "55P03" });
+    });
+    try {
+      await adminTx(async q => {
+        await q("savepoint before_rollout");
+        expect(await mode(q, "all")).toBe("collection_enabled");
+        expect((await q("select mode from public.platform_rollouts where key='studio_taxes'")).rows[0].mode).toBe("pilot");
+        expect(await mode(q, "off")).toBe("changed");
+        expect((await q("select public.studio_tax_active($1) as active", [s.studioId])).rows[0].active).toBe(false);
+        await q("rollback to savepoint before_rollout");
+      });
+    } finally {
+      await asOwner(s, q => q("select * from public.set_studio_tax_collection($1,3,false)", [s.studioId]));
+    }
   });
 });
 
