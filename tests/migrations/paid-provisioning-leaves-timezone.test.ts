@@ -33,6 +33,10 @@ describe("paid provisioning leaves the studio timezone alone", () => {
     for (const def of latest(name)) expect(def.body, `${name} in ${def.file}`).not.toMatch(/timezone/i);
   });
 
+  it.each(PROVISIONING)("%s never touches a studio's onboarding, so buying another studio leaves the first one's alone", (name) => {
+    for (const def of latest(name)) expect(def.body, `${name} in ${def.file}`).not.toMatch(/studio_onboarding/i);
+  });
+
   it("a new paid studio is inserted without a timezone, so it takes the default the owner must confirm", () => {
     const [finish] = latest("hone_finish_paid_attempt");
     const insert = /insert\s+into\s+public\.studios\s*\(([^)]*)\)/i.exec(finish.body);

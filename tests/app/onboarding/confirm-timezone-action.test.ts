@@ -13,14 +13,18 @@ const S = vi.hoisted(() => ({
   updates: [] as { table: string; values: Record<string, unknown>; id: unknown }[],
   advanced: [] as { studioId: string; step: string; next: string }[],
   updateError: null as { code?: string; message?: string } | null,
+  switched: false,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: () => undefined }));
 vi.mock("@/lib/supabase/queries", () => ({
-  getCurrentPractitionerWithStudio: async () => ({
+  getCurrentPractitionerWithStudio: async () => {
+    if (S.switched) throw new Error("The page was opened for a different studio than the one now selected.");
+    return {
     practitioner: { id: "p1", role: S.role, user_id: "u1" },
     studio: { id: "s1", onboarding_v2_enabled: S.v2, timezone: S.timezone },
-  }),
+    };
+  },
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -61,6 +65,7 @@ beforeEach(() => {
   S.updates = [];
   S.advanced = [];
   S.updateError = null;
+  S.switched = false;
 });
 
 describe("confirmStudioTimezoneAction", () => {
@@ -138,5 +143,12 @@ describe("confirmStudioTimezoneAction", () => {
     expect(await call("America/Vancouver", "someone-elses-studio")).toEqual({ ok: true });
     expect(S.updates.map((u) => u.id)).toEqual(["s1"]);
     expect(S.advanced.map((a) => a.studioId)).toEqual(["s1"]);
+  });
+
+  it("a tab rendered for another studio is refused by the shared resolver before anything is written", async () => {
+    S.switched = true;
+    await expect(confirmStudioTimezoneAction("America/Vancouver")).rejects.toThrow("different studio");
+    expect(S.updates).toEqual([]);
+    expect(S.advanced).toEqual([]);
   });
 });
