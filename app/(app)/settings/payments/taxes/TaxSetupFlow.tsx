@@ -115,11 +115,12 @@ const STEPS: ReadonlyArray<{ step: SetupStep; label: string }> = [
   { step: 1, label: "Turn on" },
   { step: 2, label: "Tax rates" },
   { step: 3, label: "Services" },
+  { step: 4, label: "Review" },
 ];
 
 function StepIndicator({ step }: { step: SetupStep }) {
   return (
-    <ol aria-label="Tax setup steps" className="grid grid-cols-3 gap-2">
+    <ol aria-label="Tax setup steps" className="grid grid-cols-4 gap-2">
       {STEPS.map((s) => {
         const state = s.step < step ? "done" : s.step === step ? "current" : "next";
         return (
@@ -133,7 +134,7 @@ function StepIndicator({ step }: { step: SetupStep }) {
               className={`h-1 rounded-full transition-colors duration-[var(--hone-duration-ui)] ${state === "next" ? "bg-line" : "bg-accent"}`}
             />
             <span className={`text-xs ${state === "current" ? "font-medium text-fg" : "text-fg-muted"}`}>
-              <span className="sr-only">Step {s.step} of 3: </span>
+              <span className="sr-only">Step {s.step} of 4: </span>
               {s.label}
             </span>
           </li>
@@ -191,7 +192,7 @@ export function TaxSetupFlow(props: TaxSetupFlowProps) {
           <span className="font-medium">Tax collection is off</span>
           <StatusPill>Off</StatusPill>
         </p>
-        <p className="text-xs text-fg-muted">No tax is charged until you confirm in step 3.</p>
+        <p className="text-xs text-fg-muted">No tax is charged until you confirm in step 4.</p>
       </div>
       <StepIndicator step={draft.step} />
 
@@ -339,6 +340,36 @@ export function TaxSetupFlow(props: TaxSetupFlowProps) {
               </ul>
             </>
           )}
+          {message && draft.step === 3 && <p role="alert" className="text-sm text-danger-fg">{message.text}</p>}
+          <StepActions
+            onBack={() => go(2)}
+            primary={
+              <Button
+                type="button"
+                variant="primary"
+                disabled={services.length === 0}
+                onClick={() => {
+                  if (!services.some((s) => (draft.assignments[s.serviceId] ?? EXEMPT) !== EXEMPT)) {
+                    setMessage({ text: "Choose at least one service to tax." });
+                    return;
+                  }
+                  go(4);
+                }}
+              >
+                Continue
+              </Button>
+            }
+          />
+        </div>
+      )}
+
+      {draft.step === 4 && (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <h3 id="tax-setup-heading" ref={headingRef} tabIndex={-1} className="text-lg font-semibold text-fg outline-hidden">Review and confirm</h3>
+            <p className="text-sm text-fg-muted">Check everything below. Tax collection starts only when you confirm.</p>
+          </div>
+          <ReviewSummary draft={draft} services={services} currency={currency} />
           <p className="text-sm text-fg-muted">Tax applies by visit date. No-show and late cancellation fees are not taxed.</p>
           <label className="flex items-start gap-2 text-sm text-fg">
             <input type="checkbox" name="responsibility" checked={responsibility} onChange={(e) => setResponsibility(e.target.checked)} className="mt-0.5" />
@@ -351,7 +382,7 @@ export function TaxSetupFlow(props: TaxSetupFlowProps) {
             </p>
           )}
           <StepActions
-            onBack={() => go(2)}
+            onBack={() => go(3)}
             disabled={pending}
             primary={
               <Button
@@ -359,15 +390,10 @@ export function TaxSetupFlow(props: TaxSetupFlowProps) {
                 variant="primary"
                 pending={pending}
                 busyLabel="Enabling…"
-                disabled={services.length === 0}
                 onClick={() => {
                   setMessage(null);
                   if (!responsibility) {
                     setMessage({ text: "Confirm your tax responsibilities to continue." });
-                    return;
-                  }
-                  if (!Object.values(draft.assignments).some((ref) => ref !== EXEMPT)) {
-                    setMessage({ text: "Choose at least one service to tax." });
                     return;
                   }
                   startTransition(async () => {
@@ -391,6 +417,43 @@ export function TaxSetupFlow(props: TaxSetupFlowProps) {
         </div>
       )}
     </section>
+  );
+}
+
+function ReviewSummary({ draft, services, currency }: { draft: TaxSetupDraft; services: readonly SetupService[]; currency: PaymentCurrency | null }) {
+  const byRef = new Map(draft.rates.map((r) => [rateRef(r), r]));
+  return (
+    <dl data-testid="tax-review" className="grid gap-3 text-sm sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-4">
+      <dt className="text-fg-muted">Rates</dt>
+      <dd className="flex flex-col gap-1 text-fg">
+        {draft.rates.map((r) => (
+          <span key={rateRef(r)}>
+            <span className="font-medium">{r.label.trim()}</span> {r.kind === "existing" ? formatRatePercent(r.rateMilliPct) : r.ratePercent}%
+            <span className="text-fg-muted"> from {r.effectiveFrom}</span>
+          </span>
+        ))}
+      </dd>
+      <dt className="text-fg-muted">Registration number</dt>
+      <dd className="text-fg">{draft.registration.trim() || <span className="text-fg-muted">None. You can add it later.</span>}</dd>
+      <dt className="text-fg-muted">Services</dt>
+      <dd>
+        <ul className="flex flex-col gap-1">
+          {services.map((service) => {
+            const rate = byRef.get(draft.assignments[service.serviceId] ?? EXEMPT);
+            const prices = rate ? priceWithTax(service.priceCents, rateMilliPctOf(rate)) : null;
+            return (
+              <li key={service.serviceId} data-review-service={service.serviceId} className="flex flex-wrap justify-between gap-x-3 text-fg">
+                <span className="min-w-0 break-words">{service.name}</span>
+                <span className="tabular-nums text-fg-muted">
+                  {rate ? `${rate.label.trim()}` : "Not taxed"}
+                  {prices && <span className="text-fg"> · {formatMoney(prices.afterCents, currency)}</span>}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </dd>
+    </dl>
   );
 }
 

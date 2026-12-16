@@ -74,6 +74,10 @@ async function fillRate(label: string, rate: string, starts: string) {
   await type(q<HTMLInputElement>("input[name='rate-percent']")!, rate);
   await type(q<HTMLInputElement>("input[name='rate-starts']")!, starts);
 }
+async function toReview() {
+  await toStep3();
+  await click(button("Continue"));
+}
 async function toStep3() {
   await mount();
   await click(button("Enable tax collection"));
@@ -165,12 +169,42 @@ describe("TaxSetupFlow step 3", () => {
     expect(q("[data-service='svc-2']")!.textContent).toContain("$135.60 CAD");
   });
 
+  it("asks for at least one taxed service before the review", async () => {
+    await toStep3();
+    await click(q("[data-service='svc-1'] input[type='checkbox']")!);
+    await click(q("[data-service='svc-2'] input[type='checkbox']")!);
+    await click(button("Continue"));
+    expect(currentStep()).toContain("Services");
+    expect(text()).toContain("Choose at least one service to tax.");
+  });
+});
+
+describe("TaxSetupFlow step 4", () => {
+  it("reviews the rates, registration number and each service before anything is sent", async () => {
+    await mount();
+    await click(button("Enable tax collection"));
+    await fillRate("hst", "13", "2027-01-01");
+    await type(q<HTMLInputElement>("input[name='registration']")!, "123456789RT0001");
+    await click(q("input[name='rates-confirmed']")!);
+    await click(button("Continue"));
+    await click(q("[data-service='svc-2'] input[type='checkbox']")!);
+    await click(button("Continue"));
+    expect(currentStep()).toContain("Review");
+    const review = q("[data-testid='tax-review']")!.textContent!;
+    expect(review).toContain("HST 13%");
+    expect(review).toContain("123456789RT0001");
+    expect(q("[data-review-service='svc-1']")!.textContent).toContain("$90.40 CAD");
+    expect(q("[data-review-service='svc-2']")!.textContent).toContain("Not taxed");
+    expect(h.calls).toEqual([]);
+  });
+
   it("calls no server command on any step, and enables taxes only on the final confirmation", async () => {
     await toStep3();
     await click(button("Back"));
     await click(button("Continue"));
+    await click(button("Continue"));
+    expect(currentStep()).toContain("Review");
     expect(h.calls).toEqual([]);
-    expect(button("Confirm and enable taxes").disabled).toBe(false);
     await click(button("Confirm and enable taxes"));
     expect(h.calls).toEqual([]);
     expect(text()).toContain("Confirm your tax responsibilities to continue.");
@@ -193,7 +227,7 @@ describe("TaxSetupFlow step 3", () => {
   });
 
   it("keeps rates the server already created when the confirmation is refused, so a retry reuses them", async () => {
-    await toStep3();
+    await toReview();
     await click(q("input[name='responsibility']")!);
     const key = (JSON.parse(sessionStorage.getItem(draftStorageKey("studio-a", "owner-1"))!) as { rates: Array<{ key: string }> }).rates[0].key;
     h.result = { ok: false, error: "Tax settings have changed. Refresh and review them before continuing.", created: { [key]: "t-new" } };
@@ -214,17 +248,18 @@ describe("TaxSetupFlow step 3", () => {
     await click(button("Continue"));
     expect(text()).toContain("Add a service first");
     expect(q("a[href='/settings/services']")).not.toBeNull();
+    expect(button("Continue").disabled).toBe(true);
   });
 });
 
 describe("TaxSetupFlow interrupted setup", () => {
   it("sends a service the screen shows as Not taxed as exempt, even one missing from a restored draft", async () => {
     sessionStorage.setItem(draftStorageKey("studio-a", "owner-1"), JSON.stringify({
-      schema: 1, step: 3, registration: "", ratesConfirmed: true, assignments: { "svc-1": "r1" },
+      schema: 1, step: 4, registration: "", ratesConfirmed: true, assignments: { "svc-1": "r1" },
       rates: [{ kind: "new", key: "r1", label: "HST", ratePercent: "13", effectiveFrom: "2027-01-01" }],
     }));
     await mount();
-    expect(q("[data-service='svc-2']")!.textContent).toContain("Not taxed");
+    expect(q("[data-review-service='svc-2']")!.textContent).toContain("Not taxed");
     await click(q("input[name='responsibility']")!);
     await click(button("Confirm and enable taxes"));
     expect((h.calls[0] as { draft: { assignments: Record<string, string> } }).draft.assignments).toEqual({ "svc-1": "r1", "svc-2": "exempt" });

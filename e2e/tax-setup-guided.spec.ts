@@ -80,6 +80,7 @@ async function enableThroughSetup(page: Page, seed: E2eSeed, width = "", shots =
   await expect(page.locator("input[name='rate-label']")).toHaveValue("HST");
   await page.locator("input[name='rate-percent']").fill("13");
   await page.locator("input[name='rate-starts']").fill("2026-01-01");
+  await page.getByLabel(/^Registration number/).fill("123456789RT0001");
   await page.getByLabel("I've checked that these rates are correct").check();
   if (shots) await shot(page, width, "2-tax-rates");
   await page.getByRole("button", { name: "Continue" }).click();
@@ -90,13 +91,20 @@ async function enableThroughSetup(page: Page, seed: E2eSeed, width = "", shots =
   await expect(service(page, "Peel")).toContainText("$135.60 CAD");
   await service(page, "E2E Consultation").getByRole("checkbox").uncheck();
   await expect(service(page, "E2E Consultation")).toContainText("Not taxed");
-  await page.getByLabel(/I accept responsibility for tax registration/).check();
   if (shots) await shot(page, width, "3-services");
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  await expect(step(page)).toContainText("Review");
+  await expect(page.getByTestId("tax-review")).toContainText("HST 13%");
+  await expect(page.getByTestId("tax-review")).toContainText("123456789RT0001");
+  await expect(page.locator("[data-review-service]").filter({ hasText: "Facial" })).toContainText("$90.40 CAD");
+  await page.getByLabel(/I accept responsibility for tax registration/).check();
+  if (shots) await shot(page, width, "4-review");
 
   expect(await written(seed)).toEqual({ taxes: 0, choices: 0, collection: null });
   await page.getByRole("button", { name: "Confirm and enable taxes" }).click();
   await expect(page.getByTestId("tax-collection-status")).toContainText("Tax collection is on");
-  if (shots) await shot(page, width, "4-managing");
+  if (shots) await shot(page, width, "5-managing");
 }
 
 for (const vp of VIEWPORTS) {
@@ -157,7 +165,7 @@ for (const vp of VIEWPORTS) {
       await page.getByRole("button", { name: "Turn off tax collection" }).click();
       const dialog = page.getByRole("alertdialog");
       await expect(dialog).toContainText("Past bills, receipts and refunds keep their tax details.");
-      if (vp.name !== "tablet-810") await shot(page, vp.name, "5-turn-off-dialog");
+      if (vp.name !== "tablet-810") await shot(page, vp.name, "6-turn-off-dialog");
       await dialog.getByRole("button", { name: "Cancel" }).click();
       expect((await written(seed)).collection).toBe("on");
 

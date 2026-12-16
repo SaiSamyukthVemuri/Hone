@@ -7,7 +7,7 @@ export type NewRate = { kind: "new"; key: string; label: string; ratePercent: st
 export type DraftRate = ExistingRate | NewRate;
 
 export const EXEMPT = "exempt";
-export type SetupStep = 1 | 2 | 3;
+export type SetupStep = 1 | 2 | 3 | 4;
 
 export type TaxSetupDraft = {
   schema: 1;
@@ -145,7 +145,7 @@ export function parseStoredDraft(raw: string | null): TaxSetupDraft | null {
 export function parseDraft(v: unknown): TaxSetupDraft | null {
   if (!v || typeof v !== "object") return null;
   const d = v as Record<string, unknown>;
-  if (d.schema !== 1 || (d.step !== 1 && d.step !== 2 && d.step !== 3)) return null;
+  if (d.schema !== 1 || (d.step !== 1 && d.step !== 2 && d.step !== 3 && d.step !== 4)) return null;
   if (!Array.isArray(d.rates) || !str(d.registration) || typeof d.ratesConfirmed !== "boolean") return null;
   if (!d.assignments || typeof d.assignments !== "object" || Array.isArray(d.assignments)) return null;
   const rates = d.rates.map(parseRate);
