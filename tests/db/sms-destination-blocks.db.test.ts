@@ -11,7 +11,9 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { adminQuery, adminTx, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
 const q = async <T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
@@ -296,5 +298,52 @@ describe("privileges", () => {
     ]) {
       await expect(asRole("service_role", (query) => query(sql))).rejects.toMatchObject({ code: "42501" });
     }
+  });
+});
+
+describe("the erase path's index", () => {
+  it("indexes blocks by studio then digest, the columns the erase path matches without a sender", async () => {
+    const r = await q<{ cols: string }>(
+      `select pg_catalog.string_agg(a.attname, ',' order by k.ord) as cols
+         from pg_catalog.pg_index i
+         join pg_catalog.pg_class c on c.oid = i.indexrelid
+         cross join lateral unnest(i.indkey) with ordinality as k(attnum, ord)
+         join pg_catalog.pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum
+        where c.relname = 'sms_destination_blocks_studio_digest_idx'
+        group by c.oid`,
+    );
+    expect(r[0]?.cols).toBe("studio_id,destination_digest");
+  });
+});
+
+describe("the rollback reports the block counts and refuses until they are confirmed", () => {
+  const body = readFileSync(join(process.cwd(), "supabase/rollbacks/0449_sms_destination_blocks.down.sql"), "utf8")
+    .replace(/^begin;\s*$/m, "")
+    .replace(/^commit;\s*$/m, "");
+  const ROLLED_BACK = new Error("rolled back on purpose");
+  const runDown = (confirm: string | null) =>
+    adminTx(async (tx) => {
+      if (confirm !== null) await tx("select pg_catalog.set_config('hone.confirm_0449_block_count', $1, true)", [confirm]);
+      await tx(body);
+      const left = (await tx("select pg_catalog.to_regclass('public.sms_destination_blocks') is null as gone")).rows[0] as { gone: boolean };
+      expect(left.gone).toBe(true);
+      throw ROLLED_BACK;
+    });
+  const total = async () => (await q<{ n: string }>(`select count(*)::text as n from public.sms_destination_blocks`))[0]!.n;
+
+  it("refuses with 55000 while blocks exist and no count is confirmed, or the wrong count is", async () => {
+    await q(
+      `insert into public.sms_destination_blocks (studio_id, sender_key, destination_digest) values ($1, $2, $3)`,
+      [A.studioId, SENDER, hash64()],
+    );
+    await expect(runDown(null)).rejects.toMatchObject({ code: "55000" });
+    await expect(runDown(String(Number(await total()) + 1))).rejects.toMatchObject({ code: "55000" });
+    expect(await total()).not.toBe("0");
+  });
+
+  it("drops the tables once the exact count is confirmed (run in a transaction that is then rolled back)", async () => {
+    await expect(runDown(await total())).rejects.toBe(ROLLED_BACK);
+    const still = await q<{ there: boolean }>(`select pg_catalog.to_regclass('public.sms_destination_blocks') is not null as there`);
+    expect(still[0]!.there).toBe(true);
   });
 });
