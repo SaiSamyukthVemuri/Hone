@@ -9,7 +9,8 @@ const h = vi.hoisted(() => ({
   tables: {} as Record<string, { data: unknown; error: unknown }>,
   reads: [] as Array<{ table: string; columns: string; filters: Array<[string, string, unknown]> }>,
 }));
-vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+const revalidate = vi.hoisted(() => vi.fn());
+vi.mock("next/cache", () => ({ revalidatePath: revalidate }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({ practitioner: { id: "p1", role: h.role }, studio: { id: "s1", timezone: "America/Toronto" } }),
 }));
@@ -62,6 +63,7 @@ afterEach(() => vi.useRealTimers());
 describe("createStudioTaxAction", () => {
   it("creates the tax through create_studio_tax with the parsed rate", async () => {
     expect(await createStudioTaxAction(form({ ...VALID, rate: "9.975" }))).toEqual({ ok: true });
+    expect(revalidate).toHaveBeenCalledWith("/settings/payments/taxes");
     expect(h.calls).toEqual([{ fn: "create_studio_tax", args: { p_studio_id: "s1", p_label: "HST", p_rate_milli_pct: 9975, p_effective_from: "2027-01-01", p_rate_confirmed: true } }]);
   });
 

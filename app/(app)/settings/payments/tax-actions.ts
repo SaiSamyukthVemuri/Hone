@@ -56,7 +56,7 @@ export async function createStudioTaxAction(formData: FormData): Promise<TaxActi
   } catch {
     return { ok: false, error: TRY_AGAIN };
   }
-  revalidatePath("/settings/payments/setup");
+  revalidatePath("/settings/payments/taxes");
   return { ok: true };
 }
 
@@ -80,7 +80,7 @@ export async function endStudioTaxAction(formData: FormData): Promise<TaxActionR
   } catch {
     return { ok: false, error: TRY_AGAIN };
   }
-  revalidatePath("/settings/payments/setup");
+  revalidatePath("/settings/payments/taxes");
   return { ok: true };
 }
 
@@ -120,7 +120,7 @@ export async function withdrawStudioTaxAction(formData: FormData): Promise<TaxAc
   } catch {
     return { ok: false, error: TRY_AGAIN };
   }
-  revalidatePath("/settings/payments/setup");
+  revalidatePath("/settings/payments/taxes");
   return { ok: true };
 }
 
@@ -149,6 +149,6 @@ export async function setServiceTaxAction(formData: FormData): Promise<TaxAction
   } catch {
     return { ok: false, error: TRY_AGAIN };
   }
-  revalidatePath("/settings/payments/setup");
+  revalidatePath("/settings/payments/taxes");
   return { ok: true };
 }
