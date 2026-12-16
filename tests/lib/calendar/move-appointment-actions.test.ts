@@ -139,8 +139,13 @@ describe("custom_time — owner authorization", () => {
     expect(state.rpcCalls[0].args.p_expected_starts_at).toBe(EXPECT_START);
     expect(state.rpcCalls[0].args.p_expected_ends_at).toBe(EXPECT_END);
   });
-  it("maps a 23P01 exclusion violation to the safe conflict copy (appointment unchanged)", async () => {
+  it("maps a 23P01 exclusion violation to the overlap copy (appointment unchanged)", async () => {
     state.rpcError = { code: "23P01" };
+    const res = await moveAppointmentAction(baseMove());
+    expect(res).toEqual({ ok: false, code: "conflict", error: "This time overlaps another appointment or a block. Choose a different time." });
+  });
+  it("keeps the generic conflict copy for an HB001 buffer refusal", async () => {
+    state.rpcError = { code: "HB001" };
     const res = await moveAppointmentAction(baseMove());
     expect(res).toEqual({ ok: false, code: "conflict", error: "That time is no longer available. Choose another time." });
   });
