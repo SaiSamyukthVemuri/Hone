@@ -5,10 +5,12 @@ const S = vi.hoisted(() => ({
   ledger: { bill: { id: "b", totalCents: 22500, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [], externals: [], refunds: [] } as unknown,
   command: { result: "recorded", id: "p1", state: "confirmed" } as { result: string; id: string | null; state: string | null },
   commandCalls: [] as [string, Record<string, unknown>][],
+  decide: { result: "decided", id: null, state: null } as { result: string; id: string | null; state: string | null },
   insertError: null as null | { code: string },
   inserts: [] as unknown[],
   stripeCalls: 0,
   executeCalls: 0,
+  receiptCalls: 0,
   executeResult: null as null | Record<string, unknown>,
   sessions: [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }] as Array<{ id: string; deleted_at: string | null; created_at: string }>,
   prior: null as null | Record<string, unknown>,
@@ -33,7 +35,7 @@ vi.mock("@/lib/billing/visit-payments", () => ({
     return { ok: true, ledger: S.injectAttempt && S.attemptReadable ? { ...l, cards: [...l.cards, { kind: "card", id: "44444444-4444-4444-8444-444444444444", amountCents: 10000, status: "succeeded", at: "t", platformFeeCents: null, test: S.attemptMode !== true }] } : S.ledger };
   },
   readRefundRow: async (studioId: string, id: string) => ({ id, studioId, attemptId: "44444444-4444-4444-8444-444444444444", amountCents: 4000, status: "pending_stripe", source: "hone" }),
-  callCommand: async (fn: string, args: Record<string, unknown>) => { S.commandCalls.push([fn, args]); return S.command; },
+  callCommand: async (fn: string, args: Record<string, unknown>) => { S.commandCalls.push([fn, args]); return fn === "decide_payment_reversal" ? S.decide : S.command; },
 }));
 vi.mock("@/lib/billing/payment-partial-refund", () => ({
   refundCardPaymentPartial: async (a: unknown) => { S.refundCalls.push(a); return S.refundOutcome; },
@@ -45,6 +47,7 @@ vi.mock("@/lib/billing/session-payment-eligibility", () => ({
   }),
 }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => ({
+  sendPaymentChargeReceiptAction: async () => { S.receiptCalls += 1; return { ok: true }; },
   executeSessionPaymentChargeAction: async () => { S.executeCalls += 1; return S.executeResult ?? { ok: true, outcome: "succeeded", stripePaymentIntentId: "pi", stripeChargeId: "ch" }; },
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -69,17 +72,18 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 }));
 import {
   confirmTransferAction, prepareSplitCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
-  getSplitStateAction, startSplitBillAction, voidTransferAction, cancelSplitCardAttemptAction, refundCardPaymentAction, recheckCardRefundAction, resolveRefundReviewAction,
+  getSplitStateAction, startSplitBillAction, voidTransferAction, cancelSplitCardAttemptAction, refundCardPaymentAction, recheckCardRefundAction, resolveRefundReviewAction, decideReversalAction,
 } from "@/app/(app)/visit-payment-actions";
 import { commandNote } from "@/lib/billing/visit-payments-core";
 const APPT = "22222222-2222-4222-8222-222222222222";
 const SUB = "33333333-3333-4333-8333-333333333333";
 const PAY = "44444444-4444-4444-8444-444444444444";
+const RID_RECONCILE = "66666666-6666-4666-8666-666666666666";
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 beforeEach(() => {
   S.attemptMode = false; S.attemptReadable = true; S.liveDeployment = false; S.injectAttempt = false;
-  S.role = "owner"; S.enabled = true; S.command = { result: "recorded", id: "p1", state: "confirmed" }; S.commandCalls = [];
-  S.executeResult = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.prior = null; S.refundCalls = []; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
+  S.role = "owner"; S.enabled = true; S.command = { result: "recorded", id: "p1", state: "confirmed" }; S.commandCalls = []; S.decide = { result: "decided", id: null, state: null };
+  S.executeResult = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.receiptCalls = 0; S.prior = null; S.refundCalls = []; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
   S.ledger = { bill: { id: "b", totalCents: 22500, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [], externals: [], refunds: [] };
 });
 describe("who may act", () => {
@@ -90,7 +94,7 @@ describe("who may act", () => {
       await recordExternalPaymentAction(form({ appointment_id: APPT, method: "paid_cash", amount_dollars: "50", submission_id: SUB })),
       await confirmTransferAction(form({ appointment_id: APPT, payment_id: PAY })),
       await voidTransferAction(form({ appointment_id: APPT, payment_id: PAY, reason: "x" })),
-      await refundExternalPaymentAction(form({ appointment_id: APPT, payment_id: PAY, kind: "payment_reversal", amount_dollars: "5", reason: "x", submission_id: SUB })),
+      await refundExternalPaymentAction(form({ appointment_id: APPT, payment_id: PAY, kind: "payment_reversal", confirm_reopen: "yes", amount_dollars: "5", reason: "x", submission_id: SUB })),
       await prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "5", submission_id: SUB, expected_currency: "cad" })),
     ];
     for (const o of outs) expect(o).toMatchObject({ ok: false, code: "not_owner" });
@@ -140,7 +144,56 @@ describe("transfers and refunds", () => {
     expect(await refundExternalPaymentAction(form({ ...base, kind: "price_reduction" }))).toMatchObject({ ok: true });
     expect(S.commandCalls[0][1]).toMatchObject({ p_external_payment_id: PAY, p_attempt_id: null, p_amount_cents: 4000, p_kind: "price_reduction" });
     expect(await refundExternalPaymentAction(form({ ...base, kind: "discount" }))).toMatchObject({ ok: false, code: "invalid_input" });
-    expect(await refundExternalPaymentAction(form({ ...base, kind: "payment_reversal", reason: "" }))).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(await refundExternalPaymentAction(form({ ...base, kind: "payment_reversal", payer: "client", confirm_reopen: "yes", reason: "" }))).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(await refundExternalPaymentAction(form({ ...base, kind: "payment_reversal", payer: "client", confirm_reopen: "yes", reason: "   " }))).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(S.commandCalls).toHaveLength(1);
+  });
+  it("LIABILITY RULE (Sam, 12 Dec 2026): a reversal names its payer; a client payer needs the owner's confirmation; a missing or odd payer records nothing", async () => {
+    S.command = { result: "requested", id: "r1", state: "succeeded" };
+    const base = { appointment_id: APPT, payment_id: PAY, amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB, kind: "payment_reversal" };
+    expect(await refundExternalPaymentAction(form({ ...base, confirm_reopen: "yes" }))).toMatchObject({ ok: false, code: "invalid_input" });
+    for (const payer of ["", "Client", "insurance", "client_owes"]) expect(await refundExternalPaymentAction(form({ ...base, payer, confirm_reopen: "yes" }))).toMatchObject({ ok: false, code: "invalid_input" });
+    for (const confirm of [undefined, "", "no", "true"]) {
+      expect(await refundExternalPaymentAction(form(confirm === undefined ? { ...base, payer: "client" } : { ...base, payer: "client", confirm_reopen: confirm }))).toMatchObject({ ok: false, code: "invalid_input" });
+    }
+    expect(await refundCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY, kind: "payment_reversal", payer: "client", amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB }))).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(S.commandCalls).toEqual([]);
+  });
+  it("an unknown payer records the reversal and NO decision: it stays for the owner to reconcile", async () => {
+    S.command = { result: "requested", id: "r1", state: "succeeded" };
+    const base = { appointment_id: APPT, payment_id: PAY, amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB, kind: "payment_reversal" };
+    expect(await refundExternalPaymentAction(form({ ...base, payer: "unknown", confirm_reopen: "yes" }))).toMatchObject({ ok: true, code: "requested" });
+    expect(S.commandCalls.map((c) => c[0])).toEqual(["request_payment_refund"]);
+  });
+  it("an insurer payer is recorded as paid_by_insurer, never client_owes; a client payer with confirmation as client_owes", async () => {
+    S.command = { result: "requested", id: "r1", state: "succeeded" };
+    const base = { appointment_id: APPT, payment_id: PAY, amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB, kind: "payment_reversal" };
+    expect(await refundExternalPaymentAction(form({ ...base, payer: "insurer", confirm_reopen: "yes" }))).toMatchObject({ ok: true, code: "requested" });
+    expect(S.commandCalls[1]).toEqual(["decide_payment_reversal", { p_studio_id: "11111111-1111-4111-8111-111111111111", p_refund_id: "r1", p_decision: "paid_by_insurer" }]);
+    S.commandCalls = [];
+    expect(await refundExternalPaymentAction(form({ ...base, payer: "client", confirm_reopen: "yes" }))).toMatchObject({ ok: true, code: "requested" });
+    expect(S.commandCalls.map((c) => [c[0], c[1].p_decision ?? c[1].p_kind])).toEqual([["request_payment_refund", "payment_reversal"], ["decide_payment_reversal", "client_owes"]]);
+  });
+  it("when the payer decision does not land, the refund is still recorded and the owner is told to check it", async () => {
+    S.command = { result: "requested", id: "r1", state: "succeeded" };
+    S.decide = { result: "unavailable", id: null, state: null };
+    const out = await refundExternalPaymentAction(form({ appointment_id: APPT, payment_id: PAY, amount_dollars: "40.00", reason: "x", submission_id: SUB, kind: "payment_reversal", payer: "client", confirm_reopen: "yes" }));
+    expect(out).toMatchObject({ ok: true, code: "reversal_undecided" });
+    expect(out.note.message).toMatch(/may not have been saved/);
+  });
+  it("reconciling later is owner only; client_owes needs the confirmation; nothing else is sent", async () => {
+    const f = (o: Record<string, string>) => form({ appointment_id: APPT, refund_id: RID_RECONCILE, ...o });
+    expect(await decideReversalAction(f({ decision: "client_owes" }))).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(await decideReversalAction(f({ decision: "payer_unknown", confirm_reopen: "yes" }))).toMatchObject({ ok: false, code: "invalid_input" });
+    expect(S.commandCalls).toEqual([]);
+    expect(await decideReversalAction(f({ decision: "paid_by_insurer" }))).toMatchObject({ ok: true, code: "decided" });
+    expect(S.commandCalls.pop()?.[1]).toMatchObject({ p_decision: "paid_by_insurer" });
+    expect(await decideReversalAction(f({ decision: "client_does_not_owe" }))).toMatchObject({ ok: true, code: "decided" });
+    expect(await decideReversalAction(f({ decision: "client_owes", confirm_reopen: "yes" }))).toMatchObject({ ok: true, code: "decided" });
+    expect(S.commandCalls.map((c) => c[1].p_decision)).toEqual(["client_does_not_owe", "client_owes"]);
+    S.role = "staff"; S.commandCalls = [];
+    expect(await decideReversalAction(f({ decision: "client_does_not_owe" }))).toMatchObject({ ok: false, code: "not_owner" });
+    expect(S.commandCalls).toEqual([]);
   });
 });
 describe("a card for reserved money never reaches Stripe", () => {
@@ -254,7 +307,7 @@ describe("a refused re-check is not proof of 'not charged' while Stripe may have
 });
 describe("partial card refund", () => {
   beforeEach(() => { S.injectAttempt = true; });
-  const f = (o: Record<string, string> = {}) => form({ appointment_id: APPT, attempt_id: PAY, kind: "payment_reversal", amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB, ...o });
+  const f = (o: Record<string, string> = {}) => form({ appointment_id: APPT, attempt_id: PAY, kind: "payment_reversal", payer: "unknown", amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB, ...o });
   it("a non-owner never reaches the database or Stripe", async () => {
     S.role = "staff";
     expect(await refundCardPaymentAction(f())).toMatchObject({ ok: false, code: "not_owner" });
@@ -301,6 +354,39 @@ describe("partial card refund", () => {
     expect(S.commandCalls[0][1]).toMatchObject({ p_attempt_id: PAY, p_external_payment_id: null, p_amount_cents: 4000, p_kind: "payment_reversal" });
     expect(S.refundCalls).toHaveLength(1);
     expect(S.refundCalls[0]).toMatchObject({ row: { id: "refund-row-1", studioId: "11111111-1111-4111-8111-111111111111", amountCents: 4000 } });
+  });
+  it("a card reversal records the owner's payer before Stripe is asked; an insurer payer is never client_owes", async () => {
+    S.command = { result: "requested", id: "refund-row-1", state: "pending_stripe" };
+    expect(await refundCardPaymentAction(f({ payer: "insurer" }))).toMatchObject({ ok: true, refundId: "refund-row-1" });
+    expect(S.commandCalls.map((c) => [c[0], c[1].p_decision ?? null])).toEqual([["request_payment_refund", null], ["decide_payment_reversal", "paid_by_insurer"]]);
+    expect(S.refundCalls).toHaveLength(1);
+  });
+  it("Codex P2: a card refund that succeeds while the client-payer decision did not save still warns the owner", async () => {
+    S.command = { result: "requested", id: "refund-row-1", state: "pending_stripe" };
+    S.decide = { result: "unavailable", id: null, state: null };
+    const out = await refundCardPaymentAction(f({ payer: "client", confirm_reopen: "yes" }));
+    expect(S.refundCalls).toHaveLength(1);
+    expect(out).toMatchObject({ ok: true, code: "reversal_undecided", refundId: "refund-row-1" });
+    expect(out.note.message).toMatch(/may not have been saved/);
+    S.refundOutcome = { outcome: "unknown", message: "Checking refund status" };
+    const lost = await refundCardPaymentAction(f({ payer: "client", confirm_reopen: "yes" }));
+    expect(lost).toMatchObject({ checking: true, code: "reversal_undecided" });
+    expect(lost.note.message).toMatch(/Checking refund status.*may not have been saved/);
+  });
+  it("RULING 3 (Sam, 12 Dec 2026): a reversal and every payer decision send nothing to the client and charge nothing; only the two ledger commands run", async () => {
+    S.command = { result: "requested", id: "refund-row-1", state: "pending_stripe" };
+    const ext = { appointment_id: APPT, payment_id: PAY, amount_dollars: "40.00", reason: "x", submission_id: SUB, kind: "payment_reversal" };
+    for (const payer of ["unknown", "insurer", "client"]) {
+      const confirm: Record<string, string> = payer === "client" ? { confirm_reopen: "yes" } : {};
+      await refundCardPaymentAction(f({ payer, ...confirm }));
+      await refundExternalPaymentAction(form({ ...ext, payer, ...confirm }));
+    }
+    for (const decision of ["paid_by_insurer", "client_does_not_owe", "client_owes"]) {
+      await decideReversalAction(form({ appointment_id: APPT, refund_id: RID_RECONCILE, decision, ...(decision === "client_owes" ? { confirm_reopen: "yes" } : {}) }));
+    }
+    expect([S.executeCalls, S.receiptCalls, S.stripeCalls]).toEqual([0, 0, 0]);
+    expect(new Set(S.commandCalls.map((c) => c[0]))).toEqual(new Set(["request_payment_refund", "decide_payment_reversal"]));
+    expect(S.refundCalls).toHaveLength(3);
   });
   it("a lost Stripe answer says Checking refund status, is not an error, and offers no second refund", async () => {
     S.command = { result: "requested", id: "refund-row-1", state: "pending_stripe" };

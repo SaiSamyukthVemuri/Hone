@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 318,
+    "count": 319,
     "last": "0477_visit_charge_claim_once.sql",
-    "sha256": "57fab183aa7768cd980f59b9628b28fb51e2aa51240ce48f5e9bc60bc2996c91"
+    "sha256": "d964cc6a2ce78bcdd4c63b5e8ab800d72918aceeb659308a1588efa55d1d17ca"
   },
   "public": {
     "tables": [
@@ -335,6 +335,7 @@
       "current_privacy_version",
       "current_terms_version",
       "dashboard_attention_events_immutable",
+      "decide_payment_reversal",
       "decline_new_client_waitlist_invitation",
       "decline_waitlist_invitation_times_unsuitable",
       "decline_waitlist_invitation_with_answers",
@@ -494,6 +495,7 @@
       "payment_refunds_failure_seq",
       "payment_refunds_guard",
       "payment_refunds_mirror_attempt",
+      "payment_refunds_reversal_decision",
       "payment_refunds_tax_guard",
       "pending_client_id_photo_object_deletions",
       "pending_invitations_final_status_guard",

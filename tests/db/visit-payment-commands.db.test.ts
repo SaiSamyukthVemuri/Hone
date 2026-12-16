@@ -208,7 +208,7 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
   });
 });
 describe("0394 refunds against a selected payment", () => {
-  it("an external refund is recorded at once; a payment_reversal does NOT reopen a balance (Sam, 27 Nov 2026); the cap is per payment", async () => {
+  it("an external refund is recorded at once; a payment_reversal with no owner decision (payer unknown, 0462) does NOT reopen a balance (Sam, 27 Nov and 12 Dec 2026); the cap is per payment", async () => {
     const s = await visit();
     await ensure(s);
     const cash = (await pay(s, "paid_cash", 10000)).payment_id as string;
@@ -220,7 +220,7 @@ describe("0394 refunds against a selected payment", () => {
     expect((await refund(s, { external: cash }, 6000)).result).toBe("requested");
     expect((await refund(s, { external: cash }, 1)).result).toBe("exceeds_refundable");
   });
-  it("$225 fully paid, then a $40 reversal: nothing is outstanding and a $40 charge is refused as exceeds_balance", async () => {
+  it("$225 fully paid, then a $40 reversal whose payer is not decided (0462): nothing is outstanding and a $40 charge is refused as exceeds_balance", async () => {
     const s = await visit();
     await ensure(s);
     await card(s, 10000);
@@ -245,7 +245,7 @@ describe("0394 refunds against a selected payment", () => {
     expect((await pay(s, "paid_cash", 4000)).result).toBe("recorded");
     expect((await position(s)).outstanding_cents).toBe(0);
   });
-  it("an unpaid bill with a reversal: outstanding is unchanged by the reversal", async () => {
+  it("an unpaid bill with a reversal whose payer is not decided (0462): outstanding is unchanged by the reversal", async () => {
     const s = await visit();
     await ensure(s);
     const cash = (await pay(s, "paid_cash", 18500)).payment_id as string;

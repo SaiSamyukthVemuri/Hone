@@ -17,6 +17,7 @@ const ITEMS = [
 ];
 const loader = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/dashboard/unpaid-attention", () => ({ loadUnpaidAttention: loader, UNPAID_DEFAULT_WINDOW_DAYS: 90 }));
+vi.mock("@/lib/dashboard/reversal-attention", () => ({ loadReversalAttention: async () => ({ ok: true, items: [] }) }));
 const { dashboardUnpaidEnabled } = await import("@/lib/dashboard/unpaid-gate");
 const { NeedsAttentionSection, NeedsAttentionHeadingCount } = await import("@/app/(app)/dashboard/secondary-stack");
 const ok = {
@@ -115,7 +116,7 @@ describe("gate ON: #1356 behaviour unchanged (the control case)", () => {
 describe("source pins", () => {
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
   it("the resolver calls the loader only behind the owner check AND the unpaid gate, exactly once", () => {
-    expect(stack).toMatch(/const unpaidRead = props\.isOwner && dashboardUnpaidEnabled\(\)\s*\?\s*await loadUnpaidAttention\(/);
+    expect(stack).toMatch(/const \[unpaidRead, reversalRead\] = await Promise\.all\(\[\s*props\.isOwner && dashboardUnpaidEnabled\(\)\s*\?\s*loadUnpaidAttention\(/);
     expect(stack.split("loadUnpaidAttention(").length - 1).toBe(1);
   });
   it("secondary-stack is the only app caller of the unpaid loader", () => {
