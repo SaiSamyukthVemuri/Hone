@@ -1,0 +1,8 @@
+{
+  "pr": 2309,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0503_intake_form_versions.sql"],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The editor reads the new versions table and calls the new publish command, and 0503 may be applied only once the v3 intake reader already serves every request.",
+  "release_receipt": "01-ops/2309-release-receipt.json"
+}

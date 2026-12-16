@@ -5,7 +5,7 @@ import { adminQuery, asRole, closePool, seedStudio } from "./helpers/harness";
 import { ISSUED_QUESTIONNAIRE } from "@/lib/intake/questionnaire";
 import { standardDefinition } from "@/lib/intake/intake-form";
 
-// Replays 0503 down and up. Run it on an owned stack only; the down refuses while any owner-published version exists.
+// Replays 0503 down and up, clearing every owner-published version first. Run it on an owned stack or a CI database only.
 const UP = readFileSync("supabase/migrations/0503_intake_form_versions.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0503_intake_form_versions.down.sql", "utf8");
 const BASE = ISSUED_QUESTIONNAIRE.catalogue_version;
@@ -22,6 +22,10 @@ describe("0503 rollback and 0468 backfill", () => {
   });
 
   it("rolls back to 0468, then carries 0468 configurations forward as version 1", async () => {
+    // Other suites publish versions and pilot the rollout on the same database; clear them so the down file may run.
+    await adminQuery(`delete from public.studio_intake_form_versions where action <> 'migrated_0468'`);
+    await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'intake_customization'`);
+    await adminQuery(`update public.platform_rollouts set mode = 'off' where key = 'intake_customization'`);
     await adminQuery(DOWN);
     expect((await adminQuery(`select to_regclass('public.studio_intake_form_versions') as t`)).rows[0].t).toBeNull();
 

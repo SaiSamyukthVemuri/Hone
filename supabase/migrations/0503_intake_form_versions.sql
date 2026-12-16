@@ -1,4 +1,5 @@
--- ORDER: apply this AFTER the v3 intake reader (14fd91495) is deployed to every serving app, BEFORE the intake form editor ships.
+-- ORDER: apply this BEFORE the application change ships
+-- Prerequisite: the v3 intake reader (14fd91495) must already serve every request, since every new intake gets a v3 copy from here on.
 -- From here every new intake carries a copy of its questionnaire: the studio's current form version, else a v3 copy of the
 -- standard form. Owners publish versions through publish_studio_intake_form only; each version is immutable and is the audit.
 -- 0468 configurations become version 1 unchanged (their v2 copy), and the 0468 table stops taking writes.
