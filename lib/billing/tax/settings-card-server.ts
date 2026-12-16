@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { taxCardRows, type StudioTaxRow, type TaxCardRow } from "@/lib/billing/tax/settings-card";
 import { serviceTaxRows, type ServiceChoiceRow, type ServiceRow, type ServiceTaxRow } from "@/lib/billing/tax/service-choice";
 
-export type TaxSettingsView = { collection: "on" | "off"; rows: TaxCardRow[]; services: ServiceTaxRow[] };
+export type TaxSettingsView = { version: number; registration: string | null; collection: "on" | "off"; rows: TaxCardRow[]; services: ServiceTaxRow[] };
 
 export const STUDIO_TAXES_ROLLOUT_KEY = "studio_taxes";
 
@@ -31,7 +31,7 @@ export async function loadTaxCardRows(input: {
     if (!(await studioTaxesEnabled(studio.id))) return null;
     const supabase = await createClient();
     const [settings, taxes, services, choices] = await Promise.all([
-      supabase.from("studio_tax_settings").select("collection").eq("studio_id", studio.id)
+      supabase.from("studio_tax_settings").select("collection, version, registration_number").eq("studio_id", studio.id)
         .order("version", { ascending: false }).limit(1),
       supabase.from("studio_taxes").select("id, label, rate_milli_pct, effective_from, effective_to").eq("studio_id", studio.id).order("effective_from"),
       supabase.from("services").select("id, name, price_cents").eq("studio_id", studio.id).eq("active", true).order("sort_order"),
@@ -44,6 +44,8 @@ export async function loadTaxCardRows(input: {
     const taxRows = taxes.data as StudioTaxRow[];
     return {
       collection,
+      version: settings.data[0]?.version ?? 0,
+      registration: settings.data[0]?.registration_number ?? null,
       rows: taxCardRows(taxRows, now, studio.timezone),
       services: serviceTaxRows(services.data as ServiceRow[], choices.data as ServiceChoiceRow[], taxRows, now, studio.timezone),
     };

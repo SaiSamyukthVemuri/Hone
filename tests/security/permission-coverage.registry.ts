@@ -348,6 +348,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     endStudioTaxAction: "owner?(ownerStudio)",
     withdrawStudioTaxAction: "owner?(ownerStudio)",
     setServiceTaxAction: "owner?(ownerStudio)",
+    confirmTaxCollectionAction: "owner?(ownerStudio)",
+    // An owner can stop collection even while the platform switch is off.
+    disableTaxCollectionAction: "owner(self)",
   },
   "app/(app)/settings/payments/fee-amounts-actions.ts": {
     updateStudioFeeAmountsAction: "owner(self)",
@@ -660,6 +663,8 @@ export const RPC_NAMES: readonly string[] = [
   "appointment_sale_tax_rate",
   "create_taxed_session_charge_attempt",
   "studio_tax_active",
+  "confirm_studio_tax_collection",
+  "set_studio_tax_collection",
   "create_studio_tax",
   "end_studio_tax",
   "withdraw_studio_tax",
@@ -889,6 +894,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   appointment_sale_tax_rate: "--sD",
   create_taxed_session_charge_attempt: "--sD",
   studio_tax_active: "--sD",
+  confirm_studio_tax_collection: "-u-D",
+  set_studio_tax_collection: "-u-D",
   create_studio_tax: "-u-D",
   edit_studio_portal_presentation: "-u-D",
   acknowledge_waitlist_times_feedback: "--sD",
