@@ -180,7 +180,7 @@ export const PINS: Record<string, string> = {
   "public.create_studio_tax/5": "error:23514|Inactive practitioners cannot edit sessions.",
   "public.end_studio_tax/3": "error:23514|Inactive practitioners cannot edit sessions.",
   "public.withdraw_studio_tax/2": "error:23514|Inactive practitioners cannot edit sessions.",
-  "public.confirm_studio_tax_collection/4": { cls: "gated", reason: "0498 resolves the active practitioner and requires the studio owner before reading settings or writing a confirmation. Receptionists and other studios cannot enable collection." },
+  "public.confirm_studio_tax_collection/4": "error:23514|Inactive practitioners cannot edit sessions.",
   "public.set_studio_tax_collection/3": "error:23514|Inactive practitioners cannot edit sessions.",
   "public.set_studio_tax_service_choice/5": "error:23514|Inactive practitioners cannot edit sessions.",
   "public.set_studio_tax_settings/4": "error:23514|Inactive practitioners cannot edit sessions.",
