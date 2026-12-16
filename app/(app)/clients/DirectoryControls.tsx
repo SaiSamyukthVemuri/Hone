@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { spinnerClasses } from "@/components/ui/spinner";
@@ -30,6 +30,11 @@ export type DirectoryControlsState = {
 const FILTER_LABEL: Record<DirectoryFilter, string> = {
   intake_review: "Intake needs review",
   no_upcoming: "No upcoming appointment",
+};
+
+const FILTER_ICON: Record<DirectoryFilter, ReactNode> = {
+  intake_review: <path d="M13 3H5v18h14V9zM13 3v6h6M8 13h8M8 17h6" />,
+  no_upcoming: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
 };
 
 const SORT_LABEL: Record<DirectorySort, string> = {
@@ -158,6 +163,9 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
                 className="peer sr-only"
               />
               <span className={`${CONTROL} inline-flex items-center px-3 text-sm peer-checked:border-neutral-700 peer-checked:bg-neutral-100 peer-checked:font-semibold peer-checked:before:mr-1.5 peer-checked:before:content-['✓'] peer-focus-visible:ring-2 peer-focus-visible:ring-focus-ring peer-focus-visible:ring-offset-2 dark:peer-checked:border-neutral-300 dark:peer-checked:bg-neutral-800`}>
+                <svg aria-hidden="true" data-testid="directory-filter-icon" viewBox="0 0 24 24" className="mr-1.5 size-3.5 shrink-0 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]">
+                  {FILTER_ICON[value]}
+                </svg>
                 {FILTER_LABEL[value]}
               </span>
             </label>

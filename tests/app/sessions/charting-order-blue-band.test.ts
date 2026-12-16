@@ -74,13 +74,13 @@ describe("From last visit, for today is blue treatment-memory context", () => {
     expect(SUMMARY).not.toMatch(/amber-/);
     expect(SUMMARY).not.toMatch(/yellow-/);
   });
-  it("content logic from PR #203 is unchanged: pre-client source, attached, once, omit-empty", () => {
-    const tab = CLIENT_PAGE.slice(
-      CLIENT_PAGE.indexOf('{activeTab === "sessions"'),
-      CLIENT_PAGE.indexOf('{activeTab === "treatment"'),
-    );
+  it("the Sessions timeline keeps the blue pre-client reminder once and omits it when empty", () => {
+    // The Sessions tab body moved into SessionsTab; page.tsx mounts it with the pre-client plan.
+    const tab = readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8");
+    expect(CLIENT_PAGE).toMatch(/\{sessionTimeline && \(\s*<SessionsTab[\s\S]*?preClientWatchPlan=\{preClientWatchPlan\}/);
+    expect(CLIENT_PAGE.match(/<FromLastVisitForToday/g) ?? []).toHaveLength(0);
     expect(tab).toMatch(
-      /<FromLastVisitForToday[\s\S]{0,60}summary=\{preClientWatchPlan\}[\s\S]{0,40}attached/,
+      /<FromLastVisitForToday summary=\{preClientWatchPlan\} \/>/,
     );
     expect(tab.match(/<FromLastVisitForToday/g)?.length).toBe(1);
     expect(tab).toMatch(/hasFromLastVisitContent\(preClientWatchPlan\)/);

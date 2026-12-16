@@ -427,6 +427,36 @@ test("12. a render that repeats the SAME number is still authoritative, and a re
   await t.page.unroute(`**${SUMMARY}`);
 });
 
+test("15. opening ONE notification marks only that one read, for the whole studio, with no blanket clear", async ({ browser }) => {
+  const w = await world();
+  const tag = randomUUID().slice(0, 8);
+  const opened = await studioWide(w, `Synthetic opened ${tag}`);
+  const other = await studioWide(w, `Synthetic other ${tag}`);
+  const owner = await signedIn(browser, w.seed.ownerEmail);
+  const member = await signedIn(browser, w.memberEmail);
+  await expectBoth(owner.page, 2);
+
+  await owner.page.goto("/notifications");
+  await owner.page.getByRole("link", { name: new RegExp(`Unread\\. Synthetic opened ${tag}`) }).click();
+  await expect(owner.page).toHaveURL(/\/dashboard$/);
+  await expectBoth(owner.page, 1);
+
+  const rows = await sql<{ id: string; read: boolean }>(
+    "select id, read_at is not null as read from public.practitioner_notifications where id = any($1::uuid[])",
+    [[opened, other]],
+  );
+  expect(Object.fromEntries(rows.map((r) => [r.id, r.read]))).toEqual({ [opened]: true, [other]: false });
+
+  await pollNow(member);
+  await expectBoth(member.page, 1);
+
+  await owner.page.goto("/notifications");
+  await expect(owner.page.getByRole("link", { name: new RegExp(`Unread\\. Synthetic other ${tag}`) })).toHaveCount(1);
+  await expect(owner.page.getByRole("link", { name: new RegExp(`Synthetic opened ${tag}`) })).toHaveCount(1);
+  await expect(owner.page.getByRole("link", { name: new RegExp(`Unread\\. Synthetic opened ${tag}`) })).toHaveCount(0);
+  for (const t of [owner, member]) expect(t.errors).toEqual([]);
+});
+
 test("11. at 390 px both bell instances are in the DOM, one request on load, and the count updates once on both", async ({ browser }) => {
   const w = await world();
   await studioWide(w);

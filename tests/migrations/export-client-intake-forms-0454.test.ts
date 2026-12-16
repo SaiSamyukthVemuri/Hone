@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 // 0454 (HON-224): SOURCE contract for the export audit map change and its down file. Behaviour is proved on a real database by
 // tests/db/export-client-intake-forms.db.test.ts (an export that writes client_intake_forms.csv is recorded by the audit command).
@@ -20,10 +19,6 @@ describe("0454 is shaped like a sealed migration", () => {
       expect(f).toMatch(/^commit;$/m);
       expect(f.indexOf("begin;")).toBeLessThan(f.indexOf("set local lock_timeout = '5s'"));
     }
-  });
-  // The current maximum's own test may pin this; it is the one place, and it moves on with the next migration (CLAUDE.md section 2).
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0454")).toBe(true);
   });
 });
 

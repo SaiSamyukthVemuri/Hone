@@ -4,6 +4,7 @@ import {
   isReservedStudioName,
   isReservedStudioSlug,
 } from "@/lib/studios/reserved-identity";
+import { parseStudioTimezone } from "@/lib/studios/studio-timezone";
 
 export type NewStudioInput = {
   name: string;
@@ -76,10 +77,17 @@ export function parseNewStudioInput(raw: {
     return { ok: false, error: `Booking slug "${slug}" is reserved.` };
   }
 
-  const timezone = str(raw.timezone) || "America/Toronto";
-  if (!isValidTimeZone(timezone)) {
-    return { ok: false, error: `"${timezone}" is not a valid IANA time zone.` };
+  const tz = parseStudioTimezone(raw.timezone);
+  if (!tz.ok) {
+    return {
+      ok: false,
+      error:
+        tz.reason === "required"
+          ? "Choose the studio timezone."
+          : `"${str(raw.timezone)}" is not a valid IANA time zone.`,
+    };
   }
+  const timezone = tz.value;
 
   return {
     ok: true,

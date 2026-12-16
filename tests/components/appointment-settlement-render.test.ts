@@ -85,3 +85,16 @@ describe("HON-45: a part payment is not shown as the visit paid", () => {
     expect(html).not.toContain("still owed");
   });
 });
+describe("0446: a taxed settlement is compared before tax, like for like", () => {
+  it("$75.00 collected on an $80.00 visit at 10% shows part paid, never paid in full", () => {
+    const html = render({ settledMethod: "paid_cash", settledAmountCents: 7500, settledSubtotalCents: 6818, settledQuotedCents: 8000 });
+    expect(html).toContain("$75.00");
+    expect(html).toContain("Part paid");
+    expect(html).toContain("$11.82 still owed of $80.00 before tax");
+  });
+  it("exactly $88.00 collected on an $80.00 visit at 10% is paid in full", () => {
+    const html = render({ settledMethod: "paid_cash", settledAmountCents: 8800, settledSubtotalCents: 8000, settledQuotedCents: 8000 });
+    expect(html).toContain("$88.00");
+    expect(html).not.toContain("Part paid");
+  });
+});

@@ -56,8 +56,8 @@ alter table public.sms_short_links enable row level security;
 alter table public.sms_short_links force row level security;
 revoke all on public.sms_short_links from public, anon, authenticated, service_role;
 
--- Issue one short link. Refuses an already-expired link and an unknown studio. A colliding id_hash (2^-72 per pair) is refused by
--- the primary key, never overwritten, and the caller falls back to the long link.
+-- Issue one short link. Returns false for an already-expired link. An unknown studio raises on the foreign key and a colliding
+-- id_hash (2^-72 per pair) raises on the primary key; neither overwrites, and the caller falls back to the long link.
 create function public.issue_sms_short_link(
   p_id_hash text,
   p_studio_id uuid,

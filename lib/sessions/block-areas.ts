@@ -1,3 +1,4 @@
+import { displayArea } from "@/lib/sessions/display-area";
 import type { SessionBlockSide } from "@/lib/types/database";
 
 export type Laterality =
@@ -66,9 +67,8 @@ export function lateralityToLegacySide(lat: Laterality): SessionBlockSide | null
   }
 }
 
-export function formatAreaLabel(area: BlockArea): string {
-  const a = area.area.trim();
-  switch (area.laterality) {
+function withLaterality(laterality: Laterality, a: string): string {
+  switch (laterality) {
     case "left":
       return `Left ${a}`;
     case "right":
@@ -83,6 +83,14 @@ export function formatAreaLabel(area: BlockArea): string {
   }
 }
 
+export function formatAreaLabel(area: BlockArea): string {
+  return withLaterality(area.laterality, displayArea(area.area.trim()));
+}
+
+function formatAreaValue(area: BlockArea): string {
+  return withLaterality(area.laterality, area.area.trim());
+}
+
 export function blockAreasLabel(
   structuredAreas: ReadonlyArray<BlockArea> | null | undefined,
   legacy: { primary_area?: string | null; side?: SessionBlockSide | string | null },
@@ -90,6 +98,18 @@ export function blockAreasLabel(
   const areas = resolveBlockAreas(structuredAreas ?? null, legacy);
   if (areas.length === 0) return null;
   return areas.map(formatAreaLabel).join(" · ");
+}
+
+export function exportBlockAreaColumns(
+  structuredAreas: ReadonlyArray<BlockArea> | null | undefined,
+  legacy: { primary_area?: string | null; side?: SessionBlockSide | string | null },
+): { block_areas: string | null; block_areas_label: string | null } {
+  const areas = resolveBlockAreas(structuredAreas ?? null, legacy);
+  if (areas.length === 0) return { block_areas: null, block_areas_label: null };
+  return {
+    block_areas: areas.map(formatAreaValue).join("; "),
+    block_areas_label: areas.map(formatAreaLabel).join("; "),
+  };
 }
 
 export function resolveBlockAreas(

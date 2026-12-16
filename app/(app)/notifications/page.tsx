@@ -1,4 +1,5 @@
 import { MarkAllReadForm } from "./MarkAllReadForm";
+import { OpenNotificationLink } from "./OpenNotificationLink";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
@@ -177,12 +178,14 @@ function NotificationRow({
   if (href) {
     return (
       <li>
-        <Link
+        <OpenNotificationLink
+          id={notification.id}
           href={href}
+          unread={isUnread}
           className="block hover:bg-neutral-50 dark:hover:bg-neutral-900"
         >
           {inner}
-        </Link>
+        </OpenNotificationLink>
       </li>
     );
   }

@@ -1,0 +1,171 @@
+import { expect, test, type Page } from "@playwright/test";
+import { loginAsOwner } from "./helpers/flows";
+import {
+  getOwnerPractitionerId,
+  seedConfirmedAppointment,
+  seedE2eClientWithPreviousAreas,
+  seedE2eIntake,
+  seedE2eStudio,
+  sql,
+  type E2eSeed,
+} from "./helpers/seed";
+
+// HON-69 lane B: every action on the Sessions, Health & Forms, Messages and Billing tabs.
+// Synthetic studio and client only.
+const T = 20_000;
+const DAY = 24 * 60 * 60 * 1000;
+
+async function profile(seed: E2eSeed) {
+  const { clientId } = await seedE2eClientWithPreviousAreas(seed);
+  await sql(`update public.clients set allergies = $2 where id = $1`, [clientId, `Synthetic caution ${seed.runId}`]);
+  const prac = await getOwnerPractitionerId(seed.studioId);
+  const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+  await seedConfirmedAppointment(seed.studioId, prac, clientId, at(5), new Date(Date.now() + 5 * DAY + 3600_000).toISOString());
+  const past = await seedConfirmedAppointment(seed.studioId, prac, clientId, at(-4), new Date(Date.now() - 4 * DAY + 3600_000).toISOString());
+  await seedE2eIntake(seed.studioId, clientId, "in_progress");
+  return { clientId, pastAppointmentId: past };
+}
+
+async function openTab(page: Page, clientId: string, tab: string) {
+  await page.goto(`/clients/${clientId}?tab=${tab}`);
+}
+
+test.describe("client profile tabs (lane B)", () => {
+  test("Sessions: charted visits, walk-ins and uncharted appointments share the timeline", async ({ page }) => {
+    const seed = await seedE2eStudio();
+    const { clientId, pastAppointmentId } = await profile(seed);
+    await loginAsOwner(page, seed);
+    await openTab(page, clientId, "sessions");
+
+    const tab = page.getByTestId("profile-sessions-tab");
+    await expect(tab).toBeVisible({ timeout: T });
+    await expect(tab.getByRole("complementary")).toHaveCount(0);
+    await expect(page.getByTestId("treatment-time-card")).toContainText("Total electrolysis treatment time");
+
+    const timeline = page.getByTestId("sessions-treatment-timeline");
+    await expect(timeline).toContainText("Treatment timeline");
+    await expect(timeline.getByTestId("session-timeline-row")).toHaveCount(3);
+
+    const needs = timeline.getByTestId("session-timeline-row").filter({ hasText: "Needs charting" });
+    await expect(needs).toBeVisible();
+    await expect(needs.getByRole("link", { name: "Chart session" })).toHaveAttribute(
+      "href",
+      `/clients/${clientId}/sessions/new?appointment_id=${encodeURIComponent(pastAppointmentId)}`,
+    );
+    await expect(page.getByTestId("appointment-group-upcoming").getByRole("link", { name: "Open appointment" })).toBeVisible();
+
+    const charts = timeline.getByRole("link", { name: /Open chart|Resume chart/ });
+    await expect(charts).toHaveCount(2);
+    await charts.first().click();
+    await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/sessions/[0-9a-f-]+$`), { timeout: T });
+  });
+
+  test("Sessions: an older session opens only its treatment photos", async ({ page }) => {
+    const seed = await seedE2eStudio();
+    const { clientId, previousSessionId } = await seedE2eClientWithPreviousAreas(seed);
+    const practitionerId = await getOwnerPractitionerId(seed.studioId);
+    await sql(
+      `insert into public.treatment_images
+        (id, studio_id, client_id, session_id, storage_bucket, storage_path, original_filename,
+         content_type, size_bytes, uploaded_by, created_at)
+       select photo.id, $1, $2, photo.session_id, 'treatment-images',
+              concat($1::uuid, '/', $2::uuid, '/', photo.id, '.png'),
+              'synthetic.png', 'image/png', 1024, $3, photo.created_at
+       from (
+         select gen_random_uuid() as id, $4::uuid as session_id, now() - interval '2 days' as created_at
+         union all
+         select gen_random_uuid(), null::uuid, now() from generate_series(1, 25)
+       ) photo`,
+      [seed.studioId, clientId, practitionerId, previousSessionId],
+    );
+    await loginAsOwner(page, seed);
+    await openTab(page, clientId, "sessions");
+
+    await page.getByTestId("sessions-treatment-timeline").getByRole("link", { name: "1 photo", exact: true }).click();
+    await expect(page).toHaveURL((url) => url.searchParams.get("photo_session") === previousSessionId);
+    const gallery = page.getByTestId("profile-photos-tab");
+    await expect(gallery.getByTestId("photo-card")).toHaveCount(1, { timeout: T });
+    await gallery.getByRole("link", { name: "Show all sessions" }).click();
+    await expect(gallery.getByRole("link", { name: "Browse older photos" })).toBeVisible({ timeout: T });
+  });
+
+  test("Health & Forms: intake, resend, cautions, skin and consultation links act", async ({ page }) => {
+    const seed = await seedE2eStudio();
+    const { clientId } = await profile(seed);
+    await loginAsOwner(page, seed);
+    await openTab(page, clientId, "health");
+
+    const intake = page.getByTestId("health-intake-panel");
+    await expect(intake).toContainText("Intake in progress", { timeout: T });
+    await expect(intake.getByRole("heading", { name: "Resend intake link" })).toBeVisible();
+    await intake.getByRole("button", { name: "Copy link" }).click();
+    await expect(intake.getByRole("button", { name: "Regenerate link" })).toBeVisible({ timeout: T });
+    await expect(page.getByTestId("consent-forms-panel")).toBeVisible();
+    await expect(page.getByTestId("health-clinical-cautions")).toContainText(`Synthetic caution ${seed.runId}`);
+
+    await page.getByTestId("health-skin-hair").getByRole("link", { name: "Edit analysis" }).click();
+    await expect(page).toHaveURL(new RegExp(`/clients/${clientId}\\?tab=notes`), { timeout: T });
+
+    await openTab(page, clientId, "health");
+    await page.getByTestId("health-clinical-cautions").getByRole("link", { name: "Edit" }).click();
+    await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/edit$`), { timeout: T });
+
+    await openTab(page, clientId, "health");
+    await page.getByTestId("profile-tab-top").getByRole("link", { name: "View intake" }).click();
+    await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/intake`), { timeout: T });
+  });
+
+  test("Messages: compose, send, copy the portal address, and the contact and intake links act", async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const seed = await seedE2eStudio();
+    const { clientId } = await profile(seed);
+    await loginAsOwner(page, seed);
+    await openTab(page, clientId, "messages");
+
+    const card = page.getByTestId("portal-messages-card");
+    await expect(card).toContainText("No messages yet", { timeout: T });
+    await card.getByRole("button", { name: "+ New message" }).click();
+    await card.getByRole("textbox").first().fill(`Synthetic subject ${seed.runId}`);
+    await card.getByRole("textbox").nth(1).fill("Synthetic message body.");
+    await card.getByRole("button", { name: "Send secure portal message" }).click();
+    await expect(card).toContainText(`Synthetic subject ${seed.runId}`, { timeout: T });
+
+    const access = page.getByTestId("portal-access-card");
+    await access.getByRole("button", { name: "Copy login URL" }).click();
+    await expect(access).toContainText(/Portal address copied|Copy this manually/);
+
+    await page.getByTestId("messages-intake-communication").getByRole("link", { name: "Intake options" }).click();
+    await expect(page).toHaveURL(new RegExp(`/clients/${clientId}\\?tab=health`), { timeout: T });
+
+    await openTab(page, clientId, "messages");
+    await page.getByTestId("messages-contact-details").getByRole("link", { name: "Edit contact" }).click();
+    await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/edit$`), { timeout: T });
+  });
+
+  test("Billing (owner): metrics, statement link, pricing add and delete act", async ({ page }) => {
+    const seed = await seedE2eStudio();
+    const [j] = await sql<{ out_result: string }>(
+      `select * from public.set_studio_payment_jurisdiction($1,'CA','cad',$2,$3,false,$4)`,
+      [seed.studioId, "fixture:profile-tabs-b", "Synthetic verified payment currency", `fixture:${seed.runId}`],
+    );
+    expect(j?.out_result).toBe("initialized");
+    const { clientId } = await profile(seed);
+    await loginAsOwner(page, seed);
+    await openTab(page, clientId, "billing");
+
+    await expect(page.getByTestId("billing-metrics")).toContainText("Total paid", { timeout: T });
+    await expect(page.getByTestId("payment-method-card")).toBeVisible();
+
+    const pricing = page.getByTestId("billing-pricing");
+    await pricing.getByText("Add pricing").click();
+    await pricing.getByLabel("Service").fill(`Synthetic service ${seed.runId}`);
+    await pricing.getByLabel("Price in dollars").fill("85");
+    await pricing.getByRole("button", { name: "+ Add" }).click();
+    await expect(pricing).toContainText(`Synthetic service ${seed.runId}`, { timeout: T });
+    await pricing.getByRole("button", { name: `Delete Synthetic service ${seed.runId} pricing` }).click();
+    await expect(pricing).not.toContainText(`Synthetic service ${seed.runId}`, { timeout: T });
+
+    await page.getByTestId("profile-tab-top").getByRole("link", { name: "View statement" }).click();
+    await expect(page).toHaveURL(new RegExp(`/financials/statements/${clientId}\\?view=history`), { timeout: T });
+  });
+});

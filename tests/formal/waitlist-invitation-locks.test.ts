@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { check, firstAcquisitionOrder, type ActionResult, type Program, type Tx } from "./lock-model";
 import { sqlFirstAcquisitionOrder } from "./sql-lock-order";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 import {
   INITIAL,
   INVARIANTS,
@@ -121,7 +121,7 @@ end
 $$;
 `;
   it("a single-quoted covered function followed by a dollar-quoted helper is refused as unparseable", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "lock-order-reader-"));
+    const dir = makeTmpDir("lock-order-reader-");
     try {
       writeFileSync(path.join(dir, "0001_fixture.sql"), MIGRATION);
       expect(() =>

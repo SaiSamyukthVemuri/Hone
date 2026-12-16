@@ -29,6 +29,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/appointment-settlement-actions.ts": {
     recordAppointmentSettlementAction: "staff",
     waiveAppointmentFeeAction: "staff",
+    finishVisitAndWaiveFeeAction: "owner(self)",
     supersedeAppointmentSettlementAction: "staff",
   },
   // HON-123 / HON-122. Every action takes its studio and person from the signed-in session through ONE helper that returns null unless the practitioner is
@@ -239,6 +240,15 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/dashboard/prep-memory/route.ts": {
     GET: "staff",
   },
+  "app/(app)/clients/[id]/receipts/[attemptId]/download/route.ts": {
+    GET: "owner(self)",
+  },
+  "app/(app)/clients/[id]/receipts/recorded/[source]/[paymentId]/download/route.ts": {
+    GET: "owner(self)",
+  },
+  "app/(app)/clients/[id]/receipts/download/route.ts": {
+    POST: "owner(self)",
+  },
   "app/(app)/financials/analytics/clients/export.csv/route.ts": {
     GET: "owner(self)",
   },
@@ -268,11 +278,13 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(app)/notifications/actions.ts": {
     markAllNotificationsAsReadAction: "staff",
+    markNotificationReadAction: "staff",
   },
   "app/(app)/quick-checkout-actions.ts": {
     getDashboardCheckoutQuoteAction: "owner(self)",
     getDashboardCheckoutStateAction: "owner(self)",
     getQuickCheckoutContextAction: "owner(self)",
+    openCheckoutChartAction: "owner(self)",
   },
   "app/(app)/records/actions.ts": {
     addSterileItemRecordAction: "staff",
@@ -337,6 +349,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     endStudioTaxAction: "owner?(ownerStudio)",
     withdrawStudioTaxAction: "owner?(ownerStudio)",
     setServiceTaxAction: "owner?(ownerStudio)",
+    confirmTaxCollectionAction: "owner?(ownerStudio)",
+    // An owner can stop collection even while the platform switch is off.
+    disableTaxCollectionAction: "owner(self)",
   },
   "app/(app)/settings/payments/fee-amounts-actions.ts": {
     updateStudioFeeAmountsAction: "owner(self)",
@@ -648,6 +663,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 export const RPC_NAMES: readonly string[] = [
   "issue_sms_short_link",
   "resolve_sms_short_link",
+  "appointment_sale_tax_rate",
+  "create_taxed_session_charge_attempt",
+  "studio_tax_active",
+  "confirm_studio_tax_collection",
+  "set_studio_tax_collection",
   "create_studio_tax",
   "end_studio_tax",
   "withdraw_studio_tax",
@@ -874,6 +894,11 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  appointment_sale_tax_rate: "--sD",
+  create_taxed_session_charge_attempt: "--sD",
+  studio_tax_active: "--sD",
+  confirm_studio_tax_collection: "-u-D",
+  set_studio_tax_collection: "-u-D",
   create_studio_tax: "-u-D",
   edit_studio_portal_presentation: "-u-D",
   acknowledge_waitlist_times_feedback: "--sD",
