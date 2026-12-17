@@ -42,6 +42,7 @@ function setup(plan: Plan = "solo") {
     status: "paid",
     currency: "usd",
     total: AMOUNT[plan] as number,
+    tax: 0,
     amountPaid: AMOUNT[plan] as number,
     collected: AMOUNT[plan] as number,
     live: false,
@@ -69,8 +70,8 @@ function setup(plan: Plan = "solo") {
     readInvoice: async () => invoice,
     retrieveSubscription: async () => sub,
   };
-  const run = () =>
-    acceptBillingInvoice("raw", "sig", client as never, ENV_ON, apply);
+  const run = (env: Readonly<Record<string, string | undefined>> = ENV_ON) =>
+    acceptBillingInvoice("raw", "sig", client as never, env, apply);
   return { sub, invoice, event, apply, run };
 }
 
@@ -358,5 +359,107 @@ describe("acceptBillingInvoice: a subscription Stripe cancels while the first in
     expect(p.apply.mock.calls[1][0].p_kind).toBe("initial_paid");
     expect(p.cancel).toHaveBeenCalledTimes(2);
     expect(p.cancel).toHaveBeenLastCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER });
+  });
+});
+
+// HON-89 (Sam, 7 Dec): Stripe Tax is a setting, HONE_BILLING_AUTOMATIC_TAX, off by default, and it decides only whether a NEW
+// Checkout turns automatic tax on. An invoice is judged by its own subscription's automatic_tax, which Stripe keeps for the
+// subscription's life: with it on, the invoice is accepted when its total less its tax is the plan price; with it off, only
+// an invoice of exactly the plan price is. So flipping the setting never strands a subscription created under the other value.
+describe("acceptBillingInvoice with Stripe Tax", () => {
+  const TAX_ON = { ...ENV_ON, HONE_BILLING_AUTOMATIC_TAX: "true" };
+  const TAX_OFF = { ...ENV_ON, HONE_BILLING_AUTOMATIC_TAX: "false" };
+  const taxed = (plan: Plan, tax: number, subscriptionTaxed = true) => {
+    const s = setup(plan);
+    s.sub.automatic_tax = { enabled: subscriptionTaxed };
+    s.invoice.total = AMOUNT[plan] + tax;
+    s.invoice.amountPaid = AMOUNT[plan] + tax;
+    s.invoice.collected = AMOUNT[plan] + tax;
+    s.invoice.tax = tax;
+    return s;
+  };
+
+  it.each([undefined, "true", "false", "1", "TRUE", "yes"])(
+    "a subscription without automatic tax: a taxed invoice provisions nothing with the setting %j",
+    async (value) => {
+      const s = taxed("solo", 637, false);
+      expect(await s.run(value === undefined ? ENV_ON : { ...ENV_ON, HONE_BILLING_AUTOMATIC_TAX: value })).toBe(200);
+      expect(s.apply).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["solo", "on"],
+    ["studio", "on"],
+    ["solo", "off"],
+    ["studio", "off"],
+  ] as const)("a taxed %s subscription: the plan price plus its tax provisions with the setting %s", async (plan, setting) => {
+    const s = taxed(plan, 1287);
+    expect(await s.run(setting === "on" ? TAX_ON : TAX_OFF)).toBe(200);
+    expect(s.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("signed up with the setting on, setting then turned off: a late first invoice and a renewal still apply", async () => {
+    const first = taxed("solo", 637);
+    await first.run(TAX_OFF);
+    expect(first.apply).toHaveBeenCalledTimes(1);
+    expect(first.apply.mock.calls[0][0].p_kind).toBe("initial_paid");
+
+    const renewal = taxed("solo", 637);
+    renewal.invoice.reason = "subscription_cycle";
+    await renewal.run(TAX_OFF);
+    expect(renewal.apply).toHaveBeenCalledTimes(1);
+    expect(renewal.apply.mock.calls[0][0].p_kind).toBe("renewal_paid");
+
+    const failed = taxed("solo", 637);
+    failed.invoice.reason = "subscription_cycle";
+    failed.invoice.status = "open";
+    failed.invoice.amountPaid = 0;
+    failed.invoice.collected = 0;
+    failed.event.type = "invoice.payment_failed";
+    await failed.run(TAX_OFF);
+    expect(failed.apply.mock.calls[0][0].p_kind).toBe("renewal_failed");
+  });
+
+  it.each([
+    ["off", ENV_ON],
+    ["on", TAX_ON],
+  ] as const)("a subscription without automatic tax: the plan price provisions and renews with the setting %s", async (_, env) => {
+    const first = taxed("solo", 0, false);
+    await first.run(env);
+    expect(first.apply.mock.calls[0][0].p_kind).toBe("initial_paid");
+    const renewal = taxed("solo", 0, false);
+    renewal.invoice.reason = "subscription_cycle";
+    await renewal.run(env);
+    expect(renewal.apply.mock.calls[0][0].p_kind).toBe("renewal_paid");
+  });
+
+  it("a taxed subscription: an invoice with no tax at the plan price provisions (Stripe adds none where Hone is not registered)", async () => {
+    const s = taxed("solo", 0);
+    await s.run(TAX_OFF);
+    expect(s.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("a taxed subscription: a negative tax never covers a short payment (total 4000, tax -900 on the US$49 plan)", async () => {
+    const s = taxed("solo", 0);
+    s.invoice.total = 4000;
+    s.invoice.amountPaid = 4000;
+    s.invoice.collected = 4000;
+    s.invoice.tax = -900;
+    expect(await s.run(TAX_ON)).toBe(200);
+    expect(s.apply).not.toHaveBeenCalled();
+  });
+
+  it.each([0.5, Number.NaN, Number.POSITIVE_INFINITY])("a taxed subscription: a tax of %s provisions nothing", async (tax) => {
+    const s = taxed("solo", tax);
+    expect(await s.run(TAX_ON)).toBe(200);
+    expect(s.apply).not.toHaveBeenCalled();
+  });
+
+  it("a taxed subscription: a total the tax does not explain provisions nothing", async () => {
+    const wrong = taxed("solo", 500);
+    wrong.invoice.tax = 400;
+    await wrong.run(TAX_ON);
+    expect(wrong.apply).not.toHaveBeenCalled();
   });
 });

@@ -56,6 +56,7 @@ async function fixture(plan: "solo" | "studio" = "solo") {
     status: "paid",
     currency: "usd",
     total: amount,
+    tax: 0,
     amountPaid: amount,
     collected: amount,
     live: false,
