@@ -45,7 +45,7 @@ async function expectNoHorizontalOverflow(page: Page) {
 
 async function openLotRow(page: Page, lot: string) {
   const row = page.locator("li", { has: page.locator("span.font-mono", { hasText: lot }) });
-  await row.locator("summary").click({ timeout: T });
+  await row.locator("summary").first().click({ timeout: T });
   return row;
 }
 
