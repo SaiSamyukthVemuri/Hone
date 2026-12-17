@@ -11,6 +11,7 @@ import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { seatRefusalMessage } from "@/lib/team-seats/errors";
+import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action-result";
 import { STUDIO_DAILY_INVITATION_LIMIT, limitStudioInvitations } from "@/lib/rate-limit/public";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -246,7 +247,14 @@ export async function revokeInvitationAction(formData: FormData): Promise<void> 
   revalidatePath("/settings/team");
 }
 
-export async function removePractitionerAction(formData: FormData): Promise<void> {
+const REMOVE_REFUSALS: Record<string, string> = {
+  has_future_appointments:
+    "This practitioner still has upcoming appointments. Reassign or cancel them first, then remove them.",
+  cannot_modify_owner: "The studio owner cannot be removed.",
+  invalid_practitioner: "Practitioner not found in this studio.",
+};
+
+export async function removePractitionerAction(formData: FormData): Promise<ActionResult> {
   const id = formData.get("id");
   if (typeof id !== "string" || !id) {
     throw new Error("Missing practitioner id.");
@@ -254,7 +262,7 @@ export async function removePractitionerAction(formData: FormData): Promise<void
 
   const { studioId, practitionerId } = await assertOwner();
   if (id === practitionerId) {
-    throw new Error("You cannot remove yourself.");
+    return actionFailed("You cannot remove yourself.");
   }
 
   const admin = createAdminClient();
@@ -268,11 +276,10 @@ export async function removePractitionerAction(formData: FormData): Promise<void
     console.error(
       `team_action_db_error:remove_practitioner:${error ? dbErrorCode(error) : failureCode(null, data)}`,
     );
-    if (data === "cannot_modify_owner")
-      throw new Error("The studio owner cannot be removed.");
-    if (data === "invalid_practitioner")
-      throw new Error("Practitioner not found in this studio.");
-    throw new Error("Could not remove the practitioner. Please try again.");
+    const known = !error && typeof data === "string" ? REMOVE_REFUSALS[data] : undefined;
+    return actionFailed(known ?? "Could not remove the practitioner. Please try again.");
   }
   revalidatePath("/settings/team");
+  revalidatePath("/calendar/check-practitioner");
+  return ACTION_OK;
 }

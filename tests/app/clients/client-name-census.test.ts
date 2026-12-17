@@ -38,6 +38,7 @@ const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
   ["app/(app)/calendar/MobileDayTimeline.tsx", 1, "upstream"],
   ["app/(app)/calendar/[id]/page.tsx", 3, "helper"],
   ["app/(app)/calendar/actions.ts", 4, "helper"],
+  ["app/(app)/calendar/check-practitioner/RemovalReview.tsx", 1, "helper"],
   ["app/(app)/calendar/check-practitioner/page.tsx", 1, "helper"],
   ["app/(app)/calendar/postcare-auto-send.ts", 1, "unrendered"],
   ["app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", 1, "fine"],
