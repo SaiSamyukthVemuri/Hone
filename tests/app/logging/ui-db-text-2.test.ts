@@ -160,7 +160,7 @@ describe("the recurring-break cron response", () => {
       if (t === "studio_recurring_break_rules") {
         return { data: [{ id: "r1", studio_id: "s1", studio: { timezone: "America/Toronto" } }], error: null };
       }
-      if (t === "rpc:materialize_recurring_break_rule") return { data: null, error: hostile("23P01") };
+      if (t === "rpc:extend_recurring_break_rule") return { data: null, error: hostile("23P01") };
       return { data: null, error: null };
     };
     const { GET } = await import("@/app/api/cron/materialize-recurring-breaks/route");

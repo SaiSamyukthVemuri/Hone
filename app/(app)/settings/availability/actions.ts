@@ -641,6 +641,7 @@ export async function deleteBlockoutAction(formData: FormData): Promise<ActionRe
     return actionFailed("Could not remove this blockout. Try again, and contact support if it keeps happening.");
   }
   revalidatePath("/settings/availability");
+  revalidatePath("/calendar");
   return ACTION_OK;
 }
 
