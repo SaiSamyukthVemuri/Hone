@@ -19,11 +19,23 @@ const adminRpc = vi.fn(async (fn: string, _args?: unknown) => {
   return state.rpcResult;
 });
 const notify = vi.fn(async () => "sent" as const);
+const sessionReads: string[] = [];
 
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
 vi.mock("@/lib/email/notify-appointment-moved", () => ({ notifyAppointmentMoved: (...a: unknown[]) => notify(...(a as [])) }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: async () => ({ data: true, error: null }) }) }));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    rpc: async () => ({ data: true, error: null }),
+    from: (table: string) => {
+      sessionReads.push(table);
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "is", "in", "limit"]) q[m] = () => q;
+      q.then = (res: (v: unknown) => unknown) => res({ data: [], error: null });
+      return q;
+    },
+  }),
+}));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
     practitioner: { id: ME, role: state.role, active: true },
@@ -72,8 +84,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     from: (table: string) => {
       const q: Record<string, unknown> = {};
       for (const m of ["select", "eq", "is", "in", "limit"]) q[m] = () => q;
-      q.maybeSingle = async () => ({ data: tableData(table), error: null });
-      q.then = (res: (v: unknown) => unknown) => res({ data: tableData(table), error: null });
+      const denied = table === "appointment_settlements" ? { data: null, error: { code: "42501" } } : null;
+      q.maybeSingle = async () => denied ?? { data: tableData(table), error: null };
+      q.then = (res: (v: unknown) => unknown) => res(denied ?? { data: tableData(table), error: null });
       return q;
     },
   }),
@@ -108,6 +121,7 @@ const editCalls = () => adminRpc.mock.calls.filter((c) => c[0] === "edit_appoint
 beforeEach(() => {
   adminRpc.mockClear();
   notify.mockClear();
+  sessionReads.length = 0;
   state.role = "owner";
   state.apptPractitioner = ME;
   state.notice = false;
@@ -117,6 +131,19 @@ beforeEach(() => {
 });
 
 describe("loadEditAppointmentAction", () => {
+  it("reads settlements as the signed-in owner, since service_role has no grant on that table", async () => {
+    const res = await loadEditAppointmentAction({ appointmentId: APPT });
+    expect(res.ok).toBe(true);
+    expect(sessionReads).toEqual(["appointment_settlements"]);
+  });
+
+  it("loads for a practitioner without reading owner-only settlements", async () => {
+    state.role = "practitioner";
+    const res = await loadEditAppointmentAction({ appointmentId: APPT });
+    expect(res.ok).toBe(true);
+    expect(sessionReads).toEqual([]);
+  });
+
   it("refuses a practitioner opening another practitioner's appointment", async () => {
     state.role = "practitioner";
     state.apptPractitioner = OTHER;

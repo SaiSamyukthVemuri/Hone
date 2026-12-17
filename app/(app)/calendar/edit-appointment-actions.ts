@@ -110,14 +110,18 @@ export async function loadEditAppointmentAction(input: { appointmentId: string }
       ? admin.from("service_practitioners").select("service_id, practitioner_id").eq("studio_id", studio.id)
       : Promise.resolve({ data: null, error: null }),
     admin.rpc("appointment_has_blocking_dependents", { p_appointment_id: appointmentId, p_studio_id: studio.id }),
-    admin
-      .from("appointment_settlements")
-      .select("id")
-      .eq("studio_id", studio.id)
-      .eq("appointment_id", appointmentId)
-      .is("superseded_at", null)
-      .in("method", ["paid_cash", "paid_e_transfer", "paid_other_external", "waived"])
-      .limit(1),
+    isOwner
+      ? createClient().then((db) =>
+          db
+            .from("appointment_settlements")
+            .select("id")
+            .eq("studio_id", studio.id)
+            .eq("appointment_id", appointmentId)
+            .is("superseded_at", null)
+            .in("method", ["paid_cash", "paid_e_transfer", "paid_other_external", "waived"])
+            .limit(1),
+        )
+      : Promise.resolve({ data: null, error: null }),
   ]);
   if (svcRes.error || prRes.error || linkRes.error || blockRes.error || settledRes.error) {
     console.error(JSON.stringify({ event: "edit_appointment_context_read_failed" }));
