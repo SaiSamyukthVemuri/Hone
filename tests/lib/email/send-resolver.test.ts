@@ -109,3 +109,26 @@ describe("published template resolver", () => {
     expect(read.mock.calls.map((c) => c[0])).toEqual(["studio-a", "studio-b", "studio-a"]);
   });
 });
+
+describe("delivered templates carry the application's image origin", () => {
+  it("a delivered botanical email includes its images, like the preview and the test send", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://app.example");
+    try {
+      const r = await resolve(async () => owned("An opening at our studio"));
+      expect(r.source).toBe("published");
+      expect(r.html).toContain("https://app.example/email/botanical-leaves.png");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("an origin that is not https leaves the images out", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "http://localhost:3000");
+    try {
+      const r = await resolve(async () => owned("An opening at our studio"));
+      expect(r.html).not.toContain("/email/botanical-leaves.png");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
