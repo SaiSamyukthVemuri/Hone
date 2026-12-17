@@ -108,11 +108,13 @@ describe("nothing is replayed when the hold was not resolved to a studio", () =>
     expect(r.exitCode).toBe(outcome === "released" ? 0 : 1);
   });
 
-  it("release reads nothing from Stripe", async () => {
-    const d = deps(sub(), "released");
+  it("release checks Stripe first and replays nothing (QA-P13-02 replaces the old no-Stripe-read pin)", async () => {
+    const d = { ...deps(sub({ status: "canceled" }), "released"), live: false, readReleasePayments: vi.fn(async () => [{ collected: 4900 }]) };
     const r = await resolveHeldSignup({ attempt: ATTEMPT, action: "release", actor: "ops" }, d);
-    expect(d.retrieveSubscription).not.toHaveBeenCalled();
-    expect(d.findSubscription).not.toHaveBeenCalled();
+    expect(d.findSubscription).toHaveBeenCalledTimes(1);
+    expect(d.readReleasePayments).toHaveBeenCalledTimes(1);
+    expect(d.recordCancellation).not.toHaveBeenCalled();
+    expect(d.recordSchedule).not.toHaveBeenCalled();
     expect(r).toMatchObject({ outcome: "released", exitCode: 0 });
   });
 });
