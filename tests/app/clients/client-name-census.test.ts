@@ -165,6 +165,7 @@ describe("statuses are true of the files they are attached to", () => {
       "lib/clients/legal-identity.ts",
       "lib/clients/name-search.ts",
       "lib/clients/print-identity.ts",
+      "lib/intake/intake-form.ts", // names legal_name only to lock it in the owner-editable intake policy; reads no value
       "lib/intake/questions.ts",
     ]);
     const readers: string[] = [];

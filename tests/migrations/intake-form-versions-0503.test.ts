@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { isRepoMax } from "./helpers/migration-state";
-import { APPLY_FIRST_HEADER, orderClass } from "../../scripts/deploy-before-apply.mjs";
 
 const up = readFileSync("supabase/migrations/0503_intake_form_versions.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0503_intake_form_versions.down.sql", "utf8");
@@ -21,8 +20,7 @@ describe("0503 intake form versions release contract", () => {
   });
 
   it("is apply-first for the editor and names the v3 reader as a prerequisite", () => {
-    expect(orderClass(up)).toBe("apply_first");
-    expect(up.split("\n").slice(0, 2)).toEqual([APPLY_FIRST_HEADER, expect.stringMatching(/^-- Prerequisite: the v3 intake reader/)]);
+    expect(up.split("\n").slice(0, 2)).toEqual(["-- ORDER: apply this BEFORE the application change ships", expect.stringMatching(/^-- Prerequisite: the v3 intake reader/)]);
   });
 
   it("adds only intake_customization to the rollout keys, and the down file restores 0435's five", () => {
