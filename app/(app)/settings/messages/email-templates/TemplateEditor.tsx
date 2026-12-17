@@ -1,0 +1,560 @@
+"use client";
+
+import { createContext, useContext, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { FieldLabel, fieldControlClass } from "@/components/ui/field";
+import { cx } from "@/components/ui/control-base";
+import { BRAND_SWATCHES, DESIGNS } from "@/lib/email/render/designs";
+import { FIELD_LABELS, fieldToken, inlinesToText, richToText, textToInlines, textToRich } from "@/lib/email/render/editor-text";
+import { isHexColor } from "@/lib/email/render/contrast";
+import { PREVIEW_SOURCES, previewSourceLabel, renderPreview, type PreviewSource, type PreviewStudio } from "@/lib/email/render/preview";
+import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
+import { DESIGN_KEYS, type BrandingOverrides, type FieldKey, type Inline, type RichText, type Section, type SectionKind, type TemplateContent } from "@/lib/email/render/types";
+import type { TemplateVersionSummary } from "@/lib/email/templates-store";
+import {
+  discardTemplateDraftAction,
+  publishTemplateDraftAction,
+  restoreTemplateDefaultAction,
+  revertTemplateAction,
+  saveBrandingAction,
+  saveTemplateDraftAction,
+  type EditorResult,
+} from "./editor-actions";
+import { sendTestEmailAction, type SendTestResult } from "./actions";
+import { removeEmailLogoAction, uploadEmailLogoAction, type LogoResult } from "./logo-actions";
+
+const SECTION_LABELS: Record<SectionKind, string> = {
+  hero: "Heading",
+  primaryAction: "Manage appointment button",
+  calendar: "Add to calendar",
+  location: "Location",
+  text: "Text",
+  preparation: "Before your visit",
+  formsOutstanding: "Forms to complete",
+  policy: "Changes and cancellations",
+  portal: "Client portal",
+  closing: "Sign-off",
+};
+
+const FAILURE: Record<Exclude<EditorResult, { ok: true }>["reason"], string> = {
+  not_owner: "Only studio owners can change email templates.",
+  invalid: "Something in this email can't be saved. Check the subject and each section, then try again.",
+  stale: "This email was changed in another tab. Reload the page to see the latest version.",
+  failed: "That didn't save. Try again in a moment.",
+};
+
+const TEST_FAILURE: Record<Exclude<SendTestResult, { ok: true }>["reason"], string> = {
+  not_owner: "Only studio owners can send test emails.",
+  invalid: "This email can't be sent as it is. Check the subject and each section.",
+  test_sending_off: "Test emails are not set up on this site.",
+  recipient_not_allowed: "Choose one of the approved test inboxes.",
+  send_failed: "The test email could not be sent. Try again in a moment.",
+};
+
+const LOGO_FAILURE: Record<Exclude<LogoResult, { ok: true }>["reason"], string> = {
+  not_owner: "Only studio owners can change the logo.",
+  invalid: "Choose a PNG or JPEG image.",
+  too_large: "Choose an image smaller than 1 MB.",
+  stale: "Your branding was changed in another tab. Reload the page and try again.",
+  failed: "The logo didn't save. Try again in a moment.",
+};
+
+type Target = { el: HTMLInputElement | HTMLTextAreaElement; set: (value: string) => void };
+const FocusContext = createContext<{ focus: (t: Target) => void }>({ focus: () => {} });
+
+function InlineField(props: { label: string; value: Inline[]; allowed: ReadonlySet<FieldKey>; onChange: (v: Inline[]) => void; hint?: string }) {
+  const { focus } = useContext(FocusContext);
+  const text = inlinesToText(props.value);
+  const set = (v: string) => props.onChange(textToInlines(v, props.allowed));
+  return (
+    <FieldLabel label={props.label} hint={props.hint}>
+      <input className={fieldControlClass()} value={text} maxLength={500} onFocus={(e) => focus({ el: e.currentTarget, set })} onChange={(e) => set(e.target.value)} />
+    </FieldLabel>
+  );
+}
+
+function RichField(props: { label: string; value: RichText; allowed: ReadonlySet<FieldKey>; onChange: (v: RichText) => void }) {
+  const { focus } = useContext(FocusContext);
+  const [text, setText] = useState(() => richToText(props.value));
+  const set = (v: string) => {
+    setText(v);
+    props.onChange(textToRich(v, props.allowed));
+  };
+  return (
+    <FieldLabel label={props.label} hint="A blank line starts a new paragraph. Start lines with “- ” for a list.">
+      <textarea className={fieldControlClass({ className: "min-h-24" })} value={text} maxLength={4000} onFocus={(e) => focus({ el: e.currentTarget, set })} onChange={(e) => set(e.target.value)} />
+    </FieldLabel>
+  );
+}
+
+function Panel({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-4 border-t border-line pt-5 first:border-t-0 first:pt-0">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-fg">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Toggle({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <label className={cx("flex min-h-[44px] items-center justify-between gap-3 text-sm pointer-fine:min-h-8", disabled && "opacity-60")}>
+      <span>{label}</span>
+      <input type="checkbox" className="size-4 accent-current" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+    </label>
+  );
+}
+
+let nextTextId = 0;
+
+export function TemplateEditor(props: {
+  templateKey: TemplateKey;
+  initialContent: TemplateContent;
+  draftVersion: number;
+  publishedVersion: number;
+  publishedIsDefault: boolean;
+  unreadable: boolean;
+  history: TemplateVersionSummary[];
+  brandingRevision: number;
+  initialBranding: BrandingOverrides;
+  logoUrl: string | null;
+  studio: PreviewStudio;
+  assetOrigin: string | null;
+  testRecipients: ReadonlyArray<string>;
+}) {
+  const router = useRouter();
+  const def = TEMPLATES[props.templateKey];
+  const allowed = useMemo(() => new Set(def.fields), [def]);
+  const subjectAllowed = useMemo(() => new Set<FieldKey>(["studio.name"]), []);
+  const [content, setContent] = useState(props.initialContent);
+  const [branding, setBranding] = useState(props.initialBranding);
+  const [contentDirty, setContentDirty] = useState(false);
+  const [brandingDirty, setBrandingDirty] = useState(false);
+  const [fieldsVersion, setFieldsVersion] = useState(0);
+  const [mobile, setMobile] = useState(false);
+  const [source, setSource] = useState<PreviewSource>("studio");
+  const [status, setStatus] = useState<string | null>(null);
+  const [recipient, setRecipient] = useState(0);
+  const [pending, start] = useTransition();
+  const target = useRef<Target | null>(null);
+
+  const editContent = (next: TemplateContent) => {
+    setContent(next);
+    setContentDirty(true);
+  };
+  const editBranding = (patch: BrandingOverrides) => {
+    setBranding((b) => ({ ...b, ...patch }));
+    setBrandingDirty(true);
+  };
+  const editSection = (id: string, patch: Partial<Section>) =>
+    editContent({ ...content, sections: content.sections.map((s) => (s.id === id ? ({ ...s, ...patch } as Section) : s)) });
+  const move = (index: number, by: -1 | 1) => {
+    const to = index + by;
+    if (to < 1 || to >= content.sections.length) return;
+    const sections = [...content.sections];
+    [sections[index], sections[to]] = [sections[to], sections[index]];
+    editContent({ ...content, sections });
+  };
+  const textCount = content.sections.filter((s) => s.kind === "text").length;
+  const addText = () => {
+    const id = `text-${Date.now().toString(36)}-${nextTextId++}`;
+    const sections = [...content.sections];
+    sections.splice(sections.length - 1, 0, { id, kind: "text", title: [{ type: "text", text: "A note from us" }], body: [] });
+    editContent({ ...content, sections });
+  };
+  const hero = content.sections.find((s) => s.kind === "hero");
+  const calendar = content.sections.find((s) => s.kind === "calendar");
+  const location = content.sections.find((s) => s.kind === "location");
+
+  const insert = (key: FieldKey) => {
+    const t = target.current;
+    if (!t || !t.el.isConnected) {
+      setStatus("Click in a text field, then add a booking detail.");
+      return;
+    }
+    const at = t.el.selectionStart ?? t.el.value.length;
+    const end = t.el.selectionEnd ?? at;
+    const token = fieldToken(key);
+    t.set(t.el.value.slice(0, at) + token + t.el.value.slice(end));
+    requestAnimationFrame(() => {
+      t.el.focus();
+      t.el.setSelectionRange(at + token.length, at + token.length);
+    });
+  };
+
+  const preview = useMemo(() => {
+    try {
+      return {
+        email: renderPreview({
+          templateKey: props.templateKey,
+          designKey: branding.designKey ?? "hone_default",
+          source,
+          studio: props.studio,
+          test: false,
+          assetOrigin: props.assetOrigin,
+          content,
+          branding,
+          logoUrl: props.logoUrl,
+        }),
+        error: null,
+      };
+    } catch {
+      return { email: null, error: "The subject needs some wording before this email can be shown." };
+    }
+  }, [props.templateKey, props.studio, props.assetOrigin, props.logoUrl, branding, source, content]);
+
+  const run = (work: () => Promise<EditorResult>, done: string) =>
+    start(async () => {
+      setStatus(null);
+      const r = await work();
+      if (!r.ok) {
+        setStatus(FAILURE[r.reason]);
+        return;
+      }
+      setStatus(done);
+      router.refresh();
+    });
+
+  const saveDraft = () =>
+    run(async () => {
+      if (brandingDirty) {
+        const b = await saveBrandingAction({ expectedRevision: props.brandingRevision, branding });
+        if (!b.ok) return b;
+      }
+      if (!contentDirty) return { ok: true };
+      return saveTemplateDraftAction({ templateKey: props.templateKey, expectedDraftVersion: props.draftVersion, content, override: null });
+    }, "Draft saved.");
+
+  const restoreDefault = () => {
+    editContent(def.defaultContent());
+    setFieldsVersion((v) => v + 1);
+    setStatus("Hone's default wording is back. Save the draft to keep it.");
+  };
+
+  const sendTest = () =>
+    start(async () => {
+      setStatus(null);
+      const r = await sendTestEmailAction({
+        templateKey: props.templateKey,
+        designKey: branding.designKey ?? "hone_default",
+        source,
+        recipientIndex: recipient,
+        content,
+        branding,
+      });
+      setStatus(r.ok ? `Test email sent to ${r.sentTo}. It is marked TEST.` : TEST_FAILURE[r.reason]);
+    });
+
+  const dirty = contentDirty || brandingDirty;
+  const canPublish = props.draftVersion > 0 && !dirty;
+  const brandColor = branding.primaryColor ?? DESIGNS[branding.designKey ?? "hone_default"].primaryColor;
+
+  return (
+    <FocusContext.Provider value={{ focus: (t) => (target.current = t) }}>
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+        <div className="flex flex-col gap-6" key={fieldsVersion}>
+          {props.unreadable && (
+            <p role="alert" className="rounded-md border border-line-strong p-3 text-sm">
+              Your saved version of this email couldn&apos;t be opened, so Hone&apos;s default is shown. Saving replaces it.
+            </p>
+          )}
+
+          <Panel title="Starting design">
+            <div className="grid grid-cols-2 gap-2">
+              {DESIGN_KEYS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={(branding.designKey ?? "hone_default") === k}
+                  onClick={() => editBranding({ designKey: k, primaryColor: undefined, buttonShape: undefined, fontStack: undefined })}
+                  className={cx(
+                    "flex min-h-[44px] items-center gap-2 rounded-md border px-3 py-2 text-left text-sm",
+                    (branding.designKey ?? "hone_default") === k ? "border-fg" : "border-line hover:border-line-strong",
+                  )}
+                >
+                  <span aria-hidden className="size-4 shrink-0 rounded-full" style={{ background: DESIGNS[k].primaryColor }} />
+                  {DESIGNS[k].label}
+                </button>
+              ))}
+            </div>
+          </Panel>
+
+          <Panel title="Studio branding" action={<span className="text-xs text-fg-muted">Used in every email</span>}>
+            <FieldLabel label="Studio name">
+              <input
+                className={fieldControlClass()}
+                value={branding.displayName ?? ""}
+                placeholder={props.studio.name}
+                maxLength={80}
+                onChange={(e) => editBranding({ displayName: e.target.value.trim() ? e.target.value : null })}
+              />
+            </FieldLabel>
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-medium text-fg-muted">Logo</span>
+              <div className="flex flex-wrap items-center gap-3">
+                {props.logoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={props.logoUrl} alt="Your email logo" className="h-10 max-w-40 rounded border border-line object-contain" />
+                ) : (
+                  <span className="text-sm text-fg-muted">No logo. Your studio name is shown instead.</span>
+                )}
+                <label className={cx("cursor-pointer rounded-md border border-line px-3 py-1.5 text-sm hover:border-line-strong", (pending || dirty) && "pointer-events-none opacity-60")}>
+                  {props.logoUrl ? "Replace logo" : "Upload logo"}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    className="sr-only"
+                    disabled={pending || dirty}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      const form = new FormData();
+                      form.set("logo", file);
+                      form.set("expectedRevision", String(props.brandingRevision));
+                      start(async () => {
+                        const r = await uploadEmailLogoAction(form);
+                        setStatus(r.ok ? "Logo saved." : LOGO_FAILURE[r.reason]);
+                        if (r.ok) router.refresh();
+                      });
+                    }}
+                  />
+                </label>
+                {props.logoUrl && (
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    disabled={pending || dirty}
+                    onClick={() =>
+                      start(async () => {
+                        const r = await removeEmailLogoAction({ expectedRevision: props.brandingRevision });
+                        setStatus(r.ok ? "Logo removed." : LOGO_FAILURE[r.reason]);
+                        if (r.ok) router.refresh();
+                      })
+                    }
+                  >
+                    Remove logo
+                  </Button>
+                )}
+              </div>
+              {dirty && <span className="text-xs text-fg-muted">Save your changes before changing the logo.</span>}
+              <span className="text-xs text-fg-muted">PNG or JPEG, up to 1 MB. Your logo is public, like any image in an email.</span>
+            </div>
+            <fieldset className="flex flex-col gap-2">
+              <legend className="mb-2 text-xs font-medium text-fg-muted">Brand colour</legend>
+              <div className="flex flex-wrap items-center gap-2">
+                {BRAND_SWATCHES.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    aria-label={`Brand colour ${c}`}
+                    aria-pressed={brandColor.toUpperCase() === c.toUpperCase()}
+                    onClick={() => editBranding({ primaryColor: c })}
+                    className={cx("size-9 rounded-full border-2", brandColor.toUpperCase() === c.toUpperCase() ? "border-fg" : "border-transparent")}
+                    style={{ background: c }}
+                  />
+                ))}
+                <input
+                  aria-label="Custom brand colour"
+                  type="color"
+                  className="size-9 cursor-pointer rounded-full border border-line"
+                  value={brandColor}
+                  onChange={(e) => isHexColor(e.target.value) && editBranding({ primaryColor: e.target.value.toUpperCase() as `#${string}` })}
+                />
+              </div>
+            </fieldset>
+            <fieldset className="flex flex-col gap-2">
+              <legend className="mb-2 text-xs font-medium text-fg-muted">Heading style and button shape</legend>
+              <div className="flex flex-wrap gap-2">
+                {(["serif", "sans"] as const).map((f) => (
+                  <Button key={f} size="sm" variant={(branding.fontStack ?? DESIGNS[branding.designKey ?? "hone_default"].fontStack) === f ? "primary" : "secondary"} onClick={() => editBranding({ fontStack: f })}>
+                    {f === "serif" ? "Classic" : "Modern"}
+                  </Button>
+                ))}
+                <span className="w-2" />
+                {(["square", "rounded", "pill"] as const).map((b) => (
+                  <Button key={b} size="sm" variant={(branding.buttonShape ?? DESIGNS[branding.designKey ?? "hone_default"].buttonShape) === b ? "primary" : "secondary"} onClick={() => editBranding({ buttonShape: b })}>
+                    {b[0].toUpperCase() + b.slice(1)}
+                  </Button>
+                ))}
+              </div>
+            </fieldset>
+          </Panel>
+
+          <Panel title="Subject and wording">
+            <InlineField label="Subject" value={content.subject} allowed={subjectAllowed} onChange={(subject) => editContent({ ...content, subject })} hint="Only your studio name can go in a subject, so the inbox never shows a client's details." />
+            <div className="flex flex-col gap-2">
+              <span className="text-xs text-fg-muted">Click in a text field, then add a booking detail.</span>
+              <div className="flex flex-wrap gap-1.5">
+                {def.fields.map((k) => (
+                  <button key={k} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(k)} className="rounded-full border border-line px-2.5 py-1 text-xs hover:border-line-strong">
+                    {FIELD_LABELS[k]}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {hero?.kind === "hero" && (
+              <>
+                <InlineField label="Label above the heading" value={hero.tag} allowed={allowed} onChange={(tag) => editSection(hero.id, { tag })} />
+                <InlineField label="Title" value={hero.heading} allowed={allowed} onChange={(heading) => editSection(hero.id, { heading })} />
+              </>
+            )}
+          </Panel>
+
+          <Panel title="Sections and order" action={textCount < 5 ? <Button size="sm" variant="quiet" onClick={addText}>Add a text section</Button> : undefined}>
+            <ol className="flex flex-col gap-3">
+              {content.sections.map((s, i) => (
+                <li key={s.id} className={cx("flex flex-col gap-3 rounded-md border border-line p-3", s.hidden && "opacity-70")}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium">{SECTION_LABELS[s.kind]}</span>
+                    {s.kind !== "hero" && (
+                      <div className="flex items-center gap-1">
+                        <Button size="sm" variant="quiet" aria-label={`Move ${SECTION_LABELS[s.kind]} up`} disabled={i <= 1} onClick={() => move(i, -1)}>↑</Button>
+                        <Button size="sm" variant="quiet" aria-label={`Move ${SECTION_LABELS[s.kind]} down`} disabled={i >= content.sections.length - 1} onClick={() => move(i, 1)}>↓</Button>
+                        {s.kind === "text" ? (
+                          <Button size="sm" variant="quiet" onClick={() => editContent({ ...content, sections: content.sections.filter((x) => x.id !== s.id) })}>Remove</Button>
+                        ) : (
+                          def.removableSections.includes(s.kind) && (
+                            <Button size="sm" variant="quiet" onClick={() => editSection(s.id, { hidden: !s.hidden })}>{s.hidden ? "Show" : "Hide"}</Button>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  {!s.hidden && (s.kind === "primaryAction" || s.kind === "calendar") && (
+                    <InlineField label="Button text" value={s.label} allowed={allowed} onChange={(label) => editSection(s.id, { label })} />
+                  )}
+                  {!s.hidden && (s.kind === "text" || s.kind === "policy" || s.kind === "preparation" || s.kind === "formsOutstanding") && (
+                    <InlineField label="Title" value={s.title} allowed={allowed} onChange={(title) => editSection(s.id, { title })} />
+                  )}
+                  {!s.hidden && (s.kind === "text" || s.kind === "policy" || s.kind === "formsOutstanding" || s.kind === "portal") && (
+                    <RichField label="Message" value={s.body} allowed={allowed} onChange={(body) => editSection(s.id, { body })} />
+                  )}
+                  {!s.hidden && (s.kind === "formsOutstanding" || s.kind === "portal") && (
+                    <InlineField label="Button text" value={s.label} allowed={allowed} onChange={(label) => editSection(s.id, { label })} />
+                  )}
+                  {s.kind === "policy" && <p className="text-xs text-fg-muted">Your change deadline and any fee are added automatically from your cancellation settings.</p>}
+                  {s.kind === "preparation" && <p className="text-xs text-fg-muted">Shows the preparation notes for the booked service, when it has some.</p>}
+                  {s.kind === "formsOutstanding" && <p className="text-xs text-fg-muted">Shows only when the client still has forms to complete.</p>}
+                </li>
+              ))}
+            </ol>
+          </Panel>
+
+          <Panel title="Appointment details">
+            {hero?.kind === "hero" && (
+              <>
+                <Toggle label="Duration" checked={hero.details.duration} onChange={(v) => editSection(hero.id, { details: { ...hero.details, duration: v } })} />
+                <Toggle label="Practitioner" checked={hero.details.practitioner} onChange={(v) => editSection(hero.id, { details: { ...hero.details, practitioner: v } })} />
+                <Toggle label="Service" checked={hero.details.service} onChange={(v) => editSection(hero.id, { details: { ...hero.details, service: v } })} />
+              </>
+            )}
+            {calendar && <Toggle label="Add to calendar link" checked={!calendar.hidden} onChange={(v) => editSection(calendar.id, { hidden: !v })} />}
+            {location?.kind === "location" && <Toggle label="Map" checked={location.map && !location.hidden} disabled={location.hidden} onChange={(v) => editSection(location.id, { map: v })} />}
+            <Toggle label="Studio contact details" checked={content.footer.contact} onChange={(v) => editContent({ ...content, footer: { contact: v } })} />
+          </Panel>
+
+          <Panel title="Version history">
+            <p className="text-sm text-fg-muted">
+              {props.publishedVersion === 0 || props.publishedIsDefault ? "Hone's default is your published version." : `Version ${props.publishedVersion} is your published version.`}
+              {props.draftVersion > 0 && ` You have an unpublished draft (version ${props.draftVersion}).`}
+            </p>
+            {props.history.filter((h) => h.state !== "draft").length > 0 && (
+              <ul className="flex flex-col gap-2 text-sm">
+                {props.history
+                  .filter((h) => h.state !== "draft")
+                  .slice(0, 10)
+                  .map((h) => (
+                    <li key={h.id} className="flex items-center justify-between gap-2">
+                      <span>
+                        Version {h.version}
+                        {h.source === "restore_default" ? " · Hone's default" : h.source === "revert" ? " · brought back" : ""}
+                        <span className="text-fg-muted"> · {new Date(h.publishedAt ?? h.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })}</span>
+                      </span>
+                      {h.state === "published" ? (
+                        <span className="text-xs text-fg-muted">Published</span>
+                      ) : (
+                        <Button size="sm" variant="quiet" disabled={pending} onClick={() => run(() => revertTemplateAction({ templateKey: props.templateKey, versionId: h.id, publishedVersion: props.publishedVersion }), `Version ${h.version} is published again.`)}>
+                          Use this version
+                        </Button>
+                      )}
+                    </li>
+                  ))}
+              </ul>
+            )}
+            {!props.publishedIsDefault && (
+              <Button size="sm" variant="secondary" disabled={pending} onClick={() => run(() => restoreTemplateDefaultAction({ templateKey: props.templateKey, publishedVersion: props.publishedVersion }), "Hone's default is published again.")}>
+                Publish Hone&apos;s default
+              </Button>
+            )}
+          </Panel>
+        </div>
+
+        <div className="flex flex-col gap-3 lg:sticky lg:top-4 lg:self-start">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-semibold tracking-wide text-fg-muted">LIVE PREVIEW</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <select aria-label="Sample studio details" className={fieldControlClass({ fullWidth: false, className: "py-1" })} value={source} onChange={(e) => setSource(e.target.value as PreviewSource)}>
+                {PREVIEW_SOURCES.map((k) => (
+                  <option key={k} value={k}>{previewSourceLabel(k)}</option>
+                ))}
+              </select>
+              <div role="group" aria-label="Preview size" className="flex gap-1">
+                <Button size="sm" variant={mobile ? "secondary" : "primary"} aria-pressed={!mobile} onClick={() => setMobile(false)}>Desktop</Button>
+                <Button size="sm" variant={mobile ? "primary" : "secondary"} aria-pressed={mobile} onClick={() => setMobile(true)}>Mobile</Button>
+              </div>
+            </div>
+          </div>
+          {preview.email ? (
+            <>
+              <p className="text-sm [overflow-wrap:anywhere]">
+                <span className="text-fg-muted">Subject: </span>
+                {preview.email.subject}
+              </p>
+              <iframe title={`${def.label} preview`} srcDoc={preview.email.html} sandbox="" className="mx-auto h-[1100px] w-full rounded-lg border border-line bg-white" style={{ maxWidth: mobile ? 390 : 680 }} />
+              <p className="text-center text-xs text-fg-muted">Preview only. Buttons in the preview do not open anything.</p>
+            </>
+          ) : (
+            <p role="alert" className="rounded-md border border-line-strong p-4 text-sm">{preview.error}</p>
+          )}
+        </div>
+      </div>
+
+      <div className="sticky bottom-0 z-10 -mx-4 mt-6 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-3">
+        <Button variant="primary" disabled={!dirty || !preview.email} pending={pending} onClick={saveDraft}>Save draft</Button>
+        <Button
+          variant="secondary"
+          disabled={!canPublish || pending}
+          title={dirty ? "Save the draft first" : undefined}
+          onClick={() => run(() => publishTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, publishedVersion: props.publishedVersion }), "Published.")}
+        >
+          Publish
+        </Button>
+        {props.draftVersion > 0 && (
+          <Button variant="quiet" disabled={pending} onClick={() => run(() => discardTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion }), "Draft discarded.")}>
+            Discard draft
+          </Button>
+        )}
+        <Button variant="quiet" disabled={pending} onClick={restoreDefault}>Restore default</Button>
+        <span className="flex-1" />
+        {props.testRecipients.length > 0 ? (
+          <span className="flex items-center gap-2">
+            <select aria-label="Test inbox" className={fieldControlClass({ fullWidth: false, className: "py-1" })} value={recipient} onChange={(e) => setRecipient(Number(e.target.value))}>
+              {props.testRecipients.map((r, i) => (
+                <option key={r + i} value={i}>{r}</option>
+              ))}
+            </select>
+            <Button variant="secondary" disabled={pending || !preview.email} onClick={sendTest}>Send test</Button>
+          </span>
+        ) : (
+          <span className="text-xs text-fg-muted">Test emails are not set up on this site.</span>
+        )}
+        {status && <p role="status" className="w-full text-sm text-fg-muted">{status}</p>}
+      </div>
+    </FocusContext.Provider>
+  );
+}

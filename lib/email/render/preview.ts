@@ -2,7 +2,7 @@ import { resolveTheme } from "./designs";
 import { renderEmail } from "./render";
 import { TEMPLATES, type TemplateKey } from "./registry";
 import { sampleScenario, SAMPLE_SCENARIO_KEYS, type SampleScenarioKey } from "./sample-data";
-import type { DesignKey, EmailData, RenderedEmail } from "./types";
+import type { BrandingOverrides, DesignKey, EmailData, RenderedEmail, TemplateContent } from "./types";
 
 export const PREVIEW_SOURCES = ["studio", ...SAMPLE_SCENARIO_KEYS] as const;
 export type PreviewSource = (typeof PREVIEW_SOURCES)[number];
@@ -41,13 +41,21 @@ export function renderPreview(input: {
   test: boolean;
   assetOrigin: string | null;
   now?: Date;
+  content?: TemplateContent;
+  branding?: BrandingOverrides | null;
+  override?: BrandingOverrides | null;
+  logoUrl?: string | null;
 }): RenderedEmail {
   const now = input.now ?? new Date();
   const scenario = input.source === "studio" ? null : sampleScenario(input.source as SampleScenarioKey, now);
   const data = scenario ? scenario.data : studioData(input.studio, now);
-  const theme = resolveTheme({ studioName: data.studio.name, global: { ...(scenario?.branding ?? {}), designKey: input.designKey } });
+  const theme = resolveTheme({
+    studioName: data.studio.name,
+    global: { ...(scenario?.branding ?? {}), designKey: input.designKey, ...(input.branding ?? {}), logoUrl: input.logoUrl ?? null },
+    override: input.override ?? null,
+  });
   return renderEmail({
-    content: TEMPLATES[input.templateKey].defaultContent(),
+    content: input.content ?? TEMPLATES[input.templateKey].defaultContent(),
     theme,
     data: { ...data, test: input.test },
     now,

@@ -1,0 +1,92 @@
+import "server-only";
+import { createClient } from "@/lib/supabase/server";
+import { parseBranding, parseTemplateContent } from "@/lib/email/render/parse";
+import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
+import type { BrandingOverrides, TemplateContent } from "@/lib/email/render/types";
+
+export type StoredBranding = { revision: number; branding: BrandingOverrides; logoPath: string | null };
+
+export type TemplateVersionSummary = {
+  id: string;
+  version: number;
+  state: "draft" | "published" | "superseded";
+  source: "edit" | "restore_default" | "revert";
+  createdAt: string;
+  publishedAt: string | null;
+};
+
+export type TemplateState = {
+  templateKey: TemplateKey;
+  content: TemplateContent;
+  override: BrandingOverrides | null;
+  draftVersion: number;
+  publishedVersion: number;
+  publishedIsDefault: boolean;
+  unreadable: boolean;
+  history: TemplateVersionSummary[];
+};
+
+type VersionRow = {
+  id: string;
+  version: number;
+  state: TemplateVersionSummary["state"];
+  source: TemplateVersionSummary["source"];
+  content: unknown;
+  branding_override: unknown;
+  created_at: string;
+  published_at: string | null;
+};
+
+const LOGO_PATH = /^studio\/[0-9a-f-]{36}\/[A-Za-z0-9_-]{16,64}\.(png|jpg)$/;
+
+export function logoPublicUrl(path: string | null): string | null {
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!path || !LOGO_PATH.test(path) || !base?.startsWith("https://")) return null;
+  return `${base.replace(/\/+$/, "")}/storage/v1/object/public/studio-email-assets/${path}`;
+}
+
+export async function loadStudioBranding(studioId: string): Promise<StoredBranding> {
+  const db = await createClient();
+  const { data, error } = await db
+    .from("studio_email_branding")
+    .select("revision, settings, logo_path")
+    .eq("studio_id", studioId)
+    .maybeSingle();
+  if (error) throw new Error("email branding read failed");
+  if (!data) return { revision: 0, branding: {}, logoPath: null };
+  return { revision: Number(data.revision), branding: parseBranding(data.settings) ?? {}, logoPath: data.logo_path ?? null };
+}
+
+export async function loadTemplateState(studioId: string, templateKey: TemplateKey): Promise<TemplateState> {
+  const db = await createClient();
+  const { data, error } = await db
+    .from("studio_email_template_versions")
+    .select("id, version, state, source, content, branding_override, created_at, published_at")
+    .eq("studio_id", studioId)
+    .eq("template_key", templateKey)
+    .order("version", { ascending: false })
+    .limit(50);
+  if (error) throw new Error("email template read failed");
+  const rows = (data ?? []) as VersionRow[];
+  const draft = rows.find((r) => r.state === "draft") ?? null;
+  const published = rows.find((r) => r.state === "published") ?? null;
+  const open = draft ?? published;
+  const parsed = open?.content == null ? null : parseTemplateContent(open.content, templateKey);
+  return {
+    templateKey,
+    content: parsed ?? TEMPLATES[templateKey].defaultContent(),
+    override: open?.branding_override == null ? null : parseBranding(open.branding_override),
+    draftVersion: draft?.version ?? 0,
+    publishedVersion: published?.version ?? 0,
+    publishedIsDefault: !published || published.content == null,
+    unreadable: open?.content != null && parsed === null,
+    history: rows.map((r) => ({
+      id: r.id,
+      version: r.version,
+      state: r.state,
+      source: r.source,
+      createdAt: r.created_at,
+      publishedAt: r.published_at,
+    })),
+  };
+}

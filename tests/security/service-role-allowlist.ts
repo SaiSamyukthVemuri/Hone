@@ -20,6 +20,12 @@ export type ServiceRoleAllowlistEntry = {
 
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
+    path: "app/(app)/settings/messages/email-templates/logo-actions.ts",
+    purpose: "Store or remove a studio's email logo in the public studio-email-assets bucket.",
+    why: "The bucket has no client object policy, so only the server writes it. Each action refuses a non-owner before any storage call, writes only under studio/<the server-derived studio id>/ with a random name, and records the path through the owner's own session command (save_studio_email_branding), which re-checks ownership. Removal deletes only a path under that same prefix.",
+    scopeGuard: "studio/${studio.id}/",
+  },
+  {
     path: "lib/billing/appointment-card-guard.ts",
     purpose: "HON-255: read a visit's card charge attempts (and its charts, deleted ones included) so a second card charge, or deleting a chart that holds card money, is refused.",
     why: "Read-only. Called only after the owner-gated prepare action, the session-payment executor, or the delete action has resolved the studio server-side and proved the session is visible. A deleted chart's payment must still be seen, and a staff practitioner deleting a chart has no RLS read on payment attempts. Every query is scoped by the server-derived studio id and by the appointment or session id; it writes nothing and returns only a verdict.",

@@ -6,6 +6,8 @@ import { studioClientContactEmail } from "@/lib/email/studio-identity";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
 import { renderPreview, PREVIEW_SOURCES, type PreviewSource } from "@/lib/email/render/preview";
 import { isTemplateKey } from "@/lib/email/render/registry";
+import { parseBranding, parseTemplateContent } from "@/lib/email/render/parse";
+import { loadStudioBranding, logoPublicUrl } from "@/lib/email/templates-store";
 import { emailTestMode, maskRecipient } from "@/lib/email/render/test-send";
 import { DESIGN_KEYS, type DesignKey } from "@/lib/email/render/types";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
@@ -23,12 +25,17 @@ export async function sendTestEmailAction(input: {
   designKey: string;
   source: string;
   recipientIndex: number;
+  content?: unknown;
+  branding?: unknown;
 }): Promise<SendTestResult> {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") return { ok: false, reason: "not_owner" };
   if (!isTemplateKey(input.templateKey)) return { ok: false, reason: "invalid" };
   if (!(DESIGN_KEYS as readonly string[]).includes(input.designKey)) return { ok: false, reason: "invalid" };
   if (!(PREVIEW_SOURCES as readonly string[]).includes(input.source)) return { ok: false, reason: "invalid" };
+  const content = input.content === undefined ? undefined : parseTemplateContent(input.content, input.templateKey);
+  const branding = input.branding === undefined ? undefined : parseBranding(input.branding);
+  if (content === null || branding === null) return { ok: false, reason: "invalid" };
 
   const origin = getRequiredAppOrigin();
   const mode = emailTestMode(origin, process.env);
@@ -36,19 +43,28 @@ export async function sendTestEmailAction(input: {
   const to = Number.isInteger(input.recipientIndex) ? mode.recipients[input.recipientIndex] : undefined;
   if (!to) return { ok: false, reason: "recipient_not_allowed" };
 
-  const email = renderPreview({
-    templateKey: input.templateKey,
-    designKey: input.designKey as DesignKey,
-    source: input.source as PreviewSource,
-    studio: {
-      name: studio.name,
-      timezone: studio.timezone,
-      address: appointmentEmailAddress(studio),
-      contactEmail: studioClientContactEmail(studio),
-    },
-    test: true,
-    assetOrigin: assetOrigin(origin),
-  });
+  const logoUrl = branding ? logoPublicUrl((await loadStudioBranding(studio.id)).logoPath) : null;
+  let email;
+  try {
+    email = renderPreview({
+      templateKey: input.templateKey,
+      designKey: input.designKey as DesignKey,
+      source: input.source as PreviewSource,
+      studio: {
+        name: studio.name,
+        timezone: studio.timezone,
+        address: appointmentEmailAddress(studio),
+        contactEmail: studioClientContactEmail(studio),
+      },
+      test: true,
+      assetOrigin: assetOrigin(origin),
+      content,
+      branding,
+      logoUrl,
+    });
+  } catch {
+    return { ok: false, reason: "invalid" };
+  }
   const sent = await sendEmailSafely({
     studioIdentity: { displayName: studio.name, replyTo: null },
     to,

@@ -1,0 +1,156 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { createClient } from "@/lib/supabase/server";
+import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { dbErrorCode } from "@/lib/logging/error-class";
+import { parseBranding, parseTemplateContent } from "@/lib/email/render/parse";
+import { renderPreview } from "@/lib/email/render/preview";
+import { isTemplateKey, type TemplateKey } from "@/lib/email/render/registry";
+import { SAMPLE_SCENARIO_KEYS } from "@/lib/email/render/sample-data";
+import type { BrandingOverrides, TemplateContent } from "@/lib/email/render/types";
+
+export type EditorResult = { ok: true } | { ok: false; reason: "not_owner" | "invalid" | "stale" | "failed" };
+
+const PATH = "/settings/messages/email-templates";
+const version = (n: unknown, min = 0): n is number => Number.isSafeInteger(n) && (n as number) >= min;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+type Db = Awaited<ReturnType<typeof createClient>>;
+const NOT_OWNER: EditorResult = { ok: false, reason: "not_owner" };
+
+async function write(name: string, run: (db: Db) => PromiseLike<{ error: unknown }>): Promise<EditorResult> {
+  try {
+    const { error } = await run(await createClient());
+    if (error) {
+      const code = dbErrorCode(error);
+      console.error(JSON.stringify({ event: "email_template_write_failed", command: name, code }));
+      if (code === "40001") return { ok: false, reason: "stale" };
+      if (code === "42501") return NOT_OWNER;
+      return { ok: false, reason: "failed" };
+    }
+    revalidatePath(PATH, "layout");
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: "failed" };
+  }
+}
+
+function rendersEverywhere(templateKey: TemplateKey, content: TemplateContent, branding: BrandingOverrides | null): boolean {
+  try {
+    for (const source of SAMPLE_SCENARIO_KEYS) {
+      renderPreview({
+        templateKey,
+        designKey: branding?.designKey ?? "hone_default",
+        source,
+        studio: { name: "Sample", timezone: "America/Toronto", address: null, contactEmail: null },
+        test: false,
+        assetOrigin: null,
+        content,
+        branding,
+      });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function saveBrandingAction(input: { expectedRevision: number; branding: unknown }): Promise<EditorResult> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return NOT_OWNER;
+  const branding = parseBranding(input?.branding);
+  if (!version(input?.expectedRevision) || !branding) return { ok: false, reason: "invalid" };
+  return write("save_studio_email_branding", async (db) => {
+    const current = await db.from("studio_email_branding").select("logo_path").eq("studio_id", studio.id).maybeSingle();
+    if (current.error) return current;
+    return db.rpc("save_studio_email_branding", {
+      p_studio_id: studio.id,
+      p_expected_revision: input.expectedRevision,
+      p_settings: branding,
+      p_logo_path: current.data?.logo_path ?? null,
+    });
+  });
+}
+
+export async function saveTemplateDraftAction(input: {
+  templateKey: string;
+  expectedDraftVersion: number;
+  content: unknown;
+  override: unknown;
+}): Promise<EditorResult> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return NOT_OWNER;
+  if (!isTemplateKey(input?.templateKey) || !version(input.expectedDraftVersion)) return { ok: false, reason: "invalid" };
+  const templateKey = input.templateKey;
+  const content = parseTemplateContent(input.content, templateKey);
+  const override = input.override == null ? null : parseBranding(input.override);
+  if (!content || (input.override != null && !override) || !rendersEverywhere(templateKey, content, override)) {
+    return { ok: false, reason: "invalid" };
+  }
+  return write("save_email_template_draft", (db) =>
+    db.rpc("save_email_template_draft", {
+      p_studio_id: studio.id,
+      p_template_key: templateKey,
+      p_expected_draft_version: input.expectedDraftVersion,
+      p_content: content,
+      p_branding_override: override,
+    }),
+  );
+}
+
+export async function publishTemplateDraftAction(input: { templateKey: string; draftVersion: number; publishedVersion: number }): Promise<EditorResult> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return NOT_OWNER;
+  if (!isTemplateKey(input?.templateKey) || !version(input.draftVersion, 1) || !version(input.publishedVersion)) return { ok: false, reason: "invalid" };
+  return write("publish_email_template_draft", (db) =>
+    db.rpc("publish_email_template_draft", {
+      p_studio_id: studio.id,
+      p_template_key: input.templateKey,
+      p_expected_draft_version: input.draftVersion,
+      p_expected_published_version: input.publishedVersion,
+    }),
+  );
+}
+
+export async function discardTemplateDraftAction(input: { templateKey: string; draftVersion: number }): Promise<EditorResult> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return NOT_OWNER;
+  if (!isTemplateKey(input?.templateKey) || !version(input.draftVersion, 1)) return { ok: false, reason: "invalid" };
+  return write("discard_email_template_draft", (db) =>
+    db.rpc("discard_email_template_draft", {
+      p_studio_id: studio.id,
+      p_template_key: input.templateKey,
+      p_expected_draft_version: input.draftVersion,
+    }),
+  );
+}
+
+export async function restoreTemplateDefaultAction(input: { templateKey: string; publishedVersion: number }): Promise<EditorResult> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return NOT_OWNER;
+  if (!isTemplateKey(input?.templateKey) || !version(input.publishedVersion)) return { ok: false, reason: "invalid" };
+  return write("restore_email_template_default", (db) =>
+    db.rpc("restore_email_template_default", {
+      p_studio_id: studio.id,
+      p_template_key: input.templateKey,
+      p_expected_published_version: input.publishedVersion,
+    }),
+  );
+}
+
+export async function revertTemplateAction(input: { templateKey: string; versionId: string; publishedVersion: number }): Promise<EditorResult> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return NOT_OWNER;
+  if (!isTemplateKey(input?.templateKey) || typeof input.versionId !== "string" || !UUID.test(input.versionId) || !version(input.publishedVersion)) {
+    return { ok: false, reason: "invalid" };
+  }
+  return write("revert_email_template", (db) =>
+    db.rpc("revert_email_template", {
+      p_studio_id: studio.id,
+      p_template_key: input.templateKey,
+      p_version_id: input.versionId,
+      p_expected_published_version: input.publishedVersion,
+    }),
+  );
+}
