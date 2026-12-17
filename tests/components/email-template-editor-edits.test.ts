@@ -149,6 +149,7 @@ describe("the branding save", () => {
   it("does not revalidate the page, so a refused wording save cannot remount the editor", async () => {
     const src = (await import("node:fs")).readFileSync("app/(app)/settings/messages/email-templates/editor-actions.ts", "utf8");
     const body = src.slice(src.indexOf("export async function saveBrandingAction"), src.indexOf("\nexport async function", src.indexOf("export async function saveBrandingAction") + 10));
-    expect(body.trimEnd()).toMatch(/\}, false\);\n\}$/);
+    expect(body).toMatch(/write\("save_studio_email_branding", [\s\S]*\}, false\);/);
+    expect(body).not.toMatch(/revalidatePath/);
   });
 });

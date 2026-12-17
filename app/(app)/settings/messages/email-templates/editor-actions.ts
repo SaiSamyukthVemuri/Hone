@@ -57,22 +57,27 @@ function rendersEverywhere(templateKey: TemplateKey, content: TemplateContent, b
 }
 
 // Constraint: no revalidation, so a refused wording save after this cannot remount the editor.
-export async function saveBrandingAction(input: { expectedRevision: number; branding: unknown }): Promise<EditorResult> {
+export async function saveBrandingAction(input: { expectedRevision: number; branding: unknown }): Promise<EditorResult | { ok: true; revision?: number }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return NOT_OWNER;
   const branding = parseBranding(input?.branding);
   if (!version(input?.expectedRevision) || !branding) return { ok: false, reason: "invalid" };
-  return write("save_studio_email_branding", async (db) => {
+  let revision: number | null = null;
+  const r = await write("save_studio_email_branding", async (db) => {
     const current = await db.from("studio_email_branding").select("logo_path, draft_settings, draft_logo_path").eq("studio_id", studio.id).maybeSingle();
     if (current.error) return current;
     const row = current.data as { logo_path: string | null; draft_settings: unknown; draft_logo_path: string | null } | null;
-    return db.rpc("save_studio_email_branding", {
+    const saved = await db.rpc("save_studio_email_branding", {
       p_studio_id: studio.id,
       p_expected_revision: input.expectedRevision,
       p_settings: branding,
       p_logo_path: (row?.draft_settings != null ? row.draft_logo_path : row?.logo_path) ?? null,
     });
+    const value = Number((saved.data as { revision?: unknown } | null)?.revision);
+    if (!saved.error && Number.isSafeInteger(value)) revision = value;
+    return saved;
   }, false);
+  return r.ok && revision !== null ? { ok: true, revision } : r;
 }
 
 export async function saveTemplateDraftAction(input: {
