@@ -97,7 +97,9 @@ async function drain(d: WorkerDeps) {
   return out;
 }
 describe("over-invite worker against the real batch commands", () => {
-  it("10 beyond zero capacity are all sent: a confirmed batch is governed by its own confirmation", async () => {
+  // Confirm-time round only: these deps inject "sendable", as that round skips the opening re-check. The background
+  // counterpart, with the real check, is "a background run sends 10 beyond a zero estimate while one consultation is bookable".
+  it("10 beyond zero capacity are all sent: a confirmed batch is governed by its own confirmation (confirm-time round)", async () => {
     const f = await seed("a");
     const ids = await entries(f, 10);
     expect(await batch(f, ids, { fit: 0 })).toMatchObject({ ok: true, result: "created", quantity: 10 });
@@ -640,6 +642,16 @@ describe("background runs: overlapping schedules and the send-time opening check
     const c = await runRounds({ budgetMs: 40_000, mode: { mode: "background" }, deps: checked(deps(() => "accepted", log), io) });
     expect(c).toMatchObject({ claimed: 0, sent: 0 });
     expect(log).toHaveLength(17);
+  });
+  it("a background run sends 10 beyond a zero estimate while one consultation is bookable: the estimate never blocks, only a filled or ended opening does", async () => {
+    const f = await seed("ovz");
+    const ids = await entries(f, 10);
+    expect(await batch(f, ids, { fit: 0 })).toMatchObject({ ok: true, result: "created", quantity: 10 });
+    const log: string[] = [];
+    const r = await runRounds({ budgetMs: 40_000, mode: { mode: "background" }, deps: checked(deps(() => "accepted", log), openingIo(oneSlot)) });
+    expect(r.sent).toBe(10);
+    expect(new Set(log).size).toBe(10);
+    expect(await invitations(ids)).toBe(10);
   });
   it("a batch whose window ended before the run is skipped as opening_expired: nobody is admitted or mailed and every entry stays waiting", async () => {
     const f = await seed("ovx");
