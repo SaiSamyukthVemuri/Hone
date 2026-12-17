@@ -55,7 +55,7 @@ describe("0513: one allowlist alarm per studio per UTC day", () => {
     );
     expect(r.rows[0].u).toBe(true);
     expect(r.rows[0].def).toMatch(/\(safe_details ->> 'studio_id'::text\)/);
-    expect(r.rows[0].def).toMatch(/timezone\('UTC'::text, created_at\)\)::date/);
+    expect(r.rows[0].def).toMatch(/\(\(created_at AT TIME ZONE 'UTC'::text\)\)::date/);
     expect(r.rows[0].def).toMatch(/WHERE \(event = 'sms_active_studio_not_allowlisted'::text\)/);
   });
 
