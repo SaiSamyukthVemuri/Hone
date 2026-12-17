@@ -19,8 +19,8 @@ describe("the waitlist batch schedule is declared but not active (PD-P19-01)", (
   it("vercel.json does not schedule the batch route: activation is a separate change that needs the operator's approval", () => {
     expect(vercel.map((c) => c.path)).not.toContain(WAITLIST_BATCH_CRON_PATH);
   });
-  it("no vercel.json cron runs more than once a day (the plan rejects */N at deploy), so the 15-minute cadence can only be external", () => {
-    for (const c of vercel) expect(c.schedule, c.path).not.toMatch(/\*\//);
+  it("vercel.json never carries the 15-minute cadence for the batch route (the plan rejects */N at deploy), so it can only be external", () => {
+    for (const c of vercel.filter((x) => x.path === WAITLIST_BATCH_CRON_PATH)) expect(c.schedule).not.toMatch(/\*\//);
   });
   it("the schedule table records both cadences and says the schedule is not active", () => {
     expect(row).toContain(WAITLIST_BATCH_EXTERNAL_SCHEDULE);

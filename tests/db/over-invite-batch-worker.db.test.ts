@@ -617,7 +617,7 @@ describe("background runs: overlapping schedules and the send-time opening check
     slots: async () => slots,
   });
   const checked = (d: WorkerDeps, io: OpeningIo): WorkerDeps => ({ ...d, mayStillSend: (item) => checkOpening(item, "background", io) });
-  const oneSlot = { ok: true as const, slots: [{ start: new Date(Date.now() + 2 * 86_400_000).toISOString(), end: new Date(Date.now() + 2 * 86_400_000 + 1_800_000).toISOString() }], scanned: [day(2)] };
+  const oneSlot = { ok: true as const, slots: [{ start: new Date(Date.now() + 2 * 86_400_000).toISOString(), end: new Date(Date.now() + 2 * 86_400_000 + 1_800_000).toISOString() }], scanned: [day(2)], skippedOutsideHorizon: [] };
   const itemStates = (ids: string[]) =>
     q<{ state: string; reason_class: string | null }>(`select state, reason_class from public.waitlist_invitation_batch_items where entry_id = any($1::uuid[])`, [ids]);
   const invitations = async (ids: string[]) =>
@@ -660,7 +660,7 @@ describe("background runs: overlapping schedules and the send-time opening check
     const ids = await entries(f, 3);
     await batch(f, ids, { fit: 0 });
     const log: string[] = [];
-    const full = openingIo({ ok: true, slots: [], scanned: [day(1)] });
+    const full = openingIo({ ok: true, slots: [], scanned: [day(1)], skippedOutsideHorizon: [] });
     const r = await runRounds({ budgetMs: 40_000, mode: { mode: "background" }, deps: checked(deps(() => "accepted", log), full) });
     expect(r).toMatchObject({ sent: 0, skipped: 3 });
     expect((await itemStates(ids)).every((s) => s.state === "skipped" && s.reason_class === "opening_filled")).toBe(true);

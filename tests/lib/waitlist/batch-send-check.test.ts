@@ -13,7 +13,7 @@ function io(o: { now?: string; tz?: string; slots?: Awaited<ReturnType<OpeningIo
   const x: OpeningIo = {
     now: () => new Date(o.now ?? "2026-12-17T15:00:00Z"),
     studio: o.studio ?? (async () => ({ slug: "st", timezone: o.tz ?? "America/Toronto", bufferMinutes: 0 })),
-    slots: o.slotsFn ?? (async ({ dates }) => (asked.push(dates), o.slots ?? { ok: true, slots: [slot(dates[0])], scanned: dates })),
+    slots: o.slotsFn ?? (async ({ dates }) => (asked.push(dates), o.slots ?? { ok: true, slots: [slot(dates[0])], scanned: dates, skippedOutsideHorizon: [] })),
   };
   return { x, asked };
 }
@@ -44,30 +44,36 @@ describe("the send-time re-check of a batch item's opening", () => {
     expect(await checkOpening(item({ allowedWeekdays: [1, 2] }), "background", x)).toBe("opening_expired");
   });
   it("in the background, a window with no bookable consultation left is filled; only the remaining days are read", async () => {
-    const { x, asked } = io({ slots: { ok: true, slots: [], scanned: ["2026-12-17"] } });
+    const { x, asked } = io({ slots: { ok: true, slots: [], scanned: ["2026-12-17"], skippedOutsideHorizon: [] } });
     expect(await checkOpening(item(), "background", x)).toBe("opening_filled");
     expect(asked).toEqual([["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"]]);
-    const { x: closed } = io({ slots: { ok: false, noOpenDays: true } });
+    const { x: closed } = io({ slots: { ok: false, kind: "no_open_days" } });
     expect(await checkOpening(item(), "background", closed)).toBe("opening_filled");
   });
   it("in the background, one bookable consultation left is enough to send", async () => {
     const { x } = io();
     expect(await checkOpening(item(), "background", x)).toBe("sendable");
   });
-  it("days beyond the booking horizon cannot be judged yet, so they do not count as filled", async () => {
-    const { x } = io({ slots: { ok: true, slots: [], scanned: [] } });
+  it("days beyond the booking horizon cannot be judged yet, so they never make a window filled (all or some of its days)", async () => {
+    const { x } = io({ slots: { ok: true, slots: [], scanned: [], skippedOutsideHorizon: ["2026-12-17"] } });
+    expect(await checkOpening(item(), "background", x)).toBe("sendable");
+    const { x: mixed } = io({ slots: { ok: true, slots: [], scanned: ["2026-12-17", "2026-12-18"], skippedOutsideHorizon: ["2026-12-19", "2026-12-20"] } });
+    expect(await checkOpening(item(), "background", mixed)).toBe("sendable");
+  });
+  it("a definitive 'cannot evaluate' (studio or service not bookable) is left to the admit command's own refusal, so the item never loops", async () => {
+    const { x } = io({ slots: { ok: false, kind: "not_evaluable" } });
     expect(await checkOpening(item(), "background", x)).toBe("sendable");
   });
   it("the owner's confirm-time round is unchanged: its window starts on the studio's today, and a confirmed batch is sent even when the week looks full", async () => {
     let reads = 0;
-    const { x } = io({ studio: async () => (reads++, null), slotsFn: async () => (reads++, { ok: true, slots: [], scanned: ["2026-12-17"] }) });
+    const { x } = io({ studio: async () => (reads++, null), slotsFn: async () => (reads++, { ok: true, slots: [], scanned: ["2026-12-17"], skippedOutsideHorizon: [] }) });
     expect(await checkOpening(item(), "scoped", x)).toBe("sendable");
     expect(reads).toBe(0);
   });
   it("any failed, malformed or hung read is read_failed, never sendable", async () => {
     expect(await checkOpening(item(), "background", io({ studio: async () => null }).x)).toBe("read_failed");
     expect(await checkOpening(item(), "background", io({ studio: async () => { throw new Error("x"); } }).x)).toBe("read_failed");
-    expect(await checkOpening(item(), "background", io({ slots: { ok: false, noOpenDays: false } }).x)).toBe("read_failed");
+    expect(await checkOpening(item(), "background", io({ slots: { ok: false, kind: "unreadable" } }).x)).toBe("read_failed");
     expect(await checkOpening(item(), "background", io({ slotsFn: async () => { throw new Error("x"); } }).x)).toBe("read_failed");
     expect(await checkOpening(item({ endDate: "20261220" }), "background", io().x)).toBe("read_failed");
     const hung = io({ slotsFn: () => new Promise(() => {}) }).x;

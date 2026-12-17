@@ -45,7 +45,7 @@ vi.mock("@/lib/waitlist/batch-send-check-live", () => ({
   liveOpeningIo: () => ({
     now: () => new Date("2026-12-03T12:00:00Z"),
     studio: async () => ({ slug: "st", timezone: "UTC", bufferMinutes: 0 }),
-    slots: async ({ dates }: { dates: string[] }) => ({ ok: true, slots: [{ start: `${dates[0]}T15:00:00Z`, end: `${dates[0]}T15:30:00Z` }], scanned: dates }),
+    slots: async ({ dates }: { dates: string[] }) => ({ ok: true, slots: [{ start: `${dates[0]}T15:00:00Z`, end: `${dates[0]}T15:30:00Z` }], scanned: dates, skippedOutsideHorizon: [] }),
   }),
 }));
 vi.mock("@/lib/waitlist/over-invite-deliver", () => ({

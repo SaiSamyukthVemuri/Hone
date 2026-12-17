@@ -7,8 +7,12 @@ export type OpeningVerdict = "sendable" | "opening_expired" | "opening_filled" |
 export type OpeningIo = {
   now: () => Date;
   studio: (studioId: string) => Promise<{ slug: string; timezone: string; bufferMinutes: number } | null>;
-  slots: (input: { slug: string; serviceId: string; dates: string[] }) => Promise<{ ok: true; slots: FitSlot[]; scanned: string[] } | { ok: false; noOpenDays: boolean }>;
+  slots: (input: { slug: string; serviceId: string; dates: string[] }) => Promise<SlotRead>;
 };
+
+export type SlotRead =
+  | { ok: true; slots: FitSlot[]; scanned: string[]; skippedOutsideHorizon: string[] }
+  | { ok: false; kind: "no_open_days" | "not_evaluable" | "unreadable" };
 
 export const OPENING_CHECK_BUDGET_MS = 5_000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -50,7 +54,7 @@ async function decide(item: ClaimedItem, io: OpeningIo): Promise<OpeningVerdict>
   const dates = remainingWindowDates(item.startDate, item.endDate, item.allowedWeekdays, today);
   if (dates.length === 0) return "opening_expired";
   const range = await io.slots({ slug: studio.slug, serviceId: item.serviceId, dates });
-  if (!range.ok) return range.noOpenDays ? "opening_filled" : "read_failed";
-  if (range.scanned.length === 0) return "sendable";
+  if (!range.ok) return range.kind === "no_open_days" ? "opening_filled" : range.kind === "unreadable" ? "read_failed" : "sendable";
+  if (range.scanned.length === 0 || range.skippedOutsideHorizon.length > 0) return "sendable";
   return consultationsThatFit(range.slots, studio.bufferMinutes) >= 1 ? "sendable" : "opening_filled";
 }
