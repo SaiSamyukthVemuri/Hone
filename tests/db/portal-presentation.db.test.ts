@@ -57,12 +57,12 @@ describe("studio portal presentation authority and publication", () => {
       .rejects.toMatchObject({ code: "22023" });
     const sameRevision = await Promise.allSettled([edit(studio.userId, 0, "save", draft), edit(studio.userId, 0, "save", draft)]);
     expect(sameRevision.filter(result => result.status === "fulfilled")).toHaveLength(1);
-    expect(sameRevision.find(result => result.status === "rejected")).toMatchObject({reason: {code: "40001"}});
+    expect(sameRevision.find(result => result.status === "rejected")).toMatchObject({reason: {code: "HN409"}});
     expect((await read(studio.userId)).rows[0]).toEqual({ revision: 1, draft, published: null, classic: false });
     await edit(studio.userId, 1, "publish");
     await edit(studio.userId, 2, "save", changed);
     expect((await read(studio.userId)).rows[0]).toEqual({ revision: 3, draft: changed, published: draft, classic: false });
-    await expect(edit(studio.userId, 2, "publish")).rejects.toMatchObject({ code: "40001" });
+    await expect(edit(studio.userId, 2, "publish")).rejects.toMatchObject({ code: "HN409" });
     for (const user of [member.userId, other.userId]) {
       expect((await read(user)).rows).toEqual([]);
       await expect(edit(user, 3, "classic")).rejects.toMatchObject({ code: "42501" });
@@ -78,12 +78,12 @@ describe("studio portal presentation authority and publication", () => {
   it("lets an owner with nothing saved choose classic, storing their validated copy, once", async () => {
     await expect(edit(fresh.userId, 0, "classic", null, fresh)).rejects.toMatchObject({ code: "22023" });
     await expect(edit(fresh.userId, 0, "classic", { ...draft, welcomeHeading: " " }, fresh)).rejects.toMatchObject({ code: "22023" });
-    await expect(edit(fresh.userId, 0, "publish", null, fresh)).rejects.toMatchObject({ code: "40001" });
+    await expect(edit(fresh.userId, 0, "publish", null, fresh)).rejects.toMatchObject({ code: "HN409" });
     await expect(edit(member.userId, 0, "classic", draft, fresh)).rejects.toMatchObject({ code: "42501" });
     expect((await read(fresh.userId, fresh)).rows).toEqual([]);
     const race = await Promise.allSettled([edit(fresh.userId, 0, "classic", changed, fresh), edit(fresh.userId, 0, "save", draft, fresh)]);
     expect(race.filter(result => result.status === "fulfilled")).toHaveLength(1);
-    expect(race.find(result => result.status === "rejected")).toMatchObject({ reason: { code: "40001" } });
+    expect(race.find(result => result.status === "rejected")).toMatchObject({ reason: { code: "HN409" } });
     const [row] = (await read(fresh.userId, fresh)).rows;
     expect([{ revision: 1, draft: changed, published: null, classic: true }, { revision: 1, draft, published: null, classic: false }]).toContainEqual(row);
   });

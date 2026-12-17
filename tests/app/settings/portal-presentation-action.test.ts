@@ -25,10 +25,12 @@ describe("studio portal editor server action", () => {
   it("refuses malformed copy before writing and leaves cached results intact on stale writes", async () => {
     expect((await editPortalPresentation(studioId, 0, "save", {})).ok).toBe(false);
     expect(client).not.toHaveBeenCalled();
-    rpc.mockResolvedValue({ data: null, error: { code: "40001" } });
-    expect(await editPortalPresentation(studioId, 1, "publish")).toEqual({
-      ok: false, reload: true, error: "These settings changed in another window. Reload before editing again.",
-    });
+    for (const code of ["40001", "HN409"]) {
+      rpc.mockResolvedValue({ data: null, error: { code } });
+      expect(await editPortalPresentation(studioId, 1, "publish")).toEqual({
+        ok: false, reload: true, error: "These settings changed in another window. Reload before editing again.",
+      });
+    }
     expect(invalidate).not.toHaveBeenCalled();
   });
   it("publishes only the stored draft at that revision; switching a saved studio to classic sends no copy", async () => {
