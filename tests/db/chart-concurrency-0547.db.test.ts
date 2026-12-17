@@ -33,16 +33,21 @@ async function code(p: Promise<unknown>): Promise<string | null> {
 const session = async () =>
   (await adminQuery(`select next_session_note, performed_by_practitioner_id, started_at, treatment_plan_id from public.sessions where id = $1`, [sessionId])).rows[0];
 
-describe("0547: the old signatures are gone, so nothing can save without a starting value", () => {
+// The three-argument forms stay for one release (apply-first, then deploy) and
+// are dropped by a later migration once the app calling these forms is live.
+describe("0547: the new forms exist and only a signed-in practitioner can call them", () => {
   for (const sig of [
-    "public.set_next_session_note(uuid, uuid, text)",
-    "public.set_session_performer(uuid, uuid, uuid)",
-    "public.edit_session_started_at(uuid, uuid, timestamptz)",
-    "public.set_session_treatment_plan(uuid, uuid, uuid)",
-    "public.set_treatment_image_note(uuid, uuid, text)",
+    "public.set_next_session_note(uuid, uuid, text, text)",
+    "public.set_session_performer(uuid, uuid, uuid, uuid)",
+    "public.edit_session_started_at(uuid, uuid, timestamptz, timestamptz)",
+    "public.set_session_treatment_plan(uuid, uuid, uuid, uuid)",
+    "public.set_treatment_image_note(uuid, uuid, text, text)",
   ]) {
     it(sig, async () => {
-      expect((await adminQuery(`select to_regprocedure($1) p`, [sig])).rows[0].p).toBeNull();
+      const r = (await adminQuery(
+        `select has_function_privilege('anon', $1, 'execute') a, has_function_privilege('authenticated', $1, 'execute') u,
+                has_function_privilege('service_role', $1, 'execute') s, has_function_privilege('public', $1, 'execute') p`, [sig])).rows[0];
+      expect(r).toEqual({ a: false, u: true, s: false, p: false });
     });
   }
 });
