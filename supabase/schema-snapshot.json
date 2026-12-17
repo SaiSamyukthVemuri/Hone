@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0523_adjustment_reason_meaningful.sql",
-    "sha256": "c20623adb939b46ab2a6d096d1369a38c08f8ffe1c178497ca5ee988c2292ac2"
+    "sha256": "dc6869f473babf705390192d5105450cc93bcfa948cdcc831f9485672769300b"
   },
   "public": {
     "tables": [

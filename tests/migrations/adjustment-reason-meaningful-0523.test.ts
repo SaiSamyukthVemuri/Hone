@@ -62,10 +62,12 @@ describe("0523 up: each command is its 0446 body plus one helper condition", () 
     expect(after).toBeGreaterThan(replace);
   });
   it("the helper strips the blank fillers and classifies under pg_c_utf8", () => {
-    expect(UP).toContain("translate(p_reason, U&'\\2800\\115F\\1160\\3164\\FFA0', '') collate pg_catalog.pg_c_utf8 ~ (\n    '[[:alpha:]0-9' ||");
+    expect(UP).toContain("translate(p_reason, U&'\\2800\\115F\\1160\\3164\\FFA0', '') collate pg_catalog.pg_c_utf8 ~ (\n    '[A-Za-z0-9' ||");
+    expect(UP.replace(/--.*$/gm, "")).not.toMatch(/\[\[:alpha:\]|\[\[:digit:\]/);
     expect(UP).toMatch(/language sql immutable parallel safe set search_path = pg_catalog, pg_temp/);
   });
-  it("lists exactly the number characters the application accepts that pg_c_utf8 does not class as Alphabetic", () => {
+  it("lists exactly the letters and numbers the application accepts, at the Unicode version the list was generated from", () => {
+    expect(process.versions.unicode).toBe("17.0");
     const listed = [...UP.matchAll(/^ {4}U&'(.*)' \|\|$/gm)].map((m) => m[1]).join("");
     const cp = (e: string) => parseInt(e.replace(/^\\\+?/, ""), 16);
     const fromSql = [...listed.matchAll(/(\\\+[0-9A-F]{6}|\\[0-9A-F]{4})(?:-(\\\+[0-9A-F]{6}|\\[0-9A-F]{4}))?/g)]
@@ -73,11 +75,10 @@ describe("0523 up: each command is its 0446 body plus one helper condition", () 
     const expected: number[] = [];
     for (let i = 0x80; i <= 0x10FFFF; i++) {
       if (i >= 0xD800 && i <= 0xDFFF) continue;
-      const c = String.fromCodePoint(i);
-      if (/\p{N}/u.test(c) && !/\p{Alphabetic}/u.test(c)) expected.push(i);
+      if (/[\p{L}\p{N}]/u.test(String.fromCodePoint(i))) expected.push(i);
     }
     expect(fromSql).toEqual(expected);
-    for (const c of ["\u0661", "\u00BD", "\u2460", "\uFF11"]) expect(fromSql).toContain(c.codePointAt(0));
+    for (const c of ["\u0661", "\u00BD", "\u2460", "\uFF11", "\u{10D50}", "\u{105C0}"]) expect(fromSql).toContain(c.codePointAt(0));
   });
   it("grants the helper to nobody and each command to authenticated only", () => {
     for (const role of ["public", "anon", "authenticated", "service_role"]) {

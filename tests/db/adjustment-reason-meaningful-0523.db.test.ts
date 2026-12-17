@@ -44,6 +44,8 @@ const ACCEPTED = [
   "\u5BA2\u6237\u6298\u6263", "\uACE0\uAC1D \uD560\uC778", "\u0917\u094D\u0930\u093E\u0939\u0915 \u091B\u0942\u091F",
   "Rabatt 10%", "50% promo", "10", "Promo \u2122 client", "Courtesy \u{1F468}\u200D\u{1F469}\u200D\u{1F467}",
   "\u0661\u0660", "\u00BD", "\u2460", "\uFF11\uFF10", "\u0967\u0966", "\u{1D7CE}",
+  // Unicode 16 letters (Garay, Todhri), newer than PostgreSQL 17's Unicode 15.1 tables.
+  "\u{10D50}", "\u{105C0}",
 ];
 
 describe("0523 helper: the same verdicts as the application on the reasons the application tests", () => {
