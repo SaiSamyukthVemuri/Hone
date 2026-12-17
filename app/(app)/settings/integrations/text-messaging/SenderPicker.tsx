@@ -46,7 +46,7 @@ export function CountryNotConfirmed() {
 export function SenderPicker({
   country,
   identityPrefill,
-  resume = null,
+  resume: resumeProp = null,
 }: {
   country: "US" | "CA" | null;
   identityPrefill: { displayName: string | null; helpContact: string | null };
@@ -55,14 +55,15 @@ export function SenderPicker({
   const identityFields = (
     <PickerIdentityFields displayNamePrefill={identityPrefill.displayName} helpContactPrefill={identityPrefill.helpContact} />
   );
+  const [selected, select, selecting] = useActionState(selectSenderNumberAction, PICKER_IDLE);
+  const taken = selected.ok ? null : (selected.taken ?? null);
+  const resume = resumeProp && resumeProp.phoneNumber !== taken ? resumeProp : null;
   const [connectNumber, setConnectNumber] = useState("");
   const connectTollFree = isTollFreeNumber(asNanpE164(resume?.phoneNumber ?? connectNumber));
   const saved = resume?.method === "saved";
-  const [mode, setMode] = useState<"select" | "connect" | null>(resume ? null : "select");
-  const currentMode = saved ? "connect" : mode;
+  const [mode, setMode] = useState<"select" | "connect" | null>(resumeProp ? null : "select");
+  const currentMode = saved ? "connect" : (mode ?? (resume ? null : "select"));
   const [selectedCandidate, setChosen] = useState<PickerCandidate | null>(null);
-  const [selected, select, selecting] = useActionState(selectSenderNumberAction, PICKER_IDLE);
-  const taken = selected.ok ? null : (selected.taken ?? null);
   const chosen = resume
     ? { phoneNumber: resume.phoneNumber, formatted: resume.phoneNumber, locality: null, region: null }
     : selectedCandidate && selectedCandidate.phoneNumber !== taken ? selectedCandidate : null;

@@ -141,6 +141,7 @@ export async function selectSenderNumberAction(_prev: PickerActionState, form: F
     identity: identity(form),
   });
   if (!out.ok && out.result === "refused" && out.reason === "number_taken") {
+    revalidatePath("/settings/integrations/text-messaging");
     return { ok: false, message: pickerMessage(out), taken: text(form, "phoneNumber") };
   }
   if (out.ok) await checkCampaignAfterSetup(ctx.actor.studioId);

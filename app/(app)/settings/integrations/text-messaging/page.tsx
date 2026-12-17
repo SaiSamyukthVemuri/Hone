@@ -21,6 +21,7 @@ import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { projectOwnerTextingState } from "@/lib/sms/owner-texting-state";
 import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
+import { outboundSmsDeliveryAuthorized } from "@/lib/sms/twilio";
 import {
   presentSenderStatus,
   readOwnStudioSmsSender,
@@ -70,7 +71,7 @@ export default async function TextMessagingSetupPage() {
           eligible: jurisdiction.ok && reading.texting !== "paused",
           consent: studio.send_confirmation_sms || studio.send_24h_sms_reminders || studio.send_2h_sms_reminders,
           configured: studioMaySendSms(studio.id) && Boolean(sender?.phone_number),
-          productionAuthorized: provider === "live",
+          productionAuthorized: outboundSmsDeliveryAuthorized(),
         },
       })
     : undefined;
