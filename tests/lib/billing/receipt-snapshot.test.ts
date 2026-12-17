@@ -68,6 +68,18 @@ describe("a receipt is drawn from its frozen snapshot, with every field Sam list
     expect(Object.keys(rows(doc)).join(" ")).toMatch(/Subtotal/);
   });
 
+  it("a payment on a taxed visit bill that was later reduced keeps the revised bill's scalar tax, which has no itemized lines", () => {
+    const revised = { source: "visit_external_payment", tax_scope: "visit_bill", bill: { id: id(5), total_cents: 6780 },
+      amount_paid_cents: 6780, subtotal_cents: 6000, tax_cents: 780, tax_lines: [] };
+    expect(parseReceiptSnapshot(raw(revised))).not.toBeNull();
+    const r = rows(buildIssuedRecordedReceipt({ source: "visit_external_payment", id: id(3) }, issued(revised), null, null)!);
+    expect(r["Original visit total"]).toBe("$67.80 CAD");
+    expect(r["Visit subtotal"]).toBe("$60.00 CAD");
+    expect(r["Visit tax"]).toBe("$7.80 CAD");
+    expect(r["Amount recorded"]).toBe("$67.80 CAD");
+    expect(Object.keys(r).join(" ")).not.toMatch(/HST \(/);
+  });
+
   it("a later correction adds an adjustment row and changes nothing else", () => {
     const current = buildIssuedRecordedReceipt({ source: "settlement", id: id(3) }, issued(), null, null)!;
     const corrected = buildIssuedRecordedReceipt({ source: "settlement", id: id(3) }, issued({}, "superseded"), null, null)!;
