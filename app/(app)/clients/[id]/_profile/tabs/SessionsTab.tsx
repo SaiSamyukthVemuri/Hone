@@ -36,7 +36,7 @@ type Props = {
   blocksBySession: ReadonlyMap<string, readonly ClinicalSummaryBlock[]>;
   machineSetups: ReadonlyMap<string, MachineSetupRead>;
   attributionRoster: ReadonlyArray<AttributionPractitioner>;
-  bookingAttribution: ReadonlyMap<string, AppointmentAttribution> | null;
+  bookingAttribution?: ReadonlyMap<string, AppointmentAttribution> | null;
 };
 
 const SESSION_STATUS = {

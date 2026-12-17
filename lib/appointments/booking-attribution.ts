@@ -62,6 +62,7 @@ const CHANGE_VERBS: Readonly<Record<string, string>> = {
   marked_no_show: "Marked no-show",
   outcome_reverted: "Outcome reverted",
   notes_corrected: "Notes updated",
+  edited: "Updated",
 };
 
 const NOT_APPOINTMENT_CHANGES: ReadonlySet<string> = new Set(["created", "refund_failure_reviewed"]);

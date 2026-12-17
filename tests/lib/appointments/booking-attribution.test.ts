@@ -202,6 +202,14 @@ describe("later changes are credited separately", () => {
     expect(s.latestChange).toBe("Marked no-show by Emma Sample · Practitioner");
   });
 
+  it("an appointment edit (HON-302 'edited') reads as 'Updated by'", () => {
+    const a = attribute("a1", [appt("a1", { created_by_practitioner_id: OWNER })], [
+      ev("a1", "created", { actor_practitioner_id: OWNER }),
+      ev("a1", "edited", { actor_practitioner_id: OWNER, created_at: "2026-11-02T10:00:00Z" }),
+    ]);
+    expect(attributionSummary(a!).changes).toEqual(["Updated by you"]);
+  });
+
   it("an unlisted future action reads as 'Updated by'", () => {
     const a = attribute("a1", [appt("a1", { created_by_practitioner_id: OWNER })], [
       ev("a1", "created", { actor_practitioner_id: OWNER }),

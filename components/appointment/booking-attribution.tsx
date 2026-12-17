@@ -2,6 +2,7 @@ import { attributionSummary, actorLabel, type AppointmentAttribution } from "@/l
 import { formatTimeForStudio, type TimeFormat } from "@/lib/booking/tz";
 import { formatStudioDate } from "@/lib/clients/last-visit";
 import { cx } from "@/components/ui/control-base";
+import { SectionLabel } from "@/components/ui/section-label";
 
 const HISTORY_LIMIT = 6;
 
@@ -42,10 +43,8 @@ export function BookingHistory({
   const changes = attribution.changes.slice(-HISTORY_LIMIT);
   const hidden = attribution.changes.length - changes.length;
   return (
-    <section aria-labelledby="booking-history-heading" data-testid="booking-history" className="flex flex-col gap-2 text-sm">
-      <h2 id="booking-history-heading" className="text-xs font-medium uppercase tracking-wider text-fg-muted">
-        Booking
-      </h2>
+    <section aria-label="Booking" data-testid="booking-history" className="flex flex-col gap-2 text-sm">
+      <SectionLabel as="h2">Booking</SectionLabel>
       <p className="text-fg">
         Booked by {actorLabel(attribution.booked.actor)}
         <span className="text-fg-muted">{bookedAt ? ` · ${bookedAt}` : " · Booking time unknown"}</span>
