@@ -4,7 +4,9 @@ import { createContext, useContext, useMemo, useRef, useState, useTransition, ty
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
-import { cx } from "@/components/ui/control-base";
+import { CONTROL_DISABLED, FOCUS_RING, LEAF_CONTROL_PRESS, cx } from "@/components/ui/control-base";
+
+const PRESSABLE = cx(LEAF_CONTROL_PRESS, FOCUS_RING, CONTROL_DISABLED);
 import { BRAND_SWATCHES, DESIGNS } from "@/lib/email/render/designs";
 import { FIELD_LABELS, fieldToken, inlinesToText, richToText, textToInlines, textToRich } from "@/lib/email/render/editor-text";
 import { isHexColor } from "@/lib/email/render/contrast";
@@ -273,6 +275,7 @@ export function TemplateEditor(props: {
                   onClick={() => editBranding({ designKey: k, primaryColor: undefined, buttonShape: undefined, fontStack: undefined })}
                   className={cx(
                     "flex min-h-[44px] items-center gap-2 rounded-md border px-3 py-2 text-left text-sm",
+                    PRESSABLE,
                     (branding.designKey ?? "hone_default") === k ? "border-fg" : "border-line hover:border-line-strong",
                   )}
                 >
@@ -302,7 +305,7 @@ export function TemplateEditor(props: {
                 ) : (
                   <span className="text-sm text-fg-muted">No logo. Your studio name is shown instead.</span>
                 )}
-                <label className={cx("cursor-pointer rounded-md border border-line px-3 py-1.5 text-sm hover:border-line-strong", (pending || dirty) && "pointer-events-none opacity-60")}>
+                <label className={cx("inline-flex min-h-[44px] cursor-pointer items-center rounded-md border border-line px-3 text-sm hover:border-line-strong focus-within:ring-2 focus-within:ring-focus-ring pointer-fine:min-h-8", LEAF_CONTROL_PRESS, (pending || dirty) && "pointer-events-none opacity-60")}>
                   {props.logoUrl ? "Replace logo" : "Upload logo"}
                   <input
                     type="file"
@@ -354,14 +357,14 @@ export function TemplateEditor(props: {
                     aria-label={`Brand colour ${c}`}
                     aria-pressed={brandColor.toUpperCase() === c.toUpperCase()}
                     onClick={() => editBranding({ primaryColor: c })}
-                    className={cx("size-9 rounded-full border-2", brandColor.toUpperCase() === c.toUpperCase() ? "border-fg" : "border-transparent")}
+                    className={cx("size-9 rounded-full border-2", PRESSABLE, brandColor.toUpperCase() === c.toUpperCase() ? "border-fg" : "border-transparent")}
                     style={{ background: c }}
                   />
                 ))}
                 <input
                   aria-label="Custom brand colour"
                   type="color"
-                  className="size-9 cursor-pointer rounded-full border border-line"
+                  className={cx("size-9 cursor-pointer rounded-full border border-line", FOCUS_RING)}
                   value={brandColor}
                   onChange={(e) => isHexColor(e.target.value) && editBranding({ primaryColor: e.target.value.toUpperCase() as `#${string}` })}
                 />
@@ -391,7 +394,7 @@ export function TemplateEditor(props: {
               <span className="text-xs text-fg-muted">Click in a text field, then add a booking detail.</span>
               <div className="flex flex-wrap gap-1.5">
                 {def.fields.map((k) => (
-                  <button key={k} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(k)} className="rounded-full border border-line px-2.5 py-1 text-xs hover:border-line-strong">
+                  <button key={k} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(k)} className={cx("inline-flex min-h-[44px] items-center rounded-full border border-line px-2.5 text-xs hover:border-line-strong pointer-fine:min-h-7", PRESSABLE)}>
                     {FIELD_LABELS[k]}
                   </button>
                 ))}
