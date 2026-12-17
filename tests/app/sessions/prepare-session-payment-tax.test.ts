@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
+import { ADJUSTMENT_REASON_REQUIRED_ERROR } from "@/lib/billing/checkout-final-amount";
 
 const identity = {
   practitioner: { id: "prac-1", role: "owner" as string, active: true },
@@ -224,5 +225,33 @@ describe("changing the amount of a prepared taxed payment", () => {
     fd.set("attempt_id", "attempt-plain");
     fd.set("session_id", "sess-1");
     expect(await cancelReadySessionPaymentAction(fd)).toEqual({ ok: true, previousAmountCents: 8000 });
+  });
+});
+
+describe("session checkout records the booked price and the adjustment reason in their own fields (QA-P23-01)", () => {
+  it("tax off: an adjusted price writes the booked price and the reason as typed, beside the unchanged audit note", async () => {
+    const res = await prepareSessionPaymentChargeAction(form("70.00", "  Loyalty   discount "));
+    expect(res).toEqual({ ok: true, attemptId: "attempt-plain" });
+    expect(db.inserted[0]).toMatchObject({ amount_cents: 7000, reference_amount_cents: 8000, adjustment_reason: "Loyalty discount" });
+    expect(db.inserted[0].internal_note).toBe("Checkout adjusted from $80.00 to $70.00. Reason: Loyalty discount");
+  });
+  it("tax off: an unchanged price writes the booked price and no reason, even when one was typed", async () => {
+    await prepareSessionPaymentChargeAction(form("80.00", "Loyalty discount"));
+    expect(db.inserted[0]).toMatchObject({ reference_amount_cents: 8000, adjustment_reason: null });
+  });
+  it("tax on: the command gets the booked price and the reason", async () => {
+    db.taxActive = true;
+    await prepareSessionPaymentChargeAction(form("70.00", "Loyalty discount"));
+    expect(commandCalls()[0].args).toMatchObject({ p_subtotal_cents: 7000, p_reference_amount_cents: 8000, p_adjustment_reason: "Loyalty discount" });
+    db.rpcs.length = 0;
+    await prepareSessionPaymentChargeAction(form("80.00"));
+    expect(commandCalls()[0].args).toMatchObject({ p_reference_amount_cents: 8000, p_adjustment_reason: null });
+  });
+  it("tax on: the database's refusal shows the reason message and nothing is inserted", async () => {
+    db.taxActive = true;
+    db.command = { data: [{ result: "adjustment_reason_required", attempt_id: null, subtotal_cents: null, tax_cents: null, amount_cents: null }], error: null };
+    const res = await prepareSessionPaymentChargeAction(form("70.00", "Loyalty discount"));
+    expect(res).toEqual({ ok: false, error: ADJUSTMENT_REASON_REQUIRED_ERROR });
+    expect(db.inserted).toEqual([]);
   });
 });

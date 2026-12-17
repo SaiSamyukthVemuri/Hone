@@ -82,6 +82,16 @@ describe("recording money received for a taxed visit", () => {
     expect(sent.forms[0]).toMatchObject({ amount_cents: "7700", reference_fee_cents: "8000", final_fee_cents: "7000" });
   });
 
+  it("an adjusted fee is not recorded with a reason that has no words", async () => {
+    await mount({});
+    await open("paid_e_transfer");
+    await setInput("checkout-final-fee", "70.00");
+    await setInput("checkout-fee-reason", "-");
+    await confirm("paid_e_transfer");
+    expect(sent.forms).toEqual([]);
+    expect(byTestId("settlement-error")?.textContent).toBe("Enter a reason for the adjusted fee.");
+  });
+
   it("accepts the taxed total and refuses more than it", async () => {
     await mount({});
     await open("paid_cash");

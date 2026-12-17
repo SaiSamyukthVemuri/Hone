@@ -32,7 +32,7 @@ import {
   parseCadAmountToCents,
 } from "@/lib/billing/cad-amount";
 import { currencyLabel, currencyName, formatMoney } from "@/lib/billing/payment-jurisdiction";
-import { OWNER_ONLY_AMOUNT_ERROR } from "@/lib/billing/checkout-final-amount";
+import { hasMeaningfulAdjustmentReason, OWNER_ONLY_AMOUNT_ERROR } from "@/lib/billing/checkout-final-amount";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PendingLink } from "@/components/pending-link";
 import { receiptViewHref } from "@/lib/billing/receipt-view-href";
@@ -338,7 +338,7 @@ export function SessionPaymentPrepareCard({
         setPrepareBlockingReasons([]);
         startPrepareTransition(async () => {
           if (confirmWaiver && appointmentId && feeDraft) {
-            if (!feeDraft.reason.trim()) {
+            if (!hasMeaningfulAdjustmentReason(feeDraft.reason)) {
               setPrepareError("Enter a reason for the fee waiver.");
               return;
             }

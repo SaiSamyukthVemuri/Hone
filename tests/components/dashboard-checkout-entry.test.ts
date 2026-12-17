@@ -151,6 +151,10 @@ describe("checkout for a confirmed dashboard visit", () => {
     expect(host.textContent).toContain("Enter a reason for the fee waiver.");
     expect(finishWaive).not.toHaveBeenCalled();
     expect(complete).not.toHaveBeenCalled();
+    await type("checkout-fee-reason", ".");
+    await click("Finish & waive fee");
+    expect(host.textContent).toContain("Enter a reason for the fee waiver.");
+    expect(finishWaive).not.toHaveBeenCalled();
     await type("checkout-fee-reason", "Courtesy");
     await click("Finish & waive fee");
     expect(finishWaive).toHaveBeenCalledTimes(1);

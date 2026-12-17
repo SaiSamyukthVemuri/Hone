@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0523_adjustment_reason_meaningful.sql",
+    "sha256": "dc6869f473babf705390192d5105450cc93bcfa948cdcc831f9485672769300b"
   },
   "public": {
     "tables": [
@@ -189,6 +189,7 @@
       "add_electrolysis_pass",
       "add_platform_rollout_studio",
       "add_studio_receptionist",
+      "adjustment_reason_is_meaningful",
       "admin_accept_pending_invitation",
       "admin_complete_onboarding",
       "admin_mark_onboarding_celebrated",
@@ -481,6 +482,8 @@
       "own_practitioner_in_studio",
       "owner_delivery_concerns",
       "owner_delivery_incidents",
+      "payment_charge_attempts_adjustment_reason_guard",
+      "payment_charge_attempts_adjustment_reason_immutable",
       "payment_charge_attempts_calc_basis_immutable",
       "payment_charge_attempts_claimed_at_guard",
       "payment_charge_attempts_jurisdiction_guard",

@@ -10,6 +10,7 @@ import {
 } from "@/components/checkout-fee-fields";
 import type { AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
+import { hasMeaningfulAdjustmentReason } from "@/lib/billing/checkout-final-amount";
 import { finishVisitAndWaiveFeeAction } from "@/app/(app)/appointment-settlement-actions";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
@@ -155,7 +156,7 @@ export function DashboardCheckoutEntry({
     if (!waivedDraft || waivedDraft.referenceCents <= 0) {
       return { ok: false as const, error: "The original fee could not be confirmed. Reopen checkout before waiving it." };
     }
-    if (!waivedDraft.reason.trim()) {
+    if (!hasMeaningfulAdjustmentReason(waivedDraft.reason)) {
       return { ok: false as const, error: "Enter a reason for the fee waiver." };
     }
     return finishVisitAndWaiveFeeAction(waivedVisitData(appointmentId, waivedDraft));

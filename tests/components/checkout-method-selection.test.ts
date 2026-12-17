@@ -154,6 +154,10 @@ describe("checkout method selection in the actual session payment card", () => {
     await click("settlement-confirm-waived");
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Enter a reason");
     expect(waive).not.toHaveBeenCalled();
+    await enter("checkout-fee-reason", "\u200B");
+    await click("settlement-confirm-waived");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Enter a reason");
+    expect(waive).not.toHaveBeenCalled();
     await enter("checkout-fee-reason", "Courtesy");
     await click("settlement-confirm-waived");
     expect(Object.fromEntries(waive.mock.calls[0][0])).toEqual({
@@ -161,6 +165,20 @@ describe("checkout method selection in the actual session payment card", () => {
       final_fee_cents: "0", fee_adjustment_reason: "Courtesy",
     });
     expect(record).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+  });
+  it("a $0.00 final charge records a waiver only with a reason in words", async () => {
+    waive.mockResolvedValue({ ok: true, code: "recorded" });
+    await show(eligible, "stripe");
+    await enter("final-charge-input", "0.00");
+    await enter("adjustment-reason-input", "\u2800");
+    const submit = () => [...host.querySelectorAll<HTMLButtonElement>('button[type="submit"]')].find(b => b.textContent === "Record waiver")!;
+    await act(async () => submit().click());
+    expect(host.textContent).toContain("Enter a reason for the fee waiver.");
+    expect(waive).not.toHaveBeenCalled();
+    await enter("adjustment-reason-input", "Courtesy");
+    await act(async () => submit().click());
+    expect(Object.fromEntries(waive.mock.calls[0][0])).toMatchObject({ final_fee_cents: "0", fee_adjustment_reason: "Courtesy" });
     expect(prepare).not.toHaveBeenCalled();
   });
   it("leaving the waiver method restores the prior fee without carrying a courtesy reason into card checkout", async () => {
