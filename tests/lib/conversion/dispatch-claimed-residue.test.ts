@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => {} }));
 const { dispatchBookingConversion } = await import("@/lib/conversion/dispatch");
 const row = { provider: "meta", enabled: true, browser_tag_id: "PX", encrypted_server_token: "x", conversion_action_id: null, test_event_code: null, consent_mode: "explicit" };
-const params = { studioId: "s", appointmentId: "appt_1", eventTimeUnixSeconds: 1_780_000_000, consentGranted: true, email: null, phone: null, serviceModality: "laser", eventSourceUrl: "https://example.test/book/x" };
+const params = { studioId: "s", appointmentId: "appt_1", eventTimeUnixSeconds: 1_780_000_000, consentGranted: true, email: null, serviceModality: "laser", eventSourceUrl: "https://example.test/book/x" };
 function admin(opts: { finishThrows?: boolean; rows?: unknown[]; alwaysWin?: boolean }) {
   const status: string[] = [];
   const attempts = { updates: 0 };
