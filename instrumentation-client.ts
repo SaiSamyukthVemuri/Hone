@@ -7,6 +7,7 @@ import posthog from "posthog-js";
 import {
   scrubBreadcrumb,
   scrubErrorEvent,
+  scrubSpan,
   scrubTransactionEvent,
   tracesSampleRate,
 } from "@/lib/observability/sentry-scrub";
@@ -34,6 +35,7 @@ Sentry.init({
 
   beforeSend: scrubErrorEvent,
   beforeSendTransaction: scrubTransactionEvent,
+  beforeSendSpan: scrubSpan,
   beforeBreadcrumb: scrubBreadcrumb,
 });
 

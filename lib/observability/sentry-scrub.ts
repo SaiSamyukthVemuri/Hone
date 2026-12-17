@@ -1,4 +1,4 @@
-import type { Breadcrumb, ErrorEvent, Event } from "@sentry/nextjs";
+import type { Breadcrumb, ErrorEvent, Event, SpanJSON } from "@sentry/nextjs";
 import { canonicalizeTokenPaths } from "@/lib/security/token-routes";
 
 const REDACTED = "[Redacted]";
@@ -284,12 +284,27 @@ function stripSpanUrlData(data: Record<string, unknown>): void {
   for (const key of SPAN_QUERY_KEYS) delete data[key];
 }
 
+const ELEMENT_DATA_KEY = /^(?:lcp\.element|cls\.source\.\d+)$/;
+
+function stripElementData(data: Record<string, unknown>): void {
+  for (const [key, value] of Object.entries(data)) {
+    if (ELEMENT_DATA_KEY.test(key) && typeof value === "string") data[key] = withoutAttributeValues(value);
+  }
+}
+
+function spanOp(span: Record<string, unknown>): string {
+  if (typeof span.op === "string") return span.op;
+  const op = isRecord(span.data) ? span.data["sentry.op"] : undefined;
+  return typeof op === "string" ? op : "";
+}
+
 function stripTraceContext(ctx: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...ctx };
   if (typeof out.description === "string") out.description = stripLabelQuery(out.description);
   if (isRecord(out.data)) {
     const data = { ...out.data };
     stripSpanUrlData(data);
+    stripElementData(data);
     out.data = data;
   }
   return out;
@@ -418,19 +433,27 @@ export function scrubTransactionEvent<T extends Event>(event: T): T {
   scrubEventCommon(event);
 
   if (Array.isArray(event.spans)) {
-    for (const span of event.spans) {
-      const s = span as unknown as Record<string, unknown>;
-      if (typeof s.description === "string") {
-        s.description = redactString(stripLabelQuery(s.description));
-      }
-      if (isRecord(s.data)) {
-        stripSpanUrlData(s.data);
-        s.data = deepScrub(s.data, { redactKeys: true }, new WeakSet(), 0);
-      }
-    }
+    for (const span of event.spans) scrubSpanFields(span as unknown as Record<string, unknown>);
   }
 
   return sweepRecordIds(event);
+}
+
+function scrubSpanFields(s: Record<string, unknown>): void {
+  if (typeof s.description === "string") {
+    const description = spanOp(s).startsWith("ui.") ? withoutAttributeValues(s.description) : s.description;
+    s.description = redactString(stripLabelQuery(description));
+  }
+  if (isRecord(s.data)) {
+    stripSpanUrlData(s.data);
+    stripElementData(s.data);
+    s.data = deepScrub(s.data, { redactKeys: true }, new WeakSet(), 0);
+  }
+}
+
+export function scrubSpan<T extends SpanJSON>(span: T): T {
+  scrubSpanFields(span as unknown as Record<string, unknown>);
+  return sweepRecordIds(span);
 }
 
 export function tracesSampleRate(): number {
