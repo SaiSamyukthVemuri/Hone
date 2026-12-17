@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0514_client_email_sends.sql",
+    "sha256": "6c4332bee80c0cdf94e1319e3cc14cbe2ca2599701a0b9934fb1b68c6beeb15b"
   },
   "public": {
     "tables": [
@@ -26,6 +26,7 @@
       "client_budget_context",
       "client_clinical_notes",
       "client_consent_signatures",
+      "client_email_sends",
       "client_id_photo_audit",
       "client_id_photo_consents",
       "client_id_photo_pending_object_deletions",
@@ -245,6 +246,7 @@
       "card_counts_toward_capacity",
       "check_claimed_payment_method_cleanup_safety",
       "claim_calendar_sync_op",
+      "claim_client_email_send",
       "claim_conversion_delivery",
       "claim_email_provider_events",
       "claim_email_send",
@@ -413,6 +415,7 @@
       "guard_retired_signed_ledger_insert",
       "guard_scoped_recurring_rule_capacity",
       "guard_scoped_source_capacity",
+      "guard_send_card_declined_email",
       "guard_service_practitioner_active",
       "guard_snapshot_append_only",
       "guard_treatment_reading_history_immutable",
@@ -555,6 +558,7 @@
       "record_block_machine_identity",
       "record_calendar_sync_result",
       "record_client_archive_audit_governed",
+      "record_client_email_result",
       "record_client_id_photo_consent",
       "record_clinical_records_audit",
       "record_email_attempt",

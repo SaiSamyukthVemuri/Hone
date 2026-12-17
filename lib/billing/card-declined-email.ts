@@ -1,0 +1,204 @@
+import "server-only";
+
+import { buildCardDeclinedEmail } from "@/lib/email/templates/card-declined";
+import { chargeReasonLabel } from "@/lib/email/templates/payment-receipt";
+import { studioClientContactEmail, studioEmailIdentity, type StudioEmailIdentity } from "@/lib/email/studio-identity";
+import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
+import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
+import { resolveStudioSetting } from "@/lib/studio/settings";
+
+export const CARD_DECLINED_TEMPLATE_KEY = "card_declined";
+export const CARD_DECLINED_SUPPRESS_SECONDS = 7 * 24 * 60 * 60;
+const FEE_REASONS = new Set(["late_cancellation_fee", "no_show_fee"]);
+
+export type CardDeclineSignal = {
+  attemptId: string;
+  studioId: string;
+  paymentIntent: {
+    status?: string | null;
+    last_payment_error?: {
+      type?: string | null;
+      payment_method?: { id?: string | null; card?: { brand?: string | null; last4?: string | null } | null } | null;
+    } | null;
+  };
+};
+
+export type CardDeclineOutcome =
+  | "sent"
+  | "send_failed"
+  | "not_a_card_decline"
+  | "not_a_fee_charge"
+  | "not_recorded_failed"
+  | "studio_switch_off"
+  | "client_archived"
+  | "no_recipient"
+  | "unknown_currency"
+  | "duplicate"
+  | "suppressed"
+  | "claim_failed"
+  | "read_failed";
+
+type Read = { data: Record<string, unknown> | null; error: unknown };
+type Query = { select: (c: string) => Query; eq: (c: string, v: unknown) => Query; maybeSingle: () => PromiseLike<Read> };
+type AdminLike = {
+  from: (table: string) => Query;
+  rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>;
+};
+
+export type CardDeclineDeps = {
+  admin: AdminLike;
+  appOrigin: string;
+  loadName: (admin: unknown, studioId: string, clientId: string, stored: string) => Promise<string>;
+  send: (opts: { to: string; subject: string; html: string; text: string; studioIdentity?: StudioEmailIdentity }) => Promise<{ ok: boolean }>;
+};
+
+class ReadFailed extends Error {}
+
+async function readOne(admin: AdminLike, table: string, columns: string, filters: Array<[string, unknown]>) {
+  let q = admin.from(table).select(columns);
+  for (const [c, v] of filters) q = q.eq(c, v);
+  const { data, error } = await q.maybeSingle();
+  if (error || !data) throw new ReadFailed(table);
+  return data;
+}
+
+function isCardDecline(pi: CardDeclineSignal["paymentIntent"]): boolean {
+  return pi.status === "requires_payment_method" && pi.last_payment_error?.type === "card_error";
+}
+
+function cardLabel(pi: CardDeclineSignal["paymentIntent"]): string | null {
+  const card = pi.last_payment_error?.payment_method?.card;
+  const last4 = typeof card?.last4 === "string" && /^\d{4}$/.test(card.last4) ? card.last4 : null;
+  if (!last4) return null;
+  const brand = typeof card?.brand === "string" && /^[a-z_]{2,20}$/.test(card.brand)
+    ? card.brand.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+    : "Card";
+  return `${brand} ending in ${last4}`;
+}
+
+function dateLabel(startsAt: unknown, timezone: unknown): string | null {
+  if (typeof startsAt !== "string") return null;
+  const d = new Date(startsAt);
+  if (Number.isNaN(d.getTime())) return null;
+  const tz = typeof timezone === "string" && timezone ? timezone : "UTC";
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: tz, weekday: "long", month: "long", day: "numeric" }).format(d);
+  } catch {
+    return null;
+  }
+}
+
+export async function notifyClientOfCardDecline(
+  signal: CardDeclineSignal,
+  deps: CardDeclineDeps,
+): Promise<CardDeclineOutcome> {
+  if (!isCardDecline(signal.paymentIntent)) return "not_a_card_decline";
+  const { admin } = deps;
+  const studioId = signal.studioId;
+
+  let attempt: Record<string, unknown>;
+  let studio: Record<string, unknown>;
+  let client: Record<string, unknown>;
+  try {
+    attempt = await readOne(admin, "payment_charge_attempts",
+      "id, studio_id, client_id, appointment_id, charge_reason, status, amount_cents, currency",
+      [["id", signal.attemptId], ["studio_id", studioId]]);
+    if (!FEE_REASONS.has(String(attempt.charge_reason))) return "not_a_fee_charge";
+    if (attempt.status !== "failed") return "not_recorded_failed";
+    studio = await readOne(admin, "studios",
+      "id, name, slug, timezone, owner_email, postcare_contact_email, client_portal_enabled, client_cancellation_enabled, client_reschedule_enabled, studio_managed_appointments, send_card_declined_email",
+      [["id", studioId]]);
+    if (!resolveStudioSetting(studio as never, "send_card_declined_email")) return "studio_switch_off";
+    client = await readOne(admin, "clients", "id, name, email, archived_at",
+      [["id", String(attempt.client_id)], ["studio_id", studioId]]);
+  } catch (e) {
+    if (e instanceof ReadFailed) return "read_failed";
+    throw e;
+  }
+  if (client.archived_at) return "client_archived";
+  const to = typeof client.email === "string" ? client.email.trim() : "";
+  if (!to) return "no_recipient";
+  const currency = parsePaymentCurrency(attempt.currency);
+  if (!currency || typeof attempt.amount_cents !== "number") return "unknown_currency";
+
+  let appointmentDate: string | null = null;
+  if (typeof attempt.appointment_id === "string") {
+    try {
+      const appt = await readOne(admin, "appointments", "id, starts_at",
+        [["id", attempt.appointment_id], ["studio_id", studioId]]);
+      appointmentDate = dateLabel(appt.starts_at, studio.timezone);
+    } catch {
+      appointmentDate = null;
+    }
+  }
+
+  const pmId = signal.paymentIntent.last_payment_error?.payment_method?.id;
+  const dedupeKey = `card_declined:${signal.attemptId}`;
+  const claim = await admin.rpc("claim_client_email_send", {
+    p_studio_id: studioId,
+    p_template_key: CARD_DECLINED_TEMPLATE_KEY,
+    p_dedupe_key: dedupeKey,
+    p_suppress_key: typeof pmId === "string" && pmId ? `card:${pmId}` : `client:${String(attempt.client_id)}`,
+    p_suppress_seconds: CARD_DECLINED_SUPPRESS_SECONDS,
+  });
+  if (claim.error) return "claim_failed";
+  if (claim.data === "duplicate" || claim.data === "suppressed") return claim.data;
+  if (claim.data !== "claimed") return "claim_failed";
+
+  const slug = typeof studio.slug === "string" ? studio.slug.trim() : "";
+  const portal = clientSelfServicePolicyFromStudio(studio).portal && slug
+    ? `${deps.appOrigin}/portal/login?studio=${encodeURIComponent(slug)}`
+    : null;
+  const storedName = typeof client.name === "string" ? client.name : "";
+  let clientName = storedName;
+  try {
+    clientName = await deps.loadName(admin, studioId, String(attempt.client_id), storedName);
+  } catch {
+    clientName = storedName;
+  }
+
+  const email = buildCardDeclinedEmail({
+    studioName: typeof studio.name === "string" ? studio.name : "",
+    clientName,
+    chargeLabel: chargeReasonLabel(String(attempt.charge_reason)),
+    appointmentDateLabel: appointmentDate,
+    amountLabel: formatMoney(attempt.amount_cents, currency),
+    cardLabel: cardLabel(signal.paymentIntent),
+    updateCardUrl: portal,
+    studioContactEmail: studioClientContactEmail(studio as never),
+  });
+
+  let sent = false;
+  try {
+    const result = await deps.send({ to, ...email, studioIdentity: studioEmailIdentity(studio as never) });
+    sent = result.ok === true;
+  } catch {
+    sent = false;
+  }
+  await admin.rpc("record_client_email_result", {
+    p_studio_id: studioId,
+    p_template_key: CARD_DECLINED_TEMPLATE_KEY,
+    p_dedupe_key: dedupeKey,
+    p_sent: sent,
+  });
+  return sent ? "sent" : "send_failed";
+}
+
+export async function notifyClientOfCardDeclineSafely(signal: CardDeclineSignal): Promise<CardDeclineOutcome | "error"> {
+  try {
+    const [{ createAdminClient }, { sendEmailSafely }, { loadCommunicationName }, { getRequiredAppOrigin }] = await Promise.all([
+      import("@/lib/supabase/admin-server"),
+      import("@/lib/email/send-appointment"),
+      import("@/lib/clients/communication-name-loader"),
+      import("@/lib/app-origin"),
+    ]);
+    return await notifyClientOfCardDecline(signal, {
+      admin: createAdminClient() as unknown as AdminLike,
+      appOrigin: getRequiredAppOrigin(),
+      loadName: loadCommunicationName,
+      send: sendEmailSafely,
+    });
+  } catch {
+    return "error";
+  }
+}
