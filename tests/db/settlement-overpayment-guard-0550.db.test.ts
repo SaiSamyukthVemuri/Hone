@@ -43,11 +43,11 @@ async function collecting(s: Visit, choice: "named_tax" | "exempt" = "named_tax"
   await adminQuery(`select * from public.record_studio_tax_rules($1,1,'visit_date',true,true,'Synthetic accountant','2026-12-01'::date,'REF-1',$2,$3)`,
     [s.studioId, ACTOR, EMAIL]);
   const tax = (await one(s, `select * from public.create_studio_tax($1,'HST',13000,'2020-01-01'::date,true)`, [s.studioId])).studio_tax_id;
-  const chosen = choice === "named_tax"
-    ? await one(s, `select * from public.set_studio_tax_service_choice($1,$2,'named_tax',$3,'exclusive')`, [s.studioId, s.serviceId, tax])
-    : await one(s, `select * from public.set_studio_tax_service_choice($1,$2,'exempt',null,null)`, [s.studioId, s.serviceId]);
-  expect(chosen.result).toBe("saved");
+  expect((await one(s, `select * from public.set_studio_tax_service_choice($1,$2,'named_tax',$3,'exclusive')`, [s.studioId, s.serviceId, tax])).result).toBe("saved");
   expect((await one(s, `select * from public.set_studio_tax_collection($1,2,true)`, [s.studioId])).result).toBe("on");
+  if (choice === "exempt") {
+    expect((await one(s, `select * from public.set_studio_tax_service_choice($1,$2,'exempt',null,null)`, [s.studioId, s.serviceId])).result).toBe("saved");
+  }
 }
 const settle = (s: Visit, cents: number, method = "paid_cash") =>
   one(s, `select * from public.record_appointment_settlement($1,$2,$3,$4,null,false)`, [s.studioId, s.appointmentId, method, cents]);
