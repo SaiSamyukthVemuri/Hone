@@ -8,7 +8,7 @@ const down = readFileSync("supabase/rollbacks/0506_studio_email_templates.down.s
 
 const OWNER_COMMANDS = [
   "save_studio_email_branding(uuid, bigint, jsonb, text)",
-  "save_email_template_draft(uuid, text, integer, jsonb, jsonb)",
+  "save_email_template_draft(uuid, text, integer, integer, jsonb, jsonb)",
   "discard_email_template_draft(uuid, text, integer, bigint)",
   "publish_email_template_draft(uuid, text, integer, integer, bigint)",
   "restore_email_template_default(uuid, text, integer)",

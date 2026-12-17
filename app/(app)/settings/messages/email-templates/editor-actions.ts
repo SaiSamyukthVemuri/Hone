@@ -78,12 +78,13 @@ export async function saveBrandingAction(input: { expectedRevision: number; bran
 export async function saveTemplateDraftAction(input: {
   templateKey: string;
   expectedDraftVersion: number;
+  expectedPublishedVersion: number;
   content: unknown;
   override: unknown;
 }): Promise<EditorResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return NOT_OWNER;
-  if (!isTemplateKey(input?.templateKey) || !version(input.expectedDraftVersion)) return { ok: false, reason: "invalid" };
+  if (!isTemplateKey(input?.templateKey) || !version(input.expectedDraftVersion) || !version(input.expectedPublishedVersion)) return { ok: false, reason: "invalid" };
   const templateKey = input.templateKey;
   const content = parseTemplateContent(input.content, templateKey);
   const override = input.override == null ? null : parseBranding(input.override);
@@ -95,6 +96,7 @@ export async function saveTemplateDraftAction(input: {
       p_studio_id: studio.id,
       p_template_key: templateKey,
       p_expected_draft_version: input.expectedDraftVersion,
+      p_expected_published_version: input.expectedPublishedVersion,
       p_content: content,
       p_branding_override: override,
     }),
