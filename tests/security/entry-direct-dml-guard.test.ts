@@ -491,7 +491,16 @@ describe("L18 Phase 4 — command-bound table direct DML guard", () => {
         // Excluded by exact name, so any OTHER new block-ish command still
         // trips this guard.
         c !== "create_block_with_initial_setup_and_identity" &&
-        c !== "record_block_machine_identity",
+        c !== "record_block_machine_identity" &&
+        // HON-214 (0449). Not session blocks: an SMS destination that a US
+        // carrier refused (Twilio 30034), scoped to studio and sender. Both are
+        // service_role only and write or read only sms_destination_blocks.
+        // Proven in tests/db/sms-destination-blocks.db.test.ts.
+        //
+        // Excluded by exact name, so any OTHER new block-ish command still
+        // trips this guard.
+        c !== "record_sms_destination_block" &&
+        c !== "sms_destination_blocked",
     );
     expect(unknown, "an unreviewed block/entry command appeared").toEqual([]);
   });

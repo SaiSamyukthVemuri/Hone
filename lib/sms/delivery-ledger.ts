@@ -22,6 +22,7 @@ export const SMS_SKIP_REASONS = [
   "non_production_deployment",
   "provider_not_configured",
   "suppression_check_failed",
+  "destination_blocked",
   "quiet_hours",
 ] as const;
 export const SMS_QUIET_HOURS_DEFERRED = "sms_quiet_hours_deferred";

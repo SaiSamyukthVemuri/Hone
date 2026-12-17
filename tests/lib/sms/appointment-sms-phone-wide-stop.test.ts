@@ -37,6 +37,7 @@ function admin(opts: { clients: Candidate[]; clientsReadFails?: boolean }) {
     rpc(fn: string) {
       rpcs.push(fn);
       if (fn === "waitlist_prospect_suppression_candidates") return page([]);
+      if (fn === "sms_destination_blocked") return Promise.resolve({ data: false, error: null });
       return Promise.resolve({ data: true, error: null });
     },
   } as unknown as SupabaseClient;

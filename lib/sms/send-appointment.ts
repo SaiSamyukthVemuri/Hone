@@ -30,6 +30,7 @@ import {
   type ConsentGateInput,
 } from "./consent-gate";
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
+import { isSmsDestinationBlocked, noteSmsSendDestination, platformSmsSender } from "./destination-block";
 
 type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
 
@@ -379,6 +380,10 @@ async function sendReminder(
     return { ok: false, skipped: true, reason: stopSkip };
   }
 
+  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to: gate.normalizedPhone, sender: platformSmsSender() })) {
+    return { ok: false, skipped: true, reason: "destination_blocked" };
+  }
+
   const claim = await claimReminderSmsSend(args.admin, args.appointmentId, smsType, args.window);
   if (claim.result === "unavailable") {
     logSmsFailure({
@@ -554,8 +559,8 @@ async function sendWithLedgerRow(args: {
     null,
     args.budget,
   );
-  const nowMs = Date.now();
-  if (args.mayDispatch && !args.mayDispatch(nowMs)) {
+  if (messageId) await noteSmsSendDestination(args.admin, { messageId, to: args.to, sender: platformSmsSender() });
+  if (args.mayDispatch && !args.mayDispatch(Date.now())) {
     return { result: { ok: false, error: SMS_QUIET_HOURS_DEFERRED, retryable: true, attempt: "none" }, messageId };
   }
   const result = await sendSmsSafely({
@@ -611,6 +616,10 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
   if (stopSkip) {
     return { ok: false, skipped: true, reason: stopSkip };
+  }
+
+  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to: gate.normalizedPhone, sender: platformSmsSender() })) {
+    return { ok: false, skipped: true, reason: "destination_blocked" };
   }
 
   const claimed = await claimSmsSend(args.admin, args.appointmentId, args.smsType);
