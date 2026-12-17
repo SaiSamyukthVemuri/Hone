@@ -84,7 +84,7 @@ function keyIsLive(env: SubscriptionEnv): boolean {
   }
 }
 
-// Security: AUD1878-01, test-mode billing never runs on Hone's production address. Every checkout path reads this.
+// Security: AUD1878-01, test-mode billing never runs on Hone's production address.
 function testBillingAtProductionAddress(env: SubscriptionEnv): boolean {
   return servesCanonicalProductionHost(env) && !keyIsLive(env);
 }
