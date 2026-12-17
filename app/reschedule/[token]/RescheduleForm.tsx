@@ -44,6 +44,7 @@ type Props = {
   studioPublicBookingHorizonMonths: number;
   requiresAcknowledgement: boolean;
   presentedPolicyHash: string | null;
+  portalHref: string | null;
 };
 
 function todayInStudio(tz: string): string {
@@ -93,6 +94,7 @@ export function RescheduleForm({
   studioPublicBookingHorizonMonths,
   requiresAcknowledgement,
   presentedPolicyHash,
+  portalHref,
 }: Props) {
   const detailsHref = `/manage/${encodeURIComponent(token)}`;
   const horizon = horizonInStudio(

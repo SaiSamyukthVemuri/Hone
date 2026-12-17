@@ -306,6 +306,8 @@ test.describe("Portal V6 first visit acceptance (HON-142 fixes 1-6)", () => {
       await expect(page.getByRole("link", { name: "Manage appointment" })).toHaveAttribute("href", /\/manage\//);
       await page.getByRole("button", { name: "Go to client portal" }).click();
       await expect(page.getByRole("status")).toContainText(email);
+      // A typed address is no proof: the booking itself never signs this browser in.
+      expect((await page.context().cookies()).some((c) => c.name === COOKIE_NAME && c.value !== "")).toBe(false);
       if (email === recovery && baseURL) {
         await expect.poll(() => readResendLedger(mark, { to: email }).flatMap((m) => m.hrefs ?? []).filter((h) => h.includes("/portal/verify/")).length).toBeGreaterThan(0);
         const link = readResendLedger(mark, { to: email }).flatMap((m) => m.hrefs ?? []).filter((h) => h.includes("/portal/verify/")).at(-1)!;

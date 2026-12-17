@@ -71,7 +71,7 @@ export default async function FinishPage({
 
   if (!held.hold) {
     return (
-      <VisitShell studioName={studio.name} signedInName={displayName} showPortalLink={!scoped}>
+      <VisitShell studioName={studio.name} studioSlug={slug} signedInName={displayName} showPortalLink={!scoped}>
         <StepCard title="Your reserved time has ended">
           <p className="text-sm">Reserved times last 20 minutes. Choose a time again to continue.</p>
           <Link href={scoped ? `/book/${slug}` : `/book/${slug}/visit`} className="self-start text-sm font-semibold underline underline-offset-4">
@@ -113,7 +113,7 @@ export default async function FinishPage({
     .map((t) => ({ id: t.id, title: t.title, body: t.body, templateHash: t.templateHash }));
 
   return (
-    <VisitShell studioName={studio.name} signedInName={displayName} showPortalLink={!scoped}>
+    <VisitShell studioName={studio.name} studioSlug={slug} signedInName={displayName} showPortalLink={!scoped}>
       <FinishSign
         holdId={hold.id}
         hold={{
@@ -131,7 +131,7 @@ export default async function FinishPage({
         scopedFirstVisit={scoped}
         hiddenIntakeKeys={prefill?.hiddenKeys}
         askReferral={prefill ? prefill.askReferral : firstBooking}
-        portal={!portalEnabled ? null : !scoped ? { kind: "session" } : bookedEmail ? { kind: "email", email: bookedEmail, studioSlug: slug } : null}
+        portal={!portalEnabled ? null : !scoped ? { kind: "session", studioSlug: slug } : bookedEmail ? { kind: "email", email: bookedEmail, studioSlug: slug } : null}
         reminders={
           firstBooking || scoped ? null : <Suspense fallback={<p className="text-sm text-fg-muted">Loading your reminder choices…</p>}>
             <PortalNotifications studioId={studio.id} clientId={clientId} />
