@@ -254,6 +254,9 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "app/portal/portal-message-actions.ts": ["buildPortalReplyNotificationEmail"],
   "app/(app)/clients/[id]/portal-messages-actions.ts": ["buildPortalMessageNotificationEmail"],
   "app/(app)/settings/team/actions.ts": ["buildInvitationEmail"],
+  "app/(app)/settings/messages/email-templates/actions.ts": {
+    inline: "owner test send of a template preview: sample booking only, to the HONE_EMAIL_TEST_RECIPIENTS allowlist, subject prefixed [TEST]; rendered by lib/email/render, whose subject and preview rules tests/lib/email/render/render.test.ts pins",
+  },
   "lib/billing/payment-receipt.ts": ["buildPaymentReceiptEmail"],
   "lib/ops/alert-email.ts": {
     inline: "operator alert; subject is `[Hone CRITICAL] <event slug>`: grouping one failure class in one thread is intended, and it names no client, record or time",
