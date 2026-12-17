@@ -17,6 +17,22 @@ describe("billing lock text", () => {
     expect(isBillingLockError(null)).toBe(false);
   });
 
+  it("tells an owner to pay after a failed payment and to restart after a cancellation", async () => {
+    const m = (await import("@/lib/subscriptions/lock-message")) as Record<string, unknown>;
+    expect(typeof m.billingLockOwnerMessage).toBe("function");
+    const owner = m.billingLockOwnerMessage as (error: { message?: string | null } | null) => string;
+    expect(owner({ message: "subscription_payment_required" })).toBe(m.BILLING_LOCK_OWNER_MESSAGE);
+    expect(owner({ message: "ERROR: subscription_payment_required (P0001)" })).toBe(m.BILLING_LOCK_OWNER_MESSAGE);
+    expect(owner({ message: "subscription_canceled" })).toBe(m.BILLING_LOCK_OWNER_CANCELED_MESSAGE);
+    expect(m.BILLING_LOCK_OWNER_MESSAGE).toBe(
+      "New bookings and chart entries are paused until your Hone subscription is paid. Open Settings, Subscription to pay.",
+    );
+    expect(m.BILLING_LOCK_OWNER_CANCELED_MESSAGE).toBe(
+      "New bookings and chart entries are paused because your Hone subscription was canceled. Open Settings, Subscription to restart it.",
+    );
+    expect(m.BILLING_LOCK_OWNER_CANCELED_MESSAGE).not.toMatch(/\bpaid\b|\bpay\b/i);
+  });
+
   it("shows staff the same neutral wording at the desk", () => {
     const source = readFileSync("app/(desk)/desk/booking-actions.ts", "utf8");
     expect(source).toContain("isBillingLockError(booked.error)");
