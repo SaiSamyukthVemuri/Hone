@@ -1,0 +1,106 @@
+import { isValidElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const queries = vi.hoisted(() => ({ requirePractitionerWithStudio: vi.fn() }));
+vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/lib/supabase/queries", () => ({
+  requirePractitionerWithStudio: queries.requirePractitionerWithStudio,
+  getCurrentPractitionerWithStudio: queries.requirePractitionerWithStudio,
+}));
+vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+
+import Page from "@/app/(app)/settings/messages/page";
+import { EMAIL_SWITCH_KEYS } from "@/lib/messages/overview";
+
+const studio = {
+  id: "s-1",
+  name: "Synthetic Studio",
+  send_confirmation_emails: true,
+  send_24h_reminders: true,
+  send_2h_reminders: false,
+  send_intake_reminders: true,
+  send_confirmation_sms: false,
+  send_24h_sms_reminders: true,
+  send_2h_sms_reminders: false,
+  send_waitlist_invitation_sms: false,
+  postcare_delivery_mode: "manual",
+};
+
+async function html(role = "owner", origin = "https://preview.example") {
+  vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", origin);
+  queries.requirePractitionerWithStudio.mockResolvedValue({ practitioner: { id: "p-1", role }, studio, user: { id: "u-1" } });
+  const node = await Page();
+  expect(isValidElement(node)).toBe(true);
+  return renderToStaticMarkup(node);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllEnvs();
+});
+
+describe("Client messages overview page", () => {
+  it("refuses a practitioner without showing any message", async () => {
+    const out = await html("practitioner");
+    expect(out).toContain("Only studio owners can see and change client messages.");
+    expect(out).not.toContain("Required messages");
+  });
+
+  it("groups reminders, required, optional and promotional messages, in that order", async () => {
+    const out = await html();
+    const order = ["Reminders", "Required messages", "Optional messages", "Promotional and rebooking"].map((h) => out.indexOf(`>${h}</h3>`));
+    expect(order.every((i) => i > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(out).toContain("Hone doesn&#x27;t send promotional or rebooking messages.");
+    expect(out).toContain("their own consent and unsubscribe, separate from appointment messages");
+  });
+
+  it("states the real reminder outcome when email and text are both on", async () => {
+    const out = await html();
+    expect(out).toContain("Clients who agreed to texts get an email and a text. Everyone else gets the email.");
+    expect(out).toContain("No appointment reminder is sent at this time. Clients with an unfinished intake form still get the intake reminder email.");
+  });
+
+  it("shows whether the new email designs are active for the studio", async () => {
+    const out = await html();
+    expect(out).toContain('data-templates-active="false"');
+    expect(out).toContain("Not active yet");
+    expect(out).toContain("Clients get Hone&#x27;s current emails.");
+  });
+
+  it("lists the confirmation email under optional messages", async () => {
+    const out = await html();
+    const optional = out.indexOf(">Optional messages</h3>");
+    const promo = out.indexOf(">Promotional and rebooking</h3>");
+    const row = out.indexOf('data-message="booking_confirmation"');
+    expect(row > optional && row < promo).toBe(true);
+  });
+
+  it("says texts come from Hone's shared number today", async () => {
+    expect(await html()).toContain("Texts come from Hone&#x27;s shared number");
+  });
+
+  it("links each template to the email editor", async () => {
+    const out = await html();
+    expect(out).toContain('href="/settings/messages/email-templates?template=booking_confirmation"');
+    expect(out).toContain('href="/settings/messages/email-templates?template=appointment_reminder"');
+    expect(out).toContain("Edit template");
+    expect(out).toContain("Preview");
+  });
+
+  it("never shows an internal column name, a template key as text, or an em dash", async () => {
+    const out = await html();
+    const visible = out.replace(/<[^>]+>/g, " ");
+    for (const key of [...EMAIL_SWITCH_KEYS, "send_24h_sms_reminders", "booking_confirmation", "appointment_missed"]) {
+      expect(visible).not.toContain(key);
+    }
+    expect(visible).not.toContain("—");
+  });
+
+  it("disables Send test with the reason when test emails are off", async () => {
+    const out = await html("owner", "https://hone.care");
+    expect(out).toMatch(/<button[^>]*disabled[^>]*title="Test emails are not set up on this site\."[^>]*>Send test<\/button>/);
+  });
+});
