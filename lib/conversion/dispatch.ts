@@ -20,7 +20,6 @@ export type BookingConversionParams = {
   eventTimeUnixSeconds: number;
   consentGranted: boolean;
   email?: string | null;
-  phone?: string | null;
   serviceModality?: string | null;
   eventSourceUrl?: string | null;
   clientIp?: string | null;
@@ -62,7 +61,6 @@ export async function dispatchBookingConversion(
       eventId,
       eventTimeUnixSeconds: params.eventTimeUnixSeconds,
       email: params.email ?? null,
-      phone: params.phone ?? null,
       clientIp: params.clientIp ?? null,
       userAgent: params.userAgent ?? null,
       serviceCategory: params.serviceModality ?? null,

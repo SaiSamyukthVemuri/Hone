@@ -7,7 +7,6 @@ import {
   buildCapiRequestBody,
   buildScheduleEvent,
   normalizeEmailForMeta,
-  normalizePhoneForMeta,
   safeServiceCategory,
   sha256Hex,
   type MetaTrackingConfig,
@@ -18,12 +17,6 @@ describe("normalization + hashing (Meta spec)", () => {
     expect(normalizeEmailForMeta("  Jane.Doe@GMAIL.com ")).toBe("jane.doe@gmail.com");
     expect(normalizeEmailForMeta("nope")).toBeNull();
     expect(normalizeEmailForMeta(null)).toBeNull();
-  });
-  it("normalizePhoneForMeta strips formatting + adds country code", () => {
-    expect(normalizePhoneForMeta("+1 (416) 555-1234")).toBe("14165551234");
-    expect(normalizePhoneForMeta("416-555-1234")).toBe("14165551234");
-    expect(normalizePhoneForMeta("")).toBeNull();
-    expect(normalizePhoneForMeta("123")).toBeNull();
   });
   it("sha256Hex matches a known vector (unsalted)", () => {
     const v = "jane.doe@gmail.com";

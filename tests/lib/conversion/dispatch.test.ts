@@ -174,7 +174,7 @@ describe("dispatchBookingConversion — gates", () => {
     expect(events[0]).not.toHaveProperty("phone");
     expect(JSON.stringify(events)).not.toContain("4165551234");
   });
-  it("never writes a raw token / email / phone into delivery status rows", async () => {
+  it("never writes a raw token / email into delivery status rows", async () => {
     const a = fakeAdapter();
     const state = mkState([enabledRow], [true]);
     await dispatchBookingConversion(params(), {
@@ -185,6 +185,5 @@ describe("dispatchBookingConversion — gates", () => {
     const json = JSON.stringify(state.updates);
     expect(json).not.toContain("DECRYPTED");
     expect(json).not.toContain("jane@example.com");
-    expect(json).not.toContain("4165551234");
   });
 });
