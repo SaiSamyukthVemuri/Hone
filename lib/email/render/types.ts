@@ -1,0 +1,136 @@
+export const DESIGN_KEYS = ["hone_default", "minimal", "classic", "soft_colour", "botanical"] as const;
+export type DesignKey = (typeof DESIGN_KEYS)[number];
+
+export type ButtonShape = "square" | "rounded" | "pill";
+export type FontStack = "sans" | "serif";
+export type HeroStyle = "band" | "leaves" | "simple" | "soft";
+export type HeaderStyle = "left" | "centered";
+export type FooterStyle = "simple" | "detailed";
+
+export type HexColor = `#${string}`;
+
+export type BrandingOverrides = {
+  designKey?: DesignKey;
+  displayName?: string | null;
+  logoUrl?: string | null;
+  primaryColor?: HexColor;
+  accentColor?: HexColor;
+  headerColor?: HexColor;
+  backgroundColor?: HexColor;
+  buttonColor?: HexColor;
+  buttonShape?: ButtonShape;
+  fontStack?: FontStack;
+  heroStyle?: HeroStyle;
+  headerStyle?: HeaderStyle;
+  footerStyle?: FooterStyle;
+  signature?: RichText | null;
+  closing?: RichText | null;
+};
+
+export const FIELD_KEYS = [
+  "client.firstName",
+  "client.fullName",
+  "appointment.date",
+  "appointment.weekday",
+  "appointment.startTime",
+  "appointment.endTime",
+  "appointment.duration",
+  "appointment.timeZone",
+  "appointment.service",
+  "appointment.practitioner",
+  "appointment.location",
+  "studio.name",
+  "studio.phone",
+  "studio.email",
+  "studio.website",
+  "studio.address",
+  "policy.noticePeriod",
+  "policy.deadline",
+  "policy.cancellationFee",
+  "policy.noShowFee",
+] as const;
+export type FieldKey = (typeof FIELD_KEYS)[number];
+
+export const ACTION_KEYS = [
+  "manage",
+  "reschedule",
+  "cancel",
+  "addToCalendar",
+  "completeIntake",
+  "openPortal",
+  "managePreferences",
+  "directions",
+] as const;
+export type ActionKey = (typeof ACTION_KEYS)[number];
+
+export type Inline =
+  | { type: "text"; text: string; bold?: boolean; italic?: boolean }
+  | { type: "field"; key: FieldKey }
+  | { type: "link"; href: string; text: string };
+
+export type RichBlock =
+  | { type: "paragraph"; children: Inline[] }
+  | { type: "subheading"; children: Inline[] }
+  | { type: "list"; ordered: boolean; items: Inline[][] }
+  | { type: "divider" };
+
+export type RichText = RichBlock[];
+
+export type DetailToggles = { duration: boolean; practitioner: boolean; service: boolean };
+
+export type Section =
+  | { id: string; kind: "hero"; hidden?: boolean; tag: Inline[]; heading: Inline[]; details: DetailToggles }
+  | { id: string; kind: "primaryAction"; hidden?: boolean; label: Inline[] }
+  | { id: string; kind: "calendar"; hidden?: boolean; label: Inline[] }
+  | { id: string; kind: "location"; hidden?: boolean; map: boolean }
+  | { id: string; kind: "text"; hidden?: boolean; title: Inline[]; body: RichText }
+  | { id: string; kind: "preparation"; hidden?: boolean; title: Inline[] }
+  | { id: string; kind: "formsOutstanding"; hidden?: boolean; title: Inline[]; body: RichText; label: Inline[] }
+  | { id: string; kind: "policy"; hidden?: boolean; title: Inline[]; body: RichText }
+  | { id: string; kind: "portal"; hidden?: boolean; body: RichText; label: Inline[] }
+  | { id: string; kind: "closing"; hidden?: boolean };
+
+export type SectionKind = Section["kind"];
+
+export type TemplateContent = {
+  subject: Inline[];
+  sections: Section[];
+  footer: { contact: boolean };
+};
+
+export type AppointmentFacts = {
+  startsAt: Date;
+  endsAt: Date;
+  durationMinutes: number;
+  timeZone: string;
+  serviceName: string | null;
+  practitionerName: string | null;
+};
+
+export type StudioFacts = {
+  name: string;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  address: string | null;
+};
+
+export type PolicyFacts = {
+  noticeHours: number;
+  cancellationFee: string | null;
+  noShowFee: string | null;
+};
+
+export type EmailData = {
+  client: { firstName: string | null; fullName: string | null };
+  appointment: AppointmentFacts | null;
+  studio: StudioFacts;
+  policy: PolicyFacts | null;
+  preparation: string | null;
+  intakeOutstanding: boolean;
+  bookingReference: string | null;
+  actions: Partial<Record<ActionKey, string>>;
+  test: boolean;
+};
+
+export type RenderedEmail = { subject: string; html: string; text: string };

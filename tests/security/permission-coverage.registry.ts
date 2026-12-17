@@ -407,6 +407,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     restartSubscription: "owner(requireOwnerBilling)+admin",
     updateBillingCard: "owner(requireOwnerBilling)",
   },
+  "app/(app)/settings/messages/email-templates/actions.ts": { sendTestEmailAction: "owner(self)" },
   "app/(app)/settings/team/actions.ts": {
     invitePractitionerAction: "owner(assertOwner)",
     revokeInvitationAction: "owner(assertOwner)",

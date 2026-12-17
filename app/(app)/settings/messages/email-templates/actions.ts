@@ -1,0 +1,64 @@
+"use server";
+
+import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { sendEmailSafely } from "@/lib/email/send-appointment";
+import { studioClientContactEmail } from "@/lib/email/studio-identity";
+import { appointmentEmailAddress } from "@/lib/booking/studio-location";
+import { renderPreview, PREVIEW_SOURCES, type PreviewSource } from "@/lib/email/render/preview";
+import { isTemplateKey } from "@/lib/email/render/registry";
+import { emailTestMode, maskRecipient } from "@/lib/email/render/test-send";
+import { DESIGN_KEYS, type DesignKey } from "@/lib/email/render/types";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+
+export type SendTestResult =
+  | { ok: true; sentTo: string }
+  | { ok: false; reason: "not_owner" | "invalid" | "test_sending_off" | "recipient_not_allowed" | "send_failed" };
+
+function assetOrigin(origin: string): string | null {
+  return origin.startsWith("https://") ? origin : null;
+}
+
+export async function sendTestEmailAction(input: {
+  templateKey: string;
+  designKey: string;
+  source: string;
+  recipientIndex: number;
+}): Promise<SendTestResult> {
+  const { practitioner, studio } = await requirePractitionerWithStudio();
+  if (practitioner.role !== "owner") return { ok: false, reason: "not_owner" };
+  if (!isTemplateKey(input.templateKey)) return { ok: false, reason: "invalid" };
+  if (!(DESIGN_KEYS as readonly string[]).includes(input.designKey)) return { ok: false, reason: "invalid" };
+  if (!(PREVIEW_SOURCES as readonly string[]).includes(input.source)) return { ok: false, reason: "invalid" };
+
+  const origin = getRequiredAppOrigin();
+  const mode = emailTestMode(origin, process.env);
+  if (mode.kind !== "allowlist") return { ok: false, reason: "test_sending_off" };
+  const to = Number.isInteger(input.recipientIndex) ? mode.recipients[input.recipientIndex] : undefined;
+  if (!to) return { ok: false, reason: "recipient_not_allowed" };
+
+  const email = renderPreview({
+    templateKey: input.templateKey,
+    designKey: input.designKey as DesignKey,
+    source: input.source as PreviewSource,
+    studio: {
+      name: studio.name,
+      timezone: studio.timezone,
+      address: appointmentEmailAddress(studio),
+      contactEmail: studioClientContactEmail(studio),
+    },
+    test: true,
+    assetOrigin: assetOrigin(origin),
+  });
+  const sent = await sendEmailSafely({
+    studioIdentity: { displayName: studio.name, replyTo: null },
+    to,
+    subject: email.subject,
+    html: email.html,
+    text: email.text,
+  });
+  if (!sent.ok) {
+    console.error(JSON.stringify({ event: "email_template_test_send_failed", error: sent.error }));
+    return { ok: false, reason: "send_failed" };
+  }
+  return { ok: true, sentTo: maskRecipient(to) };
+}

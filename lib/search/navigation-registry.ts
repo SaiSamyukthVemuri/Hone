@@ -838,6 +838,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Subscription appears in Settings for an owner with an eligible software subscription.",
   },
   {
+    route: "/settings/messages/email-templates",
+    reason: "A preview of email designs that clients do not receive yet. It joins Global Search when the Messages settings group ships.",
+  },
+  {
     route: "/settings/payments/taxes",
     reason: "Tax settings are available only to owners in the studio taxes rollout. Global Search cannot check that rollout, so use the gated Payments navigation.",
   },
