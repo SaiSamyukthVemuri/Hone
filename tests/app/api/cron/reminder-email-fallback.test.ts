@@ -24,7 +24,7 @@ const h = vi.hoisted(() => {
     archiveAfterDiscovery: false,
     archiveAfterClaim: false,
     discovered: false,
-    crowd: [] as Array<{ id: string; starts_at: string; archived: boolean }>,
+    crowd: [] as Array<{ id: string; starts_at: string; archived: boolean; fallbackOnly?: boolean }>,
     queries: 0,
     emailSent: new Set<string>(),
     smsSentAt: new Set<string>(),
@@ -34,6 +34,7 @@ const h = vi.hoisted(() => {
     emailResults: [] as Array<{ id: string; ok: boolean }>,
     rpcs: [] as string[],
     due24: null as string | null,
+    lostClaims: new Set<string>(),
     freshClient,
   };
   const APPT = {
@@ -88,10 +89,10 @@ const h = vi.hoisted(() => {
       state.queries += 1;
       const filtersArchived = filters.some(([op, c, v]) => op === "is" && c === "client.archived_at" && v === null);
       const rows: Array<{ id: string; starts_at: string; archived: boolean; real: boolean }> = [];
-      if (wants === "email24") {
-        for (const c of state.crowd) rows.push({ ...c, real: false });
-      }
       const fallbackRead = filters.some(([op, c]) => op === "not" && c === "sms_reminder_24h_fallback_due_at");
+      if (wants === "email24") {
+        for (const c of state.crowd) if (fallbackRead || !c.fallbackOnly) rows.push({ ...c, real: false });
+      }
       if (fallbackRead && (!state.due24 || state.emailSent.has(APPT.id))) return { data: [], error: null };
       const already = wants === "email24" ? state.emailSent.has(APPT.id) : state.smsSentAt.has(APPT.id);
       if (!already) rows.push({ id: APPT.id, starts_at: START, archived: !!state.client.archived_at, real: true });
@@ -108,6 +109,7 @@ const h = vi.hoisted(() => {
           id: r.id,
           starts_at: r.starts_at,
           sms_reminder_24h_fallback_due_at: state.due24,
+          sms_reminder_24h_sent_at: state.smsSentAt.has(r.id) ? "2026-10-08T17:00:00.000Z" : null,
           ...(cl ? { client: r.real ? cl : { ...cl, archived_at: r.archived ? "2026-01-01T00:00:00Z" : null } } : {}),
         })),
         error: null,
@@ -212,7 +214,7 @@ vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
   return {
     ...actual,
     claimEmailSendOutcome: async (_a: unknown, id: string) => {
-      if (h.state.emailClaims.includes(id)) return "lost";
+      if (h.state.emailClaims.includes(id) || h.state.lostClaims.has(id)) return "lost";
       h.state.emailClaims.push(id);
       if (h.state.archiveAfterClaim) h.state.client.archived_at = "2026-10-09T12:00:00Z";
       return "claimed";
@@ -264,6 +266,7 @@ beforeEach(() => {
   s.emailResults = [];
   s.rpcs = [];
   s.due24 = null;
+  s.lostClaims = new Set();
   h.APPT.studio.reminder_24h_email_fallback = true;
   fetchMock = vi.fn(() =>
     Promise.resolve(new Response(JSON.stringify({ sid: `SM${"3c".repeat(16)}` }), { status: 201 })),
@@ -321,5 +324,55 @@ describe("text, or email if the text can't be sent (24h reminder)", () => {
     await run();
     expect(h.state.emailSends).toEqual(["client@example.test"]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Codex findings on #2330", () => {
+  const crowdAhead = (n: number, archived: boolean) =>
+    Array.from({ length: n }, (_, i) => ({
+      id: `00000000-0000-4000-8000-${String(1000 + i).padStart(12, "0")}`,
+      starts_at: "2026-10-09T16:00:00.000Z",
+      archived,
+    }));
+
+  it("archived clients' stamped rows do not crowd a due fallback email off the page", async () => {
+    h.state.client.phone = NO_COUNTRY_CODE;
+    h.state.crowd = crowdAhead(60, true);
+    await run();
+    expect(h.state.due24).not.toBeNull();
+    expect(h.state.emailClaims.concat([...h.state.emailSent])).toContain(h.APPT.id);
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+
+  it("stamped rows outside the reminder window whose email another run holds do not starve later rows", async () => {
+    h.state.client.phone = NO_COUNTRY_CODE;
+    h.state.crowd = crowdAhead(60, false).map((c) => ({ ...c, starts_at: "2026-10-08T19:00:00.000Z", fallbackOnly: true }));
+    for (const c of h.state.crowd) h.state.lostClaims.add(c.id);
+    await run();
+    expect(h.state.emailSent.has(h.APPT.id)).toBe(true);
+  });
+
+  it("a text refused for an unsupported destination falls back to email", async () => {
+    h.state.client.phone = "+44 7700 900123";
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.due24).not.toBeNull();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+
+  it("control: a text the provider refused after being asked never releases the email", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ code: 21211 }), { status: 400 })));
+    await run();
+    expect(fetchMock).toHaveBeenCalled();
+    expect(h.state.due24).toBeNull();
+    expect(h.state.emailSends).toEqual([]);
+  });
+
+  it("a client who opts out after the text was sent gets no email as well", async () => {
+    await run();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    h.state.client.sms_opted_out_at = "2026-10-08T17:30:00.000Z";
+    await run();
+    expect(h.state.emailSends).toEqual([]);
   });
 });

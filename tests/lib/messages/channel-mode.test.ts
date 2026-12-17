@@ -113,3 +113,17 @@ describe("reminderEmailHeldForText", () => {
     expect(REMINDER_TEXT_REFUSALS.has("reminder_claim_unavailable")).toBe(false);
   });
 });
+
+describe("Codex finding: refusals before the provider was asked", () => {
+  it("falls back for errors raised before the request to the provider", () => {
+    for (const error of ["sms_destination_unsupported", "sms_fenced_non_production", "twilio_not_configured", "twilio_missing_sender", "sms_render_failed"]) {
+      expect(smsRefusedBeforeHandoff({ ok: false, error, retryable: false })).toBe(true);
+    }
+  });
+
+  it("never falls back once the provider was asked", () => {
+    for (const error of ["twilio_http_400", "twilio_http_503", "twilio_timeout", "twilio_unreachable", "twilio_network", "sms_send_exception"]) {
+      expect(smsRefusedBeforeHandoff({ ok: false, error, retryable: false })).toBe(false);
+    }
+  });
+});

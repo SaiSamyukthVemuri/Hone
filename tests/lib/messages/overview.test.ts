@@ -135,3 +135,15 @@ describe("Codex findings on #2328", () => {
     expect(quiet.timings[1]!.outcome).toBe("No reminder is sent at this time.");
   });
 });
+
+describe("Codex finding: moved email under text-with-email-fallback", () => {
+  it("does not promise an always-sent moved email when a client who moves gets a text instead", () => {
+    const studio = { ...defaults, send_confirmation_emails: true, send_confirmation_sms: true, confirmation_email_fallback: true };
+    const o = buildMessagesOverview(studio);
+    const moved = [...o.required, ...o.optional].find((r) => r.id === "appointment_rescheduled")!;
+    expect(moved.email?.status).toBe("on");
+    expect(moved.note).toBe("Sent when your team moves an appointment. A client who moves their own appointment gets a text, or this email if the text can't be sent.");
+    const both = buildMessagesOverview({ ...studio, confirmation_email_fallback: false });
+    expect([...both.required, ...both.optional].find((r) => r.id === "appointment_rescheduled")!.email?.status).toBe("always");
+  });
+});
