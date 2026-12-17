@@ -34,7 +34,7 @@ beforeEach(() => {
 
 const every = () => [
   () => saveBrandingAction({ expectedRevision: 0, branding: { designKey: "minimal" } }),
-  () => saveTemplateDraftAction({ templateKey: "appointment_reminder", expectedDraftVersion: 0, content: content(), override: null }),
+  () => saveTemplateDraftAction({ templateKey: "appointment_reminder", expectedDraftVersion: 0, expectedPublishedVersion: 0, content: content(), override: null }),
   () => publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 1, publishedVersion: 0, brandingRevision: 2 }),
   () => discardTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 1, brandingRevision: 2 }),
   () => restoreTemplateDefaultAction({ templateKey: "appointment_reminder", publishedVersion: 1 }),
@@ -77,6 +77,11 @@ describe("email template editor actions", () => {
     expect(await saveBrandingAction({ expectedRevision: 3, branding: { logoUrl: "https://evil.example/x.png" } })).toEqual({ ok: false, reason: "invalid" });
   });
 
+  it("returns the revision the branding save produced, so the editor's next save is not refused as stale", async () => {
+    db.rpc.mockResolvedValue({ data: { studio_id: "s-1", revision: 7 }, error: null });
+    expect(await saveBrandingAction({ expectedRevision: 6, branding: { designKey: "minimal" } })).toEqual({ ok: true, revision: 7 });
+  });
+
   it("while a branding draft exists, saving keeps the draft's logo, not the published one", async () => {
     db.maybeSingle.mockResolvedValue({ data: { logo_path: "studio/x/published-logo-0001.png", draft_settings: {}, draft_logo_path: null }, error: null });
     await saveBrandingAction({ expectedRevision: 4, branding: { designKey: "classic" } });
@@ -101,16 +106,16 @@ describe("email template editor actions", () => {
       "<script>alert(1)</script>",
     ];
     for (const c of bad) {
-      expect(await saveTemplateDraftAction({ templateKey: "appointment_reminder", expectedDraftVersion: 0, content: c, override: null })).toEqual({ ok: false, reason: "invalid" });
+      expect(await saveTemplateDraftAction({ templateKey: "appointment_reminder", expectedDraftVersion: 0, expectedPublishedVersion: 0, content: c, override: null })).toEqual({ ok: false, reason: "invalid" });
     }
-    expect(await saveTemplateDraftAction({ templateKey: "nope", expectedDraftVersion: 0, content: content(), override: null })).toEqual({ ok: false, reason: "invalid" });
+    expect(await saveTemplateDraftAction({ templateKey: "nope", expectedDraftVersion: 0, expectedPublishedVersion: 0, content: content(), override: null })).toEqual({ ok: false, reason: "invalid" });
     expect(await revertTemplateAction({ templateKey: "appointment_reminder", versionId: "not-a-uuid", publishedVersion: 1 })).toEqual({ ok: false, reason: "invalid" });
     expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: -1, publishedVersion: 0, brandingRevision: 0 })).toEqual({ ok: false, reason: "invalid" });
     expect(db.rpc).not.toHaveBeenCalled();
   });
 
   it("reports a stale tab and a database refusal plainly", async () => {
-    db.rpc.mockResolvedValueOnce({ data: null, error: { code: "40001", message: "changed" } });
+    db.rpc.mockResolvedValueOnce({ data: null, error: { code: "HN409", message: "changed" } });
     expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 2, publishedVersion: 1, brandingRevision: 3 })).toEqual({ ok: false, reason: "stale" });
     db.rpc.mockResolvedValueOnce({ data: null, error: { code: "42501", message: "no" } });
     expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 2, publishedVersion: 1, brandingRevision: 3 })).toEqual({ ok: false, reason: "not_owner" });

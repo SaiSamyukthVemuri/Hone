@@ -8,7 +8,7 @@ const down = readFileSync("supabase/rollbacks/0506_studio_email_templates.down.s
 
 const OWNER_COMMANDS = [
   "save_studio_email_branding(uuid, bigint, jsonb, text)",
-  "save_email_template_draft(uuid, text, integer, jsonb, jsonb)",
+  "save_email_template_draft(uuid, text, integer, integer, jsonb, jsonb)",
   "discard_email_template_draft(uuid, text, integer, bigint)",
   "publish_email_template_draft(uuid, text, integer, integer, bigint)",
   "restore_email_template_default(uuid, text, integer)",
@@ -49,5 +49,11 @@ describe("0506 studio email templates", () => {
     expect(down).toContain("email_templates_activated_at is not null");
     expect(down).toContain("exists (select 1 from public.studio_email_branding)");
     expect(down).toContain("exists (select 1 from public.studio_email_branding_versions)");
+  });
+
+  it("signals a stale tab with its own code, never 40001, which PostgREST before v16 retries until the request is cut off", () => {
+    const up = readFileSync("supabase/migrations/0506_studio_email_templates.sql", "utf8");
+    expect(up).not.toMatch(/errcode = '40001'/);
+    expect([...up.matchAll(/errcode = 'HN409'/g)].length).toBeGreaterThanOrEqual(8);
   });
 });
