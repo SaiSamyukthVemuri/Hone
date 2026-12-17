@@ -15,6 +15,11 @@ type RuleRow = {
   studio: { timezone: string | null } | { timezone: string | null }[] | null;
 };
 
+type ExtensionDay = { skipped_on: string; outcome: string };
+
+// Constraint: until 0524 is applied extend_recurring_break_rule does not exist; fall back to the strict command.
+const MISSING_FUNCTION_CODES = new Set(["PGRST202", "42883"]);
+
 type Failure = {
   rule_id: string;
   studio_id: string;
@@ -69,15 +74,20 @@ export async function GET(req: Request) {
     const rules = (data ?? []) as RuleRow[];
     const failures: Failure[] = [];
     let succeeded = 0;
+    let clipped = 0;
+    let covered = 0;
+    const reopened: { rule_id: string; studio_id: string; date: string; outcome: string }[] = [];
 
     for (const r of rules) {
       const studio = Array.isArray(r.studio) ? (r.studio[0] ?? null) : r.studio;
       const tz = studio?.timezone ?? "America/Toronto";
       const horizonEnd = horizonEndInTz(tz);
-      const { error: rpcErr } = await admin.rpc(
-        "materialize_recurring_break_rule",
-        { p_rule_id: r.id, p_horizon_end: horizonEnd },
-      );
+      const args = { p_rule_id: r.id, p_horizon_end: horizonEnd };
+      let { data: days, error: rpcErr } = await admin.rpc("extend_recurring_break_rule", args);
+      if (rpcErr && MISSING_FUNCTION_CODES.has(rpcErr.code ?? "")) {
+        ({ data: days, error: rpcErr } = await admin.rpc("materialize_recurring_break_rule", args));
+        days = [];
+      }
       if (rpcErr) {
         const event =
           rpcErr.code === "23P01"
@@ -100,7 +110,32 @@ export async function GET(req: Request) {
         });
         continue;
       }
+      for (const day of (Array.isArray(days) ? days : []) as ExtensionDay[]) {
+        if (day.outcome === "clipped") clipped += 1;
+        else if (day.outcome === "covered") covered += 1;
+        else if (day.outcome === "interior" || day.outcome === "contended") {
+          reopened.push({ rule_id: r.id, studio_id: r.studio_id, date: day.skipped_on, outcome: day.outcome });
+        }
+      }
       succeeded += 1;
+    }
+
+    if (reopened.length > 0) {
+      console.warn(
+        JSON.stringify({
+          event: "recurring_break_time_reopened",
+          reopened_occurrences: reopened.length,
+          reopened: reopened.slice(0, 50),
+          timestamp: new Date().toISOString(),
+        }),
+      );
+      await recordOpsAlert({
+        severity: "warning",
+        event: "recurring_break_time_reopened",
+        message: `${reopened.length} recurring-break day(s) left part of a break open around a booking.`,
+        route: "/api/cron/materialize-recurring-breaks",
+        safeDetails: { reopened_occurrences: reopened.length, reopened: reopened.slice(0, 50) },
+      });
     }
 
     if (failures.length > 0) {
@@ -122,6 +157,9 @@ export async function GET(req: Request) {
       ok: failures.length === 0,
       rules_processed: rules.length,
       succeeded,
+      clipped_occurrences: clipped,
+      covered_occurrences: covered,
+      reopened_occurrences: reopened.length,
       failures,
     });
   } catch (err) {

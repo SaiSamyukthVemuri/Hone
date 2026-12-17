@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0524_recurring_break_extension_and_closures.sql",
+    "sha256": "27f56b632d8379e3f333d7380479ed7fa71664a0fb791098e8738b24c84fdde6"
   },
   "public": {
     "tables": [
@@ -376,6 +376,7 @@
       "expire_pending_sessions",
       "expire_platform_lead_alerts",
       "export_waitlist_decline_answers",
+      "extend_recurring_break_rule",
       "fail_studio_sms_provisioning",
       "fanout_studio_wide_reservation",
       "finalize_session",
@@ -460,6 +461,7 @@
       "mark_waitlist_decline_handled",
       "mark_waitlist_mobile_verified",
       "materialize_recurring_break_rule",
+      "materialize_recurring_break_rule_core",
       "member_owns_scoped_timed_block",
       "mint_setup_group_keys",
       "move_appointment_core",
@@ -590,6 +592,7 @@
       "record_waitlist_sms_consent_by_practitioner",
       "record_welcome_email_result",
       "recurring_break_horizon_days",
+      "recurring_break_scope_overlaps_reservation",
       "redeem_and_book_waitlist_invitation",
       "redeem_new_client_waitlist_invitation",
       "redeem_new_client_waitlist_invitation_verified",
@@ -786,6 +789,7 @@
       "withdraw_client_id_photo_consent",
       "withdraw_studio_tax",
       "write_appointment_audit",
+      "write_break_reservations",
       "write_electrolysis_entry",
       "write_intake_revision",
       "write_owner_tax_collection"

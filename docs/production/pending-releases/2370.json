@@ -1,0 +1,8 @@
+{
+  "pr": 2370,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0524_recurring_break_extension_and_closures.sql"],
+  "release_receipt": "01-ops/2370-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The cron route calls extend_recurring_break_rule, which 0524 creates; it falls back to the strict command until then, but 0524 is held for Sam's review and is applied first."
+}
