@@ -35,19 +35,24 @@ function makeState() {
   };
 }
 let s = makeState();
+let missingStudioColumn: string | null = null;
 
 function fakeAdmin() {
   return {
     from(table: string) {
       const filters: Array<[string, unknown]> = [];
+      let cols = "";
       const q = {
-        select: () => q,
+        select: (c: string) => { cols = c; return q; },
         eq: (c: string, v: unknown) => { filters.push([c, v]); return q; },
         maybeSingle: async () => {
           s.reads.push({ table, filters });
           if (s.readError) return { data: null, error: s.readError };
+          if (table === "studios" && missingStudioColumn && cols.includes(missingStudioColumn)) {
+            return { data: null, error: { code: "42703", message: `column studios.${missingStudioColumn} does not exist` } };
+          }
           const data = table === "payment_charge_attempts" ? s.attempt
-            : table === "studios" ? s.studio
+            : table === "studios" && s.studio ? Object.fromEntries(Object.entries(s.studio).filter(([k]) => cols.split(",").map((c) => c.trim()).includes(k)))
             : table === "clients" ? s.client
             : table === "appointments" ? s.appointment : null;
           return { data, error: null };
@@ -85,7 +90,7 @@ const decline = (over: Record<string, unknown> = {}): CardDeclineSignal => ({
   },
 });
 
-beforeEach(() => { s = makeState(); });
+beforeEach(() => { s = makeState(); missingStudioColumn = null; });
 
 describe("notifyClientOfCardDecline: when it sends", () => {
   it("claims, sends one email to the client and records it as sent", async () => {
@@ -112,6 +117,18 @@ describe("notifyClientOfCardDecline: when it sends", () => {
     expect(await notifyClientOfCardDecline(decline(), deps())).toBe("sent");
     expect(String(s.sends[0].text)).toContain("Hi Bo,");
     expect(String(s.sends[0].text)).not.toContain("Robin Example");
+  });
+
+  it("still sends when a self-service switch column does not exist yet; the missing switch keeps its default (portal on)", async () => {
+    missingStudioColumn = "client_portal_enabled";
+    expect(await notifyClientOfCardDecline(decline(), deps())).toBe("sent");
+    expect(String(s.sends[0].html)).toContain("/portal/login?studio=fern-field");
+  });
+
+  it("a studio read failure that is not a missing switch column stays silent", async () => {
+    missingStudioColumn = "send_card_declined_email";
+    expect(await notifyClientOfCardDecline(decline(), deps())).toBe("read_failed");
+    expect(s.sends).toHaveLength(0);
   });
 
   it("sends for a no-show fee too", async () => {

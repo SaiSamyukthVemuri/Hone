@@ -8,6 +8,7 @@ import { studioClientContactEmail, studioEmailIdentity, type StudioEmailIdentity
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { resolveStudioSetting } from "@/lib/studio/settings";
+import { isMissingColumnError } from "@/lib/db/missing-column";
 
 export const CARD_DECLINED_TEMPLATE_KEY = "card_declined";
 export const CARD_DECLINED_SUPPRESS_SECONDS = 7 * 24 * 60 * 60;
@@ -89,6 +90,19 @@ function dateLabel(startsAt: unknown, timezone: unknown): string | null {
   }
 }
 
+const STUDIO_COLUMNS = "id, name, slug, timezone, owner_email, postcare_contact_email, send_card_declined_email";
+const STUDIO_SWITCH_COLUMNS = ["client_portal_enabled", "client_cancellation_enabled", "client_reschedule_enabled", "studio_managed_appointments"];
+
+// Constraint: a self-service switch column may not exist yet; a missing switch keeps its default.
+async function readStudio(admin: AdminLike, studioId: string): Promise<Record<string, unknown>> {
+  const full = await admin.from("studios").select(`${STUDIO_COLUMNS}, ${STUDIO_SWITCH_COLUMNS.join(", ")}`).eq("id", studioId).maybeSingle();
+  if (!full.error && full.data) return full.data;
+  if (full.error && STUDIO_SWITCH_COLUMNS.some((c) => isMissingColumnError(full.error as { code?: string; message?: string }, c))) {
+    return readOne(admin, "studios", STUDIO_COLUMNS, [["id", studioId]]);
+  }
+  throw new ReadFailed("studios");
+}
+
 export async function notifyClientOfCardDecline(
   signal: CardDeclineSignal,
   deps: CardDeclineDeps,
@@ -106,9 +120,7 @@ export async function notifyClientOfCardDecline(
       [["id", signal.attemptId], ["studio_id", studioId]]);
     if (!FEE_REASONS.has(String(attempt.charge_reason))) return "not_a_fee_charge";
     if (attempt.status !== "failed") return "not_recorded_failed";
-    studio = await readOne(admin, "studios",
-      "id, name, slug, timezone, owner_email, postcare_contact_email, client_portal_enabled, client_cancellation_enabled, client_reschedule_enabled, studio_managed_appointments, send_card_declined_email",
-      [["id", studioId]]);
+    studio = await readStudio(admin, studioId);
     if (!resolveStudioSetting(studio as never, "send_card_declined_email")) return "studio_switch_off";
     client = await readOne(admin, "clients", "id, name, preferred_name, email, archived_at",
       [["id", String(attempt.client_id)], ["studio_id", studioId]]);
