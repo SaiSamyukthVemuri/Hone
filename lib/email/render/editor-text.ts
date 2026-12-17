@@ -21,6 +21,8 @@ export const FIELD_LABELS: Readonly<Record<FieldKey, string>> = {
   "policy.deadline": "Change deadline",
   "policy.cancellationFee": "Late cancellation fee",
   "policy.noShowFee": "No-show fee",
+  "refund.amount": "Refund amount",
+  "refund.originalAmount": "Original payment",
 };
 
 const KEY_BY_LABEL = new Map(Object.entries(FIELD_LABELS).map(([k, v]) => [v.toLowerCase(), k as FieldKey]));

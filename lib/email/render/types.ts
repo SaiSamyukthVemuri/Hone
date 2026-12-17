@@ -48,6 +48,8 @@ export const FIELD_KEYS = [
   "policy.deadline",
   "policy.cancellationFee",
   "policy.noShowFee",
+  "refund.amount",
+  "refund.originalAmount",
 ] as const;
 export type FieldKey = (typeof FIELD_KEYS)[number];
 
@@ -143,6 +145,7 @@ export type EmailData = {
   bookingReference: string | null;
   change: { previousStartsAt: Date | null; cancelledBy: "client" | "studio" | null } | null;
   expiresLabel?: string | null;
+  refund?: { amountLabel: string; originalAmountLabel: string } | null;
   actions: Partial<Record<ActionKey, string>>;
   test: boolean;
 };
