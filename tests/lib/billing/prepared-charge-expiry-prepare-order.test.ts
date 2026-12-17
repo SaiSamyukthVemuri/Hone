@@ -15,7 +15,7 @@ function body(source: string, name: string) {
 
 describe.each([
   ["app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts", "prepareSessionPaymentChargeAction", "getSessionPaymentEligibility(", "sessionId"],
-  ["app/(app)/visit-payment-actions.ts", "prepareSplitCardPaymentAction", "getSessionPaymentEligibility(", "sessionId"],
+  ["app/(app)/visit-payment-actions.ts", "prepareSplitCardPaymentAction", "getSessionPaymentEligibility(", "appointmentId"],
   ["app/(app)/calendar/[id]/manual-fee-actions.ts", "prepareManualFeeChargeAction", "getManualFeeChargeEligibility(", "appointmentId"],
 ])("%s %s", (file, name, eligibility, scope) => {
   it("records expired preparations before checking eligibility", () => {
