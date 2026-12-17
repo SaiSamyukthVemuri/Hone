@@ -866,6 +866,9 @@ const PINNED: string[] = [
   "fn public.set_own_calendar_feed_token_hash(p_studio_id uuid, p_token_hash text)",
   "fn public.set_own_default_machine(p_studio_id uuid, p_machine_id uuid, p_mode_key text)",
   "fn public.set_own_default_machine_frequency(p_studio_id uuid, p_frequency text)",
+  // 0518 (HON-307): GATED COMMAND, CONSTANT REFUSAL. is_studio_member is checked before any read or write, so a no-studio user
+  // gets the row (not_member, null) and nothing else.
+  "fn public.set_sterile_item_used_up(p_studio_id uuid, p_item_id uuid, p_used_up boolean)",
   "fn public.set_treatment_image_note(p_image_id uuid, p_client_id uuid, p_note text)",
   "fn public.setup_capture_history_for_block(p_block_id uuid)",
   "fn public.sms_normalized_phone(p_phone text)",
