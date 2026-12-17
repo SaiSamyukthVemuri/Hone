@@ -7,6 +7,7 @@ import { verifyCancellationToken } from "@/lib/booking/tokens";
 import { hashAppointmentToken } from "@/lib/booking/appointment-token";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { sendCancellationEmail } from "@/lib/email/send-appointment";
+import { sendClientSelfCancelConfirmation } from "@/lib/email/client-cancel-confirmation";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
 import { limitTokenRoute, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit/public";
 import {
@@ -198,11 +199,12 @@ export async function publicCancelAppointmentAction(
   });
   let notificationUnconfirmed = true;
   let notificationStudioId: string | null = outcome.studio_id ?? null;
+  let clientConfirmation: Omit<Parameters<typeof sendClientSelfCancelConfirmation>[0], "admin"> | null = null;
   try {
     const { data: apptRaw } = await admin
       .from("appointments")
       .select(
-        "studio_id, client_id, practitioner_id, starts_at, duration_minutes, service:services(name), studio:studios(*), client:clients(name)",
+        "studio_id, client_id, practitioner_id, starts_at, duration_minutes, cancelled_at, service:services(name), studio:studios(*), client:clients(name)",
       )
       .eq("id", resolved.appointment_id)
       .maybeSingle();
@@ -212,6 +214,7 @@ export async function publicCancelAppointmentAction(
       practitioner_id: string | null;
       starts_at: string;
       duration_minutes: number;
+      cancelled_at?: string | null;
       service: { name: string } | { name: string }[] | null;
       studio: import("@/lib/types/database").Studio | import("@/lib/types/database").Studio[] | null;
       client: { name: string } | { name: string }[] | null;
@@ -224,6 +227,17 @@ export async function publicCancelAppointmentAction(
       const apptStudio = pickOne(apptRow.studio);
       const apptService = pickOne(apptRow.service);
       const apptClient = pickOne(apptRow.client);
+      if (apptStudio && apptRow.client_id) {
+        clientConfirmation = {
+          appointmentId: resolved.appointment_id,
+          clientId: apptRow.client_id,
+          cancelledAt: apptRow.cancelled_at ?? null,
+          studio: apptStudio,
+          serviceName: apptService?.name ?? "Appointment",
+          durationMinutes: apptRow.duration_minutes,
+          startsAt: new Date(apptRow.starts_at),
+        };
+      }
 
       const { data: owners, error: ownersError } = await admin
         .from("practitioners")
@@ -279,6 +293,20 @@ export async function publicCancelAppointmentAction(
     } catch {
       try {
         safeLog.error(JSON.stringify({ event: "cancellation_notification_alert_unavailable", timestamp: new Date().toISOString() }));
+      } catch {
+      }
+    }
+  }
+
+  if (clientConfirmation) {
+    try {
+      const sent = await sendClientSelfCancelConfirmation({ admin, ...clientConfirmation });
+      if (sent === "refused" || sent === "unconfirmed") {
+        safeLog.error(JSON.stringify({ event: "client_cancel_confirmation_email_" + sent, timestamp: new Date().toISOString() }));
+      }
+    } catch {
+      try {
+        safeLog.error(JSON.stringify({ event: "client_cancel_confirmation_email_failed", timestamp: new Date().toISOString() }));
       } catch {
       }
     }
