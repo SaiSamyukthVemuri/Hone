@@ -200,3 +200,77 @@ describe("the date range", () => {
     expect(parseQuickbooksRange("2024-01-01", "2024-12-31").ok).toBe(true);
   });
 });
+
+describe("PD-P17-02: a transaction-date export beside the visit-date one", () => {
+  const TZ = "America/Toronto";
+  const novemberVisits = () => {
+    const statement = buildStatement({
+      studioCurrency: "usd",
+      appointments: [appt("t1", "2026-11-20T15:00:00Z"), appt("t2", "2026-11-21T15:00:00Z")],
+      cardRows: [{ ...fullyRefunded("t2", 8000), at: "2026-11-21T15:05:00Z", refundAt: "2026-12-02T16:00:00Z" } as StatementCardRow],
+      settlementRows: [
+        settle("t1", "paid_cash", 10000, { at: "2026-11-20T16:05:00Z" } as Partial<StatementSettlementRow>),
+        settle("t1", "partial_refund", 3000, { via: "cash", at: "2026-12-16T03:00:00Z" } as Partial<StatementSettlementRow>),
+      ],
+      legacyFeeRows: [],
+    });
+    const visits = new Map<string, QuickbooksVisit>([["t1", info("2026-11-20")], ["t2", info("2026-11-21", "Grace H")]]);
+    return { statement, visits };
+  };
+  const shape = (rows: { localDate: string; type: string; cents: number }[]) => rows.map((r) => [r.localDate, r.type, r.cents]);
+  const rowsFor = quickbooksRows as unknown as (...a: unknown[]) => { localDate: string; type: string; cents: number }[];
+
+  it("the visit-date export is unchanged: every row carries its visit's day", () => {
+    const { statement, visits } = novemberVisits();
+    expect(shape(quickbooksRows(statement, visits))).toEqual([
+      ["2026-11-20", "Payment", 10000],
+      ["2026-11-20", "Refund", -3000],
+      ["2026-11-21", "Payment", 8000],
+      ["2026-11-21", "Refund", -8000],
+    ]);
+  });
+  it("by transaction date each payment and refund carries the studio-local day it was recorded: 03:00 UTC on 16 Dec is 15 Dec in Toronto", () => {
+    const { statement, visits } = novemberVisits();
+    expect(shape(rowsFor(statement, visits, { dateBasis: "transaction", timezone: TZ }))).toEqual([
+      ["2026-11-20", "Payment", 10000],
+      ["2026-11-21", "Payment", 8000],
+      ["2026-12-02", "Refund", -8000],
+      ["2026-12-15", "Refund", -3000],
+    ]);
+  });
+  it("a range keeps only the rows dated inside it, so a December refund for a November visit is in December", () => {
+    const { statement, visits } = novemberVisits();
+    const nov = rowsFor(statement, visits, { dateBasis: "transaction", timezone: TZ, range: { startLocal: "2026-11-01", endLocalInclusive: "2026-11-30" } });
+    const dec = rowsFor(statement, visits, { dateBasis: "transaction", timezone: TZ, range: { startLocal: "2026-12-01", endLocalInclusive: "2026-12-31" } });
+    expect(shape(nov)).toEqual([["2026-11-20", "Payment", 10000], ["2026-11-21", "Payment", 8000]]);
+    expect(shape(dec)).toEqual([["2026-12-02", "Refund", -8000], ["2026-12-15", "Refund", -3000]]);
+    const sum = (rows: { cents: number }[]) => rows.reduce((n, r) => n + r.cents, 0);
+    expect(sum(nov) + sum(dec)).toBe(sum(quickbooksRows(statement, visits)));
+  });
+  it("a payment with no recorded time is refused by transaction date, never dated by its visit", () => {
+    const statement = buildStatement({ studioCurrency: "usd", appointments: [appt("u1", "2026-11-20T15:00:00Z")], cardRows: [], settlementRows: [settle("u1", "paid_cash", 5000)], legacyFeeRows: [] });
+    const visits = new Map<string, QuickbooksVisit>([["u1", info("2026-11-20")]]);
+    expect(() => rowsFor(statement, visits, { dateBasis: "transaction", timezone: TZ })).toThrow(QuickbooksReconciliationError);
+  });
+  it("the file name says which date the rows carry; the visit-date name is kept", () => {
+    const range = { startLocal: "2026-12-01", endLocalInclusive: "2026-12-31", endLocalExclusive: "2027-01-01" };
+    const name = quickbooksCsvFileName as unknown as (...a: unknown[]) => string;
+    expect(name(range)).toBe("quickbooks-payments-2026-12-01-to-2026-12-31.csv");
+    expect(name(range, "visit")).toBe("quickbooks-payments-2026-12-01-to-2026-12-31.csv");
+    expect(name(range, "transaction")).toBe("quickbooks-payments-by-transaction-date-2026-12-01-to-2026-12-31.csv");
+  });
+});
+
+describe("PD-P17-02: only money that becomes a row needs a recorded time", () => {
+  it("a waived amount or a still-owes note with no time does not block the transaction-date export", () => {
+    const statement = buildStatement({
+      studioCurrency: "usd",
+      appointments: [appt("w1", "2026-11-20T15:00:00Z")],
+      cardRows: [],
+      settlementRows: [settle("w1", "paid_cash", 5000, { at: "2026-11-20T16:00:00Z" } as Partial<StatementSettlementRow>), settle("w1", "waived", 500), settle("w1", "still_owes", null)],
+      legacyFeeRows: [],
+    });
+    const rows = (quickbooksRows as unknown as (...a: unknown[]) => { localDate: string; cents: number }[])(statement, new Map([["w1", info("2026-11-20")]]), { dateBasis: "transaction", timezone: "America/Toronto" });
+    expect(rows.map((r) => [r.localDate, r.cents])).toEqual([["2026-11-20", 5000]]);
+  });
+});

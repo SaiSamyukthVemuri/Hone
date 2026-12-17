@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
-import { quickbooksCsv, quickbooksCsvFileName, quickbooksDateFormat } from "@/lib/finance/quickbooks-export";
+import { parseQuickbooksDateBasis, quickbooksCsv, quickbooksCsvFileName, quickbooksDateFormat } from "@/lib/finance/quickbooks-export";
 import { loadQuickbooksExport } from "@/lib/finance/quickbooks-read";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -27,13 +27,17 @@ export async function GET(request: NextRequest) {
   if (practitioner.role !== "owner") return refuse(403, "forbidden");
 
   const q = request.nextUrl.searchParams;
+  const basis = q.getAll("basis").length > 1 ? null : parseQuickbooksDateBasis(q.get("basis"));
+  if (!basis) return refuse(400, "bad_request");
   const jurisdiction = await getStudioPaymentJurisdiction(studio.id);
   const currency: PaymentCurrency | null = jurisdiction.ok ? jurisdiction.jurisdiction.currency : null;
 
   let body: string;
   let fileName: string;
   try {
-    const read = await loadQuickbooksExport(practitioner, studio, currency, one(q, "from"), one(q, "to"));
+    const read = basis === "transaction"
+      ? await loadQuickbooksExport(practitioner, studio, currency, one(q, "from"), one(q, "to"), undefined, { dateBasis: "transaction" })
+      : await loadQuickbooksExport(practitioner, studio, currency, one(q, "from"), one(q, "to"));
     if (read.access !== "granted") return refuse(403, "forbidden");
     if (!read.ok) {
       if (read.reason === "bad_request") return refuse(400, "bad_request");
@@ -41,7 +45,7 @@ export async function GET(request: NextRequest) {
       return refuse(503, "unavailable");
     }
     body = quickbooksCsv(read.rows, read.currency, quickbooksDateFormat(jurisdiction.ok ? jurisdiction.jurisdiction.country : null));
-    fileName = quickbooksCsvFileName(read.range);
+    fileName = quickbooksCsvFileName(read.range, basis);
   } catch {
     return refuse(503, "unavailable");
   }
