@@ -86,7 +86,9 @@ describe("HON-44 catalog: exposed SECURITY DEFINER functions are bound to an ide
           and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`,
     );
     expect(total.rows[0].n).toBeGreaterThan(10);
-  });
+    // The two-level helper search is a regex join over every function body. The composed Kappa catalog (max 0527) took 23.9 s
+    // alone at load 6, past the 20 s default; 60 s leaves 2.5x headroom.
+  }, 60_000);
   it("anonymous callers can execute no definer function other than the pinned predicates", async () => {
     const r = await adminQuery(
       `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
