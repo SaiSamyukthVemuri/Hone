@@ -90,6 +90,8 @@ declare
   v_updated         integer;
   v_assignee_active boolean;
   v_new_practitioner uuid;
+  v_cap             boolean;
+  v_avail           text;
 begin
   -- GATE 1 — actor. Membership and role are derived here, never accepted from
   -- the caller. A non-member is refused before any appointment is looked at,
@@ -179,6 +181,24 @@ begin
      where pr.id = p_replacement_practitioner_id and pr.studio_id = p_studio_id and pr.active = true;
     if not found then
       return 'invalid_replacement';
+    end if;
+    -- The replacement passes the checks move_appointment_core applies to a
+    -- reassign (Codex P2 on #2365): service eligibility in a capacity studio,
+    -- then working hours and closures at the appointment's own time.
+    select coalesce(s.practitioner_capacity_enabled, false) into v_cap
+      from public.studios s where s.id = p_studio_id;
+    if v_cap and v_appt.service_id is not null and not exists (
+      select 1 from public.service_practitioners sp
+       where sp.service_id = v_appt.service_id and sp.practitioner_id = p_replacement_practitioner_id
+    ) then
+      return 'not_eligible';
+    end if;
+    v_avail := public.validate_appointment_availability(
+      p_studio_id, p_replacement_practitioner_id, v_appt.service_id,
+      v_appt.starts_at, v_appt.ends_at, v_appt.id, false
+    );
+    if v_avail <> 'ok' then
+      return v_avail;
     end if;
     v_new_practitioner := p_replacement_practitioner_id;
   elsif p_replacement_practitioner_id is not null then

@@ -51,6 +51,10 @@ const REVERT_MESSAGES: Record<string, string> = {
   practitioner_inactive:
     "The practitioner on this appointment is no longer on the team. Choose who will see this client, then restore it.",
   invalid_replacement: "That practitioner is not available. Choose another practitioner.",
+  not_eligible: "That practitioner does not offer this service. Choose another practitioner.",
+  outside_availability: "That practitioner is not working at this appointment's time. Choose another practitioner.",
+  practitioner_closed: "That practitioner is not working at this appointment's time. Choose another practitioner.",
+  buffer_conflict: "That practitioner has another appointment too close to this one. Choose another practitioner.",
   replacement_not_needed:
     "This appointment changed while you were looking at it. Refresh and try again.",
 };

@@ -106,6 +106,10 @@ describe("restoring an appointment whose practitioner has left (Sam, 17 Dec)", (
     });
     ctx.revertResult = "invalid_replacement";
     expect(await run()).toEqual({ ok: false, error: "That practitioner is not available. Choose another practitioner." });
+    ctx.revertResult = "not_eligible";
+    expect(await run()).toEqual({ ok: false, error: "That practitioner does not offer this service. Choose another practitioner." });
+    ctx.revertResult = "outside_availability";
+    expect(await run()).toEqual({ ok: false, error: "That practitioner is not working at this appointment's time. Choose another practitioner." });
     ctx.revertResult = "replacement_not_needed";
     expect(await run()).toEqual({ ok: false, error: "This appointment changed while you were looking at it. Refresh and try again." });
   });
