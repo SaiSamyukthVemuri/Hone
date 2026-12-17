@@ -44,7 +44,6 @@ type Props = {
   studioPublicBookingHorizonMonths: number;
   requiresAcknowledgement: boolean;
   presentedPolicyHash: string | null;
-  portalHref: string | null;
 };
 
 function todayInStudio(tz: string): string {
@@ -94,7 +93,6 @@ export function RescheduleForm({
   studioPublicBookingHorizonMonths,
   requiresAcknowledgement,
   presentedPolicyHash,
-  portalHref,
 }: Props) {
   const detailsHref = `/manage/${encodeURIComponent(token)}`;
   const horizon = horizonInStudio(
@@ -108,6 +106,7 @@ export function RescheduleForm({
   const [done, setDone] = useState<{
     when: string;
     manageUrl: string;
+    portalUrl: string | null;
     emailStatus: "sent" | "failed" | "disabled";
   } | null>(null);
   const [loadingSlots, startLoading] = useTransition();
@@ -194,6 +193,7 @@ export function RescheduleForm({
       setDone({
         when: picked.startLabel,
         manageUrl: r.manageUrl,
+        portalUrl: r.portalUrl,
         emailStatus: r.confirmationEmailStatus,
       });
     });
@@ -229,17 +229,19 @@ export function RescheduleForm({
           Manage new appointment
         </a>
 
-        <a
-          href="/portal?view=appointments"
-          className="self-start px-6 py-3 text-[13px] font-medium uppercase"
-          style={{
-            border: "1px solid #0A0A0A",
-            color: "#0A0A0A",
-            letterSpacing: "0.1em",
-          }}
-        >
-          View my appointments
-        </a>
+        {done.portalUrl ? (
+          <a
+            href={done.portalUrl}
+            className="self-start px-6 py-3 text-[13px] font-medium uppercase"
+            style={{
+              border: "1px solid #0A0A0A",
+              color: "#0A0A0A",
+              letterSpacing: "0.1em",
+            }}
+          >
+            View my appointments
+          </a>
+        ) : null}
       </div>
     );
   }

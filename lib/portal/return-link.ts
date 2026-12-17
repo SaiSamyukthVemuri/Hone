@@ -7,8 +7,17 @@ export type PortalAccessDecision =
   | { kind: "sign_in" }
   | { kind: "switch" };
 
-export function portalLinkForAppointment(token: string, portalEnabled: boolean): string | null {
-  return portalEnabled && token ? `/manage/${encodeURIComponent(token)}/portal` : null;
+export type PortalEntryView = "appointments";
+
+const isPortalEntryView = (view: unknown): view is PortalEntryView => view === "appointments";
+
+export function portalLinkForAppointment(token: string, portalEnabled: boolean, view?: PortalEntryView): string | null {
+  if (!portalEnabled || !token) return null;
+  return `/manage/${encodeURIComponent(token)}/portal${view ? `?view=${view}` : ""}`;
+}
+
+export function portalStudioPath(studioSlug: string, view: unknown): string {
+  return `/portal?studio=${encodeURIComponent(studioSlug)}${isPortalEntryView(view) ? `&view=${view}` : ""}`;
 }
 
 // Security: only a live session for the appointment's own studio and client renders the portal.

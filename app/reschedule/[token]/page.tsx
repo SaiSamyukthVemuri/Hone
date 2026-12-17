@@ -102,7 +102,6 @@ export default async function ReschedulePage({
                   noShowPolicyText: result.summary.noShowPolicyText,
                 })}
                 presentedPolicyHash={result.summary.presentedPolicyHash}
-                portalHref={result.summary.portalHref}
               />
             </>
           ) : rescheduleDisabled && !result.ok ? (

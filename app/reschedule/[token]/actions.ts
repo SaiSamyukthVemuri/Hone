@@ -297,7 +297,6 @@ export type RescheduleSummary = {
   cancellationPolicyText: string | null;
   noShowPolicyText: string | null;
   presentedPolicyHash: string | null;
-  portalHref: string | null;
 };
 
 export type FetchRescheduleResult =
@@ -400,7 +399,6 @@ export async function fetchAppointmentForRescheduleAction(
       cancellationPolicyText: studio.cancellation_policy_text,
       noShowPolicyText: studio.no_show_policy_text,
       presentedPolicyHash,
-      portalHref: portalLinkForAppointment(token, asserted.original.portal_enabled),
     },
   };
 }
@@ -515,6 +513,7 @@ export type RescheduleResult =
       ok: true;
       newAppointmentId: string;
       manageUrl: string;
+      portalUrl: string | null;
       confirmationEmailStatus: ConfirmationEmailStatus;
     }
   | {
@@ -706,6 +705,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       ok: true,
       newAppointmentId: salvagedId,
       manageUrl,
+      portalUrl: portalLinkForAppointment(newToken, asserted.original.portal_enabled, "appointments"),
       confirmationEmailStatus: "failed",
     };
   }
@@ -888,6 +888,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
     ok: true,
     newAppointmentId,
     manageUrl,
+    portalUrl: portalLinkForAppointment(newToken, asserted.original.portal_enabled, "appointments"),
     confirmationEmailStatus,
   };
 }
