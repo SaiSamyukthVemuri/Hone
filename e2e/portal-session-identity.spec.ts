@@ -251,8 +251,11 @@ for (const size of WIDTHS) {
 
       // Signed out, B follows the portal link to the sign-in page; A signs in at the same studio in another tab.
       await page.goto(`/manage/${tokenB}`);
+      const portalHref = await page.getByRole("link", { name: /back to client portal/i }).getAttribute("href");
+      const opened = await page.request.get(portalHref ?? "", { maxRedirects: 0 });
+      expect(opened.headers()["referrer-policy"], "the token-bearing portal link never sends its URL as a Referer").toBe("no-referrer");
       await page.getByRole("link", { name: /back to client portal/i }).click();
-      await expect(page).toHaveURL(/\/portal\/login/);
+      await expect(page.getByRole("heading", { name: /^Sign in to your .* portal$/ })).toBeVisible();
       const other = await context.newPage();
       await signInFromEmail(other, await portalLink(studio, a.clientId));
       await page.reload();

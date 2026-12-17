@@ -169,7 +169,7 @@ beforeEach(() => {
 });
 const RESCHEDULE = `href="/reschedule/${TOKEN}"`;
 const CANCEL = `href="/cancel/${TOKEN}"`;
-const PORTAL = `href="/portal/login?studio=`;
+const PORTAL = `href="/manage/${TOKEN}/portal"`;
 describe("each flag withdraws only its own CTA", () => {
   it("rescheduling off", async () => {
     scenario.flags = { client_reschedule_enabled: false };
