@@ -68,6 +68,7 @@ export function DashboardCheckoutEntry({
   const [waiverReason, setWaiverReason] = useState("");
   const [settleFailure, setSettleFailure] = useState<string | null>(null);
   const [saleTax, setSaleTax] = useState<AppointmentSaleTax | null>(null);
+  const [splitEnabled, setSplitEnabled] = useState(false);
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [fresh, setFresh] = useState<CheckoutLive | null>(null);
   const quoteRequest = useRef(0);
@@ -118,6 +119,7 @@ export function DashboardCheckoutEntry({
     setSettleFailure(null);
     setCurrency(null);
     setSaleTax(null);
+    setSplitEnabled(false);
     setLoadingQuote(newPayment);
     setFresh(null);
     methodChosen.current = false;
@@ -132,6 +134,7 @@ export function DashboardCheckoutEntry({
         setFeeDraft(createCheckoutFeeDraft(quote.referenceCents));
         setCurrency(quote.currency);
         setSaleTax(quote.saleTax ?? null);
+        setSplitEnabled(quote.splitEnabled === true);
       }).catch(() => {
       }).finally(() => {
         if (request === quoteRequest.current) setLoadingQuote(false);
@@ -165,7 +168,7 @@ export function DashboardCheckoutEntry({
     }
     return finishVisitAndWaiveFeeAction(waivedVisitData(appointmentId, waivedDraft));
   }
-  const recordMethod = feeDraft && !freeVisit && !reviewWaiver && (isReceivedMethod(method) || method === "still_owes") ? method : null;
+  const recordMethod = feeDraft && !freeVisit && !reviewWaiver && !splitEnabled && (isReceivedMethod(method) || method === "still_owes") ? method : null;
   async function finishAndRecord() {
     if (!recordMethod) return { ok: false as const, error: "Choose how the visit was paid." };
     const built = settlementFormData({
