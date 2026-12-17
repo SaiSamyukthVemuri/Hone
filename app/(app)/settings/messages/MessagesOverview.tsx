@@ -110,6 +110,17 @@ function Section({ id, title, lead, children }: { id: string; title: string; lea
 export function MessagesOverview({ overview, test }: { overview: Overview; test: TestSendState }) {
   return (
     <div className="flex flex-col gap-10">
+      <div className="flex flex-col gap-1 rounded-lg border border-line px-4 py-3" data-templates-active={overview.templatesActive}>
+        <span className="flex items-center gap-2 text-sm font-medium text-fg">
+          New email designs
+          <StatusPill tone={overview.templatesActive ? "success" : "neutral"}>{overview.templatesActive ? "Active" : "Not active yet"}</StatusPill>
+        </span>
+        <p className="text-sm text-fg-muted">
+          {overview.templatesActive
+            ? "Clients get the emails you publish in the editor."
+            : "Clients get Hone's current emails. What you edit, preview and test here is used once new emails are switched on for your studio."}
+        </p>
+      </div>
       <Section id="messages-reminders" title="Reminders" lead="Optional. Choose when clients are reminded before an appointment.">
         <ul className="divide-y divide-line">
           {overview.timings.map((timing) => (
@@ -154,11 +165,10 @@ export function MessagesOverview({ overview, test }: { overview: Overview; test:
 
       <Section id="messages-promotional" title="Promotional and rebooking" lead="Kept apart from appointment messages.">
         <p className={cx("mt-3 rounded-lg border border-dashed border-line px-4 py-4 text-sm text-fg-muted")}>
-          Hone doesn&apos;t send promotional or rebooking messages. If they are added, they will appear here and only reach clients who agreed to them.
+          Hone doesn&apos;t send promotional or rebooking messages. If they are added, they will have their own consent and unsubscribe, separate from appointment messages.
         </p>
       </Section>
 
-      <p className="text-xs text-fg-muted">Template changes reach clients once new emails are switched on for your studio.</p>
     </div>
   );
 }

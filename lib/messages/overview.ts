@@ -54,6 +54,7 @@ export type ReminderTiming = {
 };
 
 export type MessagesOverview = {
+  templatesActive: boolean;
   timings: ReminderTiming[];
   intakeReminder: MessageRow;
   reminderTemplate: TemplateKey;
@@ -72,7 +73,7 @@ function templateRow(
   extra: Partial<Omit<MessageRow, "id" | "name" | "requirement" | "when" | "templateKey">> = {},
 ): MessageRow {
   const def = TEMPLATES[key];
-  return {
+  const row: MessageRow = {
     id: key,
     name: def.label,
     requirement: def.requirement,
@@ -84,6 +85,7 @@ function templateRow(
     manage: null,
     ...extra,
   };
+  return row.email?.switchKey ? { ...row, requirement: "optional" } : row;
 }
 
 export function reminderOutcome(emailOn: boolean, textOn: boolean): string {
@@ -184,6 +186,8 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
   return {
     timings,
     intakeReminder,
+    // Constraint: no send path renders the editor templates yet, so they are not active for any studio.
+    templatesActive: false,
     reminderTemplate: "appointment_reminder",
     required: all.filter((row) => row.requirement === "required"),
     optional: all.filter((row) => row.requirement === "optional"),

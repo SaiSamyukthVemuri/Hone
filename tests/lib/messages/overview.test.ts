@@ -34,7 +34,7 @@ describe("buildMessagesOverview", () => {
       const def = TEMPLATES[row.templateKey];
       expect(row.name).toBe(def.label);
       expect(row.when).toBe(def.trigger);
-      expect(row.requirement).toBe(def.requirement);
+      expect(row.requirement).toBe(row.email?.switchKey ? "optional" : def.requirement);
     }
   });
 
@@ -45,11 +45,17 @@ describe("buildMessagesOverview", () => {
     expect([...shown].sort()).toEqual(Object.keys(TEMPLATES).sort());
   });
 
-  it("keeps a required label honest when the studio switched the confirmation email off", () => {
+  it("lists the confirmation email as optional because the studio can switch it off, and says so when off", () => {
+    expect(buildMessagesOverview(defaults).optional.find((r) => r.id === "booking_confirmation")?.email?.status).toBe("on");
     const o = buildMessagesOverview({ ...defaults, send_confirmation_emails: false });
-    const row = o.required.find((r) => r.id === "booking_confirmation")!;
+    expect(o.required.find((r) => r.id === "booking_confirmation")).toBeUndefined();
+    const row = o.optional.find((r) => r.id === "booking_confirmation")!;
     expect(row.email).toEqual({ status: "off", switchKey: "send_confirmation_emails" });
     expect(row.note).toMatch(/Turned off for your studio/);
+  });
+
+  it("says the new email designs are not active, because no send path uses them yet", () => {
+    expect(buildMessagesOverview(defaults).templatesActive).toBe(false);
   });
 
   it("shows the missed-appointment email as not available, never as on", () => {

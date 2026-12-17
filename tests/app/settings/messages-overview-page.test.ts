@@ -54,12 +54,28 @@ describe("Client messages overview page", () => {
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(out).toContain("Hone doesn&#x27;t send promotional or rebooking messages.");
+    expect(out).toContain("their own consent and unsubscribe, separate from appointment messages");
   });
 
   it("states the real reminder outcome when email and text are both on", async () => {
     const out = await html();
     expect(out).toContain("Clients who agreed to texts get an email and a text. Everyone else gets the email.");
     expect(out).toContain("No reminder is sent at this time.");
+  });
+
+  it("shows whether the new email designs are active for the studio", async () => {
+    const out = await html();
+    expect(out).toContain('data-templates-active="false"');
+    expect(out).toContain("Not active yet");
+    expect(out).toContain("Clients get Hone&#x27;s current emails.");
+  });
+
+  it("lists the confirmation email under optional messages", async () => {
+    const out = await html();
+    const optional = out.indexOf(">Optional messages</h3>");
+    const promo = out.indexOf(">Promotional and rebooking</h3>");
+    const row = out.indexOf('data-message="booking_confirmation"');
+    expect(row > optional && row < promo).toBe(true);
   });
 
   it("says texts come from Hone's shared number today", async () => {
