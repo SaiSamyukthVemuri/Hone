@@ -366,8 +366,9 @@ describe("QA-P5-01: per-owner break copies on a day the extension reaches a book
     await extend(ruleId, await plusDays(day, 1));
     await adminQuery(`update public.appointments set status = 'cancelled' where id = $1`, [appt]);
     expect(await copyFor(ruleId, day, S.studioId)).toBe("12:00-13:00");
-    expect(await offered15(day)).not.toContain("12:00");
-    expect(await offered15(day)).toContain("11:30");
+    const slots = await offered15(day);
+    expect(slots).not.toContain("12:00");
+    expect(slots).toContain("11:45");
   });
 
   it("keeps the larger side around an appointment strictly inside the break, and reports it once", async () => {
