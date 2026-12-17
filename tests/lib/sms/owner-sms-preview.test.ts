@@ -167,8 +167,16 @@ describe("the owner's preview is the text the sender sends", () => {
     const closed = { ...studio, client_self_service_enabled: false } as typeof studio;
     await sendBookingConfirmationSmsToClient({ admin: admin(), appointmentId: "appt-1", startsAt, timezone: TZ, studio: closed, client, intakeUrl, manageUrl: null });
     const p = previews({ intake: intakeUrl, manage: null }, sentUrl());
-    expect(p.map((x) => x.title)).not.toContain("Confirmation, no intake form");
     expect(p[0].after?.body).toBe(body());
+  });
+
+  it("Codex P2: with self-service off and intake done, the link-free confirmation is previewed as the sender sends it", async () => {
+    const closed = { ...studio, studio_managed_appointments: true } as typeof studio;
+    await sendBookingConfirmationSmsToClient({ admin: admin(), appointmentId: "appt-1", startsAt, timezone: TZ, studio: closed, client, intakeUrl: null, manageUrl });
+    expect(h.rpcs.map((r) => r.fn)).not.toContain("issue_sms_short_link");
+    const p = previews({ intake: intakeUrl, manage: null }, "https://hone.care/i/example-link-22-chars0").find((x) => x.title === "Confirmation, no intake form");
+    expect(p?.now.body).toBe(body());
+    expect(p?.after?.body).toBe(body());
   });
 
   it("lists the waitlist invitation and the join acknowledgement, which has no short-link version", () => {

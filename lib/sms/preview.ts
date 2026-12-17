@@ -68,9 +68,7 @@ export function studioSmsPreviews(args: {
   });
   const appointment: SmsPreview[] = [
     pair("Confirmation, with an intake form", (shortUrl) => buildBookingConfirmationSms({ ...withIntake, shortUrl })),
-    ...(links.manageUrl
-      ? [pair("Confirmation, no intake form", (shortUrl) => buildBookingConfirmationSms({ ...withIntake, intakeUrl: null, shortUrl }))]
-      : []),
+    pair("Confirmation, no intake form", (shortUrl) => buildBookingConfirmationSms({ ...withIntake, intakeUrl: null, shortUrl }), links.manageUrl !== null),
     ...(args.intakeReminders
       ? [
           pair("Reminder, about 24 hours before, intake form still open", (shortUrl) => build24hReminderSms({ ...withIntake, shortUrl })),
