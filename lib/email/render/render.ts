@@ -1,6 +1,5 @@
 import { escapeHtml } from "@/lib/email/escape-html";
 import { clientPreheader, preheaderBlock, withTextPreheader } from "@/lib/email/preheader";
-import { withReference } from "@/lib/email/subject-reference";
 import { BODY_FONT, type Theme } from "./designs";
 import { cancellationDeadline, clockTime, deadlineLabel, durationLabel, longDate, noticePeriodLabel, resolveField, timeZoneLabel } from "./fields";
 import type { ActionKey, EmailData, Inline, RenderedEmail, RichText, Section, TemplateContent } from "./types";
@@ -339,9 +338,7 @@ export function renderEmail({ content, theme, data, now = new Date(), assetOrigi
   const ctx: Ctx = { data, theme, now, assetOrigin: assetOrigin && /^https:\/\/[^/\s"'<>]+$/.test(assetOrigin) ? assetOrigin : null };
   const subjectCore = plainInlines(content.subject, data);
   if (!subjectCore) throw new EmailRenderError("subject_unresolved");
-  const ref = data.bookingReference?.trim();
-  const referenced = ref ? withReference(subjectCore, ref) : subjectCore;
-  const subject = data.test ? `[TEST] ${referenced}` : referenced;
+  const subject = data.test ? `[TEST] ${subjectCore}` : subjectCore;
 
   const visible = content.sections.filter((s) => !s.hidden);
   const heroSection = visible.find((s): s is Extract<Section, { kind: "hero" }> => s.kind === "hero");
