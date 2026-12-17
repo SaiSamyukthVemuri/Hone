@@ -13,9 +13,14 @@ const A2 = "00000000-0000-4000-8000-0000000000c2";
 type Row = Record<string, unknown>;
 type Query = { table: string; select: string; eq: Record<string, unknown>; in: Record<string, unknown[]> };
 
-function fakeDb(tables: Record<string, Row[]>, failing: string[] = []) {
+function fakeDb(tables: Record<string, Row[]>, failing: string[] = [], names: Row[] | "error" = []) {
   const log: Query[] = [];
+  const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const db = {
+    rpc(fn: string, args: Record<string, unknown>) {
+      rpcCalls.push({ fn, args });
+      return Promise.resolve(names === "error" ? { data: null, error: { code: "PGRST202" } } : { data: names, error: null });
+    },
     from(table: string) {
       const q: Query = { table, select: "", eq: {}, in: {} };
       log.push(q);
@@ -37,7 +42,7 @@ function fakeDb(tables: Record<string, Row[]>, failing: string[] = []) {
       return chain;
     },
   };
-  return { db: db as never, log };
+  return { db: db as never, log, rpcCalls };
 }
 
 const practitioners = [
@@ -87,7 +92,7 @@ describe("loadBookingAttribution permissions", () => {
     expect(auditSelect).toBe(ATTRIBUTION_AUDIT_SELECT);
     expect(auditSelect.split(",").map((c) => c.trim())).not.toContain("details");
     expect(auditSelect).not.toMatch(/(^|[\s,])details(\s*,|$)/);
-    expect(auditSelect).not.toMatch(/email|notes|actor_id(?!\w)/);
+    expect(auditSelect).not.toMatch(/email|notes|actor_id(?!\w)|actor_display_name/);
   });
 
   it("returns null (render nothing) when a read fails", async () => {
@@ -130,5 +135,29 @@ describe("loadBookingAttribution reschedule chains", () => {
     expect(attributionSummary(attribution).booked).toBe("Booked by Emma Sample · Practitioner");
     expect(attribution.booked.at).toBe("2026-10-01T08:00:00Z");
     expect(log.filter((q) => q.table === "appointments").map((q) => q.in.id)).toEqual([[A2], [A1], [A0]]);
+  });
+});
+
+describe("loadBookingAttribution stored names (0519)", () => {
+  const tables = {
+    practitioners,
+    studio_receptionists: receptionists,
+    appointments: [
+      { id: A1, studio_id: STUDIO, created_at: "2026-11-01T10:00:00Z", created_by_practitioner_id: OTHER, created_by_receptionist_id: null },
+    ],
+    appointment_audit: [audit(A1, { id: "audit-1", actor_practitioner_id: OTHER, actor_role: "practitioner" })],
+  };
+
+  it("shows the name stored at the time, read through the masking function", async () => {
+    const { db, rpcCalls } = fakeDb(tables, [], [{ audit_id: "audit-1", actor_display_name: "Emma Before" }]);
+    const map = await loadBookingAttribution(db, { studioId: STUDIO, appointmentIds: [A1], viewer: { practitionerId: VIEWER, role: "owner" } });
+    expect(attributionSummary(map!.get(A1)!).booked).toBe("Booked by Emma Before · Practitioner");
+    expect(rpcCalls).toEqual([{ fn: "appointment_audit_actor_names", args: { p_studio_id: STUDIO, p_appointment_ids: [A1] } }]);
+  });
+
+  it("falls back to today's name when the stored names cannot be read", async () => {
+    const { db } = fakeDb(tables, [], "error");
+    const map = await loadBookingAttribution(db, { studioId: STUDIO, appointmentIds: [A1], viewer: { practitionerId: VIEWER, role: "owner" } });
+    expect(attributionSummary(map!.get(A1)!).booked).toBe("Booked by Emma Sample · Practitioner");
   });
 });

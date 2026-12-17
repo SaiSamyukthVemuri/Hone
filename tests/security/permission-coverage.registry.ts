@@ -678,6 +678,7 @@ export const RPC_NAMES: readonly string[] = [
   "admin_complete_onboarding",
   "admin_mark_onboarding_celebrated",
   "admit_new_client_waitlist_entry",
+  "appointment_audit_actor_names",
   "appointment_has_blocking_dependents",
   "archive_treatment_image",
   "begin_appointment_sms_message",

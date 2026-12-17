@@ -42,7 +42,7 @@ describe("BookingHistory", () => {
     expect(out).toContain("Booked by Sarah Desk · Receptionist · Oct 1, 2026, 11:30");
     expect(out).toContain("Rescheduled by client · Oct 5, 2026");
     expect(out).toContain("Reassigned by you · Oct 6, 2026");
-    expect(out).toContain("Names and roles are shown as they are now.");
+    expect(out).toContain("Names and roles are as they were at the time. Older entries show them as they are now.");
   });
 
   it("says when the booking time is unknown", () => {

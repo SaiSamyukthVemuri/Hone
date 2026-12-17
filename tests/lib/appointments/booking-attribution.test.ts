@@ -46,6 +46,8 @@ function ev(appointment_id: string, action: string, extra: Partial<AttributionAu
     source: null,
     reason: null,
     original_appointment_id: null,
+    actor_role: null,
+    actor_display_name: null,
     ...extra,
   };
 }
@@ -282,5 +284,46 @@ describe("client reschedule chains", () => {
     ];
     const b = attribute("x1", [appt("x1"), appt("x2")], loop);
     expect(b!.booked.actor).toEqual({ kind: "unknown" });
+  });
+});
+
+describe("name and role at the time (0519 snapshot)", () => {
+  it("prefers the stored name and role over today's", () => {
+    const a = attribute("a1", [appt("a1", { created_by_practitioner_id: EMMA })],
+      [ev("a1", "created", { actor_practitioner_id: EMMA, actor_role: "owner", actor_display_name: "Emma Before" })]);
+    expect(attributionSummary(a!).booked).toBe("Booked by Emma Before · Owner");
+  });
+
+  it("falls back to today's name when the row has no snapshot", () => {
+    const a = attribute("a1", [appt("a1", { created_by_practitioner_id: EMMA })],
+      [ev("a1", "created", { actor_practitioner_id: EMMA })]);
+    expect(attributionSummary(a!).booked).toBe("Booked by Emma Sample · Practitioner");
+  });
+
+  it("uses the stored role even when the name is withheld", () => {
+    const a = attribute("a1", [appt("a1", { created_by_practitioner_id: EMMA })],
+      [ev("a1", "created", { actor_practitioner_id: EMMA, actor_role: "owner" })]);
+    expect(attributionSummary(a!).booked).toBe("Booked by Emma Sample · Owner");
+  });
+
+  it("keeps a receptionist anonymous for a viewer without access, even with a stored role", () => {
+    const a = attribute("a1", [appt("a1", { created_by_receptionist_id: SARAH })],
+      [ev("a1", "created", { actor_type: "receptionist", actor_receptionist_id: SARAH, actor_role: "receptionist" })],
+      { viewer: EMMA, dir: directory({ receptionists: null }) });
+    expect(attributionSummary(a!).booked).toBe("Booked by a receptionist");
+  });
+
+  it("applies the snapshot to later changes too, and still marks staff who left", () => {
+    const a = attribute("a1", [appt("a1", { created_by_practitioner_id: OWNER })], [
+      ev("a1", "created", { actor_practitioner_id: OWNER }),
+      ev("a1", "moved", { actor_practitioner_id: LEFT, actor_role: "practitioner", actor_display_name: "Robin Earlier", created_at: "2026-11-02T10:00:00Z" }),
+    ]);
+    expect(attributionSummary(a!).changes).toEqual(["Rescheduled by Robin Earlier · Former practitioner"]);
+  });
+
+  it("never treats a client row's snapshot fields as staff", () => {
+    const a = attribute("a1", [appt("a1")],
+      [ev("a1", "created", { actor_type: "client", source: "public_booking", actor_role: "owner", actor_display_name: "Not Staff" })]);
+    expect(attributionSummary(a!).booked).toBe("Booked by client");
   });
 });
