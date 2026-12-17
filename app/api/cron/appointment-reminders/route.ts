@@ -1,3 +1,4 @@
+import { loadReminderChoices } from "@/lib/portal/reminder-preferences";
 import { NextResponse } from "next/server";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -206,7 +207,7 @@ async function sendReminderViaOperation(
   stats: EmailRunStats,
 ): Promise<"claim_unavailable" | void> {
   const emailType: ClaimableEmailType = opts.kind === "24h" ? "reminder_24h" : "reminder_2h";
-  if (reminderEmailHeldForText(appt.studio, appt, opts.kind)) { stats.skipped += 1; return; }
+  if (await fallbackEmailBlocked(admin, appt, opts.kind)) { stats.skipped += 1; return; }
   const result = await sendAppointmentReminderOperation(admin, appt.studio_id, appt.id, emailType);
   if (result.kind === "unavailable") return "claim_unavailable";
   if (result.kind === "held") { stats.skipped += 1; return; }
@@ -250,7 +251,7 @@ async function sendReminderPass(opts: {
   if (!appt.studio) return;
   if (!appt.client?.email) return;
   if (appt.client.archived_at) return;
-  if (reminderEmailHeldForText(appt.studio, appt, opts.kind)) { stats.skipped += 1; return; }
+  if (await fallbackEmailBlocked(admin, appt, opts.kind)) { stats.skipped += 1; return; }
 
   let wantsReminder =
     (appt.studio as unknown as Record<string, boolean>)[studioToggle] === true;
@@ -456,6 +457,14 @@ async function sendReminderPass(opts: {
 
 }
 
+// Constraint: the studio mode picks the channels; the client's own reminder choice always wins.
+async function fallbackEmailBlocked(admin: ReturnType<typeof createAdminClient>, appt: Joined, kind: "24h" | "2h"): Promise<boolean> {
+  if (!reminderFallbackOn(appt.studio, kind)) return false;
+  const choices = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
+  if (!choices || !choices[`email_${kind}`]) return true;
+  return reminderEmailHeldForText(appt.studio, appt, kind, choices[`sms_${kind}`]);
+}
+
 async function handOverToEmail(admin: ReturnType<typeof createAdminClient>, appt: Joined, kind: "24h" | "2h"): Promise<void> {
   if (!reminderFallbackOn(appt.studio, kind)) return;
   const { error } = await admin.rpc("mark_reminder_email_fallback_due", { p_appointment_id: appt.id, p_kind: kind });
@@ -530,6 +539,14 @@ async function sendSmsReminderPass(opts: {
   if (!appt.client) return;
   if (appt.client.archived_at) return;
   if (reminderFallbackOn(appt.studio, opts.kind) && appt[FALLBACK_DUE_COLUMN[opts.kind]]) return;
+  if (reminderFallbackOn(appt.studio, opts.kind)) {
+    const choices = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
+    if (!choices) return;
+    if (!choices[`sms_${opts.kind}`]) {
+      if (!reminderTextAttempted(appt, opts.kind)) await handOverToEmail(admin, appt, opts.kind);
+      return;
+    }
+  }
   if (!clientMayReceiveSmsReminder(appt.client)) return;
 
   const quiet = decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now());

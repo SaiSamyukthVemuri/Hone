@@ -123,9 +123,11 @@ export function reminderEmailHeldForText(
   appt: Partial<Record<(typeof FALLBACK_DUE_COLUMN)[ReminderKind] | (typeof SMS_SENT_COLUMN)[ReminderKind], string | null>> &
     ReminderSmsHistory & { client: SmsClientFields | null },
   kind: ReminderKind,
+  clientWantsText = true,
 ): boolean {
   if (!reminderFallbackOn(studio, kind) || appt[FALLBACK_DUE_COLUMN[kind]]) return false;
   if (appt[SMS_SENT_COLUMN[kind]] || reminderTextAttempted(appt, kind)) return true;
+  if (!clientWantsText) return false;
   const client = appt.client;
   return Boolean(client && clientMayReceiveSmsReminder(client) && phonePassesSmsReadPattern(client.phone));
 }
