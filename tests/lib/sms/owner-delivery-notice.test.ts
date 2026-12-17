@@ -15,7 +15,7 @@ import {
   EMAIL_FAILING_WARNING,
   emailFailedAppointmentIds,
   readClientEmailFailing,
-  readClientSmsDeliveryFailure,
+  readClientDeliveryNotice,
   readOwnerSmsDeliveryFailures,
   smsDeliveryNoticeText,
   usNumberSmsNotice,
@@ -86,7 +86,7 @@ describe("owner read of SMS delivery failures", () => {
     expect(f.rpc).not.toHaveBeenCalled();
     server.client = f.client;
     server.created = 0;
-    expect(await readClientSmsDeliveryFailure({ studioId: STUDIO, clientId: "c", isOwner: false })).toBeNull();
+    expect(await readClientDeliveryNotice({ studioId: STUDIO, clientId: "c", isOwner: false })).toEqual({ sms: null, emailFailing: false });
     expect(server.created).toBe(0);
     expect(f.from).not.toHaveBeenCalled();
   });
@@ -100,11 +100,16 @@ describe("owner read of SMS delivery failures", () => {
     vi.restoreAllMocks();
   });
 
-  it("the client notice uses only that client's appointments, preferring the US carrier block", async () => {
-    server.client = fake({ data: incidents, error: null }, [OTHER, BLOCKED]).client;
-    expect(await readClientSmsDeliveryFailure({ studioId: STUDIO, clientId: "c", isOwner: true })).toBe("us_carrier_blocked");
+  it("the client notice uses only that client's appointments, preferring the US carrier block, in one incidents read", async () => {
+    const both = fake({ data: incidents, error: null }, [OTHER, BLOCKED]);
+    server.client = both.client;
+    expect(await readClientDeliveryNotice({ studioId: STUDIO, clientId: "c", isOwner: true })).toEqual({ sms: "us_carrier_blocked", emailFailing: true });
+    expect(both.rpc).toHaveBeenCalledTimes(1);
+    expect(both.from).toHaveBeenCalledTimes(1);
     server.client = fake({ data: incidents, error: null }, []).client;
-    expect(await readClientSmsDeliveryFailure({ studioId: STUDIO, clientId: "c", isOwner: true })).toBeNull();
+    expect(await readClientDeliveryNotice({ studioId: STUDIO, clientId: "c", isOwner: true })).toEqual({ sms: null, emailFailing: false });
+    server.client = fake({ data: incidents, error: null }, [OTHER, BLOCKED]).client;
+    expect(await readClientDeliveryNotice({ studioId: STUDIO, clientId: "c", isOwner: true, warningEnabled: false })).toEqual({ sms: "us_carrier_blocked", emailFailing: false });
   });
 });
 
