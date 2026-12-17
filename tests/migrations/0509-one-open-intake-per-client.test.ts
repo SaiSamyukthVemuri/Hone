@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+// @ts-expect-error plain .mjs utility without type declarations
 import { orderClass } from "../../scripts/deploy-before-apply.mjs";
 import { isRepoMax } from "./helpers/migration-state";
 
