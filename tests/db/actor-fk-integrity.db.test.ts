@@ -382,6 +382,7 @@ describe("0179 — catalog shape", () => {
       "sessions.performed_by_practitioner_id",
       "sessions.practitioner_id",
       "studio_calendar_reservations.practitioner_id",
+      "studio_intake_form_versions.created_by", // 0503: who published an intake form version, ON DELETE SET NULL
     ]);
   });
 
