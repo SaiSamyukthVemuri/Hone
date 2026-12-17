@@ -37,7 +37,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-const { disableTaxCollectionAction, confirmTaxCollectionAction, createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction, setServiceTaxAction } = await import("@/app/(app)/settings/payments/tax-actions");
+const { changeStudioTaxRateAction, disableTaxCollectionAction, confirmTaxCollectionAction, createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction, setServiceTaxAction } = await import("@/app/(app)/settings/payments/tax-actions");
 const { taxCardRows } = await import("@/lib/billing/tax/settings-card");
 
 function form(fields: Record<string, string>): FormData {
@@ -318,5 +318,40 @@ describe("Owner responsibility for studio tax", () => {
   it("does not treat a stale settings result as success", async () => {
     h.result = [{ result: "stale" }];
     expect((await confirmTaxCollectionAction(form(accepted))).ok).toBe(false);
+  });
+});
+
+describe("changeStudioTaxRateAction (D-4: a rate change is a new version of the same tax, HON-137)", () => {
+  const CHANGE = { studio_tax_id: "t1", rate: "15", effective_from: "2027-01-01", rate_confirmed: "on" };
+  it("changes the rate through change_studio_tax_rate with the parsed rate and start date", async () => {
+    h.result = [{ result: "changed", studio_tax_id: "t2" }];
+    expect(await changeStudioTaxRateAction(form(CHANGE))).toEqual({ ok: true });
+    expect(revalidate).toHaveBeenCalledWith("/settings/payments/taxes");
+    expect(h.calls).toEqual([{ fn: "change_studio_tax_rate", args: { p_studio_id: "s1", p_studio_tax_id: "t1", p_rate_milli_pct: 15000, p_effective_from: "2027-01-01", p_rate_confirmed: true } }]);
+  });
+  it("refuses an unconfirmed rate, a bad rate, a bad date, a missing tax or a non-owner without calling the command", async () => {
+    const unconfirmed: Record<string, string> = { ...CHANGE };
+    delete unconfirmed.rate_confirmed;
+    expect(await changeStudioTaxRateAction(form(unconfirmed))).toEqual({ ok: false, error: "Confirm that the rate is correct before saving." });
+    expect((await changeStudioTaxRateAction(form({ ...CHANGE, rate: "31" }))).ok).toBe(false);
+    expect((await changeStudioTaxRateAction(form({ ...CHANGE, effective_from: "2027-02-30" }))).ok).toBe(false);
+    expect((await changeStudioTaxRateAction(form({ ...CHANGE, studio_tax_id: "" }))).ok).toBe(false);
+    h.role = "practitioner";
+    expect((await changeStudioTaxRateAction(form(CHANGE))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+  });
+  it("explains each refusal from the command", async () => {
+    for (const [result, error] of [
+      ["invalid_input", "The new rate must start after the current rate started."],
+      ["already_ended", "This rate has already ended. Add a new rate instead."],
+      ["not_confirmed", "Confirm that the rate is correct before saving."],
+      ["not_found", "We couldn't save the tax. Please try again."],
+    ] as const) {
+      h.result = [{ result, studio_tax_id: null }];
+      expect(await changeStudioTaxRateAction(form(CHANGE))).toEqual({ ok: false, error });
+    }
+    h.result = null;
+    h.rpcError = { code: "x" };
+    expect(await changeStudioTaxRateAction(form(CHANGE))).toEqual({ ok: false, error: "We couldn't save the tax. Please try again." });
   });
 });
