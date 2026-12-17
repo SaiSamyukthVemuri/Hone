@@ -58,7 +58,7 @@ const STATEMENT_HREF = (clientId: string) => `/financials/statements/${encodeURI
 
 function MetricBar({ billing }: { billing: Extract<BillingView, { ok: true }> }) {
   const cells: Array<[string, string, string]> = [
-    ["billing-total-paid", "Total paid", billing.totalPaid],
+    ["billing-total-paid", "Gross collected", billing.totalPaid],
     ["billing-outstanding", "Outstanding", billing.outstanding],
     ["billing-payments-recorded", "Payments recorded", String(billing.paymentsRecorded)],
   ];

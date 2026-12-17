@@ -185,7 +185,7 @@ describe("the Billing tab matches the reference layout", () => {
     const out = render();
     const metrics = out.split('data-testid="billing-metrics"')[1]!.split('data-testid="profile-tab-split"')[0]!;
     const labels = [...metrics.matchAll(/uppercase[^>]*>([^<]+)</g)].map((m) => m[1]);
-    expect(labels).toEqual(["Total paid", "Outstanding", "Payments recorded"]);
+    expect(labels).toEqual(["Gross collected", "Outstanding", "Payments recorded"]);
     expect(metrics).toContain("$205.00");
     expect(metrics).toContain(">3<");
   });
@@ -249,7 +249,7 @@ describe("a partly paid visit reads Part paid, never Not paid", () => {
 });
 
 describe("a fully refunded payment stays a recorded payment (Codex 4901505065)", () => {
-  it("counts the refunded card payment, keeps its method and its amount, and agrees with Total paid", async () => {
+  it("counts the refunded card payment, keeps its method and its amount, and agrees with Gross collected", async () => {
     const { buildStatementDocument } = await import("@/lib/finance/statement-document");
     const r = buildStatementDocument({
       studioId: "s", identity: { studioName: "S", legalEntityName: null, address: null, contactEmail: null }, client: { id: "c", name: "C" },
