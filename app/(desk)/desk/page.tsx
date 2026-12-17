@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { requireReceptionistWithStudio } from "@/lib/desk/guard";
 import { DeskScheduleIncompleteError, readDeskSchedule, type DeskRpc } from "@/lib/desk/read";
-import { addDays, todayInTz, utcInstantFromLocal } from "@/lib/booking/tz";
+import { addDays, todayInTz, localDayStartUtc } from "@/lib/booking/tz";
 import { isRealLocalDate } from "@/lib/business-analytics/period";
 import { getDeskBookingOptionsAction } from "./booking-actions";
 import { DeskCalendar } from "./DeskCalendar";
@@ -27,8 +27,8 @@ export default async function DeskSchedulePage({ searchParams }: { searchParams:
   try {
     const db = (await createClient()) as unknown as DeskRpc;
     const rows = await readDeskSchedule(db, identity.studioId,
-      utcInstantFromLocal(days[0], "00:00", timezone).toISOString(),
-      utcInstantFromLocal(addDays(days[days.length - 1], 1), "00:00", timezone).toISOString());
+      localDayStartUtc(days[0], timezone).toISOString(),
+      localDayStartUtc(addDays(days[days.length - 1], 1), timezone).toISOString());
     return (
       <>
         {!booking && <ClockFallbackNotice timezones={[null]} />}

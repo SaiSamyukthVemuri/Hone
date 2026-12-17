@@ -47,6 +47,25 @@ export function utcInstantFromLocal(
   return new Date(corrected);
 }
 
+const DAY_MS = 86_400_000;
+
+// Constraint: a local day starts at its first instant (23h and 25h days; skipped midnight starts at the change).
+export function localDayStartUtc(localDate: string, tz: string): Date {
+  const naive = Date.parse(`${localDate}T00:00:00.000Z`);
+  const offsets = new Set([-DAY_MS, 0, DAY_MS].map((k) => tzOffsetMinutes(new Date(naive + k), tz)));
+  const onDay = [...offsets].map((o) => naive - o * 60_000).filter((ms) => localDateString(new Date(ms), tz) === localDate);
+  if (onDay.length === 0) return new Date(naive - tzOffsetMinutes(new Date(naive), tz) * 60_000);
+  let lo = Math.min(...onDay) - DAY_MS / 8;
+  let hi = Math.min(...onDay);
+  if (localDateString(new Date(hi - 60_000), tz) !== localDate) return new Date(hi);
+  while (hi - lo > 60_000) {
+    const mid = lo + Math.max(1, Math.floor((hi - lo) / 120_000)) * 60_000;
+    if (localDateString(new Date(mid), tz) === localDate) hi = mid;
+    else lo = mid;
+  }
+  return new Date(hi);
+}
+
 export function localDateString(d: Date, tz: string): string {
   return dateFormatterFor(tz).format(d);
 }

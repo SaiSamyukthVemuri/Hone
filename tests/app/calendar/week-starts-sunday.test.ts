@@ -330,7 +330,7 @@ describe("DST — local midnight boundaries, never 168 fixed hours", () => {
     // and the helper must spell the end as a local midnight.
     expect(CAL_PAGE).toMatch(/calendarLoadRange\("week", weekStart, studio\.timezone\)/);
     expect(CAL_RANGE).toMatch(/addDays\(anchor, 7\)/);
-    expect(CAL_RANGE).toMatch(/utcInstantFromLocal\(endLocal, "00:00", timezone\)/);
+    expect(CAL_RANGE).toMatch(/localDayStartUtc\(endLocal, timezone\)/);
     // Any elapsed-time spelling of "a week": 168h, 7*24, 604800s, or the
     // millisecond forms those become once multiplied out.
     expect(CAL_PAGE).not.toMatch(/168|7 \* 24|604800|604_800/);
@@ -378,7 +378,7 @@ describe("calendar page wiring (source pins)", () => {
   it("the fetch range is local midnight on weekStart → weekStart + 7", () => {
     // Through the shared helper (also used by the change probe), which spells both ends as local midnights.
     expect(CAL_PAGE).toMatch(/calendarLoadRange\("week", weekStart, studio\.timezone\)/);
-    expect(CAL_RANGE).toMatch(/utcInstantFromLocal\(anchor, "00:00", timezone\)/);
+    expect(CAL_RANGE).toMatch(/localDayStartUtc\(anchor, timezone\)/);
     expect(CAL_RANGE).toMatch(/addDays\(anchor, 7\)/);
     // Never a fixed elapsed-hours week.
     expect(CAL_PAGE).not.toMatch(/168|7 \* 24|604800/);

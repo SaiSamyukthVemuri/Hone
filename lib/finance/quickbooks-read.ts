@@ -2,7 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { localDateString, utcInstantFromLocal } from "@/lib/booking/tz";
+import { localDateString, localDayStartUtc } from "@/lib/booking/tz";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { createClient } from "@/lib/supabase/server";
@@ -33,8 +33,8 @@ export async function loadQuickbooksExport(
   const failed = { access: "granted", ok: false, reason: "read_failed" } as const;
 
   const supabase = supabaseClient ?? (await createClient());
-  const startUtc = utcInstantFromLocal(range.startLocal, "00:00", studio.timezone).toISOString();
-  const endUtc = utcInstantFromLocal(range.endLocalExclusive, "00:00", studio.timezone).toISOString();
+  const startUtc = localDayStartUtc(range.startLocal, studio.timezone).toISOString();
+  const endUtc = localDayStartUtc(range.endLocalExclusive, studio.timezone).toISOString();
 
   const appts = await readAppointmentsKeyset(supabase, studio.id, { startUtc, endUtc });
   if (!appts.ok) return appts.reason === "too_many_appointments" ? { access: "granted", ok: false, reason: "too_many_appointments" } : failed;
