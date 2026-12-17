@@ -45,7 +45,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-const events = () => errors.mock.calls.map(([line]) => (JSON.parse(String(line)) as { event: string }).event);
+const events = () => errors.mock.calls.map(([line]: unknown[]) => (JSON.parse(String(line)) as { event: string }).event);
 
 describe("billing webhook when Stripe no longer has the object", () => {
   it("answers 200 so Stripe stops retrying, and logs billing_webhook_object_missing for monitoring", async () => {
