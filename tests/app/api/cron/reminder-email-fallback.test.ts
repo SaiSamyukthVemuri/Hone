@@ -35,6 +35,7 @@ const h = vi.hoisted(() => {
     rpcs: [] as string[],
     due24: null as string | null,
     lostClaims: new Set<string>(),
+    forceQuietSkip: false,
     freshClient,
   };
   const APPT = {
@@ -203,6 +204,14 @@ vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
     checkpoint: async () => null, renew: async () => true, save: async () => true, release: async () => undefined,
   }) };
 });
+vi.mock("@/lib/sms/reminder-quiet-hours", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/sms/reminder-quiet-hours")>();
+  return {
+    ...actual,
+    decideReminderSend: (...args: Parameters<typeof actual.decideReminderSend>) =>
+      h.state.forceQuietSkip ? { action: "skip" as const, reason: "no_allowed_time_left" as const, log: false, plan: null } : actual.decideReminderSend(...args),
+  };
+});
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => h.admin }));
 vi.mock("@/lib/email/reminder-authority-mode", () => ({ detectReminderAuthorityMode: async () => "legacy" }));
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
@@ -267,6 +276,8 @@ beforeEach(() => {
   s.rpcs = [];
   s.due24 = null;
   s.lostClaims = new Set();
+  s.forceQuietSkip = false;
+  h.APPT.sms_reminder_24h_send_attempts = 0;
   h.APPT.studio.reminder_24h_email_fallback = true;
   fetchMock = vi.fn(() =>
     Promise.resolve(new Response(JSON.stringify({ sid: `SM${"3c".repeat(16)}` }), { status: 201 })),
@@ -372,6 +383,30 @@ describe("Codex findings on #2330", () => {
     await run();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     h.state.client.sms_opted_out_at = "2026-10-08T17:30:00.000Z";
+    await run();
+    expect(h.state.emailSends).toEqual([]);
+  });
+});
+
+describe("Codex finding: a text the provider was already asked about", () => {
+  it("quiet-hours expiry after an earlier provider attempt releases no email", async () => {
+    h.APPT.sms_reminder_24h_send_attempts = 1;
+    h.state.forceQuietSkip = true;
+    await run();
+    expect(h.state.due24).toBeNull();
+    expect(h.state.emailSends).toEqual([]);
+  });
+
+  it("control: quiet-hours expiry with no earlier attempt hands over to email", async () => {
+    h.state.forceQuietSkip = true;
+    await run();
+    expect(h.state.due24).not.toBeNull();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+
+  it("an opt-out after the provider refused an earlier text releases no email", async () => {
+    h.APPT.sms_reminder_24h_send_attempts = 1;
+    h.state.client.sms_opted_out_at = "2026-10-08T16:00:00.000Z";
     await run();
     expect(h.state.emailSends).toEqual([]);
   });
