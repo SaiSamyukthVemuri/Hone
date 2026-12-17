@@ -74,3 +74,18 @@ describe("PD-P7B-01: all cautions reach the dashboard row", () => {
     expect(out).toContain("+1 more caution<");
   });
 });
+
+describe("PD-P7B-01: the extra cautions are reachable on a row that opens the appointment", () => {
+  it("the disclosure sits above the row's full-size appointment link and only as wide as its content", async () => {
+    const { RowSafetyLines } = await import("@/app/(app)/dashboard/row-safety-lines");
+    const html = renderToStaticMarkup(createElement(RowSafetyLines, {
+      pinnedNotes: null, unavailable: false, caution: "Latex allergy", cautionSource: null,
+      moreCautions: ["Pacemaker"], lastTreatment: null,
+    }));
+    const details = html.match(/<details[^>]*data-testid="today-row-more-cautions"[^>]*>/)?.[0] ?? "";
+    const cls = details.match(/class="([^"]*)"/)?.[1].split(/\s+/) ?? [];
+    expect(cls).toEqual(expect.arrayContaining(["relative", "z-10", "w-fit", "max-w-full"]));
+    const summary = html.match(/<summary[^>]*class="([^"]*)"/)?.[1].split(/\s+/) ?? [];
+    expect(summary).toEqual(expect.arrayContaining(["min-h-11", "pointer-fine:min-h-0"]));
+  });
+});
