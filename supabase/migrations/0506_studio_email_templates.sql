@@ -149,7 +149,7 @@ begin
   if p_settings is null then raise exception 'Branding needs settings' using errcode = '23502'; end if;
   select * into v_old from public.studio_email_branding where studio_id = p_studio_id for update;
   if p_expected_revision is distinct from coalesce(v_old.revision, 0) then
-    raise exception 'Branding changed. Refresh and try again' using errcode = '40001';
+    raise exception 'Branding changed. Refresh and try again' using errcode = 'HN409';
   end if;
   insert into public.studio_email_branding (studio_id, revision, settings, draft_settings, draft_logo_path, updated_by)
   values (p_studio_id, 1, '{}'::jsonb, p_settings, p_logo_path, auth.uid())
@@ -169,7 +169,7 @@ declare v_row public.studio_email_branding;
 begin
   select * into v_row from public.studio_email_branding where studio_id = p_studio_id for update;
   if p_expected_revision is distinct from coalesce(v_row.revision, 0) then
-    raise exception 'Branding changed. Refresh and try again' using errcode = '40001';
+    raise exception 'Branding changed. Refresh and try again' using errcode = 'HN409';
   end if;
   if v_row.studio_id is null or v_row.draft_settings is null then return false; end if;
   if p_publish then
@@ -203,7 +203,7 @@ begin
     where studio_id = p_studio_id and template_key = p_template_key and state = 'published';
   if p_expected_draft_version is distinct from coalesce(v_draft.version, 0)
      or p_expected_published_version is distinct from coalesce(v_published, 0) then
-    raise exception 'This template changed. Refresh and try again' using errcode = '40001';
+    raise exception 'This template changed. Refresh and try again' using errcode = 'HN409';
   end if;
   v_next := public.email_template_next_version(p_studio_id, p_template_key);
   if v_draft.id is not null then
@@ -231,9 +231,9 @@ begin
   if p_expected_draft_version > 0 then
     delete from public.studio_email_template_versions
      where studio_id = p_studio_id and template_key = p_template_key and state = 'draft' and version = p_expected_draft_version;
-    if not found then raise exception 'This template changed. Refresh and try again' using errcode = '40001'; end if;
+    if not found then raise exception 'This template changed. Refresh and try again' using errcode = 'HN409'; end if;
   elsif not v_branding then
-    raise exception 'There is no draft to discard' using errcode = '40001';
+    raise exception 'There is no draft to discard' using errcode = 'HN409';
   end if;
 end;
 $$;
@@ -246,7 +246,7 @@ begin
   select version into v_published from public.studio_email_template_versions
     where studio_id = p_studio_id and template_key = p_template_key and state = 'published';
   if p_expected_published_version is distinct from coalesce(v_published, 0) then
-    raise exception 'This template changed. Refresh and try again' using errcode = '40001';
+    raise exception 'This template changed. Refresh and try again' using errcode = 'HN409';
   end if;
   update public.studio_email_template_versions set state = 'superseded'
    where studio_id = p_studio_id and template_key = p_template_key and state = 'published';
@@ -268,9 +268,9 @@ begin
     update public.studio_email_template_versions set state = 'published', published_at = now(), published_by = auth.uid()
      where studio_id = p_studio_id and template_key = p_template_key and state = 'draft' and version = p_expected_draft_version
     returning * into v_row;
-    if v_row.id is null then raise exception 'This template changed. Refresh and try again' using errcode = '40001'; end if;
+    if v_row.id is null then raise exception 'This template changed. Refresh and try again' using errcode = 'HN409'; end if;
   elsif not v_branding then
-    raise exception 'There is nothing to publish' using errcode = '40001';
+    raise exception 'There is nothing to publish' using errcode = 'HN409';
   end if;
   return v_row;
 end;
