@@ -97,10 +97,13 @@ describe("Settings > Messages > Email templates", () => {
     expect(html).not.toContain("u-gone");
   });
 
-  it("says under the tabs what each email is for, and that missed-appointment emails are not sent yet", async () => {
+  it("one grouped picker chooses the email and says what it is for, and that missed-appointment emails are not sent yet", async () => {
     const html = renderToStaticMarkup((await resolve(await Page({ searchParams: Promise.resolve({ template: "appointment_missed" }) }))) as ReactElement);
     expect(store.loadTemplateState).toHaveBeenCalledWith("s-1", "appointment_missed");
     expect(html).toContain("Hone doesn&#x27;t send it yet");
+    expect(html).toContain('<label for="email-template-picker"');
+    for (const g of ["Booking", "Waitlist", "Forms", "Portal"]) expect(html).toContain(`<optgroup label="${g}">`);
+    expect(html).toMatch(/<option value="appointment_missed" selected="">Missed appointment<\/option>/);
   });
 
   it("an unknown template falls back to the reminder", async () => {

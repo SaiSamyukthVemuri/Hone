@@ -25,6 +25,7 @@ import {
   type EditorResult,
 } from "./editor-actions";
 import { sendTestEmailAction, type SendTestResult } from "./actions";
+import { TemplatePicker } from "./TemplatePicker";
 import { removeEmailLogoAction, uploadEmailLogoAction, type LogoResult } from "./logo-actions";
 
 const SECTION_LABELS: Record<SectionKind, string> = {
@@ -180,6 +181,7 @@ let nextTextId = 0;
 
 export function TemplateEditor(props: {
   templateKey: TemplateKey;
+  path: string;
   initialContent: TemplateContent;
   draftVersion: number;
   publishedVersion: number;
@@ -342,6 +344,7 @@ export function TemplateEditor(props: {
     <FocusContext.Provider value={{ focus: (t) => (target.current = t) }}>
       <div className="grid gap-8 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-8">
         <div className="flex flex-col gap-3 self-start rounded-xl border border-line bg-surface p-5" key={fieldsVersion}>
+          <TemplatePicker value={props.templateKey} path={props.path} locked={dirty} />
           {props.unreadable && (
             <p role="alert" className="rounded-md border border-line-strong p-3 text-sm">
               Your saved version of this email couldn&apos;t be opened, so Hone&apos;s default is shown. Saving replaces it.
