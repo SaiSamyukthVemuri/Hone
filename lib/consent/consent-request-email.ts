@@ -3,6 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { NON_FINANCE_FORM_TYPES } from "@/lib/consent/queries";
+import { isMissingColumnError } from "@/lib/db/missing-column";
 import { consentRowNeedsAttention, consentRowState } from "@/lib/consent/signature-status";
 import { INTAKE_CONSENT_COLLECTED_FORM_TYPES } from "@/lib/intake/consent-forms";
 import { emailConsentRequestReference } from "@/lib/email/booking-reference";
@@ -114,6 +115,16 @@ function dateLabel(startsAt: unknown, timezone: unknown): string | null {
   }
 }
 
+const STUDIO_COLUMNS = "id, name, slug, timezone, owner_email, postcare_contact_email";
+const STUDIO_SWITCH_COLUMNS = ["client_portal_enabled", "client_cancellation_enabled", "client_reschedule_enabled", "studio_managed_appointments"];
+
+// Constraint: a self-service switch column may not exist yet; a missing switch keeps its default.
+async function readStudio(admin: ConsentRequestDeps["admin"], studioId: string): Promise<Record<string, unknown> | null> {
+  const full = await admin.from("studios").select(`${STUDIO_COLUMNS}, ${STUDIO_SWITCH_COLUMNS.join(", ")}`).eq("id", studioId).maybeSingle();
+  if (!full.error || !STUDIO_SWITCH_COLUMNS.some((c) => isMissingColumnError(full.error as { code?: string; message?: string }, c))) return one(full);
+  return one(await admin.from("studios").select(STUDIO_COLUMNS).eq("id", studioId).maybeSingle());
+}
+
 export async function requestConsentSignatures(
   input: ConsentRequestInput,
   deps: ConsentRequestDeps,
@@ -128,10 +139,7 @@ export async function requestConsentSignatures(
   let forms: NeedForm[];
   let intake: Record<string, unknown> | null;
   try {
-    // Constraint: read every column; a self-service switch column may not exist yet (missing = default).
-    studio = one(await admin.from("studios")
-      .select("*")
-      .eq("id", studioId).maybeSingle());
+    studio = await readStudio(admin, studioId);
     client = one(await admin.from("clients").select("id, email, archived_at")
       .eq("studio_id", studioId).eq("id", clientId).maybeSingle());
     if (!studio || !client) return { outcome: "client_not_found" };

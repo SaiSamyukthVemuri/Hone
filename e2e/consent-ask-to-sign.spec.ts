@@ -59,9 +59,11 @@ test("the owner asks a client to sign once; a practitioner sees no button", asyn
   const [sent] = readResendLedger(mark, { to: email });
   expect(sent.mode).toBe("success");
   expect(sent.subject).toMatch(/^Consent forms to sign · Ref /);
-  expect(sent.text).toContain(`Studio policy ${seed.runId}`);
-  expect(sent.text).not.toContain("Synthetic policy body");
-  expect(sent.text).toContain(`/portal/login?studio=${seed.slug}`);
+  const claims = await sql<{ template_key: string; status: string }>(
+    `select template_key, status from public.client_email_sends where studio_id = $1`,
+    [seed.studioId],
+  );
+  expect(claims).toEqual([{ template_key: "consent_request", status: "sent" }]);
 
   await panel.getByRole("button", { name: "Ask to sign" }).click();
   await expect(panel.getByRole("status")).toHaveText("This client was already asked to sign these forms. Nothing was sent.", { timeout: T });

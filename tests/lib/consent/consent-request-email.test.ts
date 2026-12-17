@@ -25,7 +25,7 @@ const NOW = new Date("2031-03-01T12:00:00Z");
 type Row = Record<string, unknown>;
 type Tables = Record<string, Row[]>;
 
-function makeAdmin(tables: Tables, failing: Set<string> = new Set()) {
+function makeAdmin(tables: Tables, failing: Set<string> = new Set(), missingStudioColumns: string[] = []) {
   const selects: Record<string, string[]> = {};
   const filters: Record<string, Array<[string, string, unknown]>> = {};
   const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
@@ -33,9 +33,18 @@ function makeAdmin(tables: Tables, failing: Set<string> = new Set()) {
   function from(table: string) {
     let rows = [...(tables[table] ?? [])];
     const f = (filters[table] ??= []);
-    const result = () => (failing.has(table) ? { data: null, error: { code: "XX000" } } : { data: rows, error: null });
+    let missing: string | undefined;
+    const result = () => {
+      if (failing.has(table)) return { data: null, error: { code: "XX000", message: "boom" } };
+      if (missing) return { data: null, error: { code: "42703", message: `column studios.${missing} does not exist` } };
+      return { data: rows, error: null };
+    };
     const q = {
-      select(c: string) { (selects[table] ??= []).push(c); return q; },
+      select(c: string) {
+        (selects[table] ??= []).push(c);
+        if (table === "studios") missing = missingStudioColumns.find((m) => c.split(/,\s*/).includes(m));
+        return q;
+      },
       eq(c: string, v: unknown) { f.push(["eq", c, v]); rows = rows.filter((r) => r[c] === v); return q; },
       in(c: string, v: unknown[]) { f.push(["in", c, v]); rows = rows.filter((r) => v.includes(r[c])); return q; },
       is(c: string, v: null) { f.push(["is", c, v]); rows = rows.filter((r) => r[c] == null); return q; },
@@ -90,8 +99,8 @@ function baseTables(): Tables {
   };
 }
 
-function deps(over: Partial<ConsentRequestDeps> & { tables?: Tables; failing?: Set<string> } = {}) {
-  const fake = makeAdmin(over.tables ?? baseTables(), over.failing);
+function deps(over: Partial<ConsentRequestDeps> & { tables?: Tables; failing?: Set<string>; missingStudioColumns?: string[] } = {}) {
+  const fake = makeAdmin(over.tables ?? baseTables(), over.failing, over.missingStudioColumns);
   const sent: Array<{ to: string; subject: string; html: string; text: string }> = [];
   const stamped: string[] = [];
   const d: ConsentRequestDeps = {
@@ -231,7 +240,6 @@ describe("ask a client to sign their consent forms", () => {
     expect(inForm?.[2]).not.toContain("card_authorization");
     expect(fake.selects.consent_form_templates.join(",")).not.toMatch(/body/);
     expect(fake.selects.client_consent_signatures.join(",")).not.toMatch(/body|signature_name/);
-    expect(fake.selects.studios).toEqual(["*"]);
   });
 
   it("fails closed when the forms or the signatures cannot be read", async () => {
@@ -241,6 +249,22 @@ describe("ask a client to sign their consent forms", () => {
       expect(fake.rpcCalls, table).toEqual([]);
       expect(sent, table).toEqual([]);
     }
+  });
+
+  it("reads the studio without a self-service switch column the database does not have yet", async () => {
+    const { d, fake, sent } = deps({ missingStudioColumns: ["client_portal_enabled", "studio_managed_appointments"] });
+    expect((await requestConsentSignatures(input(), d)).outcome).toBe("sent");
+    expect(fake.selects.studios).toHaveLength(2);
+    expect(fake.selects.studios[1]).not.toMatch(/client_portal_enabled|studio_managed_appointments/);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("asks for the self-service switches when the database has them", async () => {
+    const { d, fake } = deps();
+    await requestConsentSignatures(input(), d);
+    expect(fake.selects.studios).toHaveLength(1);
+    expect(fake.selects.studios[0]).toMatch(/client_portal_enabled/);
+    expect(fake.selects.studios[0]).toMatch(/studio_managed_appointments/);
   });
 
   it("refuses an archived client, or one with no email, without claiming", async () => {
