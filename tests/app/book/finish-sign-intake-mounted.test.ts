@@ -300,7 +300,7 @@ it("explains why it asks for a signature when a form is still owed at the review
       consents: [{ id: "t1", title: "Treatment consent", body: "Synthetic text.", templateHash: "h1" }], policy: null,
     })));
     expect(host.querySelector("#finish-signature")).not.toBeNull();
-    expect(host.querySelector("#finish-signature-hint")?.textContent).toMatch(/changed|not signed/i);
+    expect(host.querySelector("#finish-signature-hint")?.textContent).toMatch(/after your intake/i);
   } finally {
     await act(async () => root.unmount());
     host.remove();
