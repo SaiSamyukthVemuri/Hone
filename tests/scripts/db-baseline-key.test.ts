@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, utimesSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { computeKey, entryDir, lookup } from "../../scripts/db-baseline/key.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 let root: string;
 let migrations: string;
 let seed: string;
@@ -12,7 +12,7 @@ let allowedFile: string;
 let cache: string;
 const inputs = () => ({ migrationsDir: migrations, seedFile: seed, sqlFile, allowedFile });
 beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), "hone-baseline-key-"));
+  root = makeTmpDir("hone-baseline-key-");
   migrations = path.join(root, "migrations");
   cache = path.join(root, "cache");
   mkdirSync(migrations);

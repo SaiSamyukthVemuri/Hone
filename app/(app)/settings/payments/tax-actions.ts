@@ -75,7 +75,7 @@ type Refusal = { error: string; fix?: "country" };
 
 type SetupChoice = { service_id: string; choice: "exempt" | "named_tax"; studio_tax_id: string | null };
 
-async function confirmSetup(studioId: string, version: number, registration: string, choices: SetupChoice[], client: Supabase): Promise<Refusal | null> {
+async function confirmTaxSetup(studioId: string, version: number, registration: string, choices: SetupChoice[], client: Supabase): Promise<Refusal | null> {
   try {
     const { data, error } = await client.rpc("confirm_studio_tax_setup", {
       p_studio_id: studioId, p_expected_version: version, p_choices: choices,
@@ -250,7 +250,7 @@ export async function enableTaxesFromSetupAction(input: { draft: unknown; versio
     ref === EXEMPT
       ? { service_id: serviceId, choice: "exempt", studio_tax_id: null }
       : { service_id: serviceId, choice: "named_tax", studio_tax_id: created[ref] ?? ref });
-  const refused = await confirmSetup(studio.id, input.version, draft.registration.trim(), choices, supabase);
+  const refused = await confirmTaxSetup(studio.id, input.version, draft.registration.trim(), choices, supabase);
   if (refused) return refuse(refused.error, refused.fix);
   revalidatePath("/settings/payments/taxes");
   return { ok: true };

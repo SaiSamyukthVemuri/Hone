@@ -29,6 +29,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/appointment-settlement-actions.ts": {
     recordAppointmentSettlementAction: "staff",
     waiveAppointmentFeeAction: "staff",
+    finishVisitAndWaiveFeeAction: "owner(self)",
     supersedeAppointmentSettlementAction: "staff",
   },
   // HON-123 / HON-122. Every action takes its studio and person from the signed-in session through ONE helper that returns null unless the practitioner is

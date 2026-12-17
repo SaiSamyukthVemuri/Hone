@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const SCRIPT = path.resolve(__dirname, "../../scripts/verify-changed.mjs");
 const scratch: string[] = [];
 afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 function run(units: number, gates: number, plan = false, titleUnits = units) {
-  const dir = mkdtempSync(path.join(tmpdir(), "hone-verify-payment-"));
+  const dir = makeTmpDir("hone-verify-payment-");
   scratch.push(dir);
   const trace = path.join(dir, "trace");
   const executable = (name: string, body: string) => {
