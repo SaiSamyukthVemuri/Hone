@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { StudioDefaultMachineForm } from "@/components/machines/studio-default-machine-form";
+import { StudioDefaultMachineForm, type SaveDefaultMachine } from "@/components/machines/studio-default-machine-form";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement;
@@ -12,7 +12,7 @@ afterEach(() => {
   host.remove();
 });
 const units = [{ deviceId: "u1", displayName: "Room 1 Senior" }, { deviceId: "u2", displayName: "Room 2 Senior" }];
-async function mount(initial: string | null, save = vi.fn(async () => ({ ok: true as const }))) {
+async function mount(initial: string | null, save: ReturnType<typeof vi.fn<SaveDefaultMachine>> = vi.fn<SaveDefaultMachine>(async () => ({ ok: true }))) {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   await act(async () => root.render(createElement(StudioDefaultMachineForm, { units, initial, save })));
@@ -43,7 +43,7 @@ describe("Settings → Machines: the studio's default machine", () => {
   });
 
   it("a refused save keeps the old mark and says why", async () => {
-    await mount("u2", vi.fn(async () => ({ ok: false as const, error: "That machine is retired or no longer registered. Nothing was changed." })));
+    await mount("u2", vi.fn<SaveDefaultMachine>(async () => ({ ok: false, error: "That machine is retired or no longer registered. Nothing was changed." })));
     await choose("u1");
     await submit();
     expect(host.querySelector('[role="alert"]')!.textContent).toContain("retired");
