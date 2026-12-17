@@ -3,7 +3,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import { loadQuickbooksExport, type QuickbooksExport } from "@/lib/finance/quickbooks-read";
-import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, adminTx, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
@@ -55,6 +55,12 @@ beforeAll(async () => {
       requested_by_practitioner_id, requested_at, confirmed_by_practitioner_id, confirmed_at)
     values ($1,$2,$3,3000,'cad','payment_reversal','Synthetic partial refund','succeeded',gen_random_uuid(),$4,'2026-12-16T03:00:00Z',$4,'2026-12-16T03:00:00Z')`,
     [S.studioId, appt, paid, S.practitionerId]);
+  // The guard triggers stamp these times with now() on insert, so backdate them with triggers off.
+  await adminTx(async (q) => {
+    await q("set local session_replication_role = replica");
+    await q(`update public.visit_external_payments set recorded_at = '2026-11-20T16:05:00Z', confirmed_at = '2026-11-20T16:05:00Z' where id = $1`, [paid]);
+    await q(`update public.payment_refunds set requested_at = '2026-12-16T03:00:00Z', confirmed_at = '2026-12-16T03:00:00Z' where external_payment_id = $1`, [paid]);
+  });
 });
 afterAll(async () => { await closePool(); });
 
