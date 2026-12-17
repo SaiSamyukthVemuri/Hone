@@ -175,6 +175,25 @@ describe("the /signup page", () => {
     await expect(page()).rejects.toThrow("redirect /no-access?plan=solo");
   });
 
+  it("offers a signed-in listed buyer with no plan both plans while public signup is off, never the empty /pricing", async () => {
+    h.user.mockResolvedValue({ data: { user: { id: "u1", email: buyer } } });
+    const html = await page({});
+    expect(html).toContain('href="/signup?plan=solo"');
+    expect(html).toContain('href="/signup?plan=studio"');
+  });
+
+  it("offers the same choice to a listed buyer who already owns a studio", async () => {
+    h.user.mockResolvedValue({ data: { user: { id: "u1", email: buyer } } });
+    h.memberships.mockResolvedValue([{ studio_id: "s1", role: "owner", studio_name: "Example" }]);
+    expect(await page({})).toContain('href="/signup?plan=studio"');
+  });
+
+  it("still sends a signed-in user with no plan to /pricing once public signup is on", async () => {
+    vi.stubEnv(FLAG, "true");
+    h.user.mockResolvedValue({ data: { user: { id: "u1", email: buyer } } });
+    await expect(page({})).rejects.toThrow("redirect /pricing");
+  });
+
   it("is a 404 for a signed-in unlisted user, exactly as today", async () => {
     h.user.mockResolvedValue({ data: { user: { id: "u2", email: "other@example.test" } } });
     await expect(page()).rejects.toThrow("404");
