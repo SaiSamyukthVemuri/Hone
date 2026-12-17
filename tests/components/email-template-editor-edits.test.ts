@@ -38,12 +38,14 @@ function mount() {
     createRoot(host).render(
       createElement(TemplateEditor, {
         templateKey: "appointment_reminder",
+        path: "/settings/messages/email-templates",
         initialContent: TEMPLATES.appointment_reminder.defaultContent(),
         draftVersion: 0,
         publishedVersion: 0,
         publishedIsDefault: true,
         unreadable: false,
         history: [],
+        brandingHistory: [],
         brandingRevision: 0,
         brandingHasDraft: false,
         initialBranding: {},
