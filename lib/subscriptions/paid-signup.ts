@@ -104,7 +104,7 @@ export async function acceptBillingInvoice(
   const unrecognized = !plan ? "unrecognized_price" : invoice.currency !== "usd" ? "unrecognized_currency"
     : invoice.total !== PLANS[plan].unitAmount ? "unrecognized_amount" : null;
   if (unrecognized) {
-    // Collected money Hone cannot apply leaves no row anywhere, so the stored alert is the only record.
+    // Constraint: collected money Hone cannot apply leaves no row, so the stored alert is its only record.
     if (invoice.status !== "paid" || !(invoice.collected > 0) || !reportUnrecognized) return 200;
     const stored = await reportUnrecognized({
       event: "paid_invoice_unrecognized_for_operator",
