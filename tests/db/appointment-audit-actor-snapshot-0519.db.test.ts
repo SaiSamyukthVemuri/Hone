@@ -142,6 +142,10 @@ describe("0519 privacy: stored names follow the existing permissions", () => {
       [f.studioId, [f.appointmentId]]));
     const asMember = await read(f.memberUserId);
     expect(asMember.rows).toEqual([{ audit_id: member.id, actor_display_name: "Member Then" }]);
+    const deskUserId = randomUUID();
+    await adminQuery("insert into auth.users (id, email) values ($1, $2)", [deskUserId, `s0519-desk-${deskUserId.slice(0, 8)}@harness.local`]);
+    await adminQuery("update public.studio_receptionists set user_id = $2 where id = $1", [f.deskId, deskUserId]);
+    expect((await read(deskUserId)).rows, "a signed-in receptionist is not a studio member and gets nothing").toEqual([]);
     const asOwner = await read(f.ownerUserId);
     expect(asOwner.rows).toEqual([
       { audit_id: desk.id, actor_display_name: "Desk Then" },

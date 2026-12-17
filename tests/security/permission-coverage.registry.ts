@@ -896,6 +896,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   appointment_sale_tax_rate: "--sD",
   create_taxed_session_charge_attempt: "--sD",
   studio_tax_active: "--sD",
+  appointment_audit_actor_names: "-u-D",
   confirm_studio_tax_collection: "-u-D",
   set_studio_tax_collection: "-u-D",
   create_studio_tax: "-u-D",

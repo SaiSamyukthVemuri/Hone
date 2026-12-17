@@ -181,6 +181,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     appointment_audit: 1,
     practitioners: 3,
     studio_receptionists: 1,
+    "rpc/appointment_audit_actor_names": 1, // 0519: the staff names stored at the time
     treatment_goals: 1,
     treatment_images: 1,
     payment_charge_attempts: 1,
