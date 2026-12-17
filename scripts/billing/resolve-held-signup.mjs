@@ -161,7 +161,6 @@ async function readRefundedCollection(stripe, binding, invoice, payment) {
     collected: payment.amount_paid, refunds };
 }
 
-// Each collected payment on every invoice of the subscription must be refunded in full by succeeded refunds.
 export async function readReleasePayments(stripe, binding) {
   const evidence = [];
   for await (const invoice of completePages((cursor) => stripe.invoices.list({ subscription: binding.subscription, limit: 100, ...cursor }))) {
