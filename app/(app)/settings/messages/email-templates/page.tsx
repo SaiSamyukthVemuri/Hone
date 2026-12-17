@@ -58,6 +58,7 @@ export default async function EmailTemplatesPage({ searchParams }: { searchParam
         unreadable={state.unreadable}
         history={state.history}
         brandingRevision={branding.revision}
+        brandingHasDraft={branding.hasDraft}
         initialBranding={branding.branding}
         logoUrl={logoPublicUrl(branding.logoPath)}
         studio={{ name: studio.name, timezone: studio.timezone, address: appointmentEmailAddress(studio), contactEmail: studioClientContactEmail(studio) }}

@@ -4,7 +4,7 @@ import { parseBranding, parseTemplateContent } from "@/lib/email/render/parse";
 import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
 import type { BrandingOverrides, TemplateContent } from "@/lib/email/render/types";
 
-export type StoredBranding = { revision: number; branding: BrandingOverrides; logoPath: string | null };
+export type StoredBranding = { revision: number; branding: BrandingOverrides; logoPath: string | null; hasDraft: boolean };
 
 export type TemplateVersionSummary = {
   id: string;
@@ -49,12 +49,18 @@ export async function loadStudioBranding(studioId: string): Promise<StoredBrandi
   const db = await createClient();
   const { data, error } = await db
     .from("studio_email_branding")
-    .select("revision, settings, logo_path")
+    .select("revision, settings, logo_path, draft_settings, draft_logo_path")
     .eq("studio_id", studioId)
     .maybeSingle();
   if (error) throw new Error("email branding read failed");
-  if (!data) return { revision: 0, branding: {}, logoPath: null };
-  return { revision: Number(data.revision), branding: parseBranding(data.settings) ?? {}, logoPath: data.logo_path ?? null };
+  if (!data) return { revision: 0, branding: {}, logoPath: null, hasDraft: false };
+  const hasDraft = data.draft_settings != null;
+  return {
+    revision: Number(data.revision),
+    branding: parseBranding(hasDraft ? data.draft_settings : data.settings) ?? {},
+    logoPath: (hasDraft ? data.draft_logo_path : data.logo_path) ?? null,
+    hasDraft,
+  };
 }
 
 export async function loadTemplateState(studioId: string, templateKey: TemplateKey): Promise<TemplateState> {

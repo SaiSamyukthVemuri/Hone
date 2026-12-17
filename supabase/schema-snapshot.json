@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0506_studio_email_templates.sql",
-    "sha256": "3566f275e164d030f482516418be9b726338275f83a0603c5f49dcfffa3f1a0e"
+    "sha256": "ffa34539c9769db3461251b0a6464c6fa33d0cb0d00fa49617c85284342c13b3"
   },
   "public": {
     "tables": [
@@ -121,6 +121,7 @@
       "studio_client_id_photo_settings",
       "studio_client_id_photo_switch_log",
       "studio_email_branding",
+      "studio_email_branding_versions",
       "studio_email_template_versions",
       "studio_legal_name_access",
       "studio_machine_default",
@@ -357,6 +358,7 @@
       "edit_session_started_at",
       "edit_studio_portal_presentation",
       "effective_new_client_admission",
+      "email_branding_apply_draft",
       "email_delivery_health",
       "email_outbound_messages_identity_guard",
       "email_outbound_messages_open_incident",

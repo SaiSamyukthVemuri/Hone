@@ -62,13 +62,14 @@ export async function saveBrandingAction(input: { expectedRevision: number; bran
   const branding = parseBranding(input?.branding);
   if (!version(input?.expectedRevision) || !branding) return { ok: false, reason: "invalid" };
   return write("save_studio_email_branding", async (db) => {
-    const current = await db.from("studio_email_branding").select("logo_path").eq("studio_id", studio.id).maybeSingle();
+    const current = await db.from("studio_email_branding").select("logo_path, draft_settings, draft_logo_path").eq("studio_id", studio.id).maybeSingle();
     if (current.error) return current;
+    const row = current.data as { logo_path: string | null; draft_settings: unknown; draft_logo_path: string | null } | null;
     return db.rpc("save_studio_email_branding", {
       p_studio_id: studio.id,
       p_expected_revision: input.expectedRevision,
       p_settings: branding,
-      p_logo_path: current.data?.logo_path ?? null,
+      p_logo_path: (row?.draft_settings != null ? row.draft_logo_path : row?.logo_path) ?? null,
     });
   });
 }
@@ -99,29 +100,31 @@ export async function saveTemplateDraftAction(input: {
   );
 }
 
-export async function publishTemplateDraftAction(input: { templateKey: string; draftVersion: number; publishedVersion: number }): Promise<EditorResult> {
+export async function publishTemplateDraftAction(input: { templateKey: string; draftVersion: number; publishedVersion: number; brandingRevision: number }): Promise<EditorResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return NOT_OWNER;
-  if (!isTemplateKey(input?.templateKey) || !version(input.draftVersion, 1) || !version(input.publishedVersion)) return { ok: false, reason: "invalid" };
+  if (!isTemplateKey(input?.templateKey) || !version(input.draftVersion) || !version(input.publishedVersion) || !version(input.brandingRevision)) return { ok: false, reason: "invalid" };
   return write("publish_email_template_draft", (db) =>
     db.rpc("publish_email_template_draft", {
       p_studio_id: studio.id,
       p_template_key: input.templateKey,
       p_expected_draft_version: input.draftVersion,
       p_expected_published_version: input.publishedVersion,
+      p_expected_branding_revision: input.brandingRevision,
     }),
   );
 }
 
-export async function discardTemplateDraftAction(input: { templateKey: string; draftVersion: number }): Promise<EditorResult> {
+export async function discardTemplateDraftAction(input: { templateKey: string; draftVersion: number; brandingRevision: number }): Promise<EditorResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return NOT_OWNER;
-  if (!isTemplateKey(input?.templateKey) || !version(input.draftVersion, 1)) return { ok: false, reason: "invalid" };
+  if (!isTemplateKey(input?.templateKey) || !version(input.draftVersion) || !version(input.brandingRevision)) return { ok: false, reason: "invalid" };
   return write("discard_email_template_draft", (db) =>
     db.rpc("discard_email_template_draft", {
       p_studio_id: studio.id,
       p_template_key: input.templateKey,
       p_expected_draft_version: input.draftVersion,
+      p_expected_branding_revision: input.brandingRevision,
     }),
   );
 }
