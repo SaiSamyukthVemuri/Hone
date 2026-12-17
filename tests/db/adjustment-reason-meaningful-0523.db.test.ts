@@ -278,6 +278,25 @@ describe("0523 session checkout: a changed price needs a reason in words on the 
     expect((await adminQuery(`select reference_amount_cents, adjustment_reason from public.payment_charge_attempts where id = $1`, [r.rows[0].attempt_id])).rows[0])
       .toEqual({ reference_amount_cents: null, adjustment_reason: null });
   });
+  it.each(["no_show_fee", "late_cancellation_fee"])("a %s charge attempt cannot carry a booked price or a reason", async (chargeReason) => {
+    const fee = (s: PaymentScenario, reference: number | null, reason: string | null) =>
+      adminQuery(
+        `insert into public.payment_charge_attempts (studio_id, charge_reason, client_id, appointment_id, created_by_practitioner_id,
+           amount_cents, currency, status, client_payment_method_id, card_authorization_signature_id, stripe_account_id, stripe_livemode,
+           reference_amount_cents, adjustment_reason)
+         values ($1, $5, $2, $3, $4, 5000, 'cad', 'ready', ${CARD}, ${SIGNATURE}, 'acct_test', false, $6, $7) returning id`,
+        [s.studioId, s.clientId, s.appointmentId, s.practitionerId, chargeReason, reference, reason],
+      );
+    const refused = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string; message?: string }) => `${e.code} ${e.message}`);
+    const rule = "23514 Only a session payment carries a booked price and an adjustment reason";
+    for (const [reference, reason] of [[8000, null], [null, "Loyalty discount"], [8000, "Loyalty discount"]] as const) {
+      const s = await visit();
+      expect(await refused(fee(s, reference, reason))).toBe(rule);
+      expect((await adminQuery(`select count(*)::int as n from public.payment_charge_attempts where studio_id = $1`, [s.studioId])).rows[0].n).toBe(0);
+    }
+    const control = await visit();
+    expect(await refused(fee(control, null, null))).toBe("ok");
+  });
   it("grants: the new command is service_role only and the guards run for nobody", async () => {
     const r = await adminQuery(`
       select role,
