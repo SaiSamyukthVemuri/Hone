@@ -1865,7 +1865,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     ticket: "TRUTH-01B",
     tier: 2,
     reason:
-      "Introduced by migration 0504. Hone's register of published Terms of Service and Privacy Policy versions: version, text hash, materiality, notice and effective dates. Platform publication record, not studio content.",
+      "Introduced by migration 0504. Hone's register of the published versions of its Terms of Service and privacy policy: version, text hash, materiality, notice and effective dates. Platform publication record, not studio content.",
   },
   legal_acceptances: {
     kind: "pending",
