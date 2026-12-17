@@ -46,6 +46,9 @@ const GUARDED: Array<{ file: string; fn: string }> = [
   { file: "0253_member_scoped_block_authorship.sql", fn: "member_owns_scoped_timed_block" },
   { file: "0178_practitioner_identity_boundary.sql", fn: "treatment_image_actor" },
   { file: "0131_google_calendar_dual_destination.sql", fn: "calendar_connection_outbound_ready" },
+  { file: "0435_machine_switches.sql", fn: "get_studio_machine_choices" },
+  { file: "0435_machine_switches.sql", fn: "set_studio_machine_default" },
+  { file: "0435_machine_switches.sql", fn: "set_studio_machine_model" },
 ];
 
 // The LAST definition of public.<fn> in a file, with a bare `create function` read as
