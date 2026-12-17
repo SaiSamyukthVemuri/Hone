@@ -14,6 +14,7 @@ import {
   type RepairResult,
   type AppointmentRepairState,
 } from "./appointment-repair-contract";
+import { ARCHIVED_CLIENT_BOOKING_MESSAGE, isArchivedClientBookingRefusal } from "@/lib/clients/archive-guard";
 
 const UUID_RE =
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -177,6 +178,7 @@ export async function revertAppointmentOutcomeAction(
     p_expected_status: input.expectedStatus,
     p_reason: reason,
   });
+  if (isArchivedClientBookingRefusal(error)) return { ok: false, error: ARCHIVED_CLIENT_BOOKING_MESSAGE };
   if (error) return { ok: false, error: GENERIC_FAILURE };
 
   const result = mapSentinel(data, REVERT_MESSAGES);

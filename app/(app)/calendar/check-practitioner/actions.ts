@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { ARCHIVED_CLIENT_BOOKING_MESSAGE, isArchivedClientBookingRefusal } from "@/lib/clients/archive-guard";
 
 export type CheckReassignResult = { ok: true } | { ok: false; error: string };
 
@@ -71,6 +72,7 @@ export async function reassignOpenAppointmentAction(formData: FormData): Promise
     p_allow_outside_availability: false,
   });
   if (error) {
+    if (isArchivedClientBookingRefusal(error)) return { ok: false, error: ARCHIVED_CLIENT_BOOKING_MESSAGE };
     console.error(JSON.stringify({ event: "check_practitioner_reassign_rpc_error", code: dbErrorCode(error) }));
     return { ok: false, error: "We couldn't change the practitioner. Please try again." };
   }

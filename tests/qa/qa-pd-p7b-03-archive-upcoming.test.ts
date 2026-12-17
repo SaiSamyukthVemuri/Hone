@@ -144,3 +144,25 @@ describe("PD-P7B-03: archiving waits until upcoming appointments are resolved", 
     expect(page).toMatch(/blockedNotice=\{archiveBlocked\}/);
   });
 });
+
+describe("PD-P7B-03: a long list of upcoming appointments", () => {
+  it("says there are more than the listed ones instead of a wrong count", async () => {
+    const { ArchiveClientControl } = await import("@/app/(app)/clients/[id]/edit/ArchiveClientControl");
+    const upcomingAppointments = Array.from({ length: 20 }, (_, i) => ({ id: `a${i}`, label: `Visit ${i}` }));
+    const html = renderToStaticMarkup(createElement(ArchiveClientControl, { clientId: "c", clientName: "Avery", upcomingAppointments, upcomingMore: true }));
+    expect(html).toContain("Avery has more than 20 upcoming appointments");
+    expect(html).toContain("The next 20 are listed.");
+    expect(html).not.toContain("Archive client");
+  });
+
+  it("the guard reads one row past the list limit to know there are more", async () => {
+    const { futureAppointmentsBlockingArchive, ARCHIVE_BLOCKING_LIST_LIMIT } = await import("@/lib/clients/archive-guard");
+    const rows = Array.from({ length: ARCHIVE_BLOCKING_LIST_LIMIT + 1 }, (_, i) => ({ id: `a${i}`, starts_at: "2027-01-01T00:00:00Z" }));
+    let limit = 0;
+    const chain = { select: () => chain, eq: () => chain, in: () => chain, gt: () => chain, order: () => chain, limit: async (n: number) => { limit = n; return { data: rows.slice(0, n), error: null }; } };
+    const r = await futureAppointmentsBlockingArchive({ from: () => chain } as never, "s", "c", "2026-12-17T00:00:00Z");
+    expect(limit).toBe(ARCHIVE_BLOCKING_LIST_LIMIT + 1);
+    expect(r).toMatchObject({ ok: true, more: true });
+    expect(r.ok && r.appointments).toHaveLength(ARCHIVE_BLOCKING_LIST_LIMIT);
+  });
+});

@@ -6,6 +6,7 @@ import { bookingClient, deskText, instant, validDeskId, type DeskBookingClient, 
 import { requireReceptionistWithStudio } from "@/lib/desk/guard";
 import { isUsableTimeZone } from "@/lib/desk/time";
 import { createClient } from "@/lib/supabase/server";
+import { ARCHIVED_CLIENT_BOOKING_MESSAGE, isArchivedClientBookingRefusal } from "@/lib/clients/archive-guard";
 
 const studioChanged = { ok: false, error: "Your selected studio changed. Reload the desk before continuing." } as const;
 const staleOpening = { ok: false, error: "That opening is no longer available. Search for another time." } as const;
@@ -128,6 +129,7 @@ export async function bookDeskOpeningAction(input: {
     });
     if (booked.error?.code === "23P01") return staleOpening;
     if (booked.error?.code === "42501") return { ok: false, error: refusalMessages.not_authorized };
+    if (isArchivedClientBookingRefusal(booked.error)) return { ok: false, error: ARCHIVED_CLIENT_BOOKING_MESSAGE };
     if (booked.error || !Array.isArray(booked.data) || booked.data.length !== 1) return uncertainBooking;
     const row = booked.data[0];
     if (row?.result !== "created" || !validDeskId(row.appointment_id)) {

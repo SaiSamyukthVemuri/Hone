@@ -14,6 +14,7 @@ import { utcInstantFromLocal, localTimeString } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { ARCHIVED_CLIENT_BOOKING_MESSAGE, isArchivedClientBookingRefusal } from "@/lib/clients/archive-guard";
 
 const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -327,6 +328,9 @@ export async function moveAppointmentAction(input: {
     }
     if ((error as { code?: string }).code === "HB001") {
       return { ok: false, code: "conflict", error: "That time is no longer available. Choose another time." };
+    }
+    if (isArchivedClientBookingRefusal(error)) {
+      return { ok: false, error: ARCHIVED_CLIENT_BOOKING_MESSAGE };
     }
     console.error(JSON.stringify({ event: "move_appointment_rpc_error", code: dbErrorCode(error) }));
     return { ok: false, error: "We couldn't move the appointment. Please try again." };

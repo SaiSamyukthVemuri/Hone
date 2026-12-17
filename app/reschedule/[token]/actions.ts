@@ -70,6 +70,7 @@ import {
   getTreatmentTimeContextForEmail,
 } from "@/lib/treatment-time/queries";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { isArchivedClientBookingRefusal } from "@/lib/clients/archive-guard";
 
 type RescheduleClientRow = {
   name: string;
@@ -613,6 +614,9 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
   );
 
   if (rpcErr) {
+    if (isArchivedClientBookingRefusal(rpcErr)) {
+      return { ok: false, error: "This appointment can't be changed online. Please contact the studio." };
+    }
     if (rpcErr.code === "23P01" || rpcErr.code === "HB001") {
       console.error(
         JSON.stringify({

@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0532_client_archive_upcoming_guard.sql",
-    "sha256": "9d98d0e97f1fa309687ccf0ddcbb3178caca3c28d659ab739928731b50006d6b"
+    "sha256": "923d26137d3692ec8a9873c5b83cecd3e9f25d8084d97fdf3c55cf457598cb22"
   },
   "public": {
     "tables": [
@@ -417,6 +417,7 @@
       "guard_service_practitioner_active",
       "guard_snapshot_append_only",
       "guard_treatment_reading_history_immutable",
+      "guard_upcoming_visit_client_archive",
       "handle_new_user",
       "hone_before_user_created",
       "hone_studio_name_is_reserved",
@@ -444,7 +445,6 @@
       "list_platform_rollout",
       "list_waitlist_times_feedback",
       "lock_appointment_for_command",
-      "lock_client_for_upcoming_visit",
       "lock_structural_calendar_source_mutation",
       "lock_studio_and_assert_owner",
       "log_refused_platform_rollout_attempt",

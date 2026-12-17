@@ -135,6 +135,7 @@ export default async function EditClientPage({
                 label: formatStudioDateTime(a.starts_at, studio.timezone),
               }))}
               blockedNotice={archiveBlocked}
+              upcomingMore={upcoming?.ok ? upcoming.more : false}
             />
           </>
         )}

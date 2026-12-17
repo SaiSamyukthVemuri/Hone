@@ -35,10 +35,11 @@ import { localDateString } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
+import { ARCHIVED_CLIENT_BOOKING_MESSAGE, isArchivedClientBookingRefusal } from "@/lib/clients/archive-guard";
 
 export type BookResult =
   | { ok: true; appointmentId: string }
-  | { ok: false; error: string; code?: "slot_taken" };
+  | { ok: false; error: string; code?: "slot_taken" | "client_archived" };
 
 type BookingRpcRow = {
   result: string;
@@ -166,7 +167,7 @@ export async function bookAppointmentForClientAction(
 
   const { data: client, error: clientErr } = await supabase
     .from("clients")
-    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at")
+    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at")
     .eq("id", clientId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -175,6 +176,7 @@ export async function bookAppointmentForClientAction(
     return { ok: false, error: "Could not load the client. Please try again." };
   }
   if (!client) return { ok: false, error: "Client not found." };
+  if (client.archived_at) return { ok: false, code: "client_archived", error: ARCHIVED_CLIENT_BOOKING_MESSAGE };
 
   const start = new Date(startsAt);
   if (Number.isNaN(start.getTime())) {
@@ -257,6 +259,9 @@ export async function bookAppointmentForClientAction(
         error: "This time overlaps another appointment or a block. Choose a different time.",
         code: "slot_taken",
       };
+    }
+    if (isArchivedClientBookingRefusal(rpcErr)) {
+      return { ok: false, code: "client_archived", error: ARCHIVED_CLIENT_BOOKING_MESSAGE };
     }
     logBookingDbError("book_appointment", "rpc", dbErrorCode(rpcErr));
     return { ok: false, error: "Could not create the appointment. Please try again." };

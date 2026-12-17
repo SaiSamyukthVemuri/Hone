@@ -19,12 +19,14 @@ export function ArchiveClientControl({
   upcomingAppointments = [],
   upcomingCheckFailed = false,
   blockedNotice = false,
+  upcomingMore = false,
 }: {
   clientId: string;
   clientName: string;
   upcomingAppointments?: ReadonlyArray<{ id: string; label: string }>;
   upcomingCheckFailed?: boolean;
   blockedNotice?: boolean;
+  upcomingMore?: boolean;
 }) {
   const [arming, setArming] = useState(false);
 
@@ -46,11 +48,16 @@ export function ArchiveClientControl({
       >
         <p className="min-w-0 [overflow-wrap:anywhere] font-medium">
           {blockedNotice ? "Nothing was archived. " : ""}
-          {clientName} has {one ? "an upcoming appointment" : `${upcomingAppointments.length} upcoming appointments`}.
+          {clientName} has {upcomingMore
+            ? `more than ${upcomingAppointments.length} upcoming appointments`
+            : one ? "an upcoming appointment" : `${upcomingAppointments.length} upcoming appointments`}.
         </p>
         <p className="text-xs text-amber-900/80 dark:text-amber-100/80">
-          Cancel {one ? "it" : "them"} or let {one ? "it" : "them"} pass before archiving. Reminders still go out until then.
+          Cancel {one && !upcomingMore ? "it" : "them"} or let {one && !upcomingMore ? "it" : "them"} pass before archiving. Reminders still go out until then.
         </p>
+        {upcomingMore && (
+          <p className="text-xs text-amber-900/80 dark:text-amber-100/80">The next {upcomingAppointments.length} are listed.</p>
+        )}
         <ul className="flex flex-col gap-1">
           {upcomingAppointments.map((a) => (
             <li key={a.id}>

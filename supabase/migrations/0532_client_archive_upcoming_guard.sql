@@ -1,14 +1,16 @@
 -- ORDER: apply this BEFORE the application change ships
--- 0532 (PD-P7B-03). Refuse to archive a client who still has an upcoming
--- confirmed visit, and serialize that check with a concurrent booking.
+-- 0532 (PD-P7B-03). A client with an upcoming confirmed visit cannot be
+-- archived, and an archived client cannot gain one: a new, moved or
+-- reconfirmed upcoming visit needs the client reactivated first.
 -- The client row coordinates both writes. An archive UPDATE locks the row
--- before its BEFORE ROW trigger runs. A new, moved or reconfirmed upcoming
--- visit takes FOR SHARE on the same row and holds it through commit; the
--- foreign key's KEY SHARE lock alone does not conflict with a non-key
--- archived_at update. Booking first: the archive waits, then the trigger's
--- query takes a fresh READ COMMITTED snapshot, sees the visit and refuses.
--- Archive first: the booking waits and then proceeds as before; it is not
--- refused. No existing appointment, archive marker or reminder state changes.
+-- before its BEFORE ROW trigger runs. An upcoming-visit write takes FOR SHARE
+-- on the same row and holds it through commit; the foreign key's KEY SHARE
+-- lock alone does not conflict with a non-key archived_at update. Each
+-- statement in these VOLATILE functions takes a fresh READ COMMITTED
+-- snapshot after its lock wait, so whichever write commits first is seen:
+-- booking first, the archive refuses (P7A01); archive first, the booking
+-- refuses (P7A02). Existing appointments, archive markers and reminders are
+-- not changed. Cancelling a visit and reactivating a client stay allowed.
 begin;
 set local lock_timeout = '5s';
 
@@ -33,11 +35,13 @@ begin
 end;
 $$;
 
-create or replace function public.lock_client_for_upcoming_visit()
+create or replace function public.guard_upcoming_visit_client_archive()
 returns trigger
 language plpgsql volatile security definer
 set search_path = pg_catalog, pg_temp
 as $$
+declare
+  v_archived_at timestamptz;
 begin
   if new.status <> 'confirmed' or new.starts_at <= statement_timestamp() then
     return new;
@@ -50,16 +54,20 @@ begin
   end if;
 
   -- Missing and foreign clients are left to the existing composite foreign key.
-  perform 1
+  select c.archived_at into v_archived_at
   from public.clients c
   where c.studio_id = new.studio_id and c.id = new.client_id
   for share;
+  if v_archived_at is not null then
+    raise sqlstate 'P7A02' using
+      message = 'Reactivate the client before booking an upcoming appointment';
+  end if;
   return new;
 end;
 $$;
 
 revoke all on function public.guard_client_archive_upcoming_visits() from public, anon, authenticated, service_role;
-revoke all on function public.lock_client_for_upcoming_visit() from public, anon, authenticated, service_role;
+revoke all on function public.guard_upcoming_visit_client_archive() from public, anon, authenticated, service_role;
 
 drop trigger if exists client_archive_requires_resolved_visits on public.clients;
 create trigger client_archive_requires_resolved_visits
@@ -67,9 +75,9 @@ create trigger client_archive_requires_resolved_visits
   for each row when (old.archived_at is null and new.archived_at is not null)
   execute function public.guard_client_archive_upcoming_visits();
 
-drop trigger if exists upcoming_visit_locks_client on public.appointments;
-create trigger upcoming_visit_locks_client
+drop trigger if exists upcoming_visit_requires_active_client on public.appointments;
+create trigger upcoming_visit_requires_active_client
   before insert or update of studio_id, client_id, status, starts_at on public.appointments
-  for each row execute function public.lock_client_for_upcoming_visit();
+  for each row execute function public.guard_upcoming_visit_client_archive();
 
 commit;
