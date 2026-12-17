@@ -97,7 +97,8 @@ describe("sendPostcareEmailAction: claims through the command, never directly", 
     // Re-deriving it would round microseconds away and settlement would miss
     // its own claim, so nothing would ever be recorded as sent.
     expect(ACTION_CODE).toMatch(/const claimToken = claim\.claimed_at;/);
-    expect(count(ACTION_CODE, /p_claimed_at: claimToken/g)).toBe(2);
+    expect(count(ACTION_CODE, /p_claimed_at: claimToken/g)).toBe(3);
+    expect(count(ACTION_CODE, /release_postcare_claim/g)).toBe(1);
     expect(ACTION_CODE).not.toMatch(/p_claimed_at: new Date/);
     expect(ACTION_CODE).not.toMatch(/p_claimed_at: .*toISOString/);
   });

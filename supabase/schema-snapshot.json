@@ -3,7 +3,7 @@
   "migrations": {
     "count": 324,
     "last": "0511_aftercare_per_service_and_visit.sql",
-    "sha256": "a8fb3506ecbe08d22bd86c7bd5be0f081e3a0f6d347801eab4f182674e3fdda1"
+    "sha256": "bc30ba3fd98aad7c614ac87eecbca9f86614fbcd44613f5b3216362750580f2e"
   },
   "public": {
     "tables": [
@@ -612,6 +612,7 @@
       "reject_payment_audit_mutation",
       "reject_payment_consents_mutation",
       "release_new_client_waitlist_entry",
+      "release_postcare_claim",
       "release_stripe_event_claim_with_error",
       "release_unpurchased_studio_sms_claim",
       "rematerialize_studio_reservations",
