@@ -105,7 +105,7 @@ describe("0532 archive side", () => {
       expect((await asUser(outsider.userId, (q) => q(archiveSql, archiveParams(studio)))).rowCount).toBe(0);
       await expect(asUser(member.userId, (q) => q(archiveSql, [studio.clientId, studio.studioId, member.practitionerId])))
         .rejects.toMatchObject({ code: "P7A01" });
-      await adminQuery("update public.appointments set status = 'cancelled' where id = $1", [visitId]);
+      await adminQuery("update public.appointments set status = 'cancelled', cancelled_at = now() where id = $1", [visitId]);
       expect((await asUser(studio.userId, (q) => q(archiveSql, archiveParams(studio)))).rowCount).toBe(1);
       expect((await asUser(studio.userId, (q) => q(`update public.clients set archived_at = null, archived_by = null
         where id = $1 and studio_id = $2 returning id`, [studio.clientId, studio.studioId]))).rowCount).toBe(1);
@@ -145,8 +145,8 @@ describe("0532 booking side: an archived client needs reactivation first", () =>
     expect(await clientState(studio)).toEqual({ archived: true, upcoming: 2 });
     const move = `update public.appointments set starts_at = starts_at + interval '1 hour', ends_at = ends_at + interval '1 hour' where id = $1 returning id`;
     expect(await refusal(adminQuery(move, [visitId]))).toMatchObject({ code: "P7A02" });
-    await adminQuery("update public.appointments set status = 'cancelled' where id = $1", [other]);
-    expect(await refusal(adminQuery("update public.appointments set status = 'confirmed' where id = $1", [other]))).toMatchObject({ code: "P7A02" });
+    await adminQuery("update public.appointments set status = 'cancelled', cancelled_at = now() where id = $1", [other]);
+    expect(await refusal(adminQuery("update public.appointments set status = 'confirmed', cancelled_at = null where id = $1", [other]))).toMatchObject({ code: "P7A02" });
     await adminQuery("update public.appointments set notes = 'still kept' where id = $1", [visitId]);
     await adminQuery("update public.clients set archived_at = null, archived_by = null where id = $1", [studio.clientId]);
     expect((await adminQuery(move, [visitId])).rowCount).toBe(1);
@@ -208,7 +208,7 @@ describe("0532 booking paths", () => {
     expect((await staffBook(nextWeekday(10))).rows[0].result).toBe("created");
   });
 
-  it("staff move and reassign refuse a legacy visit of an archived client", async () => {
+  it("staff move refuses a legacy visit of an archived client; reassigning it to another practitioner at the same time is allowed", async () => {
     await setup();
     const booked = (await staffBook(nextWeekday(10))).rows[0];
     expect(booked.result).toBe("created");
@@ -219,7 +219,8 @@ describe("0532 booking paths", () => {
       [booked.appointment_id, studio().studioId, owner(), target, t.starts_at, t.ends_at, start],
     );
     expect(await refusal(move(null, nextWeekday(13)))).toMatchObject({ code: "P7A02" });
-    expect(await refusal(move(P(1), new Date(t.starts_at).toISOString()))).toMatchObject({ code: "P7A02" });
+    // A reassign neither creates nor moves the visit (practitioner removal relies on it).
+    expect((await move(P(1), new Date(t.starts_at).toISOString())).rows[0].result).toBe("reassigned");
   });
 
   it("restoring a cancelled future visit refuses an archived client and changes nothing", async () => {

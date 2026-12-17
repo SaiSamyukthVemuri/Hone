@@ -57,7 +57,6 @@ const ctx = vi.hoisted(() => ({
   appt: { id: "", status: "confirmed", starts_at: "", ends_at: "", practitioner_id: "p-owner" } as Record<string, unknown> | null,
   rpc: [] as Record<string, unknown>[],
   rpcResult: "reassigned",
-  rpcError: null as null | { code: string },
   studioFilter: [] as unknown[],
   target: { id: "", active: true } as Record<string, unknown> | null,
   targetStudio: [] as unknown[],
@@ -90,7 +89,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
     rpc: async (_name: string, args: Record<string, unknown>) => {
       ctx.rpc.push(args);
-      return ctx.rpcError ? { data: null, error: ctx.rpcError } : { data: [{ result: ctx.rpcResult }], error: null };
+      return { data: [{ result: ctx.rpcResult }], error: null };
     },
   }),
 }));
@@ -100,7 +99,7 @@ const T1 = "22222222-2222-4222-8222-222222222222";
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 const future = () => new Date(Date.now() + 5 * 864e5).toISOString();
 beforeEach(() => {
-  ctx.role = "owner"; ctx.rpc.length = 0; ctx.rpcResult = "reassigned"; ctx.rpcError = null; ctx.studioFilter.length = 0; ctx.targetStudio.length = 0; ctx.target = { id: T1, active: true }; ctx.sessionCount = 0; ctx.sessionErr = null; ctx.sessionFilters.length = 0;
+  ctx.role = "owner"; ctx.rpc.length = 0; ctx.rpcResult = "reassigned"; ctx.studioFilter.length = 0; ctx.targetStudio.length = 0; ctx.target = { id: T1, active: true }; ctx.sessionCount = 0; ctx.sessionErr = null; ctx.sessionFilters.length = 0;
   ctx.appt = { id: A, status: "confirmed", starts_at: future(), ends_at: future(), practitioner_id: "p-owner" };
 });
 describe("reassignOpenAppointmentAction", () => {
@@ -113,11 +112,6 @@ describe("reassignOpenAppointmentAction", () => {
     });
     expect(ctx.rpc[0].p_new_starts_at).toBe(ctx.rpc[0].p_expected_starts_at);
     expect(ctx.studioFilter).toEqual(["studio-1"]);
-  });
-  it("an archived client's appointment cannot be reassigned until the client is reactivated (PD-P7B-03)", async () => {
-    ctx.rpcError = { code: "P7A02" };
-    expect(await reassignOpenAppointmentAction(form({ appointment_id: A, target_practitioner_id: T1 })))
-      .toEqual({ ok: false, error: "This client is archived. Reactivate them first." });
   });
   it("a practitioner is refused before any read or command", async () => {
     ctx.role = "practitioner";

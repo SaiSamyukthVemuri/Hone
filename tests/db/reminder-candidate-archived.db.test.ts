@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import { buildReminderCandidateQuery, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
 import { decideReminderSend, dueStartRanges, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
-import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, closePool, seedLegacyClientArchive, seedStudio, type SeededStudio } from "./helpers/harness";
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -36,7 +36,7 @@ beforeAll(async () => {
   B = await seedStudio("rem-arch-b");
   archivedClientId = randomUUID();
   await adminQuery(
-    `insert into public.clients (id, studio_id, name, archived_at) values ($1, $2, 'Archived', now())`,
+    `insert into public.clients (id, studio_id, name) values ($1, $2, 'Archived')`,
     [archivedClientId, A.studioId],
   );
   appt = {
@@ -45,6 +45,7 @@ beforeAll(async () => {
     other: await insertAppt(B, B.clientId, 14),
     sent: await insertAppt(A, A.clientId, 16, at(1)),
   };
+  await seedLegacyClientArchive(A.studioId, archivedClientId);
 });
 afterAll(async () => {
   await closePool();
