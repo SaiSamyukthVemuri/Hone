@@ -418,6 +418,7 @@ export function SessionPaymentPrepareCard({
       {previousTerminalAttempt && (
         <PreviousTerminalCallout
           attempt={previousTerminalAttempt}
+          nextStep={terminalNextStep({ charge: stripeForm !== null && !offerFinishWaiver, record: canOfferSettlement })}
           isOwner={isOwner}
           focusOnMount={chargeFocusAttemptId === previousTerminalAttempt.id}
         />
@@ -509,22 +510,31 @@ export function SessionPaymentPrepareCard({
   );
 }
 
+export function terminalNextStep({ charge, record }: { charge: boolean; record: boolean }): string {
+  if (charge && record) return "Charge the card again or record cash or e-transfer below.";
+  if (record) return "Record cash or e-transfer below.";
+  if (charge) return "Charge the card again below.";
+  return "No payment was taken for this visit.";
+}
+
 function PreviousTerminalCallout({
   attempt,
+  nextStep,
   isOwner,
   focusOnMount = false,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
+  nextStep: string;
   isOwner: boolean;
   focusOnMount?: boolean;
 }) {
   switch (attempt.status) {
     case "failed":
-      return <FailedPanel attempt={attempt} isOwner={isOwner} focusOnMount={focusOnMount} />;
+      return <FailedPanel attempt={attempt} nextStep={nextStep} isOwner={isOwner} focusOnMount={focusOnMount} />;
     case "cancelled":
-      return <CancelledPanel attempt={attempt} />;
+      return <CancelledPanel attempt={attempt} nextStep={nextStep} />;
     case "blocked":
-      return <BlockedAttemptPanel attempt={attempt} />;
+      return <BlockedAttemptPanel attempt={attempt} nextStep={nextStep} />;
     default:
       return null;
   }
@@ -1382,10 +1392,12 @@ function RefundSubPanel({
 
 function FailedPanel({
   attempt,
+  nextStep,
   isOwner,
   focusOnMount = false,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
+  nextStep: string;
   isOwner: boolean;
   focusOnMount?: boolean;
 }) {
@@ -1412,7 +1424,7 @@ function FailedPanel({
         }
       >
         <p className="text-xs text-neutral-600 dark:text-neutral-400">
-          Prepare a new session payment attempt to try again.
+          {nextStep}
         </p>
         <TechnicalPaymentDetails
           isOwner={isOwner}
@@ -1425,8 +1437,10 @@ function FailedPanel({
 
 function CancelledPanel({
   attempt,
+  nextStep,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
+  nextStep: string;
 }) {
   return (
     <div className="rounded-md border border-neutral-300 bg-neutral-50 p-3 text-xs text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
@@ -1436,18 +1450,17 @@ function CancelledPanel({
         {" · "}
         Prepared: <FormattedDateTime iso={attempt.createdAt} />
       </p>
-      <p className="mt-1">
-        Prepare a new session payment attempt if you need to charge this
-        session.
-      </p>
+      <p className="mt-1">{nextStep}</p>
     </div>
   );
 }
 
 function BlockedAttemptPanel({
   attempt,
+  nextStep,
 }: {
   attempt: SessionPaymentExistingAttemptSummary;
+  nextStep: string;
 }) {
   return (
     <div className="rounded-md border border-neutral-300 bg-neutral-50 p-3 text-xs text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
@@ -1457,9 +1470,7 @@ function BlockedAttemptPanel({
         {" · "}
         Prepared: <FormattedDateTime iso={attempt.createdAt} />
       </p>
-      <p className="mt-1">
-        Prepare a new session payment attempt to try again.
-      </p>
+      <p className="mt-1">{nextStep}</p>
     </div>
   );
 }

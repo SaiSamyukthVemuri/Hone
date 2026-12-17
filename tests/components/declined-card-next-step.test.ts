@@ -29,7 +29,7 @@ describe("a declined, cancelled or blocked card charge names the next step (UX-C
   });
 
   it("the parent computes the step from what it renders below the callout", () => {
-    expect(SRC).toMatch(/nextStep=\{terminalNextStep\(\{ charge: stripeForm !== null, record: canOfferSettlement \}\)\}/);
+    expect(SRC).toMatch(/nextStep=\{terminalNextStep\(\{ charge: stripeForm !== null && !offerFinishWaiver, record: canOfferSettlement \}\)\}/);
   });
 
   it("no panel gains a charge button", () => {
