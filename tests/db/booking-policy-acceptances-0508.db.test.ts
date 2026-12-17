@@ -90,6 +90,20 @@ describe("recording an acceptance with the booking", () => {
     expect(Math.abs(new Date(row.accepted_at).getTime() - Date.now())).toBeLessThan(60_000);
   });
 
+  it("keeps a legacy late-cancellation setting without fee rules, marked as not in force", async () => {
+    await adminQuery(
+      `update public.studios set late_cancel_fee_enabled = true, late_cancel_fee_mode = 'fixed', late_cancel_fee_cents = 4000 where id = $1`,
+      [B.studioId],
+    );
+    await adminQuery(`delete from public.studio_cancellation_fee_rules where studio_id = $1`, [B.studioId]);
+    const held = await hold(startsAt(2, 11));
+    expect((await confirm(held.hold_id, policyHash(CANCEL, NO_SHOW))).result).toBe("created");
+    const [row] = await records();
+    expect(row.fee_terms.late_cancel).toEqual({
+      source: "studio_setting", enabled: true, in_force: false, mode: "fixed", cents: 4000, percent_bp: null,
+    });
+  });
+
   it("records no typed name when none was given, and never a raw address", async () => {
     const held = await hold(startsAt(2, 11));
     expect((await confirm(held.hold_id, policyHash(CANCEL, NO_SHOW), "   ")).result).toBe("created");

@@ -33,12 +33,33 @@ describe("the fee terms an owner sees on a booking policy record", () => {
     ]);
   });
 
-  it("reads the single studio setting and says when a fee was off", () => {
+  it("keeps a legacy late-cancellation setting without fee rules, but never presents it as a fee in force", () => {
     expect(feeTermsLines({
       currency: null,
-      late_cancel: { source: "studio_setting", enabled: true, mode: "percent", cents: null, percent_bp: 2500 },
+      late_cancel: { source: "studio_setting", enabled: true, in_force: false, mode: "percent", cents: null, percent_bp: 2500 },
       no_show: { source: "studio_setting", enabled: false, mode: "fixed", cents: 5000, percent_bp: null },
-    })).toEqual(["Late cancellation fee: 25% of the service price", "No-show fee: off"]);
+    })).toEqual([
+      "Late cancellation fee: no cancellation fee rules were set up, so no late cancellation fee could be charged.",
+      "Not in force: the earlier studio setting of 25% of the service price",
+      "No-show fee: off",
+    ]);
+  });
+
+  it("treats a legacy late-cancellation setting as not in force even when the record does not say so", () => {
+    expect(feeTermsLines({
+      currency: "cad",
+      late_cancel: { source: "studio_setting", enabled: true, mode: "fixed", cents: 4000, percent_bp: null },
+    })).toEqual([
+      "Late cancellation fee: no cancellation fee rules were set up, so no late cancellation fee could be charged.",
+      "Not in force: the earlier studio setting of $40.00 CAD",
+    ]);
+  });
+
+  it("says a legacy late-cancellation setting that was off is off", () => {
+    expect(feeTermsLines({
+      currency: null,
+      late_cancel: { source: "studio_setting", enabled: false, in_force: false, mode: "fixed", cents: 4000, percent_bp: null },
+    })).toEqual(["Late cancellation fee: off"]);
   });
 
   it("never invents terms from a malformed record", () => {
