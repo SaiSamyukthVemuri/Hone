@@ -172,7 +172,7 @@ export function withFrozenFacts(document: ReceiptDocument, snapshot: ReceiptSnap
   }
   const business = [snapshot.studio.legalEntityName, snapshot.studio.address].filter((part): part is string => Boolean(part));
   if (business.length) rows.splice(1, 0, { label: "Business", value: business.join(", "), monospace: false });
-  if (snapshot.taxRegistration && !rows.some((row) => /registration/i.test(row.label))) {
+  if (snapshot.taxRegistration && (snapshot.taxCents ?? 0) > 0 && !rows.some((row) => /registration/i.test(row.label))) {
     rows.push({ label: "Tax registration", value: snapshot.taxRegistration, monospace: false });
   }
   if (state !== "current") rows.push({ label: "Adjustment", value: ADJUSTMENT[state], monospace: false });
