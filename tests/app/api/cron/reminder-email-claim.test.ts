@@ -440,6 +440,7 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
       expect(((await response.json()) as { reminder_24h: Record<string, number> }).reminder_24h).toMatchObject({ attempted: 8, skipped: 8 });
     } finally {
       for (const key of Object.keys(scanLimitOverride)) delete scanLimitOverride[key];
+      race.send.mockImplementation(async () => ({ ok: true }));
     }
   });
 
