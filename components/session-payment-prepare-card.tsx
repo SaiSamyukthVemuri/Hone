@@ -510,11 +510,13 @@ export function SessionPaymentPrepareCard({
   );
 }
 
+const NO_PAYMENT_TAKEN = "No payment was taken for this visit.";
+
 export function terminalNextStep({ charge, record }: { charge: boolean; record: boolean }): string {
   if (charge && record) return "Charge the card again or record cash or e-transfer below.";
   if (record) return "Record cash or e-transfer below.";
   if (charge) return "Charge the card again below.";
-  return "No payment was taken for this visit.";
+  return NO_PAYMENT_TAKEN;
 }
 
 function PreviousTerminalCallout({
@@ -662,11 +664,11 @@ function AttemptStatusPanel({
         />
       );
     case "failed":
-      return <FailedPanel attempt={attempt} isOwner={isOwner} />;
+      return <FailedPanel attempt={attempt} nextStep={NO_PAYMENT_TAKEN} isOwner={isOwner} />;
     case "cancelled":
-      return <CancelledPanel attempt={attempt} />;
+      return <CancelledPanel attempt={attempt} nextStep={NO_PAYMENT_TAKEN} />;
     case "blocked":
-      return <BlockedAttemptPanel attempt={attempt} />;
+      return <BlockedAttemptPanel attempt={attempt} nextStep={NO_PAYMENT_TAKEN} />;
     default:
       return <UnknownStatusPanel attempt={attempt} />;
   }
