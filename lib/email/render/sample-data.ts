@@ -60,6 +60,7 @@ export function sampleEmailData(input: {
       completeIntake: SAMPLE_LINK,
     },
     expiresLabel: "tomorrow at 5:00 PM",
+    refund: { amountLabel: "$30.00 CAD", originalAmountLabel: "$90.00 CAD" },
     test: false,
   };
 }
