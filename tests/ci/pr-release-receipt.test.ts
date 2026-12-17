@@ -10,7 +10,7 @@ const { checkDeployFields, declaresApplyFirst, declaresAppIndependent, ORDER_RUL
 const ROOT = path.resolve(__dirname, "../..");
 const RECORD_ONLY = /^docs\/production\//;
 const MIGRATION = /^supabase\/migrations\//;
-const KEYS = new Set(["pr", "runtime", "migrations", "release_receipt", "deploy_before_apply", "deploy_before_apply_reason", "deploy_first_compatible_proofs"]);
+const KEYS = new Set(["pr", "runtime", "migrations", "release_receipt", "deploy_before_apply", "deploy_before_apply_reason", "deploy_first_compatible_proofs", "deploy_first_rollback_order"]);
 export type Verdict = { ok: true } | { ok: false; reason: string };
 type MigrationText = (p: string) => string | null;
 export function isRecordOnly(changed: string[]): boolean {
@@ -269,6 +269,41 @@ describe("G1: PR-time pending-release receipt", () => {
         const v = checkPrReceipt(o.pr, o.migrations, t, files, () => false, { fileAt: files });
         expect(v.ok ? "ok" : v.reason, f).toBe("ok");
       }
+    });
+  });
+  describe("deploy-first: records pre-flight", () => {
+    const HEADER = "-- ORDER: deploy-first (deploy the application, then apply; the old application on this schema is NOT supported, so an application rollback after the apply runs this migration's rollback first)";
+    const M509 = "supabase/migrations/0509_one_open_intake.sql";
+    const SQL = `${HEADER}\n-- One open intake per client.\nbegin;\ncreate unique index one_open on public.client_intake_forms (client_id);\ncommit;\n`;
+    const ORDER_LINE = "Roll back 0509 with its down file before any application rollback.";
+    const df = (over: Record<string, unknown> = {}) =>
+      good({ migrations: [M509], deploy_before_apply: "deploy_first", deploy_before_apply_reason: "The new app reuses the open intake on 23505; the old app does not.", deploy_first_rollback_order: ORDER_LINE, ...over });
+    const run = (receipt: string, base: string | null = null, sql = SQL) =>
+      checkPrReceipt(7, [M509, "lib/intake/open-intake.ts"], receipt, (p) => (p === M509 ? sql : null), () => base === null, { baseText: () => base });
+    const reason = (v: Verdict) => (v.ok ? "ok" : v.reason);
+
+    it("the header is pinned and reads as deploy-first, never apply-first or app-independent", () => {
+      expect(order.DEPLOY_THEN_APPLY_HEADER).toBe(HEADER);
+      expect(order.orderClass(SQL)).toBe("deploy_first");
+      expect([declaresApplyFirst(SQL), declaresAppIndependent(SQL)]).toEqual([false, false]);
+      expect(order.orderClass(`begin;\n${HEADER}\n`)).toBe(null);
+    });
+    it("passes with the receipt value and a rollback-order line naming the version", () => {
+      expect(reason(run(df()))).toBe("ok");
+    });
+    it("refuses without the rollback-order line, or with one that does not put the rollback before the app rollback or name the version", () => {
+      expect(reason(run(df({ deploy_first_rollback_order: undefined })))).toMatch(/deploy_first_rollback_order must say that 0509/);
+      expect(reason(run(df({ deploy_first_rollback_order: "Roll the application back, then 0509." })))).toMatch(/deploy_first_rollback_order must say/);
+      expect(reason(run(df({ deploy_first_rollback_order: "Roll back the migration before any application rollback." })))).toMatch(/must say that 0509/);
+    });
+    it("refuses the header under any other receipt value, and the value or the field without the header", () => {
+      expect(reason(run(df({ deploy_before_apply: "safe", deploy_first_rollback_order: undefined })))).toMatch(/is deploy-first, so deploy_before_apply must be "deploy_first"/);
+      expect(reason(run(df(), null, "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)\nbegin;\ncommit;\n"))).toMatch(/must say so in its header/);
+      expect(reason(run(df({ deploy_before_apply: "safe" })))).toMatch(/deploy_first_rollback_order belongs only/);
+    });
+    it("only a new migration can be deploy-first", () => {
+      expect(reason(run(df(), "-- ORDER: apply this BEFORE the application change ships\nbegin;\ncommit;\n"))).toMatch(/keeps that order/);
+      expect(reason(run(df(), "begin;\ncommit;\n"))).toMatch(/only a NEW migration can be deploy-first/);
     });
   });
   describe("deploy-first-compatible: records pre-flight", () => {
