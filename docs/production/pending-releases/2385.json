@@ -1,0 +1,10 @@
+{
+  "pr": 2385,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0548_consent_signature_submission_id.sql"
+  ],
+  "release_receipt": "01-ops/2385-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The signature action writes submission_id, which 0548 adds, so 0548 is applied before the application change ships."
+}
