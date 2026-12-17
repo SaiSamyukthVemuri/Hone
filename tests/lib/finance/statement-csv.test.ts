@@ -4,7 +4,7 @@ import path from "node:path";
 import { offDocumentMoneyNotice } from "@/lib/finance/statement-directory";
 import { balanceText } from "@/lib/finance/statement-screen";
 import { CSV_BOM, STATEMENT_CSV_COLUMNS, statementCsvLine, STATEMENT_NOT_AN_INVOICE, decimalAmount, scopeLabel, statementCsv, statementCsvFileName, statementCsvLines } from "@/lib/finance/statement-csv";
-import { UNKNOWN_REASONS, UNKNOWN_REASON_COPY, buildStatementDocument, type BuildDocumentInput, type DocumentVisitInput } from "@/lib/finance/statement-document";
+import { UNKNOWN_REASONS, UNKNOWN_REASON_COPY, buildStatementDocument, paidSummaryLine, type BuildDocumentInput, type DocumentVisitInput } from "@/lib/finance/statement-document";
 const ROOT = path.resolve(__dirname, "../../..");
 let n = 0;
 const visit = (over: Partial<DocumentVisitInput> = {}): DocumentVisitInput => {
@@ -256,5 +256,25 @@ describe("the fee_state column says what the amount is (a payment-derived amount
       [],
     ].map((cand, i) => at(statementCsvLines(doc([v(cand as never)]))[HDR], "fee_state"));
     expect(labels).toEqual(["Agreed fee", "Charged", "Charged", "Fee not recorded"]);
+  });
+});
+
+describe("PD-P17-01: the Codex P2 (#1827) payment-only path keeps one meaning for each figure", () => {
+  it("$100 cash with a $40 split refund on an uncompleted booking: CSV header 100 / 40 / 60, rows sum to it, summary line says Net collected $60.00", () => {
+    const unfinished = visit({ appointmentId: "unfinished-1", eligibility: "not_completed", lines: [] });
+    const d = doc([unfinished], {
+      scope: { kind: "full_history" },
+      feeItems: [{ appointmentId: "unfinished-1", clientId: "client-SECRET-1", localDate: "2026-11-03", startsAt: "2026-11-03T15:00:00Z", reason: "uncompleted_booking_payment", feeCandidates: [], lines: [{ kind: "collected_cash", cents: 10000, source: "settlement" }, { kind: "refunded_partial", cents: 4000, source: "card" }] }],
+    } as Partial<BuildDocumentInput>);
+    const rows = statementCsvLines(d);
+    const hdr = (k: string) => rows.find((r) => r[0] === k)?.[1];
+    expect([hdr("Gross collected"), hdr("Refunded"), hdr("Net collected")]).toEqual(["100.00", "40.00", "60.00"]);
+    expect(rows.some((r) => r[0] === "Paid")).toBe(false);
+    const head = rows.findIndex((r) => r[0] === "row_type");
+    const at = (name: string) => rows[head].indexOf(name);
+    const body = rows.slice(head + 1);
+    const sum = (i: number) => body.reduce((n, r) => n + Math.round(Number(r[i] || 0) * 100), 0);
+    expect([sum(at("gross_collected")), sum(at("refunded"))]).toEqual([10000, 4000]);
+    expect(paidSummaryLine(d, (c) => `$${(c / 100).toFixed(2)}`)).toBe("Gross collected $100.00 · Refunded $40.00 · Net collected $60.00");
   });
 });
