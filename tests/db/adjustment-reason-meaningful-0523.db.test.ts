@@ -203,3 +203,92 @@ describe("0523 grants", () => {
     ]);
   });
 });
+
+// Session checkout (Sam, 17 Dec): the charge attempt carries the booked price the server resolved and the reason.
+const CARD = `(select id from public.client_payment_methods where client_id = $2 and studio_id = $1 limit 1)`;
+const SIGNATURE = `(select id from public.client_consent_signatures where client_id = $2 and studio_id = $1 order by template_version desc limit 1)`;
+const prepare = (s: PaymentScenario, subtotal: number, reference: number | null, reason: string | null) =>
+  adminQuery(
+    `select * from public.create_taxed_session_charge_attempt($1,$2,$3,$4,$5,$6,'cad',${CARD},${SIGNATURE},
+       'acct_test','cus_test','pm_test',false,'Checkout adjusted.',$7,$8)`,
+    [s.studioId, s.clientId, s.appointmentId, s.sessionId, s.practitionerId, subtotal, reference, reason],
+  ).then((r) => r.rows[0]);
+const insertAttempt = (s: PaymentScenario, amount: number, reference: number | null, reason: string | null) =>
+  adminQuery(
+    `insert into public.payment_charge_attempts (studio_id, charge_reason, client_id, appointment_id, session_id, created_by_practitioner_id,
+       amount_cents, currency, status, client_payment_method_id, card_authorization_signature_id, stripe_account_id, stripe_customer_id,
+       stripe_payment_method_id, stripe_livemode, internal_note, reference_amount_cents, adjustment_reason)
+     values ($1, 'session_payment', $2, $3, $4, $5, $6, 'cad', 'ready', ${CARD}, ${SIGNATURE}, 'acct_test', 'cus_test', 'pm_test', false,
+       'Checkout adjusted.', $7, $8) returning id, reference_amount_cents, adjustment_reason`,
+    [s.studioId, s.clientId, s.appointmentId, s.sessionId, s.practitionerId, amount, reference, reason],
+  ).then((r) => r.rows[0]);
+const sqlstate = (p: Promise<unknown>) => p.then(() => "ok", (e: { code?: string }) => e.code);
+
+describe("0523 session checkout: a changed price needs a reason in words on the charge attempt", () => {
+  it("the taxed command refuses a weak reason before writing anything", async () => {
+    for (const reason of [".", "​", "ㅤ", null]) {
+      const s = await visit();
+      expect(await prepare(s, 6000, 8000, reason)).toMatchObject({ result: "adjustment_reason_required", attempt_id: null });
+      expect((await adminQuery(`select count(*)::int as n from public.payment_charge_attempts where studio_id = $1`, [s.studioId])).rows[0].n).toBe(0);
+    }
+  });
+  it("the taxed command stores the booked price and the reason, and the audit note as given", async () => {
+    const s = await visit();
+    const out = await prepare(s, 6000, 8000, "Loyalty discount");
+    expect(out.result).toBe("created");
+    const row = (await adminQuery(`select reference_amount_cents, adjustment_reason, internal_note from public.payment_charge_attempts where id = $1`,
+      [out.attempt_id])).rows[0];
+    expect(row).toEqual({ reference_amount_cents: 8000, adjustment_reason: "Loyalty discount", internal_note: "Checkout adjusted." });
+  });
+  it("the taxed command keeps no reason for an unchanged price", async () => {
+    const s = await visit();
+    const out = await prepare(s, 8000, 8000, "Loyalty discount");
+    expect(out.result).toBe("created");
+    expect((await adminQuery(`select adjustment_reason from public.payment_charge_attempts where id = $1`, [out.attempt_id])).rows[0].adjustment_reason).toBeNull();
+  });
+  it("the direct insert (tax off) is refused for a changed price with a weak or missing reason", async () => {
+    for (const reason of [".", "⠀", null]) {
+      const s = await visit();
+      expect(await sqlstate(insertAttempt(s, 6000, 8000, reason))).toBe("23514");
+    }
+  });
+  it("the direct insert keeps the booked price and a reason in words, and drops a reason for an unchanged price", async () => {
+    const changed = await visit();
+    expect(await insertAttempt(changed, 6000, 8000, "値引き")).toMatchObject({ reference_amount_cents: 8000, adjustment_reason: "値引き" });
+    const unchanged = await visit();
+    expect(await insertAttempt(unchanged, 8000, 8000, "Loyalty discount")).toMatchObject({ reference_amount_cents: 8000, adjustment_reason: null });
+  });
+  it("a reason without a booked price is refused", async () => {
+    const s = await visit();
+    expect(await sqlstate(insertAttempt(s, 6000, null, "Loyalty discount"))).toBe("23514");
+  });
+  it("the booked price and the reason never change after the row is written; other updates still work", async () => {
+    const s = await visit();
+    const row = await insertAttempt(s, 6000, 8000, "Loyalty discount");
+    expect(await sqlstate(adminQuery(`update public.payment_charge_attempts set adjustment_reason = 'Other' where id = $1`, [row.id]))).toBe("23514");
+    expect(await sqlstate(adminQuery(`update public.payment_charge_attempts set reference_amount_cents = 7000 where id = $1`, [row.id]))).toBe("23514");
+    expect(await sqlstate(adminQuery(`update public.payment_charge_attempts set internal_note = 'edited' where id = $1`, [row.id]))).toBe("ok");
+  });
+  it("the 14-argument command still works for an application that predates 0523", async () => {
+    const s = await visit();
+    const r = await adminQuery(
+      `select * from public.create_taxed_session_charge_attempt($1,$2,$3,$4,$5,$6,'cad',${CARD},${SIGNATURE},'acct_test','cus_test','pm_test',false,null)`,
+      [s.studioId, s.clientId, s.appointmentId, s.sessionId, s.practitionerId, 6000]);
+    expect(r.rows[0].result).toBe("created");
+    expect((await adminQuery(`select reference_amount_cents, adjustment_reason from public.payment_charge_attempts where id = $1`, [r.rows[0].attempt_id])).rows[0])
+      .toEqual({ reference_amount_cents: null, adjustment_reason: null });
+  });
+  it("grants: the new command is service_role only and the guards run for nobody", async () => {
+    const r = await adminQuery(`
+      select role,
+        has_function_privilege(role, 'public.create_taxed_session_charge_attempt(uuid,uuid,uuid,uuid,uuid,integer,text,uuid,uuid,text,text,text,boolean,text,integer,text)', 'execute') as cmd,
+        has_function_privilege(role, 'public.payment_charge_attempts_adjustment_reason_guard()', 'execute') as guard,
+        has_function_privilege(role, 'public.payment_charge_attempts_adjustment_reason_immutable()', 'execute') as frozen
+        from unnest(array['anon','authenticated','service_role']) as role order by role`);
+    expect(r.rows).toEqual([
+      { role: "anon", cmd: false, guard: false, frozen: false },
+      { role: "authenticated", cmd: false, guard: false, frozen: false },
+      { role: "service_role", cmd: true, guard: false, frozen: false },
+    ]);
+  });
+});
