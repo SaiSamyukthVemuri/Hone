@@ -34,7 +34,7 @@ beforeEach(() => {
 
 const every = () => [
   () => saveBrandingAction({ expectedRevision: 0, branding: { designKey: "minimal" } }),
-  () => saveTemplateDraftAction({ templateKey: "appointment_reminder", expectedDraftVersion: 0, content: content(), override: null }),
+  () => saveTemplateDraftAction({ templateKey: "appointment_reminder", expectedDraftVersion: 0, expectedPublishedVersion: 0, content: content(), override: null }),
   () => publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 1, publishedVersion: 0, brandingRevision: 2 }),
   () => discardTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 1, brandingRevision: 2 }),
   () => restoreTemplateDefaultAction({ templateKey: "appointment_reminder", publishedVersion: 1 }),
@@ -101,9 +101,9 @@ describe("email template editor actions", () => {
       "<script>alert(1)</script>",
     ];
     for (const c of bad) {
-      expect(await saveTemplateDraftAction({ templateKey: "appointment_reminder", expectedDraftVersion: 0, content: c, override: null })).toEqual({ ok: false, reason: "invalid" });
+      expect(await saveTemplateDraftAction({ templateKey: "appointment_reminder", expectedDraftVersion: 0, expectedPublishedVersion: 0, content: c, override: null })).toEqual({ ok: false, reason: "invalid" });
     }
-    expect(await saveTemplateDraftAction({ templateKey: "nope", expectedDraftVersion: 0, content: content(), override: null })).toEqual({ ok: false, reason: "invalid" });
+    expect(await saveTemplateDraftAction({ templateKey: "nope", expectedDraftVersion: 0, expectedPublishedVersion: 0, content: content(), override: null })).toEqual({ ok: false, reason: "invalid" });
     expect(await revertTemplateAction({ templateKey: "appointment_reminder", versionId: "not-a-uuid", publishedVersion: 1 })).toEqual({ ok: false, reason: "invalid" });
     expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: -1, publishedVersion: 0, brandingRevision: 0 })).toEqual({ ok: false, reason: "invalid" });
     expect(db.rpc).not.toHaveBeenCalled();
