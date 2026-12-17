@@ -1,5 +1,7 @@
 import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
 import type { Studio } from "@/lib/types/database";
+import { channelMode, type ChannelMode, type ModeNotification } from "@/lib/messages/channel-mode";
+import { build24hReminderSms, build2hReminderSms, buildBookingConfirmationSms } from "@/lib/sms/templates";
 
 export const EMAIL_SWITCH_KEYS = [
   "send_confirmation_emails",
@@ -24,7 +26,12 @@ export type OverviewStudio = Pick<
   | "send_2h_sms_reminders"
   | "send_waitlist_invitation_sms"
   | "postcare_delivery_mode"
->;
+  | "confirmation_email_fallback"
+  | "reminder_24h_email_fallback"
+  | "reminder_2h_email_fallback"
+> & { name?: string | null; timezone?: string | null };
+
+export type ModeChoice = { notification: ModeNotification; value: ChannelMode; sampleText: string };
 
 export type ChannelStatus = "on" | "off" | "always" | "not_available";
 
@@ -43,6 +50,7 @@ export type MessageRow = {
   templateKey: TemplateKey | null;
   note: string | null;
   manage: { href: string; label: string } | null;
+  mode?: ModeChoice;
 };
 
 export type ReminderTiming = {
@@ -51,6 +59,7 @@ export type ReminderTiming = {
   email: EmailChannel;
   text: TextChannel;
   outcome: string;
+  mode: ModeChoice;
 };
 
 export type MessagesOverview = {
@@ -88,11 +97,30 @@ function templateRow(
   return row.email?.switchKey ? { ...row, requirement: "optional" } : row;
 }
 
-export function reminderOutcome(emailOn: boolean, textOn: boolean): string {
-  if (emailOn && textOn) return "Clients who agreed to texts get an email and a text. Everyone else gets the email.";
-  if (emailOn) return "Every client with an email address gets the email.";
-  if (textOn) return "Only clients who agreed to texts are reminded, by text.";
-  return "No reminder is sent at this time.";
+export function reminderOutcome(mode: ChannelMode): string {
+  switch (mode) {
+    case "both":
+      return "Clients who agreed to texts get an email and a text. Everyone else gets the email.";
+    case "sms_email_fallback":
+      return "Clients who agreed to texts get a text. Everyone else, and anyone the text can't reach, gets the email.";
+    case "email":
+      return "Every client with an email address gets the email.";
+    case "sms":
+      return "Only clients who agreed to texts are reminded, by text.";
+    case "off":
+      return "No reminder is sent at this time.";
+  }
+}
+
+// Constraint: the text test is simulated. It shows the message a client would get and never calls the provider.
+export function sampleTexts(studioName: string, timezone: string, now: Date = new Date()): Record<ModeNotification, string> {
+  const startsAt = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
+  const base = { studioName, startsAt, timezone, manageUrl: "https://example.com/manage", intakeUrl: null };
+  return {
+    confirmation: buildBookingConfirmationSms(base),
+    reminder_24h: build24hReminderSms(base),
+    reminder_2h: build2hReminderSms(base),
+  };
 }
 
 export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview {
@@ -100,6 +128,9 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
   const email2 = studio.send_2h_reminders === true;
   const text24 = studio.send_24h_sms_reminders === true;
   const text2 = studio.send_2h_sms_reminders === true;
+  const mode24 = channelMode(studio, "reminder_24h");
+  const mode2 = channelMode(studio, "reminder_2h");
+  const samples = sampleTexts(studio.name?.trim() || "Your studio", studio.timezone || "America/New_York");
   const waitlistTexts: TextChannel = { status: onOff(studio.send_waitlist_invitation_sms), manageHref: WAITLIST_HREF };
 
   const timings: ReminderTiming[] = [
@@ -108,14 +139,16 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       label: "About 24 hours before",
       email: { status: onOff(email24), switchKey: "send_24h_reminders" },
       text: { status: onOff(text24), manageHref: TEXT_PREFERENCES_HREF },
-      outcome: reminderOutcome(email24, text24),
+      outcome: reminderOutcome(mode24),
+      mode: { notification: "reminder_24h", value: mode24, sampleText: samples.reminder_24h },
     },
     {
       id: "2h",
       label: "About 2 hours before",
       email: { status: onOff(email2), switchKey: "send_2h_reminders" },
       text: { status: onOff(text2), manageHref: TEXT_PREFERENCES_HREF },
-      outcome: reminderOutcome(email2, text2),
+      outcome: reminderOutcome(mode2),
+      mode: { notification: "reminder_2h", value: mode2, sampleText: samples.reminder_2h },
     },
   ];
 
@@ -130,6 +163,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       email: { status: onOff(confirmationOn), switchKey: "send_confirmation_emails" },
       text: { status: onOff(studio.send_confirmation_sms), manageHref: TEXT_PREFERENCES_HREF },
       note: confirmationOn ? null : "Turned off for your studio, so clients get no confirmation email.",
+      mode: { notification: "confirmation", value: channelMode(studio, "confirmation"), sampleText: samples.confirmation },
     }),
     templateRow("appointment_rescheduled"),
     templateRow("appointment_cancelled"),

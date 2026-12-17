@@ -458,8 +458,7 @@ async function sendReminderPass(opts: {
 
 async function handOverToEmail(admin: ReturnType<typeof createAdminClient>, appt: Joined, kind: "24h" | "2h"): Promise<void> {
   if (!reminderFallbackOn(appt.studio, kind)) return;
-  const column = FALLBACK_DUE_COLUMN[kind];
-  const { error } = await admin.from("appointments").update({ [column]: new Date().toISOString() }).eq("id", appt.id).is(column, null);
+  const { error } = await admin.rpc("mark_reminder_email_fallback_due", { p_appointment_id: appt.id, p_kind: kind });
   if (error) safeLog.warn(JSON.stringify({ event: "reminder_email_fallback_stamp_failed", reminder_kind: kind, appointment_id: appt.id }));
 }
 
@@ -513,10 +512,7 @@ async function sendSmsReminderPass(opts: {
   if (!appt.client) return;
   if (appt.client.archived_at) return;
   if (reminderFallbackOn(appt.studio, opts.kind) && appt[FALLBACK_DUE_COLUMN[opts.kind]]) return;
-  if (!clientMayReceiveSmsReminder(appt.client)) {
-    await handOverToEmail(admin, appt, opts.kind);
-    return;
-  }
+  if (!clientMayReceiveSmsReminder(appt.client)) return;
 
   const quiet = decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now());
   if (quiet.action === "wait") return;

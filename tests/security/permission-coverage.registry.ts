@@ -401,7 +401,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/settings/studio/sms-settings-actions.ts": {
     setStudioSmsSettingsAction: "owner(self)",
   },
-  "app/(app)/settings/messages/actions.ts": { setMessageEmailSwitchAction: "owner(self)" },
+  "app/(app)/settings/messages/actions.ts": { setMessageEmailSwitchAction: "owner(self)", setMessageChannelModeAction: "owner(self)" },
   "app/(app)/settings/messages/email-templates/actions.ts": { sendTestEmailAction: "owner(self)" },
   // 0506 commands. Each action refuses a non-owner at the top of its body, and each command re-checks ownership
   // (email_template_guard) before any data access, so a receptionist session is refused in the database too.
@@ -713,6 +713,7 @@ export const RPC_NAMES: readonly string[] = [
   "claim_new_client_waitlist_entries",
   "claim_postcare_send",
   "claim_reminder_sms_send",
+  "mark_reminder_email_fallback_due",
   "claim_session_payment_charge_attempt",
   "claim_sms_send",
   "claim_stripe_event",

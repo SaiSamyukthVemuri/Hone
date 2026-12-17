@@ -5,7 +5,9 @@ import { cx } from "@/components/ui/control-base";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import type { TemplateKey } from "@/lib/email/render/registry";
 import type { ChannelStatus, MessageRow, MessagesOverview as Overview, TextChannel } from "@/lib/messages/overview";
+import { ChannelModeSelect, TextTest } from "./ChannelModeSelect";
 import { EmailSwitch } from "./EmailSwitch";
+import type { ModeChoice } from "@/lib/messages/overview";
 
 const EDITOR = "/settings/messages/email-templates";
 
@@ -58,6 +60,18 @@ function TemplateActions({ templateKey, name, test }: { templateKey: TemplateKey
   );
 }
 
+function ModeControls({ mode, label, manageHref }: { mode: ModeChoice; label: string; manageHref: string }) {
+  return (
+    <span className="flex w-full flex-col items-start gap-1">
+      <ChannelModeSelect notification={mode.notification} initial={mode.value} label={label} />
+      <TextTest sample={mode.sampleText} />
+      <PendingLink href={manageHref} pendingLabel="Opening text settings…" className="inline-flex min-h-11 items-center text-xs text-fg-muted underline underline-offset-4 pointer-fine:min-h-0">
+        Text setup
+      </PendingLink>
+    </span>
+  );
+}
+
 function Row({ row, test }: { row: MessageRow; test: TestSendState }) {
   return (
     <li className="grid gap-3 py-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-start md:gap-6" data-message={row.id}>
@@ -67,14 +81,16 @@ function Row({ row, test }: { row: MessageRow; test: TestSendState }) {
         {row.note && <p className="mt-1 text-xs text-fg-muted">{row.note}</p>}
       </div>
       <div className="flex flex-wrap items-start gap-x-5 gap-y-1">
-        {row.email?.switchKey ? (
+        {row.mode && row.text ? (
+          <ModeControls mode={row.mode} label={`How the ${row.name.toLowerCase()} is sent`} manageHref={row.text.manageHref} />
+        ) : row.email?.switchKey ? (
           <EmailSwitch switchKey={row.email.switchKey} initial={row.email.status === "on"} label={`${row.name} email`} />
         ) : row.email ? (
           <span className="inline-flex min-h-11 items-center pointer-fine:min-h-0">
             <Channel name="Email" status={row.email.status} />
           </span>
         ) : null}
-        {row.text ? <TextStatus text={row.text} /> : <Channel name="Text" status="not_available" />}
+        {row.mode ? null : row.text ? <TextStatus text={row.text} /> : <Channel name="Text" status="not_available" />}
       </div>
       <div className="md:justify-self-end">
         {row.templateKey && row.email?.status !== "not_available" ? (
@@ -132,10 +148,7 @@ export function MessagesOverview({ overview, test }: { overview: Overview; test:
                 </p>
               </div>
               <div className="flex flex-wrap items-start gap-x-5 gap-y-1">
-                {timing.email.switchKey && (
-                  <EmailSwitch switchKey={timing.email.switchKey} initial={timing.email.status === "on"} label={`Reminder email, ${timing.label.toLowerCase()}`} />
-                )}
-                <TextStatus text={timing.text} />
+                <ModeControls mode={timing.mode} label={`How the reminder ${timing.label.toLowerCase()} is sent`} manageHref={timing.text.manageHref} />
               </div>
               <div className="md:justify-self-end">
                 <TemplateActions templateKey={overview.reminderTemplate} name={`Reminder, ${timing.label.toLowerCase()}`} test={test} />

@@ -807,7 +807,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       )
     : null;
 
-  let confirmationEmailStatus = "disabled" as ConfirmationEmailStatus;
+  let confirmationEmailStatus: ConfirmationEmailStatus = "disabled" as ConfirmationEmailStatus;
   const sendEmail = async () => {
     if (studioRow.send_confirmation_emails) {
       const result = await attempt<{ ok: boolean; error?: string; retryable?: boolean }>(

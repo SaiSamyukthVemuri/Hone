@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { isEmailSwitchKey } from "@/lib/messages/overview";
+import { columnsForMode, fallbacksClearedBy, isChannelMode, isModeNotification } from "@/lib/messages/channel-mode";
 
 export type MessageSwitchResult = { ok: true } | { ok: false; error: string };
 
@@ -22,12 +23,42 @@ export async function setMessageEmailSwitchAction(formData: FormData): Promise<M
   const supabase = await createClient();
   const { error } = await supabase
     .from("studios")
-    .update({ [key]: value === "true" })
+    .update({ [key]: value === "true", ...fallbacksClearedBy({ [key]: value === "true" }) })
     .eq("id", studio.id);
   if (error) {
     console.error(
       JSON.stringify({
         event: "studio_message_switch_update_failed",
+        code: dbErrorCode(error),
+        studioId: studio.id,
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    return { ok: false, error: "Could not save this change. Please try again." };
+  }
+
+  revalidatePath("/settings/messages");
+  revalidatePath("/settings/studio", "layout");
+  return { ok: true };
+}
+
+export async function setMessageChannelModeAction(formData: FormData): Promise<MessageSwitchResult> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") {
+    return { ok: false, error: "Only studio owners can change which messages are sent." };
+  }
+  const notification = formData.get("notification");
+  const mode = formData.get("mode");
+  if (!isModeNotification(notification) || !isChannelMode(mode)) {
+    return { ok: false, error: "Could not save this change. Please try again." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("studios").update(columnsForMode(notification, mode)).eq("id", studio.id);
+  if (error) {
+    console.error(
+      JSON.stringify({
+        event: "studio_message_mode_update_failed",
         code: dbErrorCode(error),
         studioId: studio.id,
         timestamp: new Date().toISOString(),

@@ -27,7 +27,8 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-import { setMessageEmailSwitchAction } from "@/app/(app)/settings/messages/actions";
+import { setMessageChannelModeAction, setMessageEmailSwitchAction } from "@/app/(app)/settings/messages/actions";
+import { CHANNEL_MODES, MODE_NOTIFICATIONS, columnsForMode } from "@/lib/messages/channel-mode";
 import { EMAIL_SWITCH_KEYS } from "@/lib/messages/overview";
 
 function form(key: string | null, value: string | null): FormData {
@@ -47,8 +48,8 @@ beforeEach(() => {
 
 describe("setMessageEmailSwitchAction", () => {
   it.each(EMAIL_SWITCH_KEYS)("writes exactly the one column %s, for the caller's own studio", async (key) => {
-    expect(await setMessageEmailSwitchAction(form(key, "false"))).toEqual({ ok: true });
-    expect(st.updates).toEqual([{ patch: { [key]: false }, id: "studio-A" }]);
+    expect(await setMessageEmailSwitchAction(form(key, "true"))).toEqual({ ok: true });
+    expect(st.updates).toEqual([{ patch: { [key]: true }, id: "studio-A" }]);
     expect(st.revalidated).toContain("/settings/messages");
   });
 
@@ -85,5 +86,50 @@ describe("setMessageEmailSwitchAction", () => {
     const res = await setMessageEmailSwitchAction(form("send_2h_reminders", "false"));
     expect(res).toEqual({ ok: false, error: "Could not save this change. Please try again." });
     expect(st.revalidated).toHaveLength(0);
+  });
+});
+
+describe("email switch turning a channel off", () => {
+  it.each([
+    ["send_confirmation_emails", "confirmation_email_fallback"],
+    ["send_24h_reminders", "reminder_24h_email_fallback"],
+    ["send_2h_reminders", "reminder_2h_email_fallback"],
+  ])("clears the fallback in the same update when %s goes off", async (key, fallback) => {
+    await setMessageEmailSwitchAction(form(key, "false"));
+    expect(st.updates).toEqual([{ patch: { [key]: false, [fallback]: false }, id: "studio-A" }]);
+  });
+  it("writes only the intake column for the intake reminder", async () => {
+    await setMessageEmailSwitchAction(form("send_intake_reminders", "false"));
+    expect(st.updates[0]!.patch).toEqual({ send_intake_reminders: false });
+  });
+});
+
+function modeForm(notification: string | null, mode: string | null): FormData {
+  const f = new FormData();
+  if (notification !== null) f.set("notification", notification);
+  if (mode !== null) f.set("mode", mode);
+  return f;
+}
+
+describe("setMessageChannelModeAction", () => {
+  it.each(MODE_NOTIFICATIONS.flatMap((n) => CHANNEL_MODES.map((m) => [n, m] as const)))("writes email, text and fallback together for %s = %s", async (n, m) => {
+    expect(await setMessageChannelModeAction(modeForm(n, m))).toEqual({ ok: true });
+    expect(st.updates).toEqual([{ patch: columnsForMode(n, m), id: "studio-A" }]);
+    expect(Object.keys(st.updates[0]!.patch)).toHaveLength(3);
+  });
+  it("refuses unknown notifications and modes without writing", async () => {
+    for (const [n, m] of [["intake", "email"], ["confirmation", "fax"], [null, "email"], ["reminder_2h", null]] as const) {
+      expect(await setMessageChannelModeAction(modeForm(n, m))).toEqual({ ok: false, error: "Could not save this change. Please try again." });
+    }
+    expect(st.updates).toEqual([]);
+  });
+  it.each(["practitioner", "receptionist"])("refuses a %s", async (role) => {
+    st.role = role;
+    expect((await setMessageChannelModeAction(modeForm("confirmation", "both"))).ok).toBe(false);
+    expect(st.updates).toEqual([]);
+  });
+  it("reports a failed save without detail", async () => {
+    st.error = { code: "23514", message: "violates check constraint" };
+    expect(await setMessageChannelModeAction(modeForm("reminder_24h", "sms_email_fallback"))).toEqual({ ok: false, error: "Could not save this change. Please try again." });
   });
 });

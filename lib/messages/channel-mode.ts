@@ -58,7 +58,7 @@ export function fallbacksClearedBy(next: Partial<Record<string, boolean>>): Reco
   return cleared;
 }
 
-// Constraint: only a refusal before the provider was asked may trigger the fallback email; "not_claimed" means another sender holds it.
+// Constraint: fallback email only for a refusal before the provider; a claim held elsewhere is no refusal.
 export function smsRefusedBeforeHandoff(result: SmsSendResult | { ok: false; skipped: true; reason: string } | undefined | null): boolean {
   return Boolean(result && result.ok === false && result.skipped === true && result.reason !== "not_claimed");
 }
