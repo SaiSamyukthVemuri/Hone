@@ -11,7 +11,7 @@ import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/prefer
 import { withRecordedCardRefunds, type CardReceiptRefundEvidence, type ReceiptRefundRow } from "@/lib/billing/receipt-refunds";
 import { cardTaxSale, withRecordedCardTax, type CardReceiptTaxEvidence } from "@/lib/billing/card-receipt-tax";
 import { receiptReferenceKey, withReceiptNumber, type ReceiptReference } from "@/lib/billing/receipt-number";
-import { issueClientReceipts, issueReceipts } from "@/lib/billing/receipt-number-issue";
+import { issueReceipts } from "@/lib/billing/receipt-number-issue";
 import { withFrozenFacts, type IssuedReceipt } from "@/lib/billing/receipt-snapshot";
 import type { ReceiptTaxLine } from "@/lib/billing/receipt-tax-rows";
 import { readSaleTaxLines } from "@/lib/billing/sale-tax-lines-read";
@@ -99,7 +99,7 @@ function buildViewDocument(attempt: ViewableAttempt, live: NonNullable<Awaited<R
     ? { ...live.studio, name: frozen.studio.name, postcare_contact_email: frozen.studio.postcareContactEmail, owner_email: frozen.studio.ownerEmail }
     : live.studio;
   const client = frozen ? { ...live.client, name: frozen.clientName, preferred_name: frozen.clientPreferredName } : live.client;
-  const legalName = frozen ? frozen.clientName : liveLegalName;
+  const legalName = liveLegalName;
   const taxLines = frozen ? frozen.taxLines : liveTaxLines;
   const facts = toReceiptFacts({
     studioName: studio.name,
@@ -159,14 +159,6 @@ type CardViewAccess = {
 export async function loadPaymentReceiptView(args: CardViewArgs): Promise<PaymentReceiptViewResult> {
   if (args.viewer.role !== "owner") return { ok: false, reason: "not_authorized" };
   return loadCardReceiptView(args, { db: await createSignedInClient(), issue: (refs) => issueReceipts(args.studioId, refs) });
-}
-
-// Security: portal reads are scoped to the session studio and client; SQL re-checks the payment at issue.
-export async function loadPortalCardReceiptView(session: { studioId: string; clientId: string }, attemptId: string) {
-  return loadCardReceiptView(
-    { viewer: { role: "owner" }, studioId: session.studioId, clientId: session.clientId, attemptId, includeRefunds: true, legalNameReader: async () => null },
-    { db: createAdminClient(), issue: (refs) => issueClientReceipts(session.studioId, session.clientId, refs) },
-  );
 }
 
 async function loadCardReceiptView(args: CardViewArgs, access: CardViewAccess): Promise<PaymentReceiptViewResult> {

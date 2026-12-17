@@ -234,6 +234,15 @@ describe("0501 frozen snapshot: an issued receipt never changes", () => {
       .rejects.toMatchObject({ code: "23514" });
   });
 
+  it("a card charge with no appointment still gets a receipt, frozen from its own client", async () => {
+    const s = await studio("succeeded");
+    const card = (await adminQuery(`select id from public.payment_charge_attempts where studio_id = $1 and status = 'succeeded'`, [s.studioId])).rows[0].id;
+    await adminQuery(`update public.payment_charge_attempts set appointment_id = null where id = $1`, [card]);
+    const issued = await issue(s, "charge_attempt", card);
+    expect(issued).toMatchObject({ result: "issued", receipt_number: 1 });
+    expect(issued.snapshot).toMatchObject({ method: "card", client_id: s.clientId, appointment_id: null, appointment_starts_at: null });
+  });
+
   it("a waiver is frozen as the amount waived and $0.00 collected, with no tax", async () => {
     const s = await studio();
     const waiver = await settle(s, s.appointmentId, "waived", 8000);

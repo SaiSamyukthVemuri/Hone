@@ -27,8 +27,8 @@ export type ReceiptSnapshot = {
   taxDate: string | null;
   taxRegistration: string | null;
   taxLines: ReceiptTaxLine[];
-  appointmentId: string;
-  appointmentStartsAt: string;
+  appointmentId: string | null;
+  appointmentStartsAt: string | null;
   serviceName: string | null;
   clientId: string;
   clientName: string;
@@ -73,8 +73,8 @@ export function parseReceiptSnapshot(raw: unknown): ReceiptSnapshot | null {
   const paidAt = time(r.paid_at);
   const startsAt = time(r.appointment_starts_at);
   if (r.v !== "1" || !SOURCES.has(r.source as string) || !METHODS.has(r.method as string)
-    || (r.currency !== "cad" && r.currency !== "usd") || !cents(r.amount_paid_cents) || !paidAt || !startsAt
-    || !text(r.appointment_id) || !text(r.client_id) || !text(r.client_name) || !text(studio.name) || !text(studio.timezone)
+    || (r.currency !== "cad" && r.currency !== "usd") || !cents(r.amount_paid_cents) || !paidAt
+    || (r.source !== "charge_attempt" && (!startsAt || !text(r.appointment_id))) || !text(r.client_id) || !text(r.client_name) || !text(studio.name) || !text(studio.timezone)
     || !lines) return null;
   const taxLines: ReceiptTaxLine[] = [];
   for (const line of lines as Array<Record<string, unknown>>) {
@@ -97,7 +97,7 @@ export function parseReceiptSnapshot(raw: unknown): ReceiptSnapshot | null {
     taxDate: text(r.tax_date),
     taxRegistration: text(r.tax_registration),
     taxLines,
-    appointmentId: r.appointment_id as string,
+    appointmentId: text(r.appointment_id),
     appointmentStartsAt: startsAt,
     serviceName: text(r.service_name),
     clientId: r.client_id as string,
@@ -125,7 +125,7 @@ export function frozenRecordedPayment(
   const refundedCents = live?.refundedCents ?? 0;
   return {
     ...reference,
-    appointmentId: snapshot.appointmentId,
+    appointmentId: snapshot.appointmentId ?? "",
     method,
     amountCents,
     currency: snapshot.currency,
@@ -151,7 +151,7 @@ export function frozenIdentity(snapshot: ReceiptSnapshot): RecordedPaymentIdenti
       owner_email: snapshot.studio.ownerEmail,
     }),
     clientName: clientCommunicationName({ name: snapshot.clientName, preferred_name: snapshot.clientPreferredName }),
-    documentClientName: snapshot.clientName,
+    documentClientName: null,
   };
 }
 
@@ -163,10 +163,12 @@ const ADJUSTMENT: Record<Exclude<ReceiptState, "current">, string> = {
 export function withFrozenFacts(document: ReceiptDocument, snapshot: ReceiptSnapshot | null, state: ReceiptState): ReceiptDocument {
   if (!snapshot) return document;
   const rows: ReceiptDetailRow[] = [...document.detailRows];
-  const date = new Intl.DateTimeFormat("en-CA", { dateStyle: "long", timeZone: snapshot.studio.timezone })
-    .format(new Date(snapshot.appointmentStartsAt));
-  const after = rows.findIndex((row) => row.label === "Service");
-  rows.splice(after >= 0 ? after + 1 : Math.min(rows.length, 1), 0, { label: "Appointment date", value: date, monospace: false });
+  if (snapshot.appointmentStartsAt) {
+    const date = new Intl.DateTimeFormat("en-CA", { dateStyle: "long", timeZone: snapshot.studio.timezone })
+      .format(new Date(snapshot.appointmentStartsAt));
+    const after = rows.findIndex((row) => row.label === "Service");
+    rows.splice(after >= 0 ? after + 1 : Math.min(rows.length, 1), 0, { label: "Appointment date", value: date, monospace: false });
+  }
   const business = [snapshot.studio.legalEntityName, snapshot.studio.address].filter((part): part is string => Boolean(part));
   if (business.length) rows.splice(1, 0, { label: "Business", value: business.join(", "), monospace: false });
   if (snapshot.taxRegistration && !rows.some((row) => /registration/i.test(row.label))) {
@@ -183,7 +185,9 @@ export function buildIssuedRecordedReceipt(
   liveIdentity: RecordedPaymentIdentity | null,
 ): ReceiptDocument | null {
   const details = issued.snapshot ? frozenRecordedPayment(reference, issued.snapshot, live) : live;
-  const identity = issued.snapshot ? frozenIdentity(issued.snapshot) : liveIdentity;
+  const identity = issued.snapshot
+    ? { ...frozenIdentity(issued.snapshot), documentClientName: liveIdentity?.documentClientName ?? null }
+    : liveIdentity;
   if (!details || !identity) return null;
   return withFrozenFacts(buildRecordedPaymentReceiptDocument(details, identity, issued.number), issued.snapshot, issued.state);
 }

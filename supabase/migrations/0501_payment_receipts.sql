@@ -122,36 +122,40 @@ declare
   v_appointment uuid; v_method text; v_amount integer; v_currency text; v_paid_at timestamptz;
   v_sale_kind text; v_sale_id uuid; v_settings uuid; v_subtotal integer; v_tax integer; v_tax_date date;
   v_tax_scope text := 'payment';
-  v_bill_id uuid; v_bill_total integer;
+  v_bill_id uuid; v_bill_total integer; v_client uuid; v_found boolean := false;
   v_out jsonb;
 begin
   if p_source = 'charge_attempt' then
-    select a.appointment_id, 'card', a.amount_cents, a.currency, a.charged_at,
+    select true, a.client_id, a.appointment_id, 'card', a.amount_cents, a.currency, a.charged_at,
            case when b.id is not null then 'visit_bill' else 'charge_attempt' end, coalesce(b.id, a.id),
            coalesce(b.tax_settings_id, a.tax_settings_id), coalesce(b.subtotal_cents, a.subtotal_cents),
            coalesce(b.tax_cents, a.tax_cents), coalesce(b.tax_date, a.tax_date),
            case when b.id is not null then 'visit_bill' else 'payment' end, b.id, b.total_cents
-      into v_appointment, v_method, v_amount, v_currency, v_paid_at, v_sale_kind, v_sale_id, v_settings, v_subtotal, v_tax, v_tax_date, v_tax_scope,
+      into v_found, v_client, v_appointment, v_method, v_amount, v_currency, v_paid_at, v_sale_kind, v_sale_id, v_settings, v_subtotal, v_tax, v_tax_date, v_tax_scope,
            v_bill_id, v_bill_total
     from public.payment_charge_attempts a
     left join public.visit_bills b on b.id = a.visit_bill_id and b.studio_id = a.studio_id
     where a.id = p_payment_id and a.studio_id = p_studio_id;
   elsif p_source = 'visit_external_payment' then
-    select e.appointment_id, e.method, e.amount_cents, e.currency, coalesce(e.confirmed_at, e.recorded_at),
+    select true, e.appointment_id, e.method, e.amount_cents, e.currency, coalesce(e.confirmed_at, e.recorded_at),
            'visit_bill', b.id, b.tax_settings_id, b.subtotal_cents, b.tax_cents, b.tax_date, 'visit_bill', b.id, b.total_cents
-      into v_appointment, v_method, v_amount, v_currency, v_paid_at, v_sale_kind, v_sale_id, v_settings, v_subtotal, v_tax, v_tax_date, v_tax_scope,
+      into v_found, v_appointment, v_method, v_amount, v_currency, v_paid_at, v_sale_kind, v_sale_id, v_settings, v_subtotal, v_tax, v_tax_date, v_tax_scope,
            v_bill_id, v_bill_total
     from public.visit_external_payments e
     left join public.visit_bills b on b.id = e.bill_id and b.studio_id = e.studio_id
     where e.id = p_payment_id and e.studio_id = p_studio_id;
   elsif p_source = 'settlement' then
-    select t.appointment_id, t.method, t.amount_cents, t.currency, t.recorded_at,
+    select true, t.appointment_id, t.method, t.amount_cents, t.currency, t.recorded_at,
            'settlement', t.id, t.tax_settings_id, t.subtotal_cents, t.tax_cents, t.tax_date
-      into v_appointment, v_method, v_amount, v_currency, v_paid_at, v_sale_kind, v_sale_id, v_settings, v_subtotal, v_tax, v_tax_date
+      into v_found, v_appointment, v_method, v_amount, v_currency, v_paid_at, v_sale_kind, v_sale_id, v_settings, v_subtotal, v_tax, v_tax_date
     from public.appointment_settlements t
     where t.id = p_payment_id and t.studio_id = p_studio_id;
   end if;
-  if v_appointment is null then return null; end if;
+  if not coalesce(v_found, false) then return null; end if;
+  if v_client is null then
+    select ap.client_id into v_client from public.appointments ap where ap.id = v_appointment and ap.studio_id = p_studio_id;
+  end if;
+  if v_client is null then return null; end if;
   if v_method = 'waived' then v_tax := null; v_subtotal := null; v_settings := null; end if;
 
   select jsonb_build_object(
@@ -182,13 +186,13 @@ begin
     'client_preferred_name', c.preferred_name,
     'studio', jsonb_build_object('name', st.name, 'legal_entity_name', st.legal_entity_name, 'address', st.address,
                                  'postcare_contact_email', st.postcare_contact_email, 'owner_email', st.owner_email,
-                                 'timezone', st.timezone)
+                                 'timezone', coalesce(nullif(btrim(st.timezone), ''), 'America/Toronto'))
   ) into v_out
-  from public.appointments ap
-  join public.clients c on c.id = ap.client_id and c.studio_id = ap.studio_id
-  join public.studios st on st.id = ap.studio_id
-  left join public.services sv on sv.id = ap.service_id and sv.studio_id = ap.studio_id
-  where ap.id = v_appointment and ap.studio_id = p_studio_id;
+  from public.studios st
+  join public.clients c on c.id = v_client and c.studio_id = st.id
+  left join public.appointments ap on ap.id = v_appointment and ap.studio_id = st.id
+  left join public.services sv on sv.id = ap.service_id and sv.studio_id = st.id
+  where st.id = p_studio_id;
   return v_out;
 end;
 $$;

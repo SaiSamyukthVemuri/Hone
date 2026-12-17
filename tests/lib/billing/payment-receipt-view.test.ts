@@ -3,9 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractPdfText } from "./helpers/pdf-text";
+const frozen = vi.hoisted(() => ({ snapshot: null as unknown, state: "current" }));
 vi.mock("@/lib/billing/receipt-number-issue", () => ({
   issueReceipts: async (_studio: string, refs: Array<{ source: string; id: string }>) =>
-    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: null, state: "current" }])),
+    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: frozen.snapshot, state: frozen.state }])),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => h.deploymentLive }));
@@ -263,6 +264,35 @@ describe("HON-140 viewing a card payment receipt", () => {
     expect(scope).toEqual({ studio_id: STUDIO, sale_kind: "charge_attempt", sale_id: ATTEMPT, tax_date: "2026-11-30" });
     h.taxLines = [{ label: "gst", rate_milli_pct: 5000, tax_cents: 1000 }];
     expect(await view("owner")).toEqual({ ok: false, reason: "not_viewable" });
+  });
+
+  it("draws a card receipt's studio, client, service, tax and dates from the frozen snapshot, not today's rows", async () => {
+    const { parseReceiptSnapshot } = await import("@/lib/billing/receipt-snapshot");
+    seed({ attempt: { tax_settings_id: TAX_SETTINGS, tax_date: "2026-11-30", subtotal_cents: 20000, tax_cents: 2500, visit_bill_id: null,
+      receipt_visit: { service: { name: "Renamed service" } } } });
+    h.taxLines = [{ label: "gst", rate_milli_pct: 5000, tax_cents: 2500 }];
+    frozen.snapshot = parseReceiptSnapshot({
+      v: "1", source: "charge_attempt", method: "card", currency: "cad", amount_paid_cents: 22500, waived_cents: null,
+      paid_at: "2026-11-30T15:00:00Z", tax_scope: "payment", bill: null, subtotal_cents: 20000, tax_cents: 2500, tax_date: "2026-11-30",
+      tax_registration: "123456789RT0001", tax_lines: [{ label: "hst", rate_milli_pct: 12500, tax_cents: 2500 }],
+      appointment_id: APPOINTMENT, appointment_starts_at: "2026-11-30T14:00:00Z", service_name: "Laser, underarms",
+      client_id: CLIENT, client_name: "Frozen Client", client_preferred_name: null,
+      studio: { name: "Frozen Studio", legal_entity_name: "Frozen Studio Inc.", address: "1 Main St", postcare_contact_email: null,
+        owner_email: null, timezone: "America/Toronto" },
+    });
+    frozen.state = "current";
+    try {
+      const result = await view("owner");
+      if (!result.ok) throw new Error(result.reason);
+      expect(result.document.studioDisplayName).toBe("Frozen Studio");
+      expect(rowsOf(result)).toMatchObject({
+        "Receipt number": "000001", Service: "Laser, underarms", "Appointment date": "November 30, 2026",
+        Business: "Frozen Studio Inc., 1 Main St", "HST (12.5%)": "$25.00 CAD", "Tax registration": "123456789RT0001",
+      });
+      expect(JSON.stringify(result.document)).not.toContain("Renamed service");
+    } finally {
+      frozen.snapshot = null;
+    }
   });
 
   it("presents a split card payment separately from the persisted original visit bill, even if the bill was later retired", async () => {

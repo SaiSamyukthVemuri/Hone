@@ -825,7 +825,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/billing/payment-receipt-view.ts",
     purpose: "Read-only receipt documents for individual card attempts and receipt periods.",
-    why: "The owner loaders require an owner before reading; the single view scopes the attempt by id, studio and client, and the period view reads attempts under owner RLS in the same scope. The portal card view (loadPortalCardReceiptView) has no Supabase identity: its studio and client come only from the validated portal session, every attempt, identity and card read is filtered by that studio and client, and the receipt number is issued by issue_client_payment_receipt, which re-checks in SQL that the payment belongs to that client. Identity and card last-four lookups are scoped to the studio and client, plus Stripe mode for cards. No loader writes a payment row.",
+    why: "The owner loaders require an owner before reading; the single view scopes the attempt by id, studio and client, and the period view reads attempts under owner RLS in the same scope. Identity and card last-four lookups are scoped to the studio and client, plus Stripe mode for cards. No loader writes a payment row.",
     scopeGuard: '.eq("studio_id", args.studioId)',
   },
   {

@@ -1,6 +1,5 @@
 import "server-only";
 
-import { loadPortalCardReceiptView } from "@/lib/billing/payment-receipt-view";
 import { formatReceiptAmount, type ReceiptDocument } from "@/lib/billing/receipt-document";
 import { receiptReferenceKey, type ReceiptReference, type ReceiptSource } from "@/lib/billing/receipt-number";
 import { issueClientReceipts } from "@/lib/billing/receipt-number-issue";
@@ -35,12 +34,8 @@ export async function listPortalReceipts(session: PortalReceiptSession): Promise
   const live = inferStripeLivemode();
   const rows: PortalReceiptRow[] = [];
   for (const row of (data ?? []) as ListRow[]) {
-    if (row.source === "charge_attempt") {
-      if (row.livemode !== live) continue;
-    } else if (live) {
-      // Constraint: live non-card receipt wording awaits Sam's sign-off, so live mode lists card receipts only.
-      continue;
-    }
+    // Constraint: portal card receipts need their own SQL read path; live non-card wording awaits Sam's sign-off.
+    if (row.source === "charge_attempt" || live) continue;
     rows.push({
       source: row.source, id: row.payment_id,
       label: row.method === "card" ? "Card" : SETTLEMENT_ACTION_LABEL[row.method as SettlementMethod],
@@ -55,11 +50,7 @@ export async function loadPortalReceipt(session: PortalReceiptSession, source: s
     return { ok: false, reason: "not_found" };
   }
   const reference = { source: source as ReceiptSource, id: paymentId.toLowerCase() };
-  if (reference.source === "charge_attempt") {
-    const card = await loadPortalCardReceiptView(session, reference.id);
-    if (card.ok) return { ok: true, document: card.document };
-    return { ok: false, reason: "not_found" };
-  }
+  if (reference.source === "charge_attempt") return { ok: false, reason: "not_found" };
   if (inferStripeLivemode()) return { ok: false, reason: "not_live" };
   const issued = (await issueClientReceipts(session.studioId, session.clientId, [reference]))?.get(receiptReferenceKey(reference));
   if (!issued?.snapshot || issued.snapshot.clientId !== session.clientId) return { ok: false, reason: "not_found" };

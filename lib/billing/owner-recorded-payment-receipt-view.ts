@@ -55,9 +55,9 @@ export async function loadOwnerRecordedPaymentReceiptView(args: Parameters<typeo
   if (!issued) return result.ok ? ({ ok: false, reason: "read_failed" } as const) : result;
   // Security: a corrected or voided payment is shown only from its own client's issued receipt.
   if (!result.ok && issued.snapshot?.clientId !== args.clientId) return result;
-  const identity = issued.snapshot ? null : await readRecordedPaymentReceiptIdentity(args.studioId, args.clientId);
-  if (identity && !identity.ok) return identity;
-  const document = buildIssuedRecordedReceipt(args.reference, issued, result.ok ? result.payment : null, identity?.identity ?? null);
+  const identity = await readRecordedPaymentReceiptIdentity(args.studioId, args.clientId);
+  if (!identity.ok) return identity;
+  const document = buildIssuedRecordedReceipt(args.reference, issued, result.ok ? result.payment : null, identity.identity);
   if (!document) return { ok: false, reason: "read_failed" } as const;
   return { ok: true, document } as const;
 }
