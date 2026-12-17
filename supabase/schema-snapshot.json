@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 324,
+    "count": 325,
     "last": "0512_notification_channel_modes.sql",
-    "sha256": "e3f54bc15e6c897df54dd112d8ea7f66b8d8c2f9bdcb1617e1d58a8e74f3e450"
+    "sha256": "b73f8875c8a0da12b290b04829b4eebcae818a431a7e92606018dd9aed777ca8"
   },
   "public": {
     "tables": [
@@ -678,6 +678,7 @@
       "set_own_default_machine",
       "set_own_default_machine_frequency",
       "set_platform_rollout_mode",
+      "set_postcare_visit_override",
       "set_practitioner_active_locked",
       "set_receptionist_legal_name_access",
       "set_reservation_resource_key_default",

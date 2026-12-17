@@ -553,8 +553,8 @@ export function TemplateEditor(props: {
 
           <Panel title="Version history">
             <p className="text-sm text-fg-muted">
-              {props.publishedVersion === 0 || props.publishedIsDefault ? "Hone's default is your published version." : `Version ${props.publishedVersion} is your published version.`}
-              {props.draftVersion > 0 && ` You have an unpublished draft (version ${props.draftVersion}).`}
+              {props.publishedVersion === 0 || props.publishedIsDefault ? "Hone's default is your published version." : "Your own version is published."}
+              {props.draftVersion > 0 && " You have an unpublished draft."}
               {props.brandingHasDraft && " Your branding has unpublished changes. Publishing applies them to every email."}
             </p>
             {props.history.filter((h) => h.state !== "draft").length > 0 && (
@@ -571,7 +571,7 @@ export function TemplateEditor(props: {
                       {h.state === "published" ? (
                         <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-xs text-fg-muted">In use</span>
                       ) : (
-                        <Button size="sm" variant="quiet" disabled={pending} onClick={() => run(() => revertTemplateAction({ templateKey: props.templateKey, versionId: h.id, publishedVersion: props.publishedVersion }), `Version ${h.version} is published again.`)}>
+                        <Button size="sm" variant="quiet" disabled={pending} onClick={() => run(() => revertTemplateAction({ templateKey: props.templateKey, versionId: h.id, publishedVersion: props.publishedVersion }), "That version is published again.")}>
                           Use this version
                         </Button>
                       )}

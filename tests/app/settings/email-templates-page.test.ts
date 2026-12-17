@@ -88,7 +88,9 @@ describe("Settings > Messages > Email templates", () => {
     }));
     store.loadBrandingHistory.mockResolvedValue([{ revision: 3, publishedAt: "2026-12-16T19:05:00Z", authorId: "u-1" }]);
     const html = renderToStaticMarkup((await resolve(await Page({ searchParams: Promise.resolve({}) }))) as ReactElement);
-    expect(html).toContain("Version 2: an earlier version, brought back");
+    expect(html).toContain("An earlier version, brought back");
+    expect(html).toContain("Your edit");
+    expect(html, "version numbers have gaps, so they are never shown").not.toMatch(/Version \d/);
     expect(html).toContain("Dec 16, 2026, 2:05 PM · Jordan Lee");
     expect(html).toContain("Dec 15, 2026, 10:30 AM · A former team member");
     expect(html).toContain("Current branding");

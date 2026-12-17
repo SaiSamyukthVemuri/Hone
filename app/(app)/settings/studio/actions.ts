@@ -1,5 +1,6 @@
 "use server";
 
+import { noShowEmailFlagOn } from "@/lib/email/no-show-email-flag";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -134,7 +135,7 @@ export async function setStudioEmailSettingsAction(
       send_2h_reminders: readBool(formData, "send_2h_reminders"),
       send_intake_reminders: readBool(formData, "send_intake_reminders"),
       auto_mark_no_shows: false,
-      send_no_show_followup: false,
+      send_no_show_followup: noShowEmailFlagOn() && readBool(formData, "send_no_show_followup"),
       show_treatment_time_to_clients: readBool(
         formData,
         "show_treatment_time_to_clients",
