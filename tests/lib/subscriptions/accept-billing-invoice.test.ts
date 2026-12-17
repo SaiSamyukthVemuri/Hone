@@ -301,7 +301,7 @@ describe("acceptBillingInvoice: a subscription Stripe cancels while the first in
     const status = await acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
       retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, early);
     expect(status).toBe(200);
-    expect(early).toHaveBeenCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER });
+    expect(early).toHaveBeenCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER, p_reason: null });
     expect(errors.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
       expect.objectContaining({ event: "billing_subscription_cancel_unmatched", attempt_id: ATTEMPT, subscription_id: "sub_a" }),
     ]);
@@ -310,7 +310,7 @@ describe("acceptBillingInvoice: a subscription Stripe cancels while the first in
     expect(await p.run()).toBe(200);
     expect(p.apply).toHaveBeenCalledTimes(1);
     expect(p.cancel).toHaveBeenCalledTimes(1);
-    expect(p.cancel).toHaveBeenCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER });
+    expect(p.cancel).toHaveBeenCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER, p_reason: null });
     expect(p.apply.mock.invocationCallOrder[0]).toBeLessThan(p.cancel.mock.invocationCallOrder[0]);
     expect(p.schedule).not.toHaveBeenCalled();
   });
@@ -331,7 +331,7 @@ describe("acceptBillingInvoice: a subscription Stripe cancels while the first in
     expect(s.apply).toHaveBeenCalledTimes(1);
     expect(s.apply.mock.calls[0][0].p_kind).toBe("initial_paid");
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(cancel).toHaveBeenCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER });
+    expect(cancel).toHaveBeenCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER, p_reason: null });
     expect(s.apply.mock.invocationCallOrder[0]).toBeLessThan(cancel.mock.invocationCallOrder[0]);
     expect(schedule).not.toHaveBeenCalled();
   });
@@ -357,6 +357,29 @@ describe("acceptBillingInvoice: a subscription Stripe cancels while the first in
     expect(p.apply).toHaveBeenCalledTimes(2);
     expect(p.apply.mock.calls[1][0].p_kind).toBe("initial_paid");
     expect(p.cancel).toHaveBeenCalledTimes(2);
-    expect(p.cancel).toHaveBeenLastCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER });
+    expect(p.cancel).toHaveBeenLastCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER, p_reason: null });
+  });
+});
+
+// The cancellation record carries Stripe's cancellation_details.reason: 'payment_failed' (retries exhausted) owes the
+// owner one cancellation email; an owner's own cancellation ('cancellation_requested') or an unknown reason owes none.
+describe("acceptBillingInvoice: Stripe's cancellation reason reaches the cancellation record", () => {
+  it.each(["payment_failed", "cancellation_requested", null])("a deleted subscription with reason %s", async (reason) => {
+    const s = setup("solo");
+    Object.assign(s.sub, { status: "canceled", cancellation_reason: reason });
+    s.event.type = "customer.subscription.deleted";
+    s.event.object.id = "sub_a";
+    const cancel = vi.fn(async () => true);
+    expect(await acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
+      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, cancel)).toBe(200);
+    expect(cancel).toHaveBeenCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER, p_reason: reason });
+  });
+  it("a subscription found already canceled while its first invoice provisions passes its reason too", async () => {
+    const s = setup("solo");
+    Object.assign(s.sub, { status: "canceled", cancellation_reason: "payment_failed" });
+    const cancel = vi.fn(async () => true);
+    expect(await acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
+      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, cancel, vi.fn(async () => true))).toBe(200);
+    expect(cancel).toHaveBeenCalledWith(expect.objectContaining({ p_reason: "payment_failed" }));
   });
 });

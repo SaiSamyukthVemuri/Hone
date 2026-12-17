@@ -34,6 +34,7 @@ export interface BillingSubscription {
   livemode: boolean;
   cancel_at_period_end: boolean;
   cancel_at: number | null;
+  cancellation_reason: string | null;
   metadata: Record<string, string>;
   items: BillingSubscriptionItem[];
 }
@@ -336,6 +337,7 @@ export function createBillingStripeClient(
         livemode: s.livemode,
         cancel_at_period_end: s.cancel_at_period_end,
         cancel_at: s.cancel_at ?? null,
+        cancellation_reason: s.cancellation_details?.reason ?? null,
         metadata: stringMap(s.metadata),
         items: s.items.data.map((item) => ({
           price: {
