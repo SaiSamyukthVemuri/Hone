@@ -48,6 +48,7 @@ const HANDLERS = [
   "lib/billing/owner-recorded-payment-receipts.ts",
   "lib/billing/payment-receipt-view.ts",
   "lib/finance/statement-money-read.ts",
+  "lib/finance/quickbooks-sales-tax-read.ts",
   SESSION_TIMELINE_DATA,
 ];
 
@@ -95,8 +96,16 @@ describe("owner-written free text on money records stays private", () => {
       "lib/billing/owner-recorded-payment-receipts.ts",
       "lib/billing/visit-payments.ts",
       "lib/dashboard/other-money-forms.ts",
+      "lib/finance/quickbooks-sales-tax-read.ts",
       "lib/finance/statement-money-read.ts",
     ]);
+  });
+
+  it("the sales tax export reads the ledger without owner-written text (F27-01)", () => {
+    const src = read("lib/finance/quickbooks-sales-tax-read.ts");
+    const selects = [...src.matchAll(/\.select\("([^"]+)"\)/g)].map((m) => m[1]);
+    expect(selects.length).toBeGreaterThanOrEqual(5);
+    for (const sel of selects) expect(sel.split(",").map((c) => c.trim()).filter((c) => FREE_TEXT.test(c)), sel).toEqual([]);
   });
 
   it("the owner receipt readers project payment evidence without owner-written text", () => {

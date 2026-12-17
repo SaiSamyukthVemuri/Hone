@@ -130,13 +130,13 @@ export function quickbooksDateFormat(country: PaymentCountry | null): Quickbooks
   return country === "US" ? "MM/DD/YYYY" : "DD/MM/YYYY";
 }
 
-function quickbooksDate(localDate: string, format: QuickbooksDateFormat): string {
+export function quickbooksDate(localDate: string, format: QuickbooksDateFormat): string {
   const m = ISO_DATE.exec(localDate);
   if (!m) throw new QuickbooksReconciliationError("bad date");
   return format === "MM/DD/YYYY" ? `${m[2]}/${m[3]}/${m[1]}` : `${m[3]}/${m[2]}/${m[1]}`;
 }
 
-function decimal(cents: number): string {
+export function decimal(cents: number): string {
   const sign = cents < 0 ? "-" : "";
   const abs = Math.abs(cents);
   return `${sign}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;

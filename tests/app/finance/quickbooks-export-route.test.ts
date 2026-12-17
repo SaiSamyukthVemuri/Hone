@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-const h = vi.hoisted(() => ({ who: vi.fn(), jurisdiction: vi.fn(), read: vi.fn() }));
+const h = vi.hoisted(() => ({ who: vi.fn(), jurisdiction: vi.fn(), read: vi.fn(), salesTax: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: h.who }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: h.jurisdiction }));
 vi.mock("@/lib/finance/quickbooks-read", () => ({ loadQuickbooksExport: h.read }));
+vi.mock("@/lib/finance/quickbooks-sales-tax-read", () => ({ loadQuickbooksSalesTax: h.salesTax }));
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { GET } from "@/app/(app)/financials/statement/export.csv/route";
 
@@ -16,6 +17,7 @@ beforeEach(() => {
   h.who.mockReset().mockResolvedValue(owner);
   h.jurisdiction.mockReset().mockResolvedValue({ ok: true, jurisdiction: { country: "US", currency: "usd" } });
   h.read.mockReset().mockResolvedValue({ access: "granted", ok: true, range, currency: "usd", rows: [row] });
+  h.salesTax.mockReset().mockResolvedValue({ access: "granted", ok: true, range, currency: "usd", rows: [] });
 });
 
 describe("the QuickBooks CSV route", () => {
@@ -119,5 +121,52 @@ describe("PD-P17-02: the date basis", () => {
     expect(radios).toEqual([{ name: "basis", value: "visit", checked: true }, { name: "basis", value: "transaction", checked: false }]);
     expect(out).toContain("Visit date");
     expect(out).toContain("Transaction date");
+  });
+});
+
+describe("F27-01: sales tax by sale, a separate report", () => {
+  const sale = { localDate: "2026-03-05", type: "Sale", clientName: "Ada", serviceName: "Electrolysis", label: "Sales tax", rateMilliPct: 7250,
+    netCents: 8000, taxCents: 580, grossCents: 8580, reference: null };
+  it("report=sales_tax downloads one row per sale with its tax, named for the range", async () => {
+    h.salesTax.mockResolvedValue({ access: "granted", ok: true, range, currency: "usd", rows: [sale] });
+    const r = await call("?from=2026-03-01&to=2026-03-31&report=sales_tax");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-disposition")).toBe('attachment; filename="quickbooks-sales-tax-2026-03-01-to-2026-03-31.csv"');
+    expect(await r.text()).toBe("Date,Type,Client,Service,Tax,Tax rate,Net,Tax amount,Gross,Reference,Currency\r\n03/05/2026,Sale,Ada,Electrolysis,Sales tax,7.25%,80.00,5.80,85.80,,USD\r\n");
+    expect(h.salesTax).toHaveBeenCalledWith(owner.practitioner, studio, "usd", "2026-03-01", "2026-03-31");
+    expect(h.read).not.toHaveBeenCalled();
+  });
+  it("without report, the payment exports are read exactly as before", async () => {
+    await call();
+    expect(h.salesTax).not.toHaveBeenCalled();
+    expect(h.read).toHaveBeenCalledTimes(1);
+  });
+  it("an unknown or repeated report, or a report with a date basis, is 400 with nothing read", async () => {
+    for (const qs of ["&report=tax", "&report=sales_tax&report=sales_tax", "&report=sales_tax&basis=transaction"]) {
+      expect((await call(`?from=2026-03-01&to=2026-03-31${qs}`)).status, qs).toBe(400);
+    }
+    expect(h.salesTax).not.toHaveBeenCalled();
+    expect(h.read).not.toHaveBeenCalled();
+  });
+  it("a refused, bad, too large or failed read is never a file", async () => {
+    for (const [res, status] of [
+      [{ access: "refused" }, 403], [{ access: "granted", ok: false, reason: "bad_request" }, 400],
+      [{ access: "granted", ok: false, reason: "too_many_rows" }, 422], [{ access: "granted", ok: false, reason: "read_failed" }, 503],
+    ] as const) {
+      h.salesTax.mockResolvedValue(res);
+      const r = await call("?from=2026-03-01&to=2026-03-31&report=sales_tax");
+      expect(r.status).toBe(status);
+      expect(r.headers.get("content-type") ?? "").not.toMatch(/csv/);
+    }
+    h.salesTax.mockRejectedValue(new Error("does not reconcile"));
+    expect((await call("?from=2026-03-01&to=2026-03-31&report=sales_tax")).status).toBe(503);
+  });
+  it("the statement offers the sales tax export as its own form", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const { QuickbooksSalesTaxForm } = await import("@/app/(app)/financials/statement/quickbooks-export-form");
+    const html = renderToStaticMarkup(createElement(QuickbooksSalesTaxForm, { studioId: studio.id, startLocal: "2026-04-01", endLocalExclusive: "2026-05-01", dateFormat: "MM/DD/YYYY" }));
+    expect(html).toContain('name="report" value="sales_tax"');
+    expect(html).toContain("One row per sale with its tax");
   });
 });
