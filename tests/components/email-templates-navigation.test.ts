@@ -80,9 +80,8 @@ describe("Email templates navigation", () => {
 
   it("reads Settings / Messages / Email templates with Messages highlighted while a template is open", async () => {
     nav.pathname = EDITOR;
-    const view = await mount(createElement(SettingsShell, {
-      sections: await sectionsFor("owner"), studioName: "Sample Studio", roleLabel: "Owner", children: createElement("p", null, "editor"),
-    }));
+    const props = { sections: await sectionsFor("owner"), studioName: "Sample Studio", roleLabel: "Owner" } as Parameters<typeof SettingsShell>[0];
+    const view = await mount(createElement(SettingsShell, props, createElement("p", null, "editor")));
     const crumb = [...view.querySelector('nav[aria-label="Breadcrumb"]')!.children].map((c) => c.textContent).join(" ");
     expect(crumb).toBe("Settings / Messages / Email templates");
     const sidebar = [...view.querySelectorAll('nav[aria-label="Settings categories"] a')];
