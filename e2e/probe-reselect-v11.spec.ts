@@ -50,7 +50,11 @@ for (const vp of VIEWPORTS) {
       const { itemId: alternative } = await seedE2eProbeInventoryItem(seed, { lotNumber: "SYN-ALT", probeKey: F4, expiryDate: "2099-06-01" });
       const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
       const { blockId } = await seedE2eChartedProbeLot(seed, sessionId, { lotNumber: "SYN-CUR", probeKey: F4, probeLabel: "Synthetic F4", confirmed: true });
-      await sql(`update public.session_blocks set probe_inventory_item_id = $1 where id = $2`, [current, blockId]);
+      const [{ owner_user_id }] = await sql<{ owner_user_id: string }>(
+        `select user_id as owner_user_id from public.practitioners where studio_id = $1 and role = 'owner' and active`,
+        [seed.studioId],
+      );
+      await sql(`update public.session_blocks set probe_inventory_item_id = $1, machine_frequency = '27.12 MHz' where id = $2`, [current, blockId], owner_user_id);
 
       await loginAsOwner(page, seed);
       const url = `/clients/${clientId}/sessions/${sessionId}`;
@@ -66,6 +70,7 @@ for (const vp of VIEWPORTS) {
         await expect(page.getByTestId("probe-clear")).toBeVisible();
         if (vp.touch) expect((await reselect.boundingBox())!.height).toBeGreaterThanOrEqual(44);
         await expectNoHorizontalOverflow(page);
+        await reselect.scrollIntoViewIfNeeded();
         await shot(page, info, `${vp.name}-actions`);
       });
 
@@ -75,6 +80,7 @@ for (const vp of VIEWPORTS) {
         await expect(page.getByTestId("probe-lot-input")).toHaveValue("SYN-CUR");
         await expect(page.getByRole("dialog")).toHaveCount(0);
         expect(page.url()).toBe(settledUrl);
+        await page.getByTestId("probe-reselect-notice").scrollIntoViewIfNeeded();
         await shot(page, info, `${vp.name}-same-lot`);
         await page.getByTestId("save-treatment-area").click();
         await expect.poll(() => getSessionBlockInventoryLinks(sessionId), { timeout: T }).toEqual([
@@ -92,7 +98,7 @@ for (const vp of VIEWPORTS) {
       });
 
       await test.step("an ineligible lot is not selected: the reason and another lot are offered inline", async () => {
-        await sql(`update public.record_keeping_sterile_items set date_discarded = '2026-12-01' where id = $1`, [current]);
+        await sql(`update public.record_keeping_sterile_items set date_discarded = '2026-12-01' where id = $1`, [current], owner_user_id);
         await page.goto(url);
         await setNewView(page);
         await page.getByTestId(/^edit-area-/).last().click({ timeout: T });
@@ -102,6 +108,7 @@ for (const vp of VIEWPORTS) {
         await expect(page.getByTestId("probe-lot-input")).toHaveValue("");
         await expect(page.getByRole("dialog")).toHaveCount(0);
         await expectNoHorizontalOverflow(page);
+        await notice.scrollIntoViewIfNeeded();
         await shot(page, info, `${vp.name}-ineligible`);
         await page.getByTestId(`probe-reselect-lot-${alternative}`).click();
         await expect(page.getByTestId("probe-lot-input")).toHaveValue("SYN-ALT");
