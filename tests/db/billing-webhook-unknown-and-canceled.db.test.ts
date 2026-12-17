@@ -187,6 +187,7 @@ describe("billing webhook: unknown customers and Stripe-initiated cancellation",
   it("an event whose subscription or invoice no longer exists at Stripe is a 2xx no-op, not a retried 503", async () => {
     const sub = "sub_" + randomUUID();
     const ids = [];
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     for (const [type, object] of [
       ["invoice.paid", "in_" + randomUUID()], ["invoice.payment_failed", "in_" + randomUUID()],
       ["customer.subscription.updated", sub], ["customer.subscription.deleted", sub],
@@ -196,6 +197,10 @@ describe("billing webhook: unknown customers and Stripe-initiated cancellation",
       ids.push(r.id);
     }
     expect(await ledger(ids)).toBe(0);
+    const logged = errors.mock.calls.map(([line]) => JSON.parse(String(line)) as { event: string; detail: { code: string } });
+    errors.mockRestore();
+    expect(logged.filter((l) => l.event === "billing_webhook_object_missing")).toHaveLength(4);
+    expect(logged.every((l) => l.detail.code === "resource_missing")).toBe(true);
   });
 
   it.each([
