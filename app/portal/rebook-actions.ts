@@ -583,7 +583,7 @@ export async function bookAnotherAppointmentAction(
     logRebookError("portal_rebook_advisory_read_failed", { studioId: studio.id });
   }
 
-  // Privacy: only a signed-in portal client is warned; a first-visit capability is not checked.
+  // Security: only a signed-in portal client is warned; a first-visit capability is not checked.
   if (!resolved.ctx.scopedFirstVisit) {
     const sameDay = await checkSameDay(admin, {
       studioId: studio.id,

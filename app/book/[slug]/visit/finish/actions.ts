@@ -51,7 +51,7 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
   if (!held.ok) return { ok: false, error: "We couldn't check your reserved time. Please try again." };
   if (!held.hold) return { ok: false, error: "Your reserved time has ended. Please choose a time again." };
 
-  // Privacy: only a signed-in portal client is warned, and before anything is signed.
+  // Security: only a signed-in portal client is warned, before anything is signed.
   if (access.session.kind === "portal") {
     const sameDay = await checkHeldSameDay(admin, {
       studioId,

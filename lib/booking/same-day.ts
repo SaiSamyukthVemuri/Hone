@@ -5,10 +5,6 @@ import { addDays, localDateString } from "@/lib/booking/tz";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { SAME_DAY_ACK_FIELD, type SameDayAudience, type SameDayWarning } from "@/lib/booking/same-day-shared";
 
-// HON-301: a second same-day appointment for one client is usually an accident, so each booking
-// and reschedule command warns before committing. The warning never blocks: "Keep both" resubmits
-// with the acknowledgement this module issued.
-
 export {
   SAME_DAY_ACK_FIELD,
   SAME_DAY_CODE,
@@ -50,8 +46,7 @@ export function sameDayAck(localDate: string, ids: readonly string[]): string {
   return digest.slice(0, 22);
 }
 
-// Constraint: the window is padded a day each side and filtered by the studio-local date, so a
-// DST day (23 or 25 hours) or a zone whose midnight is skipped can never drop or add a row.
+// Constraint: padded UTC window filtered by studio-local date, so DST days never drop a row.
 export function sameDayWindow(proposedStart: Date, timezone: string) {
   const localDate = localDateString(proposedStart, timezone);
   return {
@@ -92,8 +87,7 @@ export function decideSameDay(rows: readonly Row[], input: SameDayInput): SameDa
   };
 }
 
-// Security: the caller must already hold a verified identity for clientId (a portal session, or a
-// staff session reading through its own RLS client). The query is keyed on that id and studio only.
+// Security: callers pass a verified clientId (portal session, or staff through their own RLS client).
 export async function checkSameDay(
   db: Pick<SupabaseClient, "from">,
   input: SameDayInput,
@@ -125,7 +119,6 @@ export async function checkSameDay(
   }
 }
 
-// A held visit: the studio's timezone is read here, and the duration is the hold's own span.
 export async function checkHeldSameDay(
   db: Pick<SupabaseClient, "from">,
   input: { studioId: string; clientId: string; startsAt: string; endsAt: string; ack: string | null },
@@ -155,7 +148,7 @@ export async function checkHeldSameDay(
   }
 }
 
-// Constraint: advisory only. A failed read books as before and logs no client data.
+// Constraint: advisory only; a failed read books as before and logs no client data.
 function logSameDayReadFailure(studioId: string, code: string | null | undefined) {
   console.error(
     JSON.stringify({

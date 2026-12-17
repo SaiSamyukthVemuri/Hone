@@ -313,7 +313,6 @@ export async function moveAppointmentAction(input: {
     }
   }
 
-  // A move within the same studio-local day never re-asks about appointments already on that day.
   if (appt.client_id && localDateString(new Date(appt.starts_at), studio.timezone) !== localDate) {
     const rls = await observeDb().catch(() => null);
     const sameDay = rls

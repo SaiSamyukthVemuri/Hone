@@ -523,8 +523,7 @@ export type RescheduleResult =
     }
   | { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
 
-// Security: a reschedule link can be forwarded, so it is not proof of identity. Only a portal
-// session for the appointment's own client and studio may see other appointments.
+// Security: a forwarded link is not identity; only the signed-in portal client sees other visits.
 async function signedInAsAppointmentClient(original: ReschedulableOriginal): Promise<boolean> {
   try {
     const state = await getCurrentPortalSessionState({ recordVisit: false });
