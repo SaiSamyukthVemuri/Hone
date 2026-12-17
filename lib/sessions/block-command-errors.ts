@@ -1,6 +1,7 @@
 import "server-only";
 
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { reportChartSaveFailure } from "@/lib/sessions/chart-save-signal";
 
 export type RpcError = {
   message?: string | null;
@@ -72,6 +73,7 @@ export function mapBlockCommandError(
 
 function defaultLog(code: string): void {
   console.error("[block-command] unmapped RPC failure:", code);
+  reportChartSaveFailure(code);
 }
 
 export function isStaleBlockVersion(error: RpcError | null | undefined): boolean {

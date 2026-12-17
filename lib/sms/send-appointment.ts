@@ -480,7 +480,7 @@ export const LEDGER_STEP_BOUND_MS = 5_000;
 
 export const LEDGER_RUN_BUDGET_MS = 5_000;
 
-export type LedgerBudget = { remainingMs: number };
+export type LedgerBudget = { remainingMs: number; textsWithoutRecord?: number };
 
 export function createLedgerBudget(): LedgerBudget {
   return { remainingMs: LEDGER_RUN_BUDGET_MS };
@@ -501,6 +501,7 @@ async function boundedLedgerStep<T>(
         timestamp: new Date().toISOString(),
       }),
     );
+    if (step === "begin") budget.textsWithoutRecord = (budget.textsWithoutRecord ?? 0) + 1;
     return onTimeout;
   }
   const boundMs = budget ? Math.min(LEDGER_STEP_BOUND_MS, budget.remainingMs) : LEDGER_STEP_BOUND_MS;
@@ -529,6 +530,7 @@ async function boundedLedgerStep<T>(
       budget.remainingMs = timedOut
         ? 0
         : Math.max(0, budget.remainingMs - (Date.now() - startedAt));
+      if (timedOut && step === "begin") budget.textsWithoutRecord = (budget.textsWithoutRecord ?? 0) + 1;
     }
   }
 }

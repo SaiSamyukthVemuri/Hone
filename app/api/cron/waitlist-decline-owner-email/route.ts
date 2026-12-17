@@ -1,3 +1,4 @@
+import { withCronMonitor } from "@/lib/ops/cron-monitor";
 import { NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -7,7 +8,7 @@ import { runRetentionForCron } from "@/lib/waitlist/retention-run";
 
 export const maxDuration = 60;
 
-export async function GET(req: Request) {
+async function runCron(req: Request) {
   if (!isAuthorizedCronRequest(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
@@ -22,3 +23,5 @@ export async function GET(req: Request) {
   if ("error" in sweep) throw sweep.error;
   return NextResponse.json({ ok: true, ...sweep.summary, retention });
 }
+
+export const GET = withCronMonitor("waitlist-decline-owner-email", runCron);

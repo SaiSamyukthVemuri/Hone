@@ -21,7 +21,7 @@ const SENTINELS = ["Jane Sentinel", "jane.sentinel@example.invalid", "+1 604 555
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const EMAIL = /[^\s"]+@[^\s"]+\.[a-z]{2,}/i;
 const PHONE = /\+?\d[\d\s().-]{7,}\d/;
-const ENUM_VALUE = /^[a-z0-9_]{1,40}$/;
+const ENUM_VALUE = /^[A-Za-z0-9_]{1,40}$/;
 
 const ALLOWED_DETAILS: Record<string, readonly string[]> = {
   reminder_missed: ["reminder_24h_missed", "reminder_2h_missed"],

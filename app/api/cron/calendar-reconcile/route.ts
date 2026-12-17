@@ -1,3 +1,4 @@
+import { withCronMonitor } from "@/lib/ops/cron-monitor";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
@@ -38,7 +39,7 @@ async function emitRouteSignal(severity: "info" | "warning", event: string, safe
   }
 }
 
-export async function GET(req: Request) {
+async function runCron(req: Request) {
   if (!isAuthorizedCronRequest(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
@@ -175,3 +176,5 @@ export async function GET(req: Request) {
     await checkRetentionHealthForCron("/api/cron/calendar-reconcile");
   }
 }
+
+export const GET = withCronMonitor("calendar-reconcile", runCron);

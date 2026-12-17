@@ -38,6 +38,11 @@ import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
 import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { safeLog } from "@/lib/logging/safe-log";
+import { silentFailureSignalsOn } from "@/lib/ops/monitoring-flags";
+import { withCronMonitor } from "@/lib/ops/cron-monitor";
+import { CRON_INTERVAL_MINUTES } from "@/lib/cron/reminder-schedule";
+import { reminderFailureAlerts } from "@/lib/cron/reminder-failure-signals";
+import { countMissedEmailReminders, missedReminderAlert } from "@/lib/cron/missed-reminders";
 import { buildReminderCandidateQuery, MAX_ATTEMPTS, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
 import {
   recoverLeadAlertsOnReminderTrigger,
@@ -602,7 +607,23 @@ async function runLeadAlertRecovery(startedAt: number) {
   }
 }
 
-export async function GET(req: Request) {
+async function recordReminderSignals(
+  admin: ReturnType<typeof createAdminClient>,
+  stats: Parameters<typeof reminderFailureAlerts>[0],
+  textsWithoutRecord: number,
+  emailAuthority: () => Promise<ReminderAuthorityMode>,
+  nowMs: number,
+): Promise<void> {
+  try {
+    for (const alert of reminderFailureAlerts(stats, textsWithoutRecord)) await recordOpsAlert(alert);
+    if (await emailAuthority() !== "legacy") return;
+    const missed = await countMissedEmailReminders(admin, nowMs, CRON_INTERVAL_MINUTES);
+    const alert = missed && missedReminderAlert(missed);
+    if (alert) await recordOpsAlert(alert);
+  } catch { }
+}
+
+async function runReminders(req: Request) {
   if (!isAuthorizedCronRequest(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
@@ -698,6 +719,9 @@ export async function GET(req: Request) {
         });
       } catch { }
     }
+    if (silentFailureSignalsOn()) {
+      await recordReminderSignals(admin, { reminder_24h, reminder_2h, sms_reminder_24h, sms_reminder_2h }, ledgerBudget.textsWithoutRecord ?? 0, emailAuthority, startedAt);
+    }
     if (batch.kind !== "complete" || batch.coverageUnconfirmed) {
       try {
         await recordOpsAlert({
@@ -771,3 +795,5 @@ export async function GET(req: Request) {
     );
   }
 }
+
+export const GET = withCronMonitor("appointment-reminders", runReminders);

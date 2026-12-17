@@ -1,3 +1,4 @@
+import { withCronMonitor } from "@/lib/ops/cron-monitor";
 import { NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -5,7 +6,7 @@ import { safeLog } from "@/lib/logging/safe-log";
 
 export const maxDuration = 60;
 
-export async function GET(req: Request) {
+async function runCron(req: Request) {
   if (!isAuthorizedCronRequest(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
@@ -18,3 +19,5 @@ export async function GET(req: Request) {
   safeLog.info?.(JSON.stringify({ event: "note_draft_sweep", removed, timestamp: new Date().toISOString() }));
   return NextResponse.json({ ok: true, removed });
 }
+
+export const GET = withCronMonitor("sweep-note-drafts", runCron);

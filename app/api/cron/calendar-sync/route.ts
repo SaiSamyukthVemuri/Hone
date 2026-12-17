@@ -1,3 +1,4 @@
+import { withCronMonitor } from "@/lib/ops/cron-monitor";
 import { NextResponse } from "next/server";
 import { handleWorkerRoute } from "@/lib/google-calendar/sync/worker-runtime";
 import { recordReminderSchedulerHealthAlert } from "@/lib/cron/reminder-heartbeat";
@@ -8,7 +9,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
 
-export async function GET(req: Request) {
+async function runCron(req: Request) {
   const { status, body } = await handleWorkerRoute(req);
   if (status !== 401) {
     try {
@@ -27,3 +28,5 @@ export async function GET(req: Request) {
   }
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
+
+export const GET = withCronMonitor("calendar-sync", runCron);

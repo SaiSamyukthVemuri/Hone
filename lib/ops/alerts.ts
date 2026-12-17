@@ -3,6 +3,7 @@ import { safeLog } from "@/lib/logging/safe-log";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { routeOperatorOnly } from "@/lib/ops/operator-only";
 import { notifyCriticalOpsAlert } from "@/lib/ops/alert-email";
+import { forwardCriticalOpsAlertToSentry } from "@/lib/ops/alert-sentry";
 import {
   redactOpsAlertMessage,
   redactOpsAlertDetails,
@@ -115,6 +116,7 @@ export async function recordOpsAlertDurably(
   }
 
   if (input.severity === "critical") {
+    await forwardCriticalOpsAlertToSentry({ event: input.event, route: input.route ?? null });
     try {
       await notifyCriticalOpsAlert({
         event: input.event,

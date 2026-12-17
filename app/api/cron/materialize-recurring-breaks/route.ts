@@ -1,3 +1,4 @@
+import { withCronMonitor } from "@/lib/ops/cron-monitor";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
@@ -35,7 +36,7 @@ function horizonEndInTz(tz: string): string {
   return `${noon.getUTCFullYear()}-${String(noon.getUTCMonth() + 1).padStart(2, "0")}-${String(noon.getUTCDate()).padStart(2, "0")}`;
 }
 
-export async function GET(req: Request) {
+async function runCron(req: Request) {
   if (!isAuthorizedCronRequest(req)) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
@@ -156,3 +157,5 @@ export async function GET(req: Request) {
     await checkRetentionHealthForCron("/api/cron/materialize-recurring-breaks");
   }
 }
+
+export const GET = withCronMonitor("materialize-recurring-breaks", runCron);
