@@ -168,7 +168,7 @@ export async function startFirstVisitBookingAction(formData: FormData): Promise<
   }
   const setup = await loadFirstVisitSetup(studio.id);
   if (!setup) return { ok: false, error: GENERIC };
-  if (setup.policyText && formData.get("policy_accepted") !== "true") {
+  if (setup.policyText && !request.policyAccepted) {
     return { ok: false, error: "Please accept the studio's booking policy." };
   }
   const signing = formsToSign(formData, setup, request);

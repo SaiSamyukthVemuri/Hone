@@ -293,9 +293,7 @@ export function FinishSign({
                   />
                 </label>
                 <p id="finish-signature-hint" className="mt-1 text-[13px] text-fg-muted">
-                  {scopedFirstVisit
-                    ? "The studio's forms changed after you signed at the start, so the forms above are not signed yet. One signature covers all of them."
-                    : "You have not signed the forms above yet. One signature covers all of them."}
+                  One signature covers every form you ticked above. Forms that rely on your health answers are signed here, after your intake.
                 </p>
                 {fieldErrors.signature ? <p id="finish-signature-error" className="mt-1 text-[13px] text-danger-fg">{fieldErrors.signature}</p> : null}
               </div>

@@ -10,7 +10,7 @@ import { fieldControlClass } from "@/components/ui/field";
 import type { Service } from "@/lib/types/database";
 import type { Slot } from "@/lib/booking/slots";
 import type { FirstVisitConsent, FirstVisitSetup } from "@/lib/booking/first-visit-setup";
-import { contactErrors } from "@/lib/booking/first-visit-request";
+import { contactErrors, formsBeforeBooking } from "@/lib/booking/first-visit-request";
 import { revealFirstInvalid } from "@/lib/forms/reveal-first-invalid";
 import { addDays } from "@/lib/booking/tz";
 import { monthYearLabel, dayOfMonth } from "@/lib/booking/month-grid";
@@ -174,10 +174,11 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
   const practitionerId = single ? single.id : practitionerChoice === ANY ? null : practitionerChoice;
   const intakeNext = setup.intakePolicy === "before_confirmation";
   const forms = useMemo(
-    () => [...setup.consents, ...(setup.cardAuthorization && cardSelected ? [setup.cardAuthorization] : [])],
+    () => [...formsBeforeBooking(setup), ...(setup.cardAuthorization && cardSelected ? [setup.cardAuthorization] : [])],
     [setup, cardSelected],
   );
   const askPolicy = setup.policyText != null;
+  const signsAfterIntake = intakeNext && setup.consents.length > formsBeforeBooking(setup).length;
 
   useEffect(() => {
     if (!serviceId) return;
@@ -521,9 +522,11 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
             <TextField
               id={fieldId("signature")}
               label="Type your name to sign"
-              hint={intakeNext
-                ? "This is your only signature. It covers each agreement you checked above. After your intake you only confirm that your answers are accurate."
-                : "One signature covers each agreement you checked above."}
+              hint={signsAfterIntake
+                ? "This signature covers each agreement you checked above. Treatment forms that rely on your health answers are signed once, after your intake."
+                : intakeNext
+                  ? "This is your only signature. It covers each agreement you checked above. After your intake you only confirm that your answers are accurate."
+                  : "One signature covers each agreement you checked above."}
               autoComplete="name"
               maxLength={200}
               placeholder={name || "Your full name"}
