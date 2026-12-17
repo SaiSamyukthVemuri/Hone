@@ -101,6 +101,7 @@ export const BROWSER_GROUPS = {
       "move-appointment-mobile-submit.spec.ts",
       "move-appointment-responsive.spec.ts",
       "move-dialog-feedback.spec.ts",
+      "edit-appointment.spec.ts",
       "safe-willow-appointment-lifecycle.spec.ts",
       "create-plan-from-appointment.spec.ts",
       "new-client-waitlist.spec.ts",

@@ -1,0 +1,198 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const APPT = "8a0c1a2e-1111-4222-8333-444455556666";
+const ME = "9b0c1a2e-1111-4222-8333-444455556666";
+const OTHER = "7c0c1a2e-1111-4222-8333-444455556666";
+const SVC15 = "1a0c1a2e-1111-4222-8333-444455556666";
+const SVC30 = "2a0c1a2e-1111-4222-8333-444455556666";
+
+const state: {
+  role: string;
+  apptPractitioner: string;
+  notice: boolean;
+  rpcResult: { data: unknown; error: unknown };
+} = { role: "owner", apptPractitioner: ME, notice: false, rpcResult: { data: null, error: null } };
+
+const adminRpc = vi.fn(async (fn: string, _args?: unknown) => {
+  void _args;
+  if (fn === "appointment_has_blocking_dependents") return { data: null, error: null };
+  return state.rpcResult;
+});
+const notify = vi.fn(async () => "sent" as const);
+
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
+vi.mock("@/lib/email/notify-appointment-moved", () => ({ notifyAppointmentMoved: (...a: unknown[]) => notify(...(a as [])) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: async () => ({ data: true, error: null }) }) }));
+vi.mock("@/lib/supabase/queries", () => ({
+  getCurrentPractitionerWithStudio: async () => ({
+    practitioner: { id: ME, role: state.role, active: true },
+    studio: {
+      id: "studio-1",
+      timezone: "America/Toronto",
+      practitioner_capacity_enabled: false,
+      appointment_edit_notice_enabled: state.notice,
+    },
+  }),
+}));
+
+function tableData(table: string): unknown {
+  switch (table) {
+    case "appointments":
+      return {
+        id: APPT,
+        client_id: "c1",
+        status: "confirmed",
+        starts_at: "2099-01-01T18:00:00.000Z",
+        ends_at: "2099-01-01T18:15:00.000Z",
+        duration_minutes: 15,
+        service_id: SVC15,
+        practitioner_id: state.apptPractitioner,
+        notes: null,
+        client: { name: "Synthetic Client" },
+      };
+    case "services":
+      return [
+        { id: SVC15, name: "Electrolysis 15", default_duration_minutes: 15, price_cents: 3000, active: true, sort_order: 1 },
+        { id: SVC30, name: "Electrolysis 30", default_duration_minutes: 30, price_cents: 5000, active: true, sort_order: 2 },
+      ];
+    case "practitioners":
+      return [
+        { id: ME, display_name: "Practitioner Me" },
+        { id: OTHER, display_name: "Practitioner Other" },
+      ];
+    default:
+      return [];
+  }
+}
+
+vi.mock("@/lib/supabase/admin-server", () => ({
+  createAdminClient: () => ({
+    rpc: (fn: string, args: unknown) => adminRpc(fn, args as never),
+    from: (table: string) => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "eq", "is", "in", "limit"]) q[m] = () => q;
+      q.maybeSingle = async () => ({ data: tableData(table), error: null });
+      q.then = (res: (v: unknown) => unknown) => res({ data: tableData(table), error: null });
+      return q;
+    },
+  }),
+}));
+
+import { editAppointmentAction, loadEditAppointmentAction } from "@/app/(app)/calendar/edit-appointment-actions";
+
+const input = {
+  appointmentId: APPT,
+  expected: {
+    startsAt: "2099-01-01T18:00:00.000Z",
+    endsAt: "2099-01-01T18:15:00.000Z",
+    serviceId: SVC15,
+    practitionerId: ME,
+    notesFingerprint: "d41d8cd98f00b204e9800998ecf8427e",
+  },
+  localDate: "2099-01-01",
+  localTime: "13:00",
+  serviceId: SVC30,
+  durationMinutes: 30,
+  practitionerId: ME,
+  notesChanged: false,
+  notes: null,
+  outsideAvailabilityConfirmed: false,
+};
+const edited = (changed: string[]) => ({
+  data: [{ result: "edited", new_starts_at: "2099-01-01T18:00:00.000Z", new_ends_at: "2099-01-01T18:30:00.000Z", changed }],
+  error: null,
+});
+const editCalls = () => adminRpc.mock.calls.filter((c) => c[0] === "edit_appointment");
+
+beforeEach(() => {
+  adminRpc.mockClear();
+  notify.mockClear();
+  state.role = "owner";
+  state.apptPractitioner = ME;
+  state.notice = false;
+  state.rpcResult = edited(["duration", "service"]);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+describe("loadEditAppointmentAction", () => {
+  it("refuses a practitioner opening another practitioner's appointment", async () => {
+    state.role = "practitioner";
+    state.apptPractitioner = OTHER;
+    expect(await loadEditAppointmentAction({ appointmentId: APPT })).toEqual({ ok: false, error: "You can edit only your own appointments." });
+  });
+  it("gives the owner prices and every practitioner", async () => {
+    const r = await loadEditAppointmentAction({ appointmentId: APPT });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.context.services.map((s) => s.priceCents)).toEqual([3000, 5000]);
+    expect(r.context.practitioners).toHaveLength(2);
+    expect(r.context.appointment.notesFingerprint).toBe("d41d8cd98f00b204e9800998ecf8427e");
+  });
+  it("gives a practitioner no prices and only themselves", async () => {
+    state.role = "practitioner";
+    const r = await loadEditAppointmentAction({ appointmentId: APPT });
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.context.services.every((s) => s.priceCents === null)).toBe(true);
+    expect(r.context.customPricing).toBeNull();
+    expect(r.context.practitioners.map((p) => p.id)).toEqual([ME]);
+  });
+});
+
+describe("editAppointmentAction", () => {
+  it("passes only server-derived studio and actor to the command", async () => {
+    await editAppointmentAction(input);
+    const [, args] = editCalls()[0] as unknown as [string, Record<string, unknown>];
+    expect(args).toMatchObject({
+      p_studio_id: "studio-1",
+      p_actor_practitioner_id: ME,
+      p_new_starts_at: "2099-01-01T18:00:00.000Z",
+      p_new_duration_minutes: 30,
+      p_new_service_id: SVC30,
+      p_allow_outside_availability: false,
+    });
+  });
+  it("refuses a practitioner's availability override before calling the command", async () => {
+    state.role = "practitioner";
+    const r = await editAppointmentAction({ ...input, outsideAvailabilityConfirmed: true });
+    expect(r).toMatchObject({ ok: false, code: "not_authorized" });
+    expect(editCalls()).toHaveLength(0);
+  });
+  it("a length and service change sends nothing while the studio notice is off", async () => {
+    const r = await editAppointmentAction(input);
+    expect(r).toMatchObject({ ok: true, changed: ["duration", "service"], notificationStatus: "not_sent" });
+    expect(notify).not.toHaveBeenCalled();
+  });
+  it("a length and service change sends one updated notice when the studio notice is on", async () => {
+    state.notice = true;
+    await editAppointmentAction(input);
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify.mock.calls[0]).toEqual([expect.anything(), expect.objectContaining({ resultKind: "updated" })]);
+  });
+  it("a time change uses the existing move email", async () => {
+    state.rpcResult = edited(["time"]);
+    await editAppointmentAction({ ...input, serviceId: SVC15, durationMinutes: 15, localTime: "14:00" });
+    expect(notify.mock.calls[0]).toEqual([expect.anything(), expect.objectContaining({ resultKind: "moved", otherChanges: false })]);
+  });
+  it("a notes-only edit sends nothing", async () => {
+    state.notice = true;
+    state.rpcResult = edited(["notes"]);
+    await editAppointmentAction({ ...input, serviceId: SVC15, durationMinutes: 15, notesChanged: true, notes: "Studio note" });
+    expect(notify).not.toHaveBeenCalled();
+  });
+  it("maps an overlap to a conflict the dialog can offer alternatives for", async () => {
+    state.rpcResult = { data: null, error: { code: "23P01", message: "x" } };
+    expect(await editAppointmentAction(input)).toMatchObject({ ok: false, code: "conflict" });
+  });
+  it("maps a stale refusal to a clear conflict for the second editor", async () => {
+    state.rpcResult = { data: [{ result: "stale_appointment" }], error: null };
+    const r = await editAppointmentAction(input);
+    expect(r).toMatchObject({ ok: false, code: "stale" });
+    expect(notify).not.toHaveBeenCalled();
+  });
+  it("rejects a malformed request without reading anything", async () => {
+    expect(await editAppointmentAction({ ...input, appointmentId: "nope" })).toMatchObject({ ok: false, code: "invalid" });
+    expect(adminRpc).not.toHaveBeenCalled();
+  });
+});
