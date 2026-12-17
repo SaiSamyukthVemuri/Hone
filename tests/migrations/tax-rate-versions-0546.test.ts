@@ -24,6 +24,13 @@ describe("0546 tax rate versions release contract", () => {
     expect(up).toMatch(/revoke all privileges on function public\.change_studio_tax_rate\(uuid, uuid, integer, date, boolean\) from public, anon, authenticated, service_role;/);
     expect(up).toMatch(/grant execute on function public\.change_studio_tax_rate\(uuid, uuid, integer, date, boolean\) to authenticated;/);
   });
+  it("never assesses a silent zero when the visit date needs a tax it cannot determine (D-4 by hand)", () => {
+    expect(up).toContain("'tax_history_unknown'");
+    expect(up).toMatch(/create table public\.studio_tax_service_history/);
+    expect(up).toMatch(/alter table public\.studio_tax_service_history enable row level security;/);
+    expect(up).toMatch(/revoke all on public\.studio_tax_service_history from public, anon, authenticated, service_role;/);
+    expect(down).toContain("drop table public.studio_tax_service_history;");
+  });
   it("the rollback refuses once any version link exists, and otherwise restores the 0442 and 0446 bodies", () => {
     expect(down).toMatch(/replaces_studio_tax_id is not null/);
     expect(down).toMatch(/raise exception '0546 rollback/);

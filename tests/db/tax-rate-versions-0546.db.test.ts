@@ -154,14 +154,104 @@ describe("0546 a tax with no earlier version behaves exactly as before", () => {
     expect(await endTax(after, t2, "2024-12-31")).toBe("ended");
     expect(await billOf(after)).toMatchObject({ tax_cents: 0, lines: [] });
   });
-  it("moving a service to an unrelated tax by hand keeps today's result: an earlier visit is not taxed by the unrelated tax's history", async () => {
+});
+
+const billAttempt = (s: Visit) => one(s, `select * from public.ensure_visit_bill($1,$2,null,null,false)`, [s.studioId, s.appointmentId]);
+const shownRate = (s: Visit) => adminQuery(`select * from public.appointment_sale_tax_rate($1,$2)`, [s.studioId, s.appointmentId]).then((r) => r.rows[0]);
+const billCount = (s: Visit) =>
+  adminQuery(`select count(*)::int n from public.visit_bills where appointment_id = $1`, [s.appointmentId]).then((r) => r.rows[0].n as number);
+const forgetHistory = (s: Visit) => adminQuery(`delete from public.studio_tax_service_history where studio_id = $1`, [s.studioId]);
+
+describe("0546 D-4 by hand: an owner stops a tax and creates a replacement", () => {
+  it("Stop tax, New tax, choose it: the 30 Dec 2024 visit billed afterwards is taxed at the stopped 13% rate", async () => {
     const s = await visit({ at: "2024-12-30T17:00:00Z" });
     const old = await collecting(s);
     expect(await endTax(s, old, "2024-12-31")).toBe("ended");
-    const unrelated = await createTax(s, 15000, "2025-01-01");
-    expect(await choose(s, unrelated)).toBe("saved");
-    expect(await taxRow(unrelated)).toMatchObject({ replaces_studio_tax_id: null });
+    const next = await createTax(s, 15000, "2025-01-01");
+    expect(await choose(s, next)).toBe("saved");
+    const b = await billOf(s);
+    expect(b).toMatchObject({ subtotal_cents: 8000, tax_cents: 1040, total_cents: 9040 });
+    expect(b.lines).toEqual([{ studio_tax_id: old, label: "HST", rate_milli_pct: 13000, tax_cents: 1040 }]);
+  });
+  it("the same hand path as a cash settlement splits 90.40 as 80.00 + 10.40", async () => {
+    const s = await visit({ at: "2024-12-30T17:00:00Z", split: false });
+    const old = await collecting(s);
+    const next = await createTax(s, 15000, "2025-01-01");
+    expect(await endTax(s, old, "2024-12-31")).toBe("ended");
+    expect(await choose(s, next)).toBe("saved");
+    const r = await one(s, `select * from public.record_appointment_settlement($1,$2,'paid_cash',9040,null,false)`, [s.studioId, s.appointmentId]);
+    expect(r.result).toBe("recorded");
+    const row = (await adminQuery(`select subtotal_cents, tax_cents from public.appointment_settlements where id = $1`, [r.settlement_id])).rows[0];
+    expect(row).toEqual({ subtotal_cents: 8000, tax_cents: 1040 });
+  });
+  it("a visit after the new tax started still takes the new rate", async () => {
+    const s = await visit({ at: "2025-01-02T17:00:00Z" });
+    const old = await collecting(s);
+    expect(await endTax(s, old, "2024-12-31")).toBe("ended");
+    expect(await choose(s, await createTax(s, 15000, "2025-01-01"))).toBe("saved");
+    expect(await billOf(s)).toMatchObject({ tax_cents: 1200 });
+  });
+});
+
+describe("0546 never a silent zero when the visit date needs a tax Hone cannot determine", () => {
+  it("refuses, writing nothing, when the service's earlier tax was not recorded (a change made before 0546)", async () => {
+    const s = await visit({ at: "2024-12-30T17:00:00Z" });
+    const old = await collecting(s);
+    expect(await endTax(s, old, "2024-12-31")).toBe("ended");
+    expect(await choose(s, await createTax(s, 15000, "2025-01-01"))).toBe("saved");
+    await forgetHistory(s);
+    expect((await billAttempt(s)).result).toBe("tax_unavailable");
+    expect(await billCount(s)).toBe(0);
+    expect((await shownRate(s)).result).toBe("tax_history_unknown");
+  });
+  it("refuses when the service was on two taxes that both covered the visit date", async () => {
+    const s = await visit({ at: "2024-12-30T17:00:00Z" });
+    const a = await collecting(s);
+    const c = await createTax(s, 5000, "2022-01-01", "PST");
+    expect(await choose(s, c)).toBe("saved");
+    expect(await endTax(s, a, "2024-12-31")).toBe("ended");
+    expect(await endTax(s, c, "2024-12-31")).toBe("ended");
+    expect(await choose(s, await createTax(s, 15000, "2025-01-01"))).toBe("saved");
+    expect((await billAttempt(s)).result).toBe("tax_unavailable");
+    expect((await shownRate(s)).result).toBe("tax_history_unknown");
+  });
+  it("refuses when another studio tax covered the visit date and this service's tax then is unknown", async () => {
+    const s = await visit({ at: "2024-12-30T17:00:00Z" });
+    await collecting(s);
+    const later = await createTax(s, 5000, "2025-01-01", "Later");
+    expect(await choose(s, later)).toBe("saved");
+    await forgetHistory(s);
+    expect((await shownRate(s)).result).toBe("tax_history_unknown");
+  });
+  it("still bills $0 tax, as today, when no studio tax covered the visit date", async () => {
+    const s = await visit({ at: "2024-12-30T17:00:00Z" });
+    await collecting(s, 13000, "2025-01-01");
     expect(await billOf(s)).toMatchObject({ tax_cents: 0, lines: [] });
+  });
+  it("still bills $0 tax, as today, for an exempt service", async () => {
+    const s = await visit({ at: "2024-12-30T17:00:00Z" });
+    await collecting(s);
+    expect((await one(s, `select * from public.set_studio_tax_service_choice($1,$2,'exempt',null,null)`, [s.studioId, s.serviceId])).result).toBe("saved");
+    expect(await billOf(s)).toMatchObject({ tax_cents: 0, lines: [] });
+  });
+});
+
+describe("0546 the service tax history", () => {
+  it("records each named tax a service is given, including a rate change, and is never edited", async () => {
+    const s = await visit({ at: "2027-01-15T17:00:00Z" });
+    const old = await collecting(s);
+    const next = (await changeRate(s, old, 15000, "2025-01-01")).studio_tax_id as string;
+    const rows = await adminQuery(`select studio_tax_id from public.studio_tax_service_history where studio_id = $1 and service_id = $2 order by recorded_at, id`,
+      [s.studioId, s.serviceId]);
+    expect(rows.rows.map((r) => r.studio_tax_id)).toEqual([old, next]);
+    await expect(adminQuery(`update public.studio_tax_service_history set studio_tax_id = $2 where studio_id = $1`, [s.studioId, old]))
+      .rejects.toThrow(/never edited/);
+  });
+  it("no signed-in user or service role can read or write it", async () => {
+    for (const role of ["anon", "authenticated", "service_role"] as const) {
+      const ok = await asRole(role, (q) => q(`select has_table_privilege($1, 'public.studio_tax_service_history', 'select,insert,update,delete') ok`, [role]));
+      expect(ok.rows[0].ok).toBe(false);
+    }
   });
 });
 

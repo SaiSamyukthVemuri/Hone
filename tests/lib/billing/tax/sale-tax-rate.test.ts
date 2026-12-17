@@ -5,7 +5,7 @@ import {
   taxedTotalCents,
   type AppointmentSaleTax,
 } from "@/lib/billing/tax/sale-tax-rate";
-import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
+import { TAX_HISTORY_UNKNOWN_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 
 const TAXED: AppointmentSaleTax = { kind: "taxed", label: "HST", rateMilliPct: 10000 };
 
@@ -96,6 +96,20 @@ describe("reading the tax for a visit", () => {
       "appointment-1",
     );
     expect(tz).toEqual({ kind: "refused", message: TAX_TIMEZONE_MISSING_MESSAGE });
+  });
+
+  it("explains a visit whose date needs a tax Hone cannot determine (D-4), instead of showing no tax", async () => {
+    const load = await loadAppointmentSaleTax(
+      admin(async (name) =>
+        name === "studio_tax_active"
+          ? { data: true, error: null }
+          : { data: [{ result: "tax_history_unknown", label: null, rate_milli_pct: null }], error: null },
+      ),
+      "studio-1",
+      "appointment-1",
+    );
+    expect(load).toEqual({ kind: "refused", message: TAX_HISTORY_UNKNOWN_MESSAGE });
+    expect(TAX_HISTORY_UNKNOWN_MESSAGE).toMatch(/before .* current tax started/);
   });
 
   it("refuses when it cannot tell whether tax is active", async () => {
