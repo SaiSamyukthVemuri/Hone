@@ -13,6 +13,7 @@ do $$ begin
   end if;
 end $$;
 
+drop function public.release_postcare_claim(uuid, uuid, timestamptz);
 drop function public.set_postcare_visit_override(uuid, uuid, uuid, text, boolean);
 alter table public.appointments drop constraint appointments_postcare_override_or_skip;
 alter table public.appointments drop constraint appointments_postcare_override_text_shape;

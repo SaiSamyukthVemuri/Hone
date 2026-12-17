@@ -64,7 +64,7 @@ export function VisitAftercareControl({ appointmentId, view }: { appointmentId: 
         </>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" disabled={pending} onClick={() => setEditing(true)}>
+          <Button size="sm" variant="secondary" disabled={pending} onClick={() => { setText(view.aftercareText ?? ""); setEditing(true); }}>
             {view.visitText ? "Edit this visit's text" : "Edit for this visit"}
           </Button>
           {view.visitText && (
