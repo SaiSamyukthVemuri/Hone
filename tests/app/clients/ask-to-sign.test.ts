@@ -71,12 +71,19 @@ describe("askClientToSignAction", () => {
 
   it("passes the server-derived studio, never one from the form", async () => {
     vi.stubEnv("HONE_CONSENT_REQUEST_EMAIL_ENABLED", "true");
-    h.request.mockResolvedValue({ outcome: "sent", link: "portal", formCount: 2 });
+    h.request.mockResolvedValue({ outcome: "sent", link: "portal", formCount: 2, leftOut: 0 });
     const fd = form("c9");
     fd.set("studio_id", "attacker-studio");
     const r = await askClientToSignAction(fd);
     expect(r).toEqual({ ok: true, message: "Email sent with a link to their client portal (2 forms to sign)." });
     expect(h.request.mock.calls[0][0]).toEqual({ studioId: "s1", clientId: "c9", actor: { role: "owner", active: true } });
+  });
+
+  it("tells staff when the email leaves out a form that link cannot present", async () => {
+    vi.stubEnv("HONE_CONSENT_REQUEST_EMAIL_ENABLED", "true");
+    h.request.mockResolvedValue({ outcome: "sent", link: "portal", formCount: 1, leftOut: 1 });
+    const r = await askClientToSignAction(form());
+    expect(r).toEqual({ ok: true, message: "Email sent with a link to their client portal (1 form to sign). 1 other form can't be signed from that link yet, so the email leaves it out." });
   });
 
   it("tells staff why nothing was sent when the email has nowhere to link", async () => {

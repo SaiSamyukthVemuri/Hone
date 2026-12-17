@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { NON_FINANCE_FORM_TYPES } from "@/lib/consent/queries";
 import { consentRowNeedsAttention, consentRowState } from "@/lib/consent/signature-status";
+import { INTAKE_CONSENT_COLLECTED_FORM_TYPES } from "@/lib/intake/consent-forms";
 import { emailConsentRequestReference } from "@/lib/email/booking-reference";
 import { studioClientContactEmail, studioEmailIdentity, type StudioEmailIdentity } from "@/lib/email/studio-identity";
 import { buildConsentRequestEmail } from "@/lib/email/templates/consent-request";
@@ -20,6 +21,7 @@ export type ConsentRequestOutcome =
   | "no_email"
   | "nothing_to_sign"
   | "no_link"
+  | "not_signable"
   | "rate_limited"
   | "duplicate"
   | "suppressed"
@@ -27,7 +29,7 @@ export type ConsentRequestOutcome =
   | "read_failed";
 
 export type ConsentRequestResult =
-  | { outcome: "sent"; link: "intake" | "portal"; formCount: number }
+  | { outcome: "sent"; link: "intake" | "portal"; formCount: number; leftOut: number }
   | { outcome: Exclude<ConsentRequestOutcome, "sent"> };
 
 type Rows = { data: unknown; error: unknown };
@@ -72,6 +74,22 @@ export function consentRequestDedupeKey(clientId: string, forms: ReadonlyArray<{
   return `consent_request:${clientId}:${createHash("sha256").update(list, "utf8").digest("hex")}`;
 }
 
+type NeedForm = { id: string; title: string; version: number; formType: string; updated: boolean };
+
+const INTAKE_FORM_TYPES: ReadonlySet<string> = new Set(INTAKE_CONSENT_COLLECTED_FORM_TYPES);
+
+// Constraint: list only forms the linked page presents; the portal cannot take a re-sign.
+export function chooseConsentRequestLink(
+  forms: ReadonlyArray<NeedForm>,
+  options: { intake: boolean; portal: boolean },
+): { link: "intake" | "portal"; forms: NeedForm[] } | "no_link" | "not_signable" {
+  if (!options.intake && !options.portal) return "no_link";
+  const intake = options.intake ? forms.filter((f) => INTAKE_FORM_TYPES.has(f.formType)) : [];
+  const portal = options.portal ? forms.filter((f) => !f.updated) : [];
+  if (intake.length === 0 && portal.length === 0) return "not_signable";
+  return intake.length >= portal.length ? { link: "intake", forms: intake } : { link: "portal", forms: portal };
+}
+
 class ReadFailed extends Error {}
 
 function rows(r: Rows): Record<string, unknown>[] {
@@ -107,7 +125,7 @@ export async function requestConsentSignatures(
 
   let studio: Record<string, unknown> | null;
   let client: Record<string, unknown> | null;
-  let forms: Array<{ id: string; title: string; version: number; updated: boolean }>;
+  let forms: NeedForm[];
   let intake: Record<string, unknown> | null;
   try {
     studio = one(await admin.from("studios")
@@ -119,7 +137,7 @@ export async function requestConsentSignatures(
     if (client.archived_at) return { outcome: "client_archived" };
 
     const templates = rows(await admin.from("consent_form_templates").select("id, title, form_type, version")
-      .eq("studio_id", studioId).eq("status", "active").in("form_type", NON_FINANCE_FORM_TYPES))
+      .eq("studio_id", studioId).eq("status", "active").eq("is_live", true).in("form_type", NON_FINANCE_FORM_TYPES))
       .filter((t) => t.form_type !== "card_authorization");
     const signatures = templates.length === 0 ? [] : rows(await admin.from("client_consent_signatures")
       .select("template_id, template_version, response, signed_at")
@@ -134,7 +152,9 @@ export async function requestConsentSignatures(
     for (const t of templates) {
       const state = consentRowState({ form_type: String(t.form_type), version: Number(t.version) }, latest.get(String(t.id)));
       if (consentRowNeedsAttention(state)) {
-        forms.push({ id: String(t.id), title: String(t.title), version: Number(t.version), updated: state === "outdated" });
+        forms.push({
+          id: String(t.id), title: String(t.title), version: Number(t.version), formType: String(t.form_type), updated: state === "outdated",
+        });
       }
     }
     if (forms.length === 0) return { outcome: "nothing_to_sign" };
@@ -155,7 +175,9 @@ export async function requestConsentSignatures(
   const portalUrl = clientSelfServicePolicyFromStudio(studio).portal && slug
     ? `${deps.appOrigin}/portal/login?studio=${encodeURIComponent(slug)}`
     : null;
-  if (!openIntakeId && !portalUrl) return { outcome: "no_link" };
+  const choice = chooseConsentRequestLink(forms, { intake: openIntakeId !== null, portal: portalUrl !== null });
+  if (choice === "no_link" || choice === "not_signable") return { outcome: choice };
+  const { link, forms: emailed } = choice;
 
   if (!(await deps.rateLimit()).allowed) return { outcome: "rate_limited" };
 
@@ -169,7 +191,7 @@ export async function requestConsentSignatures(
     appointmentDate = null;
   }
 
-  const dedupeKey = consentRequestDedupeKey(clientId, forms);
+  const dedupeKey = consentRequestDedupeKey(clientId, emailed);
   const claim = await admin.rpc("claim_client_email_send", {
     p_studio_id: studioId,
     p_template_key: CONSENT_REQUEST_TEMPLATE_KEY,
@@ -181,12 +203,11 @@ export async function requestConsentSignatures(
   if (claim.data === "duplicate" || claim.data === "suppressed") return { outcome: claim.data };
   if (claim.data !== "claimed") return { outcome: "claim_failed" };
 
-  const link: "intake" | "portal" = openIntakeId ? "intake" : "portal";
   const email = buildConsentRequestEmail({
     studioName: typeof studio.name === "string" ? studio.name : "",
-    forms: forms.map((f) => ({ title: f.title, updated: f.updated })),
+    forms: emailed.map((f) => ({ title: f.title, updated: f.updated })),
     appointmentDateLabel: appointmentDate,
-    actionUrl: openIntakeId ? deps.intakeUrl(openIntakeId) : (portalUrl as string),
+    actionUrl: link === "intake" && openIntakeId ? deps.intakeUrl(openIntakeId) : (portalUrl as string),
     action: link,
     studioContactEmail: studioClientContactEmail(studio as never),
     reference: emailConsentRequestReference(dedupeKey),
@@ -206,6 +227,6 @@ export async function requestConsentSignatures(
     p_sent: sent,
   });
   if (!sent) return { outcome: "send_failed" };
-  if (openIntakeId) await deps.stampIntake(openIntakeId).catch(() => undefined);
-  return { outcome: "sent", link, formCount: forms.length };
+  if (link === "intake" && openIntakeId) await deps.stampIntake(openIntakeId).catch(() => undefined);
+  return { outcome: "sent", link, formCount: emailed.length, leftOut: forms.length - emailed.length };
 }

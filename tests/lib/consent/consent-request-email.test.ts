@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import {
+  chooseConsentRequestLink,
   CONSENT_REQUEST_TEMPLATE_KEY,
   consentRequestDedupeKey,
   requestConsentSignatures,
@@ -74,9 +75,10 @@ function baseTables(): Tables {
     }],
     clients: [{ id: CLIENT, studio_id: STUDIO, email: "client@example.test", archived_at: null }],
     consent_form_templates: [
-      { id: T1, studio_id: STUDIO, title: "Treatment consent", form_type: "treatment_consent", version: 2, status: "active", body: "SECRET BODY" },
-      { id: T2, studio_id: STUDIO, title: "Policy", form_type: "policy_acknowledgement", version: 1, status: "active", body: "SECRET BODY" },
-      { id: T3, studio_id: STUDIO, title: "Retired form", form_type: "general", version: 1, status: "archived", body: "x" },
+      { id: T1, studio_id: STUDIO, title: "Treatment consent", form_type: "treatment_consent", version: 2, status: "active", is_live: true, body: "SECRET BODY" },
+      { id: T2, studio_id: STUDIO, title: "Policy", form_type: "policy_acknowledgement", version: 1, status: "active", is_live: true, body: "SECRET BODY" },
+      { id: T3, studio_id: STUDIO, title: "Retired form", form_type: "general", version: 1, status: "archived", is_live: true, body: "x" },
+      { id: "draft", studio_id: STUDIO, title: "Draft form", form_type: "general", version: 1, status: "active", is_live: false, body: "x" },
     ],
     client_consent_signatures: [
       { studio_id: STUDIO, client_id: CLIENT, template_id: T1, template_version: 1, response: null, signed_at: "2030-01-01T00:00:00Z", signature_name: "Robin Sig" },
@@ -126,15 +128,16 @@ describe("ask a client to sign their consent forms", () => {
     }
   });
 
-  it("sends one email for the forms that need attention, linking the portal when there is no open intake", async () => {
+  it("sends one portal email for never-signed forms when there is no open intake, leaving out a re-sign the portal cannot take", async () => {
     const { d, fake, sent, stamped } = deps();
     const r = await requestConsentSignatures(input(), d);
-    expect(r).toMatchObject({ outcome: "sent", link: "portal", formCount: 2 });
+    expect(r).toEqual({ outcome: "sent", link: "portal", formCount: 1, leftOut: 1 });
     expect(sent).toHaveLength(1);
     expect(sent[0].to).toBe("client@example.test");
-    expect(sent[0].text).toContain("Treatment consent (updated since you signed)");
     expect(sent[0].text).toContain("Policy");
+    expect(sent[0].text).not.toContain("Treatment consent");
     expect(sent[0].text).not.toContain("Retired form");
+    expect(sent[0].text).not.toContain("Draft form");
     expect(sent[0].text).toContain("https://app.example.test/portal/login?studio=fern");
     expect(fake.rpcCalls.map((c) => c.name)).toEqual(["claim_client_email_send", "record_client_email_result"]);
     expect(fake.rpcCalls[1].args).toMatchObject({ p_sent: true, p_template_key: CONSENT_REQUEST_TEMPLATE_KEY });
@@ -148,8 +151,10 @@ describe("ask a client to sign their consent forms", () => {
       { id: INTAKE, studio_id: STUDIO, client_id: CLIENT, status: "in_progress", deleted_at: null, created_at: "2031-02-01T00:00:00Z" },
     ];
     const { d, sent, stamped } = deps({ tables });
-    expect(await requestConsentSignatures(input(), d)).toMatchObject({ outcome: "sent", link: "intake" });
+    expect(await requestConsentSignatures(input(), d)).toEqual({ outcome: "sent", link: "intake", formCount: 1, leftOut: 1 });
     expect(sent[0].text).toContain(`https://app.example.test/intake/tok_${INTAKE}`);
+    expect(sent[0].text).toContain("Treatment consent (updated since you signed)");
+    expect(sent[0].text).not.toContain("Policy");
     expect(sent[0].text).not.toContain("/portal/login");
     expect(stamped).toEqual([INTAKE]);
   });
@@ -178,6 +183,15 @@ describe("ask a client to sign their consent forms", () => {
     expect(sent).toEqual([]);
   });
 
+  it("refuses when the only form left is a re-sign and there is no intake to take it", async () => {
+    const tables = baseTables();
+    tables.client_consent_signatures.push({ studio_id: STUDIO, client_id: CLIENT, template_id: T2, template_version: 1, response: null, signed_at: "2031-01-01T00:00:00Z" });
+    const { d, fake, sent } = deps({ tables });
+    expect((await requestConsentSignatures(input(), d)).outcome).toBe("not_signable");
+    expect(fake.rpcCalls).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
   it("refuses when every form is signed at its current version, without claiming", async () => {
     const tables = baseTables();
     tables.client_consent_signatures = [
@@ -192,7 +206,7 @@ describe("ask a client to sign their consent forms", () => {
 
   it("keeps card authorization out, even if a read returned it", async () => {
     const tables = baseTables();
-    tables.consent_form_templates = [{ id: CARD, studio_id: STUDIO, title: "Card authorization", form_type: "card_authorization", version: 1, status: "active" }];
+    tables.consent_form_templates = [{ id: CARD, studio_id: STUDIO, title: "Card authorization", form_type: "card_authorization", version: 1, status: "active", is_live: true }];
     tables.client_consent_signatures = [];
     const fake = makeAdmin(tables);
     const origIn = fake.admin.from;
@@ -212,6 +226,7 @@ describe("ask a client to sign their consent forms", () => {
     const f = fake.filters.consent_form_templates;
     expect(f).toContainEqual(["eq", "studio_id", STUDIO]);
     expect(f).toContainEqual(["eq", "status", "active"]);
+    expect(f).toContainEqual(["eq", "is_live", true]);
     const inForm = f.find(([op, c]) => op === "in" && c === "form_type");
     expect(inForm?.[2]).not.toContain("card_authorization");
     expect(fake.selects.consent_form_templates.join(",")).not.toMatch(/body/);
@@ -269,13 +284,13 @@ describe("ask a client to sign their consent forms", () => {
     expect(fake.rpcCalls[1].args).toMatchObject({ p_sent: false });
   });
 
-  it("claims with the consent request key for exactly the forms that need attention", async () => {
+  it("claims with the consent request key for exactly the forms the email lists", async () => {
     const { d, fake } = deps();
     await requestConsentSignatures(input(), d);
     expect(fake.rpcCalls[0].args).toEqual({
       p_studio_id: STUDIO,
       p_template_key: "consent_request",
-      p_dedupe_key: consentRequestDedupeKey(CLIENT, [{ id: T1, version: 2 }, { id: T2, version: 1 }]),
+      p_dedupe_key: consentRequestDedupeKey(CLIENT, [{ id: T2, version: 1 }]),
       p_suppress_key: null,
       p_suppress_seconds: null,
     });
@@ -285,6 +300,32 @@ describe("ask a client to sign their consent forms", () => {
     const { d, sent } = deps();
     await requestConsentSignatures(input(), d);
     expect(sent[0].text).toContain("Tuesday, March 4");
+  });
+});
+
+describe("which link the email carries, and which forms it lists", () => {
+  const f = (id: string, formType: string, updated: boolean) => ({ id, title: id, version: 1, formType, updated });
+  const treatmentNew = f("t", "treatment_consent", false);
+  const treatmentOld = f("t2", "treatment_consent", true);
+  const policyNew = f("p", "policy_acknowledgement", false);
+  const policyOld = f("p2", "policy_acknowledgement", true);
+
+  it("has no link with neither an open intake nor the portal", () => {
+    expect(chooseConsentRequestLink([treatmentNew], { intake: false, portal: false })).toBe("no_link");
+  });
+  it("prefers the intake when it presents every form", () => {
+    expect(chooseConsentRequestLink([treatmentNew, treatmentOld], { intake: true, portal: true })).toEqual({ link: "intake", forms: [treatmentNew, treatmentOld] });
+  });
+  it("uses the portal when it presents more of the forms than the intake", () => {
+    expect(chooseConsentRequestLink([treatmentNew, policyNew], { intake: true, portal: true })).toEqual({ link: "portal", forms: [treatmentNew, policyNew] });
+  });
+  it("never sends a re-sign to the portal", () => {
+    expect(chooseConsentRequestLink([policyOld], { intake: false, portal: true })).toBe("not_signable");
+    expect(chooseConsentRequestLink([policyOld], { intake: true, portal: true })).toBe("not_signable");
+  });
+  it("sends a treatment re-sign to the intake only", () => {
+    expect(chooseConsentRequestLink([treatmentOld], { intake: false, portal: true })).toBe("not_signable");
+    expect(chooseConsentRequestLink([treatmentOld], { intake: true, portal: false })).toEqual({ link: "intake", forms: [treatmentOld] });
   });
 });
 

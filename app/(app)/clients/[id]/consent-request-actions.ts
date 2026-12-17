@@ -21,9 +21,11 @@ const MESSAGES: Record<Exclude<ConsentRequestResult["outcome"], "sent">, string>
   client_not_found: "Client not found in your studio.",
   client_archived: "This client is archived.",
   no_email: "This client has no email on file. Add one to ask them to sign.",
-  nothing_to_sign: "Every consent form is signed and up to date. Nothing was sent.",
+  nothing_to_sign: "No live consent form needs this client's signature. Nothing was sent.",
   no_link:
     "Nothing was sent: this client has no open intake and the client portal is off, so the email would have nowhere to link.",
+  not_signable:
+    "Nothing was sent: none of these forms can be signed from the client's open intake or portal yet. A form the client signed on an older version can only be signed again in an intake.",
   rate_limited: "Too many emails sent to this client recently. Please try again later.",
   duplicate: "This client was already asked to sign these forms. Nothing was sent.",
   suppressed: "This client was already asked to sign these forms. Nothing was sent.",
@@ -55,12 +57,11 @@ export async function askClientToSignAction(formData: FormData): Promise<AskToSi
   const result = await requestConsentSignatures({ studioId: studio.id, clientId, actor }, deps);
   if (result.outcome === "sent") {
     const forms = result.formCount === 1 ? "1 form" : `${result.formCount} forms`;
-    return {
-      ok: true,
-      message: result.link === "intake"
-        ? `Email sent with a link to their open intake (${forms} to sign).`
-        : `Email sent with a link to their client portal (${forms} to sign).`,
-    };
+    const where = result.link === "intake" ? "their open intake" : "their client portal";
+    const rest = result.leftOut === 0
+      ? ""
+      : ` ${result.leftOut === 1 ? "1 other form" : `${result.leftOut} other forms`} can't be signed from that link yet, so the email leaves ${result.leftOut === 1 ? "it" : "them"} out.`;
+    return { ok: true, message: `Email sent with a link to ${where} (${forms} to sign).${rest}` };
   }
   return { ok: false, error: MESSAGES[result.outcome] };
 }
