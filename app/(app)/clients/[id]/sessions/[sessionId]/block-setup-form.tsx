@@ -25,8 +25,16 @@ import {
   PULSE_DELAY_MAX,
   apilusModalityLabel,
 } from "@/lib/constants";
-import type { ProbeLotSuggestions } from "@/lib/record-keeping/probe-lot-suggestion";
+import { resolveProbeLotSuggestion, type ProbeLotSuggestions } from "@/lib/record-keeping/probe-lot-suggestion";
 import { ProbeLotSelect } from "@/components/probe-lot-select";
+import { ProbeReselectNotice } from "@/components/probe-reselect-notice";
+import {
+  probeReselectDraftPatch,
+  reselectOpensNewEntry,
+  resolveProbeReselect,
+  type ProbeReselect,
+} from "@/lib/record-keeping/probe-reselect";
+import { useChartRailSend } from "./chart-rail";
 import {
   activeProbeLotOptionsForProbe,
   probeLotOptionsForProbe,
@@ -193,6 +201,8 @@ type Props = {
   initialAreas?: BlockArea[];
   onCancel: () => void;
   retainKey?: string;
+  reselect?: boolean;
+  newAreaOpen?: boolean;
 };
 
 type Draft = {
@@ -363,13 +373,33 @@ export function BlockSetupForm({
   retainKey,
   copyFrom = null,
   copyFromSetup,
+  reselect = false,
+  newAreaOpen = false,
 }: Props) {
   const isEdit = !!block;
   const isNewView = useChartingView() === "new";
   const [reuse] = useState(() => {
     if (block || !copyFrom) return null;
     const linkable = new Set(activeProbeLotOptionsForProbe(probeLotInventory ?? [], copyFrom.probe_key ?? "").map((o) => o.id));
-    const patch = buildTreatmentSetupDraftPatch(copyFrom, firstLiveEntry(copyFrom.electrolysis_entries), linkable);
+    const copied = buildTreatmentSetupDraftPatch(copyFrom, firstLiveEntry(copyFrom.electrolysis_entries), linkable);
+    const reselected = reselect
+      ? resolveProbeReselect({
+          probeKey: copyFrom.probe_key ?? "",
+          inventoryItemId: copyFrom.probe_inventory_item_id ?? null,
+          lotNumber: copyFrom.probe_lot_number ?? "",
+          inventory: probeLotInventory ?? [],
+          suggestion: null,
+        })
+      : null;
+    const patch = reselected ? { ...copied, ...probeReselectDraftPatch(reselected) } : copied;
+    const sameArea = reselect
+      ? {
+          primaryArea: copyFrom.primary_area ?? "",
+          side: copyFrom.side ?? "",
+          customAreaDetail: copyFrom.custom_area_detail ?? "",
+          areas: resolveBlockAreas(copyFrom.structured_areas ?? [], { primary_area: copyFrom.primary_area, side: copyFrom.side }),
+        }
+      : null;
     const name = copyFrom.primary_area?.trim() || copyFrom.block_name?.trim() || null;
     const deviceId = copyFrom.studio_machine_id ?? null;
     const profileId = copyFrom.machine_profile_id ?? null;
@@ -379,11 +409,11 @@ export function BlockSetupForm({
       readings: copyFromSetup?.readings ?? [],
       unitName: copyFromSetup?.unitName ?? null,
     };
-    return { patch, name: name ? displayArea(name) : null, kind, machine, settingsUnavailable: copyFromSetup?.unavailable ?? false };
+    return { patch, sameArea, reselected, name: name ? displayArea(name) : null, kind, machine, settingsUnavailable: copyFromSetup?.unavailable ?? false };
   });
   const [draft, setDraftRaw] = useRetainedState<Draft>(retainKey ? `${retainKey}:draft` : null, () => {
     const base = initialDraft(block, firstEntry, defaultPrimaryArea, defaultMachineFrequency, initialAreas);
-    return reuse ? { ...base, ...copyPatchForMachine(reuse.kind, reuse.patch) } : base;
+    return reuse ? { ...base, ...reuse.sameArea, ...copyPatchForMachine(reuse.kind, reuse.patch) } : base;
   });
   const [machineKind, setMachineKind] = useRetainedState<"none" | "legacy" | "native">(
     retainKey ? `${retainKey}:machineKind` : null,
@@ -740,11 +770,17 @@ export function BlockSetupForm({
     };
   };
   const [copyMessage, setCopyMessage] = useState<string | null>(() =>
-    reuse ? `Reusing settings from ${reuse.name ?? "the previous block"}. Choose the new area, then save.` : null,
+    reuse?.reselected
+      ? `New probe entry for ${reuse.name ?? "this area"}. The earlier entry is kept. Save to record it.`
+      : reuse ? `Reusing settings from ${reuse.name ?? "the previous block"}. Choose the new area, then save.` : null,
   );
+  const [reselectResult, setReselectResult] = useState<ProbeReselect | null>(() => reuse?.reselected ?? null);
+  const [reselectHint, setReselectHint] = useState<string | null>(null);
+  const railSend = useChartRailSend();
   const numbingNotesHelpId = useId();
 
   const [lotStatus, setLotStatus] = useState<LotStatus>(() =>
+    reuse?.reselected ? (reuse.reselected.kind === "manual" ? "manual" : null) :
     reuse ? (reuse.patch.probeLotNumber.trim() !== "" ? "copied" : null) :
     (block?.probe_lot_number ?? "").trim() !== "" &&
     (block?.probe_inventory_item_id ?? null) == null
@@ -783,6 +819,42 @@ export function BlockSetupForm({
 
   function update<K extends keyof Draft>(key: K, value: Draft[K]) {
     setDraft((d) => ({ ...d, [key]: value }));
+  }
+
+  function reselectProbe() {
+    setReselectHint(null);
+    if (
+      block &&
+      reselectOpensNewEntry({
+        isEdit,
+        savedProbeKey: block.probe_key,
+        savedLotNumber: block.probe_lot_number,
+        draftProbeKey: draft.probeKey,
+      })
+    ) {
+      if (newAreaOpen || !railSend) {
+        setReselectHint("Save or cancel the new area below first. This area's recorded probe stays as it is.");
+        return;
+      }
+      if (dirty) {
+        setReselectHint("Save or cancel the changes to this area first. Its recorded probe stays as it is.");
+        return;
+      }
+      railSend("reselect", block.id);
+      onCancel();
+      return;
+    }
+    const result = resolveProbeReselect({
+      probeKey: draft.probeKey,
+      inventoryItemId: draft.probeInventoryItemId,
+      lotNumber: draft.probeLotNumber,
+      inventory: probeLotInventory,
+      suggestion: resolveProbeLotSuggestion(draft.probeKey, probeLotSuggestions),
+    });
+    setDraft((d) => ({ ...d, ...probeReselectDraftPatch(result) }));
+    setLotOwnerProbeKey(draft.probeKey);
+    setLotStatus(result.kind === "manual" ? "manual" : null);
+    setReselectResult(result);
   }
 
   function copySettings() {
@@ -1671,8 +1743,34 @@ export function BlockSetupForm({
         <ProbePicker
           key={draft.probeKey}
           value={draft.probeKey}
-          onChange={(key) => update("probeKey", key)}
+          onChange={(key) => {
+            setReselectResult(null);
+            setReselectHint(null);
+            update("probeKey", key);
+          }}
+          onReselect={pending || draftFrozen ? undefined : reselectProbe}
         />
+        {reselectHint && (
+          <span role="status" data-testid="probe-reselect-hint" className="text-xs text-neutral-700 dark:text-neutral-300">
+            {reselectHint}
+          </span>
+        )}
+        {reselectResult && (
+          <ProbeReselectNotice
+            result={reselectResult}
+            onChooseLot={(option) => {
+              setDraft((d) => ({
+                ...d,
+                probeInventoryItemId: option.id,
+                probeLotNumber: option.lotNumber,
+                probeLotConfirmed: true,
+              }));
+              setLotOwnerProbeKey(draft.probeKey);
+              setLotStatus(null);
+              setReselectResult({ kind: "same-lot", option });
+            }}
+          />
+        )}
         <div className="flex flex-col gap-1">
           <span className="text-sm font-medium">Probe lot/batch number</span>
           <ProbeLotSelect
@@ -1681,6 +1779,7 @@ export function BlockSetupForm({
             options={probeOptions}
             inventoryHref="/records?section=sterile"
             onSelectInventory={(option) => {
+              setReselectResult(null);
               setDraft((d) => ({
                 ...d,
                 probeInventoryItemId: option.id,
@@ -1691,6 +1790,7 @@ export function BlockSetupForm({
               setLotStatus(null);
             }}
             onManualChange={(value) => {
+              setReselectResult(null);
               setDraft((d) => ({
                 ...d,
                 probeInventoryItemId: null,
