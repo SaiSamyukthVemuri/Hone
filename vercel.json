@@ -29,6 +29,14 @@
       "schedule": "0 13 * * *"
     },
     {
+      "path": "/api/cron/subscription-changes",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/subscription-emails",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/subscription-retention",
       "schedule": "30 3 * * *"
     }
