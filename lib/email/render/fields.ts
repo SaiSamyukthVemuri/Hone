@@ -9,7 +9,9 @@ export function timeZoneLabel(d: Date, tz: string): string {
   const part = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "short" })
     .formatToParts(d)
     .find((p) => p.type === "timeZoneName");
-  return part?.value ?? tz;
+  const label = part?.value ?? tz;
+  const city = tz.includes("/") && !tz.startsWith("Etc/") ? tz.slice(tz.lastIndexOf("/") + 1).replace(/_/g, " ") : null;
+  return city && /^(GMT|UTC)([+-]|$)/.test(label) ? `${city} time` : label;
 }
 
 export function longDate(d: Date, tz: string): string {

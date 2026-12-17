@@ -1,13 +1,14 @@
 "use client";
 
-import { createContext, useContext, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { CONTROL_DISABLED, FOCUS_RING, LEAF_CONTROL_PRESS, cx } from "@/components/ui/control-base";
 
 const PRESSABLE = cx(LEAF_CONTROL_PRESS, FOCUS_RING, CONTROL_DISABLED);
-import { BRAND_SWATCHES, DESIGNS } from "@/lib/email/render/designs";
+import { BRAND_SWATCHES, DESIGNS, resolveTheme } from "@/lib/email/render/designs";
+import { darkPreviewHtml } from "@/lib/email/render/dark-preview";
 import { FIELD_LABELS, fieldToken, inlinesToText, richToText, textToInlines, textToRich } from "@/lib/email/render/editor-text";
 import { isHexColor } from "@/lib/email/render/contrast";
 import { PREVIEW_SOURCES, previewSourceLabel, renderPreview, type PreviewSource, type PreviewStudio } from "@/lib/email/render/preview";
@@ -96,15 +97,34 @@ function RichField(props: { label: string; value: RichText; allowed: ReadonlySet
   );
 }
 
-function Panel({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+function Panel({ title, children, action, open }: { title: string; children: ReactNode; action?: ReactNode; open?: boolean }) {
   return (
-    <section className="flex flex-col gap-4 border-t border-line pt-5 first:border-t-0 first:pt-0">
-      <div className="flex items-center justify-between gap-3">
+    <details open={open} className="group border-t border-line pt-3 first:border-t-0 first:pt-0">
+      <summary className={cx("flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 rounded-md pointer-fine:min-h-9 [&::-webkit-details-marker]:hidden", FOCUS_RING)}>
         <h2 className="text-sm font-semibold text-fg">{title}</h2>
-        {action}
+        <span aria-hidden className="text-lg leading-none text-fg-muted transition-transform duration-150 ease-out group-open:rotate-45">+</span>
+      </summary>
+      <div className="mt-3 flex flex-col gap-4 pb-2">
+        {action && <div className="flex justify-end">{action}</div>}
+        {children}
       </div>
-      {children}
-    </section>
+    </details>
+  );
+}
+
+function DesignThumbnail({ designKey }: { designKey: (typeof DESIGN_KEYS)[number] }) {
+  const t = resolveTheme({ studioName: "", global: { designKey } });
+  return (
+    <span aria-hidden className="block w-full overflow-hidden rounded-md border border-line" style={{ background: t.page }}>
+      <span className="mx-auto block w-[86%] overflow-hidden" style={{ background: t.card }}>
+        <span className="block px-2 py-1.5"><span className="block h-1.5 w-10 rounded-full" style={{ background: t.headerText, opacity: 0.6 }} /></span>
+        <span className="block px-2 py-2" style={{ background: t.heroBackground }}>
+          <span className="block h-2 w-14 rounded-full" style={{ background: t.heroText }} />
+          <span className="mt-1 block h-1.5 w-9 rounded-full" style={{ background: t.heroText, opacity: 0.6 }} />
+        </span>
+        <span className="block px-2 py-2"><span className="block h-2.5 w-full" style={{ background: t.button, borderRadius: t.radius }} /></span>
+      </span>
+    </span>
   );
 }
 
@@ -114,6 +134,45 @@ function Toggle({ label, checked, onChange, disabled }: { label: string; checked
       <span>{label}</span>
       <input type="checkbox" className="size-4 accent-current" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
     </label>
+  );
+}
+
+function EnvelopeLines({ from, to, subject }: { from: string; to?: string; subject: string }) {
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-sm [overflow-wrap:anywhere]">
+      <dt className="text-fg-muted">From</dt>
+      <dd>{from}</dd>
+      {to && (<><dt className="text-fg-muted">To</dt><dd>{to}</dd></>)}
+      <dt className="text-fg-muted">Subject</dt>
+      <dd>{subject}</dd>
+    </dl>
+  );
+}
+
+const FRAME_HEIGHT = 1100;
+
+function PreviewFrame({ title, html, mobile, dark }: { title: string; html: string; mobile: boolean; dark: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [avail, setAvail] = useState(680);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setAvail(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const width = mobile ? 390 : 680;
+  const scale = Math.min(1, avail / width);
+  return (
+    <div ref={box} className="w-full overflow-hidden" style={{ height: FRAME_HEIGHT * scale }}>
+      <iframe
+        title={title}
+        srcDoc={dark ? darkPreviewHtml(html) : html}
+        sandbox=""
+        className={cx("block rounded-lg border border-line", scale === 1 && "mx-auto")}
+        style={{ width, height: FRAME_HEIGHT, transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: "top left", colorScheme: dark ? "dark" : "light" }}
+      />
+    </div>
   );
 }
 
@@ -134,6 +193,7 @@ export function TemplateEditor(props: {
   studio: PreviewStudio;
   assetOrigin: string | null;
   testRecipients: ReadonlyArray<string>;
+  qaSamples: boolean;
 }) {
   const router = useRouter();
   const def = TEMPLATES[props.templateKey];
@@ -145,6 +205,7 @@ export function TemplateEditor(props: {
   const [brandingDirty, setBrandingDirty] = useState(false);
   const [fieldsVersion, setFieldsVersion] = useState(0);
   const [mobile, setMobile] = useState(false);
+  const [dark, setDark] = useState(false);
   const [source, setSource] = useState<PreviewSource>("studio");
   const [status, setStatus] = useState<string | null>(null);
   const [recipient, setRecipient] = useState(0);
@@ -250,7 +311,7 @@ export function TemplateEditor(props: {
     setStatus("Hone's default wording is back. Save the draft to keep it.");
   };
 
-  const [captured, setCaptured] = useState<{ subject: string; html: string; text: string; to: string } | null>(null);
+  const [captured, setCaptured] = useState<{ from: string; subject: string; html: string; text: string; to: string } | null>(null);
 
   const sendTest = () =>
     start(async () => {
@@ -278,15 +339,15 @@ export function TemplateEditor(props: {
 
   return (
     <FocusContext.Provider value={{ focus: (t) => (target.current = t) }}>
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-        <div className="flex flex-col gap-6" key={fieldsVersion}>
+      <div className="grid gap-8 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-8">
+        <div className="flex flex-col gap-3 self-start rounded-xl border border-line bg-surface p-5" key={fieldsVersion}>
           {props.unreadable && (
             <p role="alert" className="rounded-md border border-line-strong p-3 text-sm">
               Your saved version of this email couldn&apos;t be opened, so Hone&apos;s default is shown. Saving replaces it.
             </p>
           )}
 
-          <Panel title="Starting design">
+          <Panel title="Starting design" open>
             <div className="grid grid-cols-2 gap-2">
               {DESIGN_KEYS.map((k) => (
                 <button
@@ -295,19 +356,20 @@ export function TemplateEditor(props: {
                   aria-pressed={(branding.designKey ?? "hone_default") === k}
                   onClick={() => editBranding({ designKey: k, primaryColor: undefined, buttonShape: undefined, fontStack: undefined })}
                   className={cx(
-                    "flex min-h-[44px] items-center gap-2 rounded-md border px-3 py-2 text-left text-sm",
+                    "flex flex-col gap-1.5 rounded-lg border-2 p-1.5 text-left text-xs font-medium",
                     PRESSABLE,
-                    (branding.designKey ?? "hone_default") === k ? "border-fg" : "border-line hover:border-line-strong",
+                    (branding.designKey ?? "hone_default") === k ? "border-fg" : "border-transparent hover:border-line-strong",
                   )}
                 >
-                  <span aria-hidden className="size-4 shrink-0 rounded-full" style={{ background: DESIGNS[k].primaryColor }} />
-                  {DESIGNS[k].label}
+                  <DesignThumbnail designKey={k} />
+                  <span className="px-0.5">{DESIGNS[k].label}</span>
                 </button>
               ))}
             </div>
           </Panel>
 
-          <Panel title="Studio branding" action={<span className="text-xs text-fg-muted">Used in every email once published</span>}>
+          <Panel title="Studio branding" open>
+            <p className="text-xs text-fg-muted">Used in every email once you publish.</p>
             <FieldLabel label="Studio name">
               <input
                 className={fieldControlClass()}
@@ -409,7 +471,7 @@ export function TemplateEditor(props: {
             </fieldset>
           </Panel>
 
-          <Panel title="Subject and wording">
+          <Panel title="Subject and wording" open>
             <InlineField label="Subject" subject value={content.subject} allowed={subjectAllowed} onChange={(subject) => editContent({ ...content, subject })} hint="Only your studio name can go in a subject, so the inbox never shows a client's details." />
             <div className="flex flex-col gap-2">
               <span className="text-xs text-fg-muted">Click in a text field, then add a booking detail.</span>
@@ -514,6 +576,11 @@ export function TemplateEditor(props: {
                   ))}
               </ul>
             )}
+            {hasDraft && (
+              <Button size="sm" variant="quiet" disabled={pending} onClick={() => run(() => discardTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, brandingRevision: props.brandingRevision }), "Draft discarded.")}>
+                Discard unpublished changes
+              </Button>
+            )}
             {!props.publishedIsDefault && (
               <Button size="sm" variant="secondary" disabled={pending} onClick={() => run(() => restoreTemplateDefaultAction({ templateKey: props.templateKey, publishedVersion: props.publishedVersion }), "Hone's default is published again.")}>
                 Publish Hone&apos;s default
@@ -522,18 +589,24 @@ export function TemplateEditor(props: {
           </Panel>
         </div>
 
-        <div className="flex flex-col gap-3 lg:sticky lg:top-4 lg:self-start">
+        <div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-4 lg:self-start">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs font-semibold tracking-wide text-fg-muted">LIVE PREVIEW</span>
             <div className="flex flex-wrap items-center gap-2">
-              <select aria-label="Sample studio details" className={fieldControlClass({ fullWidth: false, className: "py-1" })} value={source} onChange={(e) => setSource(e.target.value as PreviewSource)}>
-                {PREVIEW_SOURCES.map((k) => (
-                  <option key={k} value={k}>{previewSourceLabel(k)}</option>
-                ))}
-              </select>
-              <div role="group" aria-label="Preview size" className="flex gap-1">
-                <Button size="sm" variant={mobile ? "secondary" : "primary"} aria-pressed={!mobile} onClick={() => setMobile(false)}>Desktop</Button>
-                <Button size="sm" variant={mobile ? "primary" : "secondary"} aria-pressed={mobile} onClick={() => setMobile(true)}>Mobile</Button>
+              {props.qaSamples && (
+                <select aria-label="QA sample studio" className={fieldControlClass({ fullWidth: false, className: "py-1" })} value={source} onChange={(e) => setSource(e.target.value as PreviewSource)}>
+                  {PREVIEW_SOURCES.map((k) => (
+                    <option key={k} value={k}>{k === "studio" ? "Your studio" : `QA: ${previewSourceLabel(k)}`}</option>
+                  ))}
+                </select>
+              )}
+              <div role="group" aria-label="Preview size" className="flex rounded-lg border border-line p-0.5">
+                <Button size="sm" variant={mobile ? "quiet" : "primary"} aria-pressed={!mobile} onClick={() => setMobile(false)}>Desktop</Button>
+                <Button size="sm" variant={mobile ? "primary" : "quiet"} aria-pressed={mobile} onClick={() => setMobile(true)}>Mobile</Button>
+              </div>
+              <div role="group" aria-label="Preview colour mode" className="flex rounded-lg border border-line p-0.5">
+                <Button size="sm" variant={dark ? "quiet" : "primary"} aria-pressed={!dark} onClick={() => setDark(false)}>Light</Button>
+                <Button size="sm" variant={dark ? "primary" : "quiet"} aria-pressed={dark} onClick={() => setDark(true)}>Dark</Button>
               </div>
             </div>
           </div>
@@ -543,9 +616,8 @@ export function TemplateEditor(props: {
                 <h2 className="text-sm font-semibold text-fg">Test email captured, not sent</h2>
                 <Button size="sm" variant="secondary" onClick={() => setCaptured(null)}>Back to live preview</Button>
               </div>
-              <p className="text-sm [overflow-wrap:anywhere]"><span className="text-fg-muted">To: </span>{captured.to}</p>
-              <p className="text-sm [overflow-wrap:anywhere]"><span className="text-fg-muted">Subject: </span>{captured.subject}</p>
-              <iframe title="Captured test email" srcDoc={captured.html} sandbox="" className="mx-auto h-[1100px] w-full rounded-lg border border-line bg-white" style={{ maxWidth: mobile ? 390 : 680 }} />
+              <EnvelopeLines from={captured.from} to={captured.to} subject={captured.subject} />
+              <PreviewFrame title="Captured test email" html={captured.html} mobile={mobile} dark={dark} />
               <details className="text-sm">
                 <summary className="cursor-pointer text-fg-muted">Plain-text version</summary>
                 <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-sm">{captured.text}</pre>
@@ -553,12 +625,9 @@ export function TemplateEditor(props: {
             </div>
           ) : preview.email ? (
             <>
-              <p className="text-sm [overflow-wrap:anywhere]">
-                <span className="text-fg-muted">Subject: </span>
-                {preview.email.subject}
-              </p>
-              <iframe title={`${def.label} preview`} srcDoc={preview.email.html} sandbox="" className="mx-auto h-[1100px] w-full rounded-lg border border-line bg-white" style={{ maxWidth: mobile ? 390 : 680 }} />
-              <p className="text-center text-xs text-fg-muted">Preview only. Buttons in the preview do not open anything.</p>
+              <EnvelopeLines from={preview.email.senderName} subject={preview.email.subject} />
+              <PreviewFrame title={`${def.label} preview`} html={preview.email.html} mobile={mobile} dark={dark} />
+              <p className="text-center text-xs text-fg-muted">Preview uses a sample booking. Nothing is sent.</p>
             </>
           ) : (
             <p role="alert" className="rounded-md border border-line-strong p-4 text-sm">{preview.error}</p>
@@ -568,6 +637,21 @@ export function TemplateEditor(props: {
 
       <div className="sticky bottom-0 z-10 -mx-4 mt-6 flex flex-wrap items-center gap-2 border-t border-line bg-surface px-4 py-3">
         <Button variant="primary" disabled={!dirty || !preview.email} pending={pending} onClick={saveDraft}>Save draft</Button>
+        {props.testRecipients.length === 0 && (
+          <Button variant="secondary" disabled title="Test emails are not set up on this site.">Send test</Button>
+        )}
+        {props.testRecipients.length > 0 && (
+          <span className="flex items-center gap-2">
+            {props.testRecipients.length > 1 && (
+              <select aria-label="Test inbox" className={fieldControlClass({ fullWidth: false, className: "py-1" })} value={recipient} onChange={(e) => setRecipient(Number(e.target.value))}>
+                {props.testRecipients.map((r, i) => (
+                  <option key={r + i} value={i}>{r}</option>
+                ))}
+              </select>
+            )}
+            <Button variant="secondary" disabled={pending || !preview.email} onClick={sendTest}>Send test</Button>
+          </span>
+        )}
         <Button
           variant="secondary"
           disabled={!canPublish || pending}
@@ -576,25 +660,8 @@ export function TemplateEditor(props: {
         >
           Publish
         </Button>
-        {hasDraft && (
-          <Button variant="quiet" disabled={pending} onClick={() => run(() => discardTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, brandingRevision: props.brandingRevision }), "Draft discarded.")}>
-            Discard draft
-          </Button>
-        )}
         <Button variant="quiet" disabled={pending} onClick={restoreDefault}>Restore default</Button>
-        <span className="flex-1" />
-        {props.testRecipients.length > 0 ? (
-          <span className="flex items-center gap-2">
-            <select aria-label="Test inbox" className={fieldControlClass({ fullWidth: false, className: "py-1" })} value={recipient} onChange={(e) => setRecipient(Number(e.target.value))}>
-              {props.testRecipients.map((r, i) => (
-                <option key={r + i} value={i}>{r}</option>
-              ))}
-            </select>
-            <Button variant="secondary" disabled={pending || !preview.email} onClick={sendTest}>Send test</Button>
-          </span>
-        ) : (
-          <span className="text-xs text-fg-muted">Test emails are not set up on this site.</span>
-        )}
+        {props.testRecipients.length === 0 && <span className="w-full text-xs text-fg-muted">Test emails are not set up on this site.</span>}
         {status && <p role="status" className="w-full text-sm text-fg-muted">{status}</p>}
       </div>
     </FocusContext.Provider>

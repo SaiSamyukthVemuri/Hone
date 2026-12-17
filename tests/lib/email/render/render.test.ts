@@ -42,7 +42,7 @@ describe("renderEmail across every template, design and sample studio", () => {
   }
 });
 
-describe("subject and inbox preview reveal nothing about the visit", () => {
+describe("subject and inbox preview reveal nothing about the visit, and the booking reference stays in the body only", () => {
   const client = "Zephyrine";
   for (const key of TEMPLATE_KEYS) {
     it(key, () => {
@@ -51,10 +51,12 @@ describe("subject and inbox preview reveal nothing about the visit", () => {
       const a = render(TEMPLATES[key].defaultContent(), data);
       const b = render(TEMPLATES[key].defaultContent(), { ...data, bookingReference: "HN-OTHER" });
       expect(a.subject).not.toMatch(/Zephyrine|Electrolysis|Upper Lip|\b\d{1,2}:\d{2}\b|\b(AM|PM)\b|day\b|December|2026/);
-      expect(a.subject).not.toBe(b.subject);
+      expect(a.subject).toBe(b.subject);
+      expect(b.subject).not.toContain("HN-OTHER");
       for (const preview of [simulatedPreview(a.html), plainTextPreview(a.text)]) {
         expect(previewLeaks(a.subject, preview).concat(/Zephyrine|Upper Lip/.test(preview) ? ["leak"] : [])).toEqual([]);
       }
+      if (key === "booking_confirmation" || key === "appointment_reminder") expect(b.text).toContain("Booking reference HN-OTHER");
     });
   }
 

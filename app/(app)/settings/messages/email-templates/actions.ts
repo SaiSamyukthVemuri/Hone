@@ -8,12 +8,12 @@ import { renderPreview, PREVIEW_SOURCES, type PreviewSource } from "@/lib/email/
 import { isTemplateKey } from "@/lib/email/render/registry";
 import { parseBranding, parseTemplateContent } from "@/lib/email/render/parse";
 import { loadStudioBranding, logoPublicUrl } from "@/lib/email/templates-store";
-import { emailTestMode, maskRecipient } from "@/lib/email/render/test-send";
+import { emailTestMode, maskRecipient, qaSamplesEnabled } from "@/lib/email/render/test-send";
 import { DESIGN_KEYS, type DesignKey } from "@/lib/email/render/types";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 export type SendTestResult =
-  | { ok: true; sentTo: string; captured?: { subject: string; html: string; text: string } }
+  | { ok: true; sentTo: string; captured?: { from: string; subject: string; html: string; text: string } }
   | { ok: false; reason: "not_owner" | "invalid" | "test_sending_off" | "recipient_not_allowed" | "send_failed" };
 
 function assetOrigin(origin: string): string | null {
@@ -38,6 +38,7 @@ export async function sendTestEmailAction(input: {
   if (content === null || branding === null) return { ok: false, reason: "invalid" };
 
   const origin = getRequiredAppOrigin();
+  if (input.source !== "studio" && !qaSamplesEnabled(origin, process.env)) return { ok: false, reason: "invalid" };
   const mode = emailTestMode(origin, process.env);
   if (mode.kind === "off") return { ok: false, reason: "test_sending_off" };
   const to = Number.isInteger(input.recipientIndex) ? mode.recipients[input.recipientIndex] : undefined;
@@ -66,10 +67,10 @@ export async function sendTestEmailAction(input: {
     return { ok: false, reason: "invalid" };
   }
   if (mode.kind === "capture") {
-    return { ok: true, sentTo: maskRecipient(to), captured: { subject: email.subject, html: email.html, text: email.text } };
+    return { ok: true, sentTo: maskRecipient(to), captured: { from: email.senderName, subject: email.subject, html: email.html, text: email.text } };
   }
   const sent = await sendEmailSafely({
-    studioIdentity: { displayName: studio.name, replyTo: null },
+    studioIdentity: { displayName: email.senderName, replyTo: null },
     to,
     subject: email.subject,
     html: email.html,

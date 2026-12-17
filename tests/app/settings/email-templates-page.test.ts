@@ -78,18 +78,18 @@ describe("Settings > Messages > Email templates", () => {
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
     const content = TEMPLATES.appointment_reminder.defaultContent();
     content.subject = [{ type: "text", text: "A fresh subject from " }, { type: "field", key: "studio.name" }];
-    const ok = await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0, content, branding: { primaryColor: "#37618D" } });
+    const ok = await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0, content, branding: { primaryColor: "#37618D" } });
     expect(ok.ok).toBe(true);
     expect(send.sendEmailSafely.mock.calls[0][0].subject).toMatch(/^\[TEST\] A fresh subject from /);
     content.subject = [{ type: "field", key: "client.firstName" }];
-    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0, content })).toEqual({ ok: false, reason: "invalid" });
+    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0, content })).toEqual({ ok: false, reason: "invalid" });
     expect(send.sendEmailSafely).toHaveBeenCalledTimes(1);
   });
 
   it("sends a test only to an allowlisted inbox, marked TEST", async () => {
     vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
-    const r = await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0 });
+    const r = await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0 });
     expect(r).toEqual({ ok: true, sentTo: "q***@test.example" });
     const arg = send.sendEmailSafely.mock.calls[0][0];
     expect(arg.to).toBe("qa-inbox@test.example");
@@ -100,11 +100,11 @@ describe("Settings > Messages > Email templates", () => {
   it("refuses on the production address, without an allowlist, or outside it", async () => {
     vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://hone.care");
-    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0 })).toEqual({ ok: false, reason: "test_sending_off" });
+    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0 })).toEqual({ ok: false, reason: "test_sending_off" });
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
-    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 3 })).toEqual({ ok: false, reason: "recipient_not_allowed" });
+    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 3 })).toEqual({ ok: false, reason: "recipient_not_allowed" });
     vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "");
-    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0 })).toEqual({ ok: false, reason: "test_sending_off" });
+    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0 })).toEqual({ ok: false, reason: "test_sending_off" });
     expect(send.sendEmailSafely).not.toHaveBeenCalled();
   });
 
@@ -112,7 +112,7 @@ describe("Settings > Messages > Email templates", () => {
     vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
     vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "true");
-    const r = await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0 });
+    const r = await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0 });
     expect(send.sendEmailSafely).not.toHaveBeenCalled();
     expect(r.ok).toBe(true);
     if (!r.ok || !r.captured) throw new Error("expected a captured email");
@@ -126,15 +126,39 @@ describe("Settings > Messages > Email templates", () => {
     vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "true");
     vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "");
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
-    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0 })).toEqual({ ok: false, reason: "test_sending_off" });
+    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0 })).toEqual({ ok: false, reason: "test_sending_off" });
     vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://hone.care");
-    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0 })).toEqual({ ok: false, reason: "test_sending_off" });
+    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0 })).toEqual({ ok: false, reason: "test_sending_off" });
     expect(send.sendEmailSafely).not.toHaveBeenCalled();
+  });
+
+  it("sample studios are refused for a test send unless the QA switch is on, and never on hone.care", async () => {
+    vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
+    const sample = { templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0 };
+    expect(await sendTestEmailAction(sample)).toEqual({ ok: false, reason: "invalid" });
+    vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "true");
+    const r = await sendTestEmailAction(sample);
+    expect(r.ok).toBe(true);
+    if (!r.ok || !r.captured) throw new Error("expected a captured sample");
+    expect(r.captured.html).toContain(`>${r.captured.from.replace(/&/g, "&amp;")}</span>`);
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://hone.care");
+    expect(await sendTestEmailAction(sample)).toEqual({ ok: false, reason: "invalid" });
+    expect(send.sendEmailSafely).not.toHaveBeenCalled();
+  });
+
+  it("the test email's sender name is the studio name the email shows", async () => {
+    vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
+    await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0, branding: { displayName: "Northside" } });
+    const arg = send.sendEmailSafely.mock.calls[0][0];
+    expect(arg.studioIdentity.displayName).toBe("Northside");
+    expect(arg.html).toContain(">Northside</span>");
   });
 
   it("refuses a practitioner", async () => {
     queries.requirePractitionerWithStudio.mockResolvedValue({ ...owner, practitioner: { ...owner.practitioner, role: "practitioner" } });
-    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0 })).toEqual({ ok: false, reason: "not_owner" });
+    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0 })).toEqual({ ok: false, reason: "not_owner" });
   });
 });
