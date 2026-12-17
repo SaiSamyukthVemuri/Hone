@@ -24,7 +24,7 @@ export type HealthTabProps = {
   fitzpatrickConfirmed: string;
   fitzpatrickSelfReported: string;
   clinicalNotes: { consultation: KindSummary; skin_hair_analysis: KindSummary } | null;
-  consentTemplates: Pick<ConsentFormTemplate, "id" | "title" | "form_type" | "version">[];
+  consentTemplates: Pick<ConsentFormTemplate, "id" | "title" | "form_type" | "version" | "is_live">[];
   latestSignatures: PractitionerSignatureSummary[];
   consentUnavailable: boolean;
   canAskToSign?: boolean;

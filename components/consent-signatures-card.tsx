@@ -23,10 +23,10 @@ export function ConsentSignaturesCard({
   askToSignClientId?: string | null;
   timeZone: string;
   clientName: string;
-  activeTemplates: Pick<
+  activeTemplates: (Pick<
     ConsentFormTemplate,
     "id" | "title" | "form_type" | "version"
-  >[];
+  > & { is_live?: boolean })[];
   latestSignatures: PractitionerSignatureSummary[];
   unavailable?: boolean;
 }) {
@@ -38,6 +38,10 @@ export function ConsentSignaturesCard({
   }
 
   const summary = summarizeConsent(unavailable ? [] : activeTemplates, latestByTemplateId);
+  const liveNeedingSignature = summarizeConsent(
+    unavailable ? [] : activeTemplates.filter((t) => t.is_live === true),
+    latestByTemplateId,
+  ).needsAttention;
 
   return (
     <section data-testid="consent-forms-panel" className={cx(PROFILE_PANEL, "flex flex-col gap-3")}>
@@ -85,7 +89,7 @@ export function ConsentSignaturesCard({
           </p>
         ))}
 
-      {askToSignClientId && !unavailable && summary.needsAttention > 0 && (
+      {askToSignClientId && liveNeedingSignature > 0 && (
         <AskToSignButton clientId={askToSignClientId} />
       )}
 

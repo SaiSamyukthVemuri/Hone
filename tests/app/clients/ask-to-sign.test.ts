@@ -96,7 +96,7 @@ describe("askClientToSignAction", () => {
 });
 
 describe("the consent card shows Ask to sign only when it applies", () => {
-  const T = { id: "t1", title: "Treatment consent", form_type: "treatment_consent" as const, version: 2 };
+  const T = { id: "t1", title: "Treatment consent", form_type: "treatment_consent" as const, version: 2, is_live: true };
   const render = (props: Partial<Parameters<typeof ConsentSignaturesCard>[0]>) =>
     renderToStaticMarkup(createElement(ConsentSignaturesCard, {
       clientName: "Robin", activeTemplates: [T], latestSignatures: [], timeZone: "UTC", ...props,
@@ -114,6 +114,10 @@ describe("the consent card shows Ask to sign only when it applies", () => {
       askToSignClientId: "c1",
       latestSignatures: [{ template_id: "t1", template_version: 2, signed_at: "2031-01-01T00:00:00Z", signature_name: "R", response: null } as never],
     })).not.toContain("Ask to sign");
+  });
+
+  it("never shows it for a draft template that is not live", () => {
+    expect(render({ askToSignClientId: "c1", activeTemplates: [{ ...T, is_live: false }] })).not.toContain("Ask to sign");
   });
 
   it("does not count card authorization as needing a signature", () => {

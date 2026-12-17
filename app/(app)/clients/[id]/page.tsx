@@ -1048,6 +1048,7 @@ export default async function ClientCheatSheetPage({
               title: t.title,
               form_type: t.form_type,
               version: t.version,
+              is_live: t.is_live,
             }))}
           latestSignatures={consentLatestSignatures}
           consentUnavailable={consentTemplatesUnavailable}
