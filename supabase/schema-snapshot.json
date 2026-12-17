@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0542_clinical_correction_history.sql",
-    "sha256": "8e1f0dd27432b43fd78c288abf461a6c770f7208786a1ec4f81151f0b4a09bbd"
+    "sha256": "dcc8ced0e530736ab7db8ceb18c82618f22fa30d968e0eb84ef7d3a8d69518ba"
   },
   "public": {
     "tables": [

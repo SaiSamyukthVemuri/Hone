@@ -49,6 +49,8 @@ declare
   v_name text;
 begin
   if v_new is not distinct from p_old then return; end if;
+  -- A treatment area created in this same transaction has no earlier set to correct.
+  if exists (select 1 from public.session_blocks b where b.id = p_block_id and b.created_at = pg_catalog.now()) then return; end if;
   select b.session_id, s.studio_id, s.client_id into v_session, v_studio, v_client
     from public.session_blocks b
     join public.sessions s on s.id = b.session_id and s.studio_id = b.studio_id
@@ -83,6 +85,11 @@ declare
   v_fields text[];
   v_numeric constant text[] := array['intensity','duration_seconds','pulse_count','pulse_delay_seconds','energy_level','minutes_performed','hairs_treated','galvanic_ma','galvanic_duration_seconds','galvanic_intensity_percent','thermolysis_intensity_percent','thermolysis_duration_seconds','units_of_lye','session_number'];
   v_lists constant text[] := array['areas','observation_chips'];
+  -- The 0542 fields. A row created earlier in this same transaction is being
+  -- filled in by its own create command (block notes are written in a second
+  -- statement), so those values are the first record, not a correction.
+  v_added constant text[] := array['side','primary_area','custom_area_detail','block_notes','reaction_notes','caution_note','numbing_notes','area','areas','comments','observation_chips','zone','observation_notes'];
+  v_fresh boolean := (to_jsonb(old) ? 'created_at') and (to_jsonb(old)->>'created_at')::timestamptz = pg_catalog.now();
   v_key text;
   v_path text[];
   v_before jsonb;
@@ -107,6 +114,7 @@ begin
   end case;
   -- Compare supported leaves only, including JSON absent versus explicit null.
   for v_key in select unnest(v_fields) order by 1 loop
+    if v_fresh and v_key = any(v_added) then continue; end if;
     v_path := string_to_array(v_key,'.');
     v_before := v_old #> v_path;
     v_after := v_new #> v_path;
