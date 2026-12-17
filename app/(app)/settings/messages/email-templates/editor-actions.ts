@@ -56,7 +56,7 @@ function rendersEverywhere(templateKey: TemplateKey, content: TemplateContent, b
   }
 }
 
-// Constraint: no revalidation here, so a branding save that the wording save then refuses does not remount the editor and drop the wording.
+// Constraint: no revalidation, so a refused wording save after this cannot remount the editor.
 export async function saveBrandingAction(input: { expectedRevision: number; branding: unknown }): Promise<EditorResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return NOT_OWNER;
