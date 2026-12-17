@@ -100,7 +100,7 @@ function cancelledSections(): Section[] {
   ];
 }
 
-// Constraint: the care wording itself is the studio's aftercare settings, resolved per visit; this template only frames it.
+// Constraint: care wording comes from the aftercare settings; this template only frames it.
 function aftercareSections(): Section[] {
   return [
     { id: "hero", kind: "hero", tag: [t("Aftercare")], heading: [t("Thanks for coming in, "), f("client.firstName"), t(".")], details: { duration: false, practitioner: false, service: false } },

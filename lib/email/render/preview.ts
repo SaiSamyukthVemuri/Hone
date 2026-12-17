@@ -17,7 +17,6 @@ export type PreviewStudio = {
 
 const blank = (v: string | null | undefined): string | null => (v?.trim() ? v : null);
 
-// The studio's own aftercare settings, so the Aftercare preview shows wording the owner already wrote.
 export function studioPostcareFacts(studio: {
   postcare_aftercare_text?: string | null;
   postcare_warning_signs_text?: string | null;

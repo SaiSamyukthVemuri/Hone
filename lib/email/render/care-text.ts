@@ -2,8 +2,7 @@ import type { Inline } from "./types";
 
 export type CareBlock = { kind: "para"; lines: Inline[][] } | { kind: "list"; items: Inline[][] };
 
-// Constraint: reads the same markdown-lite the live aftercare email reads (paragraphs, "- " bullets, **bold**,
-// *italic*, [label](link)). Security: only https and mailto links stay links; anything else stays plain text.
+// Security: only https and mailto links stay links; any other link stays plain text.
 const TOKEN = /\[([^\]\n]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g;
 
 function line(raw: string): Inline[] {

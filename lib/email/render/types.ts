@@ -138,7 +138,7 @@ export type PolicyFacts = {
   noShowFee: string | null;
 };
 
-// The studio's own aftercare wording, already resolved for the visit (visit, then service, then studio).
+// Constraint: already resolved for the visit: visit text, then service, then studio.
 export type PostcareFacts = {
   aftercare: string | null;
   warningSigns: string | null;
