@@ -7,6 +7,7 @@ import { admitBatchItem, claimItems, createBatch, previewSelection, replaceInvit
 import { runBatchChunk, type DeliveryState, type WorkerDeps } from "@/lib/waitlist/over-invite-worker";
 import { retryDeliveries } from "@/lib/waitlist/over-invite-retry";
 import { runRounds } from "@/lib/waitlist/over-invite-run";
+import { checkOpening, type OpeningIo } from "@/lib/waitlist/batch-send-check";
 const LIM = { perStudio: 5, total: 5, leaseSeconds: 120 };
 const scopedClaim = (batchId: string, actorUserId: string) => claimItems(db, { ...LIM, claim: { mode: "scoped", batchId, actorUserId } });
 const bgClaim = () => claimItems(db, { ...LIM, claim: { mode: "background" } });
@@ -603,5 +604,69 @@ describe("the background round shares its slots across studios", () => {
     expect(first.ok && first.claimed).toBe(5);
     expect((await drain(d)).filter((o) => o.status === "sent")).toHaveLength(7);
     expect(new Set(log).size).toBe(12);
+  });
+});
+
+describe("background runs: overlapping schedules and the send-time opening check (QA-P19-01, PD-P19-01)", () => {
+  const openingIo = (slots: Awaited<ReturnType<OpeningIo["slots"]>>): OpeningIo => ({
+    now: () => new Date(),
+    studio: async (id) => {
+      const r = await q<{ slug: string; timezone: string; buffer_minutes: number | null }>(`select slug, timezone, buffer_minutes from public.studios where id = $1`, [id]);
+      return r[0] ? { slug: r[0].slug, timezone: r[0].timezone, bufferMinutes: Number(r[0].buffer_minutes ?? 0) } : null;
+    },
+    slots: async () => slots,
+  });
+  const checked = (d: WorkerDeps, io: OpeningIo): WorkerDeps => ({ ...d, mayStillSend: (item) => checkOpening(item, "background", io) });
+  const oneSlot = { ok: true as const, slots: [{ start: new Date(Date.now() + 2 * 86_400_000).toISOString(), end: new Date(Date.now() + 2 * 86_400_000 + 1_800_000).toISOString() }], scanned: [day(2)] };
+  const itemStates = (ids: string[]) =>
+    q<{ state: string; reason_class: string | null }>(`select state, reason_class from public.waitlist_invitation_batch_items where entry_id = any($1::uuid[])`, [ids]);
+  const invitations = async (ids: string[]) =>
+    Number((await q<{ n: string }>(`select count(*)::text as n from public.new_client_waitlist_invitations where entry_id = any($1::uuid[])`, [ids]))[0].n);
+
+  it("two whole background runs at once (the 15-minute job and the daily fallback) admit and mail each recipient exactly once; a third run finds nothing", async () => {
+    const f = await seed("ov2");
+    const ids = await entries(f, 17);
+    await batch(f, ids, { fit: 0 });
+    const log: string[] = [];
+    const io = openingIo(oneSlot);
+    const [a, b] = await Promise.all([
+      runRounds({ budgetMs: 40_000, mode: { mode: "background" }, deps: checked(deps(() => "accepted", log), io) }),
+      runRounds({ budgetMs: 40_000, mode: { mode: "background" }, deps: checked(deps(() => "accepted", log), io) }),
+    ]);
+    expect(a.sent + b.sent).toBe(17);
+    expect(log).toHaveLength(17);
+    expect(new Set(log).size).toBe(17);
+    expect(await invitations(ids)).toBe(17);
+    const c = await runRounds({ budgetMs: 40_000, mode: { mode: "background" }, deps: checked(deps(() => "accepted", log), io) });
+    expect(c).toMatchObject({ claimed: 0, sent: 0 });
+    expect(log).toHaveLength(17);
+  });
+  it("a batch whose window ended before the run is skipped as opening_expired: nobody is admitted or mailed and every entry stays waiting", async () => {
+    const f = await seed("ovx");
+    const ids = await entries(f, 4);
+    const created = await batch(f, ids, { fit: 0 });
+    await q(`update public.waitlist_invitation_batches set start_date = $2, end_date = $3 where id = $1`, [(created as { batchId: string }).batchId, day(-10), day(-3)]);
+    const log: string[] = [];
+    const r = await runRounds({ budgetMs: 40_000, mode: { mode: "background" }, deps: checked(deps(() => "accepted", log), openingIo(oneSlot)) });
+    expect(r).toMatchObject({ sent: 0, skipped: 4 });
+    expect(log).toEqual([]);
+    expect(await invitations(ids)).toBe(0);
+    expect((await itemStates(ids)).every((s) => s.state === "skipped" && s.reason_class === "opening_expired")).toBe(true);
+    const st = await q<{ status: string }>(`select status from public.new_client_waitlist_entries where id = any($1::uuid[])`, [ids]);
+    expect(st.every((e) => e.status === "waiting")).toBe(true);
+  });
+  it("a batch whose remaining window has no bookable consultation is skipped as opening_filled, and a later run never picks it up again", async () => {
+    const f = await seed("ovf");
+    const ids = await entries(f, 3);
+    await batch(f, ids, { fit: 0 });
+    const log: string[] = [];
+    const full = openingIo({ ok: true, slots: [], scanned: [day(1)] });
+    const r = await runRounds({ budgetMs: 40_000, mode: { mode: "background" }, deps: checked(deps(() => "accepted", log), full) });
+    expect(r).toMatchObject({ sent: 0, skipped: 3 });
+    expect((await itemStates(ids)).every((s) => s.state === "skipped" && s.reason_class === "opening_filled")).toBe(true);
+    const again = await runRounds({ budgetMs: 40_000, mode: { mode: "background" }, deps: checked(deps(() => "accepted", log), openingIo(oneSlot)) });
+    expect(again.claimed).toBe(0);
+    expect(log).toEqual([]);
+    expect(await invitations(ids)).toBe(0);
   });
 });
