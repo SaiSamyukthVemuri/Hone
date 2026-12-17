@@ -11,6 +11,9 @@ import {
 } from "@/lib/probes";
 import { CHIP_BASE, CHIP_OFF, CHIP_ON } from "@/lib/sessions/charting-input-styles";
 
+const PROBE_TEXT_ACTION =
+  "min-h-11 min-w-11 pointer-fine:min-h-0 pointer-fine:min-w-0 text-xs text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100";
+
 export function ProbePicker({
   value,
   onChange,
@@ -38,7 +41,7 @@ export function ProbePicker({
             setMaterial(selected.material);
             setEditing(true);
           }}
-          className="text-xs text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
+          className={PROBE_TEXT_ACTION}
         >
           Change
         </button>
@@ -50,7 +53,7 @@ export function ProbePicker({
             setMaterial("");
             setEditing(true);
           }}
-          className="text-xs text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
+          className={PROBE_TEXT_ACTION}
         >
           Clear
         </button>
@@ -134,7 +137,7 @@ export function ProbePicker({
         <button
           type="button"
           onClick={() => setEditing(false)}
-          className="self-start text-xs text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
+          className={`self-start ${PROBE_TEXT_ACTION}`}
         >
           Done
         </button>

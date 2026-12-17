@@ -24,6 +24,8 @@ import { MobileDayTimeline } from "./MobileDayTimeline";
 import { quickBlockScopeFor, type BlockScopeNames } from "@/lib/calendar/block-scope";
 import type { DayAvailability } from "./DayColumn";
 
+const DAY_STEP = "h-11 w-11 pointer-fine:h-9 pointer-fine:w-9";
+
 export type MobileDayData = {
   date: string;
   weekdayShort: string;
@@ -179,7 +181,7 @@ export function CalendarMobileDayView({
             <button
               type="button"
               onClick={goToday}
-              className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+              className="min-h-11 pointer-fine:min-h-0 rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
             >
               Today
             </button>
@@ -187,7 +189,7 @@ export function CalendarMobileDayView({
               type="button"
               aria-label="Previous day"
               onClick={goPrev}
-              className="flex h-9 w-9 items-center justify-center rounded-md border border-neutral-300 text-lg hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+              className={`flex ${DAY_STEP} items-center justify-center rounded-md border border-neutral-300 text-lg hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900`}
             >
               ‹
             </button>
@@ -195,7 +197,7 @@ export function CalendarMobileDayView({
               type="button"
               aria-label="Next day"
               onClick={goNext}
-              className="flex h-9 w-9 items-center justify-center rounded-md border border-neutral-300 text-lg hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+              className={`flex ${DAY_STEP} items-center justify-center rounded-md border border-neutral-300 text-lg hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900`}
             >
               ›
             </button>
