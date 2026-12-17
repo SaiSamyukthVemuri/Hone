@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 323,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "7ed0aef939b9f684d5ee8f8216f94913872622c4b20cf9285c2c1bf493f8f6e3"
+    "count": 324,
+    "last": "0551_owner_client_delivery_failures.sql",
+    "sha256": "3d56ac0f4c83942af7988e12e21a3b809f07af3586a5a925dc6da000efd706ce"
   },
   "public": {
     "tables": [
@@ -484,6 +484,7 @@
       "on_studio_capacity_flag_change",
       "open_new_client_waitlist_admission_round",
       "own_practitioner_in_studio",
+      "owner_client_delivery_failures",
       "owner_delivery_concerns",
       "owner_delivery_incidents",
       "payment_charge_attempts_calc_basis_immutable",

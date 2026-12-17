@@ -167,9 +167,8 @@ const EXPECTED: Record<string, Record<string, number>> = {
     // intelligence read's, and getSessionBlockAreasByBlockIds de-duplicates ids,
     // so the second call only ever re-fetched rows the first already had.
     session_block_areas: 1,
-    // HON-214: the owner's SMS delivery notice. The suite renders as the owner; with no failed text on file the
-    // follow-up appointments read is skipped.
-    "rpc/owner_delivery_incidents": 1,
+    // HON-214 / HON-299: the owner's delivery notice is one client-scoped read (0551). No follow-up appointments read.
+    "rpc/owner_client_delivery_failures": 1,
   },
   sessions: {
     ...ALWAYS,

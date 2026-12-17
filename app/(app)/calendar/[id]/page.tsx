@@ -135,7 +135,7 @@ export default async function AppointmentDetailPage({
     data.client = { ...rest, name: clientDisplayName({ name: rest.name, preferred_name: preferredName }) };
   }
 
-  const smsFailuresRead = readOwnerSmsDeliveryFailures(supabase, { studioId: studio.id, isOwner });
+  const smsFailuresRead = readOwnerSmsDeliveryFailures(supabase, { studioId: studio.id, isOwner, scope: data.client ? { clientId: data.client.id, appointmentId: id } : undefined });
   const emailFailingRead = data.client
     ? readClientEmailFailing({ studioId: studio.id, clientId: data.client.id, isOwner })
     : Promise.resolve(false);

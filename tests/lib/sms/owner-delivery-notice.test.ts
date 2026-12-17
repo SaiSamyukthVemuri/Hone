@@ -55,7 +55,8 @@ const incidents = [
 ];
 
 function fake(answer: { data: unknown; error: unknown } | "throw", clientAppointments: string[] = []) {
-  const rpc = vi.fn(async () => {
+  const rpc = vi.fn(async (name: string) => {
+    if (name === "owner_client_delivery_failures") return { data: null, error: { code: "PGRST202" } };
     if (answer === "throw") throw new Error("boom");
     return answer;
   });
@@ -111,7 +112,7 @@ describe("owner read of SMS delivery failures", () => {
     const both = fake({ data: incidents, error: null }, [OTHER, BLOCKED]);
     server.client = both.client;
     expect(await readClientDeliveryNotice({ studioId: STUDIO, clientId: "c", isOwner: true })).toEqual({ sms: "us_carrier_blocked", emailFailing: true });
-    expect(both.rpc).toHaveBeenCalledTimes(1);
+    expect(both.rpc.mock.calls.filter(([name]) => name === "owner_delivery_incidents")).toHaveLength(1);
     expect(both.from).toHaveBeenCalledTimes(1);
     expect(both.asked.map((ids) => [...ids].sort())).toEqual([[BLOCKED, OTHER].sort()]);
     server.client = fake({ data: incidents, error: null }, []).client;
@@ -283,7 +284,7 @@ describe("the pages ask only as the owner", () => {
     const { readFileSync } = await import("node:fs");
     const appt = readFileSync("app/(app)/calendar/[id]/page.tsx", "utf8");
     expect(appt).toMatch(/const isOwner = practitioner\.role === "owner";/);
-    expect(appt).toMatch(/readOwnerSmsDeliveryFailures\(supabase, \{ studioId: studio\.id, isOwner \}\)/);
+    expect(appt).toMatch(/readOwnerSmsDeliveryFailures\(supabase, \{ studioId: studio\.id, isOwner, scope: /);
     const client = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
     expect(client).toMatch(/const isOwner = canViewClientBilling\(practitioner\.role\);/);
     expect(client).toMatch(/isOverview && isOwner\s*\?/);

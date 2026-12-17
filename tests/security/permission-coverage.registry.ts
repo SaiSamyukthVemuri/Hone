@@ -662,6 +662,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
   "owner_delivery_incidents",
+  "owner_client_delivery_failures",
   "note_sms_send_destination",
   "record_sms_destination_block",
   "sms_destination_blocked",
@@ -1022,6 +1023,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_email_attempt: "--sD",
   // 0215/0236: authenticated, security definer, refuses anyone but the studio owner. HON-214 renders it on the appointment and client pages.
   owner_delivery_incidents: "-u-D",
+  // 0551: owner-only client-scoped failures for the delivery notices; authenticated EXECUTE, owner checked inside.
+  owner_client_delivery_failures: "-u-D",
   // 0449: service_role only. The Twilio status callback records a 30034 block; the SMS senders check it before any claim.
   note_sms_send_destination: "--sD",
   record_sms_destination_block: "--sD",

@@ -1,6 +1,8 @@
 {
   "pr": 2214,
   "runtime": true,
-  "migrations": [],
-  "release_receipt": "01-ops/2214-release-receipt.json"
+  "migrations": ["supabase/migrations/0551_owner_client_delivery_failures.sql"],
+  "release_receipt": "01-ops/2214-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The client and appointment delivery notices read 0551's client-scoped failures; before the apply they fall back to the studio-wide 0236 projection, so the 200-appointment limit stays until 0551 is applied."
 }

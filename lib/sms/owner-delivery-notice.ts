@@ -20,6 +20,35 @@ function log(shape: string): void {
   console.error(JSON.stringify({ event: "sms_delivery_notice_read_failed", shape, timestamp: new Date().toISOString() }));
 }
 
+type ScopedFailure = { appointment_id?: unknown; channel?: unknown; last_reason?: unknown };
+type ScopedRead = { ok: true; rows: ScopedFailure[] } | { ok: false; missing: boolean };
+
+function isMissingFunction(error: { code?: unknown } | null): boolean {
+  return error?.code === "PGRST202" || error?.code === "42883";
+}
+
+// Security: owner_client_delivery_failures (0551) refuses anyone but the studio owner (42501), like 0236.
+async function readScopedFailures(
+  supabase: SupabaseClient,
+  args: { p_studio_id: string; p_client_id: string; p_appointment_id?: string },
+): Promise<ScopedRead> {
+  const { data, error } = await supabase.rpc("owner_client_delivery_failures", args);
+  if (error) return { ok: false, missing: isMissingFunction(error) };
+  return { ok: true, rows: Array.isArray(data) ? (data as ScopedFailure[]) : [] };
+}
+
+function smsFailuresFromScoped(rows: ScopedFailure[]): Map<string, SmsDeliveryFailure> {
+  const failures = new Map<string, SmsDeliveryFailure>();
+  for (const row of rows) {
+    if (row.channel !== "sms" || typeof row.appointment_id !== "string") continue;
+    const kind: SmsDeliveryFailure = row.last_reason === US_CARRIER_BLOCK_REASON ? "us_carrier_blocked" : "not_delivered";
+    if (failures.get(row.appointment_id) !== "us_carrier_blocked") failures.set(row.appointment_id, kind);
+  }
+  return failures;
+}
+
+const anyEmailFailure = (rows: ScopedFailure[]) => rows.some((row) => row.channel === "email");
+
 function smsFailuresFromIncidents(incidents: unknown): Map<string, SmsDeliveryFailure> {
   const failures = new Map<string, SmsDeliveryFailure>();
   if (!Array.isArray(incidents)) return failures;
@@ -42,10 +71,22 @@ function smsFailuresFromIncidents(incidents: unknown): Map<string, SmsDeliveryFa
 // Security: owner-only. A non-owner never calls the read, and the read itself refuses anyone but the owner.
 export async function readOwnerSmsDeliveryFailures(
   supabase: SupabaseClient,
-  input: { studioId: string; isOwner: boolean },
+  input: { studioId: string; isOwner: boolean; scope?: { clientId: string; appointmentId: string } },
 ): Promise<Map<string, SmsDeliveryFailure>> {
   if (!input.isOwner) return new Map();
   try {
+    if (input.scope) {
+      const scoped = await readScopedFailures(supabase, {
+        p_studio_id: input.studioId,
+        p_client_id: input.scope.clientId,
+        p_appointment_id: input.scope.appointmentId,
+      });
+      if (scoped.ok) return smsFailuresFromScoped(scoped.rows);
+      if (!scoped.missing) {
+        log("scoped_rpc_error");
+        return new Map();
+      }
+    }
     const { data, error } = await supabase.rpc("owner_delivery_incidents", { p_studio_id: input.studioId });
     if (error) {
       log("rpc_error");
@@ -102,6 +143,12 @@ export async function readClientEmailFailing(input: {
   if (!input.isOwner || !enabled) return false;
   try {
     const supabase = (await createClient()) as unknown as SupabaseClient;
+    const scoped = await readScopedFailures(supabase, { p_studio_id: input.studioId, p_client_id: input.clientId });
+    if (scoped.ok) return anyEmailFailure(scoped.rows);
+    if (!scoped.missing) {
+      log("email_scoped_rpc_error");
+      return false;
+    }
     const { data, error } = await supabase.rpc("owner_delivery_incidents", { p_studio_id: input.studioId });
     if (error) {
       log("email_incidents");
@@ -159,7 +206,7 @@ export function worstSmsDeliveryFailure(
 
 export type ClientDeliveryNotice = { sms: SmsDeliveryFailure | null; emailFailing: boolean };
 
-// Constraint: one incidents read and at most one appointments read per client page.
+// Constraint: one scoped read per client page; before 0551, one incidents read and at most one appointments read.
 export async function readClientDeliveryNotice(input: {
   studioId: string;
   clientId: string;
@@ -171,6 +218,18 @@ export async function readClientDeliveryNotice(input: {
   const warningEnabled = input.warningEnabled ?? EMAIL_FAILING_WARNING.enabled;
   try {
     const supabase = (await createClient()) as unknown as SupabaseClient;
+    const scoped = await readScopedFailures(supabase, { p_studio_id: input.studioId, p_client_id: input.clientId });
+    if (scoped.ok) {
+      const failures = smsFailuresFromScoped(scoped.rows);
+      return {
+        sms: worstSmsDeliveryFailure(failures, [...failures.keys()]),
+        emailFailing: warningEnabled && anyEmailFailure(scoped.rows),
+      };
+    }
+    if (!scoped.missing) {
+      log("scoped_rpc_error");
+      return none;
+    }
     const { data, error } = await supabase.rpc("owner_delivery_incidents", { p_studio_id: input.studioId });
     if (error) {
       log("rpc_error");
