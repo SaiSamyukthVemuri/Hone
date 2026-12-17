@@ -64,9 +64,10 @@ Studios onboard via **Stripe Connect Express**. Each studio gets a connected acc
    not, and has not since 0101.
 
 **The guard that IS still load-bearing today** is the **live charge-reason allow-list**:
-`lib/billing/live-charge-reason-allowlist.ts` blocks every non-`session_payment` reason in
-live mode, enforced at **both** prepare and execute. That is why live manual no-show and
-late-cancellation fees remain **held** while live session payments flow.
+`lib/billing/live-charge-reason-allowlist.ts`, enforced at **both** prepare and execute. It
+admits `session_payment` and, since #1526, `late_cancellation_fee` in live mode; a
+late-cancellation fee then also needs the studio's owner-enabled cancellation-fee rules. Live
+manual no-show fees stay **held** except for studios listed in `HONE_NO_SHOW_FEE_LIVE_STUDIO_IDS`.
 
 Canonical posture: [docs/16 header](./16_LIVE_PAYMENTS_READINESS.md) ·
 [capability-register.md §7](./production/capability-register.md).
