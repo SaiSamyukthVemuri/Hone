@@ -30,6 +30,7 @@ import {
   sendPostcareToClient,
 } from "@/lib/email/send-appointment";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { deliverConfirmation } from "@/lib/messages/channel-mode";
 import { confirmationSmsWillPass } from "@/lib/sms/consent-gate";
 import { localDateString } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
@@ -750,7 +751,8 @@ async function dispatchBookingEmails(p: DispatchParams) {
       : null;
   const { createAdminClient } = await import("@/lib/supabase/admin-server");
   const admin = createAdminClient();
-  if (emailWanted && p.clientEmail) {
+  const sendEmail = async () => {
+    if (!emailWanted || !p.clientEmail) return;
     const treatmentTimeLine = p.studio.show_treatment_time_to_clients
       ? buildTreatmentTimeLine({
           enabled: true,
@@ -785,9 +787,9 @@ async function dispatchBookingEmails(p: DispatchParams) {
         attemptNumber: 1,
       });
     }
-  }
+  };
 
-  await sendBookingConfirmationSmsToClient({
+  const sendSms = () => sendBookingConfirmationSmsToClient({
     admin,
     appointmentId: p.appointment.id,
     startsAt: new Date(p.appointment.starts_at),
@@ -801,6 +803,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
     intakeUrl: intake?.url ?? null,
     manageUrl,
   });
+  await deliverConfirmation({ fallback: p.studio.confirmation_email_fallback === true, sendEmail, sendSms });
 
   if (p.studio.notify_practitioner_on_new_booking === false) {
     return;

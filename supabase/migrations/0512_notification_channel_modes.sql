@@ -1,0 +1,28 @@
+-- 0512: per-notification channel modes. Adds "text, with email if the text can't be sent".
+-- ORDER: apply this BEFORE the application change ships
+-- Additive. Every new column defaults to false or NULL, so every studio keeps today's behaviour:
+-- the existing send_* booleans stay the only truth for each channel, and the mode is derived.
+-- A fallback flag is legal only while both of its channels are on.
+-- The appointment columns record that a reminder text was refused before handoff, so the email
+-- pass can send the fallback email after its normal window, until the appointment starts.
+begin;
+set local lock_timeout = '5s';
+
+alter table public.studios
+  add column confirmation_email_fallback boolean not null default false,
+  add column reminder_24h_email_fallback boolean not null default false,
+  add column reminder_2h_email_fallback boolean not null default false;
+
+alter table public.studios
+  add constraint studios_confirmation_email_fallback_needs_both
+    check (not confirmation_email_fallback or (send_confirmation_emails and send_confirmation_sms)),
+  add constraint studios_reminder_24h_email_fallback_needs_both
+    check (not reminder_24h_email_fallback or (send_24h_reminders and send_24h_sms_reminders)),
+  add constraint studios_reminder_2h_email_fallback_needs_both
+    check (not reminder_2h_email_fallback or (send_2h_reminders and send_2h_sms_reminders));
+
+alter table public.appointments
+  add column sms_reminder_24h_fallback_due_at timestamptz,
+  add column sms_reminder_2h_fallback_due_at timestamptz;
+
+commit;
