@@ -127,3 +127,41 @@ describe("automatic aftercare with per-service and per-visit settings", () => {
     expect((await run("auto_on_complete", { data: { ...NULL_ROW, service: { postcare_aftercare_text: null, postcare_auto_send: false } } })).out).toBe("skipped_mode");
   });
 });
+
+describe("a visit change saved just before the automatic send claims it", () => {
+  function racing(change: Record<string, unknown>) {
+    const overrides: Overrides = { data: { ...NULL_ROW } };
+    const rpcs: Array<{ fn: string; args: Record<string, unknown> }> = [];
+    const base = admin(mainRow("auto_on_complete"), overrides) as unknown as { from: unknown };
+    const db = {
+      from: base.from,
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        rpcs.push({ fn, args });
+        if (fn === "claim_postcare_send") {
+          overrides.data = { ...NULL_ROW, ...change };
+          return { data: [{ result: "claimed", claimed_at: CLAIM }], error: null };
+        }
+        return { data: [{ result: fn === "release_postcare_claim" ? "released" : "settled" }], error: null };
+      },
+    } as never;
+    return { db, rpcs };
+  }
+
+  it("does not send a visit staff skipped, and gives the claim back without recording a failure", async () => {
+    const { db, rpcs } = racing({ postcare_skipped_at: "2026-08-10T12:30:00Z" });
+    const send = vi.fn(async () => ({ ok: true as const }));
+    const out = await autoSendPostcareOnComplete(APPT, STUDIO, ACTOR, { admin: db, sendPostcare: send as never });
+    expect(out).toBe("skipped_mode");
+    expect(send).not.toHaveBeenCalled();
+    expect(rpcs.map((r) => r.fn)).toEqual(["claim_postcare_send", "release_postcare_claim"]);
+    expect(rpcs[1].args).toEqual({ p_appointment_id: APPT, p_studio_id: STUDIO, p_claimed_at: CLAIM });
+  });
+
+  it("sends the visit text saved just before the claim", async () => {
+    const { db } = racing({ postcare_override_text: "Saved just now." });
+    const send = vi.fn<(a: Record<string, unknown>) => Promise<{ ok: true }>>(async () => ({ ok: true as const }));
+    const out = await autoSendPostcareOnComplete(APPT, STUDIO, ACTOR, { admin: db, sendPostcare: send as never });
+    expect(out).toBe("sent");
+    expect(send.mock.calls[0][0].aftercareText).toBe("Saved just now.");
+  });
+});
