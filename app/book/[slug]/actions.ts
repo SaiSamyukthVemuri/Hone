@@ -96,6 +96,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { captureServerEvent } from "@/lib/analytics/server";
 import { hashFingerprint } from "@/lib/portal/tokens";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
+import { isArchivedClientBookingRefusal } from "@/lib/clients/archive-guard";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -727,6 +728,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     : await admin.rpc("create_public_appointment", commitArgs);
   const commandRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
   const rawCommandResult = (commandRow?.result as string | undefined) ?? null;
+  if (isArchivedClientBookingRefusal(rpcErr)) {
+    return { ok: false, error: "This time can't be booked online. Please contact the studio." };
+  }
 
   if (invitedCommand && rpcErr) {
     if (rpcErr.code === "PGRST202" || rpcErr.code === "42883") {

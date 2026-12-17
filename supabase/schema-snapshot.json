@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0532_client_archive_upcoming_guard.sql",
+    "sha256": "923d26137d3692ec8a9873c5b83cecd3e9f25d8084d97fdf3c55cf457598cb22"
   },
   "public": {
     "tables": [
@@ -402,6 +402,7 @@
       "guard_availability_practitioner_scope",
       "guard_capacity_flag_activation",
       "guard_clearable_clinical_lineage",
+      "guard_client_archive_upcoming_visits",
       "guard_finalized_clinical_write",
       "guard_immutable_clinical_lineage",
       "guard_intake_questionnaire_snapshot",
@@ -416,6 +417,7 @@
       "guard_service_practitioner_active",
       "guard_snapshot_append_only",
       "guard_treatment_reading_history_immutable",
+      "guard_upcoming_visit_client_archive",
       "handle_new_user",
       "hone_before_user_created",
       "hone_studio_name_is_reserved",

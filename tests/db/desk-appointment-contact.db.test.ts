@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminQuery, asRole, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, asRole, asUser, closePool, seedLegacyClientArchive, seedStudio, type SeededStudio } from "./helpers/harness";
 const read = "select * from public.receptionist_appointment_contact($1, $2)";
 let studio: SeededStudio, other: SeededStudio;
 const desk = randomUUID();
@@ -49,7 +49,7 @@ describe("desk appointment contact", () => {
   });
   it("ties the lookup to an appointment in that studio and observes the directory's archive rule", async () => {
     expect((await asUser(desk, q => q(read, [studio.studioId, foreignAppointment]))).rows).toEqual([]);
-    await adminQuery("update public.clients set archived_at=now() where id=$1", [studio.clientId]);
+    await seedLegacyClientArchive(studio.studioId, studio.clientId);
     try {
       expect((await asUser(desk, q => q(read, [studio.studioId, appointment]))).rows).toEqual([]);
     } finally {

@@ -53,6 +53,7 @@ import {
 } from "@/lib/portal/rebook-copy";
 import type { Studio } from "@/lib/types/database";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
+import { isArchivedClientBookingRefusal } from "@/lib/clients/archive-guard";
 
 type Refusal = { ok: false; error: string; code: PortalRebookRefusalCode };
 
@@ -377,6 +378,9 @@ export async function bookAnotherAppointmentAction(
     },
   );
 
+  if (isArchivedClientBookingRefusal(rpcErr)) {
+    return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
+  }
   const commandRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
   const commandResult = (commandRow?.result as string | undefined) ?? null;
   const createdId =

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import { getPortalUpcomingAppointments } from "@/lib/portal/queries";
 import { verifyCancellationToken } from "@/lib/booking/tokens";
-import { adminQuery, asRole, closePool } from "./helpers/harness";
+import { adminQuery, asRole, closePool, seedLegacyClientArchive } from "./helpers/harness";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -767,7 +767,7 @@ describe("0171 — token and lifecycle refusals", () => {
 
   it("refuses when the client has been archived", async () => {
     const f = await seed("archived");
-    await adminQuery(`update public.clients set archived_at = now() where id = $1`, [f.clientId]);
+    await seedLegacyClientArchive(f.studioId, f.clientId);
     const out = await reschedule(f, at(11, 10, 0));
     expect(out.result).toBe("appointment_not_reschedulable");
     await expectUnchanged(f);

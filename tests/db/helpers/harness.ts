@@ -123,6 +123,22 @@ export async function adminTx<T>(
   }
 }
 
+// Archive a client that already holds an upcoming visit: data that can exist
+// from before 0532. Only the 0532 archive trigger is disabled, and it is
+// re-enabled in the same transaction, so no other transaction sees it off.
+export async function seedLegacyClientArchive(studioId: string, clientId: string): Promise<void> {
+  await adminTx(async (query) => {
+    await query("set local lock_timeout = '5s'");
+    await query("alter table public.clients disable trigger client_archive_requires_resolved_visits");
+    const updated = await query(
+      "update public.clients set archived_at = now() where studio_id = $1 and id = $2 and archived_at is null",
+      [studioId, clientId],
+    );
+    if (updated.rowCount !== 1) throw new Error("Legacy archive fixture needs one active synthetic client");
+    await query("alter table public.clients enable trigger client_archive_requires_resolved_visits");
+  });
+}
+
 // Run `fn` as an authenticated app user. Each call gets its own
 // transaction on a pooled connection with:
 //   set local role authenticated;

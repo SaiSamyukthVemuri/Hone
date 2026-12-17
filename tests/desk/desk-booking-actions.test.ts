@@ -104,6 +104,11 @@ describe("receptionist booking", () => {
     expect(rpc).toHaveBeenCalledTimes(3);
     expect(refresh).not.toHaveBeenCalled();
   });
+  it("tells the desk an archived client needs reactivation when the database refuses the booking (PD-P7B-03)", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "P7A02", message: "PRIVATE" } });
+    expect(await bookDeskOpeningAction(request)).toEqual({ ok: false, error: "This client is archived. Unarchive them first." });
+    expect(refresh).not.toHaveBeenCalled();
+  });
   it("checks membership on every entry, even if a caller bypasses the page", async () => {
     guard.mockRejectedValue(new Error("no desk membership"));
     for (const call of [() => getDeskBookingOptionsAction(), () => bookDeskOpeningAction(request),

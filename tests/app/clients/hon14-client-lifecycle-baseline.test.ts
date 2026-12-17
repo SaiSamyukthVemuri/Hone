@@ -36,7 +36,8 @@ describe("HON-14 current client lifecycle", () => {
   it("next-visit behaviour: archive does not cancel upcoming appointments, and the reminder cron excludes archived clients (MSG-ARCH-01, #1185)", () => {
     const archive = read(ACTIONS);
     const body = archive.slice(archive.indexOf("export async function archiveClientAction"), archive.indexOf("export async function unarchiveClientAction"));
-    expect(body).not.toMatch(/appointments/);
+    expect(body).not.toMatch(/\.from\("appointments"\)|\.update\(\{[^}]*status|cancel/i);
+    expect(read("lib/clients/archive-guard.ts")).not.toMatch(/\.(update|delete|upsert|insert)\(/);
     const cron = read("app/api/cron/appointment-reminders/route.ts");
     expect(cron.match(/if \(appt\.client\.archived_at\) return;/g)?.length).toBe(2);
     expect(cron).toContain('.select("archived_at")');

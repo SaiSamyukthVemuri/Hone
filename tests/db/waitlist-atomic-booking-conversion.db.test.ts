@@ -848,3 +848,25 @@ describe("0195 — privileges", () => {
     expect(acl[0].acl).not.toMatch(/authenticated=/);
   });
 });
+
+describe("0532 — an archived client cannot book from a waitlist invitation (PD-P7B-03)", () => {
+  it("refuses with P7A02, writes no appointment, and leaves the entry redeemed", async () => {
+    const f = await fixture("archived-client");
+    const { entryId, email } = await redeemedEntry(f, "archived-client");
+    const { clientId } = await bookingClient(f, email);
+    await q<any>(`update public.clients set archived_at = now() where id = $1`, [clientId]);
+    const before = await entryRow(entryId);
+
+    let code: string | undefined;
+    try {
+      await q<any>(BOOK, [f.studioId, clientId, f.serviceId, await legalSlot(f, 0), tokenHash("arch"), entryId]);
+    } catch (e) {
+      code = (e as { code?: string }).code;
+    }
+    expect(code).toBe("P7A02");
+    expect((await q<any>(`select count(*)::int n from public.appointments where client_id = $1`, [clientId]))[0].n).toBe(0);
+    const after = await entryRow(entryId);
+    expect(after.status).toBe(before.status);
+    expect(after.converted_client_id).toBeNull();
+  });
+});
