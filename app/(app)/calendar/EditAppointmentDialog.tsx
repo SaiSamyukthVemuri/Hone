@@ -11,6 +11,7 @@ import {
   editDurationOptions,
   normalizeEditNotes,
 } from "@/lib/appointments/edit-appointment";
+import { actionFailureMessage } from "@/lib/actions/action-result";
 import { resolveAuthoritativeSessionPaymentAmount } from "@/lib/billing/session-payment-amount";
 import {
   editAppointmentAction,
@@ -44,7 +45,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
   const [time, setTime] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<{ code: string; message: string } | null>(null);
+  const [refusal, setRefusal] = useState<{ code: string; text: string } | null>(null);
   const [alternatives, setAlternatives] = useState<{ start: string; label: string }[] | null>(null);
   const [override, setOverride] = useState(false);
   const loadReq = useRef(0);
@@ -59,7 +60,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
     setDate(localDateString(new Date(a.startsAt), c.timezone));
     setTime(localTimeString(new Date(a.startsAt), c.timezone));
     setNotes(a.notes ?? "");
-    setError(null);
+    setRefusal(null);
     setAlternatives(null);
     setOverride(false);
   }, []);
@@ -179,7 +180,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
   }, [ctx, service, duration]);
 
   const clearOutcome = () => {
-    setError(null);
+    setRefusal(null);
     setAlternatives(null);
     setOverride(false);
   };
@@ -209,7 +210,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
   const save = () => {
     if (!ctx || !start || submitting || changed.length === 0 || !serviceId || !practitionerId) return;
     setSubmitting(true);
-    setError(null);
+    setRefusal(null);
     const notesChanged = changed.includes("notes");
     void (async () => {
       let res: EditAppointmentResult;
@@ -232,9 +233,9 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
           notes: notesChanged ? normalizeEditNotes(notes) : null,
           outsideAvailabilityConfirmed: override,
         });
-      } catch {
+      } catch (caught) {
         setSubmitting(false);
-        setError({ code: "invalid", message: "We couldn't save these changes. Check your connection and try again." });
+        setRefusal({ code: "invalid", text: actionFailureMessage(caught, "We couldn't save these changes. Check your connection and try again.") });
         return;
       }
       if (res.ok) {
@@ -242,7 +243,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
         return;
       }
       setSubmitting(false);
-      setError({ code: res.code, message: res.error });
+      setRefusal({ code: res.code, text: res.error });
       if (res.code === "conflict") loadAlternatives(date);
     })();
   };
@@ -376,7 +377,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
                   value={notes}
                   maxLength={EDIT_NOTES_MAX}
                   rows={3}
-                  onChange={(e) => { setNotes(e.target.value); setError(null); }}
+                  onChange={(e) => { setNotes(e.target.value); setRefusal(null); }}
                   disabled={submitting}
                   className={fieldControlClass()}
                   data-testid="edit-notes"
@@ -399,10 +400,10 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
                 </dl>
               </section>
 
-              {error && (
+              {refusal && (
                 <div role="alert" className="rounded-lg bg-danger-surface p-3 text-sm text-danger-fg" data-testid="edit-error">
-                  {error.message}
-                  {error.code === "stale" && (
+                  {refusal.text}
+                  {refusal.code === "stale" && (
                     <>
                       {" "}
                       <button type="button" onClick={load} className="underline underline-offset-2">Load the latest details</button>
@@ -411,7 +412,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
                 </div>
               )}
 
-              {error?.code === "outside_availability" && ctx.isOwner && (
+              {refusal?.code === "outside_availability" && ctx.isOwner && (
                 <label className="flex min-h-[44px] items-center gap-3 text-sm">
                   <input
                     type="checkbox"
@@ -438,7 +439,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
                           type="button"
                           onClick={() => {
                             setTime(localTimeString(new Date(s.start), tz));
-                            setError(null);
+                            setRefusal(null);
                             setAlternatives(null);
                           }}
                           className={buttonClasses({ variant: "secondary", size: "sm" })}
