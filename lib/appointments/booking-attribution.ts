@@ -8,6 +8,7 @@ export type AttributionAppointment = {
 };
 
 export type AttributionAuditEvent = {
+  id?: string;
   appointment_id: string | null;
   action: string;
   actor_type: string;
@@ -17,6 +18,8 @@ export type AttributionAuditEvent = {
   source: string | null;
   reason: string | null;
   original_appointment_id: string | null;
+  actor_role?: string | null;
+  actor_display_name?: string | null;
 };
 
 export type StaffDirectory = {
@@ -69,19 +72,24 @@ const NOT_APPOINTMENT_CHANGES: ReadonlySet<string> = new Set(["created", "refund
 
 const UNKNOWN: AttributionActor = { kind: "unknown" };
 
+type Snapshot = { role?: string | null; name?: string | null };
+
 function staffActor(
   type: string,
   practitionerId: string | null,
   receptionistId: string | null,
   input: AttributionInput,
+  snapshot: Snapshot = {},
 ): AttributionActor {
+  const storedName = snapshot.name?.trim() || null;
   if (type === "practitioner") {
     if (!practitionerId) return UNKNOWN;
     if (practitionerId === input.viewerPractitionerId) return { kind: "you" };
     const row = input.directory.practitioners.get(practitionerId);
     if (!row) return UNKNOWN;
-    const role: StaffRole = row.role === "owner" ? "owner" : "practitioner";
-    return { kind: "staff", name: row.display_name?.trim() || null, role, former: !row.active };
+    const current: StaffRole = row.role === "owner" ? "owner" : "practitioner";
+    const role: StaffRole = snapshot.role === "owner" || snapshot.role === "practitioner" ? snapshot.role : current;
+    return { kind: "staff", name: storedName ?? (row.display_name?.trim() || null), role, former: !row.active };
   }
   if (type === "receptionist") {
     if (!receptionistId) return UNKNOWN;
@@ -89,14 +97,15 @@ function staffActor(
     if (names === null) return { kind: "staff", name: null, role: "receptionist", former: false };
     const row = names.get(receptionistId);
     if (!row) return UNKNOWN;
-    return { kind: "staff", name: row.display_name?.trim() || null, role: "receptionist", former: !row.active };
+    return { kind: "staff", name: storedName ?? (row.display_name?.trim() || null), role: "receptionist", former: !row.active };
   }
   return UNKNOWN;
 }
 
 function eventActor(event: AttributionAuditEvent, input: AttributionInput): AttributionActor {
   if (event.actor_type === "client") return { kind: "client" };
-  return staffActor(event.actor_type, event.actor_practitioner_id, event.actor_receptionist_id, input);
+  return staffActor(event.actor_type, event.actor_practitioner_id, event.actor_receptionist_id, input,
+    { role: event.actor_role, name: event.actor_display_name });
 }
 
 function creationActor(
@@ -124,7 +133,8 @@ function creationActor(
   } else if (event.actor_type === "receptionist") {
     if (byPractitioner || (byReceptionist && byReceptionist !== event.actor_receptionist_id)) return UNKNOWN;
   }
-  return staffActor(event.actor_type, event.actor_practitioner_id, event.actor_receptionist_id, input);
+  return staffActor(event.actor_type, event.actor_practitioner_id, event.actor_receptionist_id, input,
+    { role: event.actor_role, name: event.actor_display_name });
 }
 
 function byTime(a: { at: string }, b: { at: string }) {

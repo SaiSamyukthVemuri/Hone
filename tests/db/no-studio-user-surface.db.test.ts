@@ -810,6 +810,9 @@ describe("no-studio authenticated user: what can be reached", () => {
 const PINNED: string[] = [
   "fn graphql_public.graphql(\"operationName\" text, query text, variables jsonb, extensions jsonb)",
   "fn public.appointment_transition_allowed(p_old_status text, p_new_status text)",
+  // 0519 (HON-306 staff name at the time). appointment_audit_actor_names: GATED READ, CONSTANT EMPTY ANSWER. It returns before any
+  // read unless is_studio_member(p_studio_id), so a no-studio user always gets zero rows.
+  "fn public.appointment_audit_actor_names(p_studio_id uuid, p_appointment_ids uuid[])",
   "fn public.archive_treatment_image(p_image_id uuid, p_client_id uuid)",
   "fn public.audit_actor_is_caller(target_actor_id uuid, target_studio_id uuid)",
   "fn public.can_read_client_legal_identity(target_studio_id uuid)",

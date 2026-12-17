@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0519_appointment_audit_actor_snapshot.sql",
+    "sha256": "86ec6e0efb5a44bbac05112de8e131d8a9399a642bb368256861b112a5e305ee"
   },
   "public": {
     "tables": [
@@ -199,6 +199,7 @@
       "apply_block_extra_fields",
       "apply_block_machine_identity",
       "appointment_actor_role",
+      "appointment_audit_actor_names",
       "appointment_audit_derive_trusted_fields",
       "appointment_buffer_conflict",
       "appointment_has_blocking_dependents",

@@ -14,11 +14,28 @@ import {
 
 // Security: never select audit `details` whole; on a public booking it holds the client's email and notes.
 export const ATTRIBUTION_AUDIT_SELECT =
-  "appointment_id, action, actor_type, actor_practitioner_id, actor_receptionist_id, created_at, source:details->>source, reason:details->>reason, original_appointment_id:details->>original_appointment_id";
+  "id, appointment_id, action, actor_type, actor_role, actor_practitioner_id, actor_receptionist_id, created_at, source:details->>source, reason:details->>reason, original_appointment_id:details->>original_appointment_id";
 export const ATTRIBUTION_APPOINTMENT_SELECT =
   "id, created_at, created_by_practitioner_id, created_by_receptionist_id";
 
-type Db = Pick<SupabaseClient, "from">;
+type Db = Pick<SupabaseClient, "from" | "rpc">;
+
+const NAME_READ_LIMIT = 500;
+
+async function readStoredNames(db: Db, studioId: string, appointmentIds: readonly string[]): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  for (let i = 0; i < appointmentIds.length; i += NAME_READ_LIMIT) {
+    const { data, error } = await db.rpc("appointment_audit_actor_names", {
+      p_studio_id: studioId,
+      p_appointment_ids: appointmentIds.slice(i, i + NAME_READ_LIMIT),
+    });
+    if (error) return new Map();
+    for (const row of (data ?? []) as Array<{ audit_id: string; actor_display_name: string | null }>) {
+      if (row.actor_display_name) names.set(row.audit_id, row.actor_display_name);
+    }
+  }
+  return names;
+}
 
 export type AttributionViewer = { practitionerId: string; role: string | null };
 
@@ -70,9 +87,13 @@ export async function loadBookingAttribution(
           && row.original_appointment_id && UUID.test(row.original_appointment_id)
           && !loaded.has(row.original_appointment_id) ? [row.original_appointment_id] : []))];
     }
-    const directory = await readDirectory(db, scope.studioId, scope.viewer);
+    const [directory, storedNames] = await Promise.all([
+      readDirectory(db, scope.studioId, scope.viewer),
+      readStoredNames(db, scope.studioId, [...loaded]),
+    ]);
     if (!directory) return null;
-    const input = { appointments, events, directory, viewerPractitionerId: scope.viewer.practitionerId };
+    const named = events.map((event) => ({ ...event, actor_display_name: event.id ? storedNames.get(event.id) ?? null : null }));
+    const input = { appointments, events: named, directory, viewerPractitionerId: scope.viewer.practitionerId };
     for (const id of wanted) {
       const attribution = attributeAppointment(id, input);
       if (attribution) result.set(id, attribution);
