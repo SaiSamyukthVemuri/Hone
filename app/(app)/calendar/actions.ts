@@ -559,7 +559,7 @@ export async function markAppointmentNoShowAction(
     };
   }
 
-  await sendMissedAppointmentEmailOnMark(appointmentId, studio.id);
+  await sendMissedAppointmentEmailOnMark(admin, appointmentId, studio.id);
 
   revalidatePath("/calendar");
   revalidatePath("/calendar/upcoming");

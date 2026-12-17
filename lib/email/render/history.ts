@@ -20,7 +20,7 @@ export type HistoryEntry = {
 
 export type BrandingHistoryEntry = { revision: number; when: string; by: string | null };
 
-// Version numbers are not shown: every draft save takes a new one, so published numbers have gaps.
+// Constraint: no version numbers are shown, because every draft save takes one and published numbers have gaps.
 export function versionLabel(e: Pick<HistoryEntry, "source">): string {
   if (e.source === "restore_default") return "Hone's default";
   if (e.source === "revert") return "An earlier version, brought back";
