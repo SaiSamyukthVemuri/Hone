@@ -19,7 +19,7 @@ import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
-import { projectOwnerTextingState } from "@/lib/sms/owner-texting-state";
+import { ownerTextingConfigured, projectOwnerTextingState } from "@/lib/sms/owner-texting-state";
 import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
 import { outboundSmsDeliveryAuthorized } from "@/lib/sms/twilio";
 import {
@@ -70,7 +70,11 @@ export default async function TextMessagingSetupPage() {
         gates: {
           eligible: jurisdiction.ok && reading.texting !== "paused",
           consent: studio.send_confirmation_sms || studio.send_24h_sms_reminders || studio.send_2h_sms_reminders,
-          configured: studioMaySendSms(studio.id) && Boolean(sender?.phone_number),
+          configured: ownerTextingConfigured({
+            sender: sender ? { status: sender.status, phoneNumber: sender.phone_number } : null,
+            approval: reading.approval,
+            allowlisted: studioMaySendSms(studio.id),
+          }),
           productionAuthorized: outboundSmsDeliveryAuthorized(),
         },
       })

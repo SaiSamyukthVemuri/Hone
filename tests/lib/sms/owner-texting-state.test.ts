@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   OWNER_TEXTING_LABEL,
+  ownerTextingConfigured,
   projectOwnerTextingState,
   type OwnerTextingFacts,
   type OwnerTextingGates,
@@ -78,5 +79,22 @@ describe("projectOwnerTextingState", () => {
 
   it("rejected tells the owner to resubmit for the same number, never to buy another", () => {
     expect(projectOwnerTextingState(facts({ approval: "rejected" })).instruction).toMatch(/same number/);
+  });
+});
+
+describe("ownerTextingConfigured (Codex P2: an approved own number sends whatever the allowlist says)", () => {
+  it("an active, approved own number is configured even when the studio is off the allowlist", () => {
+    expect(ownerTextingConfigured({ sender: { status: "active", phoneNumber: NUMBER }, approval: "approved", allowlisted: false })).toBe(true);
+  });
+  it("without an approved own number, the allowlist still decides", () => {
+    expect(ownerTextingConfigured({ sender: { status: "awaiting_verification", phoneNumber: NUMBER }, approval: "approved", allowlisted: false })).toBe(false);
+    expect(ownerTextingConfigured({ sender: { status: "active", phoneNumber: NUMBER }, approval: "pending", allowlisted: false })).toBe(false);
+    expect(ownerTextingConfigured({ sender: { status: "active", phoneNumber: NUMBER }, approval: "pending", allowlisted: true })).toBe(true);
+    expect(ownerTextingConfigured({ sender: null, approval: "approved", allowlisted: true })).toBe(false);
+  });
+  it("the page derives the gate from the helper, not from the allowlist alone", async () => {
+    const { readFileSync } = await import("node:fs");
+    const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");
+    expect(page).toMatch(/configured: ownerTextingConfigured\(/);
   });
 });
