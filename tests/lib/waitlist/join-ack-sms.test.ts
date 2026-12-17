@@ -124,7 +124,7 @@ describe("the owner's preview of the join acknowledgement", () => {
   it("equals the text the sender sends, with no short-link version", async () => {
     await send();
     const preview = studioSmsPreviews({
-      studioName: "Willow", timezone: "America/Toronto", startsAt: new Date(), invitationExpiresAt: new Date(), links: smsPreviewLinks("https://hone.care", true),
+      studioName: "Willow", timezone: "America/Toronto", startsAt: new Date(), invitationExpiresAt: new Date(), links: smsPreviewLinks("https://hone.care", true), intakeReminders: true,
     }).find((p) => p.title === "Waitlist: acknowledgement when someone joins")!;
     expect(preview.now.body).toBe(form().get("Body"));
     expect(preview.after).toBeNull();

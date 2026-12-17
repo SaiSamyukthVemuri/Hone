@@ -50,6 +50,7 @@ export default async function StudioTextMessagesPage() {
           startsAt: previewStartsAt(new Date()),
           invitationExpiresAt: previewStartsAt(new Date()),
           links: smsPreviewLinks(getRequiredAppOrigin(), smsManageUrlFor(studio, "manage") !== null),
+          intakeReminders: studio.send_intake_reminders !== false,
         })}
       />
     </section>

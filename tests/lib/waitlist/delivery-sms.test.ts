@@ -127,6 +127,7 @@ describe("the owner's preview of the invitation equals the text the sender sends
       startsAt: new Date(),
       invitationExpiresAt: new Date(expiresAt),
       links: { intakeUrl: "https://hone.care/intake/x", manageUrl: null, invitationUrl: URL_, shortUrl },
+      intakeReminders: true,
     }).find((p) => p.title === "Waitlist invitation to book")!;
 
   it("now (0448 not applied, or issuing fails): today's text with the long link", async () => {

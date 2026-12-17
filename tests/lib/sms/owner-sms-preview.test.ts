@@ -78,8 +78,9 @@ const previews = (links: Links, shortUrl: string) =>
     startsAt,
     invitationExpiresAt: startsAt,
     links: { intakeUrl: links.intake ?? intakeUrl, manageUrl: links.manage, invitationUrl: "https://hone.care/invitation/x", shortUrl },
+    intakeReminders: true,
   });
-const reminder = (send: typeof send24hReminderSmsToClient) =>
+const reminder = (send: typeof send24hReminderSmsToClient, intake: string | null = intakeUrl) =>
   send({
     admin: admin(),
     appointmentId: "appt-1",
@@ -88,7 +89,7 @@ const reminder = (send: typeof send24hReminderSmsToClient) =>
     studio,
     client,
     manageUrlFor: () => manageUrl,
-    intakeUrl,
+    intakeUrl: intake,
   });
 const confirm = (intake: string | null) =>
   sendBookingConfirmationSmsToClient({ admin: admin(), appointmentId: "appt-1", startsAt, timezone: TZ, studio, client, intakeUrl: intake, manageUrl });
@@ -96,8 +97,10 @@ const confirm = (intake: string | null) =>
 const CASES = [
   { title: "Confirmation, with an intake form", send: () => confirm(intakeUrl) },
   { title: "Confirmation, no intake form", send: () => confirm(null) },
-  { title: "Reminder, about 24 hours before", send: () => reminder(send24hReminderSmsToClient) },
-  { title: "Reminder, a few hours before", send: () => reminder(send2hReminderSmsToClient) },
+  { title: "Reminder, about 24 hours before, intake form still open", send: () => reminder(send24hReminderSmsToClient) },
+  { title: "Reminder, a few hours before, intake form still open", send: () => reminder(send2hReminderSmsToClient) },
+  { title: "Reminder, about 24 hours before", send: () => reminder(send24hReminderSmsToClient, null) },
+  { title: "Reminder, a few hours before", send: () => reminder(send2hReminderSmsToClient, null) },
 ] as const;
 const pick = (title: string, shortUrl: string) => previews({ intake: intakeUrl, manage: manageUrl }, shortUrl).find((p) => p.title === title)!;
 
@@ -115,12 +118,26 @@ describe("the owner's preview is the text the sender sends", () => {
     expect(pick(title, sentUrl()).now.body).toBe(body());
   });
 
+  it("Codex P2: with intake reminders off, the reminder previews carry no intake link, as the sender sends them", () => {
+    const off = studioSmsPreviews({
+      studioName: studio.name, timezone: TZ, startsAt, invitationExpiresAt: startsAt, links: smsPreviewLinks("https://hone.care", true), intakeReminders: false,
+    });
+    const titles = off.map((p) => p.title);
+    expect(titles).toContain("Reminder, about 24 hours before");
+    expect(titles).toContain("Reminder, a few hours before");
+    expect(titles.filter((t) => t.includes("intake form still open"))).toEqual([]);
+    for (const p of off.filter((x) => x.title.startsWith("Reminder"))) {
+      expect(p.now.body).not.toContain("/intake/");
+      expect(p.after?.body ?? "").not.toContain("/intake/");
+    }
+  });
+
   it("the example short link has a real short link's length and shape, so the preview's count is the sent count", async () => {
     expect(SMS_PREVIEW_SHORT_ID).toHaveLength(SMS_SHORT_ID_LENGTH);
     expect(isSmsShortId(SMS_PREVIEW_SHORT_ID)).toBe(true);
     await confirm(intakeUrl);
     const preview = studioSmsPreviews({
-      studioName: studio.name, timezone: TZ, startsAt, invitationExpiresAt: startsAt, links: smsPreviewLinks("https://hone.care/", true),
+      studioName: studio.name, timezone: TZ, startsAt, invitationExpiresAt: startsAt, links: smsPreviewLinks("https://hone.care/", true), intakeReminders: true,
     })[0].after!;
     expect(preview.body.replace(SMS_PREVIEW_SHORT_ID, "")).toBe(body().replace(sentUrl().slice(-SMS_SHORT_ID_LENGTH), ""));
     expect(preview.units).toBe(body().length);

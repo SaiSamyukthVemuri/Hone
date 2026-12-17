@@ -55,6 +55,7 @@ export function studioSmsPreviews(args: {
   startsAt: Date;
   invitationExpiresAt: Date;
   links: SmsPreviewLinks;
+  intakeReminders: boolean;
 }): SmsPreview[] {
   const { links } = args;
   const base = { studioName: args.studioName, startsAt: args.startsAt, timezone: args.timezone };
@@ -69,8 +70,14 @@ export function studioSmsPreviews(args: {
     ...(links.manageUrl
       ? [pair("Confirmation, no intake form", (shortUrl) => buildBookingConfirmationSms({ ...withIntake, intakeUrl: null, shortUrl }))]
       : []),
-    pair("Reminder, about 24 hours before", (shortUrl) => build24hReminderSms({ ...withIntake, shortUrl })),
-    pair("Reminder, a few hours before", (shortUrl) => build2hReminderSms({ ...withIntake, shortUrl })),
+    ...(args.intakeReminders
+      ? [
+          pair("Reminder, about 24 hours before, intake form still open", (shortUrl) => build24hReminderSms({ ...withIntake, shortUrl })),
+          pair("Reminder, a few hours before, intake form still open", (shortUrl) => build2hReminderSms({ ...withIntake, shortUrl })),
+        ]
+      : []),
+    pair("Reminder, about 24 hours before", (shortUrl) => build24hReminderSms({ ...withIntake, intakeUrl: null, shortUrl })),
+    pair("Reminder, a few hours before", (shortUrl) => build2hReminderSms({ ...withIntake, intakeUrl: null, shortUrl })),
   ];
   const invitation = pair("Waitlist invitation to book", (shortUrl) =>
     buildWaitlistInvitationSms({
