@@ -97,7 +97,10 @@ function templateRow(
   return row.email?.switchKey ? { ...row, requirement: "optional" } : row;
 }
 
-export function reminderOutcome(mode: ChannelMode): string {
+const INTAKE_STILL_SENT = " Clients with an unfinished intake form still get the intake reminder email.";
+
+export function reminderOutcome(mode: ChannelMode, intakeOn = false): string {
+  const intake = intakeOn ? INTAKE_STILL_SENT : "";
   switch (mode) {
     case "both":
       return "Clients who agreed to texts get an email and a text. Everyone else gets the email.";
@@ -106,9 +109,9 @@ export function reminderOutcome(mode: ChannelMode): string {
     case "email":
       return "Every client with an email address gets the email.";
     case "sms":
-      return "Only clients who agreed to texts are reminded, by text.";
+      return `Only clients who agreed to texts are reminded, by text.${intake}`;
     case "off":
-      return "No reminder is sent at this time.";
+      return intakeOn ? `No appointment reminder is sent at this time.${intake}` : "No reminder is sent at this time.";
   }
 }
 
@@ -131,6 +134,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
   const mode24 = channelMode(studio, "reminder_24h");
   const mode2 = channelMode(studio, "reminder_2h");
   const samples = sampleTexts(studio.name?.trim() || "Your studio", studio.timezone || "America/New_York");
+  const intakeOn = studio.send_intake_reminders !== false;
   const waitlistTexts: TextChannel = { status: onOff(studio.send_waitlist_invitation_sms), manageHref: WAITLIST_PATH };
 
   const timings: ReminderTiming[] = [
@@ -139,7 +143,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       label: "About 24 hours before",
       email: { status: onOff(email24), switchKey: "send_24h_reminders" },
       text: { status: onOff(text24), manageHref: TEXT_PREFERENCES_HREF },
-      outcome: reminderOutcome(mode24),
+      outcome: reminderOutcome(mode24, intakeOn),
       mode: { notification: "reminder_24h", value: mode24, sampleText: samples.reminder_24h },
     },
     {
@@ -147,13 +151,13 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       label: "About 2 hours before",
       email: { status: onOff(email2), switchKey: "send_2h_reminders" },
       text: { status: onOff(text2), manageHref: TEXT_PREFERENCES_HREF },
-      outcome: reminderOutcome(mode2),
+      outcome: reminderOutcome(mode2, intakeOn),
       mode: { notification: "reminder_2h", value: mode2, sampleText: samples.reminder_2h },
     },
   ];
 
   const intakeReminder = templateRow("intake_reminder", {
-    email: { status: onOff(studio.send_intake_reminders !== false), switchKey: "send_intake_reminders" },
+    email: { status: onOff(intakeOn), switchKey: "send_intake_reminders" },
     note: "Goes with the reminders above, or alone when they are off. Stops once the form is submitted.",
   });
 
@@ -165,7 +169,15 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       note: confirmationOn ? null : "Turned off for your studio, so clients get no confirmation email.",
       mode: { notification: "confirmation", value: channelMode(studio, "confirmation"), sampleText: samples.confirmation },
     }),
-    templateRow("appointment_rescheduled"),
+    templateRow(
+      "appointment_rescheduled",
+      confirmationOn
+        ? {}
+        : {
+            email: { status: "on" },
+            note: "Sent when your team moves an appointment. A client who moves their own appointment gets no email while the booking confirmation is off.",
+          },
+    ),
     templateRow("appointment_cancelled"),
     templateRow("intake_request"),
     templateRow("portal_message"),
