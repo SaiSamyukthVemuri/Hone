@@ -72,8 +72,7 @@ export type BillingOperatorAlert = {
   details: { attempt_id: string; subscription_id: string; invoice_id: string; kind: PaidInvoiceCommand["p_kind"]; restart: boolean };
 };
 
-// A refused paid invoice leaves no row anywhere, so the stored alert is the only record. When it cannot be stored the
-// delivery fails and Stripe retries; a refusal writes nothing, so a retry is safe.
+// Constraint: a refused paid invoice leaves no row, so an unstored alert fails the delivery and Stripe retries it.
 export async function alertAfterBillingApply(
   command: PaidInvoiceCommand,
   result: string,
