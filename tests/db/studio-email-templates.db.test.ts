@@ -143,6 +143,27 @@ describe("0506 studio email branding and templates", () => {
     }
   });
 
+  it("a discarded draft's version is never reused, so a tab that saw it cannot save over or publish a newer draft", async () => {
+    const tabs = await seedStudio("email-templates-discard-reuse");
+    try {
+      const save = (expected: number, subject: string) =>
+        asUser(tabs.userId, (q) => q(`select * from public.save_email_template_draft($1,$2,$3,$4,null)`,
+          [tabs.studioId, KEY, expected, { ...CONTENT, subject: [{ type: "text", value: subject }] }]));
+      const seen = (await save(0, "Tab A")).rows[0].version as number;
+      await asUser(tabs.userId, (q) => q(`select public.discard_email_template_draft($1,$2,$3,0)`, [tabs.studioId, KEY, seen]));
+      const fresh = (await save(0, "Tab B")).rows[0].version as number;
+      expect(fresh, "the new draft takes a version the discarded one never had").not.toBe(seen);
+      await expect(save(seen, "Tab A, stale")).rejects.toMatchObject({ code: "40001" });
+      await expect(
+        asUser(tabs.userId, (q) => q(`select public.publish_email_template_draft($1,$2,$3,0,0)`, [tabs.studioId, KEY, seen])),
+      ).rejects.toMatchObject({ code: "40001" });
+      const kept = await adminQuery(`select content->'subject'->0->>'value' as subject from public.studio_email_template_versions where studio_id=$1 and state='draft'`, [tabs.studioId]);
+      expect(kept.rows).toEqual([{ subject: "Tab B" }]);
+    } finally {
+      await adminQuery(`delete from public.studios where id=$1`, [tabs.studioId]);
+    }
+  });
+
   it("an owner cannot revert to another studio's version or read another studio's rows", async () => {
     const foreign = (await adminQuery(`select id from public.studio_email_template_versions where studio_id=$1 limit 1`, [studio.studioId])).rows[0].id;
     await asUser(other.userId, (q) => q(`select * from public.save_email_template_draft($1,$2,0,$3,null)`, [other.studioId, KEY, CONTENT]));
@@ -172,6 +193,8 @@ describe("0506 studio email branding and templates", () => {
       await expect(asRole(role, (q) => q(`select public.email_template_guard($1,$2)`, [studio.studioId, KEY]))).rejects.toMatchObject({ code: "42501" });
       await expect(asRole(role, (q) => q(`select public.email_template_supersede_published($1,$2,0)`, [studio.studioId, KEY]))).rejects.toMatchObject({ code: "42501" });
       await expect(asRole(role, (q) => q(`select public.email_branding_apply_draft($1,0,true)`, [studio.studioId]))).rejects.toMatchObject({ code: "42501" });
+      await expect(asRole(role, (q) => q(`select public.email_template_next_version($1,$2)`, [studio.studioId, KEY]))).rejects.toMatchObject({ code: "42501" });
+      await expect(asRole(role, (q) => q(`select * from public.studio_email_template_counters`))).rejects.toMatchObject({ code: "42501" });
     }
     for (const role of ["anon", "service_role"] as const) {
       await expect(asRole(role, (q) => q(`select public.save_email_template_draft($1,$2,0,'{}',null)`, [studio.studioId, KEY]))).rejects.toMatchObject({ code: "42501" });

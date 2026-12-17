@@ -19,7 +19,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 type Db = Awaited<ReturnType<typeof createClient>>;
 const NOT_OWNER: EditorResult = { ok: false, reason: "not_owner" };
 
-async function write(name: string, run: (db: Db) => PromiseLike<{ error: unknown }>): Promise<EditorResult> {
+async function write(name: string, run: (db: Db) => PromiseLike<{ error: unknown }>, revalidate = true): Promise<EditorResult> {
   try {
     const { error } = await run(await createClient());
     if (error) {
@@ -29,7 +29,7 @@ async function write(name: string, run: (db: Db) => PromiseLike<{ error: unknown
       if (code === "42501") return NOT_OWNER;
       return { ok: false, reason: "failed" };
     }
-    revalidatePath(PATH, "layout");
+    if (revalidate) revalidatePath(PATH, "layout");
     return { ok: true };
   } catch {
     return { ok: false, reason: "failed" };
@@ -56,6 +56,7 @@ function rendersEverywhere(templateKey: TemplateKey, content: TemplateContent, b
   }
 }
 
+// Constraint: no revalidation here, so a branding save that the wording save then refuses does not remount the editor and drop the wording.
 export async function saveBrandingAction(input: { expectedRevision: number; branding: unknown }): Promise<EditorResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return NOT_OWNER;
@@ -71,7 +72,7 @@ export async function saveBrandingAction(input: { expectedRevision: number; bran
       p_settings: branding,
       p_logo_path: (row?.draft_settings != null ? row.draft_logo_path : row?.logo_path) ?? null,
     });
-  });
+  }, false);
 }
 
 export async function saveTemplateDraftAction(input: {
