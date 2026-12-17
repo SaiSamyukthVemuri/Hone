@@ -66,11 +66,35 @@ export async function drainPaidSignupAlert(attempt: string | null, deps: PaidSig
   return settled ? "settled" : "retry";
 }
 
+export type BillingOperatorAlert = {
+  event: "paid_invoice_refused_for_operator";
+  stripeEventId: string;
+  details: { attempt_id: string; subscription_id: string; invoice_id: string; kind: PaidInvoiceCommand["p_kind"]; restart: boolean };
+};
+
+// A refused paid invoice leaves no row anywhere, so the stored alert is the only record. When it cannot be stored the
+// delivery fails and Stripe retries; a refusal writes nothing, so a retry is safe.
 export async function alertAfterBillingApply(
   command: PaidInvoiceCommand,
   result: string,
   drain: (attempt: string | null) => Promise<PaidSignupAlertDrain>,
+  record: (alert: BillingOperatorAlert) => Promise<boolean>,
 ): Promise<void> {
+  if (result === "refused" && command.p_kind !== "renewal_failed") {
+    const stored = await record({
+      event: "paid_invoice_refused_for_operator",
+      stripeEventId: command.p_event,
+      details: {
+        attempt_id: command.p_attempt,
+        subscription_id: command.p_subscription,
+        invoice_id: command.p_invoice,
+        kind: command.p_kind,
+        restart: Boolean(command.p_restart),
+      },
+    });
+    if (!stored) throw new Error("billing_alert_unavailable");
+    return;
+  }
   if (command.p_kind !== "initial_paid" || command.p_restart) return;
   if (result === "held") {
     console.error(
