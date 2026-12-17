@@ -61,7 +61,12 @@ export const ACTION_KEYS = [
   "managePreferences",
   "directions",
   "bookAgain",
+  "claimOpening",
 ] as const;
+
+export const NOTICE_KEYS = ["waitlistSecurity", "waitlistOptOut", "waitlistNoBooking", "intakeIgnore", "portalPrivacy"] as const;
+export type NoticeKey = (typeof NOTICE_KEYS)[number];
+export type ButtonAction = "claimOpening" | "completeIntake" | "openPortal";
 export type ActionKey = (typeof ACTION_KEYS)[number];
 
 export type Inline =
@@ -92,6 +97,9 @@ export type Section =
   | { id: string; kind: "previousTime"; hidden?: boolean; title: Inline[] }
   | { id: string; kind: "cancellationNotice"; hidden?: boolean }
   | { id: string; kind: "bookAgain"; hidden?: boolean; body: RichText; label: Inline[] }
+  | { id: string; kind: "actionButton"; hidden?: boolean; action: ButtonAction; label: Inline[] }
+  | { id: string; kind: "notice"; hidden?: boolean; notice: NoticeKey }
+  | { id: string; kind: "expiry"; hidden?: boolean }
   | { id: string; kind: "closing"; hidden?: boolean };
 
 export type SectionKind = Section["kind"];
@@ -134,6 +142,7 @@ export type EmailData = {
   intakeOutstanding: boolean;
   bookingReference: string | null;
   change: { previousStartsAt: Date | null; cancelledBy: "client" | "studio" | null } | null;
+  expiresLabel?: string | null;
   actions: Partial<Record<ActionKey, string>>;
   test: boolean;
 };

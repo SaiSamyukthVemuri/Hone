@@ -56,7 +56,10 @@ export function sampleEmailData(input: {
       ...(input.studio.address ? { directions: SAMPLE_LINK } : {}),
       managePreferences: SAMPLE_LINK,
       bookAgain: SAMPLE_LINK,
+      claimOpening: SAMPLE_LINK,
+      completeIntake: SAMPLE_LINK,
     },
+    expiresLabel: "tomorrow at 5:00 PM",
     test: false,
   };
 }
