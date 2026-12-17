@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0546_tax_rate_versions.sql",
+    "sha256": "0503d2d2005ed77ce4ca34caa16376cb9d2a66bc84cf8c83cc3684173d015d64"
   },
   "public": {
     "tables": [
@@ -243,6 +243,7 @@
       "cancellation_fee_legacy_setting_guard",
       "capture_treatment_reading_change",
       "card_counts_toward_capacity",
+      "change_studio_tax_rate",
       "check_claimed_payment_method_cleanup_safety",
       "claim_calendar_sync_op",
       "claim_conversion_delivery",

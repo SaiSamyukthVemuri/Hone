@@ -5,7 +5,7 @@ import type { TaxCardRow } from "@/lib/billing/tax/settings-card";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
-import { disableTaxCollectionAction, confirmTaxCollectionAction, createStudioTaxAction, endStudioTaxAction, setServiceTaxAction, withdrawStudioTaxAction } from "./tax-actions";
+import { changeStudioTaxRateAction, disableTaxCollectionAction, confirmTaxCollectionAction, createStudioTaxAction, endStudioTaxAction, setServiceTaxAction, withdrawStudioTaxAction } from "./tax-actions";
 
 export function NewTaxForm() {
   const router = useRouter();
@@ -53,6 +53,57 @@ export function NewTaxForm() {
       {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
       <div>
         <Button type="submit" variant="primary" pending={pending} busyLabel="Adding…">Add tax</Button>
+      </div>
+    </form>
+  );
+}
+
+export function ChangeTaxRateButton({ id, label }: { id: string; label: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  if (!open) {
+    return <Button type="button" size="sm" variant="quiet" onClick={() => setOpen(true)}>Change rate</Button>;
+  }
+  return (
+    <form
+      data-testid="change-tax-rate-form"
+      className="flex w-full flex-col gap-3 pt-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        data.set("studio_tax_id", id);
+        setError(null);
+        startTransition(async () => {
+          const result = await changeStudioTaxRateAction(data);
+          if (!result.ok) {
+            setError(result.error);
+            return;
+          }
+          setOpen(false);
+          router.refresh();
+        });
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <FieldLabel label={`New ${label} rate (%)`} required>
+          <input name="rate" required inputMode="decimal" autoComplete="off" className={fieldControlClass()} />
+        </FieldLabel>
+        <FieldLabel label="Starts on" required>
+          <input name="effective_from" type="date" required className={fieldControlClass()} />
+        </FieldLabel>
+      </div>
+      <p className="text-sm text-fg-muted">Visits before the start date keep the current rate. Services using {label} move to the new rate.</p>
+      <label className="flex items-center gap-2 text-sm text-fg">
+        <input name="rate_confirmed" type="checkbox" required />
+        I&apos;ve confirmed this rate
+      </label>
+      {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
+      <div className="flex gap-2">
+        <Button type="submit" size="sm" variant="primary" pending={pending} busyLabel="Saving…">Save new rate</Button>
+        <Button type="button" size="sm" variant="quiet" disabled={pending} onClick={() => setOpen(false)}>Cancel</Button>
       </div>
     </form>
   );

@@ -200,3 +200,40 @@ export async function disableTaxCollectionAction(formData: FormData): Promise<Ta
   revalidatePath("/settings/payments/taxes");
   return { ok: true };
 }
+
+const CHANGE_REFUSAL: Record<string, string> = {
+  invalid_input: "The new rate must start after the current rate started.",
+  already_ended: "This rate has already ended. Add a new rate instead.",
+  not_confirmed: CONFIRM_RATE,
+};
+
+export async function changeStudioTaxRateAction(formData: FormData): Promise<TaxActionResult> {
+  const studio = await ownerStudio();
+  if ("error" in studio) return { ok: false, error: studio.error };
+
+  const taxId = text(formData, "studio_tax_id");
+  if (!taxId) return { ok: false, error: TRY_AGAIN };
+  const rate = parseRatePercent(text(formData, "rate"));
+  if (!rate.ok) return { ok: false, error: "Enter a rate between 0.001% and 30%, with up to three decimals." };
+  const effectiveFrom = text(formData, "effective_from");
+  if (!isCalendarDate(effectiveFrom)) return { ok: false, error: "Enter the date the new rate starts." };
+  if (formData.get("rate_confirmed") !== "on") return { ok: false, error: CONFIRM_RATE };
+
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("change_studio_tax_rate", {
+      p_studio_id: studio.id,
+      p_studio_tax_id: taxId,
+      p_rate_milli_pct: rate.value,
+      p_effective_from: effectiveFrom,
+      p_rate_confirmed: true,
+    });
+    const result = error ? null : firstRow(data)?.result;
+    if (typeof result === "string" && CHANGE_REFUSAL[result]) return { ok: false, error: CHANGE_REFUSAL[result] };
+    if (result !== "changed") return { ok: false, error: TRY_AGAIN };
+  } catch {
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/settings/payments/taxes");
+  return { ok: true };
+}
