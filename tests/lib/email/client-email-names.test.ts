@@ -112,6 +112,7 @@ type Rule = { kind: "no-name" | "type-only" | "staff-or-prospect" | "rendered-vi
 const RULES: Record<string, Rule> = {
   "appointment.ts": { kind: "rendered-via-sender", mentions: 9, note: "client confirmation: type-only; practitioner new-booking and cancellation Client row render clientName; the senders load the communication name" },
   "card-declined.ts": { kind: "rendered-via-sender", mentions: 2, note: "the greeting renders clientName; lib/billing/card-declined-email.ts passes clientCommunicationName (preferred name first)" },
+  "refund-confirmation.ts": { kind: "rendered-via-sender", mentions: 2, note: "the greeting renders clientName; lib/billing/refund-confirmation-email.ts passes clientCommunicationName (preferred name first)" },
   "intake-reminder.ts": { kind: "no-name", mentions: 0, note: "names the studio only" },
   "intake-request.ts": { kind: "no-name", mentions: 0, note: "names the studio only" },
   "invitation.ts": { kind: "staff-or-prospect", mentions: 3, note: "a staff invitee, not a client" },

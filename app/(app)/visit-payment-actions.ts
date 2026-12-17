@@ -128,6 +128,9 @@ export async function refundExternalPaymentAction(formData: FormData): Promise<S
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_attempt_id: null, p_external_payment_id: paymentId,
     p_amount_cents: cents, p_kind: kind, p_reason: reason, p_submission_id: submissionId,
   });
+  if (row.id && (row.result === "recorded" || row.result === "requested" || row.result === "already_requested")) {
+    await notifyClientOfRefundSafely({ studioId: who.studioId, refundId: row.id });
+  }
   return finish(who.studioId, appointmentId, row.result, row.id);
 }
 
@@ -243,6 +246,7 @@ export async function runSplitCardPaymentAction(formData: FormData): Promise<Spl
 }
 
 import { refundCardPaymentPartial } from "@/lib/billing/payment-partial-refund";
+import { notifyClientOfRefundSafely } from "@/lib/billing/refund-confirmation-email";
 
 export type CardRefundResult = SplitActionResult & { checking?: boolean; refundId?: string | null };
 
