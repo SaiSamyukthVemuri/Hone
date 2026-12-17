@@ -15,8 +15,8 @@ describe("client-page override reuses the shared action + is owner-only in the U
     expect(BOOK).toMatch(/isOwner &&/);
     expect(BOOK).toMatch(/overrideActive/);
   });
-  it("converts the local override time to a UTC instant with the shared tz helper", () => {
-    expect(BOOK).toMatch(/utcInstantFromLocal\(date, overrideTime, timezone\)/);
+  it("converts the local override time to a UTC instant with the shared daylight saving policy", () => {
+    expect(BOOK).toMatch(/appointmentStartFromLocal\(date, overrideTime, timezone, "12h", overrideOccurrence\)/);
   });
 });
 describe("server gate is the simple binding policy (owner-only bypass, no client trust)", () => {

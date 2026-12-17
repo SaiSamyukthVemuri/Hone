@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { appointmentStartFromLocal, blockRangeFromLocal } from "@/lib/booking/local-time-policy";
@@ -61,5 +62,20 @@ describe("blockRangeFromLocal", () => {
       startsAt: new Date("2027-06-15T16:00:00.000Z"),
       endsAt: new Date("2027-06-15T17:00:00.000Z"),
     });
+  });
+});
+
+describe("every entry point that takes a typed local time uses the policy", () => {
+  it.each([
+    ["app/(app)/calendar/calendar-block-actions.ts", "blockRangeFromLocal("],
+    ["app/(app)/settings/availability/actions.ts", "blockRangeFromLocal("],
+    ["app/(app)/calendar/move-appointment-actions.ts", "appointmentStartFromLocal("],
+    ["app/(app)/calendar/MoveAppointmentDialog.tsx", "appointmentStartFromLocal("],
+    ["app/(app)/calendar/QuickBookDrawer.tsx", "appointmentStartFromLocal("],
+    ["app/(app)/clients/[id]/BookAppointment.tsx", "appointmentStartFromLocal("],
+  ])("%s", (file, call) => {
+    const src = readFileSync(file, "utf8");
+    expect(src).toContain(call);
+    expect(src).not.toMatch(/utcInstantFromLocal\([^)]*(?:Local|Time|localTime|customTime)[^)]*\)/);
   });
 });

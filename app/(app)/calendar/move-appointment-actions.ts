@@ -10,7 +10,8 @@ import {
   filterFutureSlots,
   INTERNAL_SLOT_PACKING,
 } from "@/lib/booking/slots";
-import { utcInstantFromLocal, localTimeString } from "@/lib/booking/tz";
+import { resolveTimeFormat } from "@/lib/booking/tz";
+import { appointmentStartFromLocal } from "@/lib/booking/local-time-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
 import { dbErrorCode } from "@/lib/logging/error-class";
@@ -196,6 +197,7 @@ export async function moveAppointmentAction(input: {
   mode: MoveMode;
   outsideAvailabilityConfirmed: boolean;
   targetPractitionerId?: string | null;
+  chosenStartsAt?: string | null;
 }): Promise<MoveAppointmentResult> {
   const appointmentId = typeof input?.appointmentId === "string" ? input.appointmentId : "";
   const { expectedStartsAt, expectedEndsAt, localDate, localTime } = input ?? {};
@@ -274,7 +276,10 @@ export async function moveAppointmentAction(input: {
     return { ok: false, error: "We couldn't move the appointment. Please try again." };
   }
 
-  const newStart = utcInstantFromLocal(localDate, localTime, studio.timezone);
+  const chosenStartsAt = typeof input?.chosenStartsAt === "string" ? input.chosenStartsAt : null;
+  const resolved = appointmentStartFromLocal(localDate, localTime, studio.timezone, resolveTimeFormat(studio), chosenStartsAt);
+  if (!resolved.ok) return { ok: false, error: resolved.error };
+  const newStart = resolved.instant;
   if (Number.isNaN(newStart.getTime()) || newStart.getTime() <= Date.now()) {
     return { ok: false, error: "Choose a valid future time." };
   }
@@ -293,11 +298,7 @@ export async function moveAppointmentAction(input: {
         ),
       );
       const targetMs = newStart.getTime();
-      const isOffered = offered.some(
-        (s) =>
-          utcInstantFromLocal(localDate, localTimeString(new Date(s.start), studio.timezone), studio.timezone).getTime() ===
-          targetMs,
-      );
+      const isOffered = offered.some((s) => new Date(s.start).getTime() === targetMs);
       if (!isOffered) {
         return { ok: false, code: "conflict", error: "That time is no longer available. Choose another time." };
       }

@@ -6,8 +6,8 @@ import {
   localDateString,
   localLongDate,
   localTimeString,
-  utcInstantFromLocal,
 } from "@/lib/booking/tz";
+import { appointmentStartFromLocal } from "@/lib/booking/local-time-policy";
 import {
   loadMoveSlotsAction,
   moveAppointmentAction,
@@ -15,6 +15,7 @@ import {
   type MovePractitionerOption,
 } from "./move-appointment-actions";
 import { moveConfirmState, parseCustomMoveTime } from "./move-confirm-state";
+import { LocalTimeProblem } from "@/components/booking/LocalTimeProblem";
 import { isServerActionTransportFailure } from "@/lib/reliability/server-action-transport";
 import { buttonClasses } from "@/components/ui/button";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, NAV_ROW_FEEDBACK, PRESS_TRANSITION, cx } from "@/components/ui/control-base";
@@ -83,11 +84,13 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
   const currentTimeLabel = useMemo(() => formatTimeForStudio(new Date(appointment.startsAt), tz, timeFormat), [appointment.startsAt, tz, timeFormat]);
   const newDayLabel = useMemo(() => (selected ? localLongDate(new Date(selected.start), tz) : null), [selected, tz]);
 
-  const customInstant = useMemo(() => {
+  const [customOccurrence, setCustomOccurrence] = useState<string | null>(null);
+  const customChoice = useMemo(() => {
     if (!DATE_RE.test(date) || !customTime) return null;
-    const d = utcInstantFromLocal(date, customTime, tz);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }, [date, customTime, tz]);
+    return appointmentStartFromLocal(date, customTime, tz, timeFormat, customOccurrence);
+  }, [date, customTime, tz, timeFormat, customOccurrence]);
+  const customInstant = customChoice?.ok && !Number.isNaN(customChoice.instant.getTime()) ? customChoice.instant : null;
+  const customProblem = customChoice && !customChoice.ok ? customChoice : null;
   const customDayLabel = customInstant ? localLongDate(customInstant, tz) : null;
   const customTimeLabel = customInstant ? formatTimeForStudio(customInstant, tz, timeFormat) : null;
 
@@ -248,7 +251,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
     hasSlot: !!selected,
     loadingSlots,
     date,
-    customTime,
+    customTime: customProblem ? "" : customTime,
     ackOverride,
     currentStartsAt: appointment.startsAt,
     proposedStartsAt,
@@ -277,12 +280,15 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
     if (submittingRef.current || !canConfirm) return;
     let localTime: string;
     let ack = false;
+    let chosenStartsAt: string;
     if (mode === "available_slot") {
       if (!selected) return;
       localTime = localTimeString(new Date(selected.start), tz);
+      chosenStartsAt = selected.start;
     } else {
-      if (!DATE_RE.test(date) || !customTime || !ackOverride) return;
+      if (!DATE_RE.test(date) || !customTime || !ackOverride || !customInstant) return;
       localTime = customTime;
+      chosenStartsAt = customInstant.toISOString();
       ack = true;
     }
     const submitMode = mode;
@@ -302,6 +308,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
           mode: submitMode,
           outsideAvailabilityConfirmed: ack,
           targetPractitionerId: reassignEnabled ? target : null,
+          chosenStartsAt,
         });
       } catch {
         submittingRef.current = false;
@@ -457,7 +464,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
                   step={typeCustomTime ? undefined : 900}
                   placeholder={typeCustomTime ? "3:30 PM or 15:30" : undefined}
                   value={customTimeInput}
-                  onChange={(e) => { setCustomTimeInput(e.currentTarget.value); setMoveError(null); }}
+                  onChange={(e) => { setCustomTimeInput(e.currentTarget.value); setCustomOccurrence(null); setMoveError(null); }}
                   onBlur={(e) => {
                     if (!typeCustomTime) setCustomTimeInput(e.currentTarget.value);
                   }}
@@ -479,6 +486,21 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
                 {typeCustomTime ? "Use time picker" : "Type a time instead"}
               </button>
               <p className="mt-1 text-xs text-neutral-500">Studio time zone: {tz}</p>
+              {customProblem && (
+                <LocalTimeProblem
+                  problem={customProblem}
+                  disabled={submitting}
+                  onPick={(option) => {
+                    if (customProblem.reason === "ambiguous") setCustomOccurrence(option.instant);
+                    else {
+                      setCustomTimeInput(localTimeString(new Date(option.instant), tz));
+                      setDate(localDateString(new Date(option.instant), tz));
+                      setCustomOccurrence(null);
+                    }
+                    setMoveError(null);
+                  }}
+                />
+              )}
               <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
                 Custom time can be outside regular operating hours. Existing appointments, buffers and blocked time still apply.
               </p>
