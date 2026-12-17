@@ -505,12 +505,8 @@ function NoteForm({
     start?.fields.areas ? start.fields.areas.join(", ") : revising ? revising.areas.join(", ") : "",
   );
   const [body, setBody] = useState(start?.fields.body ?? (mode === "revise" && revising ? revising.body : ""));
-  const [bodyInit, setBodyInit] = useState(body);
-  const [bodyKey, setBodyKey] = useState(0);
   function resetBody(next: string) {
     setBody(next);
-    setBodyInit(next);
-    setBodyKey((k) => k + 1);
   }
   const [occurredAt, setOccurredAt] = useState(start?.fields.occurred_at ?? todayISODate());
   const draft = useNoteDraft(draftKey, restored, draftActions ?? NO_DRAFT_ACTIONS, Boolean(draftActions), resetAfterDiscard);
@@ -592,9 +588,8 @@ function NoteForm({
         <textarea
           id={bodyId}
           name="body"
-          key={bodyKey}
           readOnly={locked || revised}
-          defaultValue={bodyInit}
+          value={body}
           onChange={(e) => {
             setBody(e.target.value);
             touch({ body: e.target.value });
