@@ -402,6 +402,21 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     setStudioSmsSettingsAction: "owner(self)",
   },
   "app/(app)/settings/messages/email-templates/actions.ts": { sendTestEmailAction: "owner(self)" },
+  // 0506 commands. Each action refuses a non-owner at the top of its body, and each command re-checks ownership
+  // (email_template_guard) before any data access, so a receptionist session is refused in the database too.
+  "app/(app)/settings/messages/email-templates/logo-actions.ts": {
+    uploadEmailLogoAction: "owner(self)+admin",
+    // Also deletes the replaced object with the service role, through removeStored(), only under studio/<own id>/.
+    removeEmailLogoAction: "owner(self)",
+  },
+  "app/(app)/settings/messages/email-templates/editor-actions.ts": {
+    saveBrandingAction: "owner(self)",
+    saveTemplateDraftAction: "owner(self)",
+    publishTemplateDraftAction: "owner(self)",
+    discardTemplateDraftAction: "owner(self)",
+    restoreTemplateDefaultAction: "owner(self)",
+    revertTemplateAction: "owner(self)",
+  },
   "app/(app)/settings/team/actions.ts": {
     invitePractitionerAction: "owner(assertOwner)",
     revokeInvitationAction: "owner(assertOwner)",
@@ -662,6 +677,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "save_studio_email_branding",
+  "save_email_template_draft",
+  "publish_email_template_draft",
+  "discard_email_template_draft",
+  "restore_email_template_default",
+  "revert_email_template",
   "appointment_sale_tax_rate",
   "create_taxed_session_charge_attempt",
   "studio_tax_active",
@@ -893,6 +914,12 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  save_studio_email_branding: "-u-D",
+  save_email_template_draft: "-u-D",
+  publish_email_template_draft: "-u-D",
+  discard_email_template_draft: "-u-D",
+  restore_email_template_default: "-u-D",
+  revert_email_template: "-u-D",
   appointment_sale_tax_rate: "--sD",
   create_taxed_session_charge_attempt: "--sD",
   studio_tax_active: "--sD",

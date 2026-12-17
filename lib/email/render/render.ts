@@ -1,6 +1,5 @@
 import { escapeHtml } from "@/lib/email/escape-html";
 import { clientPreheader, preheaderBlock, withTextPreheader } from "@/lib/email/preheader";
-import { withReference } from "@/lib/email/subject-reference";
 import { BODY_FONT, type Theme } from "./designs";
 import { cancellationDeadline, clockTime, deadlineLabel, durationLabel, longDate, noticePeriodLabel, resolveField, timeZoneLabel } from "./fields";
 import type { ActionKey, EmailData, Inline, RenderedEmail, RichText, Section, TemplateContent } from "./types";
@@ -339,9 +338,7 @@ export function renderEmail({ content, theme, data, now = new Date(), assetOrigi
   const ctx: Ctx = { data, theme, now, assetOrigin: assetOrigin && /^https:\/\/[^/\s"'<>]+$/.test(assetOrigin) ? assetOrigin : null };
   const subjectCore = plainInlines(content.subject, data);
   if (!subjectCore) throw new EmailRenderError("subject_unresolved");
-  const ref = data.bookingReference?.trim();
-  const referenced = ref ? withReference(subjectCore, ref) : subjectCore;
-  const subject = data.test ? `[TEST] ${referenced}` : referenced;
+  const subject = data.test ? `[TEST] ${subjectCore}` : subjectCore;
 
   const visible = content.sections.filter((s) => !s.hidden);
   const heroSection = visible.find((s): s is Extract<Section, { kind: "hero" }> => s.kind === "hero");
@@ -358,7 +355,8 @@ export function renderEmail({ content, theme, data, now = new Date(), assetOrigi
 <html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="color-scheme" content="light dark" /><meta name="supported-color-schemes" content="light dark" /><title>${escapeHtml(subject)}</title>
 <style>
 @media (max-width: 620px) { .hone-pad { padding-left: 22px !important; padding-right: 22px !important; } .hone-main { padding: 20px 22px !important; } .hone-outer { padding: 0 !important; } .hone-art { display: none !important; } h1 { font-size: 28px !important; } }
-@media (prefers-color-scheme: dark) { .hone-page { background: #121513 !important; } .hone-card, .hone-header, .hone-footer { background: #1C201E !important; } .hone-card p, .hone-card h3, .hone-card li, .hone-header span, .hone-header div, .hone-footer { color: #E8ECEA !important; } .hone-card a { color: #CFE3DA !important; } }
+@media (prefers-color-scheme: dark) { .hone-page { background: #121513 !important; } .hone-card, .hone-header, .hone-footer { background: #1C201E !important; } .hone-card p, .hone-card h3, .hone-card li, .hone-main h1, .hone-header span, .hone-header div, .hone-footer { color: #E8ECEA !important; } .hone-card a { color: #CFE3DA !important; } }
+[data-ogsb] .hone-page { background: #121513 !important; } [data-ogsb] .hone-card, [data-ogsb] .hone-header, [data-ogsb] .hone-footer { background: #1C201E !important; } [data-ogsc] .hone-card p, [data-ogsc] .hone-card h3, [data-ogsc] .hone-card li, [data-ogsc] .hone-main h1, [data-ogsc] .hone-header span, [data-ogsc] .hone-header div, [data-ogsc] .hone-footer { color: #E8ECEA !important; } [data-ogsc] .hone-card a { color: #CFE3DA !important; }
 </style></head>
 <body class="hone-page" style="margin:0; padding:0; background:${theme.page};">
 ${preheaderBlock(clientPreheader(data.studio.name))}
