@@ -277,6 +277,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 305,
   },
   {
+    id: "settings-client-messages",
+    title: "Client messages",
+    category: "Settings",
+    href: "/settings/messages",
+    description: "See every email and text sent to clients, when it is sent, and turn optional ones on or off",
+    keywords: ["client messages", "notifications", "notification settings", "reminders", "reminder timing", "required messages", "optional messages", "send test email", "preview email"],
+    visibility: "owner",
+    priority: 308,
+  },
+  {
     id: "settings-email-templates",
     title: "Email templates",
     category: "Settings",

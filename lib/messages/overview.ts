@@ -1,0 +1,191 @@
+import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
+import type { Studio } from "@/lib/types/database";
+
+export const EMAIL_SWITCH_KEYS = [
+  "send_confirmation_emails",
+  "send_24h_reminders",
+  "send_2h_reminders",
+  "send_intake_reminders",
+] as const;
+export type EmailSwitchKey = (typeof EMAIL_SWITCH_KEYS)[number];
+
+export function isEmailSwitchKey(key: unknown): key is EmailSwitchKey {
+  return typeof key === "string" && (EMAIL_SWITCH_KEYS as ReadonlyArray<string>).includes(key);
+}
+
+export type OverviewStudio = Pick<
+  Studio,
+  | "send_confirmation_emails"
+  | "send_24h_reminders"
+  | "send_2h_reminders"
+  | "send_intake_reminders"
+  | "send_confirmation_sms"
+  | "send_24h_sms_reminders"
+  | "send_2h_sms_reminders"
+  | "send_waitlist_invitation_sms"
+  | "postcare_delivery_mode"
+>;
+
+export type ChannelStatus = "on" | "off" | "always" | "not_available";
+
+export type EmailChannel = { status: ChannelStatus; switchKey?: EmailSwitchKey };
+export type TextChannel = { status: ChannelStatus; manageHref: string };
+
+export type Requirement = "required" | "optional";
+
+export type MessageRow = {
+  id: string;
+  name: string;
+  requirement: Requirement;
+  when: string;
+  email: EmailChannel | null;
+  text: TextChannel | null;
+  templateKey: TemplateKey | null;
+  note: string | null;
+  manage: { href: string; label: string } | null;
+};
+
+export type ReminderTiming = {
+  id: "24h" | "2h";
+  label: string;
+  email: EmailChannel;
+  text: TextChannel;
+  outcome: string;
+};
+
+export type MessagesOverview = {
+  timings: ReminderTiming[];
+  intakeReminder: MessageRow;
+  reminderTemplate: TemplateKey;
+  required: MessageRow[];
+  optional: MessageRow[];
+};
+
+const TEXT_PREFERENCES_HREF = "/settings/studio/text-messages";
+const WAITLIST_HREF = "/settings/waitlist";
+const POSTCARE_HREF = "/settings/forms/postcare";
+
+const onOff = (value: boolean | null | undefined): ChannelStatus => (value === true ? "on" : "off");
+
+function templateRow(
+  key: TemplateKey,
+  extra: Partial<Omit<MessageRow, "id" | "name" | "requirement" | "when" | "templateKey">> = {},
+): MessageRow {
+  const def = TEMPLATES[key];
+  return {
+    id: key,
+    name: def.label,
+    requirement: def.requirement,
+    when: def.trigger,
+    email: { status: "always" },
+    text: null,
+    templateKey: key,
+    note: null,
+    manage: null,
+    ...extra,
+  };
+}
+
+export function reminderOutcome(emailOn: boolean, textOn: boolean): string {
+  if (emailOn && textOn) return "Clients who agreed to texts get an email and a text. Everyone else gets the email.";
+  if (emailOn) return "Every client with an email address gets the email.";
+  if (textOn) return "Only clients who agreed to texts are reminded, by text.";
+  return "No reminder is sent at this time.";
+}
+
+export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview {
+  const email24 = studio.send_24h_reminders === true;
+  const email2 = studio.send_2h_reminders === true;
+  const text24 = studio.send_24h_sms_reminders === true;
+  const text2 = studio.send_2h_sms_reminders === true;
+  const waitlistTexts: TextChannel = { status: onOff(studio.send_waitlist_invitation_sms), manageHref: WAITLIST_HREF };
+
+  const timings: ReminderTiming[] = [
+    {
+      id: "24h",
+      label: "About 24 hours before",
+      email: { status: onOff(email24), switchKey: "send_24h_reminders" },
+      text: { status: onOff(text24), manageHref: TEXT_PREFERENCES_HREF },
+      outcome: reminderOutcome(email24, text24),
+    },
+    {
+      id: "2h",
+      label: "About 2 hours before",
+      email: { status: onOff(email2), switchKey: "send_2h_reminders" },
+      text: { status: onOff(text2), manageHref: TEXT_PREFERENCES_HREF },
+      outcome: reminderOutcome(email2, text2),
+    },
+  ];
+
+  const intakeReminder = templateRow("intake_reminder", {
+    email: { status: onOff(studio.send_intake_reminders !== false), switchKey: "send_intake_reminders" },
+    note: "Goes with the reminders above, or alone when they are off. Stops once the form is submitted.",
+  });
+
+  const confirmationOn = studio.send_confirmation_emails === true;
+  const templated: MessageRow[] = [
+    templateRow("booking_confirmation", {
+      email: { status: onOff(confirmationOn), switchKey: "send_confirmation_emails" },
+      text: { status: onOff(studio.send_confirmation_sms), manageHref: TEXT_PREFERENCES_HREF },
+      note: confirmationOn ? null : "Turned off for your studio, so clients get no confirmation email.",
+    }),
+    templateRow("appointment_rescheduled"),
+    templateRow("appointment_cancelled"),
+    templateRow("intake_request"),
+    templateRow("portal_message"),
+    templateRow("waitlist_confirmation", { text: waitlistTexts }),
+    templateRow("waitlist_invitation", { text: waitlistTexts }),
+    templateRow("appointment_missed", {
+      email: { status: "not_available" },
+      note: "Not available yet. When it is, it starts off and only follows a no-show your team marks.",
+    }),
+  ];
+
+  const untemplated: MessageRow[] = [
+    {
+      id: "payment_receipt",
+      name: "Payment receipt",
+      requirement: "required",
+      when: "After a payment is taken",
+      email: { status: "always" },
+      text: null,
+      templateKey: null,
+      note: null,
+      manage: null,
+    },
+    {
+      id: "portal_sign_in",
+      name: "Client portal sign-in link",
+      requirement: "required",
+      when: "When a client asks to sign in to their portal",
+      email: { status: "always" },
+      text: null,
+      templateKey: null,
+      note: null,
+      manage: null,
+    },
+    {
+      id: "postcare",
+      name: "Postcare",
+      requirement: "optional",
+      when:
+        studio.postcare_delivery_mode === "auto_on_complete"
+          ? "Automatically when an appointment is marked complete"
+          : "When your team sends it from the appointment",
+      email: { status: studio.postcare_delivery_mode === "auto_on_complete" ? "on" : "off" },
+      text: null,
+      templateKey: null,
+      note: studio.postcare_delivery_mode === "auto_on_complete" ? null : "Automatic sending is off. Your team can still send it by hand.",
+      manage: { href: POSTCARE_HREF, label: "Change postcare" },
+    },
+  ];
+
+  const all = [...templated, ...untemplated];
+  return {
+    timings,
+    intakeReminder,
+    reminderTemplate: "appointment_reminder",
+    required: all.filter((row) => row.requirement === "required"),
+    optional: all.filter((row) => row.requirement === "optional"),
+  };
+}
