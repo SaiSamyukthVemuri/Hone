@@ -364,6 +364,7 @@ export function createBillingStripeClient(
           quantity: item.quantity ?? null,
           current_period_end: item.current_period_end ?? null,
         })),
+        automatic_tax: { enabled: s.automatic_tax?.enabled === true },
       };
     },
 
