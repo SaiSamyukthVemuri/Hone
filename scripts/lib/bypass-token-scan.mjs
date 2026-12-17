@@ -1,6 +1,6 @@
 // Security: callers report file paths only, never the matched bypass value.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, readlinkSync } from "node:fs";
 import names from "./bypass-token-names.json" with { type: "json" };
 
 const caseless = (name) => name.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
@@ -16,14 +16,30 @@ export function containsBypassValue(text) {
 const BINARY =
   /\.(png|jpe?g|webp|avif|gif|ico|bmp|tiff?|pdf|zip|gz|tgz|br|zst|7z|wasm|woff2?|ttf|otf|eot|mp[34]|m4[av]|mov|webm|mkv|avi|ogg|wav|flac|aac)$/i;
 
-export function trackedFilesWithBypassValue(cwd = process.cwd()) {
-  const files = execFileSync("git", ["ls-files"], { cwd, encoding: "utf8" }).split("\n").filter(Boolean);
-  return files.filter((f) => {
-    if (BINARY.test(f)) return false;
+const SYMLINK = "120000";
+const GITLINK = "160000";
+
+function trackedText(cwd, mode, path) {
+  return mode === SYMLINK ? readlinkSync(`${cwd}/${path}`) : readFileSync(`${cwd}/${path}`, "utf8");
+}
+
+export function scanTrackedFiles(cwd = process.cwd()) {
+  const withValue = [];
+  const unreadable = [];
+  const records = execFileSync("git", ["ls-files", "-z", "-s"], { cwd, encoding: "utf8" }).split("\0").filter(Boolean);
+  for (const record of records) {
+    const tab = record.indexOf("\t");
+    const mode = record.slice(0, 6);
+    const path = record.slice(tab + 1);
+    if (mode === GITLINK || BINARY.test(path)) continue;
+    let text;
     try {
-      return containsBypassValue(readFileSync(`${cwd}/${f}`, "utf8"));
+      text = trackedText(cwd, mode, path);
     } catch {
-      return false;
+      unreadable.push(path);
+      continue;
     }
-  });
+    if (containsBypassValue(text)) withValue.push(path);
+  }
+  return { withValue, unreadable };
 }
