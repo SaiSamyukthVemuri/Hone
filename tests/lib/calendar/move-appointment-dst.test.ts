@@ -125,4 +125,12 @@ describe("moving an appointment across a clock change", () => {
     expect(res).toMatchObject({ ok: false, code: "conflict" });
     expect(state.rpcCalls).toHaveLength(0);
   });
+
+  it("an offered slot whose start carries seconds (a reservation boundary) still matches the typed minute", async () => {
+    const tenAm = "2027-06-15T14:00:00.000Z";
+    state.slots = [{ start: "2027-06-15T14:00:30.000Z", end: "2027-06-15T15:00:30.000Z", startLabel: "10:00 AM" }];
+    const res = await moveAppointmentAction(baseMove({ mode: "available_slot", localDate: DAY, localTime: "10:00" }));
+    expect(res.ok).toBe(true);
+    expect(state.rpcCalls[0].args.p_new_starts_at).toBe(tenAm);
+  });
 });
