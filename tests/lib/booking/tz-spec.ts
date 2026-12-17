@@ -1,5 +1,5 @@
 import { expect } from "vitest";
-import { localDateString, localTimeString, utcInstantFromLocal } from "@/lib/booking/tz";
+import { addDays, localDateString, localDayStartUtc, localTimeString, utcInstantFromLocal } from "@/lib/booking/tz";
 import { decideReminderSend, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso, wallClockToInstant } from "@/lib/sms/reminder-quiet-hours";
 
 // Shared, dependency-free specification for the time zone properties.
@@ -81,11 +81,13 @@ export function checkSkippedTimeFollowsConvention(c: LocalCase) {
   return "skipped time";
 }
 
-// The start of a local day, utcInstantFromLocal(day, "00:00"), is an instant ON that day. Finance
-// ranges, the dashboard, upcoming lists and slot windows all start a day this way.
+// The start of a local day, localDayStartUtc(day), is an instant ON that day, and the minute before it
+// belongs to the previous day. Finance ranges, reports, the dashboard and upcoming lists start a day this way.
 export function checkDayStartIsOnThatDay(c: LocalCase) {
   const date = pickDay(c);
-  expect(localDateString(utcInstantFromLocal(date, "00:00", c.tz), c.tz), `${c.tz} ${date}`).toBe(date);
+  const start = localDayStartUtc(date, c.tz).getTime();
+  expect(localDateString(new Date(start), c.tz), `${c.tz} ${date}`).toBe(date);
+  expect(localDateString(new Date(start - MIN), c.tz), `${c.tz} ${date}, minute before`).toBe(addDays(date, -1));
   return exists(date, "00:00", c.tz) ? "midnight exists" : "midnight skipped";
 }
 
