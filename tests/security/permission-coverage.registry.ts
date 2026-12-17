@@ -959,7 +959,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   booking_card_requirement_met: "--sD",
   public_booking_practitioner_options_for_service: "--sD",
   start_first_visit_booking: "--sD",
-  link_first_visit_to_verified_client: "--sD",
   portal_edit_profile: "--sD",
   portal_identification_photo: "--sD",
   pending_client_id_photo_object_deletions: "--sD",
