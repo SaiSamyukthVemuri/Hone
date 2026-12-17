@@ -34,6 +34,12 @@ function unmatched(event: string, attempt: string, subscription: string): void {
   console.error(JSON.stringify({ event, attempt_id: attempt, subscription_id: subscription, timestamp: new Date().toISOString() }));
 }
 
+export type BillingInvoiceHooks = {
+  recordCancellation?: (command: { p_subscription: string; p_customer: string; p_attempt: string; p_user: string }) => Promise<boolean>;
+  recordSchedule?: (command: ScheduleCommand) => Promise<boolean>;
+  reportUnrecognized?: (alert: BillingOperatorAlert) => Promise<boolean>;
+};
+
 export async function acceptBillingInvoice(
   raw: string,
   signature: string,
@@ -41,10 +47,9 @@ export async function acceptBillingInvoice(
     Pick<Client, "readInvoice">,
   env: SubscriptionEnv,
   apply: (command: PaidInvoiceCommand) => Promise<string>,
-  recordCancellation?: (command: { p_subscription: string; p_customer: string; p_attempt: string; p_user: string }) => Promise<boolean>,
-  recordSchedule?: (command: ScheduleCommand) => Promise<boolean>,
-  reportUnrecognized?: (alert: BillingOperatorAlert) => Promise<boolean>,
+  hooks: BillingInvoiceHooks = {},
 ): Promise<number> {
+  const { recordCancellation, recordSchedule, reportUnrecognized } = hooks;
   let event;
   try {
     event = client.constructEvent(raw, signature);

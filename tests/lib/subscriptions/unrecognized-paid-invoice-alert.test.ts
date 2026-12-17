@@ -26,7 +26,7 @@ function setup(over: Record<string, unknown> = {}, stored = true) {
   const apply = vi.fn(async (_c: PaidInvoiceCommand) => "recorded");
   const report = vi.fn(async (_a: Record<string, unknown>) => stored);
   const client = { constructEvent: () => event, readInvoice: async () => invoice, retrieveSubscription: async () => sub };
-  const run = () => acceptBillingInvoice("raw", "sig", client as never, ENV_ON, apply, undefined, undefined, report);
+  const run = () => acceptBillingInvoice("raw", "sig", client as never, ENV_ON, apply, { reportUnrecognized: report });
   return { apply, report, run };
 }
 

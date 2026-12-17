@@ -51,17 +51,19 @@ export async function POST(request: Request): Promise<Response> {
         }
         return data;
       },
-      async (command) => {
-        const { data, error } = await createAdminClient().rpc("record_hone_subscription_canceled", command);
-        if (error) throw new Error("billing_store_unavailable");
-        return data === true;
+      {
+        recordCancellation: async (command) => {
+          const { data, error } = await createAdminClient().rpc("record_hone_subscription_canceled", command);
+          if (error) throw new Error("billing_store_unavailable");
+          return data === true;
+        },
+        recordSchedule: async (command) => {
+          const { data, error } = await createAdminClient().rpc("record_hone_cancel_schedule", command);
+          if (error) throw new Error("billing_store_unavailable");
+          return data === true;
+        },
+        reportUnrecognized: recordBillingOperatorAlert,
       },
-      async (command) => {
-        const { data, error } = await createAdminClient().rpc("record_hone_cancel_schedule", command);
-        if (error) throw new Error("billing_store_unavailable");
-        return data === true;
-      },
-      recordBillingOperatorAlert,
     );
     return new Response(null, { status });
   } catch {
