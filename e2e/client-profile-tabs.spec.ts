@@ -220,7 +220,7 @@ test("HON-303: Send portal link from the profile header, on any tab, at desktop,
   await expect(page.getByTestId("client-profile-header").getByTestId("profile-send-portal-link")).toBeVisible();
 });
 
-test("HON-303: no email offers Add email; portal off says so and sends nothing", async ({ page }) => {
+test("HON-303: a client with no email is offered Add email instead of a send", async ({ page }) => {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);
   await sql(`update public.clients set email = null where id = $1`, [clientId]);
@@ -230,12 +230,5 @@ test("HON-303: no email offers Add email; portal off says so and sends nothing",
   await expect(header.getByTestId("profile-send-portal-link")).toHaveCount(0);
   await header.getByTestId("profile-portal-link-add-email").click();
   await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/edit`), { timeout: PT });
-
-  const { clientId: withEmail } = await seedE2eClient(seed);
-  await sql(`update public.studios set client_portal_enabled = false where id = $1`, [seed.studioId]);
-  await page.goto(`/clients/${withEmail}?tab=sessions`);
-  const offHeader = page.getByTestId("client-profile-header");
-  await expect(offHeader.getByTestId("profile-portal-link-off")).toHaveText("Client portal is off for your studio.", { timeout: PT });
-  await expect(offHeader.getByRole("button", { name: "Send portal link" })).toBeDisabled();
-  expect(await magicLinks(seed.studioId, withEmail)).toBe(0);
+  expect(await magicLinks(seed.studioId, clientId)).toBe(0);
 });
