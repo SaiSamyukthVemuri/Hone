@@ -17,8 +17,8 @@ export function CheckoutMethodPicker({
   savedCard?: string | null;
   omit?: readonly CheckoutMethod[];
 }) {
-  const methods: CheckoutMethod[] = (waiverOnly ? (isOwner ? ["waived"] : []) : isOwner ? [...PRACTITIONER_METHODS, "waived"] : [...PRACTITIONER_METHODS])
-    .filter((m: CheckoutMethod) => !omit.includes(m));
+  const offered: CheckoutMethod[] = waiverOnly ? (isOwner ? ["waived"] : []) : isOwner ? [...PRACTITIONER_METHODS, "waived"] : [...PRACTITIONER_METHODS];
+  const methods = offered.filter(m => !omit.includes(m));
   if (showStripe && !waiverOnly) methods.unshift("stripe");
   return (
     <fieldset className="min-w-0" disabled={disabled}>

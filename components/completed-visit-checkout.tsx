@@ -122,7 +122,7 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
       return { action: supersedeAppointmentSettlementAction, fd };
     }
     if (!draft) return "No fee could be confirmed for this visit.";
-    if (waiver) {
+    if (method === "waived" || waiver) {
       const why = method === "waived" ? waiverReason : draft.reason;
       if (!why.trim()) return "Enter a reason for the fee waiver.";
       return { action: waiveAppointmentFeeAction, fd: waivedVisitData(appointmentId, { ...draft, finalFee: "0.00", received: null, reason: why }) };
