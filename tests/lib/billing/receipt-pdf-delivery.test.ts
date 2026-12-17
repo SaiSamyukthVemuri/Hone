@@ -490,14 +490,44 @@ describe("F32-04: a taxed card charge's emailed receipt and PDF carry the same t
     expect(after.pdf).toBe(before.pdf);
   });
 
-  it("tax evidence that does not add up, or another client's receipt, sends the receipt without tax rows", async () => {
+  // Constraint: G1, a charge that records tax never emails an untaxed receipt; the claim is released.
+  const taxedAttempt = (overrides: Record<string, unknown> = {}) => {
+    h.responses["payment_charge_attempts:select"] = { data: { ...succeededAttempt(null), tax_settings_id: "settings-1",
+      tax_date: "2026-08-14", subtotal_cents: 5310, tax_cents: 690, visit_bill_id: null, ...overrides }, error: null };
+  };
+  const expectHeld = async () => {
+    const res = await sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p" });
+    expect(res).toMatchObject({ ok: false, reason: "receipt_pdf_unavailable" });
+    expect(h.sends).toHaveLength(0);
+    expect(h.stmts.filter((x) => x.key.startsWith("payment_charge_attempts:update:")).map((x) => x.key))
+      .toEqual(["payment_charge_attempts:update:sending", "payment_charge_attempts:update:null"]);
+    expect(h.alerts).toEqual([expect.objectContaining({ event: "payment_receipt_tax_unavailable", studioId: STUDIO })]);
+    expect(JSON.stringify(h.alerts)).not.toContain("c@example.com");
+  };
+
+  it("a taxed charge whose frozen receipt cannot be read sends nothing, releases the claim and alerts", async () => {
+    taxedAttempt();
+    await expectHeld();
+  });
+
+  it("a taxed charge whose frozen tax does not add up, or belongs to another client, sends nothing", async () => {
     for (const raw of [snapshot({ subtotal_cents: 5000 }), snapshot({ client_id: "client-2" })]) {
       baseline();
+      taxedAttempt();
       issue(raw);
-      const { sent, pdf } = await send();
-      expect(sent.text).toContain("$60.00 CAD");
-      for (const row of TAX_ROWS) expect(sent.text).not.toContain(row);
-      expect(pdf).not.toContain("HST");
+      await expectHeld();
     }
+  });
+
+  it("a charge on a visit bill with no readable frozen receipt sends nothing", async () => {
+    taxedAttempt({ tax_settings_id: null, tax_date: null, subtotal_cents: null, tax_cents: null, visit_bill_id: "bill-1" });
+    await expectHeld();
+  });
+
+  it("an untaxed charge with no frozen receipt still sends, without tax rows", async () => {
+    taxedAttempt({ tax_settings_id: null, tax_date: null, subtotal_cents: null, tax_cents: null });
+    const { sent } = await send();
+    expect(sent.text).toContain("$60.00 CAD");
+    for (const row of TAX_ROWS) expect(sent.text).not.toContain(row);
   });
 });
