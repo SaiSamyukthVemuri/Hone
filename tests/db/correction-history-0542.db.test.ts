@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, closePool, seedMember, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, closePool, seedMember, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
 
 // PD-P16-01 edge cases beyond Duet's acceptance file: what must NOT be recorded,
 // what must be refused, and who may read a correction.
@@ -42,6 +42,11 @@ beforeAll(async () => { S = await seedStudio("p16-0542"); other = await seedStud
 afterAll(async () => { await closePool(); });
 
 describe("0542 correction history: what is recorded", () => {
+  it("charting a new area writes nothing: its notes are the first value, not a correction", async () => {
+    const ids = await chart(BASE);
+    expect(await events(ids.blockId, ids.entryId)).toEqual([]);
+  });
+
   it("a save that changes none of the recorded fields writes nothing", async () => {
     const ids = await chart(BASE);
     await correct(ids, BASE);
@@ -125,8 +130,8 @@ describe("0542 correction history: the fields Sam added on 17 Dec", () => {
     const block = (notes: Record<string, unknown>) => JSON.stringify({ block_name: "Area", mode: "blend", primary_area: "chin", side: BASE.side, ...notes });
     const save = (notes: Record<string, unknown>) => userQuery(S.userId, `select public.update_session_block_with_areas($1,$2,$3,$4::jsonb,$5::jsonb)`,
       [S.studioId, ids.session, ids.blockId, block(notes), rows(BASE.areas)]);
-    await save({ reaction_type: "redness", reaction_notes: "settled in an hour", caution_for_next_session: true, caution_note: "lower intensity", numbing_status: "used", numbing_notes: "EMLA 30 min" });
-    await save({ reaction_type: "redness", reaction_notes: "settled overnight", caution_for_next_session: true, caution_note: "same intensity", numbing_status: "used", numbing_notes: "EMLA 45 min" });
+    await save({ reaction_type: "mild_redness", reaction_notes: "settled in an hour", caution_for_next_session: true, caution_note: "lower intensity", numbing_status: "used", numbing_notes: "EMLA 30 min" });
+    await save({ reaction_type: "mild_redness", reaction_notes: "settled overnight", caution_for_next_session: true, caution_note: "same intensity", numbing_status: "used", numbing_notes: "EMLA 45 min" });
     const changes = Object.assign({}, ...(await events(ids.blockId)).map((x) => x.changes));
     expect(changes.reaction_notes).toEqual({ old: { present: true, value: "settled in an hour" }, new: { present: true, value: "settled overnight" } });
     expect(changes.caution_note).toEqual({ old: { present: true, value: "lower intensity" }, new: { present: true, value: "same intensity" } });
@@ -138,7 +143,12 @@ describe("0542 correction history: the fields Sam added on 17 Dec", () => {
     await adminQuery(`insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at)
       values ($1,$2,$3,$4,'laser','2026-12-01T15:00:00Z')`, [session, S.studioId, S.clientId, S.practitionerId]);
     const entry = (await adminQuery(`insert into public.laser_entries (session_id, zone, observation_notes) values ($1, 'upper lip', 'mild erythema') returning id`, [session])).rows[0].id as string;
-    await userQuery(S.userId, `update public.laser_entries set zone = 'chin', observation_notes = 'no erythema' where id = $1`, [entry]);
+    // No API role may update laser_entries today; the recorder must still catch any writer acting for a practitioner.
+    await expect(userQuery(S.userId, `update public.laser_entries set zone = 'chin' where id = $1`, [entry])).rejects.toThrow(/permission denied/i);
+    await adminTx(async (q) => {
+      await q(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: S.userId, role: "authenticated" })]);
+      await q(`update public.laser_entries set zone = 'chin', observation_notes = 'no erythema' where id = $1`, [entry]);
+    });
     const [e] = (await adminQuery(`select changes, actor_user_id::text actor, occurred_at from public.treatment_reading_change_events where source_id = $1`, [entry])).rows;
     expect(e.changes.zone).toEqual({ old: { present: true, value: "upper lip" }, new: { present: true, value: "chin" } });
     expect(e.changes.observation_notes).toEqual({ old: { present: true, value: "mild erythema" }, new: { present: true, value: "no erythema" } });
