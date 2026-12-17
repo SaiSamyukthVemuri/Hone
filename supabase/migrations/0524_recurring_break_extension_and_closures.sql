@@ -4,7 +4,9 @@
 --
 -- QA-P5-01: the nightly extension was all-or-nothing, so one far-future appointment on a break slot froze
 -- the rule for good. extend_recurring_break_rule now handles each day on its own:
---   * an appointment on an edge of the break shortens that day's break around it;
+--   * an appointment on an edge of the break shortens that day's break around it; with practitioner
+--     calendars on, shortening a studio-wide break also opens that slice for the other practitioners, so it
+--     is reported (shortened_shared) and alerted like a skip;
 --   * an appointment strictly inside the break, or a clash it cannot shorten around, skips that day and
 --     reports it (skipped); an appointment covering the whole break reports covered;
 --   * a timed block may sit inside an extended break (PD-P5-01: the break keeps its whole window), which
@@ -239,7 +241,11 @@ begin
                 (p_rule_id, v_rule.studio_id, v_rule.practitioner_id, v_iter, v_from, v_to)
               on conflict on constraint studio_recurring_break_occurrences_rule_date_unique do nothing;
               if v_from <> v_starts_at or v_to <> v_ends_at then
-                v_outcome := 'shortened';
+                -- With practitioner calendars on, a studio-wide break is one range copied to every practitioner
+                -- (rematerialize_studio_reservations rebuilds each copy from the occurrence), so shortening it
+                -- around one practitioner's booking opens that slice for the others: reported like a skip.
+                v_outcome := case when v_cap_on and v_rule.practitioner_id is null
+                                  then 'shortened_shared' else 'shortened' end;
               end if;
             exception when exclusion_violation then
               -- A booking strictly inside the break: one occurrence cannot be split, so the day is skipped

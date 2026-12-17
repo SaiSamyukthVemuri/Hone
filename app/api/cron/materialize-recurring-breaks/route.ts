@@ -76,7 +76,7 @@ export async function GET(req: Request) {
     let succeeded = 0;
     let shortened = 0;
     let covered = 0;
-    const skipped: { rule_id: string; studio_id: string; date: string }[] = [];
+    const skipped: { rule_id: string; studio_id: string; date: string; outcome: string }[] = [];
 
     for (const r of rules) {
       const studio = Array.isArray(r.studio) ? (r.studio[0] ?? null) : r.studio;
@@ -113,8 +113,8 @@ export async function GET(req: Request) {
       for (const day of (Array.isArray(days) ? days : []) as ExtensionDay[]) {
         if (day.outcome === "shortened") shortened += 1;
         else if (day.outcome === "covered") covered += 1;
-        else if (day.outcome === "skipped") {
-          skipped.push({ rule_id: r.id, studio_id: r.studio_id, date: day.skipped_on });
+        else if (day.outcome === "skipped" || day.outcome === "shortened_shared") {
+          skipped.push({ rule_id: r.id, studio_id: r.studio_id, date: day.skipped_on, outcome: day.outcome });
         }
       }
       succeeded += 1;
@@ -132,7 +132,7 @@ export async function GET(req: Request) {
       await recordOpsAlert({
         severity: "warning",
         event: "recurring_break_occurrences_skipped",
-        message: `${skipped.length} recurring-break day(s) skipped around a booking inside the break.`,
+        message: `${skipped.length} recurring-break day(s) opened break time around a booking.`,
         route: "/api/cron/materialize-recurring-breaks",
         safeDetails: { skipped_occurrences: skipped.length, skipped: skipped.slice(0, 50) },
       });
