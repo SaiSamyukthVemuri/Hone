@@ -38,6 +38,7 @@ import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
 import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
 import { readStudioMachineSettings, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
 import { applyEnabledMachines } from "@/lib/machines/enabled-machines";
+import { readStudioDefaultUnit, resolveStudioDefault } from "@/lib/machines/studio-default-unit";
 import type { Preselect } from "@/lib/machines/preselect";
 import { listUnspecifiedMachines, unspecifiedDeviceFor } from "@/lib/machines/unspecified-machine";
 import {
@@ -391,6 +392,22 @@ export async function loadMachineSetupContext(input: {
     isSelectable: (d) => selectableIds.has(d.deviceId),
   });
   if (!enabledOnly.legacyOffered) legacyMachine = null;
+  let unitDefault: Awaited<ReturnType<typeof readStudioDefaultUnit>> | null = null;
+  if (!input.blockId) {
+    try {
+      const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
+      unitDefault = await readStudioDefaultUnit(scope.studioId, studioMachineRpc);
+    } catch {
+      unitDefault = null;
+    }
+  }
+  const defaultMachine = resolveStudioDefault({
+    creating: !input.blockId,
+    unitId: unitDefault?.kind === "ok" ? unitDefault.unitId : null,
+    devices: enabledOnly.devices,
+    isSelectable: (d) => selectableIds.has(d.deviceId),
+    modelDefault: enabledOnly.defaultMachine,
+  });
 
   return {
     scope,
@@ -412,7 +429,7 @@ export async function loadMachineSetupContext(input: {
     legacyMachine,
     multiplexRoute,
     clientLastMachine: enabledOnly.clientLastMachine,
-    defaultMachine: enabledOnly.defaultMachine,
+    defaultMachine,
   };
 }
 
