@@ -24,6 +24,9 @@
 --   4. Owners read their studio's records (RLS, is_studio_owner). Receptionists, other practitioners, other studios
 --      and anon read nothing.
 --
+-- Fee terms: a studio with no cancellation fee rules keeps its older single late-cancellation setting in the record,
+-- marked in_force = false, because the late-cancellation fee runs only from configured rules (loadCancellationFeeRules).
+--
 -- Not covered: bookings made before this ships have no record and none is invented. The cancel and reschedule
 -- acknowledgements (0056) are untouched; manual fee eligibility still reads only those.
 --
@@ -133,7 +136,8 @@ begin
                   'rules_match_policy', r.policy_snapshot_hash = v_hash)
            from public.studio_cancellation_fee_rules r where r.studio_id = v_studio_id),
         jsonb_build_object(
-          'source', 'studio_setting', 'enabled', v_studio.late_cancel_fee_enabled, 'mode', v_studio.late_cancel_fee_mode,
+          'source', 'studio_setting', 'enabled', v_studio.late_cancel_fee_enabled, 'in_force', false,
+          'mode', v_studio.late_cancel_fee_mode,
           'cents', v_studio.late_cancel_fee_cents, 'percent_bp', v_studio.late_cancel_fee_percent_bp)),
       'no_show', jsonb_build_object(
         'source', 'studio_setting', 'enabled', v_studio.no_show_fee_enabled, 'mode', v_studio.no_show_fee_mode,

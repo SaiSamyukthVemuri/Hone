@@ -54,7 +54,14 @@ function lateCancelLines(t: Obj, currency: PaymentCurrency | null): string[] {
     }
     return tiers.map((line) => line.charAt(0).toUpperCase() + line.slice(1));
   }
-  return [`Late cancellation fee: ${amount(t.mode, t.mode === "percent" ? t.percent_bp : t.cents, currency) ?? "amount not set"}`];
+  const setting = amount(t.mode, t.mode === "percent" ? t.percent_bp : t.cents, currency) ?? "amount not set";
+  if (t.source === "studio_setting" || t.in_force === false) {
+    return [
+      "Late cancellation fee: no cancellation fee rules were set up, so no late cancellation fee could be charged.",
+      `Not in force: the earlier studio setting of ${setting}`,
+    ];
+  }
+  return [`Late cancellation fee: ${setting}`];
 }
 
 export function feeTermsLines(raw: unknown): string[] {
