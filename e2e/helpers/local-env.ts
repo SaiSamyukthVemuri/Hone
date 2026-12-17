@@ -333,6 +333,10 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000",
   TWILIO_AUTH_TOKEN: "dummy-twilio-token",
   TWILIO_FROM_NUMBER: "+15555550100",
+  // HON-250: number setup runs on the in-memory fake provider (never live: HONE_SMS_PROVISIONING_LIVE stays unset).
+  HONE_SMS_PROVISIONING_FAKE: "allow",
+  TWILIO_WEBHOOK_BASE_URL: E2E_APP_ORIGIN,
+  HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@harness.local",
   ...SMS_HASH_TEST_ENV,
   STRIPE_SECRET_KEY: "sk_test_dummy",
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_dummy",

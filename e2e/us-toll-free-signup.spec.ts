@@ -1,0 +1,117 @@
+import { test, expect, type Page } from "@playwright/test";
+import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
+import { loginAsOwner } from "./helpers/flows";
+import { markTwilioEgress, readTwilioEgress } from "./helpers/twilio-egress";
+
+const SETUP = "/settings/integrations/text-messaging";
+const TOLL_FREE = /^\+1(800|833|844|855|866|877|888)\d{7}$/;
+
+type Sender = { id: string; phone_number: string; status: string };
+
+async function liveSenders(studioId: string): Promise<Sender[]> {
+  return sql<Sender>(
+    `select id::text, phone_number, status from public.studio_sms_senders where studio_id = $1 and status <> 'released'`,
+    [studioId],
+  );
+}
+
+async function carrierAnswers(studioId: string, status: "pending" | "rejected", missing: string | null): Promise<void> {
+  const [sender] = await liveSenders(studioId);
+  const [existing] = await sql<{ updated_at: string | null }>(
+    `select updated_at::text as updated_at from public.studio_sms_sender_registrations
+      where studio_id = $1 and sender_id = $2 and kind = 'toll_free_verification'`,
+    [studioId, sender!.id],
+  );
+  const [row] = await sql<{ result: string }>(
+    `select result from public.record_studio_sms_sender_registration($1, $2, $3, $4, $5, $6, $7::timestamptz)`,
+    [studioId, sender!.id, sender!.phone_number, status, missing, "HHfakeverification", existing?.updated_at ?? null],
+  );
+  expect(row!.result).toBe("recorded");
+}
+
+async function watchVerificationForm(page: Page): Promise<string[]> {
+  const inquiries: string[] = [];
+  await page.route(
+    (url) => url.hostname === "withpersona.com" || url.hostname.endsWith(".withpersona.com"),
+    async (route) => {
+      const found = route.request().url().match(/inq_fake[0-9a-f]+/);
+      if (found) inquiries.push(found[0]);
+      await route.abort();
+    },
+  );
+  return inquiries;
+}
+
+test.describe("US studio owner sets up texting with Hone's toll-free number (fake provider)", () => {
+  let s: E2eSeed;
+
+  test.beforeEach(async () => {
+    s = await seedE2eStudio();
+    await sql(
+      `insert into public.studio_payment_jurisdictions (studio_id, payment_country, payment_currency, source, verification_reference)
+       values ($1,'US','usd','operator','synthetic US texting browser fixture')`,
+      [s.studioId],
+    );
+  });
+
+  test("details, pick a number, verify, the carrier's answer, and a resubmission on the same number", async ({ page }) => {
+    test.setTimeout(120_000);
+    const egress = markTwilioEgress();
+    const inquiries = await watchVerificationForm(page);
+    await loginAsOwner(page, s);
+    await page.goto(SETUP);
+
+    const picker = page.getByTestId("sender-picker");
+    await expect(picker.locator("[data-picker-country='US']")).toBeVisible();
+    await expect(picker.getByLabel("Area code")).toHaveCount(0);
+    await picker.getByRole("button", { name: "Find numbers" }).click();
+    const candidates = picker.locator("[data-picker-candidate] input[type=radio]");
+    await expect(candidates.first()).toBeVisible();
+    for (const value of await candidates.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))) {
+      expect(value, "a US search offers toll-free numbers only").toMatch(TOLL_FREE);
+    }
+    const chosen = await candidates.first().inputValue();
+    await picker.getByRole("button", { name: "Review this number" }).click();
+
+    const confirm = picker.locator("[data-picker-step='confirm']");
+    await expect(confirm).toBeVisible();
+    await expect(confirm.locator("input[name=testDestination]"), "no test text for a toll-free number").toHaveCount(0);
+    await confirm.getByLabel(/Short name for texts/).fill("E2E Studio");
+    await confirm.getByLabel(/Support contact for texts/).fill("help@harness.local");
+    await confirm.locator("input[name=confirmIdentity]").check();
+    await confirm.locator("input[name=consentTestText]").check();
+    await confirm.locator("input[name=consentClientsOptIn]").check();
+    await confirm.getByRole("button", { name: "Enable texting" }).click();
+    await expect(picker.locator("[data-picker-step='done']")).toBeVisible({ timeout: 30_000 });
+
+    await expect.poll(() => liveSenders(s.studioId)).toEqual([expect.objectContaining({ phone_number: chosen, status: "awaiting_verification" })]);
+
+    await page.goto(SETUP);
+    await expect(page.getByText("Verification required").first()).toBeVisible();
+    const verification = page.getByTestId("toll-free-verification");
+    await verification.getByLabel("I work for myself (sole proprietor)").check();
+    await verification.getByRole("button", { name: "Open the verification form" }).click();
+    await expect.poll(() => inquiries.length, { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
+
+    await carrierAnswers(s.studioId, "pending", null);
+    await page.goto(SETUP);
+    await expect(page.getByText("Waiting for approval").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open the verification form" })).toHaveCount(0);
+
+    await carrierAnswers(s.studioId, "rejected", "Carrier code 30499");
+    await page.goto(SETUP);
+    await expect(page.getByText("Action required").first()).toBeVisible();
+    await expect(page.getByText(/30499/).first()).toBeVisible();
+
+    const before = inquiries.length;
+    await page.getByTestId("toll-free-verification").getByLabel("I work for myself (sole proprietor)").check();
+    await page.getByRole("button", { name: "Open the verification form" }).click();
+    await expect.poll(() => inquiries.length, { timeout: 20_000 }).toBeGreaterThan(before);
+
+    expect(await liveSenders(s.studioId), "the resubmission keeps the same number and buys nothing new").toEqual([
+      expect.objectContaining({ phone_number: chosen }),
+    ]);
+    const provisioning = readTwilioEgress(egress).filter((r) => !/\/Messages\.json$/.test(r.path ?? ""));
+    expect(provisioning, "no number search, purchase or verification reached Twilio").toEqual([]);
+  });
+});
