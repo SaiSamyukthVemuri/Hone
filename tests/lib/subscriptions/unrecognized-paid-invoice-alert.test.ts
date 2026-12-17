@@ -58,6 +58,12 @@ describe("QA-P13-03: a collected invoice Hone does not recognise reaches an oper
     expect(s.report).not.toHaveBeenCalled();
   });
 
+  it.each(["subscription_update", "manual"])("CONTROL: a paid %s invoice (not a first or renewal invoice) records nothing", async (reason) => {
+    const s = setup({ reason, price: null, total: 1234, amountPaid: 1234, collected: 1234 });
+    expect(await s.run()).toBe(200);
+    expect(s.report).not.toHaveBeenCalled();
+  });
+
   it("CONTROL: a recognised paid renewal is applied and records no alert", async () => {
     const s = setup({ price: SOLO_PRICE });
     expect(await s.run()).toBe(200);
