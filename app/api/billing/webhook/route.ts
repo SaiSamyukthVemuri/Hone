@@ -14,7 +14,9 @@ function recordBillingOperatorAlert(alert: BillingOperatorAlert): Promise<boolea
   return recordOpsAlertDurably({
     severity: "critical",
     event: alert.event,
-    message: "A paid Hone subscription invoice was refused and no studio records it. Review the subscription in Stripe; cancel and refund it if it is not wanted.",
+    message: alert.event === "paid_invoice_refused_for_operator"
+      ? "A paid Hone subscription invoice was refused and no studio records it. Review the subscription in Stripe; cancel and refund it if it is not wanted."
+      : "A paid Hone subscription invoice has a price, currency or total Hone does not recognise and was not applied. Review it in Stripe.",
     stripeEventId: alert.stripeEventId,
     route: "/api/billing/webhook",
     safeDetails: alert.details,
@@ -59,6 +61,7 @@ export async function POST(request: Request): Promise<Response> {
         if (error) throw new Error("billing_store_unavailable");
         return data === true;
       },
+      recordBillingOperatorAlert,
     );
     return new Response(null, { status });
   } catch {

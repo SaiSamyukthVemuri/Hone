@@ -66,11 +66,17 @@ export async function drainPaidSignupAlert(attempt: string | null, deps: PaidSig
   return settled ? "settled" : "retry";
 }
 
-export type BillingOperatorAlert = {
-  event: "paid_invoice_refused_for_operator";
-  stripeEventId: string;
-  details: { attempt_id: string; subscription_id: string; invoice_id: string; kind: PaidInvoiceCommand["p_kind"]; restart: boolean };
-};
+export type BillingOperatorAlert =
+  | {
+      event: "paid_invoice_refused_for_operator";
+      stripeEventId: string;
+      details: { attempt_id: string; subscription_id: string; invoice_id: string; kind: PaidInvoiceCommand["p_kind"]; restart: boolean };
+    }
+  | {
+      event: "paid_invoice_unrecognized_for_operator";
+      stripeEventId: string;
+      details: { attempt_id: string; subscription_id: string; invoice_id: string; reason: "unrecognized_price" | "unrecognized_currency" | "unrecognized_amount" };
+    };
 
 // Constraint: a refused paid invoice leaves no row, so an unstored alert fails the delivery and Stripe retries it.
 export async function alertAfterBillingApply(
