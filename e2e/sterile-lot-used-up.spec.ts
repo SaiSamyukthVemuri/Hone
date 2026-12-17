@@ -60,7 +60,11 @@ for (const vp of VIEWPORTS) {
       const { itemId: alternative } = await seedE2eProbeInventoryItem(seed, { lotNumber: "SYN-NEXT", probeKey: F4, expiryDate: "2099-06-01" });
       const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
       const { blockId } = await seedE2eChartedProbeLot(seed, sessionId, { lotNumber: "SYN-UU", probeKey: F4, probeLabel: "Synthetic F4", confirmed: true });
-      await sql(`update public.session_blocks set probe_inventory_item_id = $1 where id = $2`, [lot, blockId]);
+      const [{ owner_user_id }] = await sql<{ owner_user_id: string }>(
+        `select user_id as owner_user_id from public.practitioners where studio_id = $1 and role = 'owner' and active`,
+        [seed.studioId],
+      );
+      await sql(`update public.session_blocks set probe_inventory_item_id = $1, machine_frequency = '27.12 MHz' where id = $2`, [lot, blockId], owner_user_id);
       const [{ today }] = await sql<{ today: string }>(
         `select (now() at time zone timezone)::date::text as today from public.studios where id = $1`,
         [seed.studioId],
@@ -79,6 +83,7 @@ for (const vp of VIEWPORTS) {
         await expect(row.getByText("Used up", { exact: true })).toBeVisible({ timeout: T });
         await expect(page.getByRole("dialog")).toHaveCount(0);
         await expectNoHorizontalOverflow(page);
+        await toggle.scrollIntoViewIfNeeded();
         await shot(page, info, `${vp.name}-records-used-up`);
         await page.goto("/records?section=sterile&stock=current");
         await expect(page.locator("span.font-mono", { hasText: "SYN-NEXT" })).toBeVisible({ timeout: T });
@@ -101,6 +106,7 @@ for (const vp of VIEWPORTS) {
         await expect(page.getByTestId(`probe-reselect-lot-${alternative}`)).toBeVisible();
         await expect(page.getByTestId("probe-lot-input")).toHaveValue("");
         await expectNoHorizontalOverflow(page);
+        await notice.scrollIntoViewIfNeeded();
         await shot(page, info, `${vp.name}-reselect-used-up`);
         const after = await sql<{ id: string; probe_inventory_item_id: string | null; probe_lot_number: string | null }>(
           `select id, probe_inventory_item_id, probe_lot_number from public.session_blocks where session_id = $1 and deleted_at is null`,
@@ -118,6 +124,7 @@ for (const vp of VIEWPORTS) {
         await expect.poll(() => lotState(lot), { timeout: T }).toEqual({ used_up_on: null, marked_by_owner: null });
         await page.goto("/records?section=sterile&stock=current");
         await expect(page.locator("span.font-mono", { hasText: "SYN-UU" })).toBeVisible({ timeout: T });
+        await page.locator("span.font-mono", { hasText: "SYN-UU" }).scrollIntoViewIfNeeded();
         await shot(page, info, `${vp.name}-records-undone`);
       });
     });
