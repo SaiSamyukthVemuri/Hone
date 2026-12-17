@@ -133,10 +133,13 @@ for (const vp of VIEWPORTS) {
 
     test("the Taxes prompt links to the section", async ({ page }) => {
       const seed = await seedE2eStudio();
+      await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'studio_taxes' and mode = 'off'`);
       await sql(
         `insert into public.platform_rollout_studios (rollout_key, studio_id) values ('studio_taxes', $1) on conflict do nothing`,
         [seed.studioId],
       );
+      const [taxes] = await sql<{ on: boolean }>(`select public.platform_rollout_enabled_for('studio_taxes', $1) as on`, [seed.studioId]);
+      expect(taxes.on).toBe(true);
       await loginAsOwner(page, seed);
       await page.goto("/settings");
       await expect(page.getByRole("link", { name: "Country & currency" }).first()).toBeAttached();
