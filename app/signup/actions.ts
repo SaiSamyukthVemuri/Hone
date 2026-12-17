@@ -31,18 +31,14 @@ export async function startOwnerSignIn(
 ): Promise<Result> {
   const plan = parsePlanKey(planInput);
   const returning = planInput === "signin";
-  // Security: Google needs public signup; a typed email must be admitted before any code is sent.
-  const admitted =
-    emailInput === undefined
-      ? isSelfServeCheckoutEnabled(process.env)
-      : checkoutAllowedFor(process.env, emailInput);
   if (!plan && !returning) return unavailable;
-  if (!admitted) return emailInput === undefined ? unavailable : refused();
+  // Security: Google needs public signup; a typed email is admitted after the limiter, never before.
+  if (emailInput === undefined && !isSelfServeCheckoutEnabled(process.env)) return unavailable;
   const next = returning ? "/dashboard" : "/no-access?plan=" + plan;
   try {
     const origin = getRequiredAppOrigin();
-    const auth = await createClient();
     if (emailInput === undefined) {
+      const auth = await createClient();
       const callback = new URL("/auth/callback", origin);
       if (!returning) callback.searchParams.set("next", next);
       const { data, error } = await auth.auth.signInWithOAuth({
@@ -59,6 +55,8 @@ export async function startOwnerSignIn(
     const browserId = signInBrowserId((await cookies()).get(SIGN_IN_BROWSER_COOKIE)?.value, email);
     const limit = await limitPractitionerSignInLink({ headers: await headers(), email, browserId });
     if (!limit.allowed) return { ok: false, error: RATE_LIMIT_MESSAGE };
+    if (!checkoutAllowedFor(process.env, email)) return refused();
+    const auth = await createClient();
     const { error } = await auth.auth.signInWithOtp({
       email,
       options: {
@@ -87,7 +85,6 @@ export async function confirmOwnerCode(
   const plan = parsePlanKey(planInput);
   const returning = planInput === "signin";
   if (!plan && !returning) return unavailable;
-  if (!checkoutAllowedFor(process.env, emailInput)) return refused();
   const planned = returning ? "/dashboard" : "/no-access?plan=" + plan;
   const email = emailInput.trim().toLowerCase();
   const invalid = {
@@ -101,6 +98,7 @@ export async function confirmOwnerCode(
     const browserId = signInBrowserId(jar.get(SIGN_IN_BROWSER_COOKIE)?.value, email);
     const limit = await limitPractitionerSignInCode({ headers: requestHeaders, email, browserId });
     if (!limit.allowed) return invalid;
+    if (!checkoutAllowedFor(process.env, email)) return refused();
     const db = await createClient();
     const { data, error } = await db.auth.verifyOtp({
       email,
