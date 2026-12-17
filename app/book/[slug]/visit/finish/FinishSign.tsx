@@ -57,6 +57,7 @@ export function FinishSign({
   intake,
   consents,
   policy,
+  policyHash = null,
   clientName,
   reminders,
   dueLine,
@@ -71,6 +72,7 @@ export function FinishSign({
   intake: IntakeLoadResult | null;
   consents: Consent[];
   policy: string | null;
+  policyHash?: string | null;
   clientName: string;
   reminders: ReactNode;
   dueLine: string;
@@ -142,6 +144,7 @@ export function FinishSign({
     fd.set("signature_name", signature.trim());
     fd.set("accuracy_confirmed", "true");
     fd.set("policy_accepted", "true");
+    if (policyHash) fd.set("policy_hash", policyHash);
     if (notes.trim()) fd.set("notes", notes.trim());
     if (firstBooking) {
       if (smsConsent && firstBooking.smsFingerprint) fd.set("sms_phone_fingerprint", firstBooking.smsFingerprint);

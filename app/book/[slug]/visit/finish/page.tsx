@@ -21,6 +21,7 @@ import { VisitShell, StepCard } from "../VisitShell";
 import { FinishSign } from "./FinishSign";
 import { prefillIntakeFromBooking } from "@/lib/intake/booking-prefill";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
+import { buildPolicySnapshot } from "@/lib/booking/policy-acknowledgement";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -106,6 +107,10 @@ export default async function FinishPage({
   const bookedEmail = client?.email ?? client?.pending_email ?? null;
   const portalEnabled = clientSelfServicePolicyFromStudio(studio).portal;
   const policy = [studio.cancellation_policy_text, studio.no_show_policy_text].map((t) => (t ?? "").trim()).filter(Boolean).join("\n\n");
+  const policyHash = buildPolicySnapshot({
+    cancellationPolicyText: studio.cancellation_policy_text,
+    noShowPolicyText: studio.no_show_policy_text,
+  }).policySnapshotHash;
 
   const intakeConsentIds = new Set(intake?.ok ? intake.consentForms.map((f) => f.templateId) : []);
   const consents = steps.steps.consents
@@ -125,6 +130,7 @@ export default async function FinishPage({
         intake={intake}
         consents={consents}
         policy={policy || null}
+        policyHash={policy ? policyHash : null}
         clientName={signaturePlaceholder}
         dueLine={quote.dueLine}
         firstBooking={firstBooking ? { studioName: studio.name, smsFingerprint } : null}
