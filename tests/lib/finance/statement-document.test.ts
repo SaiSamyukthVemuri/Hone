@@ -194,11 +194,11 @@ describe("the approved missing-payment example is representable exactly", () => 
   );
   const unpaid = visit({ localDate: "2026-11-19", startsAt: "2026-11-19T15:00:00Z", feeCandidates: [quote(6000)] });
   const d = doc([...four, unpaid], { scope: { kind: "month", month: "2026-11" } });
-  it("$510 paid · 1 visit awaiting payment confirmation", () => {
+  it("Gross collected $510 · Refunded $0 · Net collected $510 · 1 visit awaiting payment confirmation", () => {
     expect(d.totals.paidCents).toBe(51000);
     expect(d.totals.recordedFeeCents).toBe(57000);
     expect(d.totals.visitCount).toBe(5);
-    expect(paidSummaryLine(d, fmt)).toBe("$510 paid · 1 visit awaiting payment confirmation");
+    expect(paidSummaryLine(d, fmt)).toBe("Gross collected $510 · Refunded $0 · Net collected $510 · 1 visit awaiting payment confirmation");
   });
   it("Nov 19, 2026 · $60 agreed fee · No payment recorded, and NO aggregate balance", () => {
     expect(d.awaiting).toHaveLength(1);
@@ -220,7 +220,7 @@ describe("the approved missing-payment example is representable exactly", () => 
       ["2026-11-05", ["no_payment_record"]],
       ["2026-11-06", ["payment_unresolved"]],
     ]);
-    expect(paidSummaryLine(d3, fmt)).toBe("$0 paid · 2 visits awaiting payment confirmation");
+    expect(paidSummaryLine(d3, fmt)).toBe("Gross collected $0 · Refunded $0 · Net collected $0 · 2 visits awaiting payment confirmation");
   });
 });
 describe("total paid has one definition, and refunds and waivers are never netted or counted twice", () => {
@@ -441,7 +441,7 @@ describe("money-rule hardening (Insurance F1 to F5)", () => {
     expect(toSnapshot(d).lineItems.map((l) => [l.state, l.paidCents, l.refundedCents, l.waivedCents])).toEqual([["settled", 0, 0, 3000], ["settled", 0, 3000, 0]]);
     const rows = toCsvRows(d);
     expect(rows[2].slice(9, 12)).toEqual([0, 0, 3000]);
-    expect(rows[3].slice(9, 12)).toEqual([0, 3000, 0]);
+    expect(rows[3].slice(9, 12)).toEqual([3000, 3000, 0]);
   });
   it("F2: a fee only partly waived is NOT settled (a recorded shortfall blocks the balance)", () => {
     const d = doc([], { feeItems: [item({ lines: [line("waived", 1000, "settlement")] })] });

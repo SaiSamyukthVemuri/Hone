@@ -156,10 +156,12 @@ describe("the print view", () => {
     expect(out).toContain("November 2026");
     expect(out).toMatch(/Prepared Nov 19, 2026/);
   });
-  it("says what the screen says: paid summary, the balance omitted with its hint, the awaiting line and the off-document notice", () => {
+  it("says what the screen says: the collected figures, the balance omitted with its hint, the awaiting line and the off-document notice", () => {
     const unpaid = visit({ appointmentId: "a2", localDate: "2026-11-07", lines: [] });
     const out = html(printDoc([visit(), unpaid]), 2);
-    expect(out).toMatch(/\$60\.00 paid · 1 visit awaiting payment confirmation/);
+    expect(out).toContain("Gross collected $60.00");
+    expect(out).toContain("Refunded $0.00 · Net collected $60.00");
+    expect(out).toMatch(/>1 visit awaiting payment confirmation</);
     expect(out).toMatch(/Balance due is not shown yet/);
     expect(out).toMatch(/Nov 7, 2026 · \$60\.00 agreed fee · No payment recorded/);
     expect(out).toMatch(/2 upcoming bookings have payments recorded/);

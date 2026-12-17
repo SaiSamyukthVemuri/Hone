@@ -170,11 +170,11 @@ describe("Find a client (mounted)", () => {
     expect(optionTexts(el)).toEqual([]);
   });
 });
-const rows = (over = {}) => ({ clientId: "c-ada-1", name: "Ada Lovelace", visitCount: 2, paidCents: 5000, awaitingCount: 1, unconfirmedFeeCount: 0, ...over });
+const rows = (over = {}) => ({ clientId: "c-ada-1", name: "Ada Lovelace", visitCount: 2, netCollectedCents: 5000, awaitingCount: 1, unconfirmedFeeCount: 0, ...over });
 const reconciliation = { clientsSpendCents: 5000, offDocumentCollectedCents: 0, studioCollectedCents: 5000, offDocumentWithMoney: 0, reconciled: true };
 const dirOk = (over: { rows?: ReturnType<typeof rows>[]; reconciliation?: typeof reconciliation } = {}) => {
   const r = over.rows ?? [rows()];
-  return { ok: true as const, value: { rows: r, totals: { clientCount: r.length, visitCount: r.reduce((n, x) => n + x.visitCount, 0), paidCents: r.reduce((n, x) => n + x.paidCents, 0), awaitingCount: r.reduce((n, x) => n + x.awaitingCount, 0) }, reconciliation: over.reconciliation ?? reconciliation } };
+  return { ok: true as const, value: { rows: r, totals: { clientCount: r.length, visitCount: r.reduce((n, x) => n + x.visitCount, 0), netCollectedCents: r.reduce((n, x) => n + x.netCollectedCents, 0), awaitingCount: r.reduce((n, x) => n + x.awaitingCount, 0) }, reconciliation: over.reconciliation ?? reconciliation } };
 };
 const viewProps = (over = {}) => ({
   month: "2026-11" as const,
@@ -218,10 +218,10 @@ describe("the Clients tab", () => {
     expect(out).toMatch(/Find a client/);
   });
   it("pages without changing the counts or totals, and the paging links keep the month", () => {
-    const many = Array.from({ length: 60 }, (_, i) => rows({ clientId: `c${i}`, name: `Client ${String(i).padStart(2, "0")}`, visitCount: 1, paidCents: 100, awaitingCount: 0 }));
+    const many = Array.from({ length: 60 }, (_, i) => rows({ clientId: `c${i}`, name: `Client ${String(i).padStart(2, "0")}`, visitCount: 1, netCollectedCents: 100, awaitingCount: 0 }));
     const p1 = html(createElement(ClientsView, viewProps({ directory: dirOk({ rows: many, reconciliation: { ...reconciliation, clientsSpendCents: 6000, studioCollectedCents: 6000 } }), page: 1 })));
     const p3 = html(createElement(ClientsView, viewProps({ directory: dirOk({ rows: many, reconciliation: { ...reconciliation, clientsSpendCents: 6000, studioCollectedCents: 6000 } }), page: 3 })));
-    for (const out of [p1, p3]) expect(out).toMatch(/60 clients · 60 visits · \$60\.00 paid/);
+    for (const out of [p1, p3]) expect(out).toMatch(/60 clients · 60 visits · \$60\.00 net collected/);
     expect(p1).toMatch(/Client 00/);
     expect(p1).not.toMatch(/Client 59/);
     expect(p3).toMatch(/Client 59/);
@@ -278,7 +278,8 @@ describe("a client's statement", () => {
   it("shows date, local time, service, duration, practitioner, payment status, methods and amounts for each visit", () => {
     const out = html(createElement(ClientStatementView, stmtProps(docFor([visit()]))));
     for (const t of ["Nov 3", "10:00 AM", "Service A", "60 min", "Practitioner One", "Paid", "$60.00"]) expect(out).toContain(t);
-    expect(out).toMatch(/\$60\.00 paid/);
+    expect(out).toMatch(/Net collected \$60\.00/);
+    expect(out).not.toMatch(/\$60\.00 paid/);
   });
   it("keeps a visit's split payments together in one row", () => {
     const split = visit({ lines: [{ kind: "collected_card_session", cents: 4000 }, { kind: "collected_cash", cents: 2000 }] });
@@ -287,10 +288,10 @@ describe("a client's statement", () => {
     expect(out).toMatch(/\$40\.00/);
     expect(out).toMatch(/\$20\.00/);
   });
-  it("the approved missing-payment wording: $ paid · 1 visit awaiting; the dated line with its fee; and NO balance", () => {
+  it("the missing-payment wording: Net collected · 1 visit awaiting; the dated line with its fee; and NO balance", () => {
     const unpaid = visit({ appointmentId: "a2", localDate: "2026-11-19", feeCandidates: [{ source: "settlement_quote", cents: 6000 }], lines: [] });
     const out = html(createElement(ClientStatementView, stmtProps(docFor([visit(), unpaid]))));
-    expect(out).toMatch(/\$60\.00 paid · 1 visit awaiting payment confirmation/);
+    expect(out).toMatch(/Gross collected \$60\.00 · Refunded \$0\.00 · Net collected \$60\.00 · 1 visit awaiting payment confirmation/);
     expect(out).toMatch(/Nov 19, 2026 · \$60\.00 agreed fee · No payment recorded/);
     expect(out).toMatch(/Balance due is not shown yet/);
     expect(out).toMatch(/waived, or noted as still owed/);

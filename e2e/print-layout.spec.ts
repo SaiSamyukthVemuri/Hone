@@ -97,7 +97,7 @@ for (const [sheetName, sheet] of Object.entries(SHEETS)) {
           expect(a.chrome, `${label}: no app chrome prints`).toEqual([]);
           expect(a.tooLight, `${label}: text is dark enough for white paper`).toEqual([]);
           if (doc === "statement") {
-            expect(a.text, `${label}: the total is printed`).toMatch(/Collected \$[\d,]+\.\d{2}/);
+            expect(a.text, `${label}: the total is printed`).toMatch(/Gross collected \$[\d,]+\.\d{2}/);
             expect(a.text, `${label}: the balance is printed`).toMatch(/Balance due \$[\d,]+\.\d{2}/);
           }
           if (theme === "light") {

@@ -1,5 +1,5 @@
 import { PendingLink } from "@/components/pending-link";
-import { MONEY_LABELS, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
+import { STATEMENT_MONEY_LABELS, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, cx } from "@/components/ui/control-base";
 import {
   FEE_REASON_COPY,
@@ -159,7 +159,7 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
         <h2 id="cs-summary" className="sr-only">Summary</h2>
         <div>
           <p className="font-semibold text-fg">{clientName}</p>
-          <p className="text-fg-muted">{scope} · {MONEY_LABELS.collected}</p>
+          <p className="text-fg-muted">{scope} · {STATEMENT_MONEY_LABELS.collected}</p>
           <p aria-hidden="true" data-testid="statement-money-collected" className="mt-1 text-[clamp(34px,5vw,54px)] font-semibold leading-[1.15] tracking-[-2.8px] tabular-nums text-fg max-[540px]:text-[38px]">
             {total.amount}
             {total.unit ? <small className="ml-2 text-base font-normal tracking-normal text-fg-muted">{total.unit}</small> : null}
@@ -196,7 +196,7 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
             <p className="text-fg-muted">
               {doc.totals.refundedCents > 0 ? `${format(doc.totals.refundedCents)} refunded` : ""}
               {doc.totals.refundedCents > 0 && doc.totals.waivedCents > 0 ? " · " : ""}
-              {doc.totals.waivedCents > 0 ? `${format(doc.totals.waivedCents)} waived` : ""}. Net is Collected less Refunded; waivers are not part of either.
+              {doc.totals.waivedCents > 0 ? `${format(doc.totals.waivedCents)} waived` : ""}. Net collected is Gross collected less Refunded; waivers are not part of either.
             </p>
           ) : null}
           {off ? <p role="status">{off}</p> : null}

@@ -1,5 +1,5 @@
 import { csvCell } from "@/lib/csv";
-import { CSV_COLUMNS, FEE_NOT_RECORDED_COPY, feeBasisLabel, FEE_REASON_COPY, NOT_COMPLETED_COPY, UNKNOWN_REASON_COPY, toCsvRows, type StatementDocument } from "@/lib/finance/statement-document";
+import { CSV_COLUMNS, collectedFigures, FEE_NOT_RECORDED_COPY, feeBasisLabel, FEE_REASON_COPY, NOT_COMPLETED_COPY, UNKNOWN_REASON_COPY, toCsvRows, type StatementDocument } from "@/lib/finance/statement-document";
 import { monthRange } from "@/lib/finance/statement-period";
 import { offDocumentMoneyNotice } from "@/lib/finance/statement-directory";
 import { FEE_ITEM_STATE_LABEL, VISIT_STATE_LABEL, balanceText } from "@/lib/finance/statement-screen";
@@ -8,7 +8,7 @@ export const STATEMENT_NOT_AN_INVOICE = "Statement (not an invoice)";
 
 export const CSV_BOM = "﻿";
 
-const MONEY_COLUMNS: ReadonlySet<string> = new Set(["fee_cents", "paid_cents", "refunded_cents", "waived_cents", "owed_cents"]);
+const MONEY_COLUMNS: ReadonlySet<string> = new Set(["fee_cents", "gross_collected_cents", "refunded_cents", "waived_cents", "owed_cents"]);
 
 export function decimalAmount(cents: number | null): string {
   if (cents === null) return "";
@@ -50,6 +50,7 @@ export function statementCsvLines(doc: StatementDocument, offDocumentWithMoney =
   const balance = balanceText(doc.balanceDue, decimalAmount);
   const balanceLine = balance.hint ? `${balance.text} ${balance.hint}` : balance.text;
   const notice = offDocumentMoneyNotice(offDocumentWithMoney);
+  const collected = collectedFigures(doc);
   const header: string[][] = [
     [STATEMENT_NOT_AN_INVOICE],
     [doc.attribution],
@@ -59,8 +60,9 @@ export function statementCsvLines(doc: StatementDocument, offDocumentWithMoney =
     ["Prepared", doc.preparedOn],
     ["Currency", currency],
     ["Visits", String(doc.totals.visitCount)],
-    ["Paid", decimalAmount(doc.totals.paidCents)],
-    ["Refunded", decimalAmount(doc.totals.refundedCents)],
+    ["Gross collected", decimalAmount(collected.grossCents)],
+    ["Refunded", decimalAmount(collected.refundedCents)],
+    ["Net collected", decimalAmount(collected.netCents)],
     ["Waived", decimalAmount(doc.totals.waivedCents)],
     ["Balance", balanceLine],
     ...(notice ? [["Note", notice]] : []),
@@ -96,7 +98,7 @@ export function statementCsvLines(doc: StatementDocument, offDocumentWithMoney =
   return [...header, ...body];
 }
 
-const MONEY_AT: ReadonlySet<number> = new Set(STATEMENT_CSV_COLUMNS.map((c, i) => (["fee", "paid", "refunded", "waived", "owed"].includes(c) ? i : -1)).filter((i) => i >= 0));
+const MONEY_AT: ReadonlySet<number> = new Set(STATEMENT_CSV_COLUMNS.map((c, i) => (["fee", "gross_collected", "refunded", "waived", "owed"].includes(c) ? i : -1)).filter((i) => i >= 0));
 const PURE_DECIMAL = /^-?\d+\.\d{2}$/;
 
 export function statementCsvLine(cells: readonly string[], moneyAt: ReadonlySet<number> = new Set()): string {
