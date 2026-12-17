@@ -12,6 +12,14 @@ export type SampleScenario = { label: string; branding: BrandingOverrides; data:
 
 const SAMPLE_LINK = "https://example.com/sample";
 
+const SAMPLE_POSTCARE = {
+  aftercare: "Keep the area clean and dry for 24 hours.\n\n- Avoid makeup on the area until tomorrow.\n- Skip hot showers, saunas and the gym for a day.\n- Use **SPF 30** or higher if the area will be in the sun.",
+  warningSigns: "Redness that lasts more than three days, or any swelling, heat or discharge.",
+  products: "A fragrance-free aloe gel can soothe the area.",
+  reviewUrl: SAMPLE_LINK,
+  reviewPrompt: null,
+};
+
 function at(now: Date, days: number, hourLocal: number, tz: string): Date {
   const base = new Date(now.getTime() + days * 86_400_000);
   const ymd = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(base);
@@ -64,6 +72,7 @@ export function sampleEmailData(input: {
       completeIntake: SAMPLE_LINK,
     },
     expiresLabel: "tomorrow at 5:00 PM",
+    postcare: SAMPLE_POSTCARE,
     test: false,
   };
 }
@@ -142,6 +151,7 @@ export function sampleScenario(key: SampleScenarioKey, now: Date = new Date()): 
           }),
           bookingReference: null,
           change: null,
+          postcare: null,
           actions: {},
         },
       };

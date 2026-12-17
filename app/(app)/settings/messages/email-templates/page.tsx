@@ -1,6 +1,7 @@
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
 import { isTemplateKey, type TemplateKey } from "@/lib/email/render/registry";
+import { studioPostcareFacts } from "@/lib/email/render/preview";
 import { emailTestMode, maskRecipient, qaSamplesEnabled } from "@/lib/email/render/test-send";
 import { studioClientContactEmail } from "@/lib/email/studio-identity";
 import { authorName, versionWhen } from "@/lib/email/render/history";
@@ -64,7 +65,7 @@ export default async function EmailTemplatesPage({ searchParams }: { searchParam
         brandingHasDraft={branding.hasDraft}
         initialBranding={branding.branding}
         logoUrl={logoPublicUrl(branding.logoPath)}
-        studio={{ name: studio.name, timezone: studio.timezone, address: appointmentEmailAddress(studio), contactEmail: studioClientContactEmail(studio) }}
+        studio={{ name: studio.name, timezone: studio.timezone, address: appointmentEmailAddress(studio), contactEmail: studioClientContactEmail(studio), postcare: studioPostcareFacts(studio) }}
         assetOrigin={origin.startsWith("https://") ? origin : null}
         testRecipients={mode.kind === "off" ? [] : mode.recipients.map(maskRecipient)}
         qaSamples={qaSamplesEnabled(origin, process.env)}
