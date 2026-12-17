@@ -4,8 +4,15 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { isValidProbeOptionKey } from "@/lib/probes";
+import {
+  DISCARD_PREVIOUS_LIMIT,
+  previousBatchOffers,
+  type OpenDisinfectantBatch,
+} from "@/lib/record-keeping/disinfectant-batch-line";
 
-export type RecordActionResult = { ok: true } | { ok: false; error: string };
+export type RecordActionResult =
+  | { ok: true; warning?: string }
+  | { ok: false; error: string };
 
 const GENERIC_ERROR = "Couldn't save this record. Please try again.";
 
@@ -145,8 +152,49 @@ export async function addDisinfectantRecordAction(
       created_by_practitioner_id: practitionerId,
     });
   if (error) return { ok: false, error: GENERIC_ERROR };
+  const discardIds = Array.from(
+    new Set(formData.getAll("discard_previous_id").map((v) => str(v, 60)).filter(Boolean)),
+  ).slice(0, DISCARD_PREVIOUS_LIMIT);
+  const warning =
+    discardIds.length > 0
+      ? await discardPreviousDisinfectantBatches(supabase, studioId, discardIds, {
+          disinfectant_name: name,
+          concentration: str(formData.get("concentration"), 100),
+          date_prepared: datePrepared,
+        })
+      : undefined;
   revalidatePath("/records");
-  return { ok: true };
+  return warning ? { ok: true, warning } : { ok: true };
+}
+
+const DISCARD_PREVIOUS_WARNING =
+  "The new batch was saved, but the earlier batch was not marked discarded. Open it from the logbook to mark it.";
+
+// Constraint: session client only, so the 0086 audit trigger records the signed-in member as who discarded it.
+async function discardPreviousDisinfectantBatches(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  studioId: string,
+  ids: string[],
+  next: { disinfectant_name: string; concentration: string; date_prepared: string },
+): Promise<string | undefined> {
+  const { data: candidates, error: lookupError } = await supabase
+    .from("record_keeping_disinfectants")
+    .select("id, disinfectant_name, concentration, date_prepared, date_discarded")
+    .eq("studio_id", studioId)
+    .in("id", ids)
+    .is("date_discarded", null);
+  if (lookupError) return DISCARD_PREVIOUS_WARNING;
+  const eligible = previousBatchOffers((candidates ?? []) as OpenDisinfectantBatch[], next).map((b) => b.id);
+  if (eligible.length !== ids.length) return DISCARD_PREVIOUS_WARNING;
+  const { data: updated, error } = await supabase
+    .from("record_keeping_disinfectants")
+    .update({ date_discarded: next.date_prepared })
+    .eq("studio_id", studioId)
+    .in("id", eligible)
+    .is("date_discarded", null)
+    .select("id");
+  if (error || !updated || updated.length !== eligible.length) return DISCARD_PREVIOUS_WARNING;
+  return undefined;
 }
 
 export async function addExposureIncidentRecordAction(
