@@ -247,3 +247,128 @@ describe("QA-P5-02: a full-day blockout and a recurring break on the same date",
     expect((await blockout(day)).code).toBe("23P01");
   });
 });
+
+// QA-P5-01 follow-through (OPS design decision, 17 Dec 2026): an appointment the extension reaches never
+// silently reopens break time. Edge overlap shortens that day's break; a booking strictly inside it skips
+// the day and reports it once; a booking covering the whole break reports covered.
+describe("QA-P5-01: what the extension does on a day it reaches a booking", () => {
+  async function bookAt(day: string, hhmm: string, minutes: number): Promise<void> {
+    const svc = (
+      await adminQuery(
+        `insert into public.services (id, studio_id, name, default_duration_minutes, price_cents, active)
+         values ($1,$2,$3,$4,0,true) returning id`,
+        [randomUUID(), S.studioId, `Treatment ${minutes}`, minutes],
+      )
+    ).rows[0].id as string;
+    const at = (await adminQuery(`select (($1::date + $2::time) at time zone $3) t`, [day, hhmm, TZ])).rows[0].t as Date;
+    const r = await adminQuery(
+      `select * from public.create_internal_appointment_v2($1,$2,$2,$3,$4,$5::timestamptz,$6,null,null,false)`,
+      [S.studioId, S.practitionerId, S.clientId, svc, at.toISOString(), hash64()],
+    );
+    expect(r.rows[0].result).toBe("created");
+  }
+  async function lunch(): Promise<string> {
+    return (
+      await adminQuery(
+        `select public.create_recurring_break_rule_and_materialize($1,'Lunch',array[1,2,3,4,5],'12:00','13:00',true,$2,$3::date,null) id`,
+        [S.studioId, S.practitionerId, await plusDays(await todayLocal(), 386)],
+      )
+    ).rows[0].id as string;
+  }
+  async function extend(ruleId: string, horizon: string) {
+    return (
+      await adminQuery(`select skipped_on::text d, outcome from public.extend_recurring_break_rule($1,$2::date)`, [ruleId, horizon])
+    ).rows as Array<{ d: string; outcome: string }>;
+  }
+  async function occurrence(ruleId: string, day: string) {
+    const r = await adminQuery(
+      `select to_char(starts_at at time zone $3,'HH24:MI') s, to_char(ends_at at time zone $3,'HH24:MI') e
+         from public.studio_recurring_break_occurrences where rule_id=$1 and occurrence_date=$2::date`,
+      [ruleId, day, TZ],
+    );
+    return r.rows[0] ?? null;
+  }
+  async function offered15(day: string): Promise<string[]> {
+    const r = await adminQuery(
+      `select to_char(c at time zone $3,'HH24:MI') t from public.public_booking_slot_candidates($1,$2::date,15) c order by c`,
+      [S.studioId, day, TZ],
+    );
+    return r.rows.map((x) => x.t as string);
+  }
+
+  it("shortens the break past an appointment on its start edge and keeps the rest unavailable", async () => {
+    const day = await tuesdayOnOrAfter(await plusDays(await todayLocal(), 390));
+    await bookAt(day, "11:30", 60);
+    const ruleId = await lunch();
+    expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "shortened" }]);
+    expect(await occurrence(ruleId, day)).toEqual({ s: "12:30", e: "13:00" });
+    const slots = await offered15(day);
+    expect(slots).not.toContain("12:30");
+    expect(slots).not.toContain("12:45");
+    expect(slots).toContain("13:00");
+  });
+
+  it("shortens the break before an appointment on its end edge", async () => {
+    const day = await tuesdayOnOrAfter(await plusDays(await todayLocal(), 390));
+    await bookAt(day, "12:30", 60);
+    const ruleId = await lunch();
+    expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "shortened" }]);
+    expect(await occurrence(ruleId, day)).toEqual({ s: "12:00", e: "12:30" });
+    expect(await offered15(day)).not.toContain("12:00");
+  });
+
+  it("skips and reports, once, a day with an appointment strictly inside the break", async () => {
+    const day = await tuesdayOnOrAfter(await plusDays(await todayLocal(), 390));
+    await bookAt(day, "12:15", 30);
+    const ruleId = await lunch();
+    expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "skipped" }]);
+    expect(await occurrence(ruleId, day)).toBeNull();
+    expect(await occurrence(ruleId, await plusDays(day, 1))).toEqual({ s: "12:00", e: "13:00" });
+    // The next night reaches the same day again without reporting it a second time.
+    expect(await extend(ruleId, await plusDays(day, 2))).toEqual([]);
+  });
+
+  it("reports covered when an appointment fills the whole break", async () => {
+    const day = await tuesdayOnOrAfter(await plusDays(await todayLocal(), 390));
+    await bookAt(day, "12:00", 60);
+    const ruleId = await lunch();
+    expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "covered" }]);
+    expect(await occurrence(ruleId, day)).toBeNull();
+  });
+
+  it("refuses a closure today once today's break has begun (begun breaks are history)", async () => {
+    const ruleId = await lunch();
+    const today = await todayLocal();
+    await adminQuery(
+      `insert into public.studio_recurring_break_occurrences (rule_id, studio_id, occurrence_date, starts_at, ends_at)
+       values ($1,$2,$3::date, now() - interval '10 minutes', now() + interval '50 minutes')
+       on conflict on constraint studio_recurring_break_occurrences_rule_date_unique
+       do update set starts_at = excluded.starts_at, ends_at = excluded.ends_at`,
+      [ruleId, S.studioId, today],
+    );
+    const closure = adminQuery(
+      `insert into public.studio_blockouts (id, studio_id, starts_on, ends_on, reason) values ($1,$2,$3,$3,'Closed')`,
+      [randomUUID(), S.studioId, today],
+    );
+    await expect(closure).rejects.toMatchObject({ code: "23P01" });
+  });
+});
+
+describe("strict and extending break commands stay server-only", () => {
+  it("keeps the strict command and the cron command service-only and their helpers private", async () => {
+    for (const [command, allowsService] of [
+      ["materialize_recurring_break_rule(uuid,date)", true],
+      ["extend_recurring_break_rule(uuid,date)", true],
+      ["materialize_recurring_break_rule_core(uuid,date,date,boolean)", false],
+      ["recurring_break_scope_overlaps_reservation(uuid,uuid,timestamptz,timestamptz,text)", false],
+    ] as const) {
+      const { rows } = await adminQuery(
+        `select has_function_privilege('anon', $1::text, 'execute') as anon,
+                has_function_privilege('authenticated', $1::text, 'execute') as authenticated,
+                has_function_privilege('service_role', $1::text, 'execute') as service_role`,
+        [`public.${command}`],
+      );
+      expect(rows).toEqual([{ anon: false, authenticated: false, service_role: allowsService }]);
+    }
+  });
+});
