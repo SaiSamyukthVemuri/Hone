@@ -17,7 +17,7 @@ vi.mock("@sentry/nextjs", () => ({
 }));
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: (req: Request) => req.headers.get("authorization") === "Bearer synthetic" }));
 
-import { CRON_MONITORS, withCronMonitor } from "@/lib/ops/cron-monitor";
+import { CRON_MONITORS, monitorCron } from "@/lib/ops/cron-monitor";
 import { forwardCriticalOpsAlertToSentry } from "@/lib/ops/alert-sentry";
 import { countMissedEmailReminders, missedReminderAlert, missedReminderSlice } from "@/lib/cron/missed-reminders";
 import { reminderFailureAlerts } from "@/lib/cron/reminder-failure-signals";
@@ -43,18 +43,16 @@ describe("Sentry cron check-ins", () => {
   it("every monitored route exports GET through the monitor", () => {
     for (const slug of Object.keys(CRON_MONITORS)) {
       const source = readFileSync(path.join(process.cwd(), "app/api/cron", slug, "route.ts"), "utf8");
-      expect(source, slug).toMatch(new RegExp(`export const GET = withCronMonitor\\("${slug}", `));
+      expect(source, slug).toMatch(new RegExp(`export async function GET\\(req: Request\\) \\{\\n  return monitorCron\\("${slug}", req, async \\(\\) => \\{`));
     }
   });
   it("off by default: no check-in is sent", async () => {
-    const GET = withCronMonitor("lead-alerts", async () => new Response(null, { status: 200 }));
-    expect((await GET(authorized())).status).toBe(200);
+    expect((await monitorCron("lead-alerts", authorized(), async () => new Response(null, { status: 200 }))).status).toBe(200);
     expect(sentry.checkIns).toEqual([]);
   });
   it("on: an authorized run checks in as in progress, then ok with its duration and the monitor's schedule", async () => {
     vi.stubEnv("HONE_SENTRY_CRON_MONITORS", "1");
-    const GET = withCronMonitor("lead-alerts", async () => new Response(null, { status: 200 }));
-    await GET(authorized());
+    await monitorCron("lead-alerts", authorized(), async () => new Response(null, { status: 200 }));
     expect(sentry.checkIns.map((c) => c.checkIn.status)).toEqual(["in_progress", "ok"]);
     expect(sentry.checkIns[1].checkIn).toMatchObject({ monitorSlug: "lead-alerts", checkInId: "check-in-1" });
     expect(typeof sentry.checkIns[1].checkIn.duration).toBe("number");
@@ -63,14 +61,14 @@ describe("Sentry cron check-ins", () => {
   });
   it("a failed or throwing run checks in as an error", async () => {
     vi.stubEnv("HONE_SENTRY_CRON_MONITORS", "1");
-    await withCronMonitor("lead-alerts", async () => new Response(null, { status: 500 }))(authorized());
-    await expect(withCronMonitor("lead-alerts", async () => { throw new Error("synthetic"); })(authorized())).rejects.toThrow("synthetic");
+    await monitorCron("lead-alerts", authorized(), async () => new Response(null, { status: 500 }));
+    await expect(monitorCron("lead-alerts", authorized(), async () => { throw new Error("synthetic"); })).rejects.toThrow("synthetic");
     expect(sentry.checkIns.filter((c) => c.checkIn.status !== "in_progress").map((c) => c.checkIn.status)).toEqual(["error", "error"]);
   });
   it("an unauthorized request never checks in, so outsiders cannot mark a job healthy or failed", async () => {
     vi.stubEnv("HONE_SENTRY_CRON_MONITORS", "1");
     const run = vi.fn(async () => new Response(null, { status: 401 }));
-    await withCronMonitor("lead-alerts", run)(new Request("https://example.invalid/api/cron/x"));
+    await monitorCron("lead-alerts", new Request("https://example.invalid/api/cron/x"), run);
     expect(run).toHaveBeenCalledTimes(1);
     expect(sentry.checkIns).toEqual([]);
   });

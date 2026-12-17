@@ -39,7 +39,7 @@ import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility
 import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { safeLog } from "@/lib/logging/safe-log";
 import { silentFailureSignalsOn } from "@/lib/ops/monitoring-flags";
-import { withCronMonitor } from "@/lib/ops/cron-monitor";
+import { monitorCron } from "@/lib/ops/cron-monitor";
 import { CRON_INTERVAL_MINUTES } from "@/lib/cron/reminder-schedule";
 import { reminderFailureAlerts } from "@/lib/cron/reminder-failure-signals";
 import { countMissedEmailReminders, missedReminderAlert } from "@/lib/cron/missed-reminders";
@@ -623,122 +623,169 @@ async function recordReminderSignals(
   } catch { }
 }
 
-async function runReminders(req: Request) {
-  if (!isAuthorizedCronRequest(req)) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+export async function GET(req: Request) {
+  return monitorCron("appointment-reminders", req, async () => {
+    if (!isAuthorizedCronRequest(req)) {
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    }
 
-  const startedAt = Date.now();
-  let failureStage: "setup" | "scan" | "heartbeat" = "setup";
-  try {
-    const freshStats = (): EmailRunStats => ({ attempted: 0, succeeded: 0, failed: 0, skipped: 0, intakeCtaIncluded: 0 });
-    const reminder_24h = freshStats();
-    const reminder_2h = freshStats();
-    const sms_reminder_24h = freshStats();
-    const sms_reminder_2h = freshStats();
-    const statsByPass: Record<ReminderScanPass, EmailRunStats> = { email24h: reminder_24h, email2h: reminder_2h, sms24h: sms_reminder_24h, sms2h: sms_reminder_2h };
-    const admin = createAdminClient();
-    const appOrigin = getRequiredAppOrigin();
-    const ledgerBudget = createLedgerBudget();
-    let emailAuthorityRead: Promise<ReminderAuthorityMode> | null = null;
-    const emailAuthority = (): Promise<ReminderAuthorityMode> => {
-      emailAuthorityRead ??= detectReminderAuthorityMode(admin).then(async (mode) => {
-        if (mode === "unavailable") {
-          try {
-            await recordOpsAlert({
-              severity: "warning", event: "reminder_email_authority_unavailable",
-              message: "The reminder email authority could not be determined; email reminders are held this run.",
-              route: "/api/cron/appointment-reminders", safeDetails: { reason: "authority_probe_inconclusive" },
-            });
-          } catch { }
-        }
-        return mode;
+    const startedAt = Date.now();
+    let failureStage: "setup" | "scan" | "heartbeat" = "setup";
+    try {
+      const freshStats = (): EmailRunStats => ({ attempted: 0, succeeded: 0, failed: 0, skipped: 0, intakeCtaIncluded: 0 });
+      const reminder_24h = freshStats();
+      const reminder_2h = freshStats();
+      const sms_reminder_24h = freshStats();
+      const sms_reminder_2h = freshStats();
+      const statsByPass: Record<ReminderScanPass, EmailRunStats> = { email24h: reminder_24h, email2h: reminder_2h, sms24h: sms_reminder_24h, sms2h: sms_reminder_2h };
+      const admin = createAdminClient();
+      const appOrigin = getRequiredAppOrigin();
+      const ledgerBudget = createLedgerBudget();
+      let emailAuthorityRead: Promise<ReminderAuthorityMode> | null = null;
+      const emailAuthority = (): Promise<ReminderAuthorityMode> => {
+        emailAuthorityRead ??= detectReminderAuthorityMode(admin).then(async (mode) => {
+          if (mode === "unavailable") {
+            try {
+              await recordOpsAlert({
+                severity: "warning", event: "reminder_email_authority_unavailable",
+                message: "The reminder email authority could not be determined; email reminders are held this run.",
+                route: "/api/cron/appointment-reminders", safeDetails: { reason: "authority_probe_inconclusive" },
+              });
+            } catch { }
+          }
+          return mode;
+        });
+        return emailAuthorityRead;
+      };
+      failureStage = "scan";
+      const smsDueScopes: Record<"24h" | "2h", SmsDueScope[] | undefined> = { "24h": undefined, "2h": undefined };
+      const invalidZoneStudios = new Set<string>();
+      for (const kind of ["24h", "2h"] as const) {
+        let filterTooLarge = false;
+        try {
+          const loaded = await loadSmsDueScopes(kind, Date.now(), AbortSignal.timeout(5_000));
+          smsDueScopes[kind] = loaded.scopes;
+          filterTooLarge = loaded.filterTooLarge === true;
+          loaded.invalidStudioIds.forEach((id) => invalidZoneStudios.add(id));
+        } catch { }
+        if (!smsDueScopes[kind] && !filterTooLarge) safeLog.warn(JSON.stringify({ event: "sms_reminder_studio_read_failed", reminder_kind: kind }));
+      }
+      if (invalidZoneStudios.size) await alertInvalidStudioZones([...invalidZoneStudios], Date.now());
+      const heldPasses = new Set((["24h", "2h"] as const).filter((k) => !smsDueScopes[k]).map((k) => `sms${k}` as const));
+      const batch = await runReminderScanBatch({
+        coordinator: createUpstashReminderScanCoordinator(),
+        held: heldPasses,
+        fresh: new Set(["sms24h", "sms2h"] as const),
+        readPage: async (pass, page, signal) => {
+          const kind = pass.endsWith("24h") ? "24h" : "2h";
+          const prefix = pass.startsWith("sms") ? "sms_" : "";
+          const dueScopes = prefix ? smsDueScopes[kind] : undefined;
+          if (prefix && !dueScopes?.length) return [];
+          return loadAppointmentsForWindow({
+            ...page, signal, dueScopes,
+            notSentColumn: (prefix + "reminder_" + kind + "_sent_at") as SentColumn,
+            attemptsColumn: (prefix + "reminder_" + kind + "_send_attempts") as AttemptsColumn,
+          });
+        },
+        handle: async (pass, appt, window) => {
+          const kind = pass.endsWith("24h") ? "24h" : "2h";
+          const stats = statsByPass[pass];
+          const attemptedBefore = stats.attempted;
+          const opts = { kind, windowStartIso: window.startIso, windowEndIso: window.endIso } as const;
+          const unavailable = pass.startsWith("sms")
+            ? await sendSmsReminderPass({ ...opts, ledgerBudget }, appt, admin, stats, appOrigin)
+            : await (async () => {
+                const mode = await emailAuthority();
+                return mode === "operation"
+                  ? sendReminderViaOperation(opts, appt, admin, stats)
+                  : mode === "legacy"
+                    ? sendReminderPass(opts, appt, admin, stats, appOrigin)
+                    : "claim_unavailable" as const;
+              })();
+          return {
+            kind: unavailable === "claim_unavailable" ? "claim_unavailable" : stats.attempted > attemptedBefore ? "processed" : "skipped",
+            attempted: stats.attempted > attemptedBefore,
+          };
+        },
       });
-      return emailAuthorityRead;
-    };
-    failureStage = "scan";
-    const smsDueScopes: Record<"24h" | "2h", SmsDueScope[] | undefined> = { "24h": undefined, "2h": undefined };
-    const invalidZoneStudios = new Set<string>();
-    for (const kind of ["24h", "2h"] as const) {
-      let filterTooLarge = false;
-      try {
-        const loaded = await loadSmsDueScopes(kind, Date.now(), AbortSignal.timeout(5_000));
-        smsDueScopes[kind] = loaded.scopes;
-        filterTooLarge = loaded.filterTooLarge === true;
-        loaded.invalidStudioIds.forEach((id) => invalidZoneStudios.add(id));
-      } catch { }
-      if (!smsDueScopes[kind] && !filterTooLarge) safeLog.warn(JSON.stringify({ event: "sms_reminder_studio_read_failed", reminder_kind: kind }));
-    }
-    if (invalidZoneStudios.size) await alertInvalidStudioZones([...invalidZoneStudios], Date.now());
-    const heldPasses = new Set((["24h", "2h"] as const).filter((k) => !smsDueScopes[k]).map((k) => `sms${k}` as const));
-    const batch = await runReminderScanBatch({
-      coordinator: createUpstashReminderScanCoordinator(),
-      held: heldPasses,
-      fresh: new Set(["sms24h", "sms2h"] as const),
-      readPage: async (pass, page, signal) => {
-        const kind = pass.endsWith("24h") ? "24h" : "2h";
-        const prefix = pass.startsWith("sms") ? "sms_" : "";
-        const dueScopes = prefix ? smsDueScopes[kind] : undefined;
-        if (prefix && !dueScopes?.length) return [];
-        return loadAppointmentsForWindow({
-          ...page, signal, dueScopes,
-          notSentColumn: (prefix + "reminder_" + kind + "_sent_at") as SentColumn,
-          attemptsColumn: (prefix + "reminder_" + kind + "_send_attempts") as AttemptsColumn,
-        });
-      },
-      handle: async (pass, appt, window) => {
-        const kind = pass.endsWith("24h") ? "24h" : "2h";
-        const stats = statsByPass[pass];
-        const attemptedBefore = stats.attempted;
-        const opts = { kind, windowStartIso: window.startIso, windowEndIso: window.endIso } as const;
-        const unavailable = pass.startsWith("sms")
-          ? await sendSmsReminderPass({ ...opts, ledgerBudget }, appt, admin, stats, appOrigin)
-          : await (async () => {
-              const mode = await emailAuthority();
-              return mode === "operation"
-                ? sendReminderViaOperation(opts, appt, admin, stats)
-                : mode === "legacy"
-                  ? sendReminderPass(opts, appt, admin, stats, appOrigin)
-                  : "claim_unavailable" as const;
-            })();
-        return {
-          kind: unavailable === "claim_unavailable" ? "claim_unavailable" : stats.attempted > attemptedBefore ? "processed" : "skipped",
-          attempted: stats.attempted > attemptedBefore,
-        };
-      },
-    });
-    if (batch.readRetry?.recovered && batch.kind === "complete" && !batch.coverageUnconfirmed) {
-      try {
-        await recordOpsAlert({
-          severity: "warning", event: "reminder_read_timeout",
-          message: "A reminder candidate read timed out before a bounded retry recovered. Check scheduler progress.",
-          route: "/api/cron/appointment-reminders",
-          safeDetails: { failure_stage: "read", failure_category: "read_timeout",
-            read_timeouts: batch.readRetry.timeouts, read_retries: batch.readRetry.attempted ? 1 : 0,
-            read_retry_recovered: true, candidate_queries: batch.queries },
-        });
-      } catch { }
-    }
-    if (silentFailureSignalsOn()) {
-      await recordReminderSignals(admin, { reminder_24h, reminder_2h, sms_reminder_24h, sms_reminder_2h }, ledgerBudget.textsWithoutRecord ?? 0, emailAuthority, startedAt);
-    }
-    if (batch.kind !== "complete" || batch.coverageUnconfirmed) {
+      if (batch.readRetry?.recovered && batch.kind === "complete" && !batch.coverageUnconfirmed) {
+        try {
+          await recordOpsAlert({
+            severity: "warning", event: "reminder_read_timeout",
+            message: "A reminder candidate read timed out before a bounded retry recovered. Check scheduler progress.",
+            route: "/api/cron/appointment-reminders",
+            safeDetails: { failure_stage: "read", failure_category: "read_timeout",
+              read_timeouts: batch.readRetry.timeouts, read_retries: batch.readRetry.attempted ? 1 : 0,
+              read_retry_recovered: true, candidate_queries: batch.queries },
+          });
+        } catch { }
+      }
+      if (silentFailureSignalsOn()) {
+        await recordReminderSignals(admin, { reminder_24h, reminder_2h, sms_reminder_24h, sms_reminder_2h }, ledgerBudget.textsWithoutRecord ?? 0, emailAuthority, startedAt);
+      }
+      if (batch.kind !== "complete" || batch.coverageUnconfirmed) {
+        try {
+          await recordOpsAlert({
+            severity: batch.kind === "unavailable" ? "critical" : "warning",
+            event: batch.kind === "unavailable" ? "cron_route_failed" : "reminder_scan_incomplete",
+            message: "Reminder scan incomplete. Check scheduler progress before retrying work.",
+            route: "/api/cron/appointment-reminders",
+            safeDetails: {
+              reason: batch.reason, ...(batch.heldPasses ? { held_passes: batch.heldPasses } : {}), candidates_scanned: batch.scanned, candidate_queries: batch.queries,
+              attempted: batch.attempted, coverage_unconfirmed: batch.coverageUnconfirmed,
+              ...(batch.readRetry ? { read_timeouts: batch.readRetry.timeouts,
+                read_retries: batch.readRetry.attempted ? 1 : 0,
+                read_retry_recovered: batch.readRetry.recovered } : {}),
+              ...(batch.failure ? {
+                failure_stage: batch.failure.stage, failure_category: batch.failure.category,
+                ...(batch.failure.sqlState ? { sql_state: batch.failure.sqlState } : {}),
+              } : {}),
+            },
+          });
+        } catch { }
+        const lead_alerts = await runLeadAlertRecovery(startedAt);
+        return NextResponse.json(
+          { ok: false, error: "cron_failed", lead_alerts },
+          { status: 500 },
+        );
+      }
+
+      failureStage = "heartbeat";
+      await recordReminderRunSuccess({
+        at: new Date().toISOString(),
+        invokedAt: new Date(startedAt).toISOString(),
+        durationMs: Date.now() - startedAt,
+        emailAttempted: reminder_24h.attempted + reminder_2h.attempted,
+        emailSucceeded: reminder_24h.succeeded + reminder_2h.succeeded,
+        emailFailed: reminder_24h.failed + reminder_2h.failed,
+        smsAttempted: sms_reminder_24h.attempted + sms_reminder_2h.attempted,
+        smsSucceeded: sms_reminder_24h.succeeded + sms_reminder_2h.succeeded,
+        smsFailed: sms_reminder_24h.failed + sms_reminder_2h.failed,
+      });
+
+      const lead_alerts = await runLeadAlertRecovery(startedAt);
+
+      return NextResponse.json({
+        ok: true,
+        reminder_24h,
+        reminder_2h,
+        sms_reminder_24h,
+        sms_reminder_2h,
+        lead_alerts,
+      });
+    } catch {
+      // Security: rejection values may hold private data or hostile getters; never inspect them.
       try {
         await recordOpsAlert({
-          severity: batch.kind === "unavailable" ? "critical" : "warning",
-          event: batch.kind === "unavailable" ? "cron_route_failed" : "reminder_scan_incomplete",
-          message: "Reminder scan incomplete. Check scheduler progress before retrying work.",
+          severity: "critical",
+          event: "cron_route_failed",
+          message: "Reminder run failed. Check scheduler progress before retrying work.",
           route: "/api/cron/appointment-reminders",
           safeDetails: {
-            reason: batch.reason, ...(batch.heldPasses ? { held_passes: batch.heldPasses } : {}), candidates_scanned: batch.scanned, candidate_queries: batch.queries,
-            attempted: batch.attempted, coverage_unconfirmed: batch.coverageUnconfirmed,
-            ...(batch.readRetry ? { read_timeouts: batch.readRetry.timeouts,
-              read_retries: batch.readRetry.attempted ? 1 : 0,
-              read_retry_recovered: batch.readRetry.recovered } : {}),
-            ...(batch.failure ? {
-              failure_stage: batch.failure.stage, failure_category: batch.failure.category,
-              ...(batch.failure.sqlState ? { sql_state: batch.failure.sqlState } : {}),
-            } : {}),
+            duration_ms: Date.now() - startedAt,
+            failure_stage: failureStage,
+            failure_category: failureStage === "setup" ? "setup_failed"
+              : failureStage === "heartbeat" ? "heartbeat_failed" : "scan_failed",
           },
         });
       } catch { }
@@ -748,52 +795,5 @@ async function runReminders(req: Request) {
         { status: 500 },
       );
     }
-
-    failureStage = "heartbeat";
-    await recordReminderRunSuccess({
-      at: new Date().toISOString(),
-      invokedAt: new Date(startedAt).toISOString(),
-      durationMs: Date.now() - startedAt,
-      emailAttempted: reminder_24h.attempted + reminder_2h.attempted,
-      emailSucceeded: reminder_24h.succeeded + reminder_2h.succeeded,
-      emailFailed: reminder_24h.failed + reminder_2h.failed,
-      smsAttempted: sms_reminder_24h.attempted + sms_reminder_2h.attempted,
-      smsSucceeded: sms_reminder_24h.succeeded + sms_reminder_2h.succeeded,
-      smsFailed: sms_reminder_24h.failed + sms_reminder_2h.failed,
-    });
-
-    const lead_alerts = await runLeadAlertRecovery(startedAt);
-
-    return NextResponse.json({
-      ok: true,
-      reminder_24h,
-      reminder_2h,
-      sms_reminder_24h,
-      sms_reminder_2h,
-      lead_alerts,
-    });
-  } catch {
-    // Security: rejection values may hold private data or hostile getters; never inspect them.
-    try {
-      await recordOpsAlert({
-        severity: "critical",
-        event: "cron_route_failed",
-        message: "Reminder run failed. Check scheduler progress before retrying work.",
-        route: "/api/cron/appointment-reminders",
-        safeDetails: {
-          duration_ms: Date.now() - startedAt,
-          failure_stage: failureStage,
-          failure_category: failureStage === "setup" ? "setup_failed"
-            : failureStage === "heartbeat" ? "heartbeat_failed" : "scan_failed",
-        },
-      });
-    } catch { }
-    const lead_alerts = await runLeadAlertRecovery(startedAt);
-    return NextResponse.json(
-      { ok: false, error: "cron_failed", lead_alerts },
-      { status: 500 },
-    );
-  }
+  });
 }
-
-export const GET = withCronMonitor("appointment-reminders", runReminders);

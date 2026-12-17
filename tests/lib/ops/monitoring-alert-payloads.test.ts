@@ -9,7 +9,7 @@ vi.mock("@sentry/nextjs", () => ({
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 
 import type { OpsAlertInput } from "@/lib/ops/alerts";
-import { withCronMonitor, CRON_MONITORS } from "@/lib/ops/cron-monitor";
+import { monitorCron, CRON_MONITORS } from "@/lib/ops/cron-monitor";
 import { forwardCriticalOpsAlertToSentry } from "@/lib/ops/alert-sentry";
 import { missedReminderAlert } from "@/lib/cron/missed-reminders";
 import { reminderFailureAlerts } from "@/lib/cron/reminder-failure-signals";
@@ -72,7 +72,7 @@ describe("no new alert or Sentry payload can carry client or clinical data", () 
     vi.stubEnv("HONE_SENTRY_CRON_MONITORS", "1");
     vi.stubEnv("HONE_OPS_ALERT_SENTRY", "1");
     for (const slug of Object.keys(CRON_MONITORS) as Array<keyof typeof CRON_MONITORS>) {
-      await withCronMonitor(slug, async () => new Response(JSON.stringify({ client: SENTINELS[0] }), { status: 200 }))(new Request("https://example.invalid"));
+      await monitorCron(slug, new Request("https://example.invalid"), async () => new Response(JSON.stringify({ client: SENTINELS[0] }), { status: 200 }));
     }
     for (const hostile of SENTINELS) await forwardCriticalOpsAlertToSentry({ event: hostile, route: `/clients/${hostile}` });
     expect(sent.length).toBeGreaterThan(SENTINELS.length);

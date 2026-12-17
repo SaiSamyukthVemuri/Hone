@@ -19,9 +19,8 @@ export const CRON_MONITORS = {
 } as const satisfies Record<string, CronMonitor>;
 export type CronMonitorSlug = keyof typeof CRON_MONITORS;
 
-export function withCronMonitor(slug: CronMonitorSlug, run: (req: Request) => Promise<Response>): (req: Request) => Promise<Response> {
-  return async (req) => {
-    if (!sentryCronMonitorsOn() || !isAuthorizedCronRequest(req)) return run(req);
+export async function monitorCron(slug: CronMonitorSlug, req: Request, run: () => Promise<Response>): Promise<Response> {
+    if (!sentryCronMonitorsOn() || !isAuthorizedCronRequest(req)) return run();
     const monitor: CronMonitor = CRON_MONITORS[slug];
     const config = {
       schedule: { type: "crontab" as const, value: monitor.schedule },
@@ -36,7 +35,7 @@ export function withCronMonitor(slug: CronMonitorSlug, run: (req: Request) => Pr
     try { checkInId = Sentry.captureCheckIn({ monitorSlug: slug, status: "in_progress" }, config); } catch { checkInId = null; }
     let status: "ok" | "error" = "error";
     try {
-      const response = await run(req);
+      const response = await run();
       status = response.status < 400 ? "ok" : "error";
       return response;
     } finally {
@@ -45,5 +44,4 @@ export function withCronMonitor(slug: CronMonitorSlug, run: (req: Request) => Pr
         await Sentry.flush(2000);
       } catch { }
     }
-  };
 }
