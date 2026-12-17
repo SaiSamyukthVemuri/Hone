@@ -29,11 +29,18 @@ function table(name: "sms_outbound_messages" | "ops_alerts") {
   return q;
 }
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from: table }) }));
+// The claim mirrors 0513's unique index: one row per event, studio and UTC day; the loser records and emails nothing.
 vi.mock("@/lib/ops/alerts", () => ({
-  recordOpsAlert: (input: Row) => {
+  claimOpsAlertOnce: (input: Row) => {
+    const day = clock.toISOString().slice(0, 10);
+    const studioId = (input.safeDetails as Row).studio_id;
+    const taken = db.ops_alerts.some(
+      (r) => r.event === input.event && (r.safe_details as Row).studio_id === studioId && String(r.created_at).slice(0, 10) === day,
+    );
+    if (taken) return Promise.resolve("already_claimed");
     recorded.push(input);
     db.ops_alerts.push({ event: input.event, safe_details: input.safeDetails, created_at: clock.toISOString() });
-    return Promise.resolve();
+    return Promise.resolve("claimed");
   },
 }));
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
@@ -151,6 +158,13 @@ describe("a texting studio refused only because the allowlist leaves it out rais
     expect(await remind()).toEqual(REFUSED);
     expect(await confirm()).toEqual(REFUSED);
     expect(recorded).toHaveLength(2);
+  });
+
+  it("Codex P2: concurrent refusals that all read no prior alert still raise exactly one; the losers send nothing", async () => {
+    const outcomes = await Promise.all([confirm(), remind(), confirm(), remind(), confirm()]);
+    expect(outcomes).toEqual(Array(5).fill(REFUSED));
+    expect(recorded).toHaveLength(1);
+    expect(db.ops_alerts).toHaveLength(1);
   });
 
   it("no alert when the studio has not reached the provider in the last 30 days (old, skipped, refused or claimed rows only)", async () => {
