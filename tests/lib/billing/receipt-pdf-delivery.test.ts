@@ -61,6 +61,10 @@ vi.mock("@/lib/email/send-appointment", () => ({
 
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
+    rpc: async (name: string, params: Record<string, unknown>) => {
+      h.stmts.push({ key: `rpc:${name}`, table: name, op: "rpc", payload: params, filters: [] });
+      return h.responses[`rpc:${name}`] ?? { data: null, error: null };
+    },
     from(table: string) {
       const st: Stmt = { key: "", table, op: "select", filters: [] };
       const q: Record<string, unknown> = {};
@@ -111,8 +115,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       };
       q.is = () => q;
       q.order = () => q;
-      q.limit = () => q;
-      q.overrideTypes = async () => settle();
       q.maybeSingle = async () => {
         // The re-read marker set by select() must survive a chained .eq(),
         // which returns the ORIGINAL builder. Without this the re-read falls
@@ -435,14 +437,20 @@ describe("recorded USD reaches the receipt sender's email and attached PDF", () 
 });
 
 describe("F32-04: a taxed card charge's emailed receipt and PDF carry the same tax rows as the in-app receipt", () => {
-  const SETTINGS = "5d0c6c1e-3f7a-4d8e-9b21-7a4c2e9f1b30";
-  const taxedAttempt = (overrides: Record<string, unknown> = {}) => ({
-    ...succeededAttempt(null),
-    appointment_id: null, visit_bill_id: null, receipt_bill: null,
-    tax_settings_id: SETTINGS, tax_date: "2026-08-14", subtotal_cents: 5310, tax_cents: 690,
-    receipt_settings: { id: SETTINGS, studio_id: STUDIO, registration_number: "123456789RT0001" },
+  const snapshot = (overrides: Record<string, unknown> = {}) => ({
+    v: "1", source: "charge_attempt", method: "card", currency: "cad", amount_paid_cents: 6000, waived_cents: null,
+    paid_at: "2026-08-14T10:00:00.000Z", tax_scope: "payment", bill: null, subtotal_cents: 5310, tax_cents: 690, tax_date: "2026-08-14",
+    tax_registration: "123456789RT0001", tax_lines: [{ label: "hst", rate_milli_pct: 13000, tax_cents: 690 }],
+    appointment_id: null, appointment_starts_at: null, service_name: null,
+    client_id: CLIENT, client_name: "A", client_preferred_name: null,
+    studio: { name: "Willow", legal_entity_name: null, address: null, postcare_contact_email: null, owner_email: "o@example.com", timezone: "America/Toronto" },
     ...overrides,
   });
+  const issue = (raw: Record<string, unknown>) => {
+    h.responses["rpc:issue_client_payment_receipt"] = {
+      data: [{ result: "issued", receipt_number: 7, snapshot: raw, current_state: "current", refunds: [] }], error: null,
+    };
+  };
   const send = async () => {
     await sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p" });
     const sent = h.sends[0] as unknown as Sent;
@@ -451,35 +459,45 @@ describe("F32-04: a taxed card charge's emailed receipt and PDF carry the same t
   const TAX_ROWS = ["Subtotal: $53.10 CAD", "Tax: $6.90 CAD", "HST (13%): $6.90 CAD", "Tax registration: 123456789RT0001"];
 
   it("lists subtotal, tax, the named tax line and the registration in the email and its PDF", async () => {
-    h.responses["payment_charge_attempts:select"] = { data: taxedAttempt(), error: null };
-    h.responses["sale_tax_lines:select"] = { data: [{ label: "hst", rate_milli_pct: 13000, tax_cents: 690 }], error: null };
+    issue(snapshot());
     const { sent, pdf } = await send();
     for (const row of TAX_ROWS) expect(sent.text).toContain(row);
-    for (const row of TAX_ROWS) expect(pdf).toContain(row.replace(": ", " "));
+    for (const row of TAX_ROWS) expect(pdf).toContain(row);
     expect(sent.text).toContain("The tax shown is from the original charge record.");
     expect(sent.text).not.toContain("It is not a tax invoice");
+    expect(h.stmts.find((s) => s.key === "rpc:issue_client_payment_receipt")?.payload).toEqual({
+      p_studio_id: STUDIO, p_client_id: CLIENT, p_source: "charge_attempt", p_payment_id: ATTEMPT,
+    });
   });
 
-  it("an untaxed charge's email and PDF text are unchanged when the tax columns are read but empty", async () => {
+  it("a charge on a visit bill shows the bill's total, subtotal and tax, as the in-app receipt does", async () => {
+    issue(snapshot({ tax_scope: "visit_bill", bill: { id: "bill-1", total_cents: 8800 }, subtotal_cents: 7788, tax_cents: 1012,
+      tax_lines: [{ label: "hst", rate_milli_pct: 13000, tax_cents: 1012 }] }));
+    const { sent } = await send();
+    for (const row of ["Original visit total: $88.00 CAD", "Visit subtotal: $77.88 CAD", "Visit tax: $10.12 CAD", "HST (13%): $10.12 CAD",
+      "Tax registration: 123456789RT0001"]) expect(sent.text).toContain(row);
+    expect(sent.text).toContain("Tax figures apply to the original visit bill as a whole.");
+  });
+
+  it("an untaxed charge's email and PDF text are unchanged by the frozen receipt", async () => {
     const before = await send();
     baseline();
-    h.responses["payment_charge_attempts:select"] = {
-      data: taxedAttempt({ tax_settings_id: null, tax_date: null, subtotal_cents: null, tax_cents: null, receipt_settings: null }), error: null,
-    };
+    issue(snapshot({ subtotal_cents: null, tax_cents: null, tax_date: null, tax_registration: null, tax_lines: [] }));
     const after = await send();
     expect(after.sent.subject).toBe(before.sent.subject);
     expect(after.sent.text).toBe(before.sent.text);
     expect(after.sent.html).toBe(before.sent.html);
     expect(after.pdf).toBe(before.pdf);
-    expect(h.stmts.map((s) => s.table)).not.toContain("sale_tax_lines");
   });
 
-  it("tax evidence that does not add up sends the receipt without tax rows rather than wrong ones", async () => {
-    h.responses["payment_charge_attempts:select"] = { data: taxedAttempt({ subtotal_cents: 5000 }), error: null };
-    h.responses["sale_tax_lines:select"] = { data: [{ label: "hst", rate_milli_pct: 13000, tax_cents: 690 }], error: null };
-    const { sent, pdf } = await send();
-    expect(sent.text).toContain("$60.00 CAD");
-    for (const row of TAX_ROWS) expect(sent.text).not.toContain(row);
-    expect(pdf).not.toContain("HST");
+  it("tax evidence that does not add up, or another client's receipt, sends the receipt without tax rows", async () => {
+    for (const raw of [snapshot({ subtotal_cents: 5000 }), snapshot({ client_id: "client-2" })]) {
+      baseline();
+      issue(raw);
+      const { sent, pdf } = await send();
+      expect(sent.text).toContain("$60.00 CAD");
+      for (const row of TAX_ROWS) expect(sent.text).not.toContain(row);
+      expect(pdf).not.toContain("HST");
+    }
   });
 });
