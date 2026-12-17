@@ -100,7 +100,7 @@ describe("invited users still get in (intended invite path intact)", () => {
     const team = readFileSync(
       path.resolve(
         __dirname,
-        "../../../app/(app)/settings/team/actions.ts",
+        "../../../lib/team/invitation-plan.ts",
       ),
       "utf8",
     );
