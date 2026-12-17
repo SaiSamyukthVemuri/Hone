@@ -257,7 +257,7 @@ describe("PR #174: FailedPanel (terminal in this PR)", () => {
   });
   it("names the next step computed by the parent rather than offering a retry here", () => {
     const block = blockFor("FailedPanel");
-    expect(block).toMatch(/\{nextStep\}/);
+    expect(block).toMatch(/\{nextStep && /);
   });
   it("does NOT render the Run charge button (failed is terminal in PR #173)", () => {
     const block = blockFor("FailedPanel");
