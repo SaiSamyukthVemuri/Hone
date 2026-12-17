@@ -226,7 +226,10 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       email: { status: studio.postcare_delivery_mode === "auto_on_complete" ? "on" : "off" },
       text: null,
       templateKey: null,
-      note: studio.postcare_delivery_mode === "auto_on_complete" ? null : "Automatic sending is off. Your team can still send it by hand.",
+      note:
+        studio.postcare_delivery_mode === "auto_on_complete"
+          ? "Studio default: sent automatically. A service set to manual waits for your team to send it."
+          : "Studio default: your team sends it. A service set to send postcare automatically still sends it on completion.",
       manage: { href: POSTCARE_HREF, label: "Change postcare" },
     },
   ];

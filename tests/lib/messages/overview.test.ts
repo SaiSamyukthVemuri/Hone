@@ -147,3 +147,16 @@ describe("Codex finding: moved email under text-with-email-fallback", () => {
     expect([...both.required, ...both.optional].find((r) => r.id === "appointment_rescheduled")!.email?.status).toBe("always");
   });
 });
+
+describe("Codex finding: postcare service overrides", () => {
+  const postcare = (mode: OverviewStudio["postcare_delivery_mode"]) =>
+    [...buildMessagesOverview({ ...defaults, postcare_delivery_mode: mode }).optional].find((r) => r.id === "postcare")!;
+
+  it("calls the manual setting the studio default and names the service override", () => {
+    expect(postcare("manual").note).toBe("Studio default: your team sends it. A service set to send postcare automatically still sends it on completion.");
+  });
+
+  it("calls the automatic setting the studio default and names the service override", () => {
+    expect(postcare("auto_on_complete").note).toBe("Studio default: sent automatically. A service set to manual waits for your team to send it.");
+  });
+});
