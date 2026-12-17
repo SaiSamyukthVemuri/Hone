@@ -78,8 +78,8 @@ const PATHS: Record<string, Path> = {
   "24-hour reminder": { key: "appointment_reminder", link: RESCHEDULE, run: async () => (await appt.send24hReminderToClient(reminder), last()) },
   "2-hour reminder": { key: "appointment_reminder", link: RESCHEDULE, run: async () => (await appt.send2hReminderToClient(reminder), last()) },
   "studio cancel": { key: "appointment_cancelled", link: null, run: async () => (await appt.sendCancellationEmail({ to: "client@harness.local", recipientName: "Jordan", clientName: "Jordan Sample", studio, serviceName: "Electrolysis", durationMinutes: 60, startsAt: start, actorName: "Avery", actorRole: "owner", reason: null, isClient: true, appointmentId: APPT_ID }), last()) },
-  "intake reminder": { key: "intake_reminder", link: INTAKE, run: async () => (await appt.sendIntakeReminderToClient({ studioId: STUDIO_ID, kind: "24h", clientEmail: "client@harness.local", studioName: "Sample Studio", startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery", timezone: "America/Toronto", intakeUrl: INTAKE, appointmentId: APPT_ID }), last()) },
-  "intake request": { key: "intake_request", link: INTAKE, run: async () => (await appt.sendIntakeUpdateRequestToClient({ studioId: STUDIO_ID, clientEmail: "client@harness.local", studioName: "Sample Studio", intakeUrl: INTAKE, intakeId: "33333333-3333-4333-8333-333333333333" }), last()) },
+  "intake reminder": { key: "intake_reminder", link: INTAKE, run: async () => (await appt.sendIntakeReminderToClient({ studioId: STUDIO_ID, kind: "24h", clientEmail: "client@harness.local", studioName: "Sample Studio", studioContact: sendStudioContact(studio), startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery", timezone: "America/Toronto", intakeUrl: INTAKE, appointmentId: APPT_ID }), last()) },
+  "intake request": { key: "intake_request", link: INTAKE, run: async () => (await appt.sendIntakeUpdateRequestToClient({ studioId: STUDIO_ID, clientEmail: "client@harness.local", studioName: "Sample Studio", studioContact: sendStudioContact(studio), intakeUrl: INTAKE, intakeId: "33333333-3333-4333-8333-333333333333" }), last()) },
   "missed appointment": { key: "appointment_missed", link: null, run: async () => (await appt.sendNoShowFollowupToClient({ clientName: "Jordan Sample", clientEmail: "client@harness.local", studio, rebookUrl: `${ORIGIN}/book/sample-studio`, appointmentId: APPT_ID }), last()) },
   "staff move": { key: "appointment_rescheduled", link: null, run: async () => (expect(await notifyAppointmentMoved(createAdminClient() as never, { appointmentId: APPT_ID, studioId: STUDIO_ID, appOrigin: ORIGIN, resultKind: "moved" })).toBe("sent"), last()) },
   "waitlist invitation": {
@@ -189,7 +189,7 @@ describe("published templates carry the real facts of each path", () => {
 
   it("an intake reminder states the real end time and length", async () => {
     publishWith("intake_reminder", "Length: ", ["appointment.duration"]);
-    await appt.sendIntakeReminderToClient({ studioId: STUDIO_ID, kind: "24h", clientEmail: "client@harness.local", studioName: "Sample Studio", startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery", timezone: "America/Toronto", intakeUrl: INTAKE, appointmentId: APPT_ID });
+    await appt.sendIntakeReminderToClient({ studioId: STUDIO_ID, kind: "24h", clientEmail: "client@harness.local", studioName: "Sample Studio", studioContact: sendStudioContact(studio), startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery", timezone: "America/Toronto", intakeUrl: INTAKE, appointmentId: APPT_ID });
     expect(last().text).toMatch(/Length: (60 minutes|1 hour)/);
     expect(last().text).not.toContain("0 minutes");
   });
@@ -203,7 +203,7 @@ describe("published templates carry the real facts of each path", () => {
     publishWith("intake_reminder", "Where: ", ["studio.address"]);
     await appt.sendIntakeReminderToClient({ ...reminder, studioContact: sendStudioContact(studio) });
     expect(last().text).toContain(`Where: ${ADDRESS}`);
-    await appt.sendIntakeReminderToClient({ ...reminder, studioContact: sendStudioContact({ ...studio, address_visibility: "booking_page" }) });
+    await appt.sendIntakeReminderToClient({ ...reminder, studioContact: sendStudioContact({ ...(studio as object), address_visibility: "booking_page" }) });
     expect(last().text).not.toContain(ADDRESS);
   });
 

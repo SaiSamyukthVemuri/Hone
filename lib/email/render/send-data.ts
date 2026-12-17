@@ -12,6 +12,21 @@ export type SendStudio = {
   postcare_contact_email?: string | null;
 };
 
+export type SendStudioContact = Pick<SendStudio, "address" | "address_visibility" | "owner_email" | "postcare_contact_email">;
+
+function optionalText(v: unknown): string | null {
+  return typeof v === "string" ? v : null;
+}
+
+export function sendStudioContact(row: { address?: unknown; address_visibility?: unknown; owner_email?: unknown; postcare_contact_email?: unknown }): SendStudioContact {
+  return {
+    address: optionalText(row.address),
+    address_visibility: row.address_visibility,
+    owner_email: optionalText(row.owner_email),
+    postcare_contact_email: optionalText(row.postcare_contact_email),
+  };
+}
+
 export type SendAppointment = {
   startsAt: Date;
   endsAt: Date;

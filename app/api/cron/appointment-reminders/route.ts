@@ -14,6 +14,7 @@ import {
   type ClaimableEmailType,
   type EmailSendResult,
 } from "@/lib/email/send-appointment";
+import { sendStudioContact } from "@/lib/email/render/send-data";
 import {
   generateIntakeLinkUrl,
   stampIntakeLinkIssued,
@@ -417,6 +418,7 @@ async function sendReminderPass(opts: {
       appointmentId: appt.id,
       clientEmail: appt.client.email,
       studioName: appt.studio.name,
+      studioContact: sendStudioContact(appt.studio),
       startsAt: new Date(appt.starts_at),
       endsAt: new Date(appt.ends_at),
       durationMinutes: appt.duration_minutes,

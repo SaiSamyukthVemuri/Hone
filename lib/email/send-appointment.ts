@@ -41,7 +41,7 @@ import {
 } from "@/lib/email/templates/intake-reminder";
 import { buildIcs } from "@/lib/booking/ical";
 import { resolveClientEmail, startSnapshotRead } from "@/lib/email/render/send-resolver";
-import { clientEmailData, type SendAppointment } from "@/lib/email/render/send-data";
+import { clientEmailData, type SendAppointment, type SendStudioContact } from "@/lib/email/render/send-data";
 import {
   clientSelfServicePolicyFromStudio,
   studioManagesAppointments,
@@ -704,6 +704,7 @@ export async function sendIntakeReminderToClient(p: {
   kind: IntakeReminderKind;
   clientEmail: string;
   studioName: string;
+  studioContact: SendStudioContact;
   startsAt: Date;
   endsAt: Date;
   durationMinutes: number;
@@ -732,7 +733,7 @@ export async function sendIntakeReminderToClient(p: {
         fallback: fallbackEmail,
         subjectReference: bookingReference,
         data: () => clientEmailData({
-          studio: { name: p.studioName, timezone: p.timezone },
+          studio: { ...p.studioContact, name: p.studioName, timezone: p.timezone },
           clientName: null,
           appointment: { startsAt: p.startsAt, endsAt: p.endsAt, durationMinutes: p.durationMinutes, serviceName: p.serviceName, practitionerName: p.practitionerName },
           intakeOutstanding: true,
@@ -836,6 +837,7 @@ export async function sendIntakeUpdateRequestToClient(params: {
   studioId?: string;
   clientEmail: string;
   studioName: string;
+  studioContact: SendStudioContact;
   intakeUrl: string;
   intakeId: string;
 }): Promise<EmailSendResult> {
@@ -854,7 +856,7 @@ export async function sendIntakeUpdateRequestToClient(params: {
         templateKey: "intake_request",
         fallback: fallbackEmail,
         subjectReference: intakeReference,
-        data: () => clientEmailData({ studio: { name: params.studioName, timezone: "UTC" }, clientName: null, actions: { completeIntake: params.intakeUrl } }),
+        data: () => clientEmailData({ studio: { ...params.studioContact, name: params.studioName, timezone: "UTC" }, clientName: null, actions: { completeIntake: params.intakeUrl } }),
       })
     : fallbackEmail;
   return sendEmailSafely({ studioIdentity: { displayName: params.studioName, replyTo: null }, to: params.clientEmail, subject, html, text });
