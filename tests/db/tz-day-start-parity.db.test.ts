@@ -22,7 +22,7 @@ describe("Postgres and localDayStartUtc agree on day boundaries", () => {
     for (let d = "2026-01-01"; d < "2028-01-01"; d = addDays(d, 1)) days.push(d);
     for (const tz of zones) {
       const { rows } = await adminQuery(
-        `select d::text as day, to_char((d::timestamp at time zone $1) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.000"Z"') as u
+        `select d::date::text as day, to_char((d::date::timestamp at time zone $1) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.000"Z"') as u
            from generate_series('2026-01-01'::date, '2027-12-31'::date, interval '1 day') d`,
         [tz],
       );
