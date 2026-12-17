@@ -1,4 +1,5 @@
 import type { ActionKey, FieldKey, Inline, RichText, Section, SectionKind, TemplateContent } from "./types";
+import type { SampleKind } from "./sample-data";
 
 const t = (text: string): Inline => ({ type: "text", text });
 const f = (key: FieldKey): Inline => ({ type: "field", key });
@@ -15,6 +16,7 @@ export type TemplateDefinition = {
   key: TemplateKey;
   label: string;
   group: "Booking" | "Waitlist" | "Forms" | "Portal";
+  sample: SampleKind;
   description: string;
   trigger: string;
   requirement: "required" | "optional";
@@ -122,6 +124,7 @@ function missedSections(): Section[] {
 export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   booking_confirmation: {
     key: "booking_confirmation",
+    sample: "booking",
     trigger: "When an appointment is booked",
     requirement: "optional",
     label: "Booking confirmation",
@@ -138,6 +141,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   },
   appointment_reminder: {
     key: "appointment_reminder",
+    sample: "booking",
     trigger: "Before each appointment, on the studio's reminder schedule",
     requirement: "optional",
     label: "Appointment reminder",
@@ -154,6 +158,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   },
   appointment_rescheduled: {
     key: "appointment_rescheduled",
+    sample: "booking",
     trigger: "When an appointment moves to a new time",
     requirement: "required",
     label: "Appointment moved",
@@ -170,11 +175,12 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   },
   appointment_cancelled: {
     key: "appointment_cancelled",
+    sample: "booking",
     trigger: "When the studio cancels an appointment",
     requirement: "required",
     label: "Appointment cancelled",
     group: "Booking",
-    description: "Sent when an appointment is cancelled, by the client or by your studio.",
+    description: "Sent when your studio cancels an appointment.",
     fields: APPOINTMENT_FIELDS,
     actions: ["bookAgain", "managePreferences"],
     removableSections: REMOVABLE,
@@ -186,6 +192,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   },
   appointment_missed: {
     key: "appointment_missed",
+    sample: "booking",
     trigger: "When staff mark an appointment as a no-show",
     requirement: "optional",
     label: "Missed appointment",
@@ -202,6 +209,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   },
   waitlist_invitation: {
     key: "waitlist_invitation",
+    sample: "waitlist",
     trigger: "When an opening is offered to someone on the waitlist",
     requirement: "required",
     label: "Waitlist opening",
@@ -226,6 +234,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   },
   waitlist_confirmation: {
     key: "waitlist_confirmation",
+    sample: "waitlist",
     trigger: "When a new client joins the waitlist",
     requirement: "required",
     label: "Waitlist confirmation",
@@ -247,6 +256,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   },
   intake_reminder: {
     key: "intake_reminder",
+    sample: "booking",
     trigger: "Before an appointment while the intake form is incomplete",
     requirement: "optional",
     label: "Intake form reminder",
@@ -269,6 +279,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   },
   intake_request: {
     key: "intake_request",
+    sample: "forms",
     trigger: "When staff ask a client to complete an updated intake form",
     requirement: "required",
     label: "Updated intake form request",
@@ -290,6 +301,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   },
   portal_message: {
     key: "portal_message",
+    sample: "portal",
     trigger: "When staff send a secure message in the client portal",
     requirement: "required",
     label: "New portal message",
