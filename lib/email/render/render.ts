@@ -137,6 +137,17 @@ function button(ctx: Ctx, href: string, label: string): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px 0;"><tr><td align="center" style="border-radius:${t.radius}; background:${t.button};"><a href="${escapeHtml(href)}" style="display:block; padding:14px 18px; font-family:${BODY_FONT}; font-size:16px; font-weight:700; line-height:1.2; color:${t.onButton}; text-decoration:none; text-align:center; border-radius:${t.radius};">${escapeHtml(label)} &rarr;</a></td></tr></table>`;
 }
 
+function consentFormsList(ctx: Ctx, forms: ReadonlyArray<{ title: string; updated: boolean }>): Out {
+  const updated = " (updated since you signed)";
+  const items = forms
+    .map((f) => `<li style="margin:0 0 4px 0;">${escapeHtml(f.title)}${f.updated ? escapeHtml(updated) : ""}</li>`)
+    .join("");
+  return {
+    html: `${P(ctx, "Consent forms to sign:", " margin-bottom:6px;")}<ul style="margin:0 0 14px 0; padding-left:20px; font-family:${BODY_FONT}; font-size:16px; line-height:1.55; color:${ctx.theme.text};">${items}</ul>`,
+    text: `Consent forms to sign:\n${forms.map((f) => `- ${f.title}${f.updated ? updated : ""}`).join("\n")}`,
+  };
+}
+
 function secondaryButton(ctx: Ctx, href: string, label: string): string {
   const t = ctx.theme;
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 8px 0;"><tr><td align="center" style="border-radius:${t.radius}; border:2px solid ${t.ink}; background:#FFFFFF;"><a href="${escapeHtml(href)}" style="display:block; padding:12px 18px; font-family:${BODY_FONT}; font-size:16px; font-weight:700; line-height:1.2; color:${t.ink}; text-decoration:none; text-align:center; border-radius:${t.radius};">${escapeHtml(label)}</a></td></tr></table>`;
@@ -228,11 +239,20 @@ function section(s: Section, ctx: Ctx): Out {
       return block(ctx, s.title, { html: P(ctx, escapeHtml(prep), " white-space:pre-line;"), text: prep });
     }
     case "formsOutstanding": {
-      const url = actionHref(data, "completeIntake");
-      if (!data.intakeOutstanding || !url) return EMPTY;
+      const intakeUrl = data.intakeOutstanding ? actionHref(data, "completeIntake") : null;
+      const consent = data.consentForms?.forms.length ? data.consentForms : null;
+      const consentUrl = consent ? actionHref(data, consent.link === "intake" ? "completeIntake" : "openPortal") : null;
+      const url = intakeUrl ?? consentUrl;
+      if (!url) return EMPTY;
       const label = plainInlines(s.label, data) ?? "Complete your forms";
       const body = rich(s.body, ctx);
-      return block(ctx, s.title, { html: `${body.html}${secondaryButton(ctx, url, label)}`, text: `${body.text}\n${label}: ${url}` });
+      const button = { html: secondaryButton(ctx, url, label), text: `${label}: ${url}` };
+      if (!consent || !consentUrl) return block(ctx, s.title, { html: `${body.html}${button.html}`, text: `${body.text}\n${button.text}` });
+      const list = consentFormsList(ctx, consent.forms);
+      const portalLine = consentUrl !== url
+        ? { html: P(ctx, link(ctx, consentUrl, "Sign these in your client portal")), text: `Sign these in your client portal: ${consentUrl}` }
+        : EMPTY;
+      return block(ctx, s.title, join([body, list, button, portalLine], "\n"));
     }
     case "policy": {
       const lines: string[] = [];

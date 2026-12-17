@@ -544,7 +544,7 @@ export function TemplateEditor(props: {
                   )}
                   {s.kind === "policy" && <p className="text-xs text-fg-muted">Your change deadline and any fee are added automatically from your cancellation settings.</p>}
                   {s.kind === "preparation" && <p className="text-xs text-fg-muted">Shows the preparation notes for the booked service, when it has some.</p>}
-                  {s.kind === "formsOutstanding" && <p className="text-xs text-fg-muted">Shows only when the client still has forms to complete.</p>}
+                  {s.kind === "formsOutstanding" && <p className="text-xs text-fg-muted">Shows only when the client still has forms to complete, including consent forms to sign.</p>}
                 </li>
               ))}
             </ol>
