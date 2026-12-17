@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Breadcrumb, Event, SpanJSON } from "@sentry/nextjs";
+import type { Breadcrumb, Event } from "@sentry/nextjs";
 import { htmlTreeAsString } from "@sentry/browser-utils";
 import { scrubBreadcrumb, scrubSpan, scrubTransactionEvent } from "@/lib/observability/sentry-scrub";
 
@@ -114,7 +114,7 @@ describe("interaction and web-vital spans lose attribute values", () => {
       op: "ui.interaction.click",
       description: sdkTarget(pinButton),
       data: { "sentry.op": "ui.interaction.click", "cls.source.1": sdkTarget(pinButton) },
-    } as SpanJSON);
+    });
     expect(JSON.stringify(span)).not.toMatch(LEAK);
     expect(span.description).toContain("[aria-label]");
   });
@@ -127,7 +127,7 @@ describe("interaction and web-vital spans lose attribute values", () => {
       op: "db",
       description: 'select "id" from "public"."services"',
       data: {},
-    } as SpanJSON);
+    });
     expect(span.description).toBe('select "id" from "public"."services"');
   });
 

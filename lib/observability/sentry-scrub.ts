@@ -1,4 +1,4 @@
-import type { Breadcrumb, ErrorEvent, Event, SpanJSON } from "@sentry/nextjs";
+import type { Breadcrumb, ErrorEvent, Event } from "@sentry/nextjs";
 import { canonicalizeTokenPaths } from "@/lib/security/token-routes";
 
 const REDACTED = "[Redacted]";
@@ -451,7 +451,7 @@ function scrubSpanFields(s: Record<string, unknown>): void {
   }
 }
 
-export function scrubSpan<T extends SpanJSON>(span: T): T {
+export function scrubSpan<T extends { description?: string; data?: object }>(span: T): T {
   scrubSpanFields(span as unknown as Record<string, unknown>);
   return sweepRecordIds(span);
 }
