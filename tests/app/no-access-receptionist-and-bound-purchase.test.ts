@@ -310,4 +310,10 @@ describe("with public signup off and a buyer list", () => {
     vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", list);
     expect(await render({ plan: "solo" })).toBe(today);
   });
+
+  it("with only the billing runtime flag on, a buyer sees today's invite-only page unchanged", async () => {
+    const today = await offToday();
+    vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+    expect(await render({ plan: "solo" })).toBe(today);
+  });
 });

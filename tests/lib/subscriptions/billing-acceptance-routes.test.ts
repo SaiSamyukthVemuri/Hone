@@ -56,6 +56,28 @@ describe("with public signup off and a buyer list set", () => {
   });
 });
 
+describe("kill switch pulled with paid studios present: list unset, public signup off, billing runtime flag on", () => {
+  beforeEach(() => {
+    delete process.env[LIST];
+    vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+  });
+
+  it("the billing webhook still processes (signature checked), not 404", async () => {
+    expect((await webhook(hook())).status).toBe(400);
+  });
+
+  it("the subscription-changes cron still runs", async () => {
+    expect((await changes(cron("http://localhost/api/cron/subscription-changes"))).status).toBe(204);
+    expect(h.change).toHaveBeenCalled();
+  });
+
+  it("the subscription-emails cron still drains", async () => {
+    expect(await (await emails(cron("http://localhost/api/cron/subscription-emails"))).json())
+      .toEqual({ enabled: false, alerts: 0, welcomes: 0 });
+    expect(h.rpc.mock.calls.map((call) => call[0])).toEqual(["claim_hone_paid_signup_alert"]);
+  });
+});
+
 describe.each([
   ["unset", undefined],
   ["empty", ""],

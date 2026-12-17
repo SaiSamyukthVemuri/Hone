@@ -330,3 +330,18 @@ it("works with public signup off and a buyer list set, and the kill switch turns
     expect(h.portal).not.toHaveBeenCalled();
   }
 });
+
+it("keeps working for a paid studio after the list is unset while the billing runtime flag stays on", async () => {
+  vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false");
+  vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "");
+  vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+  expect((await nav("owner")).items.map(i => i.label)).toEqual(["Subscription"]);
+  expect(await page()).toContain("Payment overdue");
+  await expect(openOwnerBilling(studio.id)).rejects.toThrow("redirect https://billing.stripe.com/");
+  vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "");
+  h.portal.mockClear();
+  expect(await nav("owner")).toEqual({ items: [], reachable: [] });
+  await expect(page()).rejects.toThrow("404");
+  await expect(openOwnerBilling(studio.id)).rejects.toThrow("redirect /settings");
+  expect(h.portal).not.toHaveBeenCalled();
+});

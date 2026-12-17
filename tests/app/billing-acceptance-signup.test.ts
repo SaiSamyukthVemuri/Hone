@@ -28,6 +28,7 @@ vi.mock("next/navigation", () => ({
 
 import { confirmOwnerCode, startOwnerSignIn } from "@/app/signup/actions";
 import SignupPage from "@/app/signup/page";
+import { INVITE_ONLY_MESSAGE } from "@/lib/auth/invite-only-copy";
 
 const LIST = "HONE_BILLING_ACCEPTANCE_EMAILS";
 const FLAG = "HONE_SELF_SERVE_CHECKOUT_ENABLED";
@@ -60,7 +61,6 @@ describe("sign-in actions", () => {
   });
 
   it.each([
-    ["an unlisted email", buyer, "other@example.test"],
     ["an empty list", "", buyer],
     ["a malformed list", buyer + ",*", buyer],
     ["an unset list (kill switch)", undefined, buyer],
@@ -70,6 +70,23 @@ describe("sign-in actions", () => {
     expect(await startOwnerSignIn("solo", email)).toEqual(unavailable);
     expect(await startOwnerSignIn("signin", email)).toEqual(unavailable);
     expect(await confirmOwnerCode("solo", email, "123456")).toEqual(unavailable);
+    expect(h.createClient).not.toHaveBeenCalled();
+  });
+
+  it("show an unlisted email today's invite-only copy while the list is set, and send no code", async () => {
+    const inviteOnly = { ok: false, error: INVITE_ONLY_MESSAGE };
+    expect(INVITE_ONLY_MESSAGE).toMatch(/^Hone is currently invite-only/);
+    expect(await startOwnerSignIn("solo", "other@example.test")).toEqual(inviteOnly);
+    expect(await startOwnerSignIn("signin", "other@example.test")).toEqual(inviteOnly);
+    expect(await confirmOwnerCode("solo", "other@example.test", "123456")).toEqual(inviteOnly);
+    expect(h.createClient).not.toHaveBeenCalled();
+  });
+
+  it("refuse everyone, with today's generic answer, when only the billing runtime flag is on", async () => {
+    delete process.env[LIST];
+    vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+    expect(await startOwnerSignIn("solo", buyer)).toEqual(unavailable);
+    expect(await confirmOwnerCode("solo", buyer, "123456")).toEqual(unavailable);
     expect(h.createClient).not.toHaveBeenCalled();
   });
 
@@ -103,9 +120,11 @@ describe("the /signup page", () => {
     await expect(page()).rejects.toThrow("404");
   });
 
-  it.each([["empty", ""], ["malformed", "*"], ["unset", undefined]])("is a 404 when the list is %s", async (_label, list) => {
+  it.each([["empty", ""], ["malformed", "*"], ["unset", undefined]])("is a 404 when the list is %s, even with the billing runtime flag on", async (_label, list) => {
     if (list === undefined) delete process.env[LIST];
     else vi.stubEnv(LIST, list);
+    await expect(page()).rejects.toThrow("404");
+    vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
     await expect(page()).rejects.toThrow("404");
   });
 });

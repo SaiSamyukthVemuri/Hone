@@ -108,6 +108,33 @@ describe("billingRuntimeEnabled", () => {
   });
 });
 
+describe("HONE_BILLING_RUNTIME_ENABLED (billing stays live for paid studios)", () => {
+  const RUNTIME = "HONE_BILLING_RUNTIME_ENABLED";
+
+  it("keeps billing running with the list unset and public signup off, and refuses every checkout", () => {
+    const env = { [RUNTIME]: "true" };
+    expect(billingRuntimeEnabled(env)).toBe(true);
+    expect(checkoutAllowedFor(env, buyer)).toBe(false);
+    expect(checkoutAllowedFor({ ...env, [LIST]: "" }, buyer)).toBe(false);
+    expect(isSelfServeCheckoutEnabled(env)).toBe(false);
+    expect(getPlanChoices(env)).toEqual([]);
+  });
+
+  it("is on only for exactly \"true\"", () => {
+    for (const value of ["", "TRUE", "1", "yes", " true"]) expect(billingRuntimeEnabled({ [RUNTIME]: value })).toBe(false);
+  });
+
+  it("behaves like the public flag in every environment, Preview included", () => {
+    expect(billingRuntimeEnabled({ [RUNTIME]: "true", VERCEL_ENV: "preview" })).toBe(true);
+  });
+
+  it("with all three off, every gate is off exactly as today", () => {
+    const env = { [FLAG]: undefined, [LIST]: undefined, [RUNTIME]: undefined };
+    expect([billingRuntimeEnabled(env), checkoutAllowedFor(env, buyer), isSelfServeCheckoutEnabled(env)])
+      .toEqual([false, false, false]);
+  });
+});
+
 describe("public pages read only the public flag", () => {
   it("the list alone opens no public plan choice", () => {
     expect(isSelfServeCheckoutEnabled({ [LIST]: buyer })).toBe(false);
@@ -125,7 +152,7 @@ describe("public pages read only the public flag", () => {
     ];
     for (const file of PUBLIC) {
       const src = readFileSync(path.join(ROOT, file), "utf8");
-      expect(src, file).not.toMatch(/billingRuntimeEnabled|checkoutAllowedFor|HONE_BILLING_ACCEPTANCE_EMAILS/);
+      expect(src, file).not.toMatch(/billingRuntimeEnabled|checkoutAllowedFor|HONE_BILLING_ACCEPTANCE_EMAILS|HONE_BILLING_RUNTIME_ENABLED/);
     }
     expect(readFileSync(path.join(ROOT, "lib/subscriptions/plan-selection.ts"), "utf8")).toMatch(/isSelfServeCheckoutEnabled\(env\)/);
   });

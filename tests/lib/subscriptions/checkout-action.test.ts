@@ -655,6 +655,16 @@ describe("with public signup off and a buyer list", () => {
     expect(stripe.calls.createCheckoutSession).toHaveLength(0);
   });
 
+  it("with only the billing runtime flag on, every buyer is refused before any claim", async () => {
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "");
+    vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+    const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+    hooks.billing.mockReturnValue(stripe);
+    await expect(submit()).rejects.toThrow(/^redirect \/no-access$/);
+    expect(hooks.rpc).not.toHaveBeenCalled();
+    expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+  });
+
   it("an unconfirmed listed email is refused", async () => {
     vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", user.email);
     hooks.user.mockResolvedValue({ data: { user: { ...user, email_confirmed_at: null } } });
