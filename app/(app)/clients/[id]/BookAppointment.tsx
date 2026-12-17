@@ -13,7 +13,9 @@ import {
   type EligiblePractitioner,
 } from "./booking-actions";
 import { bookAppointmentForClientAction } from "../../calendar/actions";
-import { utcInstantFromLocal } from "@/lib/booking/tz";
+import { localDateString, localTimeString } from "@/lib/booking/tz";
+import { appointmentStartFromLocal } from "@/lib/booking/local-time-policy";
+import { LocalTimeProblem } from "@/components/booking/LocalTimeProblem";
 
 type Slot = { start: string; end: string; startLabel: string };
 
@@ -61,7 +63,11 @@ export function BookAppointment({
   const [overrideEnabled, setOverrideEnabled] = useState(false);
   const [overrideTime, setOverrideTime] = useState("");
   const [overrideConfirmed, setOverrideConfirmed] = useState(false);
-  const overrideTimeValid = OVERRIDE_TIME_RE.test(overrideTime);
+  const [overrideOccurrence, setOverrideOccurrence] = useState<string | null>(null);
+  const overrideChoice = OVERRIDE_TIME_RE.test(overrideTime)
+    ? appointmentStartFromLocal(date, overrideTime, timezone, "12h", overrideOccurrence)
+    : null;
+  const overrideTimeValid = overrideChoice?.ok === true;
 
   const showSelector = isOwner;
   const [eligible, setEligible] = useState<EligiblePractitioner[]>([]);
@@ -179,8 +185,8 @@ export function BookAppointment({
     fd.set("notes", notes);
     if (showSelector && target) fd.set("practitioner_id", target);
     if (overrideActive) {
-      const utc = utcInstantFromLocal(date, overrideTime, timezone);
-      fd.set("starts_at", utc.toISOString());
+      if (!overrideChoice?.ok) return;
+      fd.set("starts_at", overrideChoice.instant.toISOString());
       fd.set("allow_outside_availability", "true");
     } else {
       if (!pickedSlot) return;
@@ -366,10 +372,23 @@ export function BookAppointment({
                 <input
                   type="time"
                   value={overrideTime}
-                  onChange={(e) => setOverrideTime(e.target.value)}
+                  onChange={(e) => { setOverrideTime(e.target.value); setOverrideOccurrence(null); }}
                   className="min-h-[44px] max-w-[10rem] rounded-md border border-neutral-300 bg-white px-3 py-2 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
                 />
               </label>
+              {overrideChoice && !overrideChoice.ok && (
+                <LocalTimeProblem
+                  problem={overrideChoice}
+                  onPick={(option) => {
+                    if (overrideChoice.reason === "ambiguous") setOverrideOccurrence(option.instant);
+                    else {
+                      const at = new Date(option.instant);
+                      setOverrideTime(localTimeString(at, timezone));
+                      setDate(localDateString(at, timezone));
+                    }
+                  }}
+                />
+              )}
               <label className="flex items-center gap-2 text-xs">
                 <input
                   type="checkbox"

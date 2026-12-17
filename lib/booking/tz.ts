@@ -47,6 +47,25 @@ export function utcInstantFromLocal(
   return new Date(corrected);
 }
 
+export type LocalTimeResolution =
+  | { kind: "exact"; instant: Date }
+  | { kind: "ambiguous"; earlier: Date; later: Date }
+  | { kind: "skipped"; earlier: Date; later: Date };
+
+// Constraint: daylight saving policy (Dec 2026): a skipped time has no instant, a repeated one needs a choice.
+export function resolveLocalTime(localDate: string, localTime: string, tz: string): LocalTimeResolution {
+  const naive = Date.parse(`${localDate}T${localTime}:00.000Z`);
+  const before = tzOffsetMinutes(new Date(naive - 86_400_000), tz);
+  const after = tzOffsetMinutes(new Date(naive + 86_400_000), tz);
+  const hits = [...new Set([before, after, tzOffsetMinutes(new Date(naive), tz)])]
+    .map((o) => naive - o * 60_000)
+    .filter((ms) => localDateString(new Date(ms), tz) === localDate && localTimeString(new Date(ms), tz) === localTime)
+    .sort((a, b) => a - b);
+  if (hits.length === 1) return { kind: "exact", instant: new Date(hits[0]) };
+  if (hits.length > 1) return { kind: "ambiguous", earlier: new Date(hits[0]), later: new Date(hits[hits.length - 1]) };
+  return { kind: "skipped", earlier: new Date(naive - after * 60_000), later: new Date(naive - before * 60_000) };
+}
+
 export function localDateString(d: Date, tz: string): string {
   return dateFormatterFor(tz).format(d);
 }

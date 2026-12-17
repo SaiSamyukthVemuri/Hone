@@ -15,6 +15,7 @@ import {
   type TimeFormat,
 } from "@/lib/booking/tz";
 import { maxPublicBookingHorizonDays } from "@/lib/booking/horizon";
+import { blockRangeFromLocal } from "@/lib/booking/local-time-policy";
 import type { Practitioner, Studio } from "@/lib/types/database";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action-result";
@@ -660,10 +661,11 @@ function buildBlockUtcRange(
   startLocal: string,
   endLocal: string,
   tz: string,
-): { startsAt: string; endsAt: string } {
-  const start = utcInstantFromLocal(dateStr, startLocal, tz);
-  const end = utcInstantFromLocal(dateStr, endLocal, tz);
-  return { startsAt: start.toISOString(), endsAt: end.toISOString() };
+  format: TimeFormat,
+): { startsAt: string; endsAt: string } | { error: string } {
+  const range = blockRangeFromLocal(dateStr, startLocal, endLocal, tz, format);
+  if (!range.ok) return { error: range.error };
+  return { startsAt: range.startsAt.toISOString(), endsAt: range.endsAt.toISOString() };
 }
 
 function buildAllDayBlockUtcRange(
@@ -717,9 +719,11 @@ export async function createTimedBlockAction(
     return { ok: false, error: "Invalid category." };
   }
 
-  const { startsAt, endsAt } = allDay
+  const range = allDay
     ? buildAllDayBlockUtcRange(dateStr, studio.timezone)
-    : buildBlockUtcRange(dateStr, startLocal, endLocal, studio.timezone);
+    : buildBlockUtcRange(dateStr, startLocal, endLocal, studio.timezone, resolveTimeFormat(studio));
+  if ("error" in range) return { ok: false, error: range.error };
+  const { startsAt, endsAt } = range;
   if (new Date(endsAt).getTime() <= Date.now()) {
     return { ok: false, error: "Blocked time must end in the future." };
   }
@@ -797,9 +801,11 @@ export async function updateTimedBlockAction(
     return { ok: false, error: "Invalid category." };
   }
 
-  const { startsAt, endsAt } = allDay
+  const range = allDay
     ? buildAllDayBlockUtcRange(dateStr, studio.timezone)
-    : buildBlockUtcRange(dateStr, startLocal, endLocal, studio.timezone);
+    : buildBlockUtcRange(dateStr, startLocal, endLocal, studio.timezone, resolveTimeFormat(studio));
+  if ("error" in range) return { ok: false, error: range.error };
+  const { startsAt, endsAt } = range;
   if (new Date(endsAt).getTime() <= Date.now()) {
     return { ok: false, error: "Blocked time must end in the future." };
   }

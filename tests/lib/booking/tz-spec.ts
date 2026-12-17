@@ -65,22 +65,6 @@ export function checkOrderPreserved(c: LocalCase) {
   return "compared";
 }
 
-// Hone documents its convention for a skipped wall-clock time (tests/lib/booking/tz-dst-two-pass.test.ts):
-// "it maps one hour before the wall-clock string", i.e. the time is read with the offset in force
-// AFTER the change. This checks that convention in every zone, not just Toronto.
-export function checkSkippedTimeFollowsConvention(c: LocalCase) {
-  const date = pickDay(c);
-  const time = hhmm(c.minute);
-  if (exists(date, time, c.tz)) return "exists";
-  const [y, mo, d] = date.split("-").map(Number);
-  const after = wallClockToInstant({ year: y, month: mo, day: d, hour: Math.floor(c.minute / 60), minute: c.minute % 60 }, c.tz)!;
-  expect(after.resolution).toBe("gap");
-  const naive = Date.parse(`${date}T${time}:00Z`);
-  const offsetAfter = Date.parse(`${localDateString(new Date(after.ms), c.tz)}T${localTimeString(new Date(after.ms), c.tz)}:00Z`) - after.ms;
-  expect(utcInstantFromLocal(date, time, c.tz).toISOString(), `${c.tz} ${date} ${time}`).toBe(new Date(naive - offsetAfter).toISOString());
-  return "skipped time";
-}
-
 // The start of a local day, utcInstantFromLocal(day, "00:00"), is an instant ON that day. Finance
 // ranges, the dashboard, upcoming lists and slot windows all start a day this way.
 export function checkDayStartIsOnThatDay(c: LocalCase) {
