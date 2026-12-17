@@ -190,8 +190,10 @@ describe("0527 set_practitioner_active_locked: never silently orphan future appo
 // who has left, unless an active replacement is assigned in the same operation.
 describe("0527 revert_appointment_outcome: never restore a future appointment to an inactive practitioner", () => {
   const REASON = "Cancelled by mistake, client still coming";
-  const terminal = async (target: string, startsSql: string, status: "cancelled" | "completed" | "no_show") => {
+  const at = (hhmm: string) => `'${T(hhmm)}'::timestamptz`;
+  const terminal = async (target: string, startsSql: string, status: "cancelled" | "completed" | "no_show", withService = false) => {
     const id = await insertRaw(target, startsSql, status);
+    if (withService) await adminQuery(`update public.appointments set service_id = $2 where id = $1`, [id, serviceId]);
     await seedHistoricalAppointmentAudit({
       appointmentId: id,
       actorType: "practitioner",
@@ -213,7 +215,7 @@ describe("0527 revert_appointment_outcome: never restore a future appointment to
   const audits = (id: string) => adminQuery(`select count(*)::int n from public.appointment_audit where appointment_id = $1`, [id]).then((r) => r.rows[0].n as number);
 
   it("refuses without a replacement and changes nothing", async () => {
-    const id = await terminal(P(1), "now() + interval '5 days'", "cancelled");
+    const id = await terminal(P(1), at("10:00"), "cancelled");
     expect(await remove(P(1))).toBe("ok");
     const before = [await snapshot(id), await audits(id)];
     expect(await revert5(id, "cancelled")).toBe("practitioner_inactive");
@@ -222,7 +224,7 @@ describe("0527 revert_appointment_outcome: never restore a future appointment to
   });
 
   it("restores onto an active replacement in the same operation, and the audit names both", async () => {
-    const id = await terminal(P(1), "now() + interval '5 days'", "cancelled");
+    const id = await terminal(P(1), at("10:00"), "cancelled");
     expect(await remove(P(1))).toBe("ok");
     expect(await revert6(id, "cancelled", P(2))).toBe("ok");
     const row = await apptRow(id);
@@ -237,9 +239,9 @@ describe("0527 revert_appointment_outcome: never restore a future appointment to
   });
 
   it("an inactive, unknown or other-studio replacement is refused", async () => {
-    const id = await terminal(P(1), "now() + interval '5 days'", "cancelled");
+    const id = await terminal(P(1), at("10:00"), "cancelled");
     expect(await remove(P(1))).toBe("ok");
-    const other = await terminal(P(2), "now() + interval '6 days'", "cancelled");
+    const other = await terminal(P(2), at("12:00"), "cancelled");
     expect(await revert6(other, "cancelled", null)).toBe("ok");
     expect(await revert6(id, "cancelled", P(1))).toBe("invalid_replacement");
     expect(await revert6(id, "cancelled", randomUUID())).toBe("invalid_replacement");
@@ -247,7 +249,7 @@ describe("0527 revert_appointment_outcome: never restore a future appointment to
   });
 
   it("a replacement is refused when none is needed, so restore is never a back-door reassign", async () => {
-    const id = await terminal(P(1), "now() + interval '5 days'", "cancelled");
+    const id = await terminal(P(1), at("10:00"), "cancelled");
     expect(await revert6(id, "cancelled", P(2))).toBe("replacement_not_needed");
     expect(await revert5(id, "cancelled")).toBe("ok");
     expect((await apptRow(id)).practitioner_id).toBe(P(1));
@@ -263,7 +265,7 @@ describe("0527 revert_appointment_outcome: never restore a future appointment to
   });
 
   it("a removal committed while the restore waits is seen: the restore is refused", async () => {
-    const id = await terminal(P(1), "now() + interval '5 days'", "cancelled");
+    const id = await terminal(P(1), at("10:00"), "cancelled");
     const c1 = new Client({ connectionString: resolveLocalDbUrl() });
     await c1.connect();
     try {
