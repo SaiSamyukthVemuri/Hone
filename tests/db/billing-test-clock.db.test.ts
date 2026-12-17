@@ -66,6 +66,7 @@ async function deliver(event: Stripe.Event) {
 async function setDefaultCard(customer: string, token: string) {
   const method = await stripe.paymentMethods.attach(token, { customer });
   await stripe.customers.update(customer, { invoice_settings: { default_payment_method: method.id } });
+  return method.id;
 }
 
 async function cycleInvoice(subscription: string) {
@@ -100,7 +101,7 @@ async function purchase() {
   )).rows[0];
   expect(row).toMatchObject({ state: "paid", subscription_id: sub.id, customer_id: customer.id });
   return {
-    user, attempt, clock: clock.id, customer: customer.id, sub: sub.id,
+    user, attempt, clock: clock.id, customer: customer.id, sub: sub.id, firstInvoice: sub.latest_invoice as string,
     studio: row.studio_id as string, owner: row.owner as string,
     periodEnd: sub.items.data[0].current_period_end,
   };
@@ -173,6 +174,39 @@ describe.skipIf(!ARMED)("billing webhook against real Stripe test clocks", () =>
     expect(profile.renews).toBeGreaterThan(f.periodEnd);
     const history = await client.billingInvoices(f.customer, f.sub);
     expect(history.rows.find((r) => r.id === invoice.id)).toMatchObject({ status: "paid", total: 4900, payable: false });
+  }, STEP_MS);
+
+  it("card change: the renewal charges the new default card, Hone records it paid, and billing history lists both invoices", async () => {
+    const f = await purchase();
+    // What the billing portal's "update payment method" does: attach the card and make it the customer's invoice default.
+    const card = await setDefaultCard(f.customer, "pm_card_mastercard");
+    const client = createBillingStripeClient(process.env);
+    expect((await client.billingProfile(f.customer, f.sub)).card).toMatchObject({ brand: "mastercard", last4: "4444" });
+
+    await advance(f.clock, f.periodEnd + 2 * HOUR);
+    const invoice = await cycleInvoice(f.sub);
+    expect(invoice.status).toBe("paid");
+    const payments = await stripe.invoicePayments.list({ invoice: invoice.id, status: "paid" });
+    expect(payments.data).toHaveLength(1);
+    const intent = await stripe.paymentIntents.retrieve(payments.data[0].payment.payment_intent as string, { expand: ["latest_charge"] });
+    expect(intent.payment_method).toBe(card);
+    expect((intent.latest_charge as Stripe.Charge).payment_method_details?.card).toMatchObject({ brand: "mastercard", last4: "4444" });
+
+    expect(await deliver(await eventFor("invoice.paid", invoice.id))).toBe(200);
+    const [row] = await renewalRow(invoice.id);
+    expect(row).toMatchObject({ attempt_id: f.attempt, paid: true, failed_at: null, former_subscription: null });
+    expect(row.settled_at).not.toBeNull();
+    expect(await notices(invoice.id)).toEqual(["receipt"]);
+    expect(await billingStatus(f)).toMatchObject({ status: "active", overdue: false, deadline: null, plan: "solo" });
+
+    // Hone's own billing-history read: newest first, both invoices paid at the Solo price, nothing left to pay.
+    const history = await client.billingInvoices(f.customer, f.sub);
+    expect(history.next).toBeNull();
+    expect(history.rows.map((r) => ({ id: r.id, status: r.status, total: r.total, currency: r.currency, payable: r.payable }))).toEqual([
+      { id: invoice.id, status: "paid", total: 4900, currency: invoice.currency, payable: false },
+      { id: f.firstInvoice, status: "paid", total: 4900, currency: invoice.currency, payable: false },
+    ]);
+    expect(history.rows[0].date).toBeGreaterThan(history.rows[1].date);
   }, STEP_MS);
 
   it("failed renewal: grace with a 168-hour deadline and an owner warning, then pause, then recovery", async () => {
