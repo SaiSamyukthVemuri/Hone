@@ -262,7 +262,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     category: "Settings",
     href: "/settings/studio/email",
     description: "Confirmation messages, 24-hour and 2-hour reminders, and no-show follow-ups",
-    keywords: ["reminder", "reminders", "sms", "text message", "texts", "messaging", "email notifications", "notification settings", "confirmation email", "24 hour reminder", "2 hour reminder", "no show follow up", "remind", "send confirmation emails when appointments are booked", "send confirmation emails", "email me when a new booking is created", "notify me of new bookings", "send 24 hour reminders", "send 2 hour reminders", "automatically mark no shows", "auto no show", "send follow up email to no shows", "no show follow up email", "show treatment time to clients in emails", "treatment time in emails"],
+    keywords: ["reminder", "reminders", "sms", "text message", "texts", "messaging", "email notifications", "notification settings", "confirmation email", "24 hour reminder", "2 hour reminder", "no show follow up", "remind", "send confirmation emails when appointments are booked", "send confirmation emails", "email me when a new booking is created", "notify me of new bookings", "send 24 hour reminders", "send 2 hour reminders", "automatically mark no shows", "auto no show", "send follow up email to no shows", "email clients who miss an appointment", "missed appointment email", "no show follow up email", "show treatment time to clients in emails", "treatment time in emails"],
     visibility: "owner",
     priority: 310,
   },

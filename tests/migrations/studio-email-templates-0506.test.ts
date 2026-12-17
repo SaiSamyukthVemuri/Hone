@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 // 0506: source contract. Behaviour is proved on a real database by tests/db/studio-email-templates.db.test.ts.
 const up = readFileSync("supabase/migrations/0506_studio_email_templates.sql", "utf8");
@@ -17,9 +16,6 @@ const OWNER_COMMANDS = [
 const INTERNAL = ["email_template_guard(uuid, text)", "email_branding_apply_draft(uuid, bigint, boolean)", "email_template_supersede_published(uuid, text, integer)", "guard_email_templates_activation()"];
 
 describe("0506 studio email templates", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0506")).toBe(true);
-  });
   it("orders its apply before the application and wraps both directions in a transaction", () => {
     expect(up.split("\n").slice(0, 3).join("\n")).toContain("-- ORDER: apply this BEFORE the application change ships");
     for (const sql of [up, down]) {

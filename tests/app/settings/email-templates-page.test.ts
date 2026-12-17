@@ -4,18 +4,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const queries = vi.hoisted(() => ({ requirePractitionerWithStudio: vi.fn() }));
 const send = vi.hoisted(() => ({ sendEmailSafely: vi.fn() }));
-const store = vi.hoisted(() => ({ loadStudioBranding: vi.fn(), loadTemplateState: vi.fn() }));
+const store = vi.hoisted(() => ({ loadStudioBranding: vi.fn(), loadTemplateState: vi.fn(), loadBrandingHistory: vi.fn(), getPractitionersForStudio: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: queries.requirePractitionerWithStudio,
   getCurrentPractitionerWithStudio: queries.requirePractitionerWithStudio,
+  getPractitionersForStudio: store.getPractitionersForStudio,
 }));
 vi.mock("@/lib/email/send-appointment", () => ({ sendEmailSafely: send.sendEmailSafely }));
 vi.mock("@/lib/email/templates-store", async (orig) => ({
   ...(await orig<typeof import("@/lib/email/templates-store")>()),
   loadStudioBranding: store.loadStudioBranding,
   loadTemplateState: store.loadTemplateState,
+  loadBrandingHistory: store.loadBrandingHistory,
 }));
 
 import Page from "@/app/(app)/settings/messages/email-templates/page";
@@ -42,6 +44,8 @@ beforeEach(() => {
   queries.requirePractitionerWithStudio.mockResolvedValue(owner);
   send.sendEmailSafely.mockResolvedValue({ ok: true });
   store.loadStudioBranding.mockResolvedValue({ revision: 0, branding: {}, logoPath: null });
+  store.loadBrandingHistory.mockResolvedValue([]);
+  store.getPractitionersForStudio.mockResolvedValue([{ user_id: "u-1", display_name: "Jordan Lee" }]);
   store.loadTemplateState.mockImplementation(async (_s: string, key: keyof typeof TEMPLATES) => ({
     templateKey: key,
     content: TEMPLATES[key].defaultContent(),
@@ -66,6 +70,42 @@ describe("Settings > Messages > Email templates", () => {
     expect(html).toContain("Sections and order");
     expect(html).toContain("Test emails are not set up on this site.");
     expect(send.sendEmailSafely).not.toHaveBeenCalled();
+  });
+
+  it("version history says who published each version and when, in the studio's zone, and never sends user ids", async () => {
+    store.loadTemplateState.mockImplementation(async (_s: string, key: keyof typeof TEMPLATES) => ({
+      templateKey: key,
+      content: TEMPLATES[key].defaultContent(),
+      override: null,
+      draftVersion: 0,
+      publishedVersion: 2,
+      publishedIsDefault: false,
+      unreadable: false,
+      history: [
+        { id: "v2", version: 2, state: "published", source: "revert", createdAt: "2026-12-16T18:00:00Z", publishedAt: "2026-12-16T19:05:00Z", authorId: "u-1" },
+        { id: "v1", version: 1, state: "superseded", source: "edit", createdAt: "2026-12-15T15:00:00Z", publishedAt: "2026-12-15T15:30:00Z", authorId: "u-gone" },
+      ],
+    }));
+    store.loadBrandingHistory.mockResolvedValue([{ revision: 3, publishedAt: "2026-12-16T19:05:00Z", authorId: "u-1" }]);
+    const html = renderToStaticMarkup((await resolve(await Page({ searchParams: Promise.resolve({}) }))) as ReactElement);
+    expect(html).toContain("An earlier version, brought back");
+    expect(html).toContain("Your edit");
+    expect(html, "version numbers have gaps, so they are never shown").not.toMatch(/Version \d/);
+    expect(html).toContain("Dec 16, 2026, 2:05 PM · Jordan Lee");
+    expect(html).toContain("Dec 15, 2026, 10:30 AM · A former team member");
+    expect(html).toContain("Current branding");
+    expect(html).toContain("In use");
+    expect(html).not.toContain("u-1");
+    expect(html).not.toContain("u-gone");
+  });
+
+  it("one grouped picker chooses the email and says what it is for, and that missed-appointment emails are not sent yet", async () => {
+    const html = renderToStaticMarkup((await resolve(await Page({ searchParams: Promise.resolve({ template: "appointment_missed" }) }))) as ReactElement);
+    expect(store.loadTemplateState).toHaveBeenCalledWith("s-1", "appointment_missed");
+    expect(html).toContain("Hone doesn&#x27;t send it yet");
+    expect(html).toContain('<label for="email-template-picker"');
+    for (const g of ["Booking", "Waitlist", "Forms", "Portal"]) expect(html).toContain(`<optgroup label="${g}">`);
+    expect(html).toMatch(/<option value="appointment_missed" selected="">Missed appointment<\/option>/);
   });
 
   it("an unknown template falls back to the reminder", async () => {

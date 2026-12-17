@@ -10,7 +10,7 @@ import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-n
 import { loadCommunicationName, loadCommunicationNameForAppointment } from "@/lib/clients/communication-name-loader";
 import { isMissingColumnError } from "@/lib/db/missing-column";
 import type { ClientIdentityFields } from "@/lib/clients/identity";
-import { isE2eFakeResendEnabled } from "./e2e-fake-resend";
+import { isE2eFakeResendEnabled, type MinimalEmailTransport } from "./e2e-fake-resend";
 import { safeLog } from "@/lib/logging/safe-log";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FROM_ADDRESS, getResendTransport } from "@/lib/email/client";
@@ -124,6 +124,18 @@ function classifyResendError(err: RawResendError): {
   return { error: "unknown", retryable: true };
 }
 
+function sendWithIdempotencyKey(
+  transport: MinimalEmailTransport,
+  payload: Parameters<MinimalEmailTransport["emails"]["send"]>[0],
+  idempotencyKey: string,
+): ReturnType<MinimalEmailTransport["emails"]["send"]> {
+  const send = transport.emails.send.bind(transport.emails) as (
+    p: typeof payload,
+    options: Readonly<{ idempotencyKey: string }>,
+  ) => ReturnType<MinimalEmailTransport["emails"]["send"]>;
+  return send(payload, { idempotencyKey });
+}
+
 export async function sendEmailSafely(opts: {
   to: string;
   subject: string;
@@ -132,6 +144,7 @@ export async function sendEmailSafely(opts: {
   icsContent?: string;
   attachments?: ReadonlyArray<{ filename: string; content: Buffer }>;
   studioIdentity?: StudioEmailIdentity;
+  idempotencyKey?: string;
 }): Promise<EmailSendResult> {
   const transport = getResendTransport();
   if (!transport) {
@@ -180,7 +193,9 @@ export async function sendEmailSafely(opts: {
   const timeout = setTimeout(() => controller.abort(), RESEND_TIMEOUT_MS);
 
   try {
-    const sendPromise = transport.emails.send(payload);
+    const sendPromise = opts.idempotencyKey
+      ? sendWithIdempotencyKey(transport, payload, opts.idempotencyKey)
+      : transport.emails.send(payload);
     const timeoutPromise = new Promise<never>((_, reject) => {
       controller.signal.addEventListener("abort", () =>
         reject(new Error("__timeout__")),
@@ -645,7 +660,14 @@ export async function sendNoShowFollowupToClient(params: {
     studioName: params.studio.name,
     rebookUrl: rebookUrlFor(params.studio, params.rebookUrl) ?? null,
   });
-  return sendEmailSafely({ studioIdentity: identityFor(params.studio), to: params.clientEmail, subject, html, text });
+  return sendEmailSafely({
+    studioIdentity: identityFor(params.studio),
+    to: params.clientEmail,
+    subject,
+    html,
+    text,
+    idempotencyKey: `no-show:${params.appointmentId}`,
+  });
 }
 
 export async function sendPostcareToClient(params: {

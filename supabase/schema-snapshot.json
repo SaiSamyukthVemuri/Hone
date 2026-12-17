@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 323,
-    "last": "0506_studio_email_templates.sql",
-    "sha256": "7f0e2d06c1e350f7f541b34c58e4f6952b4d80d4aaf6f2bd62eaed0c6d562a49"
+    "count": 324,
+    "last": "0511_aftercare_per_service_and_visit.sql",
+    "sha256": "7716be330980721c064fb6570834281c16a6678eeead955d54db8e1bfccb0003"
   },
   "public": {
     "tables": [
@@ -612,6 +612,7 @@
       "reject_payment_audit_mutation",
       "reject_payment_consents_mutation",
       "release_new_client_waitlist_entry",
+      "release_postcare_claim",
       "release_stripe_event_claim_with_error",
       "release_unpurchased_studio_sms_claim",
       "rematerialize_studio_reservations",
@@ -679,6 +680,7 @@
       "set_own_default_machine",
       "set_own_default_machine_frequency",
       "set_platform_rollout_mode",
+      "set_postcare_visit_override",
       "set_practitioner_active_locked",
       "set_receptionist_legal_name_access",
       "set_reservation_resource_key_default",

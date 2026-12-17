@@ -1,13 +1,12 @@
-import Link from "next/link";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
-import { isTemplateKey, TEMPLATE_KEYS, TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
+import { isTemplateKey, type TemplateKey } from "@/lib/email/render/registry";
 import { emailTestMode, maskRecipient, qaSamplesEnabled } from "@/lib/email/render/test-send";
 import { studioClientContactEmail } from "@/lib/email/studio-identity";
-import { loadStudioBranding, loadTemplateState, logoPublicUrl } from "@/lib/email/templates-store";
-import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { authorName, versionWhen } from "@/lib/email/render/history";
+import { loadBrandingHistory, loadStudioBranding, loadTemplateState, logoPublicUrl } from "@/lib/email/templates-store";
+import { getPractitionersForStudio, requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { OwnerOnlyNotice, SettingsViewHeading, STUDIO_WIDE_SCOPE } from "@/components/settings/view-heading";
-import { cx } from "@/components/ui/control-base";
 import { TemplateEditor } from "./TemplateEditor";
 
 export const metadata = { title: "Email templates" };
@@ -24,7 +23,21 @@ export default async function EmailTemplatesPage({ searchParams }: { searchParam
   const requested = Array.isArray(raw) ? raw[0] : raw;
   const templateKey: TemplateKey = isTemplateKey(requested) ? requested : "appointment_reminder";
 
-  const [branding, state] = await Promise.all([loadStudioBranding(studio.id), loadTemplateState(studio.id, templateKey)]);
+  const [branding, state, brandingVersions, team] = await Promise.all([
+    loadStudioBranding(studio.id),
+    loadTemplateState(studio.id, templateKey),
+    loadBrandingHistory(studio.id),
+    getPractitionersForStudio(studio.id),
+  ]);
+  const history = state.history.map((h) => ({
+    id: h.id,
+    version: h.version,
+    state: h.state,
+    source: h.source,
+    when: versionWhen(h.publishedAt ?? h.createdAt, studio.timezone),
+    by: authorName(h.authorId, team),
+  }));
+  const brandingHistory = brandingVersions.map((b) => ({ revision: b.revision, when: versionWhen(b.publishedAt, studio.timezone), by: authorName(b.authorId, team) }));
   const origin = getRequiredAppOrigin();
   const mode = emailTestMode(origin, process.env);
 
@@ -35,28 +48,18 @@ export default async function EmailTemplatesPage({ searchParams }: { searchParam
         nothing you publish here is sent yet.
       </SettingsViewHeading>
 
-      <nav aria-label="Email" className="flex flex-wrap gap-2">
-        {TEMPLATE_KEYS.map((k) => (
-          <Link
-            key={k}
-            href={`${PATH}?template=${k}`}
-            aria-current={k === templateKey ? "page" : undefined}
-            className={cx("rounded-full border px-3 py-1.5 text-sm", k === templateKey ? "border-fg bg-fg text-surface" : "border-line hover:border-line-strong")}
-          >
-            {TEMPLATES[k].label}
-          </Link>
-        ))}
-      </nav>
 
       <TemplateEditor
         key={`${templateKey}:${state.draftVersion}:${state.publishedVersion}:${branding.revision}`}
         templateKey={templateKey}
+        path={PATH}
         initialContent={state.content}
         draftVersion={state.draftVersion}
         publishedVersion={state.publishedVersion}
         publishedIsDefault={state.publishedIsDefault}
         unreadable={state.unreadable}
-        history={state.history}
+        history={history}
+        brandingHistory={brandingHistory}
         brandingRevision={branding.revision}
         brandingHasDraft={branding.hasDraft}
         initialBranding={branding.branding}
