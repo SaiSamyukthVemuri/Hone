@@ -121,6 +121,11 @@ export type PolicyFacts = {
   noShowFee: string | null;
 };
 
+export type ConsentFormsOutstanding = {
+  link: "intake" | "portal";
+  forms: ReadonlyArray<{ title: string; updated: boolean }>;
+};
+
 export type EmailData = {
   client: { firstName: string | null; fullName: string | null };
   appointment: AppointmentFacts | null;
@@ -128,6 +133,7 @@ export type EmailData = {
   policy: PolicyFacts | null;
   preparation: string | null;
   intakeOutstanding: boolean;
+  consentForms?: ConsentFormsOutstanding | null;
   bookingReference: string | null;
   actions: Partial<Record<ActionKey, string>>;
   test: boolean;

@@ -1,5 +1,5 @@
 import { googleCalendarUrl } from "./calendar-links";
-import type { BrandingOverrides, EmailData, StudioFacts } from "./types";
+import type { BrandingOverrides, ConsentFormsOutstanding, EmailData, StudioFacts } from "./types";
 
 export const SAMPLE_SCENARIO_KEYS = ["default", "botanical", "multi", "us", "canada", "missing"] as const;
 export type SampleScenarioKey = (typeof SAMPLE_SCENARIO_KEYS)[number];
@@ -28,6 +28,7 @@ export function sampleEmailData(input: {
   preparation: string | null;
   intake: boolean;
   portal: boolean;
+  consent?: ConsentFormsOutstanding | null;
 }): EmailData {
   const startsAt = at(input.now, 2, 14, input.tz);
   const endsAt = new Date(startsAt.getTime() + input.minutes * 60_000);
@@ -46,6 +47,7 @@ export function sampleEmailData(input: {
     policy: input.policy,
     preparation: input.preparation,
     intakeOutstanding: input.intake,
+    consentForms: input.consent ?? null,
     bookingReference: "HN-7Q4K2",
     actions: {
       manage: SAMPLE_LINK,
@@ -97,6 +99,7 @@ export function sampleScenario(key: SampleScenarioKey, now: Date = new Date()): 
           studio: { name: "Lumen Skin Studio", phone: "(780) 555-0119", email: "book@lumen.example", website: "https://lumen.example", address: "Suite 210, 9 Example Road, Edmonton, AB" },
           policy: { noticeHours: 24, cancellationFee: "$30.00 CAD", noShowFee: null },
           preparation: "Shave the area the night before.", intake: true, portal: true,
+          consent: { link: "intake", forms: [{ title: "Laser treatment consent", updated: true }] },
         }),
       };
     case "us":
