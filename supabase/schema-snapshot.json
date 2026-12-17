@@ -3,7 +3,7 @@
   "migrations": {
     "count": 324,
     "last": "0511_aftercare_per_service_and_visit.sql",
-    "sha256": "50ba524d00a121cad55aea2081f54aeb84c2cdecae28cb2dc073bcd638be8aaf"
+    "sha256": "ad8a3252235218d32ad3b7815fa994b3035bab057ba3ae6f0edeb8f94d9d27c7"
   },
   "public": {
     "tables": [
@@ -122,6 +122,7 @@
       "studio_client_id_photo_switch_log",
       "studio_email_branding",
       "studio_email_branding_versions",
+      "studio_email_template_counters",
       "studio_email_template_versions",
       "studio_legal_name_access",
       "studio_machine_default",
@@ -366,6 +367,7 @@
       "email_provider_events_identity_guard",
       "email_provider_events_server_defaults",
       "email_template_guard",
+      "email_template_next_version",
       "email_template_supersede_published",
       "end_studio_tax",
       "enforce_appointment_buffer",
