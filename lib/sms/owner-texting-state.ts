@@ -94,3 +94,13 @@ export function projectOwnerTextingState(facts: OwnerTextingFacts): OwnerTexting
       : INSTRUCTION[state];
   return { state, label: OWNER_TEXTING_LABEL[state], instruction, unmetGate };
 }
+
+// Constraint: an active, approved own number sends without the allowlist; only the shared fallback consults it.
+export function ownerTextingConfigured(args: {
+  sender: { status: SenderStatus; phoneNumber: string | null } | null;
+  approval: SenderApproval;
+  allowlisted: boolean;
+}): boolean {
+  if (!args.sender?.phoneNumber) return false;
+  return (args.sender.status === "active" && args.approval === "approved") || args.allowlisted;
+}
