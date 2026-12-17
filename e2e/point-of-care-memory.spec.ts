@@ -302,7 +302,7 @@ test.describe("point-of-care treatment memory", () => {
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/new`);
-    await expect(page.getByText("Previous session context")).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Last charted treatment", exact: true })).toBeVisible({
       timeout: T,
     });
     await expect(
@@ -349,7 +349,7 @@ test.describe("point-of-care treatment memory", () => {
     );
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/new`);
-    await expect(page.getByText("Previous session context")).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Last charted treatment", exact: true })).toBeVisible({
       timeout: T,
     });
     await expect(
@@ -404,7 +404,7 @@ test.describe("point-of-care treatment memory", () => {
     );
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}/sessions/new`);
-    await expect(page.getByText("Previous session context")).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Last charted treatment", exact: true })).toBeVisible({
       timeout: T,
     });
     await expect(

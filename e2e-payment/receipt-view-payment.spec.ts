@@ -57,7 +57,7 @@ async function chargeOnce(page: Page, s: PaymentSeed): Promise<string> {
   const attemptId = prepared[0].id;
   configureFakeStripeOutcome(idempotencySelectorForAttempt(attemptId), "success");
   await modal.getByRole("button", { name: /^run charge$/i }).click();
-  await modal.getByRole("button", { name: "Confirm Stripe charge · $225.00 CAD", exact: true }).click();
+  await modal.getByRole("button", { name: "Confirm card charge · $225.00 CAD", exact: true }).click();
   await expect(
     modal.getByTestId("payment-summary-paid").or(page.getByTestId("appointment-payment-paid")).first(),
   ).toBeVisible({ timeout: 30_000 });

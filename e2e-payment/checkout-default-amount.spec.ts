@@ -11,8 +11,7 @@ import {
 import {
   modalOf,
   expectPreparedDurable,
-  sessionPaymentRegion,
-} from "./helpers/checkout-flow";
+  sessionPaymentRegion, openCardCheckout } from "./helpers/checkout-flow";
 import { captureActionPosts, replayAction } from "./helpers/action-replay";
 import { invocationsForAccount } from "./helpers/fake-stripe-ledger-e2e";
 
@@ -172,9 +171,7 @@ test.describe("priced booked service", () => {
   test("quick checkout prefills identically — the two surfaces agree", async ({ page }) => {
     await loginAsOwner(page, seed);
     await page.goto("/dashboard");
-    await page.getByTestId("checkout-button").first().click();
-    const modal = modalOf(page);
-    await expect(modal).toBeVisible({ timeout: 20_000 });
+    const modal = await openCardCheckout(page, page.getByTestId("checkout-button").first());
     await expect(referenceField(modal)).toHaveText("$145.00");
     // Scoped to the payment CARD. The modal's own header also names the booked
     // service, so an unscoped text match resolves to two elements and fails
@@ -193,16 +190,14 @@ test.describe("priced booked service", () => {
   test("reopening quick checkout re-applies the default (no stale edit)", async ({ page }) => {
     await loginAsOwner(page, seed);
     await page.goto("/dashboard");
-    await page.getByTestId("checkout-button").first().click();
-    let modal = modalOf(page);
+    let modal = await openCardCheckout(page, page.getByTestId("checkout-button").first());
     await expect(referenceField(modal)).toHaveText("$145.00");
     // Type an adjustment, then abandon it. Reopening must show the reference
     // again, never a half-finished total from a previous customer.
     await finalChargeField(modal).fill("99.00");
     await modal.getByTestId("quick-checkout-close").click();
     await expect(modal).toHaveCount(0);
-    await page.getByTestId("checkout-button").first().click();
-    modal = modalOf(page);
+    modal = await openCardCheckout(page, page.getByTestId("checkout-button").first());
     await expect(referenceField(modal)).toHaveText("$145.00");
     await expect(finalChargeField(modal)).toHaveValue("145.00");
   });
@@ -260,7 +255,7 @@ test.describe("custom client pricing precedence", () => {
       "11000",
     );
     await expect(
-      page.getByRole("button", { name: /checkout with stripe/i }),
+      page.getByRole("button", { name: /review card charge/i }),
     ).toBeVisible();
   });
 });
@@ -303,7 +298,7 @@ test.describe("no resolvable price", () => {
         page.locator('input[name="expected_amount_cents"]'),
       ).toHaveCount(0);
       await expect(
-        page.getByRole("button", { name: /checkout with stripe/i }),
+        page.getByRole("button", { name: /review card charge/i }),
       ).toHaveCount(0);
       await expect(page.getByText(/Defaulted from/)).toHaveCount(0);
       const rows = await adminQuery(
@@ -333,7 +328,7 @@ test.describe("no resolvable price", () => {
         /no booked service/i,
       );
       await expect(
-        page.getByRole("button", { name: /checkout with stripe/i }),
+        page.getByRole("button", { name: /review card charge/i }),
       ).toHaveCount(0);
       const rows = await adminQuery(
         `select id from public.payment_charge_attempts where session_id = $1`,
@@ -413,9 +408,7 @@ test.describe("internal note is optional everywhere", () => {
   test("quick checkout: same optional note", async ({ page }) => {
     await loginAsOwner(page, seed);
     await page.goto("/dashboard");
-    await page.getByTestId("checkout-button").first().click();
-    const modal = modalOf(page);
-    await expect(modal).toBeVisible({ timeout: 20_000 });
+    const modal = await openCardCheckout(page, page.getByTestId("checkout-button").first());
     await expect(modal.getByText("Internal note (optional)")).toBeVisible();
     await expect(noteField(modal)).toHaveJSProperty("required", false);
   });
@@ -424,7 +417,7 @@ test.describe("internal note is optional everywhere", () => {
     await loginAsOwner(page, seed);
     await openSessionDetail(page, seed);
     await expect(noteField(page)).toHaveValue("");
-    await page.getByRole("button", { name: /checkout with stripe/i }).click();
+    await page.getByRole("button", { name: /review card charge/i }).click();
     // Synchronize on the DURABLE prepared state. The transient
     // "Session payment prepared." banner is replaced the instant
     // router.refresh() lands the persisted row, so waiting on it is a race that
@@ -449,7 +442,7 @@ test.describe("internal note is optional everywhere", () => {
     // ...and the durable UI agrees with the row.
     await expect(region.getByRole("button", { name: /^run charge$/i })).toBeVisible();
     await expect(
-      region.getByRole("button", { name: /checkout with stripe/i }),
+      region.getByRole("button", { name: /review card charge/i }),
     ).toHaveCount(0);
   });
 });
@@ -490,7 +483,7 @@ test.describe("an operator-authored final charge", () => {
     await openSessionDetail(page, seed);
     const region = sessionPaymentRegion(page);
     const finalCharge = finalChargeField(page);
-    const prepare = page.getByRole("button", { name: /checkout with stripe/i });
+    const prepare = page.getByRole("button", { name: /review card charge/i });
 
     // --- Changed total, no reason: refused. --------------------------------
     await finalCharge.fill("120.00");
@@ -559,7 +552,7 @@ test.describe("changing a prepared amount before the charge", () => {
 
     await finalChargeField(page).fill("120.00");
     await reasonField(page).fill("Client discount");
-    await page.getByRole("button", { name: /checkout with stripe/i }).click();
+    await page.getByRole("button", { name: /review card charge/i }).click();
     await expectPreparedDurable(region);
     await expect(region.getByTestId("ready-amount-line")).toHaveText(
       "Booked $145.00 CAD · Charging $120.00 CAD",
@@ -569,7 +562,7 @@ test.describe("changing a prepared amount before the charge", () => {
     const run = region.getByRole("button", { name: /^run charge$/i });
     const box = (await run.boundingBox())!;
     await run.click();
-    const confirm = region.getByRole("button", { name: "Confirm Stripe charge · $120.00 CAD", exact: true });
+    const confirm = region.getByRole("button", { name: "Confirm card charge · $120.00 CAD", exact: true });
     await expect(confirm).toBeVisible();
     await expect(run).toBeDisabled();
     const underCursor = await page.evaluate(
@@ -591,7 +584,7 @@ test.describe("changing a prepared amount before the charge", () => {
 
     await finalChargeField(page).fill("60.00");
     await reasonField(page).fill("Shorter session");
-    await page.getByRole("button", { name: /checkout with stripe/i }).click();
+    await page.getByRole("button", { name: /review card charge/i }).click();
     await expectPreparedDurable(region);
     await expect(region.getByTestId("ready-amount-line")).toHaveText(
       "Booked $145.00 CAD · Charging $60.00 CAD",
@@ -639,7 +632,7 @@ test.describe("a double click on Run charge after an earlier error, at phone wid
     await loginAsOwner(page, seed);
     await openSessionDetail(page, seed);
     const region = sessionPaymentRegion(page);
-    await page.getByRole("button", { name: /checkout with stripe/i }).click();
+    await page.getByRole("button", { name: /review card charge/i }).click();
     await expectPreparedDurable(region);
 
     // An earlier attempt to charge is blocked, so an error and a reason sit above Run charge.
@@ -717,7 +710,7 @@ test.describe("what $0 means is decided by the agreed price", () => {
       await openSessionDetail(page, seed);
       const region = sessionPaymentRegion(page);
       await expect(region.getByText(/No payment due/i)).toBeVisible();
-      await expect(page.getByRole("button", { name: /checkout with stripe/i })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /review card charge/i })).toHaveCount(0);
       await expect(reasonField(page)).toHaveCount(0);
       expect(await settlementsFor(seed.scenario.appointmentId!)).toEqual([]);
       expect(await chargeAttemptsFor(seed.sessionId)).toEqual([]);
@@ -766,7 +759,7 @@ test.describe("what $0 means is decided by the agreed price", () => {
     expect(await chargeAttemptsFor(seed.sessionId)).toEqual([]); // no money was collected
     await page.reload();
     await expect(sessionPaymentRegion(page)).toContainText(/fee waived/i);
-    await expect(page.getByRole("button", { name: /checkout with stripe/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /review card charge/i })).toHaveCount(0);
     expect(await settlementsFor(seed.scenario.appointmentId!)).toHaveLength(1);
   });
 
@@ -866,13 +859,13 @@ test.describe("a non-owner practitioner (card charges are owner-only)", () => {
     await page.goto(`/clients/${seed.clientId}/sessions/${seed.sessionId}`);
     // The chart page itself rendered for her (so an empty payment area is not a
     // blank page): the exit control every practitioner gets is there.
-    await expect(page.getByText(/done, back to client|back to sessions/i).first()).toBeVisible({
+    await expect(page.getByText(/^(finish chart|back to sessions)$/i).first()).toBeVisible({
       timeout: 20_000,
     });
 
     await expect(sessionPaymentRegion(page)).toHaveCount(0);
     await expect(page.getByLabel("Session payment")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /checkout with stripe/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /review card charge/i })).toHaveCount(0);
     await expect(finalChargeField(page)).toHaveCount(0);
     await expect(referenceField(page)).toHaveCount(0);
     await expect(page.getByTestId("owner-only-amount-hint")).toHaveCount(0);
@@ -891,7 +884,7 @@ test.describe("a non-owner practitioner (card charges are owner-only)", () => {
       await loginAsOwner(ownerPage, seed);
       await openSessionDetail(ownerPage, seed);
       const captured = captureActionPosts(ownerPage);
-      await ownerPage.getByRole("button", { name: /checkout with stripe/i }).click();
+      await ownerPage.getByRole("button", { name: /review card charge/i }).click();
       await expectPreparedDurable(sessionPaymentRegion(ownerPage));
       const prepare = captured.find((c) => c.body.toString("utf8").includes(seed.sessionId));
       expect(prepare, "the owner's prepare POST was not captured").toBeDefined();

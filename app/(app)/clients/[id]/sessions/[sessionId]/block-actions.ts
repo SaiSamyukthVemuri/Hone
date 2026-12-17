@@ -1067,7 +1067,7 @@ export async function createTreatmentAreaWithEntryAction(
       receipt: createReceiptLookup(db, input.sessionId, setup.idempotencyKey),
     });
     if (!rolloutOk.ok) return { ok: false, error: rolloutOk.error, unresolved: rolloutOk.reason === "receipt" };
-    const profile = currentProfile(catalogueForRuntime(), device.profileId);
+    const profile = currentProfile(catalogueForRuntime(process.env, studio.id), device.profileId);
     if (!profile) {
       return { ok: false, error: "That machine does not offer that mode." };
     }

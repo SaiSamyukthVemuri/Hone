@@ -3,8 +3,8 @@
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import {
-  CheckoutFeeFields, WaiverFeeFields, checkoutDraftAmount, checkoutReceivedCents, checkoutTaxedFinalCents, isReceivedMethod,
-  useCheckoutFeeDraft, waivedVisitData, writeFeeAdjustment, type CheckoutFeeDraft,
+  CheckoutFeeFields, WaiverFeeFields, checkoutDraftAmount, checkoutReceivedCents, isReceivedMethod,
+  settlementFormData, useCheckoutFeeDraft, waivedVisitData, type CheckoutFeeDraft,
 } from "@/components/checkout-fee-fields";
 import { useRouter } from "next/navigation";
 import {
@@ -33,6 +33,7 @@ type Props = {
   onFeeChange?: (draft: CheckoutFeeDraft) => void;
   stripeForm?: ReactNode;
   stripeUnavailable?: string;
+  savedCard?: string | null;
   currency?: PaymentCurrency | null;
   preparingCard?: boolean;
   finishVisit?: boolean;
@@ -59,6 +60,7 @@ export function AppointmentSettlementControls({
   onFeeChange,
   stripeForm,
   stripeUnavailable,
+  savedCard = null,
   currency = null,
   preparingCard = false,
   finishVisit = false,
@@ -93,7 +95,6 @@ export function AppointmentSettlementControls({
   const waiverSelected = !settledMethod && (open === "waived" || zeroWaiver);
   useEffect(() => { onWaiverSelected?.(waiverSelected); }, [onWaiverSelected, waiverSelected]);
   const taxRefusal = saleTax?.kind === "refused" ? saleTax.message : null;
-  const dueCents = draft ? checkoutTaxedFinalCents(draft, saleTax) : null;
   const receivedCents = draft ? checkoutReceivedCents(draft, saleTax) : parseAmountToCents(amount);
   const defaultTaxLine = !draft && defaultAmountCents !== null && defaultAmountCents > 0 && saleTax
     ? formatSaleTaxLine(saleTaxBreakdown(defaultAmountCents, saleTax))
@@ -172,32 +173,13 @@ export function AppointmentSettlementControls({
       });
       return;
     }
-    if (draft && (finalCents === null || (finalCents !== draft.referenceCents && !draft.reason.trim()))) {
-      setError(finalCents === null ? "Enter a valid final fee." : "Enter a reason for the adjusted fee.");
+    const built = settlementFormData({ appointmentId, method, draft, saleTax, receivedCents, note });
+    if (!built.ok) {
+      setError(built.error);
       return;
     }
-    const operation = method;
-    if (taxRefusal) {
-      setError(taxRefusal);
-      return;
-    }
-    const cents = draft && operation === "still_owes" ? dueCents
-      : draft && !isReceivedMethod(operation) ? finalCents : receivedCents;
-    if (isReceivedMethod(operation) && (cents === 0 || (cents !== null && dueCents !== null && cents > dueCents))) {
-      setError("Enter a positive amount received up to the final fee. Choose Still owes if nothing was received.");
-      return;
-    }
-    if (cents === null) {
-      setError("Enter an amount like 45 or 45.00.");
-      return;
-    }
-    const fd = new FormData();
-    fd.set("appointment_id", appointmentId);
-    fd.set("amount_cents", String(cents));
-    if (draft && finalCents !== null) writeFeeAdjustment(fd, draft, finalCents);
-    if (note.trim()) fd.set("note", note.trim());
+    const fd = built.fd;
     startTransition(async () => {
-      fd.set("method", operation);
       const r: SettlementActionResult = await recordAppointmentSettlementAction(fd);
       if (r.ok) {
         setOpen(null);
@@ -233,6 +215,7 @@ export function AppointmentSettlementControls({
         waiverOnly={finishVisit}
         showStripe={Boolean(stripeForm || stripeUnavailable)}
         stripeUnavailable={stripeUnavailable}
+        savedCard={savedCard}
         disabled={pending || preparingCard}
       />
       {stripeForm && <div hidden={pending || open !== null} className="mt-3">{stripeForm}</div>}

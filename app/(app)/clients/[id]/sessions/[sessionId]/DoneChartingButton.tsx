@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ type Props = {
   aftercareExplained: boolean;
   markAction: (formData: FormData) => Promise<MarkResult>;
   label?: string;
+  beforeDone?: () => Promise<string | null>;
 };
 
 export function DoneChartingButton({
@@ -22,29 +23,47 @@ export function DoneChartingButton({
   aftercareExplained,
   markAction,
   label = "Done charting",
+  beforeDone,
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const openerRef = useRef<HTMLButtonElement | null>(null);
+
+  function close() {
+    setOpen(false);
+    requestAnimationFrame(() => openerRef.current?.focus());
+  }
 
   const { panelRef } = useDialogKeyboard<HTMLDivElement>({
     open,
     busy: false,
-    onClose: () => setOpen(false),
+    onClose: close,
   });
 
   function proceed() {
     router.push(doneHref);
   }
 
-  function onDoneClick() {
-    if (aftercareExplained) {
-      proceed();
-      return;
-    }
-    setError(null);
-    setOpen(true);
+  function onDoneClick(e: MouseEvent<HTMLButtonElement>) {
+    openerRef.current = e.currentTarget;
+    setNotice(null);
+    startTransition(async () => {
+      const held = beforeDone ? await beforeDone() : null;
+      if (held) {
+        setNotice(held);
+        return;
+      }
+      if (aftercareExplained) {
+        proceed();
+        return;
+      }
+      setError(null);
+      setOpen(true);
+    });
   }
 
   function markThenProceed() {
@@ -64,9 +83,10 @@ export function DoneChartingButton({
 
   return (
     <>
-      <Button type="button" variant="primary" onClick={onDoneClick}>
+      <Button type="button" variant="primary" onClick={onDoneClick} pending={pending && !open} busyLabel="Saving…">
         {label}
       </Button>
+      {notice && <p role="alert" className="text-xs text-red-700 dark:text-red-400">{notice}</p>}
 
       {open && (
         <div
@@ -78,7 +98,7 @@ export function DoneChartingButton({
           <button
             type="button"
             aria-label="Close"
-            onClick={() => setOpen(false)}
+            onClick={close}
             className="absolute inset-0 bg-black/30 backdrop-blur-[1px]"
           />
           <div

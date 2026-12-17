@@ -1,5 +1,6 @@
 "use client";
 
+import { hairsTreatedApplies } from "@/lib/machines/hairs-field";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import {
@@ -364,6 +365,7 @@ export function SimplifiedEntryForm({
         </div>
       )}
 
+      {(hairsTreatedApplies(machineLabel ?? block.machine_profile_id ?? null) || draft.hairs_treated.trim() !== "") && (
       <label className="flex flex-col gap-1.5 md:max-w-[16rem]">
         <span className="text-sm font-medium">Hairs treated</span>
         <input
@@ -377,6 +379,7 @@ export function SimplifiedEntryForm({
           className="rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm tabular-nums outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
         />
       </label>
+      )}
 
       <div className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         {clientTagLabels.length > 0 && (
