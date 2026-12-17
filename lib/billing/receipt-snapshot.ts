@@ -82,7 +82,7 @@ export function parseReceiptSnapshot(raw: unknown): ReceiptSnapshot | null {
     taxLines.push({ label: line.label as string, rateMilliPct: line.rate_milli_pct as number, taxCents: line.tax_cents as number });
   }
   const taxCents = cents(r.tax_cents) ? r.tax_cents : null;
-  // Constraint: 0461 revised visit bills carry scalar tax with no sale_tax_lines; itemized lines, when present, must add up.
+  // Constraint: 0461 revised bills have scalar tax and no lines; lines that exist must add up.
   if (taxCents && taxLines.length > 0 && taxLines.reduce((sum, line) => sum + line.taxCents, 0) !== taxCents) return null;
   return {
     source: r.source as ReceiptSource,
