@@ -73,5 +73,8 @@ describe("aftercare template", () => {
     ]);
     expect(parseCareText("- one\n\n- two")).toEqual([{ kind: "list", items: [[{ type: "text", text: "one" }], [{ type: "text", text: "two" }]] }]);
     expect(parseCareText("   ")).toEqual([]);
+    expect(parseCareText("[a](http://x.example) [b](https://x.example)")).toEqual([
+      { kind: "para", lines: [[{ type: "text", text: "a" }, { type: "text", text: " " }, { type: "link", href: "https://x.example", text: "b" }]] },
+    ]);
   });
 });
