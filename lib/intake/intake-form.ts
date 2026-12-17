@@ -156,15 +156,14 @@ export function buildIntakeForm(value: unknown, baseSteps: ReadonlyArray<Step>):
     const baseKeys = topLevelKeys(base);
     const listed = questions[section];
     const items: unknown[] = listed === undefined ? baseKeys.map(key => ({ key })) : listed as unknown[];
-    if (!Array.isArray(items)) return null;
-    const standardKeys = items.filter(i => isRecord(i) && !isStudioKey(i.key)).map(i => (i as { key: unknown }).key);
+    if (!Array.isArray(items) || !items.every(isRecord)) return null;
+    const standardKeys = items.filter(i => !isStudioKey(i.key)).map(i => i.key);
     if (standardKeys.length !== baseKeys.length || new Set(standardKeys).size !== baseKeys.length ||
       !standardKeys.every(k => typeof k === "string" && baseKeys.includes(k))) return null;
     if (!lockedOrderKept(items as { key: string }[], baseKeys)) return null;
 
     const resolved: Question[] = [];
     for (const item of items) {
-      if (!isRecord(item)) return null;
       if (isStudioKey(item.key)) {
         const parsed = studioQuestions([item]);
         if (!parsed) return null;
