@@ -68,15 +68,23 @@ describe("0501 receipts for a card charge with no appointment", () => {
     const other = randomUUID();
     await adminQuery(`insert into public.clients (id, studio_id, name) values ($1,$2,'Synthetic other client')`, [other, s.studioId]);
 
-    expect((await issuePortal(s.studioId, other, chargeId)).result).toBe("not_eligible");
-    expect(await adminQuery(`select 1 from public.payment_receipts where studio_id = $1 and payment_id = $2`, [s.studioId, chargeId])
-      .then((r) => r.rows.length)).toBe(0);
-
-    const mine = await issuePortal(s.studioId, s.clientId, chargeId);
-    expect(mine.result).toBe("issued");
-    expect(mine.snapshot).toMatchObject({ client_id: s.clientId, appointment_id: null, tax_cents: 650 });
-    expect((await issuePortal(s.studioId, s.clientId, chargeId)).result).toBe("existing");
-    expect((await issuePortal(s.studioId, other, chargeId)).result).toBe("not_eligible");
+    // Constraint: asRole rolls back, so every call shares one transaction to see the issued row.
+    const results = await asRole("service_role", async (q) => {
+      const call = (client: string) => q(`select * from public.issue_client_payment_receipt($1,$2,'charge_attempt',$3)`, [s.studioId, client, chargeId])
+        .then((r) => r.rows[0] as Row);
+      const before = await call(other);
+      const mine = await call(s.clientId);
+      const again = await call(s.clientId);
+      const after = await call(other);
+      const rows = await q(`select count(*)::int as n from public.payment_receipts where studio_id = $1 and payment_id = $2`, [s.studioId, chargeId]);
+      return { before, mine, again, after, rows: rows.rows[0].n as number };
+    });
+    expect(results.before.result).toBe("not_eligible");
+    expect(results.mine.result).toBe("issued");
+    expect(results.mine.snapshot).toMatchObject({ client_id: s.clientId, appointment_id: null, tax_cents: 650 });
+    expect(results.again).toMatchObject({ result: "existing", receipt_number: results.mine.receipt_number });
+    expect(results.after.result).toBe("not_eligible");
+    expect(results.rows).toBe(1);
   });
 
   it("the owner is looked up in the charge's own studio only", async () => {
