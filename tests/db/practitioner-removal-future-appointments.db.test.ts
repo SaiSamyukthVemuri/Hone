@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { randomUUID } from "node:crypto";
-import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
+import { adminQuery, closePool, resolveLocalDbUrl, seedHistoricalAppointmentAudit } from "./helpers/harness";
 import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { isRepoMax } from "../migrations/helpers/migration-state";
 
@@ -183,5 +183,119 @@ describe("0527 set_practitioner_active_locked: never silently orphan future appo
       [sig],
     );
     expect(r.rows[0]).toEqual({ a: false, u: false, s: true, pub: false });
+  });
+});
+
+// Sam (17 Dec): restoring an appointment must not put it back on a practitioner
+// who has left, unless an active replacement is assigned in the same operation.
+describe("0527 revert_appointment_outcome: never restore a future appointment to an inactive practitioner", () => {
+  const REASON = "Cancelled by mistake, client still coming";
+  const terminal = async (target: string, startsSql: string, status: "cancelled" | "completed" | "no_show") => {
+    const id = await insertRaw(target, startsSql, status);
+    await seedHistoricalAppointmentAudit({
+      appointmentId: id,
+      actorType: "practitioner",
+      actorId: owner(),
+      action: { cancelled: "cancelled", completed: "marked_complete", no_show: "marked_no_show" }[status],
+      createdAtSql: "now() - interval '1 hour'",
+    });
+    return id;
+  };
+  const revert5 = (id: string, expected: string) =>
+    adminQuery(`select public.revert_appointment_outcome($1,$2,$3,$4,$5) r`, [id, B.studioId, B.userId, expected, REASON]).then(
+      (r) => r.rows[0].r as string,
+    );
+  const revert6 = (id: string, expected: string, replacement: string | null) =>
+    adminQuery(`select public.revert_appointment_outcome($1,$2,$3,$4,$5,$6) r`, [id, B.studioId, B.userId, expected, REASON, replacement]).then(
+      (r) => r.rows[0].r as string,
+    );
+  const snapshot = (id: string) => adminQuery(`select to_jsonb(a.*) j from public.appointments a where id = $1`, [id]).then((r) => JSON.stringify(r.rows[0].j));
+  const audits = (id: string) => adminQuery(`select count(*)::int n from public.appointment_audit where appointment_id = $1`, [id]).then((r) => r.rows[0].n as number);
+
+  it("refuses without a replacement and changes nothing", async () => {
+    const id = await terminal(P(1), "now() + interval '5 days'", "cancelled");
+    expect(await remove(P(1))).toBe("ok");
+    const before = [await snapshot(id), await audits(id)];
+    expect(await revert5(id, "cancelled")).toBe("practitioner_inactive");
+    expect(await revert6(id, "cancelled", null)).toBe("practitioner_inactive");
+    expect([await snapshot(id), await audits(id)]).toEqual(before);
+  });
+
+  it("restores onto an active replacement in the same operation, and the audit names both", async () => {
+    const id = await terminal(P(1), "now() + interval '5 days'", "cancelled");
+    expect(await remove(P(1))).toBe("ok");
+    expect(await revert6(id, "cancelled", P(2))).toBe("ok");
+    const row = await apptRow(id);
+    expect(row.status).toBe("confirmed");
+    expect(row.practitioner_id).toBe(P(2));
+    const audit = await adminQuery(
+      `select details from public.appointment_audit where appointment_id = $1 and action = 'outcome_reverted'`,
+      [id],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].details).toMatchObject({ previous_practitioner_id: P(1), new_practitioner_id: P(2) });
+  });
+
+  it("an inactive, unknown or other-studio replacement is refused", async () => {
+    const id = await terminal(P(1), "now() + interval '5 days'", "cancelled");
+    expect(await remove(P(1))).toBe("ok");
+    const other = await terminal(P(2), "now() + interval '6 days'", "cancelled");
+    expect(await revert6(other, "cancelled", null)).toBe("ok");
+    expect(await revert6(id, "cancelled", P(1))).toBe("invalid_replacement");
+    expect(await revert6(id, "cancelled", randomUUID())).toBe("invalid_replacement");
+    expect((await apptRow(id)).status).toBe("cancelled");
+  });
+
+  it("a replacement is refused when none is needed, so restore is never a back-door reassign", async () => {
+    const id = await terminal(P(1), "now() + interval '5 days'", "cancelled");
+    expect(await revert6(id, "cancelled", P(2))).toBe("replacement_not_needed");
+    expect(await revert5(id, "cancelled")).toBe("ok");
+    expect((await apptRow(id)).practitioner_id).toBe(P(1));
+  });
+
+  it("history is untouched: a past appointment of a removed practitioner is restored with its original attribution", async () => {
+    const id = await terminal(P(1), "now() - interval '2 hours'", "completed");
+    expect(await remove(P(1))).toBe("ok");
+    expect(await revert5(id, "completed")).toBe("ok");
+    const row = await apptRow(id);
+    expect(row.status).toBe("confirmed");
+    expect(row.practitioner_id).toBe(P(1));
+  });
+
+  it("a removal committed while the restore waits is seen: the restore is refused", async () => {
+    const id = await terminal(P(1), "now() + interval '5 days'", "cancelled");
+    const c1 = new Client({ connectionString: resolveLocalDbUrl() });
+    await c1.connect();
+    try {
+      await c1.query("set statement_timeout = '15s'");
+      await c1.query("begin");
+      expect((await c1.query(`select public.set_practitioner_active_locked($1,$2,$3,false) r`, [B.studioId, owner(), P(1)])).rows[0].r).toBe("ok");
+      let done = false;
+      const pending = revert5(id, "cancelled").then((r) => {
+        done = true;
+        return r;
+      });
+      await sleep(200);
+      expect(done).toBe(false);
+      await c1.query("commit");
+      expect(await pending).toBe("practitioner_inactive");
+    } finally {
+      await c1.end();
+    }
+  });
+
+  it("both signatures are service_role only", async () => {
+    for (const sig of [
+      "public.revert_appointment_outcome(uuid, uuid, uuid, text, text)",
+      "public.revert_appointment_outcome(uuid, uuid, uuid, text, text, uuid)",
+    ]) {
+      const r = await adminQuery(
+        `select has_function_privilege('anon', $1, 'execute') a,
+                has_function_privilege('authenticated', $1, 'execute') u,
+                has_function_privilege('service_role', $1, 'execute') s`,
+        [sig],
+      );
+      expect(r.rows[0], sig).toEqual({ a: false, u: false, s: true });
+    }
   });
 });
