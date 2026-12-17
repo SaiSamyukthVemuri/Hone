@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
+import { SAME_DAY_ACK_FIELD, type SameDayWarning } from "@/lib/booking/same-day-shared";
 import {
   fetchNextAvailableDateForRescheduleAction,
   fetchRescheduleSlotsAction,
@@ -110,6 +112,7 @@ export function RescheduleForm({
   } | null>(null);
   const [loadingSlots, startLoading] = useTransition();
   const [submitting, startSubmitting] = useTransition();
+  const [sameDay, setSameDay] = useState<{ warning: SameDayWarning; slot: Slot } | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   const [findingNext, startFindingNext] = useTransition();
   const [noneInHorizon, setNoneInHorizon] = useState(false);
@@ -173,10 +176,15 @@ export function RescheduleForm({
       );
       return;
     }
+    send(picked, null);
+  }
+
+  function send(chosen: Slot, sameDayAck: string | null) {
     setError(null);
     const fd = new FormData();
     fd.set("token", token);
-    fd.set("starts_at", picked.start);
+    fd.set("starts_at", chosen.start);
+    if (sameDayAck) fd.set(SAME_DAY_ACK_FIELD, sameDayAck);
     if (requiresAcknowledgement) {
       fd.set("acknowledged_policy", "true");
       if (presentedPolicyHash) {
@@ -186,11 +194,17 @@ export function RescheduleForm({
     startSubmitting(async () => {
       const r = await rescheduleAppointmentViaTokenAction(fd);
       if (!r.ok) {
+        if ("sameDay" in r) {
+          setSameDay({ warning: r.sameDay, slot: chosen });
+          return;
+        }
+        setSameDay(null);
         setError(r.error);
         return;
       }
+      setSameDay(null);
       setDone({
-        when: picked.startLabel,
+        when: chosen.startLabel,
         manageUrl: r.manageUrl,
         emailStatus: r.confirmationEmailStatus,
       });
@@ -370,6 +384,16 @@ export function RescheduleForm({
           {blockedReason}
         </p>
       )}
+      <SameDayWarningDialog
+        warning={sameDay?.warning ?? null}
+        audience="client"
+        pending={submitting}
+        onKeepBoth={(ack) => sameDay && send(sameDay.slot, ack)}
+        onChooseAnother={() => {
+          setSameDay(null);
+          setPicked(null);
+        }}
+      />
     </form>
   );
 }

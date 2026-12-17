@@ -3,31 +3,20 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, localDateString } from "@/lib/booking/tz";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { SAME_DAY_ACK_FIELD, type SameDayAudience, type SameDayWarning } from "@/lib/booking/same-day-shared";
 
 // HON-301: a second same-day appointment for one client is usually an accident, so each booking
 // and reschedule command warns before committing. The warning never blocks: "Keep both" resubmits
 // with the acknowledgement this module issued.
 
-export const SAME_DAY_ACK_FIELD = "same_day_ack";
-export const SAME_DAY_CODE = "same_day";
-export const SAME_DAY_FALLBACK_ERROR =
-  "There's already another appointment on this day. Choose another time, or confirm to keep both.";
-
-export type SameDayAudience = "client" | "staff";
-
-export type SameDayAppointment = {
-  startsAt: string;
-  durationMinutes: number;
-  serviceName?: string | null;
-};
-
-export type SameDayWarning = {
-  localDate: string;
-  timezone: string;
-  proposed: { startsAt: string; durationMinutes: number };
-  existing: SameDayAppointment[];
-  ack: string;
-};
+export {
+  SAME_DAY_ACK_FIELD,
+  SAME_DAY_CODE,
+  SAME_DAY_FALLBACK_ERROR,
+  type SameDayAppointment,
+  type SameDayAudience,
+  type SameDayWarning,
+} from "@/lib/booking/same-day-shared";
 
 export type SameDayInput = {
   studioId: string;
