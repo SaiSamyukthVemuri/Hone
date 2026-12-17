@@ -21,8 +21,10 @@ import {
   SESSION_PAYMENT_INTERNAL_NOTE_MAX_LENGTH,
 } from "@/lib/billing/session-payment-types";
 import {
+  ADJUSTMENT_REASON_REQUIRED_ERROR,
   decideCheckoutFinalAmount,
   OWNER_ONLY_AMOUNT_ERROR,
+  readAdjustmentReason,
 } from "@/lib/billing/checkout-final-amount";
 import { getAppointmentSettlements } from "@/lib/billing/appointment-settlement";
 import {
@@ -220,6 +222,7 @@ export async function prepareSessionPaymentChargeAction(
     return { ok: false, error: decision.error };
   }
 
+  const adjustmentReason = decision.amountCents === referenceCents ? null : readAdjustmentReason(adjustmentReasonRaw);
   const admin = createAdminClient();
   const saleTax = await loadAppointmentSaleTax(admin, studioId, appointmentId);
   if (saleTax.kind === "refused") {
@@ -241,6 +244,8 @@ export async function prepareSessionPaymentChargeAction(
       p_stripe_payment_method_id: eligibility.stripePaymentMethodId,
       p_stripe_livemode: inferStripeLivemode(),
       p_internal_note: decision.internalNote,
+      p_reference_amount_cents: referenceCents,
+      p_adjustment_reason: adjustmentReason,
     });
     if (taxedErr) {
       if ((taxedErr as { code?: string }).code === "23505") {
@@ -257,6 +262,7 @@ export async function prepareSessionPaymentChargeAction(
       revalidatePath(`/clients/${clientId}/sessions/${sessionId}`);
       return { ok: true, attemptId: taxed.attempt_id };
     }
+    if (taxed?.result === "adjustment_reason_required") return { ok: false, error: ADJUSTMENT_REASON_REQUIRED_ERROR };
     if (taxed?.result === "tax_timezone_missing") return { ok: false, error: TAX_TIMEZONE_MISSING_MESSAGE };
     if (taxed?.result === "amount_too_large") return { ok: false, error: TAXED_TOTAL_TOO_LARGE_ERROR };
     if (taxed?.result === "visit_billed") return { ok: false, error: TAXED_VISIT_BILLED_ERROR };
@@ -283,6 +289,8 @@ export async function prepareSessionPaymentChargeAction(
       stripe_payment_method_id: eligibility.stripePaymentMethodId,
       stripe_livemode: inferStripeLivemode(),
       internal_note: decision.internalNote,
+      reference_amount_cents: referenceCents,
+      adjustment_reason: adjustmentReason,
     })
     .select("id")
     .single();
