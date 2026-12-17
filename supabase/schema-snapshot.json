@@ -3,7 +3,7 @@
   "migrations": {
     "count": 336,
     "last": "0505_stripe_payment_cancel_notice.sql",
-    "sha256": "da359b3e643d53821a21881754e89388adca735fc3a9533d43ef0f15e40bb863"
+    "sha256": "198520054bcc6cacc8df153cba8b88a32723b43719d0525ce112a5d73eb1128d"
   },
   "public": {
     "tables": [
