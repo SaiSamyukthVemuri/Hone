@@ -17,5 +17,5 @@
   ],
   "release_receipt": "01-ops/1878-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "Migration 0437 requires apply before the app ships. The 2026-12-13 Stripe batch record attests that production applied and verified the exact migration bytes carried here. Country-aware claim commands require 0444, which is already applied. 0481 must be applied after 0447 and before this deployment, so expired operator invitations cannot block or capture a paid signup."
+  "deploy_before_apply_reason": "Migration 0437 requires apply before the app ships. The 2026-12-13 Stripe batch record attests that production applied and verified the exact migration bytes carried here. Country-aware claim commands require 0444, which is already applied. 0481 must be applied after 0447 and before this deployment, so expired operator invitations cannot block or capture a paid signup, and expired invitations hold no team or Front Desk seat."
 }
