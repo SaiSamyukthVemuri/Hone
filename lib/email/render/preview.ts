@@ -1,7 +1,7 @@
 import { resolveTheme } from "./designs";
 import { renderEmail } from "./render";
 import { TEMPLATES, type TemplateKey } from "./registry";
-import { sampleScenario, SAMPLE_SCENARIO_KEYS, type SampleScenarioKey } from "./sample-data";
+import { sampleEmailData, sampleScenario, SAMPLE_SCENARIO_KEYS, type SampleScenarioKey } from "./sample-data";
 import type { BrandingOverrides, DesignKey, EmailData, RenderedEmail, TemplateContent } from "./types";
 
 export const PREVIEW_SOURCES = ["studio", ...SAMPLE_SCENARIO_KEYS] as const;
@@ -19,18 +19,12 @@ export function previewSourceLabel(source: PreviewSource): string {
 }
 
 function studioData(studio: PreviewStudio, now: Date): EmailData {
-  const base = sampleScenario("default", now).data;
-  const a = base.appointment!;
-  const actions = { ...base.actions };
-  if (!studio.address) delete actions.directions;
-  return {
-    ...base,
-    client: { firstName: "Jordan", fullName: "Jordan Sample" },
-    appointment: { ...a, timeZone: studio.timezone, practitionerName: "Avery" },
+  const base = sampleEmailData({
+    now, tz: studio.timezone, client: "Jordan", service: "Electrolysis", practitioner: "Avery", minutes: 30,
     studio: { name: studio.name, phone: null, email: studio.contactEmail, website: null, address: studio.address },
-    policy: null,
-    actions,
-  };
+    policy: null, preparation: null, intake: false, portal: true,
+  });
+  return { ...base, client: { firstName: "Jordan", fullName: "Jordan Sample" } };
 }
 
 export function renderPreview(input: {

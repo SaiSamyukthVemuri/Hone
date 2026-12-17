@@ -16,7 +16,7 @@ function at(now: Date, days: number, hourLocal: number, tz: string): Date {
   return new Date(guess.getTime() + (hourLocal - shown) * 3_600_000);
 }
 
-function data(input: {
+export function sampleEmailData(input: {
   now: Date;
   tz: string;
   studio: StudioFacts;
@@ -65,7 +65,7 @@ export function sampleScenario(key: SampleScenarioKey, now: Date = new Date()): 
       return {
         label: "A. Default studio, no logo",
         branding: {},
-        data: data({
+        data: sampleEmailData({
           now, tz: "America/Toronto", client: "Jordan", service: "Electrolysis", practitioner: null, minutes: 30,
           studio: { name: "Northside Electrolysis", phone: null, email: "hello@northside.example", website: null, address: "120 Example Street, Toronto, ON" },
           policy: { noticeHours: 24, cancellationFee: null, noShowFee: null },
@@ -81,7 +81,7 @@ export function sampleScenario(key: SampleScenarioKey, now: Date = new Date()): 
           closing: [{ type: "paragraph", children: [{ type: "text", text: "We look forward to seeing you." }] }],
           signature: [{ type: "paragraph", children: [{ type: "text", text: "Warmly, the Fern & Field team", italic: true }] }],
         },
-        data: data({
+        data: sampleEmailData({
           now, tz: "America/Vancouver", client: "Riley", service: "Electrolysis", practitioner: "Rowan", minutes: 45,
           studio: { name: "Fern & Field Electrolysis", phone: "(604) 555-0182", email: "studio@fernfield.example", website: "https://fernfield.example", address: "48 Sample Avenue, Vancouver, BC" },
           policy: { noticeHours: 48, cancellationFee: "$25.00 CAD", noShowFee: "$45.00 CAD" },
@@ -92,7 +92,7 @@ export function sampleScenario(key: SampleScenarioKey, now: Date = new Date()): 
       return {
         label: "C. Multi-practitioner studio",
         branding: { designKey: "soft_colour" },
-        data: data({
+        data: sampleEmailData({
           now, tz: "America/Edmonton", client: "Alex", service: "Laser hair removal", practitioner: "Maya", minutes: 60,
           studio: { name: "Lumen Skin Studio", phone: "(780) 555-0119", email: "book@lumen.example", website: "https://lumen.example", address: "Suite 210, 9 Example Road, Edmonton, AB" },
           policy: { noticeHours: 24, cancellationFee: "$30.00 CAD", noShowFee: null },
@@ -103,7 +103,7 @@ export function sampleScenario(key: SampleScenarioKey, now: Date = new Date()): 
       return {
         label: "D. US studio (USD)",
         branding: { designKey: "classic" },
-        data: data({
+        data: sampleEmailData({
           now, tz: "America/Chicago", client: "Taylor", service: "Electrolysis", practitioner: "Dana", minutes: 30,
           studio: { name: "Bluebird Laser & Electrolysis", phone: "(512) 555-0143", email: "hello@bluebird.example", website: "https://bluebird.example", address: "300 Sample Blvd, Austin, TX" },
           policy: { noticeHours: 24, cancellationFee: "$40.00 USD", noShowFee: "$40.00 USD" },
@@ -114,7 +114,7 @@ export function sampleScenario(key: SampleScenarioKey, now: Date = new Date()): 
       return {
         label: "E. Canadian studio (CAD)",
         branding: { designKey: "minimal" },
-        data: data({
+        data: sampleEmailData({
           now, tz: "America/Halifax", client: "Morgan", service: "Electrolysis", practitioner: null, minutes: 15,
           studio: { name: "Harbourview Hair Removal", phone: "(902) 555-0167", email: null, website: null, address: "7 Example Wharf, Halifax, NS" },
           policy: { noticeHours: 24, cancellationFee: "$20.00 CAD", noShowFee: null },
@@ -126,7 +126,7 @@ export function sampleScenario(key: SampleScenarioKey, now: Date = new Date()): 
         label: "Missing details",
         branding: {},
         data: {
-          ...data({
+          ...sampleEmailData({
             now, tz: "America/Toronto", client: null, service: null, practitioner: null, minutes: 30,
             studio: { name: "Northside Electrolysis", phone: null, email: null, website: null, address: null },
             policy: null, preparation: null, intake: false, portal: false,
