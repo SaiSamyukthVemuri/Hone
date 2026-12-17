@@ -108,13 +108,14 @@ describe("shared signing core (lib/consent/sign-consent-form.ts)", () => {
     expect(SIGN_CORE).toMatch(/\.eq\("status",\s*"active"\)/);
   });
 
-  it("BOTH server lookups are scoped to the caller-resolved studio", () => {
-    // The core runs two studio-scoped lookups: the clients re-check and the
-    // template lookup. A single .toMatch is satisfied by EITHER, so deleting
-    // one leaves the pin green -- verified by mutation. Count them instead.
+  it("EVERY server lookup is scoped to the caller-resolved studio", () => {
+    // The core runs three studio-scoped lookups: the clients re-check, the
+    // template lookup, and the retried-submission read (D-1). A single
+    // .toMatch is satisfied by ANY, so deleting one leaves the pin green --
+    // verified by mutation. Count them instead.
     const scoped =
       SIGN_CORE.match(/\.eq\("studio_id",\s*identity\.studioId\)/g) ?? [];
-    expect(scoped).toHaveLength(2);
+    expect(scoped).toHaveLength(3);
   });
 
   it("the clients re-check gates on archived_at before any write", () => {
