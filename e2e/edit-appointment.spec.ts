@@ -128,3 +128,17 @@ test("calendar: Edit appointment from the day view, and a second editor sees a c
   await expect.poll(async () => (await row(f.apptId)).d, { timeout: T }).toBe(30);
   expect((await row(f.apptId)).notes).toBe("Changed by the second editor");
 });
+
+for (const [label, width, height] of [["desktop", 1440, 900], ["tablet", 810, 1080], ["phone", 390, 844]] as const) {
+  test(`the edit form fits a ${label} screen without sideways scroll`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    const f = await setUp(page);
+    await page.goto(`/calendar/${f.apptId}`);
+    await page.getByRole("button", { name: "Edit appointment" }).click();
+    const dialog = page.getByRole("dialog", { name: "Edit appointment" });
+    await expect(dialog.getByTestId("edit-service")).toBeVisible({ timeout: T });
+    await expect(dialog.getByRole("button", { name: "Save changes" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`edit-appointment-${width}.png`) });
+  });
+}
