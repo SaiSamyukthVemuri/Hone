@@ -1,10 +1,15 @@
+// @vitest-environment jsdom
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { BookingAttributionLine, BookingHistory } from "@/components/appointment/booking-attribution";
 import type { AppointmentAttribution } from "@/lib/appointments/booking-attribution";
 
-const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
+function text(html: string): string {
+  const host = document.createElement("div");
+  host.innerHTML = html;
+  return host.textContent ?? "";
+}
 
 const rescheduled: AppointmentAttribution = {
   booked: { actor: { kind: "staff", name: "Sarah Desk", role: "receptionist", former: false }, at: "2026-10-01T15:30:00Z" },
