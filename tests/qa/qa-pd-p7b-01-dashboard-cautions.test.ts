@@ -86,6 +86,7 @@ describe("PD-P7B-01: the extra cautions are reachable on a row that opens the ap
     const cls = details.match(/class="([^"]*)"/)?.[1].split(/\s+/) ?? [];
     expect(cls).toEqual(expect.arrayContaining(["relative", "z-10", "w-fit", "max-w-full"]));
     const summary = html.match(/<summary[^>]*class="([^"]*)"/)?.[1].split(/\s+/) ?? [];
-    expect(summary).toEqual(expect.arrayContaining(["min-h-11", "pointer-fine:min-h-0"]));
+    expect(summary).toEqual(expect.arrayContaining(["py-3", "pointer-fine:py-0"]));
+    expect(summary).not.toContain("flex");
   });
 });
