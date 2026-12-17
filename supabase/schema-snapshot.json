@@ -3,7 +3,7 @@
   "migrations": {
     "count": 335,
     "last": "0499_atomic_tax_availability.sql",
-    "sha256": "cb570e31808857fed9e6a9f990ef850085f4bfcd45dc85e384e879c5e15c2f1f"
+    "sha256": "9e9adf43fbbf4b12595fcc5fb006b9362a8118bcaa7982b19c2f2b7b987cfeaa"
   },
   "public": {
     "tables": [
