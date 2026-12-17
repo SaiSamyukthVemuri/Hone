@@ -238,6 +238,19 @@ describe("a US number while the sender is Canadian", () => {
     expect(usNumberSmsNotice({ studio: texting, client: null, isOwner: true }, CA_SENDER)).toBeNull();
   });
 
+  it("the notice follows the sender the studio texts from, not the platform sender in the environment", () => {
+    const usTollFree = { messagingServiceSid: null, senderE164: "+18445550111" };
+    const canadian = { messagingServiceSid: null, senderE164: "+14165550111" };
+    const call = (sender: typeof usTollFree | null, env: NodeJS.ProcessEnv) =>
+      (usNumberSmsNotice as unknown as (input: object, env?: NodeJS.ProcessEnv) => unknown)(
+        { studio: texting, client: consented, isOwner: true, sender },
+        env,
+      );
+    expect(call(usTollFree, CA_SENDER)).toBeNull();
+    expect(call(canadian, sender("+18445550111"))).toBe("us_number_canadian_sender");
+    expect(call(null, CA_SENDER)).toBeNull();
+  });
+
   it("no notice when the studio sends no texts at all", () => {
     expect(usNumberSmsNotice({ studio: silent, client: consented, isOwner: true }, CA_SENDER)).toBeNull();
     for (const toggle of ["send_confirmation_sms", "send_24h_sms_reminders", "send_2h_sms_reminders"] as const) {
@@ -252,6 +265,13 @@ describe("a US number while the sender is Canadian", () => {
     for (const page of ["app/(app)/calendar/[id]/page.tsx", "app/(app)/clients/[id]/page.tsx"]) {
       expect(readFileSync(page, "utf8")).toMatch(/\?\? usNumberSmsNotice\(\{ studio, client(: [^,}]+)?, isOwner \}\)/);
     }
+  });
+});
+
+describe("the US-number notice never reads the platform sender itself", () => {
+  it("owner-delivery-notice.ts takes the sender from its caller", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("lib/sms/owner-delivery-notice.ts", "utf8")).not.toMatch(/platformSmsSender/);
   });
 });
 
