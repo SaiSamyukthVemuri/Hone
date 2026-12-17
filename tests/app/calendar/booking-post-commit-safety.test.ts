@@ -22,6 +22,7 @@ const booking = vi.hoisted(() => ({
   onSlotsRead: null as null | (() => void),
   rpcResult: "created",
   rpcError: null as null | { code: string },
+  clientArchived: false,
   clientEmail: vi.fn(async () => ({ ok: true })),
   practitionerEmail: vi.fn(async () => ({ ok: true })),
   rpc: vi.fn(async () => ({ data: [{ result: booking.rpcResult, appointment_id: "appointment" }], error: booking.rpcError })),
@@ -41,7 +42,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: (ta
     eq: (key: string, value: unknown) => { filters[key] = value; return query; },
     maybeSingle: async () => {
       if (table === "services") return { data: { id: "service", default_duration_minutes: 60 }, error: null };
-      if (table === "clients") return { data: { id: "client", name: "Synthetic Client", email: "client@example.test", phone: null }, error: null };
+      if (table === "clients") return { data: { id: "client", name: "Synthetic Client", email: "client@example.test", phone: null, archived_at: booking.clientArchived ? "2026-01-01T00:00:00.000Z" : null }, error: null };
       if (table === "appointments") return { data: { id: "appointment", client_id: "client", practitioner_id: booking.assignedId, starts_at: "2099-01-01T15:00:00.000Z" }, error: null };
       if (booking.lookupError) return { data: null, error: { message: "synthetic private lookup detail" } };
       const assigned = booking.assigned as Record<string, unknown>;
@@ -78,7 +79,7 @@ beforeEach(() => {
   booking.managed = false;
   booking.onSlotsRead = null;
   booking.capacityEnabled = true;
-  booking.slotError = null; booking.emptySlots = false; booking.rpcResult = "created"; booking.rpcError = null;
+  booking.slotError = null; booking.emptySlots = false; booking.rpcResult = "created"; booking.rpcError = null; booking.clientArchived = false;
   vi.clearAllMocks(); booking.assignedId = "B"; booking.lookupError = false;
   booking.assigned = { id: "B", studio_id: "studio", active: true, display_name: "Assigned B", email: "b@example.test" };
 });
@@ -165,6 +166,17 @@ describe("SCH-002 internal submit advisory availability failures", () => {
       expect(await bookFor()).toEqual({ ok: false, code: "slot_taken", error: "This time overlaps another appointment or a block. Choose a different time." });
       expect(JSON.stringify(log.mock.calls)).toContain("booking_slot_collision");
     } finally { log.mockRestore(); }
+  });
+  it("refuses an archived client before the command and asks for reactivation (PD-P7B-03)", async () => {
+    booking.clientArchived = true;
+    expect(await bookFor()).toEqual({ ok: false, code: "client_archived", error: "This client is archived. Reactivate them first." });
+    expect(booking.rpc).not.toHaveBeenCalled();
+  });
+  it("maps the database's archived-client refusal (P7A02) to the same calm copy", async () => {
+    booking.rpcError = { code: "P7A02" };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try { expect(await bookFor()).toEqual({ ok: false, code: "client_archived", error: "This client is archived. Reactivate them first." }); }
+    finally { log.mockRestore(); }
   });
   it("keeps the generic copy for a command error that is not 23P01", async () => {
     booking.rpcError = { code: "23514" };
