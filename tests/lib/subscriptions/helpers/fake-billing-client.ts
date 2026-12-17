@@ -60,6 +60,7 @@ export function subscription(
         ...item,
       },
     ],
+    automatic_tax: { enabled: false },
     ...over,
   };
 }

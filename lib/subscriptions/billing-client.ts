@@ -35,6 +35,7 @@ export interface BillingSubscription {
   cancel_at: number | null;
   metadata: Record<string, string>;
   items: BillingSubscriptionItem[];
+  automatic_tax: { enabled: boolean };
 }
 
 export interface BillingEvent {
