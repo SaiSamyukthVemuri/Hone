@@ -1,5 +1,5 @@
 -- Reverses 0506. Refuses while any studio is activated or holds saved branding or template versions,
--- so a rollback never drops an owner's work silently. The bucket is kept if it holds any object.
+-- so a rollback never drops an owner's work silently.
 begin;
 set local lock_timeout = '5s';
 do $$ begin
@@ -26,15 +26,7 @@ drop trigger studios_guard_email_templates_activation on public.studios;
 drop function public.guard_email_templates_activation();
 alter table public.studios drop column email_templates_activated_at;
 
-do $$
-begin
-  if not exists (select 1 from storage.objects where bucket_id = 'studio-email-assets') then
-    delete from storage.buckets where id = 'studio-email-assets';
-  else
-    raise notice 'studio-email-assets holds objects; bucket kept';
-  end if;
-exception when insufficient_privilege or undefined_table then
-  raise notice 'skipping storage.buckets delete; remove the studio-email-assets bucket manually once it is empty';
-end $$;
+-- The studio-email-assets bucket is kept: storage refuses direct deletion from its tables.
+-- It is harmless left in place (0506 re-applies with ON CONFLICT). Remove it with the Storage API once empty.
 
 commit;
