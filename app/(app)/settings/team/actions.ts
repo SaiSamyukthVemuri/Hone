@@ -187,8 +187,7 @@ export async function invitePractitionerAction(
         error: `${email} already has a pending invite at this studio.`,
       };
     }
-    // F26-01: nothing runs the 0447 sweeper, so an expired invitation is still 'pending' and holds the per-studio
-    // unique slot. Close this one row as 'expired' through the owner's own session before inviting again.
+    // Constraint: nothing runs the 0447 sweeper, so an expired row still holds the per-studio pending slot.
     const { error: expireErr } = await supabase
       .from("pending_invitations")
       .update({ status: "expired" })
