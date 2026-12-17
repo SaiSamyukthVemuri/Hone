@@ -146,6 +146,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
 import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { readClientDeliveryNotice, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
+import { platformSmsSender } from "@/lib/sms/destination-block";
 import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 function parseStudioToday(yyyymmdd: string): { month: number; day: number } {
@@ -875,7 +876,7 @@ export default async function ClientCheatSheetPage({
       <div data-testid="profile-tab-content" className="mt-[17px] flex min-w-0 flex-col gap-5 md:mt-[23px]">
 
       {activeTab === "overview" && (
-        <SmsDeliveryNotice failure={deliveryNotice.sms ?? usNumberSmsNotice({ studio, client, isOwner })} emailFailing={deliveryNotice.emailFailing} />
+        <SmsDeliveryNotice failure={deliveryNotice.sms ?? usNumberSmsNotice({ studio, client, isOwner, sender: platformSmsSender() })} emailFailing={deliveryNotice.emailFailing} />
       )}
 
       {activeTab === "overview" && (
