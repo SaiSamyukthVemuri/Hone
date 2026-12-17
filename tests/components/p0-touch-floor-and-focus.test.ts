@@ -18,7 +18,7 @@ describe("calendar controls meet the touch floor on a coarse pointer (MOB-03, UX
   it("the phone day header's Today, previous and next reach 44px and stay compact on a fine pointer", () => {
     const src = read("app/(app)/calendar/CalendarMobileDayView.tsx");
     expect(src).not.toMatch(/flex h-9 w-9 items-center/);
-    expect((src.match(COARSE_SQUARE) ?? []).length).toBe(1);
+    expect((src.match(new RegExp(COARSE_SQUARE.source, "g")) ?? []).length).toBe(1);
     expect((src.match(/className=\{`flex \$\{DAY_STEP\}/g) ?? []).length).toBe(2);
     expect(src).toMatch(/onClick=\{goToday\}\s*className="[^"]*min-h-11 pointer-fine:min-h-0/);
   });
@@ -42,7 +42,7 @@ describe("charting chips and probe actions meet the touch floor (UX-CHART-02)", 
   it("observation chips carry the same floor", () => {
     const src = read("app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form.tsx");
     const chips = src.slice(src.indexOf("MERGED_OBSERVATION_CHIPS.map"), src.indexOf("<SelectedObservations"));
-    expect((chips.match(COARSE_HEIGHT) ?? []).length).toBe(2);
+    expect((chips.match(new RegExp(COARSE_HEIGHT.source, "g")) ?? []).length).toBe(2);
   });
 
   it("probe Change, Clear and Done are at least 44 by 44 on a coarse pointer", () => {
