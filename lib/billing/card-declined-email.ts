@@ -1,6 +1,7 @@
 import "server-only";
 
 import { emailBookingReference, emailPaymentReference } from "@/lib/email/booking-reference";
+import { clientCommunicationName } from "@/lib/clients/identity";
 import { buildCardDeclinedEmail } from "@/lib/email/templates/card-declined";
 import { chargeReasonLabel } from "@/lib/email/templates/payment-receipt";
 import { studioClientContactEmail, studioEmailIdentity, type StudioEmailIdentity } from "@/lib/email/studio-identity";
@@ -49,7 +50,6 @@ type AdminLike = {
 export type CardDeclineDeps = {
   admin: AdminLike;
   appOrigin: string;
-  loadName: (admin: unknown, studioId: string, clientId: string, stored: string) => Promise<string>;
   send: (opts: { to: string; subject: string; html: string; text: string; studioIdentity?: StudioEmailIdentity }) => Promise<{ ok: boolean }>;
 };
 
@@ -110,7 +110,7 @@ export async function notifyClientOfCardDecline(
       "id, name, slug, timezone, owner_email, postcare_contact_email, client_portal_enabled, client_cancellation_enabled, client_reschedule_enabled, studio_managed_appointments, send_card_declined_email",
       [["id", studioId]]);
     if (!resolveStudioSetting(studio as never, "send_card_declined_email")) return "studio_switch_off";
-    client = await readOne(admin, "clients", "id, name, email, archived_at",
+    client = await readOne(admin, "clients", "id, name, preferred_name, email, archived_at",
       [["id", String(attempt.client_id)], ["studio_id", studioId]]);
   } catch (e) {
     if (e instanceof ReadFailed) return "read_failed";
@@ -150,13 +150,7 @@ export async function notifyClientOfCardDecline(
   const portal = clientSelfServicePolicyFromStudio(studio).portal && slug
     ? `${deps.appOrigin}/portal/login?studio=${encodeURIComponent(slug)}`
     : null;
-  const storedName = typeof client.name === "string" ? client.name : "";
-  let clientName = storedName;
-  try {
-    clientName = await deps.loadName(admin, studioId, String(attempt.client_id), storedName);
-  } catch {
-    clientName = storedName;
-  }
+  const clientName = clientCommunicationName(client as { name?: string | null; preferred_name?: string | null });
 
   const email = buildCardDeclinedEmail({
     studioName: typeof studio.name === "string" ? studio.name : "",
@@ -190,16 +184,14 @@ export async function notifyClientOfCardDecline(
 
 export async function notifyClientOfCardDeclineSafely(signal: CardDeclineSignal): Promise<CardDeclineOutcome | "error"> {
   try {
-    const [{ createAdminClient }, { sendEmailSafely }, { loadCommunicationName }, { getRequiredAppOrigin }] = await Promise.all([
+    const [{ createAdminClient }, { sendEmailSafely }, { getRequiredAppOrigin }] = await Promise.all([
       import("@/lib/supabase/admin-server"),
       import("@/lib/email/send-appointment"),
-      import("@/lib/clients/communication-name-loader"),
       import("@/lib/app-origin"),
     ]);
     return await notifyClientOfCardDecline(signal, {
       admin: createAdminClient() as unknown as AdminLike,
       appOrigin: getRequiredAppOrigin(),
-      loadName: loadCommunicationName,
       send: sendEmailSafely,
     });
   } catch {

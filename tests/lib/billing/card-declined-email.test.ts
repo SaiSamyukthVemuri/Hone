@@ -67,7 +67,6 @@ function deps(): CardDeclineDeps {
   return {
     admin: fakeAdmin(),
     appOrigin: "https://app.example.test",
-    loadName: async (_a, _s, _c, stored) => stored,
     send: async (opts) => {
       if (s.sendThrows) throw new Error("boom");
       s.sends.push(opts as Record<string, unknown>);
@@ -106,6 +105,13 @@ describe("notifyClientOfCardDecline: when it sends", () => {
       p_suppress_seconds: CARD_DECLINED_SUPPRESS_SECONDS,
     });
     expect(s.rpcCalls[1].args).toMatchObject({ p_studio_id: "stud_1", p_dedupe_key: "card_declined:att_1", p_sent: true });
+  });
+
+  it("greets the client by their preferred name, never the stored legal-style name", async () => {
+    s.client = { ...s.client, preferred_name: "Bo" } as Row;
+    expect(await notifyClientOfCardDecline(decline(), deps())).toBe("sent");
+    expect(String(s.sends[0].text)).toContain("Hi Bo,");
+    expect(String(s.sends[0].text)).not.toContain("Robin Example");
   });
 
   it("sends for a no-show fee too", async () => {
