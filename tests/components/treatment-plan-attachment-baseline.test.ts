@@ -13,7 +13,7 @@ afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null
 
 describe("treatment plan on a visit: the stale-check baseline", () => {
   it("sends the stored plan id even when no plan is shown", async () => {
-    const attach = vi.fn(async () => ({ ok: true as const }));
+    const attach = vi.fn<(fd: FormData) => Promise<{ ok: true }>>(async () => ({ ok: true }));
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
     await act(async () => root!.render(createElement(TreatmentPlanAttachment, {
@@ -27,7 +27,7 @@ describe("treatment plan on a visit: the stale-check baseline", () => {
     } as never)));
     const btn = Array.from(host.querySelectorAll("button")).find((b) => /attach|add|link/i.test(b.textContent ?? ""));
     await act(async () => void btn!.click());
-    const fd = attach.mock.calls[0][0] as unknown as FormData;
+    const fd = attach.mock.calls[0][0];
     expect([fd.get("plan_id"), fd.get("expected_plan_id")]).toEqual(["p2", "stored-plan"]);
   });
 });

@@ -14,7 +14,7 @@ afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null
 
 describe("who performed the visit: the stale-check baseline", () => {
   it("sends the stored performer (none), not the displayed fallback", async () => {
-    const action = vi.fn(async () => ({ ok: true as const }));
+    const action = vi.fn<(fd: FormData) => Promise<{ ok: true }>>(async () => ({ ok: true }));
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
     await act(async () => root!.render(createElement(SessionPerformerLine, {
@@ -32,7 +32,7 @@ describe("who performed the visit: the stale-check baseline", () => {
       select.value = "other";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    const fd = action.mock.calls[0][0] as unknown as FormData;
+    const fd = action.mock.calls[0][0];
     expect([fd.get("performer_id"), fd.get("expected_performer_id")]).toEqual(["other", ""]);
   });
 });
