@@ -161,6 +161,7 @@ export const PINS: Record<string, string> = {
   "public.get_studio_payment_settings_display/2": "error:42501|not authorized",
   "public.is_studio_member/1": "false",
   "public.is_studio_owner/1": "false",
+  "public.link_chart_to_appointment/3": "status:not_owner",
   "public.latest_setup_for_client/3": "emptyish",
   "public.list_dismissed_attention/1": "json-ok-false",
   "public.member_owns_scoped_timed_block/2": "false",
