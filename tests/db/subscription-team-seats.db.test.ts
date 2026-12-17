@@ -333,6 +333,60 @@ describe("subscription team limits through the owner invite and acceptance paths
   });
 });
 
+// 0481: nothing schedules expire_pending_invitations(), so an invitation past expires_at can still read 'pending'.
+// It can no longer be accepted (0447), so it must not hold a seat either.
+describe("expired pending invitations hold no seat", () => {
+  const lapse = (t: Team, addresses: string[]) =>
+    adminQuery(
+      "update public.pending_invitations set expires_at=now() - interval '1 minute' where studio_id=$1 and email=any($2)",
+      [t.studio, addresses],
+    );
+
+  it("lets a Studio plan invite up to its limit past expired reservations, while unexpired ones still count", async () => {
+    const t = await signup("studio");
+    await lapse(t, [await invite(t, "practitioner"), await invite(t, "owner"), await invite(t, "receptionist")]);
+    expect(await usage(t)).toMatchObject({ practitioner_used: 1, receptionist_used: 0 });
+
+    await invite(t, "practitioner");
+    await invite(t, "practitioner");
+    await invite(t, "receptionist");
+    expect(await usage(t)).toMatchObject({ practitioner_used: 3, receptionist_used: 1 });
+    await expect(invite(t, "practitioner")).rejects.toMatchObject({ code: "HN001" });
+    await expect(invite(t, "receptionist")).rejects.toMatchObject({
+      message: "front_desk_seat_limit_reached",
+    });
+    const desk = (
+      await adminQuery("select public.owner_front_desk_summary($1,$2) as s", [t.studio, t.practitioner])
+    ).rows[0].s;
+    expect(desk).toMatchObject({ seats_reserved: 1, seats_available: 0 });
+    expect(
+      (await adminQuery("select public.admin_list_front_desk($1) as s", [t.studio])).rows[0].s,
+    ).toMatchObject({ seats_reserved: 1, seats_available: 0 });
+  });
+
+  it("leaves expired reservations out of the paid-signup seat check", async () => {
+    const t = await signup("studio");
+    const blocker = async () =>
+      (
+        await adminQuery("select public.hone_paid_attempt_blocker('studio',$1,'US') as b", [t.studio])
+      ).rows[0].b;
+    await invite(t, "practitioner");
+    const expired = [await invite(t, "practitioner")];
+    await lapse(t, expired);
+    expired.push(await invite(t, "practitioner"));
+    await lapse(t, expired);
+    // Owner + one unexpired reservation fit Studio's three; counting the two expired ones would not.
+    expect(await blocker()).toBeNull();
+    await invite(t, "practitioner");
+    expect(await blocker()).toBeNull();
+    await adminQuery(
+      "update public.pending_invitations set expires_at=now() + interval '1 day' where studio_id=$1 and email=$2",
+      [t.studio, expired[0]],
+    );
+    expect(await blocker()).toBe("seat_limit");
+  });
+});
+
 async function requestChange(t: Team, target: string, version: string | null = null, actor = t.owner) {
   const impact = target === "solo"
     ? (await userQuery(actor, "select public.my_hone_solo_impact($1) as impact", [t.studio])).rows[0].impact
