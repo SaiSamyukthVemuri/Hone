@@ -38,8 +38,8 @@ import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
 import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { safeLog } from "@/lib/logging/safe-log";
-import { FALLBACK_DUE_COLUMN, REMINDER_TEXT_REFUSALS, reminderEmailHeldForText, reminderFallbackOn } from "@/lib/messages/channel-mode";
-import { buildReminderCandidateQuery, MAX_ATTEMPTS, PER_RUN_LIMIT, REMINDER_CANDIDATE_SELECT, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
+import { FALLBACK_DUE_COLUMN, REMINDER_TEXT_REFUSALS, SMS_PRE_PROVIDER_ERRORS, reminderEmailHeldForText, reminderFallbackOn, reminderTextAttempted } from "@/lib/messages/channel-mode";
+import { buildReminderCandidateQuery, MAX_ATTEMPTS, PER_RUN_LIMIT, REMINDER_CANDIDATE_SELECT, REMINDER_FALLBACK_SELECT, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
 import {
   recoverLeadAlertsOnReminderTrigger,
   REMINDER_TRIGGER_LEAD_ALERT_REPORT_MS,
@@ -462,6 +462,8 @@ async function handOverToEmail(admin: ReturnType<typeof createAdminClient>, appt
   if (error) safeLog.warn(JSON.stringify({ event: "reminder_email_fallback_stamp_failed", reminder_kind: kind, appointment_id: appt.id }));
 }
 
+const FALLBACK_MAX_PAGES = 4;
+
 async function sendFallbackEmails(
   admin: ReturnType<typeof createAdminClient>,
   emailAuthority: () => Promise<ReminderAuthorityMode>,
@@ -470,28 +472,44 @@ async function sendFallbackEmails(
 ): Promise<void> {
   for (const kind of ["24h", "2h"] as const) {
     const nowIso = new Date().toISOString();
-    const { data, error } = await admin
-      .from("appointments")
-      .select(REMINDER_CANDIDATE_SELECT)
-      .eq("status", "confirmed")
-      .not(FALLBACK_DUE_COLUMN[kind], "is", null)
-      .is(`reminder_${kind}_sent_at`, null)
-      .lt(`reminder_${kind}_send_attempts`, MAX_ATTEMPTS)
-      .gt("starts_at", nowIso)
-      .order("starts_at", { ascending: true })
-      .limit(PER_RUN_LIMIT);
-    if (error) {
-      safeLog.warn(JSON.stringify({ event: "reminder_email_fallback_read_failed", reminder_kind: kind }));
-      continue;
-    }
-    for (const raw of (data ?? []) as unknown as Array<Record<string, unknown>>) {
-      const appt = { ...(raw as unknown as Appointment), service: pickRel(raw.service as Joined["service"]), studio: pickRel(raw.studio as Studio | null),
-        client: pickRel(raw.client as Joined["client"]), practitioner: pickRel(raw.practitioner as Joined["practitioner"]) } as Joined;
-      if (!reminderFallbackOn(appt.studio, kind)) continue;
-      const mode = await emailAuthority();
-      const opts = { kind, windowStartIso: nowIso, windowEndIso: appt.starts_at };
-      if (mode === "operation") await sendReminderViaOperation(opts, appt, admin, statsFor(kind));
-      else if (mode === "legacy") await sendReminderPass(opts, appt, admin, statsFor(kind), appOrigin);
+    let after: { startsAt: string; id: string } | null = null;
+    for (let page = 0; page < FALLBACK_MAX_PAGES; page += 1) {
+      let query = admin
+        .from("appointments")
+        .select(REMINDER_FALLBACK_SELECT)
+        .eq("status", "confirmed")
+        .eq(`studio.reminder_${kind}_email_fallback`, true)
+        .is("client.archived_at", null)
+        .not("client.email", "is", null)
+        .not(FALLBACK_DUE_COLUMN[kind], "is", null)
+        .is(`reminder_${kind}_sent_at`, null)
+        .lt(`reminder_${kind}_send_attempts`, MAX_ATTEMPTS)
+        .gt("starts_at", nowIso)
+        .order("starts_at", { ascending: true })
+        .order("id", { ascending: true })
+        .limit(PER_RUN_LIMIT);
+      if (after) {
+        const time = JSON.stringify(after.startsAt);
+        const id = JSON.stringify(after.id);
+        query = query.or(`starts_at.gt.${time},and(starts_at.eq.${time},id.gt.${id})`);
+      }
+      const { data, error } = await query;
+      if (error) {
+        safeLog.warn(JSON.stringify({ event: "reminder_email_fallback_read_failed", reminder_kind: kind }));
+        break;
+      }
+      const rows = (data ?? []) as unknown as Array<Record<string, unknown>>;
+      for (const raw of rows) {
+        const appt = { ...(raw as unknown as Appointment), service: pickRel(raw.service as Joined["service"]), studio: pickRel(raw.studio as Studio | null),
+          client: pickRel(raw.client as Joined["client"]), practitioner: pickRel(raw.practitioner as Joined["practitioner"]) } as Joined;
+        after = { startsAt: appt.starts_at, id: appt.id };
+        if (!reminderFallbackOn(appt.studio, kind)) continue;
+        const mode = await emailAuthority();
+        const opts = { kind, windowStartIso: nowIso, windowEndIso: appt.starts_at };
+        if (mode === "operation") await sendReminderViaOperation(opts, appt, admin, statsFor(kind));
+        else if (mode === "legacy") await sendReminderPass(opts, appt, admin, statsFor(kind), appOrigin);
+      }
+      if (rows.length < PER_RUN_LIMIT) break;
     }
   }
 }
@@ -517,7 +535,7 @@ async function sendSmsReminderPass(opts: {
   const quiet = decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now());
   if (quiet.action === "wait") return;
   if (quiet.action === "skip") {
-    await handOverToEmail(admin, appt, opts.kind);
+    if (!reminderTextAttempted(appt, opts.kind)) await handOverToEmail(admin, appt, opts.kind);
     if (quiet.log) {
       stats.skipped += 1;
       safeLog.info(JSON.stringify({
@@ -613,6 +631,7 @@ async function sendSmsReminderPass(opts: {
     stats.attempted += 1;
     stats.failed += 1;
     linkMayHaveGone = result.possiblySent === true && result.intakeLinkIncluded;
+    if (result.possiblySent !== true && SMS_PRE_PROVIDER_ERRORS.has(result.error)) await handOverToEmail(admin, appt, opts.kind);
   }
   // Constraint: stamp intake-link metadata only when the sent SMS actually carried the link.
   if (linkMayHaveGone && smsIntake) {

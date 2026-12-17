@@ -126,6 +126,17 @@ export function sampleTexts(studioName: string, timezone: string, now: Date = ne
   };
 }
 
+const TEAM_MOVES = "Sent when your team moves an appointment.";
+
+function movedEmail(confirmation: ChannelMode): Partial<MessageRow> {
+  if (confirmation === "email" || confirmation === "both") return {};
+  const self =
+    confirmation === "sms_email_fallback"
+      ? "A client who moves their own appointment gets a text, or this email if the text can't be sent."
+      : "A client who moves their own appointment gets no email while the booking confirmation is off.";
+  return { email: { status: "on" }, note: `${TEAM_MOVES} ${self}` };
+}
+
 export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview {
   const email24 = studio.send_24h_reminders === true;
   const email2 = studio.send_2h_reminders === true;
@@ -169,15 +180,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       note: confirmationOn ? null : "Turned off for your studio, so clients get no confirmation email.",
       mode: { notification: "confirmation", value: channelMode(studio, "confirmation"), sampleText: samples.confirmation },
     }),
-    templateRow(
-      "appointment_rescheduled",
-      confirmationOn
-        ? {}
-        : {
-            email: { status: "on" },
-            note: "Sent when your team moves an appointment. A client who moves their own appointment gets no email while the booking confirmation is off.",
-          },
-    ),
+    templateRow("appointment_rescheduled", movedEmail(channelMode(studio, "confirmation"))),
     templateRow("appointment_cancelled"),
     templateRow("intake_request"),
     templateRow("portal_message"),

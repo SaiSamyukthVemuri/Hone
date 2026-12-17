@@ -58,9 +58,25 @@ export function fallbacksClearedBy(next: Partial<Record<string, boolean>>): Reco
   return cleared;
 }
 
+// Constraint: only errors raised before the request to the provider; a provider reply means it was asked.
+export const SMS_PRE_PROVIDER_ERRORS: ReadonlySet<string> = new Set([
+  "sms_destination_unsupported",
+  "sms_fenced_non_production",
+  "twilio_not_configured",
+  "twilio_missing_sender",
+  "sms_render_failed",
+]);
+
+type SmsOutcome =
+  | SmsSendResult
+  | { ok: false; skipped: true; reason: string }
+  | { ok: false; skipped?: false; error: string; possiblySent?: boolean };
+
 // Constraint: fallback email only for a refusal before the provider; a claim held elsewhere is no refusal.
-export function smsRefusedBeforeHandoff(result: SmsSendResult | { ok: false; skipped: true; reason: string } | undefined | null): boolean {
-  return Boolean(result && result.ok === false && result.skipped === true && result.reason !== "not_claimed");
+export function smsRefusedBeforeHandoff(result: SmsOutcome | undefined | null): boolean {
+  if (!result || result.ok !== false) return false;
+  if (result.skipped === true) return result.reason !== "not_claimed";
+  return !("possiblySent" in result && result.possiblySent === true) && SMS_PRE_PROVIDER_ERRORS.has(result.error);
 }
 
 export async function deliverConfirmation<E, S extends SmsSendResult | undefined>(args: {
@@ -86,12 +102,30 @@ export function reminderFallbackOn(studio: ModeRow | null | undefined, kind: Rem
   return Boolean(studio && channelMode(studio, kind === "24h" ? "reminder_24h" : "reminder_2h") === "sms_email_fallback");
 }
 
+const SMS_SENT_COLUMN = {
+  "24h": "sms_reminder_24h_sent_at",
+  "2h": "sms_reminder_2h_sent_at",
+} as const;
+const SMS_ATTEMPTS_COLUMN = {
+  "24h": "sms_reminder_24h_send_attempts",
+  "2h": "sms_reminder_2h_send_attempts",
+} as const;
+
+type ReminderSmsHistory = Partial<Record<(typeof SMS_ATTEMPTS_COLUMN)[ReminderKind], number | null>>;
+
+// Constraint: a refusal before the provider stamps at once, so an unstamped claim means the provider may have been asked.
+export function reminderTextAttempted(appt: ReminderSmsHistory, kind: ReminderKind): boolean {
+  return (appt[SMS_ATTEMPTS_COLUMN[kind]] ?? 0) > 0;
+}
+
 export function reminderEmailHeldForText(
   studio: ModeRow | null | undefined,
-  appt: Partial<Record<(typeof FALLBACK_DUE_COLUMN)[ReminderKind], string | null>> & { client: SmsClientFields | null },
+  appt: Partial<Record<(typeof FALLBACK_DUE_COLUMN)[ReminderKind] | (typeof SMS_SENT_COLUMN)[ReminderKind], string | null>> &
+    ReminderSmsHistory & { client: SmsClientFields | null },
   kind: ReminderKind,
 ): boolean {
   if (!reminderFallbackOn(studio, kind) || appt[FALLBACK_DUE_COLUMN[kind]]) return false;
+  if (appt[SMS_SENT_COLUMN[kind]] || reminderTextAttempted(appt, kind)) return true;
   const client = appt.client;
   return Boolean(client && clientMayReceiveSmsReminder(client) && phonePassesSmsReadPattern(client.phone));
 }
