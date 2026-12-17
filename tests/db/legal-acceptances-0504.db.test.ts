@@ -402,9 +402,26 @@ describe("0504 grants", () => {
   });
 });
 
+// Other suites leave legacy rows in the shared database, some naming versions that were never registered (for example
+// invitation-reconciliation's stale 2025-01-01). The preflight rightly refuses those, so the happy path clears them inside
+// its own rolled-back transaction.
+async function clearUnregisteredLegacyVersions(q: Q): Promise<void> {
+  for (const table of ["practitioners", "studio_receptionists"]) {
+    for (const document of ["terms", "privacy"]) {
+      await q(
+        `update public.${table} m set ${document}_version = null
+          where ${document}_version is not null
+            and not exists (select 1 from public.legal_document_versions v
+                             where v.document = '${document}' and v.version = m.${document}_version)`,
+      );
+    }
+  }
+}
+
 describe("0504 legacy backfill", () => {
   it("writes one legacy_column row per linked (version, accepted_at) pair, and a second run adds nothing", async () => {
     await rolledBack(async (q) => {
+      await clearUnregisteredLegacyVersions(q);
       const studio = await seedStudio(q);
       const [both, termsOnly, desk] = [await seedUser(q), await seedUser(q), await seedUser(q)];
       await seedPractitioner(q, studio, both, {
@@ -443,13 +460,13 @@ describe("0504 legacy backfill", () => {
   it("stops on a legacy version that is not registered, naming it", async () => {
     await rolledBack(async (q) => {
       const studio = await seedStudio(q);
-      await seedPractitioner(q, studio, await seedUser(q), { termsVersion: "2025-01-01", termsAt: "2026-06-01T00:00:00Z" });
+      await seedPractitioner(q, studio, await seedUser(q), { termsVersion: "2001-02-03", termsAt: "2026-06-01T00:00:00Z" });
       const error = await q(BACKFILL).then(
         () => null,
         (e: { code?: string; message?: string }) => e,
       );
       expect(error?.code).toBe("23503");
-      expect(error?.message).toContain("terms 2025-01-01");
+      expect(error?.message).toContain("terms 2001-02-03");
     });
   });
 });
