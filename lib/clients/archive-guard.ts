@@ -12,7 +12,7 @@ export const ARCHIVE_BLOCKING_STATUSES = ["confirmed"] as const;
 export const ARCHIVE_BLOCKING_LIST_LIMIT = 20;
 export const ARCHIVE_UPCOMING_VISITS_DB_CODE = "P7A01";
 export const ARCHIVED_CLIENT_BOOKING_DB_CODE = "P7A02";
-export const ARCHIVED_CLIENT_BOOKING_MESSAGE = "This client is archived. Reactivate them first.";
+export const ARCHIVED_CLIENT_BOOKING_MESSAGE = "This client is archived. Unarchive them first.";
 
 export function isArchivedClientBookingRefusal(error: unknown): boolean {
   return (error as { code?: unknown } | null | undefined)?.code === ARCHIVED_CLIENT_BOOKING_DB_CODE;
