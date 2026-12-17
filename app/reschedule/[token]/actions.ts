@@ -70,6 +70,7 @@ import {
   getTreatmentTimeContextForEmail,
 } from "@/lib/treatment-time/queries";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { portalLinkForAppointment } from "@/lib/portal/return-link";
 
 type RescheduleClientRow = {
   name: string;
@@ -139,6 +140,7 @@ type ReschedulableOriginal = {
   rpc_token_hash: string;
   duration_minutes: number;
   practitioner_id: string | null;
+  portal_enabled: boolean;
 };
 
 export type RescheduleRefusal = {
@@ -230,6 +232,7 @@ async function assertReschedulableOriginal(
       rpc_token_hash: resolved.rpc_token_hash,
       duration_minutes: data.duration_minutes,
       practitioner_id: data.practitioner_id ?? null,
+      portal_enabled: selfService.policy.portal,
     },
   };
 }
@@ -294,6 +297,7 @@ export type RescheduleSummary = {
   cancellationPolicyText: string | null;
   noShowPolicyText: string | null;
   presentedPolicyHash: string | null;
+  portalHref: string | null;
 };
 
 export type FetchRescheduleResult =
@@ -396,6 +400,7 @@ export async function fetchAppointmentForRescheduleAction(
       cancellationPolicyText: studio.cancellation_policy_text,
       noShowPolicyText: studio.no_show_policy_text,
       presentedPolicyHash,
+      portalHref: portalLinkForAppointment(token, asserted.original.portal_enabled),
     },
   };
 }

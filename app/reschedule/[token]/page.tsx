@@ -96,6 +96,7 @@ export default async function ReschedulePage({
                   noShowPolicyText: result.summary.noShowPolicyText,
                 })}
                 presentedPolicyHash={result.summary.presentedPolicyHash}
+                portalHref={result.summary.portalHref}
               />
             </>
           ) : rescheduleDisabled && !result.ok ? (
@@ -139,7 +140,7 @@ export default async function ReschedulePage({
                   Cancel appointment
                 </a>
                 <a
-                  href="/portal"
+                  href={`/manage/${encodeURIComponent(token)}`}
                   className="px-8 py-4 text-center text-[14px] font-medium uppercase"
                   style={{
                     border: "1px solid #0A0A0A",
