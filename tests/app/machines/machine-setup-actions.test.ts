@@ -268,8 +268,12 @@ describe("ownership cannot be submitted", () => {
     );
   });
 
+  it("no action stores a machine pick as a practitioner preference (Sam, 17 Dec)", () => {
+    expect(actions).not.toHaveProperty("rememberMachineSelectionAction");
+    expect(actions).not.toHaveProperty("clearMachineSelectionAction");
+  });
+
   it("each write action takes only what is being written", () => {
-    expect(actions.rememberMachineSelectionAction.length).toBe(1);
     expect(actions.registerMachineAction.length).toBe(1);
     expect(actions.recordReadingsAction.length).toBe(1);
     expect(actions.retireMachineAction.length).toBe(1);

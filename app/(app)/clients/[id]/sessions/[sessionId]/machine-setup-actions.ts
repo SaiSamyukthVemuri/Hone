@@ -66,18 +66,13 @@ import {
   type SetupSubmissionGroup,
 } from "@/lib/machines/machine-queries";
 import {
-  selectDevice,
   selectableDevices,
   type SelectionScope,
   type StudioDevice,
 } from "@/lib/machines/selection";
 import {
-  createDatabaseStore,
-  createVerifyingStore,
   DATABASE_PERSISTENCE,
   NO_PERSISTENCE,
-  PersistenceUnavailableError,
-  ScopeMismatchError,
   type PersistenceCapability,
 } from "@/lib/machines/selection-store";
 import { listStudioDevices } from "@/lib/machines/studio-devices";
@@ -97,13 +92,6 @@ async function identity(): Promise<SelectionScope | null> {
   const who = await getCurrentPractitionerWithStudio();
   if (!who) return null;
   return { studioId: who.studio.id, practitionerId: who.practitioner.id };
-}
-
-function store(db: MachineDb) {
-  return createVerifyingStore(
-    identity,
-    createDatabaseStore(db, (scope) => scope.practitionerId),
-  );
 }
 
 export type MachineSetupContext = {
@@ -383,66 +371,6 @@ export type ActionResult =
       code: "unauthenticated" | "rejected" | "unknown" | "not_persisted";
       error: string;
     };
-
-export async function rememberMachineSelectionAction(choice: {
-  deviceId: string;
-  modeKey: string | null;
-}): Promise<ActionResult> {
-  const scope = await identity();
-  if (!scope) {
-    return {
-      ok: false,
-      code: "unauthenticated",
-      error: "Sign in to choose a machine.",
-    };
-  }
-
-  const db = await machineDb();
-  const inventory = await listStudioDevices(db, scope.studioId);
-
-  try {
-    const picked = await selectDevice(
-      scope,
-      choice.deviceId,
-      choice.modeKey,
-      inventory.devices,
-      store(db),
-      catalogueForRuntime(process.env, scope.studioId),
-    );
-    if (!picked.ok) return { ok: false, code: "rejected", error: picked.message };
-    return { ok: true };
-  } catch (e) {
-    if (e instanceof PersistenceUnavailableError) {
-      return {
-        ok: false,
-        code: "not_persisted",
-        error: "Your machine choice could not be saved just now. Try again.",
-      };
-    }
-    if (e instanceof ScopeMismatchError) {
-      return {
-        ok: false,
-        code: "rejected",
-        error: "That machine choice could not be checked for your account.",
-      };
-    }
-    throw e;
-  }
-}
-
-export async function clearMachineSelectionAction(): Promise<ActionResult> {
-  const scope = await identity();
-  if (!scope) {
-    return { ok: false, code: "unauthenticated", error: "Sign in first." };
-  }
-  const db = await machineDb();
-  try {
-    await store(db).write(scope, null);
-    return { ok: true };
-  } catch {
-    return { ok: false, code: "not_persisted", error: "Could not clear it." };
-  }
-}
 
 export async function recordBlockMachineIdentityAction(input: {
   clientId: string;
