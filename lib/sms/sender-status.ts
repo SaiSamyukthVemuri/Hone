@@ -241,17 +241,19 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
   }
 }
 
+const MEANWHILE = "Meanwhile, any texts go from Hone's shared number, and email reminders are not affected.";
+
 function detailForError(route: RecoveryRoute): string {
   switch (route) {
     case "retry":
-      return "Setup stopped part-way and can be attempted again.";
+      return `Setup stopped part-way. Contact Hone support to try again. ${MEANWHILE}`;
     case "operator_decision":
-      return "The phone number or messaging service did not match what Hone expected. Resolving this is a setup decision, not a retry.";
+      return `The number or messaging service did not match what Hone expected. Hone will review it. ${MEANWHILE}`;
     case "release_only":
-      return "This attempt cannot continue. The number can only be given up.";
+      return `This number cannot be set up. Contact Hone support to choose another. ${MEANWHILE}`;
     case "support":
     case "none":
-      return "Setup stopped and cannot be continued from this screen.";
+      return `Setup stopped. Contact Hone support to finish it. ${MEANWHILE}`;
   }
 }
 
