@@ -1,3 +1,4 @@
+import Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { acceptBillingInvoice } from "@/lib/subscriptions/paid-signup";
@@ -49,7 +50,9 @@ export async function POST(request: Request): Promise<Response> {
       },
     );
     return new Response(null, { status });
-  } catch {
-    return new Response(null, { status: 503 });
+  } catch (error) {
+    const goneAtStripeSoRetryCannotHelp =
+      error instanceof Stripe.errors.StripeInvalidRequestError && error.code === "resource_missing";
+    return new Response(null, { status: goneAtStripeSoRetryCannotHelp ? 200 : 503 });
   }
 }
