@@ -26,7 +26,7 @@ const MAIN_LEGACY_CSV = [
   "Visit,2026-11-05,10:00,Service A,Practitioner One,Agreed fee,100.00,Payment not confirmed,No payment recorded,0.00,0.00,0.00,,CAD",
   "Visit,2026-11-06,10:00,Service A,Practitioner One,Agreed fee,80.00,Not paid,,50.00,0.00,0.00,30.00,CAD",
   "Payment on an uncompleted booking,2026-11-07,,,,Fee not recorded,,Paid,,40.00,15.00,0.00,,CAD",
-  "No-show fee,2026-11-08,,,,Fee not recorded,,Paid,,25.00,0.00,0.00,,CAD",
+  "No-show fee,2026-11-08,,,,Charged,25.00,Paid,,25.00,0.00,0.00,,CAD",
   "Not completed,2026-11-07,10:00,Service A,Practitioner One,,,Not completed,,,,,,CAD",
   "",
 ].join("\n");

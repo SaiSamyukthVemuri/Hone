@@ -598,17 +598,19 @@ export function toIssueSnapshot(doc: StatementDocument) {
   return { snapshot_version: body.snapshot_version, preparedOn: body.preparedOn, currency: body.currency, attribution: body.attribution, identity: body.identity, client: { id: doc.client.id, name: body.client.name }, scope: body.scope, visits: body.visits, lineItems: body.lineItems, totals: body.totals, balance: body.balance };
 }
 
-export const CSV_COLUMNS = ["row_type", "date", "time", "service", "practitioner", "fee_state", "fee_cents", "state", "reasons", "gross_collected_cents", "refunded_cents", "waived_cents", "owed_cents"] as const;
+export const CSV_COLUMNS = ["row_type", "date", "time", "service", "practitioner", "fee_state", "fee_cents", "state", "reasons", "paid_cents", "refunded_cents", "waived_cents", "owed_cents"] as const;
+export const CSV_COLUMNS_V2 = CSV_COLUMNS.map((c) => (c === "paid_cents" ? "gross_collected_cents" : c));
 
-export function toCsvRows(doc: StatementDocument): Cell[][] {
-  const rows: Cell[][] = [[...CSV_COLUMNS]];
+export function toCsvRows(doc: StatementDocument, collected: "paid" | "gross" = "paid"): Cell[][] {
+  const amount = (x: { paidCents: number; refundedCents: number; lines: readonly StatementMoneyLine[] }) => (collected === "gross" ? grossCollectedCents(x) : x.paidCents);
+  const rows: Cell[][] = [collected === "gross" ? [...CSV_COLUMNS_V2] : [...CSV_COLUMNS]];
   for (const v of doc.visits) {
     const f = pickFee(v.fee);
-    rows.push(["visit", v.localDate, v.localTime, v.serviceName, v.practitionerName, f.state, f.cents, v.state, v.reasons.join("|"), grossCollectedCents(v), v.refundedCents, v.waivedCents, v.owedCents]);
+    rows.push(["visit", v.localDate, v.localTime, v.serviceName, v.practitionerName, f.state, f.cents, v.state, v.reasons.join("|"), amount(v), v.refundedCents, v.waivedCents, v.owedCents]);
   }
   for (const i of doc.feeItems) {
     const f = pickFee(i.fee);
-    rows.push([i.reason, i.localDate, null, null, null, f.state, f.cents, i.state, "", grossCollectedCents(i), i.refundedCents, i.waivedCents, null]);
+    rows.push([i.reason, i.localDate, null, null, null, f.state, f.cents, i.state, "", amount(i), i.refundedCents, i.waivedCents, null]);
   }
   for (const r of doc.notCompleted) rows.push(["not_completed", r.localDate, r.localTime, r.serviceName, r.practitionerName, null, null, "not_completed", "", null, null, null, null]);
   return rows;

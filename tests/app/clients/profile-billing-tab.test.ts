@@ -188,16 +188,16 @@ describe("the Billing tab matches the reference layout", () => {
     const labels = [...metrics.matchAll(/uppercase[^>]*>([^<]+)</g)].map((m) => m[1]);
     expect(labels).toEqual(["Net collected", "Outstanding", "Payments recorded"]);
     expect(metrics).toContain("$205.00");
+    expect(metrics).toContain(">3<");
   });
 
   it("PD-P17-01: Net collected is the primary figure, with Gross collected and Refunded beside it", () => {
     const out = render({ billing: { ...billingViewFromStatement(doc, fmt), netCollected: "$70.00", grossCollected: "$100.00", refunded: "$30.00" } });
     const net = out.split('data-testid="billing-net-collected"')[1]!.split('data-testid="billing-outstanding"')[0]!;
     expect(net).toMatch(/<strong[^>]*>\$70\.00<\/strong>/);
-    const breakdown = net.split('data-testid="billing-collected-breakdown"')[1]!;
+    const breakdown = net.split('data-testid="billing-collected-breakdown"')[1]!.replace(/^[^>]*>/, "");
     expect(breakdown.replace(/<[^>]+>/g, "")).toMatch(/^Gross collected \$100\.00 · Refunded \$30\.00/);
     expect(out).not.toContain("billing-total-paid");
-    expect(metrics).toContain(">3<");
   });
 
   it("puts the payment table in the main column and payment method then pricing in the aside", () => {

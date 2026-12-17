@@ -18,7 +18,7 @@ export function legacyFixtureDocument() {
     visit("v6", "07", { eligibility: "not_completed" } as Partial<DocumentVisitInput>),
   ];
   const feeItems: FeeItemInput[] = [
-    { appointmentId: "f1", clientId: "client-1", localDate: "2026-11-08", startsAt: "2026-11-08T15:00:00Z", reason: "no_show_fee", feeCandidates: [{ source: "card_charge", cents: 2500 }], lines: [L("collected_card_fee", 2500, "card")] } as FeeItemInput,
+    { appointmentId: "f1", clientId: "client-1", localDate: "2026-11-08", startsAt: "2026-11-08T15:00:00Z", reason: "no_show_fee", feeCandidates: [{ source: "card_attempt", cents: 2500 }], lines: [L("collected_card_fee", 2500, "card")] } as FeeItemInput,
     { appointmentId: "v6", clientId: "client-1", localDate: "2026-11-07", startsAt: "2026-11-07T15:00:00Z", reason: "uncompleted_booking_payment", feeCandidates: [], lines: [L("collected_cash", 4000), L("refunded_partial", 1500, "card")] } as FeeItemInput,
   ];
   const r = buildStatementDocument({

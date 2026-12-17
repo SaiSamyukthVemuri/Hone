@@ -226,6 +226,7 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <a href={statementExportHref(clientId, month, view)} className={ACTION}>Export CSV</a>
+            <a href={statementExportHref(clientId, month, view, "v2")} className={ACTION}>Export CSV with gross and net</a>
             <PendingLink href={statementPrintHref(clientId, month, view)} className={PRIMARY}>Print / Save as PDF</PendingLink>
           </div>
         </div>

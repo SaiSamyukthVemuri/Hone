@@ -99,7 +99,7 @@ describe("QA-P17 statement totals against an independent ledger", () => {
     const ledger: Ledger = { collected: 0, refunded: 0 };
     const visits = Array.from({ length: 10 }, (_, i) => makeVisit(i, r, ledger));
     const d = build(visits);
-    const rows = toCsvRows(d);
+    const rows = toCsvRows(d, "gross");
     const [head, ...body] = rows;
     const grossAt = head.indexOf("gross_collected_cents");
     const refAt = head.indexOf("refunded_cents");

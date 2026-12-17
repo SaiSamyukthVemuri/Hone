@@ -441,7 +441,8 @@ describe("money-rule hardening (Insurance F1 to F5)", () => {
     expect(toSnapshot(d).lineItems.map((l) => [l.state, l.paidCents, l.refundedCents, l.waivedCents])).toEqual([["settled", 0, 0, 3000], ["settled", 0, 3000, 0]]);
     const rows = toCsvRows(d);
     expect(rows[2].slice(9, 12)).toEqual([0, 0, 3000]);
-    expect(rows[3].slice(9, 12)).toEqual([3000, 3000, 0]);
+    expect(rows[3].slice(9, 12)).toEqual([0, 3000, 0]);
+    expect(toCsvRows(d, "gross")[3].slice(9, 12)).toEqual([3000, 3000, 0]);
   });
   it("F2: a fee only partly waived is NOT settled (a recorded shortfall blocks the balance)", () => {
     const d = doc([], { feeItems: [item({ lines: [line("waived", 1000, "settlement")] })] });
