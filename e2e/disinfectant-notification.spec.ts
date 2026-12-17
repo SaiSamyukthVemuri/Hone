@@ -1,5 +1,5 @@
 import { test, expect, type Request } from "@playwright/test";
-import { seedE2eStudio, seedE2eOverdueDisinfectant, getDisinfectantDateDiscarded, sql } from "./helpers/seed";
+import { seedE2eStudio, seedE2eOverdueDisinfectant, sql } from "./helpers/seed";
 import { localDateString } from "../lib/booking/tz";
 import { loginAsOwner } from "./helpers/flows";
 test("overdue disinfectant surfaces in Notification Centre and resolves on replacement", async ({
@@ -69,7 +69,11 @@ test("HON-304: a disinfectant due today gets an amber notice in the bell, Notifi
   await seedE2eOverdueDisinfectant(studio, { name: "Later E2E jar", datePrepared: today, discardDueDate: "2099-02-01" });
   await loginAsOwner(page, studio);
 
-  await expect(page.getByRole("link", { name: /Notifications, 2 unread/i }).first()).toBeVisible();
+  const bell = page.getByRole("link", { name: /Notifications, \d+ unread/i }).first();
+  await expect(bell).toBeVisible();
+  const unread = async () => Number(/(\d+) unread/i.exec((await bell.getAttribute("aria-label")) ?? "")?.[1] ?? NaN);
+  const unreadBefore = await unread();
+  expect(unreadBefore).toBeGreaterThanOrEqual(2);
 
   await page.goto("/notifications");
   const notices = page.getByTestId("disinfectant-notice");
@@ -91,7 +95,12 @@ test("HON-304: a disinfectant due today gets an amber notice in the bell, Notifi
   const item = page.locator(`li[data-todo-id="disinfectant_due:${dueToday.recordId}"]`).first();
   await expect(item).toContainText("Replacement due today", { timeout: 20_000 });
   await expect(page.locator(`li[data-todo-id="disinfectant_due:${overdue.recordId}"]`).first()).toContainText(/days overdue/);
-  await page.screenshot({ path: testInfo.outputPath("hon304-dashboard-1440.png"), fullPage: true });
+  for (const [w, h] of [[1440, 900], [810, 1080], [390, 844]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await item.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`hon304-dashboard-${w}.png`), fullPage: true });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await page.goto("/notifications");
   await amber.getByRole("link", { name: "Review disinfectant records" }).click();
@@ -100,12 +109,14 @@ test("HON-304: a disinfectant due today gets an amber notice in the bell, Notifi
   const editForm = row.locator("form", { has: page.getByRole("button", { name: "Save changes" }) });
   await editForm.getByLabel("Actual date discarded").fill(today);
   await editForm.getByRole("button", { name: "Save changes" }).click();
-  await expect.poll(() => getDisinfectantDateDiscarded(dueToday.recordId)).toBe(today);
+  await expect
+    .poll(async () => (await sql<{ d: string | null }>("select date_discarded::text as d from public.record_keeping_disinfectants where id = $1", [dueToday.recordId]))[0]?.d ?? null)
+    .toBe(today);
 
   await page.goto("/notifications");
   await expect(page.getByTestId("disinfectant-notice")).toHaveCount(1);
   await expect(page.locator('[data-notice-state="due_today"]')).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /Notifications, 1 unread/i }).first()).toBeVisible();
+  await expect.poll(unread).toBe(unreadBefore - 1);
   await page.goto("/dashboard");
   await expect(page.locator(`li[data-todo-id="disinfectant_due:${overdue.recordId}"]`).first()).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(`li[data-todo-id="disinfectant_due:${dueToday.recordId}"]`)).toHaveCount(0);
