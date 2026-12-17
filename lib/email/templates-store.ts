@@ -65,17 +65,16 @@ export async function loadStudioBranding(studioId: string): Promise<StoredBrandi
 
 export async function loadTemplateState(studioId: string, templateKey: TemplateKey): Promise<TemplateState> {
   const db = await createClient();
-  const { data, error } = await db
-    .from("studio_email_template_versions")
-    .select("id, version, state, source, content, branding_override, created_at, published_at")
-    .eq("studio_id", studioId)
-    .eq("template_key", templateKey)
-    .order("version", { ascending: false })
-    .limit(50);
-  if (error) throw new Error("email template read failed");
-  const rows = (data ?? []) as VersionRow[];
-  const draft = rows.find((r) => r.state === "draft") ?? null;
-  const published = rows.find((r) => r.state === "published") ?? null;
+  const columns = "id, version, state, source, content, branding_override, created_at, published_at";
+  const [active, recent] = await Promise.all([
+    db.from("studio_email_template_versions").select(columns).eq("studio_id", studioId).eq("template_key", templateKey).in("state", ["draft", "published"]),
+    db.from("studio_email_template_versions").select(columns).eq("studio_id", studioId).eq("template_key", templateKey).order("version", { ascending: false }).limit(50),
+  ]);
+  if (active.error || recent.error) throw new Error("email template read failed");
+  const activeRows = (active.data ?? []) as VersionRow[];
+  const rows = (recent.data ?? []) as VersionRow[];
+  const draft = activeRows.find((r) => r.state === "draft") ?? null;
+  const published = activeRows.find((r) => r.state === "published") ?? null;
   const open = draft ?? published;
   const parsed = open?.content == null ? null : parseTemplateContent(open.content, templateKey);
   return {

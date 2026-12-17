@@ -209,6 +209,8 @@ export function TemplateEditor(props: {
   const [status, setStatus] = useState<string | null>(null);
   const [recipient, setRecipient] = useState(0);
   const [pending, start] = useTransition();
+  const [brandingRevision, setBrandingRevision] = useState(props.brandingRevision);
+  useEffect(() => setBrandingRevision(props.brandingRevision), [props.brandingRevision]);
   const target = useRef<Target | null>(null);
 
   const editContent = (next: (current: TemplateContent) => TemplateContent) => {
@@ -302,11 +304,12 @@ export function TemplateEditor(props: {
     start(async () => {
       setStatus(null);
       if (brandingDirty) {
-        const b = await saveBrandingAction({ expectedRevision: props.brandingRevision, branding });
+        const b = await saveBrandingAction({ expectedRevision: brandingRevision, branding });
         if (!b.ok) {
           setStatus(FAILURE[b.reason]);
           return;
         }
+        if ("revision" in b && typeof b.revision === "number") setBrandingRevision(b.revision);
       }
       if (contentDirty) {
         const r = await saveTemplateDraftAction({ templateKey: props.templateKey, expectedDraftVersion: props.draftVersion, expectedPublishedVersion: props.publishedVersion, content, override: null });
@@ -420,7 +423,7 @@ export function TemplateEditor(props: {
                       if (!file) return;
                       const form = new FormData();
                       form.set("logo", file);
-                      form.set("expectedRevision", String(props.brandingRevision));
+                      form.set("expectedRevision", String(brandingRevision));
                       start(async () => {
                         const r = await uploadEmailLogoAction(form);
                         setStatus(r.ok ? "Logo saved." : LOGO_FAILURE[r.reason]);
@@ -436,7 +439,7 @@ export function TemplateEditor(props: {
                     disabled={pending || dirty}
                     onClick={() =>
                       start(async () => {
-                        const r = await removeEmailLogoAction({ expectedRevision: props.brandingRevision });
+                        const r = await removeEmailLogoAction({ expectedRevision: brandingRevision });
                         setStatus(r.ok ? "Logo removed." : LOGO_FAILURE[r.reason]);
                         if (r.ok) router.refresh();
                       })
@@ -595,7 +598,7 @@ export function TemplateEditor(props: {
               </ul>
             )}
             {hasDraft && (
-              <Button size="sm" variant="quiet" disabled={pending} onClick={() => run(() => discardTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, brandingRevision: props.brandingRevision }), "Draft discarded.")}>
+              <Button size="sm" variant="quiet" disabled={pending} onClick={() => run(() => discardTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, brandingRevision }), "Draft discarded.")}>
                 Discard unpublished changes
               </Button>
             )}
@@ -674,7 +677,7 @@ export function TemplateEditor(props: {
           variant="secondary"
           disabled={!canPublish || pending}
           title={dirty ? "Save the draft first" : undefined}
-          onClick={() => run(() => publishTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, publishedVersion: props.publishedVersion, brandingRevision: props.brandingRevision }), "Published.")}
+          onClick={() => run(() => publishTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, publishedVersion: props.publishedVersion, brandingRevision }), "Published.")}
         >
           Publish
         </Button>
