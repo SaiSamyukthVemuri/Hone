@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { billingRuntimeEnabled, checkoutAllowedFor, isSelfServeCheckoutEnabled } from "@/lib/subscriptions/plans";
+import { checkoutAllowedFor, isSelfServeCheckoutEnabled, signupPageOpen } from "@/lib/subscriptions/plans";
 import { selectedPlanFromQuery } from "@/lib/subscriptions/plan-selection";
 import { createClient } from "@/lib/supabase/server";
 import { listActiveStudioMemberships } from "@/lib/supabase/queries";
@@ -21,7 +21,7 @@ export default async function SignupPage({
 }: {
   searchParams: Promise<{ plan?: string | string[]; returning?: string; reason?: string | string[] }>;
 }) {
-  if (!billingRuntimeEnabled(process.env)) notFound();
+  if (!signupPageOpen(process.env)) notFound();
   const query = await searchParams;
   const plan = selectedPlanFromQuery(query.plan);
   const returning = query.returning === "1";

@@ -79,8 +79,16 @@ function acceptanceEmails(env: SubscriptionEnv): ReadonlySet<string> {
   return parseBillingAcceptanceEmails(env.HONE_BILLING_ACCEPTANCE_EMAILS);
 }
 
+export function acceptanceListActive(env: SubscriptionEnv): boolean {
+  return acceptanceEmails(env).size > 0;
+}
+
+export function signupPageOpen(env: SubscriptionEnv): boolean {
+  return isSelfServeCheckoutEnabled(env) || acceptanceListActive(env);
+}
+
 export function billingRuntimeEnabled(env: SubscriptionEnv): boolean {
-  return isSelfServeCheckoutEnabled(env) || acceptanceEmails(env).size > 0;
+  return signupPageOpen(env) || env.HONE_BILLING_RUNTIME_ENABLED === "true";
 }
 
 export function checkoutAllowedFor(env: SubscriptionEnv, email: string | null | undefined): boolean {

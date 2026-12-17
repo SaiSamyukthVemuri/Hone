@@ -5,10 +5,12 @@ import { createClient } from "@/lib/supabase/server";
 import { RETURN_TO_COOKIE, returnToDestination } from "@/lib/auth/return-to";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import {
+  acceptanceListActive,
   checkoutAllowedFor,
   isSelfServeCheckoutEnabled,
   parsePlanKey,
 } from "@/lib/subscriptions/plans";
+import { INVITE_ONLY_MESSAGE } from "@/lib/auth/invite-only-copy";
 import { invitationDestination } from "@/lib/supabase/invitation-destination";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
 
@@ -17,6 +19,8 @@ const unavailable = {
   ok: false,
   error: "Sign-in is unavailable. Please try again.",
 } as const;
+const inviteOnly = { ok: false, error: INVITE_ONLY_MESSAGE } as const;
+const refused = () => (acceptanceListActive(process.env) ? inviteOnly : unavailable);
 
 export async function startOwnerSignIn(
   planInput: string,
@@ -29,7 +33,8 @@ export async function startOwnerSignIn(
     emailInput === undefined
       ? isSelfServeCheckoutEnabled(process.env)
       : checkoutAllowedFor(process.env, emailInput);
-  if ((!plan && !returning) || !admitted) return unavailable;
+  if (!plan && !returning) return unavailable;
+  if (!admitted) return emailInput === undefined ? unavailable : refused();
   const next = returning ? "/dashboard" : "/no-access?plan=" + plan;
   try {
     const origin = getRequiredAppOrigin();
@@ -68,8 +73,8 @@ export async function confirmOwnerCode(
 ): Promise<Result> {
   const plan = parsePlanKey(planInput);
   const returning = planInput === "signin";
-  if ((!plan && !returning) || !checkoutAllowedFor(process.env, emailInput))
-    return unavailable;
+  if (!plan && !returning) return unavailable;
+  if (!checkoutAllowedFor(process.env, emailInput)) return refused();
   const planned = returning ? "/dashboard" : "/no-access?plan=" + plan;
   const email = emailInput.trim().toLowerCase();
   const invalid = {

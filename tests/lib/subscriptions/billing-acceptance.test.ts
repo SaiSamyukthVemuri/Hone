@@ -157,3 +157,11 @@ describe("public pages read only the public flag", () => {
     expect(readFileSync(path.join(ROOT, "lib/subscriptions/plan-selection.ts"), "utf8")).toMatch(/isSelfServeCheckoutEnabled\(env\)/);
   });
 });
+
+describe("the invite-only copy at /signup", () => {
+  it("is word for word the /no-access page's invite-only copy", async () => {
+    const { INVITE_ONLY_MESSAGE } = await import("@/lib/auth/invite-only-copy");
+    const page = readFileSync(path.resolve(__dirname, "../../..", "app/(auth)/no-access/page.tsx"), "utf8");
+    expect(page).toContain(JSON.stringify(INVITE_ONLY_MESSAGE));
+  });
+});
