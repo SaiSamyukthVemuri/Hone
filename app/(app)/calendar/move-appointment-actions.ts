@@ -298,7 +298,7 @@ export async function moveAppointmentAction(input: {
         ),
       );
       const targetMs = newStart.getTime();
-      const isOffered = offered.some((s) => new Date(s.start).getTime() === targetMs);
+      const isOffered = offered.some((s) => Math.floor(new Date(s.start).getTime() / 60_000) === Math.floor(targetMs / 60_000));
       if (!isOffered) {
         return { ok: false, code: "conflict", error: "That time is no longer available. Choose another time." };
       }
