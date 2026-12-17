@@ -7,6 +7,7 @@ import { sendEmailSafely } from "@/lib/email/send-appointment";
 import { resolveReplyTo } from "@/lib/email/studio-identity";
 import { renderReceiptEmail } from "@/lib/email/templates/payment-receipt";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { recordOpsAlert } from "@/lib/ops/alerts";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -69,11 +70,21 @@ export async function sendRecordedPaymentReceipt(args: {
     await settle("sent");
     return "sent";
   }
-  // Constraint: a timeout may have delivered, so the claim stays held and no second copy goes out.
-  if (sent.error === "timeout" || sent.error === "unknown") return "in_flight";
-  if (sent.retryable) {
-    await settle("released");
-    return "failed";
+  // Constraint: a retryable failure (timeout, 5xx, no response) may have delivered, so the claim stays held.
+  if (sent.retryable || sent.error === "timeout" || sent.error === "unknown") {
+    try {
+      await recordOpsAlert({
+        severity: "critical",
+        event: "recorded_receipt_send_ambiguous_claim_held",
+        message: "Recorded receipt delivery is unknown; the send claim is held so no second copy goes out. Reconcile with the email provider.",
+        studioId: args.studioId,
+        route: "lib/billing/recorded-receipt-email:sendRecordedPaymentReceipt",
+        safeDetails: { source: args.reference.source, payment_id: args.reference.id, error: sent.error },
+      });
+    } catch {
+      // Constraint: a failed alert never changes the held claim or the result.
+    }
+    return "in_flight";
   }
   await settle("failed", FAILURE_SLUG.test(sent.error) ? sent.error : "send_failed");
   return "failed";

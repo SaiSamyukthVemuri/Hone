@@ -5,12 +5,14 @@ const m = vi.hoisted(() => ({
   view: vi.fn(),
   send: vi.fn(),
   rpc: vi.fn(),
+  alert: vi.fn(),
   email: "client@example.test" as string | null,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => m.live }));
 vi.mock("@/lib/billing/owner-recorded-payment-receipt-view", () => ({ loadOwnerRecordedPaymentReceiptView: m.view }));
 vi.mock("@/lib/email/send-appointment", () => ({ sendEmailSafely: m.send }));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: m.alert }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     rpc: m.rpc,
@@ -85,6 +87,8 @@ describe("emailing a studio-recorded receipt", () => {
     m.send.mockResolvedValue({ ok: false, error, retryable: true });
     await expect(sendRecordedPaymentReceipt(args)).resolves.toBe("in_flight");
     expect(rpcCalls()).toEqual([["claim_payment_receipt_send", null]]);
+    expect(m.alert).toHaveBeenCalledWith(expect.objectContaining({ event: "recorded_receipt_send_ambiguous_claim_held", severity: "critical" }));
+    expect(JSON.stringify(m.alert.mock.calls)).not.toContain("client@example.test");
   });
 
   it("parks a permanent refusal as failed", async () => {
