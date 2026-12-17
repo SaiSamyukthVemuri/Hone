@@ -36,6 +36,8 @@ const h = vi.hoisted(() => {
     due24: null as string | null,
     lostClaims: new Set<string>(),
     forceQuietSkip: false,
+    prefs: [] as Array<{ reminder: string; enabled: boolean }>,
+    prefsReads: 0,
     freshClient,
   };
   const APPT = {
@@ -83,6 +85,10 @@ const h = vi.hoisted(() => {
     const hasIs = (col: string) => filters.some(([op, c]) => op === "is" && c === col);
     const answer = () => {
       if (table === "studios") return { data: [{ id: "synthetic-studio", timezone: "America/Vancouver" }], error: null };
+      if (table === "client_reminder_preferences") {
+        state.prefsReads += 1;
+        return { data: state.prefs, error: null };
+      }
       if (table !== "appointments") return { data: [], error: null };
       const wants =
         hasIs("reminder_24h_sent_at") ? "email24" : hasIs("sms_reminder_24h_sent_at") ? "sms24" : null;
@@ -277,6 +283,8 @@ beforeEach(() => {
   s.due24 = null;
   s.lostClaims = new Set();
   s.forceQuietSkip = false;
+  s.prefs = [];
+  s.prefsReads = 0;
   h.APPT.sms_reminder_24h_send_attempts = 0;
   h.APPT.studio.reminder_24h_email_fallback = true;
   fetchMock = vi.fn(() =>
@@ -409,5 +417,48 @@ describe("Codex finding: a text the provider was already asked about", () => {
     h.state.client.sms_opted_out_at = "2026-10-08T16:00:00.000Z";
     await run();
     expect(h.state.emailSends).toEqual([]);
+  });
+});
+
+describe("studio channel mode composed with the client's own reminder choices", () => {
+  it("a client who turned text reminders off gets the email instead, and no text", async () => {
+    h.state.prefs = [{ reminder: "sms_24h", enabled: false }];
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.due24).not.toBeNull();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    await run();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+
+  it("a client who turned email reminders off gets no fallback email when the text is refused", async () => {
+    h.state.prefs = [{ reminder: "email_24h", enabled: false }];
+    h.state.client.phone = NO_COUNTRY_CODE;
+    await run();
+    await run();
+    expect(h.state.emailSends).toEqual([]);
+  });
+
+  it("a client who turned email reminders off still gets the text the studio mode chose", async () => {
+    h.state.prefs = [{ reminder: "email_24h", enabled: false }];
+    await run();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(h.state.emailSends).toEqual([]);
+  });
+
+  it("a text already sent stays the only reminder after the client turns texts off", async () => {
+    await run();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    h.state.prefs = [{ reminder: "sms_24h", enabled: false }];
+    await run();
+    expect(h.state.emailSends).toEqual([]);
+  });
+
+  it("control: a studio without the fallback reads no client choices here", async () => {
+    h.APPT.studio.reminder_24h_email_fallback = false;
+    await run();
+    expect(h.state.prefsReads).toBe(0);
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
