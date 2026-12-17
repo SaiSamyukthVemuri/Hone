@@ -418,6 +418,10 @@ async function sendReminderPass(opts: {
       clientEmail: appt.client.email,
       studioName: appt.studio.name,
       startsAt: new Date(appt.starts_at),
+      endsAt: new Date(appt.ends_at),
+      durationMinutes: appt.duration_minutes,
+      serviceName: appt.service?.name ?? null,
+      practitionerName: clientFacingPractitionerName(appt.practitioner),
       timezone: appt.studio.timezone,
       intakeUrl: intakeUrl as string,
     });

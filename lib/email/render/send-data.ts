@@ -1,3 +1,4 @@
+import { appointmentEmailAddress } from "@/lib/booking/studio-location";
 import { studioClientContactEmail } from "@/lib/email/studio-identity";
 import { googleCalendarUrl } from "./calendar-links";
 import type { ActionKey, EmailData } from "./types";
@@ -6,6 +7,7 @@ export type SendStudio = {
   name: string;
   timezone: string;
   address?: string | null;
+  address_visibility?: unknown;
   owner_email?: string | null;
   postcare_contact_email?: string | null;
 };
@@ -45,7 +47,7 @@ export function clientEmailData(p: {
     phone: null,
     email: studioClientContactEmail(p.studio),
     website: null,
-    address: p.studio.address?.trim() || null,
+    address: appointmentEmailAddress({ address: p.studio.address ?? null, address_visibility: p.studio.address_visibility })?.trim() || null,
   };
   const a = p.appointment ?? null;
   const calendar = a && p.addToCalendar

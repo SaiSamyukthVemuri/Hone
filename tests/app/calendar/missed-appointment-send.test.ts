@@ -125,9 +125,9 @@ describe("the missed-appointment email names the appointment", () => {
       service: { name: "Electrolysis" }, practitioner: { display_name: "Avery" },
       studio: { id: STUDIO, name: "Sample Studio", slug: "sample-studio", timezone: "America/Toronto", send_no_show_followup: true },
     }));
-    const send = vi.fn(async () => ({ ok: true as const }));
+    const send = vi.fn<(p: Record<string, unknown>) => Promise<{ ok: true }>>(async () => ({ ok: true as const }));
     await sendMissedAppointmentEmailOnMark(admin as never, APPT, STUDIO, { env: ON, send: send as never, record: vi.fn() as never, origin: "https://app.example" });
-    const select = String(admin.query.select.mock.calls[0][0]);
+    const select = String((admin.query.select.mock.calls[0] as unknown[])[0]);
     for (const col of ["starts_at", "ends_at", "duration_minutes", "timezone"]) expect(select).toContain(col);
     expect(send.mock.calls[0][0]).toMatchObject({
       appointment: { startsAt: new Date("2026-12-20T15:00:00.000Z"), endsAt: new Date("2026-12-20T16:00:00.000Z"), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery" },

@@ -41,7 +41,7 @@ import {
 } from "@/lib/email/templates/intake-reminder";
 import { buildIcs } from "@/lib/booking/ical";
 import { resolveClientEmail, startSnapshotRead } from "@/lib/email/render/send-resolver";
-import { clientEmailData } from "@/lib/email/render/send-data";
+import { clientEmailData, type SendAppointment } from "@/lib/email/render/send-data";
 import {
   clientSelfServicePolicyFromStudio,
   studioManagesAppointments,
@@ -705,6 +705,10 @@ export async function sendIntakeReminderToClient(p: {
   clientEmail: string;
   studioName: string;
   startsAt: Date;
+  endsAt: Date;
+  durationMinutes: number;
+  serviceName: string | null;
+  practitionerName: string | null;
   timezone: string;
   intakeUrl: string;
   appointmentId: string;
@@ -730,7 +734,7 @@ export async function sendIntakeReminderToClient(p: {
         data: () => clientEmailData({
           studio: { name: p.studioName, timezone: p.timezone },
           clientName: null,
-          appointment: { startsAt: p.startsAt, endsAt: p.startsAt, durationMinutes: 0, serviceName: null, practitionerName: null },
+          appointment: { startsAt: p.startsAt, endsAt: p.endsAt, durationMinutes: p.durationMinutes, serviceName: p.serviceName, practitionerName: p.practitionerName },
           intakeOutstanding: true,
           bookingReference,
           actions: { completeIntake: p.intakeUrl },
@@ -746,6 +750,7 @@ export async function sendNoShowFollowupToClient(params: {
   studio: Studio;
   rebookUrl: string | null;
   appointmentId: string;
+  appointment?: SendAppointment | null;
 }): Promise<EmailSendResult> {
   if (!params.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
@@ -762,7 +767,7 @@ export async function sendNoShowFollowupToClient(params: {
     templateKey: "appointment_missed",
     fallback: fallbackEmail,
     subjectReference: bookingReference,
-    data: () => clientEmailData({ studio: params.studio, clientName: params.clientName, bookingReference, actions: { bookAgain: rebookUrlFor(params.studio, params.rebookUrl) ?? null } }),
+    data: () => clientEmailData({ studio: params.studio, clientName: params.clientName, appointment: params.appointment ?? null, bookingReference, actions: { bookAgain: rebookUrlFor(params.studio, params.rebookUrl) ?? null } }),
   });
   return sendEmailSafely({
     studioIdentity: identityFor(params.studio),

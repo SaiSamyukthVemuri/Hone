@@ -1,3 +1,4 @@
+import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { clientCommunicationName } from "@/lib/clients/identity";
 import { recordEmailAttempt, sendNoShowFollowupToClient } from "@/lib/email/send-appointment";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
@@ -59,7 +60,7 @@ export async function sendMissedAppointmentEmailOnMark(
   try {
     const { data: appt, error } = await admin
       .from("appointments")
-      .select("id, status, no_show_email_sent_at, client:clients(name, preferred_name, email), studio:studios(id, name, slug, owner_email, postcare_contact_email, send_no_show_followup, studio_managed_appointments, client_cancellation_enabled, client_reschedule_enabled, client_portal_enabled)")
+      .select("id, status, no_show_email_sent_at, starts_at, ends_at, duration_minutes, service:services(name), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name), client:clients(name, preferred_name, email), studio:studios(id, name, slug, timezone, owner_email, postcare_contact_email, send_no_show_followup, studio_managed_appointments, client_cancellation_enabled, client_reschedule_enabled, client_portal_enabled)")
       .eq("id", appointmentId)
       .eq("studio_id", studioId)
       .maybeSingle();
@@ -83,6 +84,15 @@ export async function sendMissedAppointmentEmailOnMark(
       clientEmail: client!.email as string,
       studio,
       rebookUrl: `${deps?.origin ?? getRequiredAppOrigin()}/book/${studio.slug}`,
+      appointment: appt.starts_at && appt.ends_at && studio.timezone
+        ? {
+            startsAt: new Date(appt.starts_at as string),
+            endsAt: new Date(appt.ends_at as string),
+            durationMinutes: Number(appt.duration_minutes),
+            serviceName: pickOne(appt.service as unknown as { name: string | null } | null)?.name ?? null,
+            practitionerName: clientFacingPractitionerName(pickOne(appt.practitioner as unknown as { display_name: string | null } | null)),
+          }
+        : null,
     });
     await (deps?.record ?? recordEmailAttempt)(admin, appointmentId, "no_show", result.ok);
     return logOutcome(appointmentId, result.ok ? "sent" : "failed");
