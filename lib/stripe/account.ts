@@ -5,16 +5,7 @@ import { inferStripeLivemode } from "./server";
 import { requireStripeForStudio, resolveStudioPlatform, stripeForStampedCountry, StripePlatformUnavailableError } from "./studio-platform";
 import { connectedAccountCreateParams, usAccountCreateParams } from "./account-create-params";
 import { dbErrorCode, stripeErrorFields, thrownErrorClass } from "@/lib/logging/error-class";
-
-function logInternalStripeError(event: string, detail: unknown) {
-  try {
-    console.error(
-      JSON.stringify({ event, detail, timestamp: new Date().toISOString() }),
-    );
-  } catch {
-    console.error(event, detail);
-  }
-}
+import { logInternalError as logInternalStripeError } from "@/lib/logging/internal-error-log";
 
 export type CreateOrLoadResult = {
   stripeAccountId: string;
