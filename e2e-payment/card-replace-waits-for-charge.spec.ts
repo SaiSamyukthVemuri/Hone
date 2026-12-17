@@ -33,7 +33,6 @@ test.beforeAll(async () => {
   clearFakeStripeOutcome();
   seed = await seedEligiblePaymentWithLogin({
     label: "cardswap",
-    appointmentStatus: "confirmed",
     bookedService: { name: "Card Swap Service", priceCents: 22500 },
   });
   const [template] = (await adminQuery(

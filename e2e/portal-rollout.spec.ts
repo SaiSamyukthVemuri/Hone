@@ -208,7 +208,7 @@ test("original link shows the rescheduled visit once across the default portal, 
     await expect(firstPage.getByTestId("studio-portal")).toBeVisible();
     await firstPage.getByRole("link", { name: "Review forms" }).click();
     await expectPortalPath(firstPage, "/portal?view=records#portal-tasks");
-    await expect(firstPage.getByRole("button", { name: "Review and sign" })).toBeVisible();
+    await expect(firstPage.locator("li").filter({ hasText: title }).getByRole("button", { name: "Review and sign" })).toBeVisible();
     await expect(firstPage.getByText(message, { exact: true })).toHaveCount(0);
     await expect(firstPage.getByText(/visa ending in 4242/i)).toHaveCount(0);
 
