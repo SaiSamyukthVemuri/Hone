@@ -9,6 +9,7 @@ type Props = {
   clientId: string;
   practitioners: PerformerOption[];
   initialPerformerId: string | null;
+  storedPerformerId: string | null;
   performerName?: string | null;
   recordedByName?: string | null;
   updatePerformerAction: (formData: FormData) => Promise<ActionResult>;
@@ -19,12 +20,13 @@ export function SessionPerformerLine({
   clientId,
   practitioners,
   initialPerformerId,
+  storedPerformerId,
   performerName: initialPerformerName = null,
   recordedByName = null,
   updatePerformerAction,
 }: Props) {
   const [performerId, setPerformerId] = useState(initialPerformerId ?? "");
-  const [base, setBase] = useState(initialPerformerId ?? "");
+  const [base, setBase] = useState(storedPerformerId ?? "");
   const [editing, setEditing] = useState(false);
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">(
     "idle",

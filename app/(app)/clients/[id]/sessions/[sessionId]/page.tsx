@@ -591,6 +591,7 @@ export default async function SessionDetailPage({
           initialPerformerId={
             session.performed_by_practitioner_id ?? session.practitioner_id
           }
+          storedPerformerId={session.performed_by_practitioner_id}
           performerName={sessionPerformerName(session, clientData.attributionRoster)}
           recordedByName={sessionRecordedByName(session, clientData.attributionRoster)}
           updatePerformerAction={updateSessionPerformerAction}
@@ -614,6 +615,7 @@ export default async function SessionDetailPage({
                   name: attachedPlan.name,
                   status: attachedPlan.status,
                 }}
+                storedPlanId={session.treatment_plan_id}
                 activePlans={[]}
                 attachAction={attachChartEntryToPlanAction}
                 detachAction={detachChartEntryFromPlanAction}
@@ -625,6 +627,7 @@ export default async function SessionDetailPage({
             sessionId={session.id}
             clientId={id}
             attachedPlan={null}
+            storedPlanId={session.treatment_plan_id}
             activePlans={activePlansForClient.map((p) => ({
               id: p.id,
               name: p.name,

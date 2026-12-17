@@ -7,6 +7,7 @@ type Props = {
   sessionId: string;
   clientId: string;
   attachedPlan: { id: string; name: string; status: TreatmentPlan["status"] } | null;
+  storedPlanId: string | null;
   activePlans: ReadonlyArray<Pick<TreatmentPlan, "id" | "name">>;
   attachAction: (formData: FormData) => Promise<
     { ok: true } | { ok: false; error: string }
@@ -20,6 +21,7 @@ export function TreatmentPlanAttachment({
   sessionId,
   clientId,
   attachedPlan,
+  storedPlanId,
   activePlans,
   attachAction,
   detachAction,
@@ -34,7 +36,7 @@ export function TreatmentPlanAttachment({
     fd.set("session_id", sessionId);
     fd.set("client_id", clientId);
     fd.set("plan_id", planId);
-    fd.set("expected_plan_id", attachedPlan?.id ?? "");
+    fd.set("expected_plan_id", storedPlanId ?? "");
     setError(null);
     startTransition(async () => {
       const res = await attachAction(fd);
@@ -46,7 +48,7 @@ export function TreatmentPlanAttachment({
     const fd = new FormData();
     fd.set("session_id", sessionId);
     fd.set("client_id", clientId);
-    fd.set("expected_plan_id", attachedPlan?.id ?? "");
+    fd.set("expected_plan_id", storedPlanId ?? "");
     setError(null);
     startTransition(async () => {
       const res = await detachAction(fd);
