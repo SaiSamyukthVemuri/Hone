@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
@@ -140,6 +140,33 @@ function EnvelopeLines({ from, to, subject }: { from: string; to?: string; subje
       <dt className="text-fg-muted">Subject</dt>
       <dd>{subject}</dd>
     </dl>
+  );
+}
+
+const FRAME_HEIGHT = 1100;
+
+function PreviewFrame({ title, html, mobile, dark }: { title: string; html: string; mobile: boolean; dark: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [avail, setAvail] = useState(680);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setAvail(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const width = mobile ? 390 : 680;
+  const scale = Math.min(1, avail / width);
+  return (
+    <div ref={box} className="w-full overflow-hidden" style={{ height: FRAME_HEIGHT * scale }}>
+      <iframe
+        title={title}
+        srcDoc={dark ? darkPreviewHtml(html) : html}
+        sandbox=""
+        className={cx("block rounded-lg border border-line", scale === 1 && "mx-auto")}
+        style={{ width, height: FRAME_HEIGHT, transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: "top left", colorScheme: dark ? "dark" : "light" }}
+      />
+    </div>
   );
 }
 
@@ -306,7 +333,7 @@ export function TemplateEditor(props: {
 
   return (
     <FocusContext.Provider value={{ focus: (t) => (target.current = t) }}>
-      <div className="grid gap-8 lg:grid-cols-[365px_minmax(0,1fr)] lg:gap-10">
+      <div className="grid gap-8 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-8">
         <div className="flex flex-col gap-3 self-start rounded-xl border border-line bg-surface p-5" key={fieldsVersion}>
           {props.unreadable && (
             <p role="alert" className="rounded-md border border-line-strong p-3 text-sm">
@@ -581,7 +608,7 @@ export function TemplateEditor(props: {
                 <Button size="sm" variant="secondary" onClick={() => setCaptured(null)}>Back to live preview</Button>
               </div>
               <EnvelopeLines from={captured.from} to={captured.to} subject={captured.subject} />
-              <iframe title="Captured test email" srcDoc={dark ? darkPreviewHtml(captured.html) : captured.html} sandbox="" className="mx-auto h-[1100px] w-full rounded-lg border border-line" style={{ maxWidth: mobile ? 390 : 680, colorScheme: dark ? "dark" : "light" }} />
+              <PreviewFrame title="Captured test email" html={captured.html} mobile={mobile} dark={dark} />
               <details className="text-sm">
                 <summary className="cursor-pointer text-fg-muted">Plain-text version</summary>
                 <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-sm">{captured.text}</pre>
@@ -590,7 +617,7 @@ export function TemplateEditor(props: {
           ) : preview.email ? (
             <>
               <EnvelopeLines from={preview.email.senderName} subject={preview.email.subject} />
-              <iframe title={`${def.label} preview`} srcDoc={dark ? darkPreviewHtml(preview.email.html) : preview.email.html} sandbox="" className="mx-auto h-[1100px] w-full rounded-lg border border-line" style={{ maxWidth: mobile ? 390 : 680, colorScheme: dark ? "dark" : "light" }} />
+              <PreviewFrame title={`${def.label} preview`} html={preview.email.html} mobile={mobile} dark={dark} />
               <p className="text-center text-xs text-fg-muted">Preview uses a sample booking. Nothing is sent.</p>
             </>
           ) : (
