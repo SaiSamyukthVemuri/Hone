@@ -124,3 +124,12 @@ describe("0547: photo note", () => {
     expect((await adminQuery(`select practitioner_note from public.treatment_images where id = $1`, [id])).rows[0].practitioner_note).toBe("A: mild redness");
   });
 });
+
+describe("0547: the new forms keep the studio boundary", () => {
+  it("another studio's practitioner cannot save a next-visit note, even with the right starting value", async () => {
+    const other = await seedStudio("chart-conc-other");
+    const current = (await session()).next_session_note;
+    expect(await code(userQuery(other.userId, `select public.set_next_session_note($1, $2, $3, $4)`, [sessionId, S.clientId, "intruder", current]))).toBe("23514");
+    expect((await session()).next_session_note).toBe(current);
+  });
+});

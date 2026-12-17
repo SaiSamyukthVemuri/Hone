@@ -24,6 +24,7 @@ export function SessionPerformerLine({
   updatePerformerAction,
 }: Props) {
   const [performerId, setPerformerId] = useState(initialPerformerId ?? "");
+  const [base, setBase] = useState(initialPerformerId ?? "");
   const [editing, setEditing] = useState(false);
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">(
     "idle",
@@ -47,6 +48,7 @@ export function SessionPerformerLine({
     fd.set("session_id", sessionId);
     fd.set("client_id", clientId);
     fd.set("performer_id", next);
+    fd.set("expected_performer_id", base);
 
     startTransition(async () => {
       try {
@@ -56,6 +58,7 @@ export function SessionPerformerLine({
           setError(result.error);
           return;
         }
+        setBase(next);
         setState("saved");
         setEditing(false);
         setTimeout(() => setState("idle"), 1500);

@@ -256,7 +256,7 @@ describe("switching never loses or sends anything", () => {
     const save = Array.from(host.querySelectorAll("button")).find((button) => button.textContent === "Save note")!;
     await click(save);
     expect(saveNote.mock.calls.map(([form]) => Object.fromEntries(form))).toEqual([
-      { session_id: "s1", client_id: "c1", next_session_note: "Keep the next visit short." },
+      { session_id: "s1", client_id: "c1", next_session_note: "Keep the next visit short.", expected_next_session_note: "" },
     ]);
   });
   it("keeps the very same content node, and an unsaved note, through a round trip", async () => {

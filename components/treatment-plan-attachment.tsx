@@ -34,6 +34,7 @@ export function TreatmentPlanAttachment({
     fd.set("session_id", sessionId);
     fd.set("client_id", clientId);
     fd.set("plan_id", planId);
+    fd.set("expected_plan_id", attachedPlan?.id ?? "");
     setError(null);
     startTransition(async () => {
       const res = await attachAction(fd);
@@ -45,6 +46,7 @@ export function TreatmentPlanAttachment({
     const fd = new FormData();
     fd.set("session_id", sessionId);
     fd.set("client_id", clientId);
+    fd.set("expected_plan_id", attachedPlan?.id ?? "");
     setError(null);
     startTransition(async () => {
       const res = await detachAction(fd);
