@@ -170,7 +170,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   },
   appointment_cancelled: {
     key: "appointment_cancelled",
-    trigger: "When an appointment is cancelled, by the client or the studio",
+    trigger: "When the studio cancels an appointment",
     requirement: "required",
     label: "Appointment cancelled",
     group: "Booking",
