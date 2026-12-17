@@ -337,6 +337,14 @@ The no-show-check route is intentionally non-mutating (responds with `{ ok: true
 - **`materialize-recurring-breaks` schedule drift**: if the scheduler stops hitting this route, recurring break occurrences are NOT materialized for newly-extended horizon days. Public booking eventually starts offering slots inside recurring-break windows once the rolling horizon advances past the last materialized day. The RPC is idempotent, so re-running catches up.
 - **Cron heartbeat (PR #265).** The external every-15-min `/api/cron/appointment-reminders` job now writes a non-sensitive "last successful run" heartbeat to Upstash (`reminder_cron:last_success`) on each authorized success, and the operator-only `/admin` console surfaces it as a **Reminder scheduler** card (healthy ≤45 min / stale / missing) so missed runs are observable inside Hone without an external-scheduler check. (Originally deferred from PR #149.) The heartbeat is best-effort/fail-open and stores only a timestamp + aggregate counts — never CRON_SECRET or client PII.
 
+### Reminder throughput
+
+- **One run** starts no new work after about 25 seconds (the existing 45 s deadline minus its 20 s margin). In that time it handles up to 8 reminders at once, reads at most 40 pages and 1,000 candidates, and gives each pass at most 250 attempts. A pass that resumes from its saved cursor now continues to the current edge of its window.
+- **Email is paced** at 5 sends per second inside the run, half of Resend's default limit of 10 requests per second for the whole team, so booking and sign-in email keeps room. Other email the app sends is not paced.
+- **SMS is not paced.** Twilio refuses requests over an account's concurrent-request limit with a retryable 429 (error 20429), and a Messaging Service queues sends above a number's messages-per-second. The account's exact limits are not recorded here.
+- **The SMS ledger budget** (5 s per run) is counted as wall time during which any ledger step is in flight, so reminders sent side by side share it.
+- **Capacity.** The synthetic load test (`tests/lib/cron/reminder-scan-capacity.test.ts`) misses nothing for 1,000 busy studios, and 1,500 as headroom, only on a **one-minute** schedule. On the current fifteen-minute schedule a run sends at most about 125 emails, which holds roughly 100 studios. Changing the scheduler's interval is a hosted setting at the scheduler provider and is the operator's decision.
+
 ### Reminder scheduler alerting + runbook (PR #283)
 
 The PR #265 heartbeat was **passive** — an operator only learned the external scheduler had stopped if they happened to open `/admin`. PR #283 makes it **active** without a new scheduler, cron route, or migration.

@@ -24,6 +24,7 @@ import {
   type ReminderSchedulerStatus,
 } from "@/lib/cron/reminder-heartbeat";
 import { CRON_INTERVAL_MINUTES } from "@/lib/cron/reminder-schedule";
+import { SMALL_SCAN_LIMITS } from "./helpers/small-scan-limits";
 
 // PR #265 / #283, hardened by PR OPS-01. Pure, time-independent classifier for
 // the external reminder scheduler's "last successful run" heartbeat.
@@ -971,7 +972,7 @@ function scanFixture() {
     if (!row.eligible) return { kind: "skipped", attempted: false };
     sent.add(`${pass}:${row.id}`); return { kind: "processed", attempted: true };
   });
-  const run = () => runReminderScanBatch({ coordinator, readPage, handle, now: () => clock });
+  const run = () => runReminderScanBatch({ limits: SMALL_SCAN_LIMITS, coordinator, readPage, handle, now: () => clock });
   const populate = (pass: ReminderScanPass, count: number, eligibleIndex = -1) => {
     rows[pass] = Array.from({ length: count }, (_, i) => ({
       id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
@@ -1085,7 +1086,7 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
     expect((await f.run()).kind).toBe("complete");
     expect(f.handle.mock.calls.map((call) => call[1].id)).toEqual([a.id, b.id]);
   });
-  it("keeps the original absolute per-pass TTL when other passes start fresh cycles", async () => {
+  it("keeps the original absolute per-pass TTL when other passes start fresh cycles, while its upper edge follows the window", async () => {
     const f = scanFixture(); f.populate("email24h", 1001);
     await f.run();
     const key = "reminder_scan:v1:checkpoint:email24h";
@@ -1094,7 +1095,7 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
     await f.run();
     expect(f.expires.get(key)).toBe(expiry);
     expect(JSON.parse(f.values.get(key)!).expiresAt).toBe(NOW + REMINDER_SCAN_TTL_SECONDS * 1000);
-    expect(JSON.parse(f.values.get(key)!).upper).toBe(new Date(NOW + 25 * 60 * 60_000).toISOString());
+    expect(JSON.parse(f.values.get(key)!).upper, "a resumed pass reaches the edge of the current window").toBe(new Date(NOW + 60_000 + 25 * 60 * 60_000).toISOString());
     expect(f.expires.get("reminder_scan:v1:checkpoint:email2h")).toBeGreaterThan(expiry!);
   });
   it("reports expired/lost known checkpoint coverage explicitly and never sends an old-window row", async () => {
@@ -1138,11 +1139,11 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
   });
   it("fails closed on an unconfigured or stalled coordinator with zero candidate work", async () => {
     const f = scanFixture();
-    expect(await runReminderScanBatch({ coordinator: createReminderScanCoordinator(null), readPage: f.readPage, handle: f.handle, now: f.now })).toMatchObject({ kind: "unavailable", queries: 0 });
+    expect(await runReminderScanBatch({ limits: SMALL_SCAN_LIMITS, coordinator: createReminderScanCoordinator(null), readPage: f.readPage, handle: f.handle, now: f.now })).toMatchObject({ kind: "unavailable", queries: 0 });
     vi.useFakeTimers();
     try {
       const stalled: ReminderScanRedis = { set: () => new Promise(() => {}), eval: async () => 0 };
-      const pending = runReminderScanBatch({ coordinator: createReminderScanCoordinator(stalled), readPage: f.readPage, handle: f.handle, now: f.now });
+      const pending = runReminderScanBatch({ limits: SMALL_SCAN_LIMITS, coordinator: createReminderScanCoordinator(stalled), readPage: f.readPage, handle: f.handle, now: f.now });
       await vi.advanceTimersByTimeAsync(1000);
       expect(await pending).toMatchObject({ kind: "unavailable", queries: 0 });
       expect(f.readPage).not.toHaveBeenCalled();
@@ -1158,7 +1159,7 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
   });
   it("uses one creation clock reading so a ticking clock cannot manufacture an invalid TTL", async () => {
     const f = scanFixture();
-    const result = await runReminderScanBatch({ coordinator: f.coordinator, readPage: f.readPage, handle: f.handle, now: () => { f.advance(1); return f.now(); } });
+    const result = await runReminderScanBatch({ limits: SMALL_SCAN_LIMITS, coordinator: f.coordinator, readPage: f.readPage, handle: f.handle, now: () => { f.advance(1); return f.now(); } });
     expect(result.kind).toBe("complete");
   });
   it("uses absolute Redis expiry so delayed writes cannot extend the original cycle retention", async () => {
@@ -1235,7 +1236,7 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
     expect(f.handle).not.toHaveBeenCalled();
     expect(f.sent.size).toBe(0);
   });
-  it("can close an expired finite fence after a full fetched page ages out without sending or retaining its tuple", async () => {
+  it("a full page that ages out of the window is skipped unsent, and the pass then completes without retaining its tuple", async () => {
     const f = scanFixture(); f.populate("email24h", 1001);
     await f.run();
     f.advance(2 * 60 * 60_000 - 500); f.handle.mockClear();
@@ -1243,7 +1244,11 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
     const page = f.rows.email24h.slice(200, 250).map((row) => ({ ...row, starts_at: new Date(oldUpper - 250).toISOString() }));
     const read = f.readPage.getMockImplementation()!;
     f.readPage.mockImplementation(async (pass, q) => {
-      if (pass === "email24h") { f.advance(1000); return page; }
+      if (pass === "email24h") {
+        f.advance(1000);
+        const after = q.after;
+        return page.filter((row) => !after || row.starts_at > after.startsAt || (row.starts_at === after.startsAt && row.id > after.id));
+      }
       return read(pass, q);
     });
     expect(await f.run()).toMatchObject({ kind: "partial", reason: "coverage_unconfirmed" });
@@ -1372,7 +1377,7 @@ describe("bounded timeout READ retry", () => {
       return original(...args);
     });
     const sleeps: number[] = [];
-    const result = await runReminderScanBatch({ coordinator: f.coordinator, readPage: f.readPage, handle: f.handle,
+    const result = await runReminderScanBatch({ limits: SMALL_SCAN_LIMITS, coordinator: f.coordinator, readPage: f.readPage, handle: f.handle,
       now: f.now, sleep: async (ms: number) => { sleeps.push(ms); } } as never);
     expect(result).toMatchObject({ kind: "complete", readRetry: { attempted: true, recovered: true, timeouts: 1 } });
     const limits = (f.readPage.mock.calls as unknown as [unknown, { limit: number }][]).map((c) => c[1].limit);
@@ -1388,7 +1393,7 @@ describe("bounded timeout READ retry", () => {
       if (++calls === 1) throw new ReminderScanReadFailure(undefined, true);
       return original(...args);
     });
-    const result = await runReminderScanBatch({ coordinator: f.coordinator, readPage: f.readPage, handle: f.handle,
+    const result = await runReminderScanBatch({ limits: SMALL_SCAN_LIMITS, coordinator: f.coordinator, readPage: f.readPage, handle: f.handle,
       now: f.now, sleep: async () => {} } as never);
     // 10 rows (== retry limit) must not be read as "fewer than a page, done".
     expect(result.scanned).toBe(25);
