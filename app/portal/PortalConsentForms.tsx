@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import type { ConsentFormTemplateForPortal } from "@/lib/consent/queries";
 import { TREATMENT_CONSENT_STATUS_LABEL, type TreatmentConsentState } from "@/lib/consent/signature-status";
 import { signConsentFormAction } from "./consent-actions";
@@ -93,7 +92,6 @@ function PortalConsentSignForm({
   template: ConsentFormTemplateForSigning;
   onCancel: () => void;
 }) {
-  const router = useRouter();
   const [signatureName, setSignatureName] = useState("");
   const [agreed, setAgreed] = useState(false);
   const isPhotoConsent = template.form_type === "photo_consent";
@@ -138,7 +136,6 @@ function PortalConsentSignForm({
         setError(r.error);
         return;
       }
-      if (template.treatmentState) router.refresh();
     });
   }
 
