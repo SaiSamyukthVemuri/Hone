@@ -236,7 +236,7 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     expect(rendered.notes).toContain(T.budget);
     expect(rendered.sessions).toContain(T.goal);
     expect(rendered.health).toContain("Awaiting review");
-    expect(rendered.billing).toContain("Original payment amounts, newest first.");
+    expect(rendered.billing).toContain("Paid amounts, newest first. Outstanding balances are not receipts.");
     expect(rendered.billing).toContain("No receipts yet.");
   });
   it("keeps Overview's deliberately shared dependencies rendering", () => {
