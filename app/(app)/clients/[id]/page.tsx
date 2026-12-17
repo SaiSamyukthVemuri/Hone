@@ -145,6 +145,8 @@ import { NeedsAttention } from "./_profile/NeedsAttention";
 import { buttonClasses } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
 import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
+import { readClientDeliveryNotice } from "@/lib/sms/owner-delivery-notice";
+import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 function parseStudioToday(yyyymmdd: string): { month: number; day: number } {
   const parts = yyyymmdd.split("-");
@@ -232,6 +234,10 @@ export default async function ClientCheatSheetPage({
   const today = todayInTz(studio.timezone);
 
   const isOverview = activeTab === "overview";
+  const deliveryNoticeRead =
+    isOverview && isOwner
+      ? readClientDeliveryNotice({ studioId: studio.id, clientId: client.id, isOwner })
+      : Promise.resolve({ sms: null, emailFailing: false });
   const needsIntake = isOverview || activeTab === "health" || activeTab === "messages";
   const isMessages = activeTab === "messages";
   const needsPortalMessages = isMessages;
@@ -274,6 +280,7 @@ export default async function ClientCheatSheetPage({
     billingView,
     receipts,
     photosData,
+    deliveryNotice,
   ] = await Promise.all([
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
@@ -347,6 +354,7 @@ export default async function ClientCheatSheetPage({
         })
       : Promise.resolve(null),
     loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone, photoSession: sp.photo_session }),
+    deliveryNoticeRead,
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -865,6 +873,10 @@ export default async function ClientCheatSheetPage({
       <ProfileTabBar active={activeTab} tabs={profileTabsFor({ isOwner })} />
 
       <div data-testid="profile-tab-content" className="mt-[17px] flex min-w-0 flex-col gap-5 md:mt-[23px]">
+
+      {activeTab === "overview" && (
+        <SmsDeliveryNotice failure={deliveryNotice.sms} emailFailing={deliveryNotice.emailFailing} />
+      )}
 
       {activeTab === "overview" && (
         <div data-testid="profile-overview-grid" className="grid gap-[15px] lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:items-start lg:gap-[22px]">
