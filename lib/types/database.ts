@@ -247,6 +247,8 @@ export type Service = {
   sort_order: number;
   pre_care_instructions: string | null;
   calendar_color?: string | null;
+  postcare_aftercare_text?: string | null;
+  postcare_auto_send?: boolean | null;
   created_at: string;
   updated_at: string;
 };

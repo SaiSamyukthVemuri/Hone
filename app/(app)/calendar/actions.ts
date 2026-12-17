@@ -1048,3 +1048,41 @@ function pickPostcareRel<T>(v: T | T[] | null | undefined): T | null {
   if (v == null) return null;
   return Array.isArray(v) ? (v[0] ?? null) : v;
 }
+
+const VISIT_AFTERCARE_REFUSALS: Record<string, string> = {
+  already_sent: "Aftercare was already sent for this visit, so it can't be changed.",
+  in_flight: "Aftercare is sending right now. Try again in a few minutes.",
+  too_long: "Keep this visit's aftercare under 5,000 characters.",
+  invalid: "Choose either your own text or skip, not both.",
+  not_authorized: "You can't change aftercare for this visit.",
+  not_found: "You can't change aftercare for this visit.",
+};
+
+export async function setVisitAftercareAction(input: {
+  appointmentId: string;
+  text: string | null;
+  skip: boolean;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (!practitioner.active) return { ok: false, error: VISIT_AFTERCARE_REFUSALS.not_authorized };
+  if (typeof input?.appointmentId !== "string" || !input.appointmentId) {
+    return { ok: false, error: VISIT_AFTERCARE_REFUSALS.not_found };
+  }
+  const text = typeof input.text === "string" && input.text.trim().length > 0 ? input.text : null;
+  const { data, error } = await createAdminClient().rpc("set_postcare_visit_override", {
+    p_appointment_id: input.appointmentId,
+    p_studio_id: studio.id,
+    p_actor_practitioner_id: practitioner.id,
+    p_text: text,
+    p_skip: input.skip === true,
+  });
+  if (error) {
+    logPostcare("set_visit_aftercare_failed", { code: dbErrorCode(error), appointmentId: input.appointmentId });
+    return { ok: false, error: "Could not save. Please try again." };
+  }
+  if (data !== "saved") {
+    return { ok: false, error: VISIT_AFTERCARE_REFUSALS[String(data)] ?? "Could not save. Please try again." };
+  }
+  revalidatePath(`/calendar/${input.appointmentId}`);
+  return { ok: true };
+}

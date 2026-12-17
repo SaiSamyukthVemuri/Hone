@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { loadVisitAftercareView } from "@/lib/postcare/visit-aftercare";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { FromLastVisitBand } from "@/components/from-last-visit-band";
 import { notFound } from "next/navigation";
@@ -363,6 +364,9 @@ export default async function SessionDetailPage({
     } | null;
   }
 
+  const visitAftercare = linkedAppointmentId
+    ? await loadVisitAftercareView(await createClient(), linkedAppointmentId, studio)
+    : null;
   const blockData = electrolysisContext?.blockChain.blockData ?? null;
   const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = electrolysisContext?.blockChain.nativeReadings ?? {};
   const nativeUnitNames: Record<string, string> = electrolysisContext?.blockChain.nativeUnitNames ?? {};
@@ -829,7 +833,8 @@ export default async function SessionDetailPage({
                     studio.owner_email) ?? null
                 }
                 studioTimezone={studio.timezone}
-                aftercareText={studio.postcare_aftercare_text}
+                aftercareText={visitAftercare?.aftercareText ?? studio.postcare_aftercare_text}
+                visit={visitAftercare}
                 warningSignsText={studio.postcare_warning_signs_text}
                 productRecommendationsText={
                   studio.postcare_product_recommendations_text
