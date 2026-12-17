@@ -1,4 +1,3 @@
-// Resend allows 10 requests per second per team by default, shared with every other email the app sends.
 export const EMAIL_SENDS_PER_SECOND = 8;
 
 export type SendPacer = { wait(): Promise<void> };

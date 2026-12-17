@@ -677,7 +677,6 @@ export async function GET(req: Request) {
       },
       handle: async (pass, appt, window) => {
         const kind = pass.endsWith("24h") ? "24h" : "2h";
-        // Handles run concurrently: each counts into its own stats, merged after it settles.
         const stats = freshStats();
         const opts = { kind, windowStartIso: window.startIso, windowEndIso: window.endIso } as const;
         try {

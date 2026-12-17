@@ -480,7 +480,7 @@ export const LEDGER_STEP_BOUND_MS = 5_000;
 
 export const LEDGER_RUN_BUDGET_MS = 5_000;
 
-// The budget is wall time with at least one ledger step in flight, so concurrent reminders share it rather than each spending it.
+// Constraint: the budget is wall time with any ledger step in flight, so concurrent reminders share one budget.
 export type LedgerBudget = { remainingMs: number; inFlight?: number; lastMs?: number };
 
 function chargeLedgerBudget(budget: LedgerBudget, nowMs: number): void {
