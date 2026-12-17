@@ -277,6 +277,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 305,
   },
   {
+    id: "settings-email-templates",
+    title: "Email templates",
+    category: "Settings",
+    href: "/settings/messages/email-templates",
+    description: "Design the emails your clients get: branding, wording and sections",
+    keywords: ["email templates", "email design", "email branding", "reminder email", "confirmation email", "email logo", "email colours"],
+    visibility: "owner",
+    priority: 309,
+  },
+  {
     id: "settings-client-self-service",
     title: "Client self-service",
     category: "Settings",
@@ -813,10 +823,6 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   route: string;
   reason: string;
 }> = [
-  {
-    route: "/settings/messages/email-templates",
-    reason: "A preview of email designs that clients do not receive yet. It joins Global Search when the Messages settings group ships.",
-  },
   {
     route: "/settings/payments/taxes",
     reason: "Tax settings are available only to owners in the studio taxes rollout. Global Search cannot check that rollout, so use the gated Payments navigation.",
