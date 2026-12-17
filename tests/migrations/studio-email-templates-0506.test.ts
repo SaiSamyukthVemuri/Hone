@@ -9,12 +9,12 @@ const down = readFileSync("supabase/rollbacks/0506_studio_email_templates.down.s
 const OWNER_COMMANDS = [
   "save_studio_email_branding(uuid, bigint, jsonb, text)",
   "save_email_template_draft(uuid, text, integer, jsonb, jsonb)",
-  "discard_email_template_draft(uuid, text, integer)",
-  "publish_email_template_draft(uuid, text, integer, integer)",
+  "discard_email_template_draft(uuid, text, integer, bigint)",
+  "publish_email_template_draft(uuid, text, integer, integer, bigint)",
   "restore_email_template_default(uuid, text, integer)",
   "revert_email_template(uuid, text, uuid, integer)",
 ];
-const INTERNAL = ["email_template_guard(uuid, text)", "email_template_supersede_published(uuid, text, integer)", "guard_email_templates_activation()"];
+const INTERNAL = ["email_template_guard(uuid, text)", "email_branding_apply_draft(uuid, bigint, boolean)", "email_template_supersede_published(uuid, text, integer)", "guard_email_templates_activation()"];
 
 describe("0506 studio email templates", () => {
   it("is the repository maximum while nothing sits above it", () => {
@@ -48,5 +48,6 @@ describe("0506 studio email templates", () => {
   it("rollback refuses while any studio is activated or holds saved work", () => {
     expect(down).toContain("email_templates_activated_at is not null");
     expect(down).toContain("exists (select 1 from public.studio_email_branding)");
+    expect(down).toContain("exists (select 1 from public.studio_email_branding_versions)");
   });
 });

@@ -122,6 +122,7 @@ export function TemplateEditor(props: {
   unreadable: boolean;
   history: TemplateVersionSummary[];
   brandingRevision: number;
+  brandingHasDraft: boolean;
   initialBranding: BrandingOverrides;
   logoUrl: string | null;
   studio: PreviewStudio;
@@ -265,7 +266,8 @@ export function TemplateEditor(props: {
     });
 
   const dirty = contentDirty || brandingDirty;
-  const canPublish = props.draftVersion > 0 && !dirty;
+  const hasDraft = props.draftVersion > 0 || props.brandingHasDraft;
+  const canPublish = hasDraft && !dirty;
   const brandColor = branding.primaryColor ?? DESIGNS[branding.designKey ?? "hone_default"].primaryColor;
 
   return (
@@ -299,7 +301,7 @@ export function TemplateEditor(props: {
             </div>
           </Panel>
 
-          <Panel title="Studio branding" action={<span className="text-xs text-fg-muted">Used in every email</span>}>
+          <Panel title="Studio branding" action={<span className="text-xs text-fg-muted">Used in every email once published</span>}>
             <FieldLabel label="Studio name">
               <input
                 className={fieldControlClass()}
@@ -478,6 +480,7 @@ export function TemplateEditor(props: {
             <p className="text-sm text-fg-muted">
               {props.publishedVersion === 0 || props.publishedIsDefault ? "Hone's default is your published version." : `Version ${props.publishedVersion} is your published version.`}
               {props.draftVersion > 0 && ` You have an unpublished draft (version ${props.draftVersion}).`}
+              {props.brandingHasDraft && " Your branding has unpublished changes. Publishing applies them to every email."}
             </p>
             {props.history.filter((h) => h.state !== "draft").length > 0 && (
               <ul className="flex flex-col gap-2 text-sm">
@@ -560,12 +563,12 @@ export function TemplateEditor(props: {
           variant="secondary"
           disabled={!canPublish || pending}
           title={dirty ? "Save the draft first" : undefined}
-          onClick={() => run(() => publishTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, publishedVersion: props.publishedVersion }), "Published.")}
+          onClick={() => run(() => publishTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, publishedVersion: props.publishedVersion, brandingRevision: props.brandingRevision }), "Published.")}
         >
           Publish
         </Button>
-        {props.draftVersion > 0 && (
-          <Button variant="quiet" disabled={pending} onClick={() => run(() => discardTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion }), "Draft discarded.")}>
+        {hasDraft && (
+          <Button variant="quiet" disabled={pending} onClick={() => run(() => discardTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, brandingRevision: props.brandingRevision }), "Draft discarded.")}>
             Discard draft
           </Button>
         )}

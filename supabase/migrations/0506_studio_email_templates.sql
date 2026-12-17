@@ -42,20 +42,44 @@ create trigger studios_guard_email_templates_activation
   before update of email_templates_activated_at on public.studios
   for each row execute function public.guard_email_templates_activation();
 
+-- settings and logo_path are what sending reads. A saved branding change waits in draft_*
+-- until it is published, so an unsaved or unpublished change never reaches a client.
 create table public.studio_email_branding (
   studio_id uuid primary key references public.studios(id) on delete cascade,
   revision bigint not null check (revision > 0),
   settings jsonb not null check (jsonb_typeof(settings) = 'object' and octet_length(settings::text) <= 16384),
   logo_path text check (logo_path ~ '^studio/[0-9a-f-]{36}/[A-Za-z0-9_-]{16,64}\.(png|jpg)$'),
+  draft_settings jsonb check (draft_settings is null or (jsonb_typeof(draft_settings) = 'object' and octet_length(draft_settings::text) <= 16384)),
+  draft_logo_path text check (draft_logo_path ~ '^studio/[0-9a-f-]{36}/[A-Za-z0-9_-]{16,64}\.(png|jpg)$'),
+  published_at timestamptz,
   updated_at timestamptz not null default now(),
   updated_by uuid,
-  check (logo_path is null or logo_path like 'studio/' || studio_id::text || '/%')
+  check (logo_path is null or logo_path like 'studio/' || studio_id::text || '/%'),
+  check (draft_logo_path is null or draft_logo_path like 'studio/' || studio_id::text || '/%'),
+  check (draft_settings is not null or draft_logo_path is null)
 );
 alter table public.studio_email_branding enable row level security;
 create policy studio_email_branding_owner_read on public.studio_email_branding
   for select to authenticated using (public.is_studio_owner(studio_id));
 revoke all on public.studio_email_branding from public, anon, authenticated, service_role;
 grant select on public.studio_email_branding to authenticated, service_role;
+
+create table public.studio_email_branding_versions (
+  id uuid primary key default gen_random_uuid(),
+  studio_id uuid not null references public.studios(id) on delete cascade,
+  revision bigint not null check (revision > 0),
+  settings jsonb not null check (jsonb_typeof(settings) = 'object' and octet_length(settings::text) <= 16384),
+  logo_path text check (logo_path ~ '^studio/[0-9a-f-]{36}/[A-Za-z0-9_-]{16,64}\.(png|jpg)$'),
+  published_at timestamptz not null default now(),
+  published_by uuid,
+  unique (studio_id, revision),
+  check (logo_path is null or logo_path like 'studio/' || studio_id::text || '/%')
+);
+alter table public.studio_email_branding_versions enable row level security;
+create policy studio_email_branding_versions_owner_read on public.studio_email_branding_versions
+  for select to authenticated using (public.is_studio_owner(studio_id));
+revoke all on public.studio_email_branding_versions from public, anon, authenticated, service_role;
+grant select on public.studio_email_branding_versions to authenticated, service_role;
 
 create table public.studio_email_template_versions (
   id uuid primary key default gen_random_uuid(),
@@ -96,22 +120,52 @@ begin
 end;
 $$;
 
+-- Saves the branding DRAFT only. Sending keeps reading the published settings.
 create function public.save_studio_email_branding(p_studio_id uuid, p_expected_revision bigint, p_settings jsonb, p_logo_path text)
 returns public.studio_email_branding
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
 declare v_old public.studio_email_branding; v_new public.studio_email_branding;
 begin
   perform public.email_template_guard(p_studio_id, null);
+  if p_settings is null then raise exception 'Branding needs settings' using errcode = '23502'; end if;
   select * into v_old from public.studio_email_branding where studio_id = p_studio_id for update;
   if p_expected_revision is distinct from coalesce(v_old.revision, 0) then
     raise exception 'Branding changed. Refresh and try again' using errcode = '40001';
   end if;
-  insert into public.studio_email_branding (studio_id, revision, settings, logo_path, updated_by)
-  values (p_studio_id, coalesce(v_old.revision, 0) + 1, p_settings, p_logo_path, auth.uid())
-  on conflict (studio_id) do update set revision = excluded.revision, settings = excluded.settings,
-    logo_path = excluded.logo_path, updated_at = now(), updated_by = excluded.updated_by
+  insert into public.studio_email_branding (studio_id, revision, settings, draft_settings, draft_logo_path, updated_by)
+  values (p_studio_id, 1, '{}'::jsonb, p_settings, p_logo_path, auth.uid())
+  on conflict (studio_id) do update set revision = public.studio_email_branding.revision + 1,
+    draft_settings = excluded.draft_settings, draft_logo_path = excluded.draft_logo_path,
+    updated_at = now(), updated_by = excluded.updated_by
   returning * into v_new;
   return v_new;
+end;
+$$;
+
+-- Called with the studio-wide guard lock held. Returns true when a branding draft was applied.
+create function public.email_branding_apply_draft(p_studio_id uuid, p_expected_revision bigint, p_publish boolean)
+returns boolean
+language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
+declare v_row public.studio_email_branding;
+begin
+  select * into v_row from public.studio_email_branding where studio_id = p_studio_id for update;
+  if p_expected_revision is distinct from coalesce(v_row.revision, 0) then
+    raise exception 'Branding changed. Refresh and try again' using errcode = '40001';
+  end if;
+  if v_row.studio_id is null or v_row.draft_settings is null then return false; end if;
+  if p_publish then
+    update public.studio_email_branding
+       set revision = revision + 1, settings = draft_settings, logo_path = draft_logo_path,
+           draft_settings = null, draft_logo_path = null, published_at = now(), updated_at = now(), updated_by = auth.uid()
+     where studio_id = p_studio_id returning * into v_row;
+    insert into public.studio_email_branding_versions (studio_id, revision, settings, logo_path, published_by)
+    values (p_studio_id, v_row.revision, v_row.settings, v_row.logo_path, auth.uid());
+  else
+    update public.studio_email_branding
+       set revision = revision + 1, draft_settings = null, draft_logo_path = null, updated_at = now(), updated_by = auth.uid()
+     where studio_id = p_studio_id;
+  end if;
+  return true;
 end;
 $$;
 
@@ -143,14 +197,22 @@ begin
 end;
 $$;
 
-create function public.discard_email_template_draft(p_studio_id uuid, p_template_key text, p_expected_draft_version integer)
+-- Discards the template draft (version 0 = none) and any branding draft, together.
+create function public.discard_email_template_draft(p_studio_id uuid, p_template_key text, p_expected_draft_version integer, p_expected_branding_revision bigint)
 returns void
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
+declare v_branding boolean;
 begin
+  perform public.email_template_guard(p_studio_id, null);
   perform public.email_template_guard(p_studio_id, p_template_key);
-  delete from public.studio_email_template_versions
-   where studio_id = p_studio_id and template_key = p_template_key and state = 'draft' and version = p_expected_draft_version;
-  if not found then raise exception 'This template changed. Refresh and try again' using errcode = '40001'; end if;
+  v_branding := public.email_branding_apply_draft(p_studio_id, p_expected_branding_revision, false);
+  if p_expected_draft_version > 0 then
+    delete from public.studio_email_template_versions
+     where studio_id = p_studio_id and template_key = p_template_key and state = 'draft' and version = p_expected_draft_version;
+    if not found then raise exception 'This template changed. Refresh and try again' using errcode = '40001'; end if;
+  elsif not v_branding then
+    raise exception 'There is no draft to discard' using errcode = '40001';
+  end if;
 end;
 $$;
 
@@ -169,17 +231,25 @@ begin
 end;
 $$;
 
-create function public.publish_email_template_draft(p_studio_id uuid, p_template_key text, p_expected_draft_version integer, p_expected_published_version integer)
+-- Publishes the template draft (version 0 = none) and any branding draft in one transaction.
+-- Returns the published template version, or NULL when only branding was published.
+create function public.publish_email_template_draft(p_studio_id uuid, p_template_key text, p_expected_draft_version integer, p_expected_published_version integer, p_expected_branding_revision bigint)
 returns public.studio_email_template_versions
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
-declare v_row public.studio_email_template_versions;
+declare v_row public.studio_email_template_versions; v_branding boolean;
 begin
+  perform public.email_template_guard(p_studio_id, null);
   perform public.email_template_guard(p_studio_id, p_template_key);
-  perform public.email_template_supersede_published(p_studio_id, p_template_key, p_expected_published_version);
-  update public.studio_email_template_versions set state = 'published', published_at = now(), published_by = auth.uid()
-   where studio_id = p_studio_id and template_key = p_template_key and state = 'draft' and version = p_expected_draft_version
-  returning * into v_row;
-  if v_row.id is null then raise exception 'This template changed. Refresh and try again' using errcode = '40001'; end if;
+  v_branding := public.email_branding_apply_draft(p_studio_id, p_expected_branding_revision, true);
+  if p_expected_draft_version > 0 then
+    perform public.email_template_supersede_published(p_studio_id, p_template_key, p_expected_published_version);
+    update public.studio_email_template_versions set state = 'published', published_at = now(), published_by = auth.uid()
+     where studio_id = p_studio_id and template_key = p_template_key and state = 'draft' and version = p_expected_draft_version
+    returning * into v_row;
+    if v_row.id is null then raise exception 'This template changed. Refresh and try again' using errcode = '40001'; end if;
+  elsif not v_branding then
+    raise exception 'There is nothing to publish' using errcode = '40001';
+  end if;
   return v_row;
 end;
 $$;
@@ -235,17 +305,18 @@ $$;
 
 revoke execute on function public.email_template_guard(uuid, text) from public, anon, authenticated, service_role;
 revoke execute on function public.email_template_supersede_published(uuid, text, integer) from public, anon, authenticated, service_role;
+revoke execute on function public.email_branding_apply_draft(uuid, bigint, boolean) from public, anon, authenticated, service_role;
 revoke execute on function public.save_studio_email_branding(uuid, bigint, jsonb, text) from public, anon, authenticated, service_role;
 revoke execute on function public.save_email_template_draft(uuid, text, integer, jsonb, jsonb) from public, anon, authenticated, service_role;
-revoke execute on function public.discard_email_template_draft(uuid, text, integer) from public, anon, authenticated, service_role;
-revoke execute on function public.publish_email_template_draft(uuid, text, integer, integer) from public, anon, authenticated, service_role;
+revoke execute on function public.discard_email_template_draft(uuid, text, integer, bigint) from public, anon, authenticated, service_role;
+revoke execute on function public.publish_email_template_draft(uuid, text, integer, integer, bigint) from public, anon, authenticated, service_role;
 revoke execute on function public.restore_email_template_default(uuid, text, integer) from public, anon, authenticated, service_role;
 revoke execute on function public.revert_email_template(uuid, text, uuid, integer) from public, anon, authenticated, service_role;
 revoke execute on function public.set_studio_email_templates_activation(uuid, boolean) from public, anon, authenticated, service_role;
 grant execute on function public.save_studio_email_branding(uuid, bigint, jsonb, text) to authenticated;
 grant execute on function public.save_email_template_draft(uuid, text, integer, jsonb, jsonb) to authenticated;
-grant execute on function public.discard_email_template_draft(uuid, text, integer) to authenticated;
-grant execute on function public.publish_email_template_draft(uuid, text, integer, integer) to authenticated;
+grant execute on function public.discard_email_template_draft(uuid, text, integer, bigint) to authenticated;
+grant execute on function public.publish_email_template_draft(uuid, text, integer, integer, bigint) to authenticated;
 grant execute on function public.restore_email_template_default(uuid, text, integer) to authenticated;
 grant execute on function public.revert_email_template(uuid, text, uuid, integer) to authenticated;
 grant execute on function public.set_studio_email_templates_activation(uuid, boolean) to service_role;

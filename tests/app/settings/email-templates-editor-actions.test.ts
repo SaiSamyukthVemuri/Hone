@@ -29,14 +29,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   queries.getCurrentPractitionerWithStudio.mockResolvedValue(owner);
   db.rpc.mockResolvedValue({ data: {}, error: null });
-  db.maybeSingle.mockResolvedValue({ data: { logo_path: "studio/x/kept-logo-path-0001.png" }, error: null });
+  db.maybeSingle.mockResolvedValue({ data: { logo_path: "studio/x/kept-logo-path-0001.png", draft_settings: null, draft_logo_path: null }, error: null });
 });
 
 const every = () => [
   () => saveBrandingAction({ expectedRevision: 0, branding: { designKey: "minimal" } }),
   () => saveTemplateDraftAction({ templateKey: "appointment_reminder", expectedDraftVersion: 0, content: content(), override: null }),
-  () => publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 1, publishedVersion: 0 }),
-  () => discardTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 1 }),
+  () => publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 1, publishedVersion: 0, brandingRevision: 2 }),
+  () => discardTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 1, brandingRevision: 2 }),
   () => restoreTemplateDefaultAction({ templateKey: "appointment_reminder", publishedVersion: 1 }),
   () => revertTemplateAction({ templateKey: "appointment_reminder", versionId: VERSION_ID, publishedVersion: 2 }),
 ];
@@ -77,6 +77,23 @@ describe("email template editor actions", () => {
     expect(await saveBrandingAction({ expectedRevision: 3, branding: { logoUrl: "https://evil.example/x.png" } })).toEqual({ ok: false, reason: "invalid" });
   });
 
+  it("while a branding draft exists, saving keeps the draft's logo, not the published one", async () => {
+    db.maybeSingle.mockResolvedValue({ data: { logo_path: "studio/x/published-logo-0001.png", draft_settings: {}, draft_logo_path: null }, error: null });
+    await saveBrandingAction({ expectedRevision: 4, branding: { designKey: "classic" } });
+    expect(db.rpc.mock.calls.at(-1)![1].p_logo_path).toBeNull();
+  });
+
+  it("publish and discard pass the branding revision, so one action applies or drops both drafts", async () => {
+    await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 0, publishedVersion: 3, brandingRevision: 7 });
+    expect(db.rpc).toHaveBeenLastCalledWith("publish_email_template_draft", {
+      p_studio_id: "s-1", p_template_key: "appointment_reminder", p_expected_draft_version: 0, p_expected_published_version: 3, p_expected_branding_revision: 7,
+    });
+    await discardTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 0, brandingRevision: 7 });
+    expect(db.rpc).toHaveBeenLastCalledWith("discard_email_template_draft", {
+      p_studio_id: "s-1", p_template_key: "appointment_reminder", p_expected_draft_version: 0, p_expected_branding_revision: 7,
+    });
+  });
+
   it("never sends content that does not parse or render to the database", async () => {
     const bad = [
       { ...content(), subject: [{ type: "field", key: "client.firstName" }] },
@@ -88,16 +105,16 @@ describe("email template editor actions", () => {
     }
     expect(await saveTemplateDraftAction({ templateKey: "nope", expectedDraftVersion: 0, content: content(), override: null })).toEqual({ ok: false, reason: "invalid" });
     expect(await revertTemplateAction({ templateKey: "appointment_reminder", versionId: "not-a-uuid", publishedVersion: 1 })).toEqual({ ok: false, reason: "invalid" });
-    expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 0, publishedVersion: 0 })).toEqual({ ok: false, reason: "invalid" });
+    expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: -1, publishedVersion: 0, brandingRevision: 0 })).toEqual({ ok: false, reason: "invalid" });
     expect(db.rpc).not.toHaveBeenCalled();
   });
 
   it("reports a stale tab and a database refusal plainly", async () => {
     db.rpc.mockResolvedValueOnce({ data: null, error: { code: "40001", message: "changed" } });
-    expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 2, publishedVersion: 1 })).toEqual({ ok: false, reason: "stale" });
+    expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 2, publishedVersion: 1, brandingRevision: 3 })).toEqual({ ok: false, reason: "stale" });
     db.rpc.mockResolvedValueOnce({ data: null, error: { code: "42501", message: "no" } });
-    expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 2, publishedVersion: 1 })).toEqual({ ok: false, reason: "not_owner" });
+    expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 2, publishedVersion: 1, brandingRevision: 3 })).toEqual({ ok: false, reason: "not_owner" });
     db.rpc.mockResolvedValueOnce({ data: null, error: { code: "XX000", message: "boom" } });
-    expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 2, publishedVersion: 1 })).toEqual({ ok: false, reason: "failed" });
+    expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 2, publishedVersion: 1, brandingRevision: 3 })).toEqual({ ok: false, reason: "failed" });
   });
 });

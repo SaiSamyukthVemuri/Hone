@@ -12,8 +12,14 @@ const branding = (user: string, rev: number, studioId = studio.studioId, logo: s
   asUser(user, (q) => q(`select * from public.save_studio_email_branding($1,$2,$3,$4)`, [studioId, rev, { designKey: "minimal" }, logo]));
 const draft = (user: string, expected: number, studioId = studio.studioId) =>
   asUser(user, (q) => q(`select * from public.save_email_template_draft($1,$2,$3,$4,null)`, [studioId, KEY, expected, CONTENT]));
-const publish = (draftVersion: number, publishedVersion: number) =>
-  asUser(studio.userId, (q) => q(`select * from public.publish_email_template_draft($1,$2,$3,$4)`, [studio.studioId, KEY, draftVersion, publishedVersion]));
+const publish = (draftVersion: number, publishedVersion: number, brandingRevision: number) =>
+  asUser(studio.userId, (q) => q(`select * from public.publish_email_template_draft($1,$2,$3,$4,$5)`, [studio.studioId, KEY, draftVersion, publishedVersion, brandingRevision]));
+const discard = (draftVersion: number, brandingRevision: number) =>
+  asUser(studio.userId, (q) => q(`select public.discard_email_template_draft($1,$2,$3,$4)`, [studio.studioId, KEY, draftVersion, brandingRevision]));
+const brandingRow = async () =>
+  (await adminQuery(`select revision::int, settings, logo_path, draft_settings, draft_logo_path from public.studio_email_branding where studio_id=$1`, [studio.studioId])).rows[0];
+const brandingHistory = async () =>
+  (await adminQuery(`select revision::int, settings from public.studio_email_branding_versions where studio_id=$1 order by revision`, [studio.studioId])).rows;
 const versions = async (studioId = studio.studioId) =>
   (await adminQuery(`select version, state, source from public.studio_email_template_versions where studio_id=$1 and template_key=$2 order by version`, [studioId, KEY])).rows;
 
@@ -52,14 +58,26 @@ describe("0506 studio email branding and templates", () => {
     expect(second.rows[0].revision).toBe("2");
   });
 
+  it("a saved branding change is only a draft: what sending reads does not change", async () => {
+    expect(await brandingRow()).toEqual({
+      revision: 2, settings: {}, logo_path: null,
+      draft_settings: { designKey: "minimal" }, draft_logo_path: `studio/${studio.studioId}/abcdefghijklmnop.png`,
+    });
+    expect(await brandingHistory()).toEqual([]);
+  });
+
   it("one draft, one published version; publish, restore and revert keep history", async () => {
     await draft(studio.userId, 0);
     await expect(draft(studio.userId, 0)).rejects.toMatchObject({ code: "40001" });
     await draft(studio.userId, 1);
-    await expect(publish(1, 1)).rejects.toMatchObject({ code: "40001" });
-    await publish(1, 0);
+    await expect(publish(1, 1, 2)).rejects.toMatchObject({ code: "40001" });
+    expect((await brandingRow()).settings).toEqual({});
+    await expect(publish(1, 0, 1)).rejects.toMatchObject({ code: "40001" });
+    await publish(1, 0, 2);
+    expect(await brandingRow()).toMatchObject({ revision: 3, settings: { designKey: "minimal" }, logo_path: `studio/${studio.studioId}/abcdefghijklmnop.png`, draft_settings: null, draft_logo_path: null });
+    expect(await brandingHistory()).toEqual([{ revision: 3, settings: { designKey: "minimal" } }]);
     await draft(studio.userId, 0);
-    await publish(2, 1);
+    await publish(2, 1, 3);
     expect(await versions()).toEqual([
       { version: 1, state: "superseded", source: "edit" },
       { version: 2, state: "published", source: "edit" },
@@ -73,21 +91,40 @@ describe("0506 studio email branding and templates", () => {
       { version: 3, state: "superseded", source: "restore_default" },
       { version: 4, state: "published", source: "revert" },
     ]);
+    expect(await brandingRow()).toMatchObject({ revision: 3, settings: { designKey: "minimal" } });
+  });
+
+  it("discard drops a branding draft; branding can be published on its own; an empty publish or discard is refused", async () => {
+    await branding(studio.userId, 3);
+    await discard(0, 4);
+    expect(await brandingRow()).toMatchObject({ revision: 5, settings: { designKey: "minimal" }, draft_settings: null });
+    await expect(discard(0, 5)).rejects.toMatchObject({ code: "40001" });
+    await expect(publish(0, 4, 5)).rejects.toMatchObject({ code: "40001" });
+    await asUser(studio.userId, (q) => q(`select * from public.save_studio_email_branding($1,5,$2,null)`, [studio.studioId, { designKey: "classic" }]));
+    const r = await publish(0, 4, 6);
+    expect(r.rows[0].id).toBeNull();
+    expect(await brandingRow()).toMatchObject({ revision: 7, settings: { designKey: "classic" }, logo_path: null, draft_settings: null });
+    expect((await brandingHistory()).map((h) => h.revision)).toEqual([3, 7]);
+    expect((await versions()).at(-1)).toEqual({ version: 4, state: "published", source: "revert" });
   });
 
   it("an owner cannot revert to another studio's version or read another studio's rows", async () => {
     const foreign = (await adminQuery(`select id from public.studio_email_template_versions where studio_id=$1 limit 1`, [studio.studioId])).rows[0].id;
     await asUser(other.userId, (q) => q(`select * from public.save_email_template_draft($1,$2,0,$3,null)`, [other.studioId, KEY, CONTENT]));
-    await asUser(other.userId, (q) => q(`select public.publish_email_template_draft($1,$2,1,0)`, [other.studioId, KEY]));
+    await asUser(other.userId, (q) => q(`select public.publish_email_template_draft($1,$2,1,0,0)`, [other.studioId, KEY]));
     await expect(
       asUser(other.userId, (q) => q(`select public.revert_email_template($1,$2,$3,1)`, [other.studioId, KEY, foreign])),
     ).rejects.toMatchObject({ code: "P0002" });
     const seen = await asUser(other.userId, (q) =>
-      q(`select studio_id from public.studio_email_template_versions union all select studio_id from public.studio_email_branding`),
+      q(`select studio_id from public.studio_email_template_versions union all select studio_id from public.studio_email_branding union all select studio_id from public.studio_email_branding_versions`),
     );
     expect(seen.rows.every((r) => r.studio_id === other.studioId)).toBe(true);
     const memberSees = await asUser(member.userId, (q) => q(`select 1 from public.studio_email_template_versions where studio_id=$1`, [studio.studioId]));
     expect(memberSees.rowCount).toBe(0);
+    const history = `select 1 from public.studio_email_branding_versions where studio_id=$1`;
+    expect((await asUser(member.userId, (q) => q(history, [studio.studioId]))).rowCount).toBe(0);
+    expect((await asUser(other.userId, (q) => q(history, [studio.studioId]))).rowCount).toBe(0);
+    expect((await asUser(studio.userId, (q) => q(history, [studio.studioId]))).rowCount).toBe(2);
   });
 
   it("tables are read-only to clients; activation is service-role only; helpers are callable by no client role", async () => {
@@ -99,6 +136,7 @@ describe("0506 studio email branding and templates", () => {
     for (const role of ["anon", "authenticated", "service_role"] as const) {
       await expect(asRole(role, (q) => q(`select public.email_template_guard($1,$2)`, [studio.studioId, KEY]))).rejects.toMatchObject({ code: "42501" });
       await expect(asRole(role, (q) => q(`select public.email_template_supersede_published($1,$2,0)`, [studio.studioId, KEY]))).rejects.toMatchObject({ code: "42501" });
+      await expect(asRole(role, (q) => q(`select public.email_branding_apply_draft($1,0,true)`, [studio.studioId]))).rejects.toMatchObject({ code: "42501" });
     }
     for (const role of ["anon", "service_role"] as const) {
       await expect(asRole(role, (q) => q(`select public.save_email_template_draft($1,$2,0,'{}',null)`, [studio.studioId, KEY]))).rejects.toMatchObject({ code: "42501" });
