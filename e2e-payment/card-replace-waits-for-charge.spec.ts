@@ -36,7 +36,6 @@ test.beforeAll(async () => {
     appointmentStatus: "confirmed",
     bookedService: { name: "Card Swap Service", priceCents: 22500 },
   });
-  await adminQuery(`update public.studios set client_portal_enabled = true where id = $1`, [seed.studioId]);
   const [template] = (await adminQuery(
     `select id from public.consent_form_templates
       where studio_id = $1 and form_type = 'card_authorization' and is_live
