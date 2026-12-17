@@ -202,6 +202,8 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   // HELD portrait policy: OFF unless the outer process explicitly enables it
   // for a dedicated server run (e2e/fett-client-portrait.spec.ts).
   ...(process.env.HONE_CLIENT_PORTRAIT_ENABLED === "true" ? { HONE_CLIENT_PORTRAIT_ENABLED: "true" } : {}),
+  // HON-286: the staff "Ask to sign" email is OFF unless the outer process enables it (e2e/consent-ask-to-sign.spec.ts).
+  ...(process.env.HONE_CONSENT_REQUEST_EMAIL_ENABLED === "true" ? { HONE_CONSENT_REQUEST_EMAIL_ENABLED: "true" } : {}),
   // RESCHEDULE-E2E-01: THE FAKE EMAIL TRANSPORT IS ARMED FOR EVERY RUN OF THIS
   // LANE, not only when the outer job opts in.
   //
