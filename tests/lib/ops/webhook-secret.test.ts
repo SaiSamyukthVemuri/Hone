@@ -73,18 +73,39 @@ describe("keeps useful diagnostics readable", () => {
   });
 });
 
-describe("redactCredentials stays linear", () => {
-  const adversarial = [
-    "webhook".repeat(15_000),
-    "webhooks/" + "a".repeat(100_000),
-    ("x-vercel-protection-bypass" + "%3D").repeat(3_500),
-  ];
-  it.each(adversarial.map((text, i) => [i, text] as const))("input %i of 100 KB finishes under 50 ms", (_i, text) => {
-    redactCredentials("warm webhook?x=1");
-    const start = performance.now();
-    redactCredentials(text);
-    expect(performance.now() - start).toBeLessThan(50);
-  });
+describe("redactors stay linear on 100 KB adversarial input", () => {
+  const adversarial: Record<string, string> = {
+    webhookRepeat: "webhook".repeat(15_000),
+    webhookPath: "webhooks/" + "a".repeat(100_000),
+    bypassEncoded: ("x-vercel-protection-bypass" + "%3D").repeat(3_500),
+    percent25: "%25".repeat(33_334),
+    emailLocalRun: "a.".repeat(50_000) + "@x",
+    dashedToken: "a-".repeat(50_000),
+    signedUrlStarts: "http://".repeat(14_300),
+    phoneDigits: "1 ".repeat(50_000) + "1x",
+    dottedSegments: "a.".repeat(50_000) + "!",
+  };
+  const redactors = {
+    redactCredentials,
+    redactOpsAlertMessage,
+    redactOpsAlertDetails: (text: string) => redactOpsAlertDetails({ detail: text }),
+  } as const;
+  for (const [name, redact] of Object.entries(redactors)) {
+    it.each(Object.entries(adversarial))(`${name}: %s finishes under 50 ms`, (_label, text) => {
+      redact("warm webhook?x=1 a@b.co");
+      const start = performance.now();
+      redact(text);
+      expect(performance.now() - start).toBeLessThan(50);
+    });
+  }
+});
+
+it("drops a token cut by the scan cap instead of emitting part of it", () => {
+  const straddling = "x ".repeat(4_090) + "eyJhbGciOiJIUzI1NiJ9." + value + "Payload1.sig" + value;
+  const out = redactOpsAlertMessage(straddling);
+  expect(out.endsWith("...[truncated]")).toBe(true);
+  expect(out).not.toContain("eyJ");
+  expect(redactOpsAlertMessage("short x " + value)).toBe("short x " + value);
 });
 
 describe("logInternalError", () => {

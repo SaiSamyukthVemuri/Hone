@@ -1,6 +1,15 @@
 import { isCredentialKey, redactCredentials } from "@/lib/logging/webhook-secret";
 export const REDACTED = "[redacted]";
 const MAX_DETAIL_VALUE_LEN = 500;
+const MAX_SCAN_LEN = 8192;
+const TRUNCATED = "...[truncated]";
+
+function capForScan(text: string): string {
+  if (text.length <= MAX_SCAN_LEN) return text;
+  const head = text.slice(0, MAX_SCAN_LEN);
+  const lastBreak = head.search(/\s\S*$/);
+  return (lastBreak > 0 ? head.slice(0, lastBreak) : "") + TRUNCATED;
+}
 
 const REDACT_KEYS = [
   "token",
@@ -47,7 +56,7 @@ function looksLikeSecretValue(value: string): boolean {
   if (/^whsec_/.test(value)) return true;
   if (/_secret_/.test(value) && /^(pi|seti)_/.test(value)) return true;
   if (/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value)) return true;
-  if (/https?:\/\/\S*\/object\/sign\//i.test(value)) return true;
+  if (value.split(/\s+/).some((token) => redactSignedUrlTail(token) !== token)) return true;
   if (/[?&](token|signature|x-amz-signature|sig)=/i.test(value)) return true;
   if (
     /^[A-Za-z0-9_-]{32,}$/.test(value) &&
@@ -62,11 +71,18 @@ function looksLikeSecretValue(value: string): boolean {
 const UUID_GLOBAL_RE =
   /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
+function redactSignedUrlTail(token: string): string {
+  const scheme = /https?:\/\//i.exec(token);
+  if (!scheme) return token;
+  const rest = token.slice(scheme.index + scheme[0].length);
+  return /\/object\/sign\/\S/i.test(rest) ? token.slice(0, scheme.index) + REDACTED : token;
+}
+
 export function redactOpsAlertMessage(message: string): string {
   if (typeof message !== "string" || message.length === 0) return message;
-  let out = redactCredentials(message, REDACTED);
+  let out = redactCredentials(capForScan(message), REDACTED);
 
-  out = out.replace(/https?:\/\/\S*\/object\/sign\/\S+/gi, REDACTED);
+  out = out.replace(/\S+/g, redactSignedUrlTail);
   out = out.replace(/\btreatment-images\/[^\s"'<>]+/gi, REDACTED);
   out = out.replace(
     /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f-]{8,}\/[^\s"'<>]+/gi,
@@ -91,12 +107,12 @@ export function redactOpsAlertMessage(message: string): string {
   );
 
   out = out.replace(
-    /\b[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\b/g,
+    /(?<![A-Za-z0-9_-])(?=([A-Za-z0-9_-]{6,}))\1\.(?=([A-Za-z0-9_-]{6,}))\2\.(?=([A-Za-z0-9_-]{6,}))\3/g,
     REDACTED,
   );
 
   out = out.replace(
-    /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+    /(?<![A-Za-z0-9._%+-])(?=([A-Za-z0-9._%+-]+))\1@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
     REDACTED,
   );
 
@@ -116,10 +132,11 @@ export function redactOpsAlertMessage(message: string): string {
 
 export function redactOpsAlertValue(value: unknown): unknown {
   if (typeof value === "string") {
-    if (looksLikeSecretValue(value)) return REDACTED;
-    const scrubbed = redactOpsAlertMessage(value);
+    const text = capForScan(value);
+    if (looksLikeSecretValue(text)) return REDACTED;
+    const scrubbed = redactOpsAlertMessage(text);
     if (scrubbed.length > MAX_DETAIL_VALUE_LEN) {
-      return scrubbed.slice(0, MAX_DETAIL_VALUE_LEN) + "...[truncated]";
+      return scrubbed.slice(0, MAX_DETAIL_VALUE_LEN) + TRUNCATED;
     }
     return scrubbed;
   }
