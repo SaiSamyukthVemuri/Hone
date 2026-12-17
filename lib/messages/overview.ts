@@ -2,6 +2,7 @@ import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
 import type { Studio } from "@/lib/types/database";
 import { channelMode, type ChannelMode, type ModeNotification } from "@/lib/messages/channel-mode";
 import { build24hReminderSms, build2hReminderSms, buildBookingConfirmationSms } from "@/lib/sms/templates";
+import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 
 export const EMAIL_SWITCH_KEYS = [
   "send_confirmation_emails",
@@ -72,7 +73,6 @@ export type MessagesOverview = {
 };
 
 const TEXT_PREFERENCES_HREF = "/settings/studio/text-messages";
-const WAITLIST_HREF = "/settings/waitlist";
 const POSTCARE_HREF = "/settings/forms/postcare";
 
 const onOff = (value: boolean | null | undefined): ChannelStatus => (value === true ? "on" : "off");
@@ -131,7 +131,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
   const mode24 = channelMode(studio, "reminder_24h");
   const mode2 = channelMode(studio, "reminder_2h");
   const samples = sampleTexts(studio.name?.trim() || "Your studio", studio.timezone || "America/New_York");
-  const waitlistTexts: TextChannel = { status: onOff(studio.send_waitlist_invitation_sms), manageHref: WAITLIST_HREF };
+  const waitlistTexts: TextChannel = { status: onOff(studio.send_waitlist_invitation_sms), manageHref: WAITLIST_PATH };
 
   const timings: ReminderTiming[] = [
     {
