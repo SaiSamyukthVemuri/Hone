@@ -87,7 +87,7 @@ export default async function PublicBookingPage({
   if (canSignIn) {
     const access = await getCurrentPortalSessionState({ recordVisit: false });
     if (access.kind === "active" && access.session.studioId === studio.id) {
-      if (studio.booking_steps_v6_enabled !== true) redirect("/portal?view=booking");
+      if (studio.booking_steps_v6_enabled !== true) redirect(`/portal?studio=${encodeURIComponent(studio.slug)}&view=booking`);
       return <SignedInChoice slug={studio.slug} studioName={studio.name} />;
     }
   }

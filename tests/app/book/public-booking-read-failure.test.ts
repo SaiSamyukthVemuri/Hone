@@ -269,7 +269,7 @@ describe("studio-bound portal shortcuts", () => {
   it("opens rebooking directly only for an active session at this studio", async () => {
     sessionState.mockResolvedValueOnce({ kind: "active", session: { studioId: "studio-1" } });
     const outcome = await visit();
-    expect(outcome).toMatchObject({ kind: "threw", error: { digest: expect.stringContaining("/portal?view=booking") } });
+    expect(outcome).toMatchObject({ kind: "threw", error: { digest: expect.stringMatching(/\/portal\?studio=[^&;]+&view=booking/) } });
     sessionState.mockResolvedValueOnce({ kind: "active", session: { studioId: "another" } });
     expect((await visit()).kind).toBe("rendered");
   });
