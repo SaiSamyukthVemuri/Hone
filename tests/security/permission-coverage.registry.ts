@@ -1060,7 +1060,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   restore_attention_item: "-u-D",
   restore_attention_item_if_latest: "-u-D",
   retire_studio_machine: "-u-D",
-  revert_appointment_outcome: "--sD",
+  revert_appointment_outcome: "--sD,--sD",
   run_waitlist_retention_cleanup: "--sD",
   save_client_card_on_file_ordered: "--sD",
   save_weekly_availability: "--sD",
