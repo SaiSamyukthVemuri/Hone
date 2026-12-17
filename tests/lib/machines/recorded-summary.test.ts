@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
-import { machineModelLabel, XCELL_ONE_CHOICE_LABEL } from "@/lib/machines/display-name";
+import { machineModelLabel } from "@/lib/machines/display-name";
 import type { MachineDb, RecordedReading } from "@/lib/machines/machine-queries";
 import { modeFields, type MachineProfile } from "@/lib/machines/profile-contract";
 import { readMachineSetups } from "@/lib/machines/profile-machine-setups";
@@ -44,7 +44,7 @@ function block(overrides: Partial<ClinicalSummaryBlock> = {}): ClinicalSummaryBl
 
 describe.each([
   ["Apilus 3G", SENIOR_3G, "Apilus Senior 3G"],
-  ["xCell", XCELL, XCELL_ONE_CHOICE_LABEL],
+  ["xCell", XCELL, "Apilus XCell Pur"],
 ] as const)("%s machine chart summary", (_name, profile, machineName) => {
   it("names the machine as the session's machine picker does and gives each reading with the session page's label", () => {
     expect(profile, "profile missing from the catalogue").toBeTruthy();
@@ -204,7 +204,7 @@ describe("the Overview last-treatment card shows the machine setup", () => {
   it("renders the machine name and each reading for a machine-charted area", () => {
     const setup = latestMachineSetup(readingsFor(XCELL), MACHINE_CATALOGUE)!;
     const html = card(buildLastSessionSummary({ blocks: [b], nextSessionNote: null, machineSetups: new Map([["blk-native", setup]]) }));
-    expect(html).toContain(XCELL_ONE_CHOICE_LABEL);
+    expect(html).toContain("Apilus XCell Pur");
     for (const r of setup.readings) expect(html).toContain(r.label.replace(/&/g, "&amp;"));
   });
 
