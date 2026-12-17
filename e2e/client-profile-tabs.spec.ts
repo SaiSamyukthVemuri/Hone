@@ -210,6 +210,9 @@ test("HON-303: Send portal link from the profile header, on any tab, at desktop,
   await send.dblclick();
   await expect(header.getByTestId("profile-portal-link-sent")).toHaveText("Portal link sent.", { timeout: PT });
   await expect.poll(() => magicLinks(seed.studioId, clientId), { timeout: PT }).toBe(before + 1);
+  await expect(send).toBeEnabled();
+  await page.waitForLoadState("networkidle");
+  expect(await magicLinks(seed.studioId, clientId)).toBe(before + 1);
   await expect(header).not.toContainText("/portal/verify/");
 
   await page.goto(`/clients/${clientId}?tab=messages`);
