@@ -1,0 +1,10 @@
+{
+  "pr": 2356,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0520_studio_default_machine_unit.sql"
+  ],
+  "release_receipt": "01-ops/2356-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Settings and new treatment areas read the studio's default unit through the 0520 commands, so 0520 is applied before the application change ships."
+}
