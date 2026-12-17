@@ -60,6 +60,11 @@ describe("the send-time re-check of a batch item's opening", () => {
     const { x: mixed } = io({ slots: { ok: true, slots: [], scanned: ["2026-12-17", "2026-12-18"], skippedOutsideHorizon: ["2026-12-19", "2026-12-20"] } });
     expect(await checkOpening(item(), "background", mixed)).toBe("sendable");
   });
+  it("a studio without a public booking address still gets the expiry check, and is otherwise left to the admit command (never a loop)", async () => {
+    const noSlug = (endDate: string) => checkOpening(item({ endDate }), "background", io({ studio: async () => ({ slug: null, timezone: "America/Toronto", bufferMinutes: 0 }), slotsFn: async () => { throw new Error("must not read slots"); } }).x);
+    expect(await noSlug("2026-12-16")).toBe("opening_expired");
+    expect(await noSlug("2026-12-20")).toBe("sendable");
+  });
   it("a definitive 'cannot evaluate' (studio or service not bookable) is left to the admit command's own refusal, so the item never loops", async () => {
     const { x } = io({ slots: { ok: false, kind: "not_evaluable" } });
     expect(await checkOpening(item(), "background", x)).toBe("sendable");
