@@ -72,6 +72,25 @@ export async function ensureIntakeForClient(params: {
   emailed?: boolean;
 }): Promise<{ id: string; url: string } | null> {
   const admin = createAdminClient();
+  const issued = await openIntakeLink(admin, params);
+  if (issued) await stampIntakeLinkIssued(admin, issued.id, { emailed: params.emailed ?? true });
+  return issued;
+}
+
+// Shows the client's open intake on a page they are already on. Nothing is sent, so the staff-facing
+// send record (last sent, send count, link expiry) is left untouched.
+export async function openIntakeForInlineView(params: {
+  studioId: string;
+  clientId: string;
+  appOrigin: string;
+}): Promise<{ id: string; url: string } | null> {
+  return openIntakeLink(createAdminClient(), params);
+}
+
+async function openIntakeLink(
+  admin: SupabaseClient,
+  params: { studioId: string; clientId: string; appOrigin: string },
+): Promise<{ id: string; url: string } | null> {
 
   const { data: existing, error: lookupErr } = await admin
     .from("client_intake_forms")
@@ -101,9 +120,7 @@ export async function ensureIntakeForClient(params: {
 
   const expires = new Date(Date.now() + INTAKE_LINK_TTL_DAYS * 24 * 60 * 60 * 1000);
   const token = generateIntakeToken(intakeId, expires);
-  const url = `${params.appOrigin}/intake/${token}`;
-  await stampIntakeLinkIssued(admin, intakeId, { emailed: params.emailed ?? true });
-  return { id: intakeId, url };
+  return { id: intakeId, url: `${params.appOrigin}/intake/${token}` };
 }
 
 export async function createIntakeRequestForClient(params: {
