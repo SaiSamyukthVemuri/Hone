@@ -6,6 +6,11 @@
 begin;
 set local lock_timeout = '5s';
 
+-- ROLLBACK GUARD BEGIN
+-- The lock is held from before the check through the drops, so no acceptance can be recorded in between. Versions
+-- first, then the ledger: the order in which record_legal_acceptance reads and writes them.
+lock table public.legal_document_versions, public.legal_acceptances in access exclusive mode;
+
 do $$
 begin
   if exists (select 1 from public.legal_acceptances where context <> 'legacy_column') then
@@ -18,6 +23,7 @@ begin
   end if;
 end;
 $$;
+-- ROLLBACK GUARD END
 
 drop function public.legal_reacceptance_required();
 drop function public.record_legal_acceptance(uuid, uuid, uuid, text, text, text, text, text);

@@ -17,6 +17,11 @@ const BACKFILL = MIGRATION.slice(
   MIGRATION.indexOf("-- LEGACY BACKFILL BEGIN"),
   MIGRATION.indexOf("-- LEGACY BACKFILL END"),
 );
+const ROLLBACK = readFileSync("supabase/rollbacks/0504_legal_acceptances.down.sql", "utf8");
+const ROLLBACK_GUARD = ROLLBACK.slice(
+  ROLLBACK.indexOf("-- ROLLBACK GUARD BEGIN"),
+  ROLLBACK.indexOf("-- ROLLBACK GUARD END"),
+);
 const RECORD = "select public.record_legal_acceptance($1, $2, $3, $4, $5, $6, $7, $8)";
 const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
@@ -468,5 +473,33 @@ describe("0504 legacy backfill", () => {
       expect(error?.code).toBe("23503");
       expect(error?.message).toContain("terms 2001-02-03");
     });
+  });
+});
+
+describe("0504 rollback guard", () => {
+  it("no acceptance can be recorded between the rollback's refusal check and its drops", async () => {
+    const writer = new Client({ connectionString: resolveLocalDbUrl() });
+    await writer.connect();
+    const record = async () => {
+      await writer.query("begin");
+      try {
+        await writer.query("set local lock_timeout = '300ms'");
+        await writer.query("set local role service_role");
+        return await writer
+          .query(RECORD, [randomUUID(), null, randomUUID(), "paid_signup", SEED, SEED, null, null])
+          .then(() => null, (e: { code?: string }) => e.code ?? "unknown");
+      } finally {
+        await writer.query("rollback");
+      }
+    };
+    try {
+      await rolledBack(async (q) => {
+        await q(ROLLBACK_GUARD);
+        expect(await record(), "a writer waits for the rollback's lock").toBe("55P03");
+      });
+      expect(await record(), "the same call succeeds once the rollback is gone").toBeNull();
+    } finally {
+      await writer.end();
+    }
   });
 });
