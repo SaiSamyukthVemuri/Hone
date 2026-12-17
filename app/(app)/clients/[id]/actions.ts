@@ -18,7 +18,7 @@ import { CLIENT_NAME_MAX, CLIENT_NAME_TOO_LONG } from "@/lib/clients/identity";
 import { isStaffRole } from "@/lib/clients/directory-rules";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { safeLog } from "@/lib/logging/safe-log";
-import { futureAppointmentsBlockingArchive } from "@/lib/clients/archive-guard";
+import { ARCHIVE_UPCOMING_VISITS_DB_CODE, futureAppointmentsBlockingArchive } from "@/lib/clients/archive-guard";
 import {
   findPossibleDuplicateClient,
   type PossibleDuplicate,
@@ -341,6 +341,9 @@ export async function archiveClientAction(formData: FormData): Promise<void> {
     .eq("studio_id", studio.id)
     .is("archived_at", null);
   if (error) {
+    if (error.code === ARCHIVE_UPCOMING_VISITS_DB_CODE) {
+      redirect(`/clients/${clientId}/edit?archive=blocked`);
+    }
     throw new Error(`Failed to archive client: ${dbErrorCode(error)}`);
   }
 

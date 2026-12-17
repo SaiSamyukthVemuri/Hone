@@ -10,6 +10,7 @@ export type ArchiveGuardResult =
 
 export const ARCHIVE_BLOCKING_STATUSES = ["confirmed"] as const;
 export const ARCHIVE_BLOCKING_LIST_LIMIT = 20;
+export const ARCHIVE_UPCOMING_VISITS_DB_CODE = "P7A01";
 
 export async function futureAppointmentsBlockingArchive(
   supabase: ServerClient,

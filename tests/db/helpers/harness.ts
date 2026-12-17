@@ -123,6 +123,20 @@ export async function adminTx<T>(
   }
 }
 
+// Archive a client that already holds an upcoming visit: data that can exist
+// from before 0532. Triggers are skipped for this one transaction only
+// (session_replication_role is transaction-local), with no table lock.
+export async function seedLegacyClientArchive(studioId: string, clientId: string): Promise<void> {
+  await adminTx(async (query) => {
+    await query("set local session_replication_role = replica");
+    const updated = await query(
+      "update public.clients set archived_at = now() where studio_id = $1 and id = $2 and archived_at is null",
+      [studioId, clientId],
+    );
+    if (updated.rowCount !== 1) throw new Error("Legacy archive fixture needs one active synthetic client");
+  });
+}
+
 // Run `fn` as an authenticated app user. Each call gets its own
 // transaction on a pooled connection with:
 //   set local role authenticated;
