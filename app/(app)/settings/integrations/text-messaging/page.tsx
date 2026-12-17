@@ -77,7 +77,7 @@ export default async function TextMessagingSetupPage() {
 
   return (
     <section className="flex flex-col gap-8">
-      <SettingsViewHeading title="Messages" scope={STUDIO_WIDE_SCOPE}>
+      <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE}>
         The sending number for {studio.name}. Which messages are sent is chosen
         under{" "}
         <PendingLink

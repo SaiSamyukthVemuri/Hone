@@ -45,7 +45,7 @@ describe("exactly one current rail item per route (Sam's walkthrough, 1 Nov)", (
     expect(currentSettingsRailId(items, "/settings/data")).toBe("data");
     expect(activeSettingsLocation(items, "/settings/data")?.item.id).toBe("data");
   });
-  it("Google Calendar selects itself and never Messages", () => {
+  it("Google Calendar selects itself and never Text messages", () => {
     expect(currentSettingsRailId(items, "/settings/integrations/google-calendar")).toBe(
       "integrations-google",
     );
