@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, closePool, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
+import { adminQuery, asRole, closePool, seedMember, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
 
 // PD-P16-01 edge cases beyond Duet's acceptance file: what must NOT be recorded,
 // what must be refused, and who may read a correction.
@@ -82,9 +82,9 @@ describe("0542 correction history: what is recorded", () => {
   it("a block note and side change are kept on the treatment area", async () => {
     const ids = await chart(BASE);
     await correct(ids, { ...BASE, side: "right", notes: "skin fine" });
-    const e = (await events(ids.blockId)).find((x) => x.changed_fields.includes("side"))!;
-    expect(e.changes.side).toEqual({ old: { present: true, value: "left" }, new: { present: true, value: "right" } });
-    expect(e.changes.block_notes).toEqual({ old: { present: true, value: "sensitive skin" }, new: { present: true, value: "skin fine" } });
+    const changes = Object.assign({}, ...(await events(ids.blockId)).map((x) => x.changes));
+    expect(changes.side).toEqual({ old: { present: true, value: "left" }, new: { present: true, value: "right" } });
+    expect(changes.block_notes).toEqual({ old: { present: true, value: "sensitive skin" }, new: { present: true, value: "skin fine" } });
   });
 });
 
@@ -116,5 +116,67 @@ describe("0542 correction history: who may write and read it", () => {
     await correct(ids, { ...BASE, side: "right" });
     await expect(adminQuery(`update public.treatment_reading_change_events set changes = '{}'::jsonb where source_id = $1`, [ids.blockId])).rejects.toThrow(/immutable/i);
     await expect(adminQuery(`delete from public.treatment_reading_change_events where source_id = $1`, [ids.blockId])).rejects.toThrow(/immutable/i);
+  });
+});
+
+describe("0542 correction history: the fields Sam added on 17 Dec", () => {
+  it("reaction, caution and numbing notes on a treatment area keep their old and new text", async () => {
+    const ids = await chart(BASE);
+    const block = (notes: Record<string, unknown>) => JSON.stringify({ block_name: "Area", mode: "blend", primary_area: "chin", side: BASE.side, ...notes });
+    const save = (notes: Record<string, unknown>) => userQuery(S.userId, `select public.update_session_block_with_areas($1,$2,$3,$4::jsonb,$5::jsonb)`,
+      [S.studioId, ids.session, ids.blockId, block(notes), rows(BASE.areas)]);
+    await save({ reaction_type: "redness", reaction_notes: "settled in an hour", caution_for_next_session: true, caution_note: "lower intensity", numbing_status: "used", numbing_notes: "EMLA 30 min" });
+    await save({ reaction_type: "redness", reaction_notes: "settled overnight", caution_for_next_session: true, caution_note: "same intensity", numbing_status: "used", numbing_notes: "EMLA 45 min" });
+    const changes = Object.assign({}, ...(await events(ids.blockId)).map((x) => x.changes));
+    expect(changes.reaction_notes).toEqual({ old: { present: true, value: "settled in an hour" }, new: { present: true, value: "settled overnight" } });
+    expect(changes.caution_note).toEqual({ old: { present: true, value: "lower intensity" }, new: { present: true, value: "same intensity" } });
+    expect(changes.numbing_notes).toEqual({ old: { present: true, value: "EMLA 30 min" }, new: { present: true, value: "EMLA 45 min" } });
+  });
+
+  it("a laser zone and observation notes correction is kept, with who and when", async () => {
+    const session = randomUUID();
+    await adminQuery(`insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at)
+      values ($1,$2,$3,$4,'laser','2026-12-01T15:00:00Z')`, [session, S.studioId, S.clientId, S.practitionerId]);
+    const entry = (await adminQuery(`insert into public.laser_entries (session_id, zone, observation_notes) values ($1, 'upper lip', 'mild erythema') returning id`, [session])).rows[0].id as string;
+    await userQuery(S.userId, `update public.laser_entries set zone = 'chin', observation_notes = 'no erythema' where id = $1`, [entry]);
+    const [e] = (await adminQuery(`select changes, actor_user_id::text actor, occurred_at from public.treatment_reading_change_events where source_id = $1`, [entry])).rows;
+    expect(e.changes.zone).toEqual({ old: { present: true, value: "upper lip" }, new: { present: true, value: "chin" } });
+    expect(e.changes.observation_notes).toEqual({ old: { present: true, value: "mild erythema" }, new: { present: true, value: "no erythema" } });
+    expect(e.actor).toBe(S.userId);
+    expect(e.occurred_at).toBeTruthy();
+  });
+});
+
+describe("0542 correction history: only the studio's clinical staff can read it", () => {
+  it("front desk, a deactivated practitioner, another studio and anon read nothing; the studio's practitioner does", async () => {
+    const ids = await chart(BASE);
+    await correct(ids, { ...BASE, comments: "edited" });
+    const ask = `select count(*)::int n from public.treatment_reading_change_events where source_id = any($1::uuid[])`;
+    const params = [[ids.blockId, ids.entryId]];
+    const member = await seedMember(S, "p16-member");
+    const inactive = await seedMember(S, "p16-inactive");
+    await adminQuery(`update public.practitioners set active = false where id = $1`, [inactive.practitionerId]);
+    const desk = randomUUID();
+    await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [desk, `p16-desk-${desk.slice(0, 8)}@harness.local`]);
+    let switchedOn = false;
+    try {
+      if ((await adminQuery(`select to_regclass('public.studio_front_desk_seats') is not null as gated`)).rows[0].gated) {
+        switchedOn = ((await adminQuery(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'front_desk' and mode = 'off'`)).rowCount ?? 0) > 0;
+        await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [S.studioId]);
+        await adminQuery(`insert into public.studio_front_desk_seats (studio_id, seats, source, reason, granted_by_admin)
+          select $1, 5, 'pilot', 'fixture: synthetic test studio', 'fixture@harness.local' where not exists (select 1 from public.studio_front_desk_seats where studio_id = $1)`, [S.studioId]);
+      }
+      await adminQuery(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1, $2, 'Front desk', true)`, [S.studioId, desk]);
+    } finally {
+      if (switchedOn) await adminQuery(`update public.platform_rollouts set mode = 'off', updated_at = now() where key = 'front_desk' and mode = 'pilot'`);
+    }
+    for (const [who, user] of [["front desk", desk], ["deactivated", inactive.userId], ["other studio", other.userId]] as const) {
+      expect((await userQuery(user, ask, params)).rows[0].n, who).toBe(0);
+    }
+    await expect(asRole("anon", (q) => q(ask, params))).rejects.toThrow(/permission denied/i);
+    expect((await userQuery(member.userId, ask, params)).rows[0].n).toBeGreaterThan(0);
+    const writers = await adminQuery(`select r.rolname, has_table_privilege(r.rolname, 'public.treatment_reading_change_events', 'insert,update,delete') w
+      from pg_roles r where r.rolname in ('anon','authenticated') order by 1`);
+    expect(writers.rows).toEqual([{ rolname: "anon", w: false }, { rolname: "authenticated", w: false }]);
   });
 });

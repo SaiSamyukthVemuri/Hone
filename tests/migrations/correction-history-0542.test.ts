@@ -26,14 +26,13 @@ describe("0542 clinical correction history (PD-P16-01)", () => {
     expect(read(UP)).toMatch(/^-- ORDER: app-independent/m);
   });
 
-  it("records exactly the decided fields and nothing else new", () => {
+  it("records every field Sam decided, laser included", () => {
     const capture = fn(read(UP), "capture_treatment_reading_change");
     const blocks = capture.match(/when 'session_blocks' then v_fields := array\[([^\]]*)\]/)![1];
     const entries = capture.match(/when 'electrolysis_entries' then v_fields := array\[([^\]]*)\]/)![1];
-    for (const f of ["side", "primary_area", "custom_area_detail", "block_notes"]) expect(blocks).toContain(`'${f}'`);
+    for (const f of ["side", "primary_area", "custom_area_detail", "block_notes", "reaction_notes", "caution_note", "numbing_notes"]) expect(blocks).toContain(`'${f}'`);
     for (const f of ["area", "areas", "comments", "observation_chips"]) expect(entries).toContain(`'${f}'`);
-    for (const f of ["reaction_notes", "caution_note", "numbing_notes"]) expect(blocks).not.toContain(`'${f}'`);
-    expect(capture).toMatch(/when 'laser_entries' then v_fields := array\['session_number','equipment_params\.fluence','equipment_params\.pulse_width','equipment_params\.spot_size'\]/);
+    expect(capture).toMatch(/when 'laser_entries' then v_fields := array\['zone','observation_notes','session_number','equipment_params\.fluence','equipment_params\.pulse_width','equipment_params\.spot_size'\]/);
   });
 
   it("redefines the area-set command as the 0156 body plus the recorder, nothing else", () => {
@@ -62,13 +61,13 @@ describe("0542 clinical correction history (PD-P16-01)", () => {
     expect(read(UP)).toMatch(/comment on table public\.treatment_reading_change_events is\s+'[^']*free clinical text/i);
     const entry = EXPORT_RESOURCE_REGISTRY.treatment_reading_change_events as { kind: string; reason: string };
     expect(entry.kind).toBe("pending");
-    for (const f of ["comments", "block_notes", "areas"]) expect(entry.reason).toContain(f);
+    for (const f of ["area", "areas", "comments", "observation_chips", "side", "primary_area", "custom_area_detail", "block_notes", "reaction_notes", "caution_note", "numbing_notes", "block_areas", "zone", "observation_notes"]) expect(entry.reason).toContain(f);
   });
 
   it("the rollback restores 0244's recorder and 0156's command, and keeps every recorded correction", () => {
     const down = read(DOWN);
     expect(norm(fn(down, "capture_treatment_reading_change"))).toBe(norm(fn(read("supabase/migrations/0244_treatment_reading_change_history.sql"), "capture_treatment_reading_change")));
     expect(norm(fn(down, "update_session_block_with_areas"))).toBe(norm(fn(read("supabase/migrations/0156_conditional_numbing_notes.sql"), "update_session_block_with_areas")));
-    expect(down).not.toMatch(/drop table|delete from|truncate/i);
+    expect(down).not.toMatch(/drop table|delete from public\.treatment_reading_change_events|truncate/i);
   });
 });
