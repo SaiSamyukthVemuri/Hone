@@ -6,7 +6,7 @@ import {
 } from "@/lib/record-keeping/probe-lot-inventory";
 import type { ProbeLotSuggestion } from "@/lib/record-keeping/probe-lot-suggestion";
 
-export type ProbeReselectIneligibleReason = "expired" | "discarded" | "not-in-inventory";
+export type ProbeReselectIneligibleReason = "expired" | "discarded" | "used-up" | "not-in-inventory";
 
 export type ProbeReselect =
   | { kind: "same-lot"; option: ProbeLotOption }
@@ -24,9 +24,13 @@ function ineligible(
   option: ProbeLotOption,
   alternatives: ProbeLotOption[],
 ): Extract<ProbeReselect, { kind: "ineligible" }> {
-  return option.isDiscarded
-    ? { kind: "ineligible", reason: "discarded", lotNumber: option.lotNumber, since: option.dateDiscarded, alternatives }
-    : { kind: "ineligible", reason: "expired", lotNumber: option.lotNumber, since: option.expiryDate, alternatives };
+  if (option.isDiscarded) {
+    return { kind: "ineligible", reason: "discarded", lotNumber: option.lotNumber, since: option.dateDiscarded, alternatives };
+  }
+  if (option.isUsedUp) {
+    return { kind: "ineligible", reason: "used-up", lotNumber: option.lotNumber, since: option.usedUpOn, alternatives };
+  }
+  return { kind: "ineligible", reason: "expired", lotNumber: option.lotNumber, since: option.expiryDate, alternatives };
 }
 
 export function resolveProbeReselect(args: {
@@ -84,6 +88,7 @@ function reasonText(r: Extract<ProbeReselect, { kind: "ineligible" }>): string {
   const lot = r.lotNumber ? `Lot ${r.lotNumber}` : "That lot";
   if (r.reason === "expired") return `${lot} expired on ${r.since}`;
   if (r.reason === "discarded") return `${lot} was marked discarded on ${r.since}`;
+  if (r.reason === "used-up") return `${lot} was marked used up on ${r.since}`;
   return `${lot} is no longer in your inventory for this probe`;
 }
 

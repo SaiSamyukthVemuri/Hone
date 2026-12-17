@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0518_sterile_item_used_up.sql",
+    "sha256": "0859255d2baaa26c3fbd41e886d51df9a431be96a568f5fb3ad239061c3c55a9"
   },
   "public": {
     "tables": [
@@ -672,6 +672,7 @@
       "set_session_performer",
       "set_session_price",
       "set_session_treatment_plan",
+      "set_sterile_item_used_up",
       "set_studio_machine_default",
       "set_studio_machine_model",
       "set_studio_onboarding_updated_at",
