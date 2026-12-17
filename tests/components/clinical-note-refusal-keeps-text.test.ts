@@ -47,4 +47,39 @@ describe("a clinical note the server refuses (PERF-12)", () => {
     await act(async () => root.unmount());
     host.remove();
   });
+
+  it("keeps the revised text after a refusal instead of falling back to the stored note", async () => {
+    const stored = {
+      id: "77777777-7777-4777-8777-777777777777", client_id: C, studio_id: "s", practitioner_id: "p", kind: "consultation",
+      body: "STORED NOTE TEXT", areas: [], occurred_at: "2026-11-01T00:00:00Z", created_at: "2026-11-01T00:00:00Z",
+      supersedes_note_id: null, author_name: "P", is_superseded: false,
+    };
+    const reviseAction = vi.fn(async () => ({ ok: false as const, code: "error" as const, error: "That did not save." }));
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        createElement(ClinicalNotesSection, {
+          clientId: C,
+          sections: [{ kind: "consultation", label: "Consultation", description: "d", placeholder: "p", notes: [stored], total: 1 } as never],
+          addAction: reviseAction as never, reviseAction: reviseAction as never, drafts: [] as never,
+        }),
+      ),
+    );
+    await act(async () => {
+      [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Revise current")?.click();
+    });
+    await set(host.querySelector("textarea") as HTMLTextAreaElement, "REVISED: redness settled by day two.");
+    await act(async () => {
+      host.querySelector("form")!.requestSubmit();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(reviseAction).toHaveBeenCalledTimes(1);
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("REVISED: redness settled by day two.");
+    await act(async () => root.unmount());
+    host.remove();
+  });
 });
