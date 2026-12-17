@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decidePortalAccess, portalLinkForAppointment, type PortalOwner } from "@/lib/portal/return-link";
+import { decidePortalAccess, portalLinkForAppointment, portalStudioPath, type PortalOwner } from "@/lib/portal/return-link";
 import type { PortalSessionState } from "@/lib/portal/session";
 import { TOKEN_ROUTE_PREFIXES, canonicalizeTokenPaths } from "@/lib/security/token-routes";
 
@@ -53,6 +53,20 @@ describe("the portal link carries its appointment token only inside a token rout
 
   it("never puts the token on /portal or /portal/login", () => {
     expect(link).not.toMatch(/^\/portal(\/login)?(\?|$)/);
+  });
+});
+
+describe("opening a named portal view through the token link", () => {
+  it("carries only the appointments view, after the token route", () => {
+    expect(portalLinkForAppointment("tok.en-secret", true, "appointments")).toBe("/manage/tok.en-secret/portal?view=appointments");
+    expect(portalLinkForAppointment("tok.en-secret", false, "appointments")).toBeNull();
+    expect(canonicalizeTokenPaths("https://hone.test/manage/tok.en-secret/portal?view=appointments")).not.toContain("tok.en-secret");
+  });
+
+  it("forwards a known view to the studio's portal and drops anything else", () => {
+    expect(portalStudioPath("studio-y", "appointments")).toBe("/portal?studio=studio-y&view=appointments");
+    expect(portalStudioPath("studio-y", "https://elsewhere.test")).toBe("/portal?studio=studio-y");
+    expect(portalStudioPath("studio y", undefined)).toBe("/portal?studio=studio%20y");
   });
 });
 

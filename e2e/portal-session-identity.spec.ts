@@ -101,7 +101,7 @@ for (const size of WIDTHS) {
       if (await acknowledge.isVisible()) await acknowledge.check();
       await page.getByRole("button", { name: /confirm new time/i }).click();
       await expect(page.getByText(/You.re rescheduled\./i)).toBeVisible();
-      await page.getByRole("link", { name: /back to client portal/i }).click();
+      await page.getByRole("link", { name: "View my appointments" }).click();
       await expectSwitchScreen(page, a.appointmentId);
 
       // A crafted studio-scoped portal URL refuses the other studio's session too.
