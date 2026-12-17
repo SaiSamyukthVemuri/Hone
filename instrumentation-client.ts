@@ -55,6 +55,9 @@ import {
   AUTOCAPTURE_URL_ALLOWLIST,
   guardBrowserEvent,
 } from "@/lib/analytics/client-boundary";
+import { clearLegacyPostHogStorage } from "@/lib/analytics/legacy-posthog-storage";
+
+clearLegacyPostHogStorage();
 
 posthog.init(process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN!, {
   api_host: "/ingest",
