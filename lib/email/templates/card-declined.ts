@@ -1,5 +1,6 @@
 import { clientPreheader, withPreheader, withTextPreheader } from "@/lib/email/preheader";
 import { escapeHtml } from "@/lib/email/escape-html";
+import { withReference } from "@/lib/email/subject-reference";
 
 export type CardDeclinedEmailInput = {
   studioName: string;
@@ -10,6 +11,7 @@ export type CardDeclinedEmailInput = {
   cardLabel: string | null;
   updateCardUrl: string | null;
   studioContactEmail: string | null;
+  reference: string;
 };
 
 export type CardDeclinedEmail = { subject: string; html: string; text: string };
@@ -19,7 +21,7 @@ const SANS = "-apple-system, system-ui, sans-serif";
 export function buildCardDeclinedEmail(input: CardDeclinedEmailInput): CardDeclinedEmail {
   const studio = input.studioName.trim() || "your studio";
   const name = input.clientName.trim();
-  const subject = "Your payment didn't go through";
+  const subject = withReference("Your payment didn't go through", input.reference);
   const facts: Array<[string, string]> = [["For", input.chargeLabel]];
   if (input.appointmentDateLabel) facts.push(["Appointment", input.appointmentDateLabel]);
   facts.push(["Amount", input.amountLabel]);
@@ -62,7 +64,7 @@ export function buildCardDeclinedEmail(input: CardDeclinedEmailInput): CardDecli
     : "";
 
   const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8" /><title>${escapeHtml(subject)}</title></head>
+<html lang="en"><head><meta charset="utf-8" /><title>Your payment didn&#39;t go through</title></head>
 <body style="margin:0; padding:0; background:#FAFAF7; color:#0A0A0A;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FAFAF7; padding:40px 20px;">
     <tr><td align="center">

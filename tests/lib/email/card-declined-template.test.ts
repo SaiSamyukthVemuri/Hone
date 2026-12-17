@@ -10,12 +10,13 @@ const base: CardDeclinedEmailInput = {
   cardLabel: "Visa ending in 4242",
   updateCardUrl: "https://app.example.test/portal/login?studio=fern-field",
   studioContactEmail: "desk@fern.example",
+  reference: "K3M9QX",
 };
 
 describe("card declined email", () => {
   it("keeps the amount, card and studio name out of the subject", () => {
     const { subject } = buildCardDeclinedEmail(base);
-    expect(subject).toBe("Your payment didn't go through");
+    expect(subject).toBe("Your payment didn't go through · Ref K3M9QX");
     expect(subject).not.toMatch(/\$|4242|Visa|Fern/);
   });
 

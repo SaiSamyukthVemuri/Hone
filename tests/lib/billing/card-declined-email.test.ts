@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { emailBookingReference } from "@/lib/email/booking-reference";
 import {
   CARD_DECLINED_SUPPRESS_SECONDS,
   CARD_DECLINED_TEMPLATE_KEY,
@@ -95,6 +96,7 @@ describe("notifyClientOfCardDecline: when it sends", () => {
     expect(s.sends[0].to).toBe("robin@client.example");
     expect(String(s.sends[0].text)).toContain("Visa ending in 4242");
     expect(String(s.sends[0].html)).toContain("https://app.example.test/portal/login?studio=fern-field");
+    expect(s.sends[0].subject).toBe(`Your payment didn't go through · Ref ${emailBookingReference("appt_1")}`);
     expect(s.rpcCalls.map((c) => c.name)).toEqual(["claim_client_email_send", "record_client_email_result"]);
     expect(s.rpcCalls[0].args).toEqual({
       p_studio_id: "stud_1",

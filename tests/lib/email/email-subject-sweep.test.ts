@@ -234,8 +234,8 @@ const DECISIONS: Record<string, Decision[]> = {
     build: () => buildWaitlistDeclineOwnerEmail({ appOrigin: "https://hone.care" }),
   }],
   buildCardDeclinedEmail: [{
-    kind: "SUPERSEDES", why: "Every copy asks for the same one action, updating the card on file, and a second decline on the same card inside 7 days is suppressed by the 0514 claim store. The subject names no charge, amount, date or person.",
-    build: (s) => buildCardDeclinedEmail({ studioName: s, clientName: CLIENT, chargeLabel: "Late cancellation fee", appointmentDateLabel: "Tuesday, March 4", amountLabel: "$25.00 CAD", cardLabel: "Visa ending in 4242", updateCardUrl: "https://hone.care/portal/login?studio=synthetic", studioContactEmail: "studio@example.test" }),
+    kind: "PER_EVENT", event: "each declined late-cancellation or no-show fee charge (the visit's booking reference)",
+    build: (s, ref) => buildCardDeclinedEmail({ studioName: s, clientName: CLIENT, chargeLabel: "Late cancellation fee", appointmentDateLabel: "Tuesday, March 4", amountLabel: "$25.00 CAD", cardLabel: "Visa ending in 4242", updateCardUrl: "https://hone.care/portal/login?studio=synthetic", studioContactEmail: "studio@example.test", reference: ref }),
   }],
   buildPaymentReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Lawyer-approved receipt strings (lib/billing/receipt-document.ts 'DO NOT PARAPHRASE'); proposal in privacy/PRIV-EMAIL-REST-END.json R1." }],
   renderReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Same document as buildPaymentReceiptEmail." }],

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { emailBookingReference, emailPaymentReference } from "@/lib/email/booking-reference";
 import { buildCardDeclinedEmail } from "@/lib/email/templates/card-declined";
 import { chargeReasonLabel } from "@/lib/email/templates/payment-receipt";
 import { studioClientContactEmail, studioEmailIdentity, type StudioEmailIdentity } from "@/lib/email/studio-identity";
@@ -166,6 +167,9 @@ export async function notifyClientOfCardDecline(
     cardLabel: cardLabel(signal.paymentIntent),
     updateCardUrl: portal,
     studioContactEmail: studioClientContactEmail(studio as never),
+    reference: typeof attempt.appointment_id === "string"
+      ? emailBookingReference(attempt.appointment_id)
+      : emailPaymentReference(signal.attemptId),
   });
 
   let sent = false;
