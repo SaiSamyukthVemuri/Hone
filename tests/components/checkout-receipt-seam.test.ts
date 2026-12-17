@@ -18,7 +18,7 @@ describe("checkout success state: receipt seam for the unified receipts lane", (
   it("QuickCheckoutModal hands receiptHrefFor to the card success and succeeded states", () => {
     const modal = readFileSync("components/quick-checkout-modal.tsx", "utf8");
     const card = readFileSync("components/session-payment-prepare-card.tsx", "utf8");
-    expect(modal).toMatch(/receiptHrefFor=\{receiptHrefFor\}/);
+    expect(modal).toContain("receiptHrefFor={receiptHrefFor ?? staffReceiptHrefFor(ctx)}");
     expect(card.match(/receiptHref=\{receiptHrefFor\?\.\(\{ kind: "card_charge", attemptId: attempt\.id \}\) \?\? null\}/g)).toHaveLength(2);
   });
 });
