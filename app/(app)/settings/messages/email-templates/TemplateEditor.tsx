@@ -315,7 +315,7 @@ export function TemplateEditor(props: {
         }
       }
       if (contentDirty) {
-        const r = await saveTemplateDraftAction({ templateKey: props.templateKey, expectedDraftVersion: props.draftVersion, content, override: null });
+        const r = await saveTemplateDraftAction({ templateKey: props.templateKey, expectedDraftVersion: props.draftVersion, expectedPublishedVersion: props.publishedVersion, content, override: null });
         if (!r.ok && brandingDirty) {
           setBrandingDirty(false);
           setStatus(`${PARTIAL_SAVE} ${FAILURE[r.reason]}`);
@@ -365,7 +365,7 @@ export function TemplateEditor(props: {
   return (
     <FocusContext.Provider value={{ focus: (t) => (target.current = t) }}>
       <div className="grid gap-8 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-8">
-        <div className="flex flex-col gap-3 self-start rounded-xl border border-line bg-surface p-5" key={fieldsVersion}>
+        <fieldset disabled={pending} inert={pending} aria-busy={pending} className="m-0 flex min-w-0 flex-col gap-3 self-start rounded-xl border border-line bg-surface p-5" key={fieldsVersion}>
           <TemplatePicker value={props.templateKey} path={props.path} locked={dirty} />
           {props.unreadable && (
             <p role="alert" className="rounded-md border border-line-strong p-3 text-sm">
@@ -628,7 +628,7 @@ export function TemplateEditor(props: {
               </Button>
             )}
           </Panel>
-        </div>
+        </fieldset>
 
         <div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-4 lg:self-start">
           <div className="flex flex-wrap items-center justify-between gap-3">
