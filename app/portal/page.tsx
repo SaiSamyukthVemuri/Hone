@@ -7,8 +7,6 @@ import { PortalHomeLayout } from "./PortalHomeLayout";
 import { PortalIdentityUnavailable } from "./PortalIdentityUnavailable";
 import { PortalSwitchAccount } from "./PortalSwitchAccount";
 import { getStudioBySlug } from "@/lib/booking/queries";
-import { portalOwnerFromAppointmentToken } from "@/lib/portal/appointment-owner";
-import { decidePortalAccess } from "@/lib/portal/return-link";
 import { AppointmentReadFailure } from "./AppointmentReadFailure";
 import { getPublishedPortalPresentation } from "@/lib/portal/presentation-server";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
@@ -52,29 +50,18 @@ import { PortalCardOnFileCard } from "./PortalCardOnFileCard";
 
 export const metadata: Metadata = { title: "Client portal", robots: { index: false, follow: false } };
 
-type PortalSearchParams = { view?: string | string[]; studio?: string | string[]; for?: string | string[] };
+type PortalSearchParams = { view?: string | string[]; studio?: string | string[] };
 
 export default async function PortalHomePage({ searchParams }: { searchParams?: Promise<PortalSearchParams> }) {
   const params = (await searchParams) ?? {};
   const studioSlug = typeof params.studio === "string" ? params.studio.trim() : "";
-  const appointmentToken = typeof params.for === "string" ? params.for : "";
-  const owner = appointmentToken ? await portalOwnerFromAppointmentToken(appointmentToken).catch(() => null) : null;
   const access = await requirePortalSessionForAction("Please sign in to your portal.");
   if (!access.ok) {
     if (access.code === "unavailable") return <PortalIdentityUnavailable />;
-    const signInStudio = owner?.studioSlug ?? studioSlug;
-    const query = new URLSearchParams();
-    if (signInStudio) query.set("studio", signInStudio);
-    if (appointmentToken) query.set("for", appointmentToken);
-    const search = query.toString();
-    redirect(search ? `/portal/login?${search}` : "/portal/login");
+    redirect(studioSlug ? `/portal/login?studio=${encodeURIComponent(studioSlug)}` : "/portal/login");
   }
 
   const { session } = access;
-  // Security: an appointment link renders the portal only for that appointment's own client, checked now.
-  if (appointmentToken && decidePortalAccess({ kind: "active", session }, owner).kind !== "render") {
-    return <PortalSwitchAccount studio={owner?.studioSlug ? { slug: owner.studioSlug, name: owner.studioName ?? "this studio" } : null} />;
-  }
   // Security: a studio-scoped link never renders a session from another studio.
   if (studioSlug) {
     const studio = await getStudioBySlug(studioSlug).catch(() => null);

@@ -32,7 +32,7 @@ describe("decidePortalAccess, checked when the link is opened", () => {
 
 describe("portalLinkForAppointment", () => {
   it("carries the appointment token, never a client or studio id", () => {
-    expect(portalLinkForAppointment("a.b+c", true)).toBe("/portal?for=a.b%2Bc");
+    expect(portalLinkForAppointment("a.b+c", true)).toBe("/manage/a.b%2Bc/portal");
   });
 
   it("offers no link when the studio's portal is off", () => {
@@ -63,7 +63,7 @@ describe("appointment-link pages", () => {
     const offenders = ["app/manage/[token]", "app/cancel/[token]", "app/reschedule/[token]"].flatMap((dir) =>
       readdirSync(path.resolve(__dirname, "../../..", dir))
         .filter((file) => file.endsWith(".tsx") || file.endsWith(".ts"))
-        .filter((file) => /["'`]\/portal(["'`]|\?(?!(studio|for)=))/.test(readFileSync(path.resolve(__dirname, "../../..", dir, file), "utf8")))
+        .filter((file) => /["'`]\/portal(["'`]|\?(?!studio=))/.test(readFileSync(path.resolve(__dirname, "../../..", dir, file), "utf8")))
         .map((file) => `${dir}/${file}`),
     );
     expect(offenders).toEqual([]);

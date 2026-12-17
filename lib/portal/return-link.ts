@@ -8,7 +8,7 @@ export type PortalAccessDecision =
   | { kind: "switch" };
 
 export function portalLinkForAppointment(token: string, portalEnabled: boolean): string | null {
-  return portalEnabled && token ? `/portal?for=${encodeURIComponent(token)}` : null;
+  return portalEnabled && token ? `/manage/${encodeURIComponent(token)}/portal` : null;
 }
 
 // Security: only a live session for the appointment's own studio and client renders the portal.
