@@ -289,3 +289,64 @@ describe("the pages ask only as the owner", () => {
     expect(client).toMatch(/isOverview && isOwner\s*\?/);
   });
 });
+
+describe("HON-299: the notices read failures scoped to the client before any limit (0551)", () => {
+  type Row = { appointment_id: string; channel: string; last_reason: string | null; claimed_at: string };
+  function scoped(rows: Row[] | "missing", projection: unknown = []) {
+    const rpc = vi.fn(async (name: string) => {
+      if (name === "owner_client_delivery_failures") {
+        return rows === "missing" ? { data: null, error: { code: "PGRST202" } } : { data: rows, error: null };
+      }
+      return { data: projection, error: null };
+    });
+    const from = vi.fn(() => {
+      const query = { select: () => query, eq: () => query, in: () => query, then: (r: (v: unknown) => unknown) => r({ data: [], error: null }) };
+      return query;
+    });
+    return { client: { rpc, from } as unknown as SupabaseClient, rpc, from };
+  }
+  const at = "2026-12-01T00:00:00Z";
+
+  it("the client page finds a failure the studio-wide projection no longer carries, with no appointments read", async () => {
+    const f = scoped([
+      { appointment_id: OTHER, channel: "sms", last_reason: "twilio_30003", claimed_at: at },
+      { appointment_id: BLOCKED, channel: "sms", last_reason: "twilio_30034", claimed_at: at },
+      { appointment_id: OTHER, channel: "email", last_reason: "bounce", claimed_at: at },
+    ]);
+    server.client = f.client;
+    expect(await readClientDeliveryNotice({ studioId: STUDIO, clientId: "c", isOwner: true })).toEqual({ sms: "us_carrier_blocked", emailFailing: true });
+    expect(f.rpc).toHaveBeenCalledWith("owner_client_delivery_failures", { p_studio_id: STUDIO, p_client_id: "c" });
+    expect(f.rpc).not.toHaveBeenCalledWith("owner_delivery_incidents", expect.anything());
+    expect(f.from).not.toHaveBeenCalled();
+  });
+
+  it("the appointment page's email warning reads the same scoped source", async () => {
+    const f = scoped([{ appointment_id: OTHER, channel: "email", last_reason: "bounce", claimed_at: at }]);
+    server.client = f.client;
+    expect(await readClientEmailFailing({ studioId: STUDIO, clientId: "c", isOwner: true })).toBe(true);
+    expect(f.rpc).toHaveBeenCalledWith("owner_client_delivery_failures", { p_studio_id: STUDIO, p_client_id: "c" });
+    expect(f.from).not.toHaveBeenCalled();
+  });
+
+  it("the appointment page's text notice reads that appointment only", async () => {
+    const f = scoped([{ appointment_id: BLOCKED, channel: "sms", last_reason: "twilio_30034", claimed_at: at }]);
+    const failures = await readOwnerSmsDeliveryFailures(f.client, { studioId: STUDIO, isOwner: true, scope: { clientId: "c", appointmentId: BLOCKED } });
+    expect(Object.fromEntries(failures)).toEqual({ [BLOCKED]: "us_carrier_blocked" });
+    expect(f.rpc).toHaveBeenCalledWith("owner_client_delivery_failures", { p_studio_id: STUDIO, p_client_id: "c", p_appointment_id: BLOCKED });
+  });
+
+  it("before 0551 is applied, both pages fall back to the studio projection", async () => {
+    const f = scoped("missing", incidents);
+    server.client = f.client;
+    const failures = await readOwnerSmsDeliveryFailures(f.client, { studioId: STUDIO, isOwner: true, scope: { clientId: "c", appointmentId: BLOCKED } });
+    expect(failures.get(BLOCKED)).toBe("us_carrier_blocked");
+    expect(f.rpc).toHaveBeenCalledWith("owner_delivery_incidents", { p_studio_id: STUDIO });
+  });
+
+  it("the appointment page passes its client and appointment to the read", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("app/(app)/calendar/[id]/page.tsx", "utf8")).toMatch(
+      /readOwnerSmsDeliveryFailures\(supabase, \{ studioId: studio\.id, isOwner, scope: data\.client \? \{ clientId: data\.client\.id, appointmentId: id \} : undefined \}\)/,
+    );
+  });
+});
