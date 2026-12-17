@@ -1,6 +1,8 @@
--- Rollback of 0523 (QA-P23-01). Restores ensure_visit_bill and record_adjusted_appointment_settlement to their 0446
--- bodies byte for byte, restates their grants and drops the helper. Writes no data; rows stored under 0523 stay as they
--- are. After this the database again accepts any non-blank reason; the application check is then the only guard.
+-- Rollback of 0523 (QA-P23-01). REFUSES while any charge attempt records a booked price or an adjustment reason,
+-- because dropping those columns would delete history (Sam: preserve historical records). Otherwise it drops the
+-- 16-argument create_taxed_session_charge_attempt, both triggers and the two columns, restores ensure_visit_bill and
+-- record_adjusted_appointment_settlement to their 0446 bodies byte for byte, restates their grants and drops the helper.
+-- Deploy an application that does not use 0523 before reversing. Writes no data.
 begin;
 set local lock_timeout = '5s';
 
@@ -8,6 +10,14 @@ do $$
 begin
   if to_regprocedure('public.adjustment_reason_is_meaningful(text)') is null then
     raise exception '0523 rollback: 0523 is not applied; refusing' using errcode = '55000';
+  end if;
+end;
+$$;
+do $$
+begin
+  if exists (select 1 from public.payment_charge_attempts where adjustment_reason is not null or reference_amount_cents is not null) then
+    raise exception 'A charge attempt records a booked price or an adjustment reason under 0523; reversing would delete that history. Refusing.'
+      using errcode = '55000';
   end if;
 end;
 $$;
@@ -21,6 +31,15 @@ begin
   end if;
 end;
 $$;
+
+drop function public.create_taxed_session_charge_attempt(uuid, uuid, uuid, uuid, uuid, integer, text, uuid, uuid, text, text, text, boolean, text, integer, text);
+drop trigger payment_charge_attempts_adjustment_reason_immutable_trg on public.payment_charge_attempts;
+drop trigger payment_charge_attempts_adjustment_reason_guard_trg on public.payment_charge_attempts;
+drop function public.payment_charge_attempts_adjustment_reason_immutable();
+drop function public.payment_charge_attempts_adjustment_reason_guard();
+alter table public.payment_charge_attempts
+  drop column adjustment_reason,
+  drop column reference_amount_cents;
 
 create or replace function public.ensure_visit_bill(
   p_studio_id uuid, p_appointment_id uuid, p_final_cents integer, p_fee_adjustment_reason text, p_livemode boolean

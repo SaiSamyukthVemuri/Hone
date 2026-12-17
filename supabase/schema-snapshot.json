@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0523_adjustment_reason_meaningful.sql",
-    "sha256": "bc0be69570f85468e91a1e78d42d1a9cfd188ed267fbc2634c216ee510187730"
+    "sha256": "c20623adb939b46ab2a6d096d1369a38c08f8ffe1c178497ca5ee988c2292ac2"
   },
   "public": {
     "tables": [
@@ -482,6 +482,8 @@
       "own_practitioner_in_studio",
       "owner_delivery_concerns",
       "owner_delivery_incidents",
+      "payment_charge_attempts_adjustment_reason_guard",
+      "payment_charge_attempts_adjustment_reason_immutable",
       "payment_charge_attempts_calc_basis_immutable",
       "payment_charge_attempts_claimed_at_guard",
       "payment_charge_attempts_jurisdiction_guard",

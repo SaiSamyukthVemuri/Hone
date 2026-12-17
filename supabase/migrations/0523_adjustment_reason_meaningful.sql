@@ -29,8 +29,18 @@
 -- CHECK, even NOT VALID, checks every new row and would block a refund or a correction on a historical bill or
 -- settlement that carries a weak reason. Existing rows are never rewritten.
 --
--- Session checkout stores its reason inside the payment attempt's internal note and has no reason column; it is not
--- covered here.
+-- SESSION CHECKOUT (Sam, 17 Dec 2026). The charge attempt gains two nullable columns, reference_amount_cents (the
+-- booked pre-tax price the server resolved at prepare; the database cannot resolve it itself) and adjustment_reason.
+-- A BEFORE INSERT trigger enforces, for a session payment: a price that differs from the booked price needs a reason
+-- in words (23514 otherwise); an unchanged price keeps no reason; no reason without a booked price. Any other charge
+-- carries neither. A BEFORE UPDATE trigger keeps both columns unchanged after insert. create_taxed_session_charge_
+-- attempt gains a 16-argument form that writes them and returns 'adjustment_reason_required' before writing anything.
+-- The internal_note audit line is unchanged. Existing rows stay NULL; nothing is backfilled.
+--
+-- DEPLOY-SKEW WINDOW. Until the application that passes the booked price is deployed, a session payment written
+-- without one (the 14-argument command, kept unchanged here, or the older direct insert) is not checked: the database
+-- cannot tell that its price changed. 0543 (held, separate approval) closes the window after that deploy: it requires
+-- the booked price on new session payments and retires the 14-argument command.
 --
 -- ORDER: apply this BEFORE the application change ships
 -- Nothing in the application depends on it: applied before or after, an application that sends a weak reason gets
@@ -277,6 +287,146 @@ revoke all privileges on function public.record_adjusted_appointment_settlement(
 grant execute on function public.ensure_visit_bill(uuid, uuid, integer, text, boolean) to authenticated;
 grant execute on function public.record_adjusted_appointment_settlement(uuid, uuid, text, integer, text, boolean, integer, integer, text) to authenticated;
 
+-- Session checkout (Sam, 17 Dec 2026): a dedicated adjustment reason, with the booked price the server resolved, on the
+-- charge attempt. The internal_note audit line is unchanged.
+alter table public.payment_charge_attempts
+  add column reference_amount_cents integer,
+  add column adjustment_reason text;
+
+create function public.payment_charge_attempts_adjustment_reason_guard() returns trigger
+language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if new.charge_reason is distinct from 'session_payment' then
+    if new.reference_amount_cents is not null or new.adjustment_reason is not null then
+      raise exception 'Only a session payment carries a booked price and an adjustment reason' using errcode = '23514';
+    end if;
+    return new;
+  end if;
+  new.adjustment_reason := nullif(btrim(new.adjustment_reason), '');
+  if new.reference_amount_cents is null then
+    if new.adjustment_reason is not null then
+      raise exception 'An adjustment reason needs the booked price it adjusts' using errcode = '23514';
+    end if;
+    return new;
+  end if;
+  if new.reference_amount_cents not between 1 and 200000 then
+    raise exception 'The booked price is out of range' using errcode = '23514';
+  end if;
+  if coalesce(new.subtotal_cents, new.amount_cents) = new.reference_amount_cents then
+    new.adjustment_reason := null;
+  elsif new.adjustment_reason is null or length(new.adjustment_reason) > 200
+        or not public.adjustment_reason_is_meaningful(new.adjustment_reason) then
+    raise exception 'A changed price needs a reason in words' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+
+create function public.payment_charge_attempts_adjustment_reason_immutable() returns trigger
+language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if new.reference_amount_cents is distinct from old.reference_amount_cents
+     or new.adjustment_reason is distinct from old.adjustment_reason then
+    raise exception 'The booked price and adjustment reason of a charge attempt never change' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all privileges on function public.payment_charge_attempts_adjustment_reason_guard() from public, anon, authenticated, service_role;
+revoke all privileges on function public.payment_charge_attempts_adjustment_reason_immutable() from public, anon, authenticated, service_role;
+
+create trigger payment_charge_attempts_adjustment_reason_guard_trg before insert on public.payment_charge_attempts
+  for each row execute function public.payment_charge_attempts_adjustment_reason_guard();
+create trigger payment_charge_attempts_adjustment_reason_immutable_trg
+  before update of reference_amount_cents, adjustment_reason on public.payment_charge_attempts
+  for each row execute function public.payment_charge_attempts_adjustment_reason_immutable();
+
+-- The 0460 command with two more arguments. A changed price with a weak or missing reason returns
+-- 'adjustment_reason_required' before anything is written; an unchanged price keeps no reason. The 14-argument 0460
+-- command is kept unchanged for an application that predates this one; 0543 retires it.
+create function public.create_taxed_session_charge_attempt(
+  p_studio_id uuid, p_client_id uuid, p_appointment_id uuid, p_session_id uuid, p_practitioner_id uuid,
+  p_subtotal_cents integer, p_currency text, p_client_payment_method_id uuid, p_card_authorization_signature_id uuid,
+  p_stripe_account_id text, p_stripe_customer_id text, p_stripe_payment_method_id text, p_stripe_livemode boolean,
+  p_internal_note text, p_reference_amount_cents integer, p_adjustment_reason text
+) returns table (result text, attempt_id uuid, subtotal_cents integer, tax_cents integer, amount_cents integer)
+language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_tax record;
+  v_total integer;
+  v_id uuid;
+  v_bill uuid;
+  v_owed integer;
+  v_reason text := nullif(btrim(p_adjustment_reason), '');
+begin
+  if p_studio_id is null or p_appointment_id is null or p_subtotal_cents is null or p_subtotal_cents < 1 or p_subtotal_cents > 200000 then
+    return query select 'tax_unavailable'::text, null::uuid, null::integer, null::integer, null::integer; return;
+  end if;
+  if p_reference_amount_cents is not null and p_reference_amount_cents not between 1 and 200000 then
+    return query select 'tax_unavailable'::text, null::uuid, null::integer, null::integer, null::integer; return;
+  end if;
+  if p_reference_amount_cents is distinct from p_subtotal_cents then
+    if p_reference_amount_cents is not null and (v_reason is null or length(v_reason) > 200 or not public.adjustment_reason_is_meaningful(v_reason))
+       or p_reference_amount_cents is null and v_reason is not null then
+      return query select 'adjustment_reason_required'::text, null::uuid, null::integer, null::integer, null::integer; return;
+    end if;
+  else
+    v_reason := null;
+  end if;
+  if not exists (select 1 from public.appointments a where a.id = p_appointment_id and a.studio_id = p_studio_id) then
+    return query select 'tax_unavailable'::text, null::uuid, null::integer, null::integer, null::integer; return;
+  end if;
+  perform pg_advisory_xact_lock(public.appointment_settlement_lock_key(p_appointment_id));
+  if exists (select 1 from public.visit_bills b
+              where b.studio_id = p_studio_id and b.appointment_id = p_appointment_id and b.superseded_at is null) then
+    return query select 'visit_billed'::text, null::uuid, null::integer, null::integer, null::integer; return;
+  end if;
+  select coalesce(t.subtotal_cents, t.amount_cents) into v_owed from public.appointment_settlements t
+   where t.studio_id = p_studio_id and t.appointment_id = p_appointment_id and t.superseded_at is null and t.method = 'still_owes';
+  if v_owed is not null and p_subtotal_cents > v_owed then
+    return query select 'exceeds_owed_balance'::text, null::uuid, null::integer, null::integer, null::integer; return;
+  end if;
+  select * into v_tax from public.studio_sale_tax(p_studio_id, p_appointment_id, p_subtotal_cents);
+  if v_tax.result = 'timezone_missing' then
+    return query select 'tax_timezone_missing'::text, null::uuid, null::integer, null::integer, null::integer; return;
+  end if;
+  if v_tax.result not in ('off', 'assessed') then
+    return query select 'tax_unavailable'::text, null::uuid, null::integer, null::integer, null::integer; return;
+  end if;
+  v_total := p_subtotal_cents + coalesce(v_tax.tax_cents, 0);
+  if v_total > 200000 then
+    return query select 'amount_too_large'::text, null::uuid, null::integer, null::integer, null::integer; return;
+  end if;
+  insert into public.payment_charge_attempts as a (
+    studio_id, charge_reason, client_id, appointment_id, session_id, created_by_practitioner_id, amount_cents, currency, status,
+    client_payment_method_id, card_authorization_signature_id, stripe_account_id, stripe_customer_id, stripe_payment_method_id,
+    stripe_livemode, internal_note, tax_settings_id, tax_date, subtotal_cents, tax_cents, reference_amount_cents, adjustment_reason
+  ) values (
+    p_studio_id, 'session_payment', p_client_id, p_appointment_id, p_session_id, p_practitioner_id, v_total, p_currency, 'ready',
+    p_client_payment_method_id, p_card_authorization_signature_id, p_stripe_account_id, p_stripe_customer_id, p_stripe_payment_method_id,
+    p_stripe_livemode, p_internal_note, v_tax.tax_settings_id, v_tax.tax_date, v_tax.subtotal_cents, v_tax.tax_cents, p_reference_amount_cents, v_reason
+  ) returning a.id, a.visit_bill_id into v_id, v_bill;
+  if v_bill is not null then
+    raise exception 'create_taxed_session_charge_attempt: a billed visit takes its card payment against the bill' using errcode = '23514';
+  end if;
+  if v_tax.studio_tax_id is not null then
+    insert into public.sale_tax_lines (studio_id, sale_kind, sale_id, service_id, studio_tax_id, label, rate_milli_pct, pricing_mode, tax_date, taxable_cents, tax_cents)
+    values (p_studio_id, 'charge_attempt', v_id, v_tax.service_id, v_tax.studio_tax_id, v_tax.label, v_tax.rate_milli_pct, v_tax.pricing_mode, v_tax.tax_date,
+            p_subtotal_cents, v_tax.tax_cents);
+  end if;
+  return query select 'created'::text, v_id, v_tax.subtotal_cents, v_tax.tax_cents, v_total;
+end;
+$$;
+
+revoke all privileges on function public.create_taxed_session_charge_attempt(uuid, uuid, uuid, uuid, uuid, integer, text, uuid, uuid, text, text, text, boolean, text, integer, text)
+  from public, anon, authenticated, service_role;
+grant execute on function public.create_taxed_session_charge_attempt(uuid, uuid, uuid, uuid, uuid, integer, text, uuid, uuid, text, text, text, boolean, text, integer, text)
+  to service_role;
+
 comment on function public.adjustment_reason_is_meaningful(text) is
   '0523 (QA-P23-01). True when the reason, without the blank fillers U+2800, U+115F, U+1160, U+3164 and U+FFA0, has an Alphabetic character, an ASCII digit or a Unicode number character under pg_c_utf8. Called only by ensure_visit_bill and record_adjusted_appointment_settlement. Granted to nobody.';
 
@@ -285,6 +435,12 @@ begin
   if (select md5(p.prosrc) from pg_proc p where p.oid = 'public.ensure_visit_bill(uuid,uuid,integer,text,boolean)'::regprocedure) <> 'fe9d4dafa818ac5fc44ebca89f2092aa'
      or (select md5(p.prosrc) from pg_proc p where p.oid = 'public.record_adjusted_appointment_settlement(uuid,uuid,text,integer,text,boolean,integer,integer,text)'::regprocedure) <> 'e722fa760f0f051b77192e961bad41bf' then
     raise exception '0523: a command body after replace is not the 0523 body' using errcode = 'check_violation';
+  end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = 'public.create_taxed_session_charge_attempt(uuid,uuid,uuid,uuid,uuid,integer,text,uuid,uuid,text,text,text,boolean,text)'::regprocedure) <> '9ff9450dcf6baf572e80027845a022d8' then
+    raise exception '0523: the 14-argument create_taxed_session_charge_attempt is not the 0460 body' using errcode = 'check_violation';
+  end if;
+  if (select md5(p.prosrc) from pg_proc p where p.oid = 'public.create_taxed_session_charge_attempt(uuid,uuid,uuid,uuid,uuid,integer,text,uuid,uuid,text,text,text,boolean,text,integer,text)'::regprocedure) <> '7670c6b31fa2e8081a5b8e6fcb0c43be' then
+    raise exception '0523: the 16-argument create_taxed_session_charge_attempt is not the 0523 body' using errcode = 'check_violation';
   end if;
 end;
 $$;
