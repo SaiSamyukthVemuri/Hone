@@ -25,12 +25,12 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 type SearchParams = { practitioner?: string | string[] };
 
-export default async function CheckPractitionerPage({ searchParams }: { searchParams?: Promise<SearchParams> } = {}) {
+export default async function CheckPractitionerPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") notFound();
 
   const supabase = await createClient();
-  const requested = (await searchParams)?.practitioner;
+  const requested = (await searchParams).practitioner;
   const leavingId = typeof requested === "string" && UUID_RE.test(requested) ? requested : null;
   const readPage = (page: number) =>
     readWithPreferredName((withPreferred) =>
