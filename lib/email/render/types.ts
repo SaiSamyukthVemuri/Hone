@@ -60,6 +60,7 @@ export const ACTION_KEYS = [
   "openPortal",
   "managePreferences",
   "directions",
+  "bookAgain",
 ] as const;
 export type ActionKey = (typeof ACTION_KEYS)[number];
 
@@ -88,6 +89,9 @@ export type Section =
   | { id: string; kind: "formsOutstanding"; hidden?: boolean; title: Inline[]; body: RichText; label: Inline[] }
   | { id: string; kind: "policy"; hidden?: boolean; title: Inline[]; body: RichText }
   | { id: string; kind: "portal"; hidden?: boolean; body: RichText; label: Inline[] }
+  | { id: string; kind: "previousTime"; hidden?: boolean; title: Inline[] }
+  | { id: string; kind: "cancellationNotice"; hidden?: boolean }
+  | { id: string; kind: "bookAgain"; hidden?: boolean; body: RichText; label: Inline[] }
   | { id: string; kind: "closing"; hidden?: boolean };
 
 export type SectionKind = Section["kind"];
@@ -129,6 +133,7 @@ export type EmailData = {
   preparation: string | null;
   intakeOutstanding: boolean;
   bookingReference: string | null;
+  change: { previousStartsAt: Date | null; cancelledBy: "client" | "studio" | null } | null;
   actions: Partial<Record<ActionKey, string>>;
   test: boolean;
 };

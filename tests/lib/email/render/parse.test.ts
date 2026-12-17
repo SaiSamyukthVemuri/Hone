@@ -74,6 +74,17 @@ describe("parseBranding", () => {
   });
 });
 
+describe("parseTemplateContent for the cancelled email", () => {
+  it("refuses a manage button or a removed cancellation notice", () => {
+    const c = TEMPLATES.appointment_cancelled.defaultContent();
+    expect(parseTemplateContent(JSON.parse(JSON.stringify(c)), "appointment_cancelled")).toEqual(c);
+    const withManage = { ...c, sections: [...c.sections, { id: "manage", kind: "primaryAction", label: [] }] };
+    expect(parseTemplateContent(withManage, "appointment_cancelled")).toBeNull();
+    const noNotice = { ...c, sections: c.sections.filter((s) => s.kind !== "cancellationNotice") };
+    expect(parseTemplateContent(noNotice, "appointment_cancelled")).toBeNull();
+  });
+});
+
 describe("literal detail tokens", () => {
   it("refuses a subject that would send a raw {First name} to every client", () => {
     const c = TEMPLATES.appointment_reminder.defaultContent();

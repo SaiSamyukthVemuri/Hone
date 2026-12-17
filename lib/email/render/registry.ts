@@ -4,7 +4,7 @@ const t = (text: string): Inline => ({ type: "text", text });
 const f = (key: FieldKey): Inline => ({ type: "field", key });
 const para = (...children: Inline[]): RichText => [{ type: "paragraph", children }];
 
-export const TEMPLATE_KEYS = ["booking_confirmation", "appointment_reminder"] as const;
+export const TEMPLATE_KEYS = ["booking_confirmation", "appointment_reminder", "appointment_rescheduled", "appointment_cancelled"] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
 export type TemplateDefinition = {
@@ -26,10 +26,10 @@ const APPOINTMENT_FIELDS: ReadonlyArray<FieldKey> = [
 ];
 
 const APPOINTMENT_ACTIONS: ReadonlyArray<ActionKey> = [
-  "manage", "reschedule", "cancel", "addToCalendar", "completeIntake", "openPortal", "managePreferences", "directions",
+  "manage", "reschedule", "cancel", "addToCalendar", "completeIntake", "openPortal", "managePreferences", "directions", "bookAgain",
 ];
 
-const REMOVABLE: ReadonlyArray<SectionKind> = ["calendar", "location", "text", "preparation", "portal", "closing"];
+const REMOVABLE: ReadonlyArray<SectionKind> = ["calendar", "location", "text", "preparation", "portal", "closing", "previousTime", "bookAgain"];
 
 function appointmentSections(opts: { tag: string; heading: Inline[]; portal: boolean }): Section[] {
   const sections: Section[] = [
@@ -64,6 +64,29 @@ function appointmentSections(opts: { tag: string; heading: Inline[]; portal: boo
   return sections;
 }
 
+function rescheduledSections(): Section[] {
+  const [hero, manage, calendar, forms, location, preparation, changes, closing] = appointmentSections({
+    tag: "Appointment moved",
+    heading: [t("Your new time, "), f("client.firstName"), t(".")],
+    portal: false,
+  });
+  return [hero, { id: "previous", kind: "previousTime", title: [t("Previously")] }, manage, calendar, forms, location, preparation, changes, closing];
+}
+
+function cancelledSections(): Section[] {
+  return [
+    { id: "hero", kind: "hero", tag: [t("Appointment cancelled")], heading: [t("Your appointment is cancelled.")], details: { duration: false, practitioner: true, service: false } },
+    { id: "notice", kind: "cancellationNotice" },
+    {
+      id: "book-again",
+      kind: "bookAgain",
+      body: para(t("We'd be glad to see you another time.")),
+      label: [t("Book a new appointment")],
+    },
+    { id: "closing", kind: "closing" },
+  ];
+}
+
 export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   booking_confirmation: {
     key: "booking_confirmation",
@@ -90,6 +113,34 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
     defaultContent: () => ({
       subject: [t("Reminder: your appointment with "), f("studio.name")],
       sections: appointmentSections({ tag: "Appointment reminder", heading: [t("See you soon, "), f("client.firstName"), t(".")], portal: false }),
+      footer: { contact: true },
+    }),
+  },
+  appointment_rescheduled: {
+    key: "appointment_rescheduled",
+    label: "Appointment moved",
+    group: "Booking",
+    description: "Sent when an appointment moves to a new time.",
+    fields: APPOINTMENT_FIELDS,
+    actions: APPOINTMENT_ACTIONS,
+    removableSections: REMOVABLE,
+    defaultContent: () => ({
+      subject: [t("Your appointment with "), f("studio.name"), t(" has moved")],
+      sections: rescheduledSections(),
+      footer: { contact: true },
+    }),
+  },
+  appointment_cancelled: {
+    key: "appointment_cancelled",
+    label: "Appointment cancelled",
+    group: "Booking",
+    description: "Sent when an appointment is cancelled, by the client or by your studio.",
+    fields: APPOINTMENT_FIELDS,
+    actions: ["bookAgain", "managePreferences"],
+    removableSections: REMOVABLE,
+    defaultContent: () => ({
+      subject: [t("Your appointment with "), f("studio.name"), t(" is cancelled")],
+      sections: cancelledSections(),
       footer: { contact: true },
     }),
   },

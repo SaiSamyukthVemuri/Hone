@@ -47,6 +47,7 @@ export function sampleEmailData(input: {
     preparation: input.preparation,
     intakeOutstanding: input.intake,
     bookingReference: "HN-7Q4K2",
+    change: { previousStartsAt: new Date(startsAt.getTime() - 26 * 3_600_000), cancelledBy: "client" },
     actions: {
       manage: SAMPLE_LINK,
       addToCalendar: googleCalendarUrl(event),
@@ -54,6 +55,7 @@ export function sampleEmailData(input: {
       ...(input.portal ? { openPortal: SAMPLE_LINK } : {}),
       ...(input.studio.address ? { directions: SAMPLE_LINK } : {}),
       managePreferences: SAMPLE_LINK,
+      bookAgain: SAMPLE_LINK,
     },
     test: false,
   };
@@ -132,6 +134,7 @@ export function sampleScenario(key: SampleScenarioKey, now: Date = new Date()): 
             policy: null, preparation: null, intake: false, portal: false,
           }),
           bookingReference: null,
+          change: null,
           actions: {},
         },
       };
