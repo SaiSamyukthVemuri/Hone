@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { Resend } from "resend";
 import { createProjectedEmailOperationDispatchAdapter } from "./operation-dispatch";
+import { awaitEmailSendSlot } from "./send-gate";
 import { parseEmailOperationAuthority, parseEmailOperationRender, type EmailOperationRender } from "./operation-state";
 import { generateCancellationToken } from "@/lib/booking/tokens";
 import { generateIntakeLinkUrl } from "@/lib/intake/queries";
@@ -180,6 +181,7 @@ export async function sendEmailSafely(opts: {
   const timeout = setTimeout(() => controller.abort(), RESEND_TIMEOUT_MS);
 
   try {
+    await awaitEmailSendSlot();
     const sendPromise = transport.emails.send(payload);
     const timeoutPromise = new Promise<never>((_, reject) => {
       controller.signal.addEventListener("abort", () =>

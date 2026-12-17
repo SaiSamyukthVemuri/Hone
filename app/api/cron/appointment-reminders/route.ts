@@ -38,6 +38,8 @@ import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
 import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { safeLog } from "@/lib/logging/safe-log";
+import { createSendPacer, EMAIL_SENDS_PER_SECOND } from "@/lib/cron/send-pacer";
+import { runWithEmailPacer } from "@/lib/email/send-gate";
 import { buildReminderCandidateQuery, MAX_ATTEMPTS, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
 import {
   recoverLeadAlertsOnReminderTrigger,
@@ -151,6 +153,14 @@ type RunStats = {
 type EmailRunStats = RunStats & { intakeCtaIncluded: number };
 
 type SmsRunStats = RunStats & { intakeCtaIncluded: number };
+
+function addStats(into: EmailRunStats, from: EmailRunStats): void {
+  into.attempted += from.attempted;
+  into.succeeded += from.succeeded;
+  into.failed += from.failed;
+  into.skipped += from.skipped;
+  into.intakeCtaIncluded += from.intakeCtaIncluded;
+}
 
 async function alertIfReminderExhausted(opts: {
   studioId: string;
@@ -650,7 +660,7 @@ export async function GET(req: Request) {
     }
     if (invalidZoneStudios.size) await alertInvalidStudioZones([...invalidZoneStudios], Date.now());
     const heldPasses = new Set((["24h", "2h"] as const).filter((k) => !smsDueScopes[k]).map((k) => `sms${k}` as const));
-    const batch = await runReminderScanBatch({
+    const batch = await runWithEmailPacer(createSendPacer(EMAIL_SENDS_PER_SECOND), () => runReminderScanBatch({
       coordinator: createUpstashReminderScanCoordinator(),
       held: heldPasses,
       fresh: new Set(["sms24h", "sms2h"] as const),
@@ -667,25 +677,29 @@ export async function GET(req: Request) {
       },
       handle: async (pass, appt, window) => {
         const kind = pass.endsWith("24h") ? "24h" : "2h";
-        const stats = statsByPass[pass];
-        const attemptedBefore = stats.attempted;
+        // Handles run concurrently: each counts into its own stats, merged after it settles.
+        const stats = freshStats();
         const opts = { kind, windowStartIso: window.startIso, windowEndIso: window.endIso } as const;
-        const unavailable = pass.startsWith("sms")
-          ? await sendSmsReminderPass({ ...opts, ledgerBudget }, appt, admin, stats, appOrigin)
-          : await (async () => {
-              const mode = await emailAuthority();
-              return mode === "operation"
-                ? sendReminderViaOperation(opts, appt, admin, stats)
-                : mode === "legacy"
-                  ? sendReminderPass(opts, appt, admin, stats, appOrigin)
-                  : "claim_unavailable" as const;
-            })();
-        return {
-          kind: unavailable === "claim_unavailable" ? "claim_unavailable" : stats.attempted > attemptedBefore ? "processed" : "skipped",
-          attempted: stats.attempted > attemptedBefore,
-        };
+        try {
+          const unavailable = pass.startsWith("sms")
+            ? await sendSmsReminderPass({ ...opts, ledgerBudget }, appt, admin, stats, appOrigin)
+            : await (async () => {
+                const mode = await emailAuthority();
+                return mode === "operation"
+                  ? sendReminderViaOperation(opts, appt, admin, stats)
+                  : mode === "legacy"
+                    ? sendReminderPass(opts, appt, admin, stats, appOrigin)
+                    : "claim_unavailable" as const;
+              })();
+          return {
+            kind: unavailable === "claim_unavailable" ? "claim_unavailable" : stats.attempted > 0 ? "processed" : "skipped",
+            attempted: stats.attempted > 0,
+          };
+        } finally {
+          addStats(statsByPass[pass], stats);
+        }
       },
-    });
+    }));
     if (batch.readRetry?.recovered && batch.kind === "complete" && !batch.coverageUnconfirmed) {
       try {
         await recordOpsAlert({

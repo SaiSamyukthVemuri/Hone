@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { scanLimitOverride } from "../../../lib/cron/helpers/small-scan-limits";
 import { phonePassesSmsReadPattern } from "@/lib/cron/sms-reminder-eligibility";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -76,7 +77,8 @@ const race = vi.hoisted(() => ({
   record: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>();
+  const { withSmallScanLimits } = await import("../../../lib/cron/helpers/small-scan-limits");
+  const actual = withSmallScanLimits(await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>());
   const get = (key: string) => {
     const entry = race.store.get(key);
     if (entry && entry.expiry <= Date.now()) { race.store.delete(key); return null; }
@@ -422,6 +424,23 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.heartbeat).not.toHaveBeenCalled();
     expect(channel === "email" ? race.send : race.smsSend).toHaveBeenCalledTimes(50);
     expect(race.pages).toHaveLength(1);
+  });
+
+  it("reminders handled side by side each report their own outcome: a lost claim is never counted as a sibling's attempt", async () => {
+    Object.assign(scanLimitOverride, { concurrency: 8, attemptsPerPass: 9 });
+    try {
+      race.backlog = { channel: "email", reason: "claim", skipped: 0, eligible: 16 };
+      race.claim.mockImplementation(async (_admin?: unknown, id?: string) => Number(id?.slice(-12)) % 2 === 0);
+      race.send.mockImplementation(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); return { ok: true }; });
+      const pending = GET(new Request("https://example.invalid/api/cron/appointment-reminders"));
+      await vi.runAllTimersAsync();
+      const response = await pending;
+      expect(race.send).toHaveBeenCalledTimes(8);
+      expect(response.status, "eight real attempts stay under the per-pass cap of nine").toBe(200);
+      expect(((await response.json()) as { reminder_24h: Record<string, number> }).reminder_24h).toMatchObject({ attempted: 8, skipped: 8 });
+    } finally {
+      for (const key of Object.keys(scanLimitOverride)) delete scanLimitOverride[key];
+    }
   });
 
   it("SMS (Codex 4899401488): 1000 consent skips never reach the read, so the tail is sent on the first run without a stored cursor", async () => {

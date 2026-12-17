@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { runReminderScanBatch, type ReminderScanPass } from "@/lib/cron/reminder-scan-coordinator";
+import { runReminderScanBatch, type ReminderScanLimits, type ReminderScanPass } from "@/lib/cron/reminder-scan-coordinator";
+import { SMALL_SCAN_LIMITS } from "./helpers/small-scan-limits";
 import { reminderWindowIso } from "@/lib/cron/reminder-schedule";
 import { dueRangeFilter } from "@/lib/cron/reminder-candidate-query";
 import { decideReminderSend, dueStartRanges, unionDueStartRanges, type DueStartRange } from "@/lib/sms/reminder-quiet-hours";
@@ -43,7 +44,7 @@ function fakeCoordinator() {
 
 const kindOf = (pass: ReminderScanPass) => (pass.endsWith("24h") ? "24h" : "2h");
 
-async function simulate(perHour: number, filterDue: boolean, zones: readonly string[] = ZONES) {
+async function simulate(perHour: number, filterDue: boolean, zones: readonly string[] = ZONES, limits?: Partial<ReminderScanLimits>) {
   const rows: Row[] = Array.from({ length: Math.round(48 * perHour) }, (_, i) => ({
     id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
     starts_at: new Date(T0 + Math.round((i * HOUR) / perHour)).toISOString(),
@@ -57,6 +58,7 @@ async function simulate(perHour: number, filterDue: boolean, zones: readonly str
     const memo = new Map<string, DueStartRange[]>();
     await runReminderScanBatch<Row>({
       coordinator,
+      limits,
       now: () => now,
       sleep: async () => undefined,
       readPage: async (pass, q) => {
@@ -114,8 +116,8 @@ describe("the due-start filter as sent to the database", () => {
 });
 
 describe("reminder scan under load, all four passes through the real coordinator (24/7 bookings, two studio time zones)", () => {
-  it("control: reading every row in the wider SMS windows drops due SMS reminders at 50 appointments an hour", async () => {
-    const { dropped } = await simulate(50, false);
+  it("control: at the original per-run limits, reading every row in the wider SMS windows drops due SMS reminders at 50 appointments an hour", async () => {
+    const { dropped } = await simulate(50, false, ZONES, SMALL_SCAN_LIMITS);
     expect(dropped.sms2h.length + dropped.sms24h.length).toBeGreaterThan(20);
   }, 120_000);
   it.each([["two zones", ZONES], ["one zone, so every morning and evening burst lands at once", ["America/Toronto"]]] as const)("with the due-start filter, at 50 appointments an hour (%s) no due reminder in any pass is lost and none is sent twice", async (_label, zones) => {

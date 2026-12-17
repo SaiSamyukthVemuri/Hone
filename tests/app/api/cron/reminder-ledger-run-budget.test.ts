@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { scanLimitOverride } from "../../../lib/cron/helpers/small-scan-limits";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const RUN_BUDGET_MS = 5_000;
 const TICK_MS = 100;
@@ -92,7 +93,8 @@ const h = vi.hoisted(() => {
   return { state, admin };
 });
 vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>();
+  const { withSmallScanLimits } = await import("../../../lib/cron/helpers/small-scan-limits");
+  const actual = withSmallScanLimits(await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>());
   return { ...actual, createUpstashReminderScanCoordinator: () => ({
     acquire: async () => "offline-fixture", rotation: async () => ({ version: 1 as const, next: "email24h" as const, known: [] }),
     checkpoint: async () => null, renew: async () => true, save: async () => true, release: async () => undefined,
@@ -215,6 +217,37 @@ describe("the reminder cron holds ONE five-second ledger budget per run", () => 
     ]);
     expect(fns("settle_sms_message"), "only the 24h reminder's row came back in time").toHaveLength(1);
     expect(statusCallbacks()).toEqual([true, false]);
+  });
+});
+describe("reminders sent side by side share the budget as wall time", () => {
+  it("four reminders waiting on a ledger that never answers cost the run one budget, not four", async () => {
+    Object.assign(scanLimitOverride, { concurrency: 8 });
+    try {
+      h.state.rows = { "24h": 4, "2h": 4 };
+      h.state.beginDelay = () => "hang";
+      const { elapsedMs } = await runTimed();
+      expect(fetchMock).toHaveBeenCalledTimes(8);
+      expect(fns("record_sms_result")).toHaveLength(8);
+      expect(elapsedMs).toBeLessThanOrEqual(RUN_BUDGET_MS + TICK_MS);
+      expect(fns("begin_appointment_sms_message").map((r) => r.args.p_purpose), "the 2h group started no ledger request").toEqual(Array(4).fill("appointment_reminder_24h"));
+    } finally {
+      for (const key of Object.keys(scanLimitOverride)) delete scanLimitOverride[key];
+    }
+  });
+  it("a healthy 60 ms ledger, which would spend the budget twice over one reminder at a time, ledgers all 100 reminders when eight run at once", async () => {
+    Object.assign(scanLimitOverride, { concurrency: 8 });
+    try {
+      h.state.rows = { "24h": 50, "2h": 50 };
+      h.state.beginDelay = () => 60;
+      h.state.settleDelay = () => 60;
+      expect(100 * 2 * 60).toBeGreaterThan(2 * RUN_BUDGET_MS);
+      await runTimed(300_000, 500);
+      expect(fns("begin_appointment_sms_message")).toHaveLength(100);
+      expect(fns("settle_sms_message")).toHaveLength(100);
+      expect(statusCallbacks().every(Boolean)).toBe(true);
+    } finally {
+      for (const key of Object.keys(scanLimitOverride)) delete scanLimitOverride[key];
+    }
   });
 });
 describe("a ledger answer that arrives LATE changes nothing", () => {

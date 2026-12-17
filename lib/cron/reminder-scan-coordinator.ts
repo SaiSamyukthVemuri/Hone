@@ -8,12 +8,20 @@ export const REMINDER_SCAN_PASSES = ["email24h", "email2h", "sms24h", "sms2h"] a
 export type ReminderScanPass = (typeof REMINDER_SCAN_PASSES)[number];
 export const REMINDER_SCAN_TTL_SECONDS = 3 * 60 * 60;
 export const REMINDER_SCAN_LEASE_SECONDS = 120;
-export const REMINDER_SCAN_MAX_CANDIDATES = 200;
-export const REMINDER_SCAN_MAX_QUERIES = 8;
+export const REMINDER_SCAN_MAX_CANDIDATES = 1000;
+export const REMINDER_SCAN_MAX_QUERIES = 40;
+export const REMINDER_SCAN_CONCURRENCY = 8;
 const PAGE_SIZE = 50;
 const RETRY_PAGE_SIZE = 10;
 const RETRY_BACKOFF_MS = 250;
-const ATTEMPTS_PER_PASS = 50;
+export const REMINDER_SCAN_ATTEMPTS_PER_PASS = 250;
+export type ReminderScanLimits = { maxCandidates: number; maxQueries: number; attemptsPerPass: number; concurrency: number };
+export const REMINDER_SCAN_LIMITS: ReminderScanLimits = {
+  maxCandidates: REMINDER_SCAN_MAX_CANDIDATES,
+  maxQueries: REMINDER_SCAN_MAX_QUERIES,
+  attemptsPerPass: REMINDER_SCAN_ATTEMPTS_PER_PASS,
+  concurrency: REMINDER_SCAN_CONCURRENCY,
+};
 const MAX_PASS_BYTES = 448;
 const MAX_ROTATION_BYTES = 256;
 const PREFIX = "reminder_scan:v1:";
@@ -199,7 +207,9 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
   sleep?: (ms: number) => Promise<void>;
   held?: ReadonlySet<ReminderScanPass>;
   fresh?: ReadonlySet<ReminderScanPass>;
+  limits?: Partial<ReminderScanLimits>;
 }): Promise<BatchResult> {
+  const { maxCandidates, maxQueries, attemptsPerPass, concurrency } = { ...REMINDER_SCAN_LIMITS, ...ports.limits };
   const now = ports.now ?? Date.now;
   const sleep = ports.sleep ?? ((ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); }));
   const deadline = now() + 45_000;
@@ -225,7 +235,7 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
     const { missing, ...rotation } = await ports.coordinator.rotation(token);
     if (missing) result.coverageUnconfirmed = true;
     let index = REMINDER_SCAN_PASSES.indexOf(rotation.next);
-    while (done.size < 4 && result.scanned < REMINDER_SCAN_MAX_CANDIDATES && result.queries < REMINDER_SCAN_MAX_QUERIES) {
+    while (done.size < 4 && result.scanned < maxCandidates && result.queries < maxQueries) {
       if (now() + 20_000 >= deadline) return finish("partial", "deadline");
       const pass = REMINDER_SCAN_PASSES[index];
       index = (index + 1) % 4;
@@ -268,8 +278,9 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
         result.coverageUnconfirmed = true;
         state.lower = window.startIso;
       }
-      const endIso = Date.parse(state.upper) < Date.parse(window.endIso) ? state.upper : window.endIso;
-      let limit = Math.min(PAGE_SIZE, REMINDER_SCAN_MAX_CANDIDATES - result.scanned);
+      if (micros(window.endIso) > micros(state.upper)) state.upper = window.endIso;
+      const endIso = window.endIso;
+      let limit = Math.min(PAGE_SIZE, maxCandidates - result.scanned);
       let query = { startIso: window.startIso, endIso, after: state.after, limit };
       result.queries++;
       stage = "read";
@@ -280,7 +291,7 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
         if (!isReadTimeout(error)) throw error;
         if (result.readRetry) { result.readRetry.timeouts = 2; throw error; }
         result.readRetry = { attempted: false, recovered: false, timeouts: 1 };
-        if (result.queries >= REMINDER_SCAN_MAX_QUERIES || now() + 22_000 >= deadline) throw error;
+        if (result.queries >= maxQueries || now() + 22_000 >= deadline) throw error;
         stage = "renew";
         if (!await ports.coordinator.renew(token)) return unavailable("coordination", "coordination_unavailable");
         await sleep(RETRY_BACKOFF_MS);
@@ -301,30 +312,51 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
       stage = "validate";
       if (!Array.isArray(rows) || rows.length > limit) return unavailable("read_or_handler", "invalid_row");
       let exhausted = rows.length < limit;
-      for (const candidate of rows) {
+      let next = 0;
+      let stop: "claim_unavailable" | null = null;
+      while (next < rows.length && !stop) {
         stage = "validate";
         if (now() + 20_000 >= deadline) { exhausted = false; break; }
-        const cursor = { startsAt: candidate.starts_at, id: candidate.id };
-        if (!cursorIsValid(cursor) || (state.after && compare(cursor, state.after) <= 0)) return unavailable("read_or_handler", "invalid_row");
-        if (micros(cursor.startsAt) < micros(query.startIso) || micros(cursor.startsAt) > micros(query.endIso)) return unavailable("read_or_handler", "invalid_row");
-        const freshWindow = currentWindow(pass, now());
-        const inWindow = micros(candidate.starts_at) >= micros(freshWindow.startIso) && micros(candidate.starts_at) <= micros(freshWindow.endIso);
-        if (!inWindow) { result.coverageUnconfirmed = true; state.lower = freshWindow.startIso; }
-        stage = "handler";
-        const outcome = inWindow ? await ports.handle(pass, candidate, freshWindow, deadline) : { kind: "skipped" as const, attempted: false };
-        if (!outcome || !["processed", "skipped", "claim_unavailable"].includes(outcome.kind) || typeof outcome.attempted !== "boolean" || (outcome.kind === "claim_unavailable" && outcome.attempted)) return unavailable("read_or_handler", "invalid_handler_result");
-        result.scanned++;
-        if (outcome.attempted) {
-          result.attempted++;
-          attempts.set(pass, (attempts.get(pass) ?? 0) + 1);
+        const room = attemptsPerPass - (attempts.get(pass) ?? 0);
+        const wave: Array<{ candidate: T; cursor: ReminderScanCursor; window: Window; inWindow: boolean }> = [];
+        while (next < rows.length && wave.length < Math.min(Math.max(1, concurrency), room)) {
+          const candidate = rows[next++];
+          const cursor = { startsAt: candidate.starts_at, id: candidate.id };
+          const previous = wave.at(-1)?.cursor ?? state.after;
+          if (!cursorIsValid(cursor) || (previous && compare(cursor, previous) <= 0)) return unavailable("read_or_handler", "invalid_row");
+          if (micros(cursor.startsAt) < micros(query.startIso) || micros(cursor.startsAt) > micros(query.endIso)) return unavailable("read_or_handler", "invalid_row");
+          const freshWindow = currentWindow(pass, now());
+          const inWindow = micros(candidate.starts_at) >= micros(freshWindow.startIso) && micros(candidate.starts_at) <= micros(freshWindow.endIso);
+          if (!inWindow) { result.coverageUnconfirmed = true; state.lower = freshWindow.startIso; }
+          wave.push({ candidate, cursor, window: freshWindow, inWindow });
         }
-        if (outcome.kind === "claim_unavailable") {
+        stage = "handler";
+        const settled = await Promise.allSettled(wave.map((w) => w.inWindow
+          ? ports.handle(pass, w.candidate, w.window, deadline)
+          : Promise.resolve({ kind: "skipped" as const, attempted: false })));
+        const rejected = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
+        for (const r of settled) {
+          if (r.status === "fulfilled" && r.value?.attempted === true) {
+            result.attempted++;
+            attempts.set(pass, (attempts.get(pass) ?? 0) + 1);
+          }
+        }
+        for (let i = 0; i < wave.length; i++) {
+          const r = settled[i];
+          if (r.status === "rejected") break;
+          const outcome = r.value;
+          if (!outcome || !["processed", "skipped", "claim_unavailable"].includes(outcome.kind) || typeof outcome.attempted !== "boolean" || (outcome.kind === "claim_unavailable" && outcome.attempted)) return unavailable("read_or_handler", "invalid_handler_result");
+          result.scanned++;
+          if (outcome.kind === "claim_unavailable") { stop = "claim_unavailable"; break; }
+          state.after = wave[i].cursor;
+        }
+        if (rejected) throw rejected.reason;
+        if (stop) {
           if (!await save(pass, state, rotation)) return unavailable("coordination", "coordination_unavailable");
           stage = "handler";
           return unavailable("claim_unavailable", "claim_unavailable");
         }
-        state.after = cursor;
-        if ((attempts.get(pass) ?? 0) >= ATTEMPTS_PER_PASS) {
+        if ((attempts.get(pass) ?? 0) >= attemptsPerPass) {
           exhausted = false;
           done.add(pass);
           break;
