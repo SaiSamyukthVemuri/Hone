@@ -29,6 +29,7 @@ export function price(over: Partial<BillingPrice> = {}): BillingPrice {
     type: "recurring",
     livemode: false,
     recurring: { interval: "month", interval_count: 1 },
+    currency_options: ["usd"],
     ...over,
   };
 }

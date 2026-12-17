@@ -13,6 +13,23 @@ export interface BillingPrice {
   type: string;
   livemode: boolean;
   recurring: { interval: string; interval_count: number } | null;
+  currency_options: string[];
+}
+
+// Constraint: Stripe's default price read hides currency_options, so every billing price read expands them.
+const PRICE_READ = { expand: ["currency_options"] };
+
+function billingPrice(p: Stripe.Price): BillingPrice {
+  return {
+    id: p.id,
+    active: p.active,
+    currency: p.currency,
+    unit_amount: p.unit_amount,
+    type: p.type,
+    livemode: p.livemode,
+    recurring: p.recurring ? { interval: p.recurring.interval, interval_count: p.recurring.interval_count } : null,
+    currency_options: Object.keys(p.currency_options ?? {}),
+  };
 }
 
 export interface BillingSubscriptionItem {
@@ -129,6 +146,9 @@ export function createBillingStripeClient(
     throw new Error("HONE_BILLING_STRIPE_SECRET_KEY is not set.");
   }
   const live = isBillingLive(env);
+  if (live && !env.HONE_BILLING_ACCOUNT_ID) {
+    throw new Error("Live subscription billing requires HONE_BILLING_ACCOUNT_ID.");
+  }
   const webhookSecret = env.HONE_BILLING_WEBHOOK_SECRET;
   const stripe = new Stripe(secret, {
     apiVersion: BILLING_STRIPE_API_VERSION,
@@ -173,7 +193,7 @@ export function createBillingStripeClient(
       if (current === target) return "applied";
       if (sub.status !== "active" || sub.cancel_at || sub.cancel_at_period_end || sub.pending_update || sub.schedule ||
           current !== change.plan) return "refused";
-      const price = await stripe.prices.retrieve(priceId);
+      const price = billingPrice(await stripe.prices.retrieve(priceId, PRICE_READ));
       if (priceRefusal(price, priceId, PLANS[target], live)) throw new Error("Unexpected tier price");
       const updated = await updateSubscription(sub.id, {
         items: [{ id: item.id, price: priceId, quantity: 1 }],
@@ -310,21 +330,7 @@ export function createBillingStripeClient(
     },
 
     async retrievePrice(priceId: string) {
-      const p = await stripe.prices.retrieve(priceId);
-      return {
-        id: p.id,
-        active: p.active,
-        currency: p.currency,
-        unit_amount: p.unit_amount,
-        type: p.type,
-        livemode: p.livemode,
-        recurring: p.recurring
-          ? {
-              interval: p.recurring.interval,
-              interval_count: p.recurring.interval_count,
-            }
-          : null,
-      };
+      return billingPrice(await stripe.prices.retrieve(priceId, PRICE_READ));
     },
 
     async retrieveSubscription(subscriptionId: string) {
