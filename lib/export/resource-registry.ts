@@ -1177,7 +1177,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       {
         column: "submission_id",
         reason: "internal_state",
-        note: "A random id per rendered portal form so a repeated submission stores one signature (0545). Not consent content.",
+        note: "A random id per rendered portal form so a repeated submission stores one signature (0548). Not consent content.",
       },
     ],
     sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database." },

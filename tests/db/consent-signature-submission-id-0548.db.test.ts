@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// 0545 (Duet D-1): one portal form submission stores one consent signature. Synthetic studios only.
+// 0548 (Duet D-1): one portal form submission stores one consent signature. Synthetic studios only.
 const studios: string[] = [];
 afterAll(async () => {
   for (const id of studios) await adminQuery(`delete from public.studios where id = $1`, [id]).catch(() => undefined);
@@ -41,7 +41,7 @@ function insertSignature(s: Seeded, submissionId: string | null, clientId = s.cl
 const count = async (s: Seeded) =>
   (await adminQuery(`select count(*)::int n from public.client_consent_signatures where studio_id = $1`, [s.studioId])).rows[0].n as number;
 
-describe("0545 schema", () => {
+describe("0548 schema", () => {
   it("adds a nullable uuid column and a partial unique index on (studio_id, client_id, submission_id)", async () => {
     const [col] = (
       await adminQuery(
@@ -57,7 +57,7 @@ describe("0545 schema", () => {
   });
 });
 
-describe("0545 one submission, one signature", () => {
+describe("0548 one submission, one signature", () => {
   it("a second insert with the same submission id for the same client is refused with 23505 and stores nothing", async () => {
     const s = await seeded("d1-dup");
     const id = randomUUID();
@@ -81,7 +81,7 @@ describe("0545 one submission, one signature", () => {
     expect(await count(s)).toBe(2);
   });
 
-  it("signatures without a submission id are unconstrained, as before 0545", async () => {
+  it("signatures without a submission id are unconstrained, as before 0548", async () => {
     const s = await seeded("d1-null");
     await insertSignature(s, null);
     await insertSignature(s, null);
