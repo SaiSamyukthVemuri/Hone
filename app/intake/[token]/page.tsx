@@ -72,8 +72,6 @@ async function loadIntake(token: string): Promise<LoadResult> {
   };
   const headerRow = header as unknown as JoinedHeader;
   const studio = Array.isArray(headerRow.studio) ? headerRow.studio[0] : headerRow.studio;
-  // HON-83: a suspended studio takes no intake online. Checked before any saved answer is read;
-  // nothing is changed, and restoring the studio makes this same link work again.
   if (studioIsSuspended(studio)) {
     return { ok: false, error: clientIntakeUnavailableMessage(studio?.name ?? null) };
   }

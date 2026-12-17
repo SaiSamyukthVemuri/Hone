@@ -13,15 +13,6 @@ import {
   type SuspensionOutcome,
 } from "@/lib/admin/studio-suspension";
 
-// HON-83. Suspend and Restore a studio from the admin studio detail page.
-//
-// isAdmin is re-checked here on the authenticated session (the /admin layout is not a gate for a
-// direct action POST). The actor is taken ONLY from that session; the form supplies the studio,
-// the reason and a request id generated when the confirmation opened, so a retried or
-// double-submitted click is answered with the first outcome instead of writing twice.
-//
-// What suspension does is enforced elsewhere (0554 and the application gates); this action only
-// changes the state and reports the server-confirmed result.
 
 export type StudioSuspensionActionResult =
   | { ok: true; outcome: Exclude<SuspensionOutcome, "not_found">; suspended: boolean; suspendedAt: string | null }
@@ -93,8 +84,6 @@ async function changeSuspension(action: SuspensionAction, formData: FormData): P
     };
   }
 
-  // The reason itself is held by studio_lifecycle_events (0554), not here: this log's metadata
-  // is truncated and redacted. This row links the action to the operator audit view.
   await logAdminAction({
     actorUserId: user.id,
     actorEmail: user.email,

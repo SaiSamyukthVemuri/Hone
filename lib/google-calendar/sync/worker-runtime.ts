@@ -287,8 +287,6 @@ const productionCrypto: TokenCrypto = {
 function makeOutboundReader(admin: AdminLike): (studioId: string) => Promise<boolean> {
   return async (studioId: string) => {
     try {
-      // HON-83: `*`, not a column list, so this read keeps working before 0554 adds suspended_at.
-      // A suspended studio is read exactly like the flag being off (retry_ineligible): nothing is sent to Google.
       const { data, error } = await admin
         .from("studios")
         .select("*")

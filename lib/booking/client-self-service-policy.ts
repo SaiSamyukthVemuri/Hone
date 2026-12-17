@@ -38,9 +38,6 @@ export function clientSelfServicePolicyFromStudio(
   studio: ClientSelfServicePolicyColumns | null | undefined,
 ): ClientSelfServicePolicy {
   if (!studio) return DEFAULT_CLIENT_SELF_SERVICE_POLICY;
-  // HON-83. A suspended studio offers clients nothing online: no portal (and so no portal
-  // rebook or returning-client online booking), no online cancel or reschedule. The saved
-  // preferences are untouched, so restoring brings them back exactly.
   if (studioIsSuspended(studio)) {
     return { cancellation: false, reschedule: false, portal: false };
   }

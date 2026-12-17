@@ -98,7 +98,6 @@ export async function saveIntakeStepAction(payload: {
     return { ok: false, error: INTAKE_GENERIC_ERROR };
   }
   if (!existing) return { ok: false, error: "Intake not found." };
-  // HON-83: a suspended studio takes no intake online. Nothing is written; restore reopens the link.
   {
     const intakeStudio = (Array.isArray(existing.studio) ? existing.studio[0] : existing.studio) as { name?: string } | null | undefined;
     if (studioIsSuspended(intakeStudio)) {
@@ -180,7 +179,6 @@ export async function submitIntakeAction(payload: {
     return { ok: false, error: INTAKE_GENERIC_ERROR };
   }
   if (!existing) return { ok: false, error: "Intake not found." };
-  // HON-83: a suspended studio takes no intake online. Nothing is written; restore reopens the link.
   {
     const intakeStudio = (Array.isArray(existing.studio) ? existing.studio[0] : existing.studio) as { name?: string } | null | undefined;
     if (studioIsSuspended(intakeStudio)) {

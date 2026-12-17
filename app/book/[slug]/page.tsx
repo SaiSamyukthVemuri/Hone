@@ -30,9 +30,6 @@ export default async function PublicBookingPage({
   const studioRow = await getStudioBySlug(slug);
   if (!studioRow) notFound();
   const studio = forPublicBookingPage(studioRow);
-  // HON-83. A suspended studio takes no online bookings or waitlist joins. Nothing else is read
-  // and no form is rendered; the copy is the same neutral sentence a studio-managed studio shows,
-  // so the public is not told why. Every booking action refuses again on the server.
   if (studioIsSuspended(studio)) {
     return (
       <main

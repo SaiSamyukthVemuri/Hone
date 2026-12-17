@@ -2,9 +2,6 @@ import { FormattedDateTime } from "@/components/formatted-date-time";
 import type { StudioSuspensionView } from "@/lib/admin/studio-suspension";
 import { SuspensionControl } from "./SuspensionControl";
 
-// HON-83. The studio's lifecycle state on the admin studio detail page: Active or Suspended,
-// since when, and the latest suspend/restore records (who, when, why). The control is shown
-// only when the state was read; an unreadable state never offers an action.
 
 export function StudioSuspensionSection({
   studioId,

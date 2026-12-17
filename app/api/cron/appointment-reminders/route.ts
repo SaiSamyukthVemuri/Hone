@@ -247,8 +247,6 @@ async function sendReminderPass(opts: {
     opts.kind === "24h" ? "reminder_24h" : "reminder_2h";
 
   if (!appt.studio) return;
-  // HON-83. A suspended studio's clients get no reminder. Skipped BEFORE the claim, so no attempt
-  // is spent: a reminder whose window is still open when the studio is restored is sent then.
   if (studioIsSuspended(appt.studio)) { stats.skipped += 1; return; }
   if (!appt.client?.email) return;
   if (appt.client.archived_at) return;
@@ -467,7 +465,6 @@ async function sendSmsReminderPass(opts: {
     opts.kind === "24h" ? "send_24h_sms_reminders" : "send_2h_sms_reminders";
 
   if (!appt.studio) return;
-  // HON-83. Same as the email pass: skipped before any claim, no attempt spent.
   if (studioIsSuspended(appt.studio)) { stats.skipped += 1; return; }
   if (!(appt.studio as unknown as Record<string, boolean>)[studioToggle]) {
     return;

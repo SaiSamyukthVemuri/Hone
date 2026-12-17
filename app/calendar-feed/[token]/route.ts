@@ -45,9 +45,6 @@ export async function GET(
     return new NextResponse("Not found", { status: 404 });
   }
 
-  // HON-83. A suspended studio's staff have no access, and this feed is read with the service
-  // role, so it checks itself. `*` keeps the read working before 0554 adds the column. An
-  // unreadable studio is not evidence of "active": it answers 404 like every other failure here.
   const { data: studioState, error: sErr } = await admin
     .from("studios")
     .select("*")

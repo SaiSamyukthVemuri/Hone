@@ -371,7 +371,6 @@ export async function submitNewClientBookingWaitlistAction(
     return { ok: false, error: NEW_CLIENT_WAITLIST_SUBMIT_FAILED };
   }
   if (!studio) return { ok: false, error: NEW_CLIENT_WAITLIST_SUBMIT_FAILED };
-  // HON-83. A suspended studio takes no waitlist joins (0554 refuses the row as well).
   if (studioIsSuspended(studio)) return { ok: false, error: NEW_CLIENT_WAITLIST_SUBMIT_FAILED };
 
   const admission = await getNewClientAdmissionMode(studio);

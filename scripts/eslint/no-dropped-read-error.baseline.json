@@ -87,9 +87,6 @@
     "publicBookAppointmentAction { data: service } from(\"services\")",
     "publicBookAppointmentAction { data: st } rpc(\"waitlist_invitation_booking_state\")"
   ],
-  "app/calendar-feed/[token]/route.ts": [
-    "GET { data: studio } from(\"studios\")"
-  ],
   "app/cancel/[token]/actions.ts": [
     "publicCancelAppointmentAction { data: apptRaw } from(\"appointments\")",
     "publicCancelAppointmentAction { data: row } from(\"appointments\")",

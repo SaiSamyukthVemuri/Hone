@@ -236,7 +236,6 @@ const CLOSED_COPY: Record<InvitationClosedReason, { title: string; body: string 
   },
   studio_unavailable: {
     title: "This invitation can’t be used online right now",
-    // HON-83. Says nothing about why. Nothing was used or changed, so it says so.
     body: "You can’t book or reply through this link right now. Your invitation hasn’t been used and your waitlist place hasn’t changed. Please contact the studio.",
   },
   studio_managed: {

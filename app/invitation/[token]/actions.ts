@@ -145,7 +145,6 @@ async function clearCapability(): Promise<void> {
 
 type StudioContext = {
   managedAppointments: boolean;
-  /** HON-83 / 0554: the studio is suspended (absent column = active). */
   suspended: boolean;
   slug: string;
   horizonMonths: number | null;
@@ -276,9 +275,6 @@ async function bookedViewOnReopen(
     }
     const studio = await loadStudioContext(row.studio_id, row.service_id);
     const at = new Date(row.starts_at);
-    // HON-83: a suspended studio shows no booked view, time or studio detail. The honest
-    // "already used, contact the studio" state stands in (studio_unavailable would say the
-    // invitation is unused). Restore brings the booked view back.
     if (!studio || studio.suspended || Number.isNaN(at.getTime())) {
       return { kind: "closed", reason: "used_contact_studio", presentation: null };
     }
@@ -335,8 +331,6 @@ async function loadContext(
   if (!studio) {
     return { ok: false, state: { kind: "error", retryable: true } };
   }
-  // HON-83: a suspended studio's invitation is refused on the one funnel every recipient action
-  // passes through, before any proof, decline, answer or booking. Nothing is used or changed.
   if (studio.suspended) {
     return { ok: false, state: { kind: "closed", reason: "studio_unavailable", presentation: studio.presentation } };
   }

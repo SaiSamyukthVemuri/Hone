@@ -79,10 +79,6 @@ export type InvitationClosedReason =
   | "consumed_without_booking"
   | "booking_outcome_unknown"
   | "studio_managed"
-  /**
-   * HON-83: the studio is suspended on Hone. The invitation is still live and nothing was used;
-   * restoring the studio makes the same link work again. Neutral: the recipient is not told why.
-   */
   | "studio_unavailable"
   | "unsupported_offer"
   | "admission_closed"

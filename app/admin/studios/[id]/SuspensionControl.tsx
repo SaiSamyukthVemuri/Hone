@@ -7,9 +7,6 @@ import {
   type StudioSuspensionActionResult,
 } from "./suspension-actions";
 
-// HON-83. Suspend / Restore with a required reason and an explicit confirmation naming the
-// studio. The request id is minted when the confirmation opens and kept across retries, so a
-// double click or a retry after a lost response is answered with the first outcome.
 
 const OUTCOME_COPY: Record<string, string> = {
   suspended: "Suspended. Staff, clients and public booking are now refused.",
