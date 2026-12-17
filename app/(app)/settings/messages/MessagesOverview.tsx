@@ -72,7 +72,45 @@ function ModeControls({ mode, label, manageHref }: { mode: ModeChoice; label: st
   );
 }
 
+const MODE_ROW = "grid gap-3 py-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)] md:items-start md:gap-6";
+
+function ModeRow({ id, dataKey, name, actionsName, when, note, mode, label, manageHref, templateKey, test }: {
+  id: string;
+  actionsName?: string;
+  dataKey: "data-message" | "data-timing";
+  name: string;
+  when: ReactNode;
+  note?: string | null;
+  mode: ModeChoice;
+  label: string;
+  manageHref: string;
+  templateKey: TemplateKey;
+  test: TestSendState;
+}) {
+  return (
+    <li className={MODE_ROW} {...{ [dataKey]: id }}>
+      <div className="min-w-0">
+        <h4 className="text-sm font-medium text-fg">{name}</h4>
+        <p className="mt-0.5 text-sm text-fg-muted" data-outcome={dataKey === "data-timing" ? "" : undefined}>
+          {when}
+        </p>
+        {note && <p className="mt-1 text-xs text-fg-muted">{note}</p>}
+      </div>
+      <div className="flex min-w-0 flex-col gap-3">
+        <ModeControls mode={mode} label={label} manageHref={manageHref} />
+        <TemplateActions templateKey={templateKey} name={actionsName ?? name} test={test} />
+      </div>
+    </li>
+  );
+}
+
 function Row({ row, test }: { row: MessageRow; test: TestSendState }) {
+  if (row.mode && row.text && row.templateKey) {
+    return (
+      <ModeRow id={row.id} dataKey="data-message" name={row.name} when={row.when} note={row.note} mode={row.mode}
+        label={`How the ${row.name.toLowerCase()} is sent`} manageHref={row.text.manageHref} templateKey={row.templateKey} test={test} />
+    );
+  }
   return (
     <li className="grid gap-3 py-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-start md:gap-6" data-message={row.id}>
       <div className="min-w-0">
@@ -81,16 +119,14 @@ function Row({ row, test }: { row: MessageRow; test: TestSendState }) {
         {row.note && <p className="mt-1 text-xs text-fg-muted">{row.note}</p>}
       </div>
       <div className="flex flex-wrap items-start gap-x-5 gap-y-1">
-        {row.mode && row.text ? (
-          <ModeControls mode={row.mode} label={`How the ${row.name.toLowerCase()} is sent`} manageHref={row.text.manageHref} />
-        ) : row.email?.switchKey ? (
+        {row.email?.switchKey ? (
           <EmailSwitch switchKey={row.email.switchKey} initial={row.email.status === "on"} label={`${row.name} email`} />
         ) : row.email ? (
           <span className="inline-flex min-h-11 items-center pointer-fine:min-h-0">
             <Channel name="Email" status={row.email.status} />
           </span>
         ) : null}
-        {row.mode ? null : row.text ? <TextStatus text={row.text} /> : <Channel name="Text" status="not_available" />}
+        {row.text ? <TextStatus text={row.text} /> : <Channel name="Text" status="not_available" />}
       </div>
       <div className="md:justify-self-end">
         {row.templateKey && row.email?.status !== "not_available" ? (
@@ -140,20 +176,8 @@ export function MessagesOverview({ overview, test }: { overview: Overview; test:
       <Section id="messages-reminders" title="Reminders" lead="Optional. Choose when clients are reminded before an appointment.">
         <ul className="divide-y divide-line">
           {overview.timings.map((timing) => (
-            <li key={timing.id} className="grid gap-3 py-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-start md:gap-6" data-timing={timing.id}>
-              <div className="min-w-0">
-                <h4 className="text-sm font-medium text-fg">{timing.label}</h4>
-                <p className="mt-0.5 text-sm text-fg-muted" data-outcome>
-                  {timing.outcome}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-start gap-x-5 gap-y-1">
-                <ModeControls mode={timing.mode} label={`How the reminder ${timing.label.toLowerCase()} is sent`} manageHref={timing.text.manageHref} />
-              </div>
-              <div className="md:justify-self-end">
-                <TemplateActions templateKey={overview.reminderTemplate} name={`Reminder, ${timing.label.toLowerCase()}`} test={test} />
-              </div>
-            </li>
+            <ModeRow key={timing.id} id={timing.id} dataKey="data-timing" name={timing.label} actionsName={`Reminder, ${timing.label.toLowerCase()}`} when={timing.outcome} mode={timing.mode}
+              label={`How the reminder ${timing.label.toLowerCase()} is sent`} manageHref={timing.text.manageHref} templateKey={overview.reminderTemplate} test={test} />
           ))}
           <Row row={overview.intakeReminder} test={test} />
         </ul>

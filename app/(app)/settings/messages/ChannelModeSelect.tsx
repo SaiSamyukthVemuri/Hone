@@ -64,8 +64,8 @@ export function TextTest({ sample }: { sample: string }) {
         Test text
       </summary>
       <div className="mt-2 flex max-w-xs flex-col gap-1">
-        <p className="rounded-lg bg-surface-sunken px-3 py-2 text-sm text-fg">{sample}</p>
-        <p className="text-xs text-fg-muted">A sample of what a client would get. Nothing is sent.</p>
+        <p className="rounded-lg bg-surface-sunken px-3 py-2 text-sm text-fg [overflow-wrap:anywhere]">{sample}</p>
+        <p className="text-xs text-fg-muted">Simulated: nothing is sent. This is what a client would get.</p>
       </div>
     </details>
   );

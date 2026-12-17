@@ -21,7 +21,7 @@ export const MODE_LABELS: Record<ChannelMode, string> = {
   email: "Email only",
   sms: "Text only",
   both: "Email and text",
-  sms_email_fallback: "Text, or email if the text can't be sent",
+  sms_email_fallback: "Text, email if the text can't be sent",
 };
 
 export function isChannelMode(value: unknown): value is ChannelMode {
