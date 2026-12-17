@@ -126,6 +126,15 @@ function section(v: unknown, fields: ReadonlySet<FieldKey>): Section {
       const o = obj(v, [...base, "body", "label"], opt);
       return { id: id(o), kind, ...hidden(o), body: rich(o.body, fields), label: inlines(o.label, fields) };
     }
+    case "previousTime": {
+      const o = obj(v, [...base, "title"], opt);
+      return { id: id(o), kind, ...hidden(o), title: inlines(o.title, fields) };
+    }
+    case "bookAgain": {
+      const o = obj(v, [...base, "body", "label"], opt);
+      return { id: id(o), kind, ...hidden(o), body: rich(o.body, fields), label: inlines(o.label, fields) };
+    }
+    case "cancellationNotice":
     case "closing": {
       const o = obj(v, base, opt);
       return { id: id(o), kind, ...hidden(o) };

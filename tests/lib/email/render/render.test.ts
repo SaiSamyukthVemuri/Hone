@@ -203,3 +203,41 @@ describe("branding", () => {
     }
   });
 });
+
+describe("appointment moved and cancelled", () => {
+  const theme = () => resolveTheme({ studioName: "Northside Electrolysis" });
+  it("a moved appointment shows the new time in the hero and the old one crossed out", () => {
+    const s = sampleScenario("default", NOW);
+    const r = renderEmail({ content: TEMPLATES.appointment_rescheduled.defaultContent(), theme: theme(), data: s.data, now: NOW });
+    const before = s.data.change!.previousStartsAt!;
+    expect(r.html).toMatch(/<s>[^<]+<\/s>/);
+    expect(r.text).toContain("Previously: ");
+    expect(r.text).toContain(before.getUTCFullYear().toString());
+    expect(r.subject).toContain("has moved");
+  });
+  it("without a previous time the section is left out, not left blank", () => {
+    const s = sampleScenario("default", NOW);
+    const r = renderEmail({ content: TEMPLATES.appointment_rescheduled.defaultContent(), theme: theme(), data: { ...s.data, change: null }, now: NOW });
+    expect(r.html).not.toContain("<s>");
+    expect(r.html).not.toContain(">Previously<");
+  });
+  it.each([
+    ["client", "You cancelled this appointment."],
+    ["studio", "Northside Electrolysis cancelled this appointment."],
+    [null, "This appointment is cancelled."],
+  ] as const)("says who cancelled (%s)", (by, line) => {
+    const s = sampleScenario("default", NOW);
+    const data = { ...s.data, studio: { ...s.data.studio, name: "Northside Electrolysis" }, change: { previousStartsAt: null, cancelledBy: by } };
+    const r = renderEmail({ content: TEMPLATES.appointment_cancelled.defaultContent(), theme: theme(), data, now: NOW });
+    expect(r.text).toContain(line);
+  });
+  it("a cancelled email never offers to manage, reschedule or cancel, even when those links exist", () => {
+    const s = sampleScenario("default", NOW);
+    const data = { ...s.data, actions: { ...s.data.actions, manage: "https://example.com/m", reschedule: "https://example.com/r", cancel: "https://example.com/c" } };
+    const r = renderEmail({ content: TEMPLATES.appointment_cancelled.defaultContent(), theme: theme(), data, now: NOW });
+    expect(r.html).not.toContain("https://example.com/m");
+    expect(r.html).not.toContain("https://example.com/r");
+    expect(r.html).not.toContain("https://example.com/c");
+    expect(r.html).toContain("Book a new appointment");
+  });
+});

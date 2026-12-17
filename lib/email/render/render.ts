@@ -261,6 +261,28 @@ function section(s: Section, ctx: Ctx): Out {
       const body = rich(s.body, ctx);
       return block(ctx, null, { html: `${body.html}${P(ctx, link(ctx, url, label))}`, text: `${body.text}\n${label}: ${url}` });
     }
+    case "previousTime": {
+      const before = data.change?.previousStartsAt;
+      if (!a || !before) return EMPTY;
+      const line = `${longDate(before, a.timeZone)} at ${clockTime(before, a.timeZone)} ${timeZoneLabel(before, a.timeZone)}`;
+      return block(ctx, s.title, { html: P(ctx, `<s>${escapeHtml(line)}</s>`), text: `Previously: ${line}` });
+    }
+    case "cancellationNotice": {
+      const by = data.change?.cancelledBy;
+      const line = by === "client"
+        ? "You cancelled this appointment. Nothing else is needed from you."
+        : by === "studio"
+          ? `${data.studio.name} cancelled this appointment. If you have questions, please contact ${data.studio.name}.`
+          : "This appointment is cancelled.";
+      return { html: row(P(ctx, escapeHtml(line))), text: line };
+    }
+    case "bookAgain": {
+      const url = actionHref(data, "bookAgain");
+      if (!url) return EMPTY;
+      const label = plainInlines(s.label, data) ?? "Book a new appointment";
+      const body = rich(s.body, ctx);
+      return block(ctx, null, { html: `${body.html}${button(ctx, url, label)}`, text: `${body.text}\n${label}: ${url}` });
+    }
     case "closing": {
       const closing = t.closing ? rich(t.closing, ctx) : EMPTY;
       const signature = t.signature ? rich(t.signature, ctx) : EMPTY;
