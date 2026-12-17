@@ -423,6 +423,11 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Typecheck noUncheckedIndexedAccess record
+        # HON-161. Fails when a file gains an index-access error the record in
+        # scripts/tsc-unchecked-baseline.json does not hold; the record only shrinks.
+        run: npm run typecheck:unchecked
+
       - name: Lint
         run: npm run lint
 
