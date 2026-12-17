@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import type { Breadcrumb } from "@sentry/nextjs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Breadcrumb, Event, SpanJSON } from "@sentry/nextjs";
 import { htmlTreeAsString } from "@sentry/browser-utils";
-import { scrubBreadcrumb } from "@/lib/observability/sentry-scrub";
+import { scrubBreadcrumb, scrubSpan, scrubTransactionEvent } from "@/lib/observability/sentry-scrub";
 
 // The browser SDK names a clicked or typed-in element with htmlTreeAsString,
 // which appends the element's aria-label, type, name, title and alt VALUES.
@@ -80,5 +82,57 @@ describe("ui breadcrumbs lose attribute values", () => {
   it("does not touch non-ui breadcrumbs", () => {
     const crumb = { category: "navigation", message: 'x[title="kept"]' } as Breadcrumb;
     expect(scrubBreadcrumb(crumb)?.message).toBe('x[title="kept"]');
+  });
+});
+
+describe("interaction and web-vital spans lose attribute values", () => {
+  it("a ui.interaction span inside a transaction keeps the element shape, not the text", () => {
+    const tx = scrubTransactionEvent({
+      type: "transaction",
+      spans: [{ op: "ui.interaction.click", description: sdkTarget(pinButton), data: {} }],
+    } as unknown as Event);
+    const span = tx.spans?.[0] as unknown as { description: string };
+    expect(span.description).not.toMatch(LEAK);
+    expect(span.description).toContain("button.pin-edit[aria-label]");
+  });
+
+  it("the LCP element and CLS sources on the pageload span lose attribute values", () => {
+    const target = sdkTarget(pinButton);
+    const tx = scrubTransactionEvent({
+      type: "transaction",
+      contexts: { trace: { op: "pageload", data: { "lcp.element": target } } },
+      spans: [{ op: "ui.webvital.cls", description: "Layout shift", data: { "cls.source.1": target } }],
+    } as unknown as Event);
+    expect(JSON.stringify(tx)).not.toMatch(LEAK);
+  });
+
+  it("a standalone INP span is scrubbed by beforeSendSpan", () => {
+    const span = scrubSpan({
+      span_id: "a".repeat(16),
+      trace_id: "b".repeat(32),
+      start_timestamp: 1,
+      op: "ui.interaction.click",
+      description: sdkTarget(pinButton),
+      data: { "sentry.op": "ui.interaction.click", "cls.source.1": sdkTarget(pinButton) },
+    } as SpanJSON);
+    expect(JSON.stringify(span)).not.toMatch(LEAK);
+    expect(span.description).toContain("[aria-label]");
+  });
+
+  it("a non-ui span with a quoted description is left to the ordinary scrubbing", () => {
+    const span = scrubSpan({
+      span_id: "a".repeat(16),
+      trace_id: "b".repeat(32),
+      start_timestamp: 1,
+      op: "db",
+      description: 'select "id" from "public"."services"',
+      data: {},
+    } as SpanJSON);
+    expect(span.description).toBe('select "id" from "public"."services"');
+  });
+
+  it("the browser SDK is configured with beforeSendSpan: scrubSpan", () => {
+    const src = readFileSync(join(process.cwd(), "instrumentation-client.ts"), "utf8");
+    expect(src).toMatch(/beforeSendSpan:\s*scrubSpan/);
   });
 });
