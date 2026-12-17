@@ -6,6 +6,7 @@ import { shapeForTemplate } from "./sample-data";
 import type { BrandingOverrides, EmailData, RenderedEmail } from "./types";
 import { withReference } from "@/lib/email/subject-reference";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
 
 export type PublishedSnapshot = {
   activated: boolean;
@@ -49,7 +50,7 @@ export function startSnapshotRead(studioId: string, templateKey: TemplateKey, re
 
 const INACTIVE: PublishedSnapshot = { activated: false, version: null, content: null, override: null, branding: null, logoUrl: null };
 
-function fallback(input: ResolveInput, reason: FallbackReason): ResolvedEmail {
+function fallback(input: Pick<ResolveInput, "templateKey" | "fallback">, reason: FallbackReason): ResolvedEmail {
   log(input.templateKey, "fallback", reason, null);
   return { ...input.fallback, source: "fallback", reason };
 }
@@ -85,8 +86,21 @@ export async function readPublishedSnapshot(studioId: string, templateKey: Templ
   };
 }
 
+export function deliveredAssetOrigin(): string | null {
+  try {
+    const origin = getRequiredAppOrigin();
+    return origin.startsWith("https://") ? origin : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveClientEmail(input: ResolveInput): Promise<ResolvedEmail> {
   const result = await (input.pending ?? startSnapshotRead(input.studioId, input.templateKey, input.read));
+  return resolveClientEmailFromRead(input, result);
+}
+
+export function resolveClientEmailFromRead(input: Omit<ResolveInput, "pending" | "read" | "studioId">, result: SnapshotRead): ResolvedEmail {
   if (!result.ok) return fallback(input, "read_failed");
   const snapshot = result.snapshot;
   if (!snapshot.activated) return fallback(input, "inactive");
@@ -97,7 +111,7 @@ export async function resolveClientEmail(input: ResolveInput): Promise<ResolvedE
     const data = shapeForTemplate(TEMPLATES[input.templateKey], { ...input.data(), test: false });
     const global: BrandingOverrides = { ...(parseBranding(snapshot.branding) ?? {}), logoUrl: snapshot.logoUrl };
     const theme = resolveTheme({ studioName: data.studio.name, global, override: parseBranding(snapshot.override) });
-    const rendered = renderEmail({ content, theme, data, now: input.now ?? new Date(), assetOrigin: input.assetOrigin ?? null });
+    const rendered = renderEmail({ content, theme, data, now: input.now ?? new Date(), assetOrigin: input.assetOrigin === undefined ? deliveredAssetOrigin() : input.assetOrigin });
     const reference = input.subjectReference?.trim();
     log(input.templateKey, "published", null, snapshot.version);
     return { ...rendered, subject: reference ? withReference(rendered.subject, reference) : rendered.subject, source: "published", version: snapshot.version };

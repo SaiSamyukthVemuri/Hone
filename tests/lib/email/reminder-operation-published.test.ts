@@ -25,7 +25,7 @@ async function build(projection: unknown, snapshot: PublishedSnapshot | null, ad
   expect(parsed).not.toBeNull();
   const contact = { address: studio.address, address_visibility: addressVisibility, owner_email: studio.owner_email, postcare_contact_email: null };
   return buildAppointmentEmailOperationPayload(parsed!, "reminder_24h", "appointment", addressVisibility, undefined, true, false,
-    snapshot ? { read: { ok: true, snapshot }, now: NOW, studioContact: contact } : undefined)!;
+    snapshot ? { read: { ok: true, snapshot }, now: NOW, studioContact: contact, appointment: { startsAt: new Date("2026-10-23T12:00:00.000Z"), endsAt: new Date("2026-10-23T13:00:00.000Z"), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: null } } : undefined)!;
 }
 
 beforeEach(() => {

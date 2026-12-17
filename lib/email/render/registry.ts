@@ -44,7 +44,6 @@ const APPOINTMENT_FIELDS: ReadonlyArray<FieldKey> = [
   "client.firstName", "appointment.date", "appointment.weekday", "appointment.startTime", "appointment.endTime",
   "appointment.duration", "appointment.timeZone", "appointment.service", "appointment.practitioner", "appointment.location",
   "studio.name", "studio.phone", "studio.email", "studio.website", "studio.address",
-  "policy.noticePeriod", "policy.deadline", "policy.cancellationFee", "policy.noShowFee",
 ];
 
 const STUDIO_FIELDS: ReadonlyArray<FieldKey> = ["client.firstName", "studio.name", "studio.phone", "studio.email", "studio.website", "studio.address"];
