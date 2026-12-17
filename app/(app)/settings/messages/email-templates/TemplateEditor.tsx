@@ -12,7 +12,7 @@ import { darkPreviewHtml } from "@/lib/email/render/dark-preview";
 import { FIELD_LABELS, fieldToken, inlinesToText, richToText, textToInlines, textToRich } from "@/lib/email/render/editor-text";
 import { isHexColor } from "@/lib/email/render/contrast";
 import { PREVIEW_SOURCES, previewSourceLabel, renderPreview, type PreviewSource, type PreviewStudio } from "@/lib/email/render/preview";
-import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
+import { sampleCaption, TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
 import { DESIGN_KEYS, type BrandingOverrides, type FieldKey, type Inline, type RichText, type Section, type SectionKind, type TemplateContent } from "@/lib/email/render/types";
 import { versionLabel, type BrandingHistoryEntry, type HistoryEntry } from "@/lib/email/render/history";
 import {
@@ -669,7 +669,7 @@ export function TemplateEditor(props: {
             <>
               <EnvelopeLines from={preview.email.senderName} subject={preview.email.subject} />
               <PreviewFrame title={`${def.label} preview`} html={preview.email.html} mobile={mobile} dark={dark} />
-              <p className="text-center text-xs text-fg-muted">Preview uses a sample booking. Nothing is sent.</p>
+              <p className="text-center text-xs text-fg-muted">{sampleCaption(props.templateKey)}</p>
             </>
           ) : (
             <p role="alert" className="rounded-md border border-line-strong p-4 text-sm">{preview.error}</p>
