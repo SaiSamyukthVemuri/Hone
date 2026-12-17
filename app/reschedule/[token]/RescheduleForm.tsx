@@ -365,15 +365,14 @@ export function RescheduleForm({
           </a>
         )}
       </div>
-      <p className="text-sm text-neutral-600">
-        Your current appointment stays booked until the new time is confirmed.
-      </p>
-
       {blockedReason && (
         <p id={BLOCKED_HINT_ID} className="text-sm text-neutral-600">
           {blockedReason}
         </p>
       )}
+      <p className="text-sm text-neutral-600">
+        Your current appointment stays booked until the new time is confirmed.
+      </p>
     </form>
   );
 }
