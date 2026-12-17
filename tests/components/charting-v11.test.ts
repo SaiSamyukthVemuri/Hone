@@ -6,7 +6,7 @@ import { ChartingViewContext } from "@/components/charting-view-context";
 import { AREA_REGIONS } from "@/lib/constants";
 import { MultiAreaEditor } from "@/components/multi-area-editor";
 import { ChartCheckout, ChartActionBar, ChartCheckoutButton } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
-import { chartCheckoutAppointmentId } from "@/app/(app)/clients/[id]/sessions/[sessionId]/chart-checkout-entry";
+import { chartCheckoutEntry } from "@/app/(app)/clients/[id]/sessions/[sessionId]/chart-checkout-entry";
 import type { SessionPaymentEligibility } from "@/lib/billing/session-payment-types";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -40,26 +40,30 @@ describe("Charting V11", () => {
   const noCard = blocked("completed");
   if (!noCard.eligible) noCard.blockingReasons = ["This client has no card on file."];
 
-  it("offers checkout only for a completed visit that still owes payment, read from the real eligibility object", () => {
-    expect(chartCheckoutAppointmentId(null, "chargeable")).toBeNull();
-    expect(chartCheckoutAppointmentId(blocked("confirmed"), "chargeable")).toBeNull();
-    expect(chartCheckoutAppointmentId(blocked("cancelled"), "chargeable")).toBeNull();
-    expect(chartCheckoutAppointmentId({ ...blocked("completed"), appointment: { id: null, status: "completed", startsAt: null } }, "chargeable")).toBeNull();
+  it("offers checkout for a confirmed or completed visit that still owes payment, read from the real eligibility object", () => {
+    expect(chartCheckoutEntry(null, "chargeable")).toBeNull();
+    expect(chartCheckoutEntry(blocked("confirmed"), "chargeable")?.kind).toBe("finish_and_checkout");
+    expect(chartCheckoutEntry(blocked("cancelled"), "chargeable")).toBeNull();
+    expect(chartCheckoutEntry({ ...blocked("completed"), appointment: { id: null, status: "completed", startsAt: null } }, "chargeable")).toBeNull();
     for (const settled of ["paid", "processing", "settled_cash", "settled_waived", "refunded", "unavailable", "free"] as const) {
-      expect(chartCheckoutAppointmentId(noCard, settled)).toBeNull();
+      expect(chartCheckoutEntry(noCard, settled)).toBeNull();
     }
-    expect(chartCheckoutAppointmentId(noCard, null)).toBeNull();
+    expect(chartCheckoutEntry(noCard, null)).toBeNull();
     for (const owed of ["chargeable", "no_session", "settled_owing"] as const) {
-      expect(chartCheckoutAppointmentId(noCard, owed)).toBe("appt");
+      expect(chartCheckoutEntry(noCard, owed)).toEqual({ kind: "checkout", appointmentId: "appt" });
     }
   });
 
   it("renders both checkout entry points only when there is a visit to check out, and only in New view", () => {
     const controls = (eligibility: SessionPaymentEligibility | null, state: "chargeable" | "paid") => h(ChartCheckout, {
-      appointmentId: chartCheckoutAppointmentId(eligibility, state),
-      children: h("div", null, h(ChartCheckoutButton), h(ChartActionBar)),
+      entry: chartCheckoutEntry(eligibility, state),
+      children: h("div", null, h(ChartCheckoutButton), h(ChartActionBar, {
+        states: { appointment: null, chart: { done: false, label: "Not charted yet" }, payment: null },
+        finish: { sessionId: "s", doneHref: "/x", aftercareExplained: true },
+      })),
     });
-    expect(render(controls(blocked("confirmed"), "chargeable")).textContent).not.toContain("Checkout");
+    expect(render(controls(blocked("cancelled"), "chargeable")).textContent).not.toContain("Checkout");
+    expect(render(controls(blocked("confirmed"), "chargeable")).textContent?.match(/Checkout/g)).toHaveLength(2);
     expect(render(controls(noCard, "paid")).textContent).not.toContain("Checkout");
     expect(render(controls(noCard, "chargeable"), "current").textContent).not.toContain("Checkout");
     expect(render(controls(noCard, "chargeable")).textContent?.match(/Checkout/g)).toHaveLength(2);

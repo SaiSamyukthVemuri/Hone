@@ -39,6 +39,6 @@ describe("the New view subtitle", () => {
   it("is gone: the approved V11 header carries the visit line and status badges instead", () => {
     expect(page).not.toContain("new-view-subtitle");
     expect(page).toContain("styles.eyebrow");
-    expect(page).toContain("<small>Payment</small>");
+    expect(page).toContain('<VisitStateStrip states={states} placement="header" />');
   });
 });

@@ -5,14 +5,22 @@ import { REFUND_ACTION_HEADING, REFUND_REVIEW_HEADING } from "@/lib/payments/pay
 
 const OWED: ReadonlySet<AppointmentPaymentState> = new Set(["chargeable", "no_session", "settled_owing"]);
 
-// Constraint: until #2247 adds finish-then-checkout here, a visit that is not completed gets no chart checkout.
-export function chartCheckoutAppointmentId(
+export type ChartCheckoutEntry =
+  | { kind: "checkout"; appointmentId: string }
+  | { kind: "finish_and_checkout"; appointmentId: string; startsAt: string; paymentState: "chargeable" | "no_session" };
+
+// Constraint: payment needs a completed visit, so a confirmed one is finished inside checkout.
+export function chartCheckoutEntry(
   eligibility: SessionPaymentEligibility | null,
   paymentState: AppointmentPaymentState | null,
-): string | null {
+): ChartCheckoutEntry | null {
   const appointment = eligibility?.appointment;
-  if (!appointment?.id || appointment.status !== "completed") return null;
-  return paymentState && OWED.has(paymentState) ? appointment.id : null;
+  if (!appointment?.id || !paymentState || !OWED.has(paymentState)) return null;
+  if (appointment.status === "completed") return { kind: "checkout", appointmentId: appointment.id };
+  if (appointment.status !== "confirmed" || !appointment.startsAt) return null;
+  return paymentState === "chargeable" || paymentState === "no_session"
+    ? { kind: "finish_and_checkout", appointmentId: appointment.id, startsAt: appointment.startsAt, paymentState }
+    : null;
 }
 
 export function chartPaymentBadge(state: AppointmentPaymentState | null): string | null {

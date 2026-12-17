@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useId, useState, useTransition, type RefObject, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { markAppointmentCompleteAction } from "@/app/(app)/calendar/actions";
@@ -18,12 +18,13 @@ export type MarkAppointmentCompleteControlProps = {
   buttonClassName?: string;
   label?: string;
   testId?: string;
+  externalTrigger?: RefObject<(() => void) | null>;
   checkout?: {
     visitLabel?: string;
     confirmLabel?: string;
     confirmDescription?: string;
-    finishAndWaive?: () => Promise<{ ok: true; message: string } | { ok: false; error: string; completed?: boolean }>;
-    onWaiverFailure?: (error: string) => void;
+    finishAndSettle?: () => Promise<{ ok: true; message: string } | { ok: false; error: string; completed?: boolean }>;
+    onSettleFailure?: (error: string) => void;
     onCompleted: () => void;
     onOpen: () => void;
     onCancel?: () => void;
@@ -40,6 +41,7 @@ export function MarkAppointmentCompleteControl({
   buttonClassName,
   label,
   testId = "mark-appointment-complete",
+  externalTrigger,
 }: MarkAppointmentCompleteControlProps) {
   const reasonId = useId();
   const router = useRouter();
@@ -68,6 +70,12 @@ export function MarkAppointmentCompleteControl({
     setConfirming(true);
   }
 
+  useEffect(() => {
+    if (!externalTrigger) return;
+    externalTrigger.current = () => { if (!pending) openConfirm(); };
+    return () => { externalTrigger.current = null; };
+  });
+
   function handleCancel() {
     if (pending) return;
     setConfirming(false);
@@ -83,13 +91,13 @@ export function MarkAppointmentCompleteControl({
     const fd = new FormData();
     fd.set("appointment_id", appointmentId);
     startTransition(async () => {
-      if (checkout?.finishAndWaive) {
+      if (checkout?.finishAndSettle) {
         try {
-          const result = await checkout.finishAndWaive();
+          const result = await checkout.finishAndSettle();
           if (!result.ok) {
             if (result.completed) {
               setConfirming(false);
-              checkout.onWaiverFailure?.(result.error);
+              checkout.onSettleFailure?.(result.error);
               router.refresh();
             } else {
               setError(result.error);
@@ -101,7 +109,7 @@ export function MarkAppointmentCompleteControl({
           checkout.onCompleted();
           router.refresh();
         } catch {
-          setError("Could not verify the visit or waiver. Refresh checkout before retrying.");
+          setError("Could not verify the visit or payment. Refresh checkout before retrying.");
         }
         return;
       }
@@ -119,7 +127,7 @@ export function MarkAppointmentCompleteControl({
 
   return (
     <div className={block ? "flex w-full flex-col gap-2" : "flex flex-col gap-2"}>
-      <button
+      {!externalTrigger && <button
         type="button"
         data-testid={testId}
         disabled={pending || !canComplete}
@@ -138,8 +146,8 @@ export function MarkAppointmentCompleteControl({
         }
       >
         {checkout ? "Checkout" : label ?? "Mark completed"}
-      </button>
-      {!canComplete && (
+      </button>}
+      {!externalTrigger && !canComplete && (
         <p id={reasonId} data-testid="mark-complete-not-started" className="text-xs text-neutral-500">
           {notStartedHint}
         </p>
@@ -154,7 +162,7 @@ export function MarkAppointmentCompleteControl({
           ? "Finish the visit to review payment. You’ll confirm the amount before the client is charged."
           : COMPLETE_CONFIRM_MESSAGE)}
         confirmLabel={checkout ? checkout.confirmLabel ?? "Finish visit" : label ?? "Mark completed"}
-        busyLabel={checkout?.finishAndWaive ? "Finishing and waiving…" : "Marking completed…"}
+        busyLabel={checkout?.finishAndSettle ? "Recording…" : checkout ? "Completing…" : "Marking completed…"}
         pending={pending}
         error={confirming ? error : null}
         onConfirm={handleConfirm}

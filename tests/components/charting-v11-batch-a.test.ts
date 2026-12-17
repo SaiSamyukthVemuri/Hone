@@ -18,6 +18,7 @@ import { ChartingViewContext } from "@/components/charting-view-context";
 import { SessionBlocksView } from "@/app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view";
 import { ChartCheckout, ChartPaymentDue } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
 import { chartPaymentBadge } from "@/app/(app)/clients/[id]/sessions/[sessionId]/chart-checkout-entry";
+import { visitStates } from "@/app/(app)/clients/[id]/sessions/[sessionId]/visit-states";
 import { SessionPhotoUpload } from "@/app/(app)/clients/[id]/sessions/[sessionId]/SessionPhotoUpload";
 import { FromLastVisitBand } from "@/components/from-last-visit-band";
 
@@ -110,17 +111,17 @@ describe("Charting V11 batch A", () => {
   it("shows the bottom Payment due card with the amount and Checkout only when checkout is available, in New view", () => {
     const card = (appointmentId: string | null, view: "current" | "new" = "new") => {
       const el = document.createElement("div");
-      el.innerHTML = renderToStaticMarkup(inView(view, h(ChartCheckout, { appointmentId, children: h(ChartPaymentDue, { amount: "$135.60" }) })));
+      el.innerHTML = renderToStaticMarkup(inView(view, h(ChartCheckout, { entry: appointmentId ? { kind: "checkout", appointmentId } : null, children: h(ChartPaymentDue, { due: { total: "$135.60 CAD", subtotal: "$120.00 CAD", tax: { label: "HST", amount: "$15.60 CAD" } } }) })));
       return el;
     };
     const shown = card("appt");
-    expect(shown.textContent).toContain("Payment due · $135.60");
-    expect(shown.textContent).toContain("Checkout is available before or after charting.");
+    expect(shown.textContent).toContain("Payment due · $135.60 CAD");
+    expect(shown.querySelector('[data-testid="chart-payment-breakdown"]')?.textContent).toBe("Subtotal$120.00 CADHST$15.60 CADTotal$135.60 CAD");
     expect(shown.querySelectorAll("button")).toHaveLength(1);
     expect(card(null).textContent).toBe("");
     expect(card("appt", "current").textContent).toBe("");
     const noAmount = document.createElement("div");
-    noAmount.innerHTML = renderToStaticMarkup(inView("new", h(ChartCheckout, { appointmentId: "appt", children: h(ChartPaymentDue, { amount: null }) })));
+    noAmount.innerHTML = renderToStaticMarkup(inView("new", h(ChartCheckout, { entry: { kind: "checkout", appointmentId: "appt" }, children: h(ChartPaymentDue, { due: null }) })));
     expect(noAmount.querySelector("h2")?.textContent).toBe("Payment due");
   });
 });
@@ -128,42 +129,38 @@ describe("Charting V11 batch A", () => {
 describe("Charting V11 batch C", () => {
   const bar = (props: Record<string, unknown>) => {
     const el = document.createElement("div");
-    el.innerHTML = renderToStaticMarkup(inView("new", h(ChartCheckout, { appointmentId: null, children: h(ChartActionBarForTest as never, props as never) })));
+    el.innerHTML = renderToStaticMarkup(inView("new", h(ChartCheckout, { entry: null, children: h(ChartActionBarForTest as never, props as never) })));
     return el;
   };
   let ChartActionBarForTest: unknown;
 
-  it("labels the sticky bar like the reference and offers Complete chart through the existing visit completion", async () => {
+  const finish = { sessionId: "s", doneHref: "/clients/c1?tab=sessions", aftercareExplained: false };
+  const states = (payment: string | null, blocks = 1) => visitStates({ appointmentStatus: "completed", chartedCount: blocks, chartUnit: "block", paymentBadge: payment, amountDue: null });
+
+  it("shows the three visit states and one Finish chart, never completing the appointment from the chart bar", async () => {
     ({ ChartActionBar: ChartActionBarForTest } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace"));
-    const needsBlock = bar({ blocks: 0, complete: { kind: "needs_block" }, paymentLabel: null });
-    expect(needsBlock.textContent).toContain("Treatment chart");
-    expect(needsBlock.textContent).toContain("Save each settings block before leaving this page");
-    expect(Array.from(needsBlock.querySelectorAll("button"), (b) => b.textContent)).toContain("Complete chart");
+    const empty = bar({ states: states(null, 0), finish });
+    expect(empty.textContent).toContain("Not charted yet");
+    expect(Array.from(empty.querySelectorAll("button"), (b) => b.textContent)).toEqual(["Finish chart"]);
 
-    const ready = bar({ blocks: 2, complete: { kind: "ready", appointmentId: "appt", startsAt: "2026-12-13T10:00:00Z" }, paymentLabel: null });
-    expect(ready.textContent).toContain("2 treatment blocks");
-    expect(Array.from(ready.querySelectorAll("button"), (b) => b.textContent)).toContain("Complete chart");
-    expect(ready.textContent).not.toContain("Mark completed");
+    const two = bar({ states: states("Payment due", 2), finish });
+    expect(two.textContent).toContain("Charted · 2 blocks");
+    expect(two.textContent).toContain("Completed");
+    expect(two.textContent).toContain("Payment due");
+    expect(two.textContent).not.toContain("Chart complete");
+    expect(two.querySelector("a")).toBeNull();
 
-    const done = bar({ blocks: 1, complete: { kind: "done", href: "/clients/c1?tab=sessions" }, paymentLabel: "Payment due" });
-    expect(done.textContent).toContain("Chart complete");
-    expect(done.textContent).toContain("Payment due");
-    expect(done.querySelector('a[href="/clients/c1?tab=sessions"]')?.textContent).toBe("Back to Sessions");
-    expect(done.textContent).not.toContain("Complete chart");
-
-    const partPaid = bar({ blocks: 1, complete: { kind: "done", href: "/clients/c1?tab=sessions" }, paymentLabel: chartPaymentBadge("settled_cash_part") });
-    expect(partPaid.textContent).toContain("Part paid");
+    expect(bar({ states: states(chartPaymentBadge("settled_cash_part")), finish }).textContent).toContain("Part paid");
   });
 
   it.each([
     ["refund_action", "Refund needs action at Stripe"],
     ["refund_needs_review", "Refund needs review"],
     ["refund_review", "Refund needs review"],
-  ] as const)("shows %s in the header and completed chart bar as %s", (state, label) => {
+  ] as const)("shows %s in the chart bar as %s", (state, label) => {
     const paymentLabel = chartPaymentBadge(state);
     expect(paymentLabel).toBe(label);
-    const completed = bar({ blocks: 1, complete: { kind: "done", href: "/clients/c1?tab=sessions" }, paymentLabel });
-    expect(completed.textContent).toContain(label);
+    expect(bar({ states: states(paymentLabel), finish }).textContent).toContain(label);
   });
 });
 

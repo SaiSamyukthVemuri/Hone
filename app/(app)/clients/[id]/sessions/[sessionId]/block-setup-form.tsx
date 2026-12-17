@@ -1096,7 +1096,7 @@ export function BlockSetupForm({
       return Promise.resolve<SaveOutcome>({ status: "held", message: MULTIPLEX_LOAD_FAILED_MESSAGE });
     }
     if (block && draftRegistry.view.anyDraft) {
-      const message = "This area has unsaved machine settings. Save or discard them first, then Save visit.";
+      const message = "This area has unsaved machine settings. Save or discard them first, then try again.";
       setError(message);
       return Promise.resolve<SaveOutcome>({ status: "held", message });
     }
@@ -1948,7 +1948,7 @@ export function BlockSetupForm({
           data-testid="save-treatment-area"
           className="rounded-md bg-neutral-900 px-5 py-3 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
         >
-          {pending ? "Saving…" : multiplexLoad === "loading" ? "Loading MultiPlex…" : "Save settings block"}
+          {pending ? "Saving…" : multiplexLoad === "loading" ? "Loading MultiPlex…" : "Save block"}
         </button>
 
         <button

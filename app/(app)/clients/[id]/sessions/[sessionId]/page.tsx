@@ -1,8 +1,8 @@
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
-import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartPaymentDetails, ChartPaymentDue, type ChartComplete } from "./ChartWorkspace";
+import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartFinishCheckout, ChartPaymentDetails, ChartPaymentDue, ChartUnlinkedCheckout, FinishChartButton, VisitStateStrip, type ChartFinish } from "./ChartWorkspace";
+import { paymentDueSummary, visitStates } from "./visit-states";
 import { FocusActionRow } from "./FocusActionRow";
-import { formatMoney } from "@/lib/billing/payment-jurisdiction";
-import { chartCheckoutAppointmentId, chartPaymentBadge } from "./chart-checkout-entry";
+import { chartCheckoutEntry, chartPaymentBadge } from "./chart-checkout-entry";
 import { getAppointmentPaymentStates } from "@/lib/billing/appointment-payment-state";
 import styles from "./workspace.module.css";
 import Link from "next/link";
@@ -33,7 +33,6 @@ import { visitMoneySummary } from "@/lib/billing/visit-money";
 import { getSessionPaymentEligibility } from "@/lib/billing/session-payment-eligibility";
 import { AftercareExplainedToggle } from "@/app/(app)/records/record-forms";
 import { markAftercareExplainedAction } from "@/app/(app)/records/actions";
-import { DoneChartingButton } from "./DoneChartingButton";
 import { todayInTz } from "@/lib/booking/tz";
 import { getAuthoritativeSessionPaymentAmount } from "@/lib/billing/authoritative-session-payment";
 import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
@@ -511,17 +510,23 @@ export default async function SessionDetailPage({
   const savedBlocks = (blockData?.blocks ?? []).filter(b => b.deleted_at == null);
   const paymentBadge = chartPaymentBadge(chartPaymentState);
   const chartBlockCount = session.modality === "electrolysis" ? savedBlocks.length : session.laser_entries.length;
-  const completion = finishState.completion;
-  const chartComplete: ChartComplete | null = completion.kind === "completed"
-    ? { kind: "done", href: `/clients/${id}?tab=sessions` }
-    : linkedAppointmentId && (completion.kind === "ready" || completion.kind === "before_start")
-      ? chartBlockCount === 0
-        ? { kind: "needs_block" }
-        : { kind: "ready", appointmentId: linkedAppointmentId, startsAt: completion.startsAt }
-      : null;
-  const dueCents = visitBilled ? billedStillToCollectCents : chartPaymentState === "settled_owing" ? null : settlementQuotedAmountCents;
   const dueCurrency = billedCurrency ?? sessionPaymentEligibility?.jurisdiction?.currency ?? null;
-  const dueAmount = dueCents != null && dueCents > 0 && dueCurrency ? formatMoney(dueCents, dueCurrency) : null;
+  const dueSummary = !dueCurrency ? null
+    : visitBilled ? (billedStillToCollectCents != null ? paymentDueSummary({ billedOwedCents: billedStillToCollectCents, currency: dueCurrency }) : null)
+    : chartPaymentState === "settled_owing" || settlementQuotedAmountCents == null ? null
+    : paymentDueSummary({ subtotalCents: settlementQuotedAmountCents, saleTax: checkoutSaleTax, currency: dueCurrency });
+  const states = visitStates({
+    appointmentStatus: linkedAppointmentId ? (finishAppt?.status ?? null) : null,
+    chartedCount: chartBlockCount,
+    chartUnit: session.modality === "electrolysis" ? "block" : "entry",
+    paymentBadge,
+    amountDue: dueSummary?.total ?? null,
+  });
+  const chartFinish: ChartFinish = {
+    sessionId: session.id,
+    doneHref: `/clients/${id}?tab=sessions`,
+    aftercareExplained: session.aftercare_and_risks_explained_at != null,
+  };
   const paymentNeedsAttention = sessionPaymentEligibility?.existingAttempts.some((attempt) =>
     attempt.receiptStatus === "sending" || attempt.receiptStatus === "failed" ||
     attempt.refundStatus === "pending_stripe" || attempt.stripeRefundStatus === "requires_action",
@@ -568,8 +573,7 @@ export default async function SessionDetailPage({
             <ChartingViewToggle />
           </div>
           <div className={`${styles.status} flex flex-wrap items-center gap-3`}>
-            <span className={`${styles.badgeGroup} ${styles.chartingBadge}`}><small>Charting</small><span className={styles.badge}>{chartingLabel(finishState.charting)}</span></span>
-            {paymentBadge && <span className={styles.badgeGroup}><small>Payment</small><span className={styles.badge}>{paymentBadge}</span></span>}
+            <VisitStateStrip states={states} placement="header" />
             <ChartCheckoutButton />
           </div>
           <div className={styles.started}>
@@ -884,7 +888,8 @@ export default async function SessionDetailPage({
               <MarkAppointmentCompleteControl
                 appointmentId={linkedAppointmentId}
                 startsAt={finishState.completion.startsAt}
-                notStartedHint="You can mark it completed once the appointment start time passes: this updates on its own."
+                notStartedHint="You can complete it once the appointment start time passes: this updates on its own."
+                label="Complete appointment"
                 block
               />
             )}
@@ -949,21 +954,15 @@ export default async function SessionDetailPage({
               Back to sessions
             </Link>
           ) : (
-            <DoneChartingButton
-              sessionId={session.id}
-              doneHref={`/clients/${id}?tab=sessions`}
-              aftercareExplained={
-                session.aftercare_and_risks_explained_at != null
-              }
-              markAction={markAftercareExplainedAction}
-              label="Done, back to client"
-            />
+            <FinishChartButton finish={chartFinish} view="classic" />
           )}
         </div>
       </section>
 
-      <ChartPaymentDue amount={dueAmount} />
-      <ChartActionBar blocks={chartBlockCount} complete={chartComplete} paymentLabel={paymentBadge} />
+      <ChartPaymentDue due={dueSummary} />
+      <ChartFinishCheckout />
+      {isOwner && !linkedAppointmentId && !isFinalized && <ChartUnlinkedCheckout />}
+      {!isFinalized && <ChartActionBar states={states} finish={chartFinish} />}
       </div>
       {isOwner && sessionPaymentEligibility && (
       <div id="session-payment">
@@ -1016,7 +1015,7 @@ export default async function SessionDetailPage({
       summary={null}
     >
       <ChartCheckout
-        appointmentId={isOwner ? chartCheckoutAppointmentId(sessionPaymentEligibility, chartPaymentState) : null}
+        entry={isOwner ? chartCheckoutEntry(sessionPaymentEligibility, chartPaymentState) : null}
       >
         <ChartRailProvider>{page}</ChartRailProvider>
       </ChartCheckout>
