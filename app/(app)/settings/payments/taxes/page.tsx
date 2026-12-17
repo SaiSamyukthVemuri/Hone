@@ -20,7 +20,7 @@ export default async function TaxesPage() {
   const jurisdiction = read?.ok ? read.jurisdiction : null;
   const countryView = settings && !jurisdiction ? await loadStudioCountryView(studio.id) : null;
   return (
-    <section className="flex flex-col gap-6">
+    <section className="flex flex-col gap-8">
       <SettingsViewHeading title="Taxes" scope={STUDIO_WIDE_SCOPE}>
         {settings ? "Charge tax on your services and show it on client receipts." : "Tax settings are unavailable for this studio right now."}
       </SettingsViewHeading>
