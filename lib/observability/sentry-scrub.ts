@@ -300,7 +300,7 @@ const UI_ATTRIBUTE_VALUE = /\[([A-Za-z][\w:-]*)="[\s\S]*?"\](?=\[|\s>\s|$)/g;
 // Security: ui.* messages carry aria-label/title/name/alt text, which can hold client names.
 function withoutAttributeValues(target: string): string {
   const stripped = target.replace(UI_ATTRIBUTE_VALUE, "[$1]");
-  return stripped.includes('="') ? "[element]" : stripped;
+  return stripped.includes('"') ? "[element]" : stripped;
 }
 
 export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {

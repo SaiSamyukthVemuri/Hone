@@ -67,6 +67,11 @@ describe("ui breadcrumbs lose attribute values", () => {
     expect(out?.message).not.toMatch(LEAK);
   });
 
+  it("fails closed to [element] when a value contains a quote-bracket followed by a child separator", () => {
+    const out = scrubBreadcrumb(uiCrumb(`button[aria-label="Jane"] > Example"]`));
+    expect(out?.message).toBe("[element]");
+  });
+
   it("leaves a ui breadcrumb with no attributes unchanged", () => {
     expect(scrubBreadcrumb(uiCrumb("div.card > button#save.btn"))?.message).toBe("div.card > button#save.btn");
     expect(scrubBreadcrumb(uiCrumb("clicked Save"))?.message).toBe("clicked Save");
