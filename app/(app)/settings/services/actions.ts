@@ -8,6 +8,7 @@ import { isMissingColumnError } from "@/lib/db/missing-column";
 import { isServiceMove, type ServiceMove } from "@/lib/booking/service-order";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
+import { isStaleSaveCode } from "@/lib/logging/stale-save";
 import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action-result";
 
 function trimmed(value: FormDataEntryValue | null): string {
@@ -187,7 +188,7 @@ export async function moveServiceAction(input: {
   });
   if (error) {
     revalidatePath("/settings/services");
-    if (error.code === "40001" || /changed elsewhere/i.test(error.message ?? "")) {
+    if (isStaleSaveCode(error.code) || /changed elsewhere/i.test(error.message ?? "")) {
       return {
         ok: false,
         error:

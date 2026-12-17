@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { parsePortalPresentation } from "@/lib/portal/presentation";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { isStaleSaveCode } from "@/lib/logging/stale-save";
 import { revalidatePath } from "next/cache";
 
 export type PortalEditResult = { ok: true; revision: number } | { ok: false; error: string; reload?: true };
@@ -30,7 +31,7 @@ export async function editPortalPresentation(
   });
   if (error || typeof data !== "number") {
     const code = dbErrorCode(error);
-    if (code === "40001") return { ok: false, reload: true, error: "These settings changed in another window. Reload before editing again." };
+    if (isStaleSaveCode(code)) return { ok: false, reload: true, error: "These settings changed in another window. Reload before editing again." };
     console.warn("portal_presentation_change_failed", code);
     return { ok: false, reload: true, error: "Could not save your portal settings. Reload to check the latest version." };
   }

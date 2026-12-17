@@ -7,7 +7,7 @@ import { migrationFiles } from "./helpers/migration-state";
 // with no limit, so a refusal a function raises deliberately under either code never reaches the caller: the request hangs
 // until it is cut off. A stale save is refused with HN409 ("changed elsewhere, refresh and retry"), never a retryable code.
 // The files below raised one before this guard. 0216 and 0238 keep theirs on purpose (a read race the retry resolves, and a
-// command with no caller); the others are superseded by 0548. Applied files are frozen, so the list never grows.
+// command with no caller); the others are superseded by 0553. Applied files are frozen, so the list never grows.
 const stripSqlComments = (sql: string) => sql.replace(/\/\*[\s\S]*?\*\//g, "").replace(/--[^\n]*/g, "");
 const DIR = path.resolve(__dirname, "../../supabase/migrations");
 const FROZEN = new Set([
