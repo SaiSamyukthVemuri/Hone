@@ -58,9 +58,24 @@ describe("QA-P13-02: release only after the held subscription is cancelled and r
     expect(foreign.resolve).not.toHaveBeenCalled();
   });
 
+  it("a release never targets one named subscription: a second, still-billing subscription of the attempt is not skipped", async () => {
+    const d = deps(sub({ id: "sub_second" }));
+    d.findSubscription.mockResolvedValue([sub({ id: "sub_held", status: "active" }), sub({ id: "sub_second" })]);
+    const r = await resolveHeldSignup({ ...release, subscription: "sub_second" }, d);
+    expect(d.resolve).not.toHaveBeenCalled();
+    expect(r.exitCode).toBe(2);
+  });
+
+  it("with two subscriptions carrying the attempt, release refuses and writes nothing", async () => {
+    const d = deps(sub());
+    d.findSubscription.mockResolvedValue([sub(), sub({ id: "sub_second" })]);
+    expect(await resolveHeldSignup(release, d)).toMatchObject({ outcome: "subscription_mismatch", exitCode: 2 });
+    expect(d.resolve).not.toHaveBeenCalled();
+  });
+
   it("releases once the subscription is cancelled and every collection is refunded", async () => {
     const d = deps(sub());
-    const r = await resolveHeldSignup({ ...release, subscription: "sub_held" }, d);
+    const r = await resolveHeldSignup(release, d);
     expect(d.readReleasePayments).toHaveBeenCalledWith({ subscription: "sub_held", customer: "cus_held", live: false });
     expect(d.resolve).toHaveBeenCalledWith({ p_attempt: ATTEMPT, p_action: "release", p_studio: null, p_actor: "ops" });
     expect(r).toMatchObject({ outcome: "released", subscription: "sub_held", exitCode: 0 });
