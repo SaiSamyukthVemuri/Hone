@@ -371,6 +371,45 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
   });
 });
 
+describe("recovering a rejected toll-free verification", () => {
+  it("rejected, resubmitted, pending, then approved: texting turns on only at approval, and nothing is sent before it", async () => {
+    const chosen = await provisionTollFree();
+    provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499]) };
+    expect(await sweep()).toMatchObject({ result: "recorded", status: "rejected" });
+    expect(card(store.live(STUDIO)).html).toContain("Action required");
+    expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+
+    const row = store.live(STUDIO)!;
+    const resubmit = await startTollFreeVerification({
+      actor: { role: "owner", studioId: STUDIO },
+      sender: { status: row.status, phone_number: row.phoneNumber },
+      starter: provider,
+      env: { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" },
+      businessType: "sole_proprietor",
+    });
+    expect(resubmit).toMatchObject({ ok: true });
+
+    provider.script.tollfreeVerifications = { [chosen]: reading("PENDING_REVIEW") };
+    expect(await sweep()).toEqual({ result: "recorded", status: "pending" });
+    expect(store.live(STUDIO)!.status).toBe("awaiting_verification");
+    expect(card(store.live(STUDIO)).html).toContain("Waiting for approval");
+    expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+    expect(activations).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_APPROVED") };
+    expect(await sweep()).toEqual({ result: "recorded", status: "approved", activated: true });
+    expect(activations).toBe(1);
+    expect(store.live(STUDIO)!.status).toBe("active");
+    expect(card(store.live(STUDIO)).html).toContain("Verified \u2014 texting active");
+    expect((await sendToClient()).ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sentFrom(0)).toBe(chosen);
+    expect(provider.calls.purchase).toBe(1);
+    expect(provider.calls.testSend).toBe(0);
+  });
+});
+
 describe("a toll-free number taken between the availability check and the purchase", () => {
   const select = (phoneNumber: string) =>
     pickerSelect(ctx(), { country: "US", areaCode: null, phoneNumber, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT });
