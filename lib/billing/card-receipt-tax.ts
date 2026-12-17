@@ -1,4 +1,5 @@
-import { receiptRegistration, type TaxRegistrationSnapshot } from "./tax/receipt-registration";
+import { printableRegistration, receiptRegistration, type TaxRegistrationSnapshot } from "./tax/receipt-registration";
+import type { ReceiptSnapshot } from "@/lib/billing/receipt-snapshot";
 import { formatReceiptAmount, type ReceiptDocument } from "@/lib/billing/receipt-document";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
 import { isRealLocalDate } from "@/lib/business-analytics/period";
@@ -83,6 +84,29 @@ export function withRecordedCardTax(
     ];
   const registration = receiptRegistration(snapshot, studioId, tax_settings_id);
   if (registration && tax_cents > 0) detailRows.push({ label: "Tax registration", value: registration, monospace: false });
+  return {
+    ...document,
+    detailRows,
+    taxDisclaimer: bill
+      ? "Tax figures apply to the original visit bill as a whole."
+      : "The tax shown is from the original charge record.",
+  };
+}
+
+export function withFrozenCardTax(document: ReceiptDocument, snapshot: ReceiptSnapshot): ReceiptDocument | null {
+  const { subtotalCents, taxCents, taxDate, bill } = snapshot;
+  if (subtotalCents === null && taxCents === null) return document;
+  if (subtotalCents === null || taxCents === null || !isRealLocalDate(taxDate)) return null;
+  const total = bill?.totalCents ?? snapshot.amountPaidCents;
+  if (subtotalCents + taxCents !== total) return null;
+  const money = (cents: number) => formatReceiptAmount(cents, snapshot.currency);
+  const row = (label: string, value: string) => ({ label, value, monospace: false });
+  const detailRows = bill
+    ? [...document.detailRows, row("Original visit total", money(total)), row("Visit subtotal", money(subtotalCents)), row("Visit tax", money(taxCents))]
+    : [...document.detailRows, row("Subtotal", money(subtotalCents)), row("Tax", money(taxCents))];
+  detailRows.push(...receiptTaxLineRows(snapshot.taxLines, money));
+  const registration = printableRegistration(snapshot.taxRegistration);
+  if (registration && taxCents > 0) detailRows.push(row("Tax registration", registration));
   return {
     ...document,
     detailRows,

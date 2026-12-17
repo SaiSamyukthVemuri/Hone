@@ -2,7 +2,10 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { sendEmailSafely } from "@/lib/email/send-appointment";
-import { buildReceiptDocument } from "@/lib/billing/receipt-document";
+import { buildReceiptDocument, type ReceiptDocument } from "@/lib/billing/receipt-document";
+import { withFrozenCardTax } from "@/lib/billing/card-receipt-tax";
+import { receiptReferenceKey } from "@/lib/billing/receipt-number";
+import { issueClientReceipts } from "@/lib/billing/receipt-number-issue";
 import { renderReceiptPdf } from "@/lib/billing/receipt-pdf";
 import { UnsupportedReceiptCharacterError } from "@/lib/billing/receipt-fonts";
 import {
@@ -244,6 +247,14 @@ function resolveStudioContactEmail(studio: StudioRow): string | null {
   return studioClientContactEmail(studio);
 }
 
+// Constraint: F32-04, taxed rows come from the frozen receipt; evidence that does not add up sends untaxed.
+async function frozenCardTax(studioId: string, attempt: AttemptRow): Promise<(document: ReceiptDocument) => ReceiptDocument> {
+  const reference = { source: "charge_attempt", id: attempt.id } as const;
+  const snapshot = (await issueClientReceipts(studioId, attempt.client_id, [reference]))?.get(receiptReferenceKey(reference))?.snapshot;
+  if (!snapshot || snapshot.clientId !== attempt.client_id) return (document) => document;
+  return (document) => withFrozenCardTax(document, snapshot) ?? document;
+}
+
 export type ReceiptClaimPolicy = "automatic" | "manual";
 
 export async function sendPaymentChargeReceipt(args: {
@@ -464,16 +475,17 @@ export async function sendPaymentChargeReceipt(args: {
   const hon58Facts = { ...baseFacts, clientName: greetingName, documentClientName: legalName };
   const hon58NamesInPlay = greetingName !== client.name || legalName !== null;
 
+  const withTax = await frozenCardTax(args.studioId, attempt);
   let receiptPdf: Buffer;
   let pdfFileName: string;
   let receiptDoc: ReturnType<typeof buildReceiptDocument>;
   try {
     try {
-      receiptDoc = buildReceiptDocument(hon58Facts);
+      receiptDoc = withTax(buildReceiptDocument(hon58Facts));
       receiptPdf = Buffer.from(await renderReceiptPdf(receiptDoc));
     } catch (err) {
       if (!(hon58NamesInPlay && err instanceof UnsupportedReceiptCharacterError)) throw err;
-      receiptDoc = buildReceiptDocument(baseFacts);
+      receiptDoc = withTax(buildReceiptDocument(baseFacts));
       receiptPdf = Buffer.from(await renderReceiptPdf(receiptDoc));
     }
     pdfFileName = receiptDoc.pdfFileName;

@@ -7,6 +7,8 @@ const frozen = vi.hoisted(() => ({ snapshot: null as unknown, state: "current" }
 vi.mock("@/lib/billing/receipt-number-issue", () => ({
   issueReceipts: async (_studio: string, refs: Array<{ source: string; id: string }>) =>
     new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: frozen.snapshot, state: frozen.state }])),
+  issueClientReceipts: async (_studio: string, _client: string, refs: Array<{ source: string; id: string }>) =>
+    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: frozen.snapshot, state: frozen.state }])),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => h.deploymentLive }));
@@ -234,23 +236,13 @@ describe("HON-140 viewing a card payment receipt", () => {
     }
   });
 
-  it("uses the charge's stored tax amount and currency for the owner view without adding it to email copy", async () => {
+  it("uses the charge's stored tax amount and currency for the owner view", async () => {
     const snapshot = { tax_settings_id: TAX_SETTINGS, tax_date: "2026-11-30", subtotal_cents: 20000, tax_cents: 2500 };
     seed({ attempt: { ...snapshot, currency: "usd", visit_bill_id: null } });
     const result = await view("owner");
     const rows = rowsOf(result);
     expect(rows).toMatchObject({ Amount: "$225.00 USD", Subtotal: "$200.00 USD", Tax: "$25.00 USD" });
     expect(result.ok && result.document.taxDisclaimer).toContain("original charge record");
-    const { buildPaymentReceiptEmail } = await import("@/lib/email/templates/payment-receipt");
-    const email = buildPaymentReceiptEmail({
-      studioName: "Maple Test Studio", studioContactEmail: "owner@harness.local", clientName: "Avery Tremblay",
-      chargeReasonLabel: "Session payment", amountCents: 22500, currencyCode: "usd",
-      chargedAt: new Date("2026-11-30T22:09:00.000Z"), stripePaymentIntentId: "pi_test_view_1",
-      stripeChargeId: "ch_test_view_1", last4: "4242", livemode: false,
-    });
-    expect(email.text).toContain("$225.00 USD");
-    expect(email.text).not.toContain("Tax: $25.00 USD");
-    expect(email.text).not.toContain("Subtotal");
     expect(ledger()).toHaveLength(0);
     expect(h.writes).toEqual([]);
   });
