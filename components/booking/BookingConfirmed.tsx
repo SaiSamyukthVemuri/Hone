@@ -48,9 +48,17 @@ export function BookingConfirmed({
       </div>
       <p className="text-sm">{detail}</p>
       {portal?.kind === "email" && sent ? (
-        <p role="status" className="text-sm">
-          We sent a secure link to {portal.email}. Open it on this device to see your visit and forms in your client portal.
-        </p>
+        <div className="flex flex-col gap-2 text-sm">
+          <p role="status">
+            We&apos;ve asked for a secure link to be sent to {portal.email}. Open it on this device to see your visit and forms in your client portal.
+          </p>
+          <p className="text-fg-muted">
+            No email after a few minutes? Check your spam folder, then{" "}
+            <button type="button" className="font-medium underline" disabled={pending} onClick={sendPortalLink}>Send the link again</button>
+            {" "}or{" "}
+            <Link href={`/portal/login?studio=${encodeURIComponent(portal.studioSlug)}`} className="font-medium underline">Sign in to the client portal</Link>.
+          </p>
+        </div>
       ) : null}
       <div className="flex flex-wrap gap-3">
         {portal?.kind === "session" ? (

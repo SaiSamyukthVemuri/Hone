@@ -76,6 +76,7 @@ export async function recordExternalPaymentAction(formData: FormData): Promise<S
   const submissionId = str(formData.get("submission_id"));
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(submissionId) || !METHODS.includes(method) || cents === null) return refuse("invalid_input");
+  await expireStalePreparedCharges(createAdminClient(), { studioId: who.studioId, appointmentId, chargeReason: "session_payment" });
   const row = await callCommand("record_visit_external_payment", {
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_method: method, p_amount_cents: cents,
     p_submission_id: submissionId, p_note: str(formData.get("note")) || null,
