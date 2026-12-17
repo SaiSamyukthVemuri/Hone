@@ -7,12 +7,14 @@ import type { PhotoState } from "@/lib/portal/profile-photo";
 import { saveProfile } from "./profile-actions";
 import { changeProfilePhoto } from "./profile-photo-actions";
 import styles from "./portal-home.module.css";
+import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
 
 const control = "mt-1 min-h-11 w-full rounded-md border border-[#d9d6cd] bg-white px-3 py-2 text-base font-normal text-[#171711] read-only:bg-[#f7f6f2] read-only:text-[#65645f]";
 
 export function PortalProfileForm({ profile, revision }: { profile: Profile; revision: string }) {
   const [message, setMessage] = useState("");
   const [pending, start] = useTransition();
+  const { requestPageRefresh } = usePageRefreshAfterAction(profile, pending);
   const [preferred, setPreferred] = useState(profile.preferred_name ?? "");
   // Constraint: Keep the revision with the original inputs even if another panel refreshes the server tree.
   const [baseline, setBaseline] = useState(revision);
@@ -36,6 +38,7 @@ export function PortalProfileForm({ profile, revision }: { profile: Profile; rev
         const result = await saveProfile(baseline, form);
         if (result.revision) setBaseline(result.revision);
         setMessage(result.error ?? "Profile saved.");
+        if (!result.error) requestPageRefresh();
       } catch { setMessage("We couldn’t confirm your update. Reload your profile to check."); }
     });
   }}>
@@ -63,7 +66,9 @@ export function PortalProfileForm({ profile, revision }: { profile: Profile; rev
 
 export function PortalProfilePhoto({ grant, image, initial, scope }: { scope: string; grant: PhotoState; image: string | null; initial: string }) {
   const [pending, start] = useTransition();
+  const { requestPageRefresh, pageUpdateStale } = usePageRefreshAfterAction(grant, pending);
   const [message, setMessage] = useState("");
+  const shownMessage = pageUpdateStale ? "Photo updated. Reload the page to see it." : message;
   const [confirm, setConfirm] = useState(false);
   const [open, setOpen] = useState(false);
   function submit(form: FormData) {
@@ -72,7 +77,10 @@ export function PortalProfilePhoto({ grant, image, initial, scope }: { scope: st
         form.set("scope", scope);
         const result = await changeProfilePhoto(form);
         setMessage(result.error ?? "Photo updated.");
-        if (!result.error) setOpen(false);
+        if (!result.error) {
+          setOpen(false);
+          requestPageRefresh();
+        }
       } catch { setMessage("Reload your profile to check the photo."); }
     });
   }
@@ -105,6 +113,6 @@ export function PortalProfilePhoto({ grant, image, initial, scope }: { scope: st
       <label className="flex items-start gap-3"><input className="mt-1" type="checkbox" name="consent" value="yes" required />{grant.wording}</label>
       <button disabled={pending} type="submit" className={styles.primaryLink}>{pending ? "Saving…" : "Save photo"}</button>
     </form>}
-    {message && <p className="w-full text-sm" role="status">{message}</p>}
+    {shownMessage && <p className="w-full text-sm" role="status">{shownMessage}</p>}
   </div>;
 }
