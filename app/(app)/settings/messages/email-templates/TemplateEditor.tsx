@@ -54,6 +54,8 @@ const FAILURE: Record<Exclude<EditorResult, { ok: true }>["reason"], string> = {
   failed: "That didn't save. Try again in a moment.",
 };
 
+const PARTIAL_SAVE = "Your branding was saved, but your wording wasn't, so it is still here to fix.";
+
 const TEST_FAILURE: Record<Exclude<SendTestResult, { ok: true }>["reason"], string> = {
   not_owner: "Only studio owners can send test emails.",
   invalid: "This email can't be sent as it is. Check the subject and each section.",
@@ -213,9 +215,11 @@ export function TemplateEditor(props: {
   const [status, setStatus] = useState<string | null>(null);
   const [recipient, setRecipient] = useState(0);
   const [pending, start] = useTransition();
+  const [brandingRevision, setBrandingRevision] = useState(props.brandingRevision);
+  useEffect(() => setBrandingRevision(props.brandingRevision), [props.brandingRevision]);
   const target = useRef<Target | null>(null);
 
-  const editContent = (next: TemplateContent) => {
+  const editContent = (next: (current: TemplateContent) => TemplateContent) => {
     setContent(next);
     setContentDirty(true);
   };
@@ -224,20 +228,24 @@ export function TemplateEditor(props: {
     setBrandingDirty(true);
   };
   const editSection = (id: string, patch: Partial<Section>) =>
-    editContent({ ...content, sections: content.sections.map((s) => (s.id === id ? ({ ...s, ...patch } as Section) : s)) });
+    editContent((c) => ({ ...c, sections: c.sections.map((s) => (s.id === id ? ({ ...s, ...patch } as Section) : s)) }));
   const move = (index: number, by: -1 | 1) => {
-    const to = index + by;
-    if (to < 1 || to >= content.sections.length) return;
-    const sections = [...content.sections];
-    [sections[index], sections[to]] = [sections[to], sections[index]];
-    editContent({ ...content, sections });
+    editContent((c) => {
+      const to = index + by;
+      if (to < 1 || to >= c.sections.length) return c;
+      const sections = [...c.sections];
+      [sections[index], sections[to]] = [sections[to], sections[index]];
+      return { ...c, sections };
+    });
   };
   const textCount = content.sections.filter((s) => s.kind === "text").length;
   const addText = () => {
     const id = `text-${Date.now().toString(36)}-${nextTextId++}`;
-    const sections = [...content.sections];
-    sections.splice(sections.length - 1, 0, { id, kind: "text", title: [{ type: "text", text: "A note from us" }], body: [] });
-    editContent({ ...content, sections });
+    editContent((c) => {
+      const sections = [...c.sections];
+      sections.splice(sections.length - 1, 0, { id, kind: "text", title: [{ type: "text", text: "A note from us" }], body: [] });
+      return { ...c, sections };
+    });
   };
   const hero = content.sections.find((s) => s.kind === "hero");
   const calendar = content.sections.find((s) => s.kind === "calendar");
@@ -299,17 +307,34 @@ export function TemplateEditor(props: {
     });
 
   const saveDraft = () =>
-    run(async () => {
+    start(async () => {
+      setStatus(null);
       if (brandingDirty) {
-        const b = await saveBrandingAction({ expectedRevision: props.brandingRevision, branding });
-        if (!b.ok) return b;
+        const b = await saveBrandingAction({ expectedRevision: brandingRevision, branding });
+        if (!b.ok) {
+          setStatus(FAILURE[b.reason]);
+          return;
+        }
+        if ("revision" in b && typeof b.revision === "number") setBrandingRevision(b.revision);
       }
-      if (!contentDirty) return { ok: true };
-      return saveTemplateDraftAction({ templateKey: props.templateKey, expectedDraftVersion: props.draftVersion, content, override: null });
-    }, "Draft saved.");
+      if (contentDirty) {
+        const r = await saveTemplateDraftAction({ templateKey: props.templateKey, expectedDraftVersion: props.draftVersion, expectedPublishedVersion: props.publishedVersion, content, override: null });
+        if (!r.ok && brandingDirty) {
+          setBrandingDirty(false);
+          setStatus(`${PARTIAL_SAVE} ${FAILURE[r.reason]}`);
+          return;
+        }
+        if (!r.ok) {
+          setStatus(FAILURE[r.reason]);
+          return;
+        }
+      }
+      setStatus("Draft saved.");
+      router.refresh();
+    });
 
   const restoreDefault = () => {
-    editContent(def.defaultContent());
+    editContent(() => def.defaultContent());
     setFieldsVersion((v) => v + 1);
     setStatus("Hone's default wording is back. Save the draft to keep it.");
   };
@@ -343,7 +368,7 @@ export function TemplateEditor(props: {
   return (
     <FocusContext.Provider value={{ focus: (t) => (target.current = t) }}>
       <div className="grid gap-8 lg:grid-cols-[320px_minmax(0,1fr)] lg:gap-8">
-        <div className="flex flex-col gap-3 self-start rounded-xl border border-line bg-surface p-5" key={fieldsVersion}>
+        <fieldset disabled={pending} inert={pending} aria-busy={pending} className="m-0 flex min-w-0 flex-col gap-3 self-start rounded-xl border border-line bg-surface p-5" key={fieldsVersion}>
           <TemplatePicker value={props.templateKey} path={props.path} locked={dirty} />
           {props.unreadable && (
             <p role="alert" className="rounded-md border border-line-strong p-3 text-sm">
@@ -405,7 +430,7 @@ export function TemplateEditor(props: {
                       if (!file) return;
                       const form = new FormData();
                       form.set("logo", file);
-                      form.set("expectedRevision", String(props.brandingRevision));
+                      form.set("expectedRevision", String(brandingRevision));
                       start(async () => {
                         const r = await uploadEmailLogoAction(form);
                         setStatus(r.ok ? "Logo saved." : LOGO_FAILURE[r.reason]);
@@ -421,7 +446,7 @@ export function TemplateEditor(props: {
                     disabled={pending || dirty}
                     onClick={() =>
                       start(async () => {
-                        const r = await removeEmailLogoAction({ expectedRevision: props.brandingRevision });
+                        const r = await removeEmailLogoAction({ expectedRevision: brandingRevision });
                         setStatus(r.ok ? "Logo removed." : LOGO_FAILURE[r.reason]);
                         if (r.ok) router.refresh();
                       })
@@ -476,7 +501,7 @@ export function TemplateEditor(props: {
           </Panel>
 
           <Panel title="Subject and wording" open>
-            <InlineField label="Subject" subject value={content.subject} allowed={subjectAllowed} onChange={(subject) => editContent({ ...content, subject })} hint="Only your studio name can go in a subject, so the inbox never shows a client's details." />
+            <InlineField label="Subject" subject value={content.subject} allowed={subjectAllowed} onChange={(subject) => editContent((c) => ({ ...c, subject }))} hint="Only your studio name can go in a subject, so the inbox never shows a client's details." />
             <div className="flex flex-col gap-2">
               <span className="text-xs text-fg-muted">Click in a text field, then add a booking detail.</span>
               <div className="flex flex-wrap gap-1.5">
@@ -506,7 +531,7 @@ export function TemplateEditor(props: {
                         <Button size="sm" variant="quiet" aria-label={`Move ${SECTION_LABELS[s.kind]} up`} disabled={i <= 1} onClick={() => move(i, -1)}>↑</Button>
                         <Button size="sm" variant="quiet" aria-label={`Move ${SECTION_LABELS[s.kind]} down`} disabled={i >= content.sections.length - 1} onClick={() => move(i, 1)}>↓</Button>
                         {s.kind === "text" ? (
-                          <Button size="sm" variant="quiet" onClick={() => editContent({ ...content, sections: content.sections.filter((x) => x.id !== s.id) })}>Remove</Button>
+                          <Button size="sm" variant="quiet" onClick={() => editContent((c) => ({ ...c, sections: c.sections.filter((x) => x.id !== s.id) }))}>Remove</Button>
                         ) : (
                           def.removableSections.includes(s.kind) && (
                             <Button size="sm" variant="quiet" onClick={() => editSection(s.id, { hidden: !s.hidden })}>{s.hidden ? "Show" : "Hide"}</Button>
@@ -548,7 +573,7 @@ export function TemplateEditor(props: {
             )}
             {calendar && <Toggle label="Add to calendar link" checked={!calendar.hidden} onChange={(v) => editSection(calendar.id, { hidden: !v })} />}
             {location?.kind === "location" && <Toggle label="Map" checked={location.map && !location.hidden} disabled={location.hidden} onChange={(v) => editSection(location.id, { map: v })} />}
-            <Toggle label="Studio contact details" checked={content.footer.contact} onChange={(v) => editContent({ ...content, footer: { contact: v } })} />
+            <Toggle label="Studio contact details" checked={content.footer.contact} onChange={(v) => editContent((c) => ({ ...c, footer: { contact: v } }))} />
           </Panel>
 
           <Panel title="Version history">
@@ -596,7 +621,7 @@ export function TemplateEditor(props: {
               </div>
             )}
             {hasDraft && (
-              <Button size="sm" variant="quiet" disabled={pending} onClick={() => run(() => discardTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, brandingRevision: props.brandingRevision }), "Draft discarded.")}>
+              <Button size="sm" variant="quiet" disabled={pending} onClick={() => run(() => discardTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, brandingRevision }), "Draft discarded.")}>
                 Discard unpublished changes
               </Button>
             )}
@@ -606,7 +631,7 @@ export function TemplateEditor(props: {
               </Button>
             )}
           </Panel>
-        </div>
+        </fieldset>
 
         <div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-4 lg:self-start">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -675,7 +700,7 @@ export function TemplateEditor(props: {
           variant="secondary"
           disabled={!canPublish || pending}
           title={dirty ? "Save the draft first" : undefined}
-          onClick={() => run(() => publishTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, publishedVersion: props.publishedVersion, brandingRevision: props.brandingRevision }), "Published.")}
+          onClick={() => run(() => publishTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, publishedVersion: props.publishedVersion, brandingRevision }), "Published.")}
         >
           Publish
         </Button>

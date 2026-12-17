@@ -1,17 +1,15 @@
 import { escapeHtml } from "@/lib/email/escape-html";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
-import { buildWelcomeEmail, type WelcomeEmailParams } from "@/lib/email/templates/welcome";
 import { resolveTheme, type Theme } from "./designs";
 import { lockedButton, lockedParagraph, renderLockedFrame, safeHref } from "./render";
 import type { EmailData, RenderedEmail, StudioFacts } from "./types";
 
 // Constraint: Hone-owned emails use one central Hone theme; no studio setting can reach them.
-export const SYSTEM_EMAIL_KEYS = ["team_invitation", "studio_welcome"] as const;
+export const SYSTEM_EMAIL_KEYS = ["team_invitation"] as const;
 export type SystemEmailKey = (typeof SYSTEM_EMAIL_KEYS)[number];
 
 export type SystemInputs = {
   team_invitation: { inviteeEmail: string; inviteeDisplayName: string | null; studioName: string; inviterName: string };
-  studio_welcome: WelcomeEmailParams;
 };
 
 const SIGN_IN_URL = "https://hone.care/login";
@@ -49,27 +47,10 @@ function invitationBody(i: SystemInputs["team_invitation"]): string {
   ].join("");
 }
 
-function welcomeBody(i: WelcomeEmailParams): string {
-  const greeting = i.ownerDisplayName?.trim() || i.ownerEmail;
-  const booking = safeHref(i.bookingUrl.trim());
-  return [
-    h1(`You've been invited to ${i.studioName}.`),
-    p(`${greeting}, you've been invited to join ${i.studioName} on Hone. Sign in to join. If you already have a Hone account, use it. You'll confirm the current Terms of Service and Privacy Policy when you join, and then a short guided setup helps you get the studio ready for its first booking.`),
-    lockedButton(HONE_THEME, SIGN_IN_URL, "Sign in"),
-    small(escapeHtml("Sign in with this email address to join your studio.")),
-    booking ? small(`Your booking page (live once setup is done): <a href="${escapeHtml(booking)}" style="color:${HONE_THEME.ink};">${escapeHtml(booking)}</a>`) : "",
-    small(`Questions? Email <a href="mailto:hello@hone.care" style="color:${HONE_THEME.ink};">hello@hone.care</a>.`),
-  ].join("");
-}
-
 export function renderSystemEmail<K extends SystemEmailKey>(key: K, input: SystemInputs[K], opts: { test?: boolean } = {}): RenderedEmail {
   const test = opts.test === true;
-  const built = key === "team_invitation"
-    ? buildInvitationEmail(input as SystemInputs["team_invitation"])
-    : buildWelcomeEmail(input as SystemInputs["studio_welcome"]);
-  const mainHtml = key === "team_invitation"
-    ? invitationBody(input as SystemInputs["team_invitation"])
-    : welcomeBody(input as SystemInputs["studio_welcome"]);
+  const built = buildInvitationEmail(input);
+  const mainHtml = invitationBody(input);
   const html = renderLockedFrame({ theme: HONE_THEME, data: frame(test), subject: built.subject, mainHtml });
   return {
     subject: test ? `[TEST] ${built.subject}` : built.subject,
