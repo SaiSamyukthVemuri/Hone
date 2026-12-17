@@ -13,7 +13,9 @@ function fakeAdmin(opts: {
   due?: Array<{ appointment_id: string; client_id: string }>;
   claim?: boolean;
   email?: string | null;
+  recordFailures?: number;
 }) {
+  let recordFailures = opts.recordFailures ?? 0;
   const calls: Call[] = [];
   const filters: string[] = [];
   const admin = {
@@ -34,6 +36,10 @@ function fakeAdmin(opts: {
       calls.push({ op: name, args });
       if (name === "list_due_rebooking_reminders") return { data: opts.due ?? [], error: null };
       if (name === "claim_email_send") return { data: opts.claim ?? true, error: null };
+      if (name === "record_email_result" && recordFailures > 0) {
+        recordFailures -= 1;
+        return { data: null, error: { message: "write failed" } };
+      }
       return { data: null, error: null };
     },
   };
@@ -91,6 +97,45 @@ describe("runRebookingReminders", () => {
     const out = await runRebookingReminders({ admin: f.admin, send, appOrigin: () => "https://app.test" });
     expect(f.calls.at(-1)).toEqual({ op: "record_email_result", args: { p_appointment_id: APPT, p_email_type: "rebooking_reminder", p_success: false } });
     expect(out.failed).toBe(1);
+  });
+
+  it("a provider failure marks the run unhealthy, so the cron does not report success", async () => {
+    const send = vi.fn().mockResolvedValue({ ok: false, error: "provider_unavailable", retryable: true });
+    const f = fakeAdmin({ studios: [studioRow], due: [{ appointment_id: APPT, client_id: CLIENT }] });
+    const out = await runRebookingReminders({ admin: f.admin, send, appOrigin: () => "https://app.test" });
+    expect(out.ok).toBe(false);
+  });
+
+  it.each([
+    ["a timeout", async () => ({ ok: false, error: "timeout", retryable: true })],
+    ["an unknown outcome", async () => ({ ok: false, error: "unknown", retryable: true })],
+    ["a thrown send", async () => { throw new Error("socket closed"); }],
+  ])("%s may have been delivered, so it is recorded as sent and never retried", async (_label, impl) => {
+    const send = vi.fn().mockImplementation(impl);
+    const f = fakeAdmin({ studios: [studioRow], due: [{ appointment_id: APPT, client_id: CLIENT }] });
+    const out = await runRebookingReminders({ admin: f.admin, send, appOrigin: () => "https://app.test" });
+    expect(f.calls.at(-1)).toEqual({ op: "record_email_result", args: { p_appointment_id: APPT, p_email_type: "rebooking_reminder", p_success: true } });
+    expect(out).toMatchObject({ ok: false, sent: 0, failed: 1 });
+  });
+
+  it("a missing signing secret fails the run before anything is claimed", async () => {
+    delete process.env.APPOINTMENT_SIGNING_SECRET;
+    const send = vi.fn();
+    const f = fakeAdmin({ studios: [studioRow], due: [{ appointment_id: APPT, client_id: CLIENT }] });
+    const out = await runRebookingReminders({ admin: f.admin, send, appOrigin: () => "https://app.test" });
+    expect(send).not.toHaveBeenCalled();
+    expect(f.calls.map((c) => c.op)).not.toContain("claim_email_send");
+    expect(out.ok).toBe(false);
+  });
+
+  it("a sent reminder whose result cannot be written is written again, and the run reports it", async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true, messageId: "m" });
+    const f = fakeAdmin({ studios: [studioRow], due: [{ appointment_id: APPT, client_id: CLIENT }], recordFailures: 1 });
+    const out = await runRebookingReminders({ admin: f.admin, send, appOrigin: () => "https://app.test" });
+    const records = f.calls.filter((c) => c.op === "record_email_result");
+    expect(records).toHaveLength(2);
+    expect(records.every((c) => (c.args as { p_success: boolean }).p_success)).toBe(true);
+    expect(out).toMatchObject({ ok: false, sent: 1 });
   });
 
   it("skips a studio with no booking page slug before listing anyone", async () => {
