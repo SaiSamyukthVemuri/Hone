@@ -151,11 +151,11 @@ test("core memory loop: booking to next-appointment memory", async ({
     await expect(
       page.getByText(/E2E caution: shorter intervals next visit/).first(),
     ).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Remember today").first()).toBeVisible();
+    await expect(page.getByText("Remember for today").first()).toBeVisible();
     await expect(
       page.getByText(`Lot E2E-LOT-${seed.runId}`).first(),
     ).toBeVisible();
-    await expect(page.getByText("Tolerance 4/5").first()).toBeVisible();
+    await expect(page.getByTestId("profile-last-charted-treatment-detail")).toContainText("4/5");
     await expect(page.getByText("Mild redness").first()).toBeVisible();
   });
   await test.step("the Today card surfaces the recorded next-visit memory", async () => {

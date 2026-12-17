@@ -208,23 +208,6 @@ export function DurationField({
   );
 }
 
-export function ServiceSubmitButton({
-  idleLabel,
-  pendingLabel,
-  variant = "secondary",
-}: {
-  idleLabel: string;
-  pendingLabel?: string;
-  variant?: "primary" | "secondary";
-}) {
-  const { pending } = useFormStatus();
-  return (
-    <Button type="submit" variant={variant} pending={pending} busyLabel={pendingLabel ?? "Saving…"}>
-      {idleLabel}
-    </Button>
-  );
-}
-
 export function ToggleActiveSubmitButton({ active, pending: pendingOverride }: { active: boolean; pending?: boolean }) {
   const status = useFormStatus();
   const pending = pendingOverride ?? status.pending;

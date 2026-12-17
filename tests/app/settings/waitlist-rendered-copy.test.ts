@@ -33,7 +33,7 @@ import WaitlistSettingsPage from "@/app/(app)/settings/waitlist/page";
 import { buildWaitlistDeclineOwnerEmail } from "@/lib/email/templates/waitlist-decline-owner";
 const readable = (html: string) =>
   html
-    .replace(/<script[\s\S]*?<\/script>/g, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&#x27;|&apos;/g, "'")
     .replace(/&rsquo;|&#8217;/g, "’")

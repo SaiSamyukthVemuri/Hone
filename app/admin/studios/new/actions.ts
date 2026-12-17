@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAdmin } from "@/lib/admin";
 import { parseNewStudioInput } from "@/lib/studios/new-studio";
+import { hasLivePendingInvitation } from "@/lib/studios/owner-invite-conflict";
 import { SUPPORTED_JURISDICTIONS } from "@/lib/billing/jurisdiction-setup";
 import { logAdminAction } from "@/lib/audit/admin-actions";
 import { captureServerEvent } from "@/lib/analytics/server";
@@ -75,14 +76,13 @@ export async function createStudioWithOwnerInvite(
   if (slugTaken) fail(`Booking slug "${input.slug}" is already taken.`);
 
   const ownerEmailPattern = input.ownerEmail.replace(/[\\%_]/g, "\\$&");
-  const { data: dupInvite, error: dupErr } = await admin
+  const { data: pendingInvites, error: dupErr } = await admin
     .from("pending_invitations")
-    .select("id")
+    .select("*")
     .ilike("email", ownerEmailPattern)
-    .eq("status", "pending")
-    .maybeSingle();
-  if (dupErr) fail(`Could not verify invitations: ${dupErr.message}`);
-  if (dupInvite) {
+    .eq("status", "pending");
+  if (dupErr) fail("Could not verify invitations. Please try again.");
+  if (hasLivePendingInvitation(pendingInvites, new Date())) {
     fail(
       `There is already a pending invitation for ${input.ownerEmail}. Resolve it before creating another studio for this owner.`,
     );

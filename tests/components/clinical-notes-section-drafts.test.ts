@@ -266,7 +266,7 @@ describe("r4 (Codex P2): no loaded draft is silently invisible", () => {
   });
   it("a saved revision draft of the latest note shows one pointer line while another form is open", async () => {
     const { host, root } = await mount([note(N1, null)], [stored(N1, "LATEST REVISION"), { key: { clientId: C, kind: "consultation", target: "new" }, fields: { body: "FRESH" }, revision: 1, savedAt: "t", generation: G1 }], async () => ({ ok: true }));
-    expect(host.querySelector('[data-testid="note-draft-latest-pointer"]')?.textContent).toBe("There's also a saved draft for the latest note — use Revise to open it.");
+    expect(host.querySelector('[data-testid="note-draft-latest-pointer"]')?.textContent).toBe("There's also a saved draft for the latest note. Use Revise to open it.");
     expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("FRESH");
     await act(async () => root.unmount());
   });
@@ -445,7 +445,7 @@ describe("Insurance P3a: a restored draft that predates a saved note says so, an
   it("a newer same-kind note with a different body: the restored line carries the 'may already be saved' warning; the text stays in the editor; nothing is discarded", async () => {
     const { host, root, discard } = await open([later("another note")], draftOf("typed earlier"));
     expect(host.textContent).toMatch(/Draft restored/);
-    expect(host.textContent).toContain("This draft may already be saved — check the notes below before saving.");
+    expect(host.textContent).toContain("This draft may already be saved. Check the notes below before saving.");
     expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("typed earlier");
     expect(discard).not.toHaveBeenCalled();
     await act(async () => root.unmount());

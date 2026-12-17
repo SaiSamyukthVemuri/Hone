@@ -2,6 +2,7 @@ import { afterAll, beforeEach, afterEach, describe, expect, it } from "vitest";
 import { Client } from "pg";
 import { adminQuery, asRole, asUser, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
+import { cancelOnceBlocked } from "./helpers/waitlist-concurrency";
 import { randomUUID } from "node:crypto";
 let B: SynthStudio;
 const P = (i: number) => B.practitioners[i].practitionerId;
@@ -26,17 +27,26 @@ const insBlock = (practitionerId: string | null) =>
      values ($1,$2,'2031-05-10T10:00:00Z','2031-05-10T11:00:00Z','break',$3) returning id`,
     [randomUUID(), B.studioId, practitionerId],
   ).then((r) => r.rows[0].id as string);
+// The mutation is SEEN parked on a lock and then cancelled, which raises the
+// same 57014 the old 800ms statement_timeout did, without spending 800ms on
+// every case. The timeout stays only as a hang guard.
 async function expectBlockedByLock(mutation: (b: Client) => Promise<unknown>) {
   const a = new Client({ connectionString: resolveLocalDbUrl() });
   const b = new Client({ connectionString: resolveLocalDbUrl() });
   await a.connect();
   await b.connect();
   try {
+    const bPid = (await b.query("select pg_backend_pid() as pid")).rows[0].pid as number;
     await a.query("begin");
     await a.query("select public.acquire_studio_capacity_lock($1)", [B.studioId]);
     await b.query("begin");
-    await b.query("set local statement_timeout = '800ms'");
-    await expect(mutation(b)).rejects.toMatchObject({ code: "57014" });
+    await b.query("set local statement_timeout = '10s'");
+    const failure = mutation(b).then(
+      () => "completed",
+      (e: { code?: string }) => e.code ?? "?",
+    );
+    await cancelOnceBlocked(bPid, "the mutation never waited on the capacity lock");
+    expect(await failure, "the mutation must still be held by the lock when cancelled").toBe("57014");
     await b.query("rollback").catch(() => undefined);
     await a.query("rollback");
   } finally {
@@ -182,16 +192,21 @@ async function expectBlocksNoDeadlock(
   await a.connect();
   await b.connect();
   try {
+    const bPid = (await b.query("select pg_backend_pid() as pid")).rows[0].pid as number;
     await a.query("begin");
     await hold(a);
     await b.query("begin");
-    await b.query("set local statement_timeout = '1200ms'");
-    let code: string | undefined;
-    try {
-      await attempt(b);
-    } catch (e) {
-      code = (e as { code?: string }).code;
-    }
+    // Seen parked, then cancelled (57014), instead of waiting out a 1200ms
+    // timeout. No 40P01 can arise either way: `a` sits idle in its transaction
+    // holding what `hold` took and never waits on `b`, so there is no cycle for
+    // the deadlock detector to find. The timeout stays only as a hang guard.
+    await b.query("set local statement_timeout = '10s'");
+    const failure = attempt(b).then(
+      () => undefined,
+      (e: { code?: string }) => e.code,
+    );
+    await cancelOnceBlocked(bPid, "the second writer never waited on the first");
+    const code = await failure;
     expect(code).toBe("57014");
     expect(code).not.toBe("40P01");
     await b.query("rollback").catch(() => undefined);

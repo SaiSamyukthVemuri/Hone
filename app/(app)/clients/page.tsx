@@ -20,6 +20,8 @@ import {
 import {
   readCurrentIntake,
   readDirectoryClients,
+  readDirectoryCount,
+  type DirectoryCountSupabase,
   readNextAppointments,
   type DirectorySupabase,
 } from "@/lib/clients/directory-read";
@@ -63,8 +65,9 @@ export default async function ClientsPage({
   const clock = { nowIso, timeZone: studio.timezone };
   const none = <T,>() => Promise.resolve(new Map<string, T>());
 
-  const [source, wholeNext, wholeIntake, wholeLastVisits] = await Promise.all([
+  const [source, otherViewCount, wholeNext, wholeIntake, wholeLastVisits] = await Promise.all([
     readDirectoryClients(db, studio.id, archived),
+    readDirectoryCount(supabase as unknown as DirectoryCountSupabase, studio.id, !archived),
     needAllNext ? readNextAppointments(db, studio.id, nowIso) : none<string>(),
     needAllIntake ? readCurrentIntake(db, studio.id) : none<"in_progress">(),
     needAllLastVisit
@@ -136,11 +139,11 @@ export default async function ClientsPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Clients</h1>
-          {archived && (
-            <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-              Archived clients are hidden from active lists and booking pickers. Historical records are preserved.
-            </p>
-          )}
+          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+            {archived
+              ? "Archived clients are hidden from active lists and booking pickers. Historical records are preserved."
+              : "Find a client and get back to their treatment history."}
+          </p>
         </div>
         <PendingLink
           href="/clients/new"
@@ -150,7 +153,7 @@ export default async function ClientsPage({
         </PendingLink>
       </div>
 
-      <ViewTabs current={view} />
+      <ViewTabs current={view} counts={{ [view]: identityRows.length, [archived ? "active" : "archived"]: otherViewCount }} />
 
       <DirectoryControls state={state} />
 
@@ -173,7 +176,7 @@ export default async function ClientsPage({
   );
 }
 
-function ViewTabs({ current }: { current: View }) {
+function ViewTabs({ current, counts }: { current: View; counts: Partial<Record<View, number | null>> }) {
   const tabs = CLIENT_LIST_VIEWS.map((v) => ({
     ...v,
     href: clientListViewHref(v.value),
@@ -198,6 +201,11 @@ function ViewTabs({ current }: { current: View }) {
             }
           >
             {tab.label}
+            {typeof counts[tab.value] === "number" && (
+              <span data-testid={`directory-count-${tab.value}`} className="ml-2 rounded-full bg-neutral-100 px-1.5 py-px text-[11px] font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
+                {counts[tab.value]}
+              </span>
+            )}
           </PendingLink>
         );
       })}

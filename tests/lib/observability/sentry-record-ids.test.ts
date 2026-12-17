@@ -225,7 +225,10 @@ describe("G-25: ids inside compound identifiers (Codex P2 4301012678)", () => {
   it("removes a UUID whose hyphens are percent-encoded, in either case (Codex P2 4301149388)", () => {
     const upper = CLIENT.replace(/-/g, "%2D");
     const lower = SESSION.replace(/-/g, "%2d");
-    const mixed = APPT.replace("-", "%2D");
+    const firstHyphen = APPT.indexOf("-");
+    const mixed = `${APPT.slice(0, firstHyphen)}%2D${APPT.slice(firstHyphen + 1)}`;
+    expect(mixed).toContain("%2D");
+    expect(mixed).toContain("-");
     const out = scrubErrorEvent(
       errorEvent({
         request: { url: `https://hone.care/clients/${upper}/sessions/${lower}` },

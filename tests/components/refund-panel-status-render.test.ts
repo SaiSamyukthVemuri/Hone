@@ -222,9 +222,10 @@ describe("header (F2): never 'Refunded' beside a panel that says the status is u
       expect(html, p).not.toMatch(/Refunded\s*<[^>]*>[^<]*<\/time>|Refunded \d/);
     }
   });
-  it("ours succeeded, provider still pending: header 'Refund processing'; requires_action: 'Refund needs action at Stripe' (never 'processing')", () => {
+  it("ours succeeded, provider still pending: header 'Refund pending' (HON-159); requires_action: 'Refund needs action at Stripe' (never 'processing')", () => {
     const pending = render({ ...FULL, stripeRefundStatus: "pending" });
-    expect(pending).toContain("Refund processing");
+    expect(pending).toMatch(/data-testid="payment-summary-refund_pending"[\s\S]*?Refund pending/);
+    expect(pending).not.toContain("Refund processing");
     expect(pending).not.toMatch(/>Refunded</);
     const action = render({ ...FULL, stripeRefundStatus: "requires_action" });
     expect(action).toContain("Refund needs action at Stripe");

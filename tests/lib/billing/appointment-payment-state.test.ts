@@ -20,7 +20,7 @@ describe("deriveAppointmentPaymentState — strongest terminal state wins", () =
     ).toBe("paid");
     expect(
       deriveAppointmentPaymentState(true, [
-        { status: "succeeded", refund_status: "succeeded" },
+        { status: "succeeded", refund_status: "succeeded", amount_cents: 5000, refund_amount_cents: 2000 },
       ]),
     ).toBe("refunded");
   });
@@ -86,7 +86,7 @@ describe("loader is bounded + tenant-scoped (no N+1, no full history)", () => {
   });
   it("reads only the coarse columns it needs (never the full payment history)", () => {
     expect(SRC).toMatch(
-      /\.select\(\s*"session_id, status, refund_status, amount_cents, refund_amount_cents",?\s*\)/,
+      /\.select\(\s*"session_id, status, refund_status, amount_cents, refund_amount_cents, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id",?\s*\)/,
     );
     expect(SRC).not.toMatch(/stripe_payment_intent_id|receipt_email_to|failure_message/);
   });
@@ -177,6 +177,8 @@ const TZ = "America/Toronto";
 type Attempt = {
   status: string;
   refund_status?: string | null;
+  amount_cents?: number;
+  refund_amount_cents?: number;
   livemode: boolean;
 };
 function scenario(attempts: ReadonlyArray<Attempt>, deploymentLivemode = true) {
@@ -194,6 +196,8 @@ function scenario(attempts: ReadonlyArray<Attempt>, deploymentLivemode = true) {
       stripe_livemode: a.livemode,
       status: a.status,
       refund_status: a.refund_status ?? null,
+      amount_cents: a.amount_cents ?? null,
+      refund_amount_cents: a.refund_amount_cents ?? null,
     })),
     appointments: [
       {
@@ -218,6 +222,8 @@ const TEST_SUCCEEDED: Attempt = { status: "succeeded", livemode: false };
 const TEST_REFUNDED: Attempt = {
   status: "succeeded",
   refund_status: "succeeded",
+  amount_cents: 5000,
+  refund_amount_cents: 2000,
   livemode: false,
 };
 const TEST_PENDING: Attempt = { status: "pending_stripe", livemode: false };
@@ -225,6 +231,8 @@ const LIVE_SUCCEEDED: Attempt = { status: "succeeded", livemode: true };
 const LIVE_REFUNDED: Attempt = {
   status: "succeeded",
   refund_status: "succeeded",
+  amount_cents: 5000,
+  refund_amount_cents: 2000,
   livemode: true,
 };
 const LIVE_PENDING: Attempt = { status: "pending_stripe", livemode: true };
@@ -338,5 +346,64 @@ describe("HON-65: the attempts read has a fixed order", () => {
       if (file.endsWith("appointment-payment-state.ts")) expect(src).toMatch(/\.order\("created_at", \{ ascending: true \}\)\s*\.order\("id", \{ ascending: true \}\)/);
       else expect(src).toMatch(/localeCompare\(y\.created_at[\s\S]{0,40}localeCompare\(y\.id/);
     }
+  });
+});
+describe("HON-255: a visit whose paid chart was deleted still reads paid", () => {
+  function deletedChart(over: Record<string, unknown>, newChart = false) {
+    scenario([]);
+    h.rows.sessions = [
+      { id: "chart-deleted", appointment_id: APPT, studio_id: STUDIO, deleted_at: "2026-12-12T16:00:00.000Z" },
+      ...(newChart ? [{ id: "chart-new", appointment_id: APPT, studio_id: STUDIO, deleted_at: null }] : []),
+    ];
+    h.rows.payment_charge_attempts = [{
+      id: "att-deleted", session_id: "chart-deleted", studio_id: STUDIO, charge_reason: "session_payment",
+      stripe_livemode: true, status: "succeeded", refund_status: null, amount_cents: 5000, refund_amount_cents: null, ...over,
+    }];
+  }
+  it("a succeeded card charge on a deleted chart reads paid, with or without a new chart", async () => {
+    deletedChart({});
+    expect(await state()).toBe("paid");
+    deletedChart({}, true);
+    expect(await state()).toBe("paid");
+  });
+  it("a charge in flight on a deleted chart reads processing", async () => {
+    deletedChart({ status: "pending_stripe" });
+    expect(await state()).toBe("processing");
+  });
+  it("a deleted chart holding only a prepared or failed attempt still reads as having no chart", async () => {
+    deletedChart({ status: "ready" });
+    expect(await state()).toBe("no_session");
+    deletedChart({ status: "failed" });
+    expect(await state()).toBe("no_session");
+  });
+  it("test-mode money on a deleted chart does not make a live visit paid", async () => {
+    deletedChart({ stripe_livemode: false });
+    expect(await state()).toBe("no_session");
+  });
+});
+describe("HON-255: a refunded charge on a deleted chart never masks the replacement payment", () => {
+  function replaced(replacement: string) {
+    scenario([]);
+    h.rows.sessions = [
+      { id: "chart-deleted", appointment_id: APPT, studio_id: STUDIO, deleted_at: "2026-12-12T16:00:00.000Z" },
+      { id: "chart-new", appointment_id: APPT, studio_id: STUDIO, deleted_at: null },
+    ];
+    const base = { studio_id: STUDIO, charge_reason: "session_payment", stripe_livemode: true, amount_cents: 5000 };
+    h.rows.payment_charge_attempts = [
+      { ...base, id: "att-old", session_id: "chart-deleted", status: "succeeded", refund_status: "succeeded", refund_amount_cents: 5000 },
+      { ...base, id: "att-new", session_id: "chart-new", status: replacement, refund_status: null, refund_amount_cents: null },
+    ];
+  }
+  it("a succeeded replacement reads paid", async () => {
+    replaced("succeeded");
+    expect(await state()).toBe("paid");
+  });
+  it("a replacement in flight reads processing", async () => {
+    replaced("pending_stripe");
+    expect(await state()).toBe("processing");
+  });
+  it("with no replacement yet, the visit can be charged again on the new chart", async () => {
+    replaced("ready");
+    expect(await state()).toBe("chargeable");
   });
 });

@@ -152,6 +152,29 @@ export function computeSaleTax(input: {
   };
 }
 
+export type ServiceTaxChoice =
+  | { kind: "no_tax_configured" }
+  | { kind: "exempt" }
+  | { kind: "named_tax"; tax: TaxLineInput; pricingMode: TaxPricingMode };
+
+export type ServiceLineTax = SaleTax & { treatment: ServiceTaxChoice["kind"] };
+
+export function computeServiceLineTax(input: { priceCents: number; choice: ServiceTaxChoice }): TaxResult<ServiceLineTax> {
+  const { priceCents, choice } = input;
+  const sale =
+    choice.kind === "named_tax"
+      ? computeSaleTax({ pricingMode: choice.pricingMode, referenceCents: priceCents, discountCents: 0, lines: [choice.tax] })
+      : computeSaleTax({ pricingMode: "exclusive", referenceCents: priceCents, discountCents: 0, lines: [] });
+  return sale.ok ? { ok: true, value: { ...sale.value, treatment: choice.kind } } : sale;
+}
+
+export function sumVisitLines(lines: readonly SaleTax[]): { subtotalCents: number; taxCents: number; totalCents: number } {
+  return lines.reduce(
+    (sum, l) => ({ subtotalCents: sum.subtotalCents + l.subtotalCents, taxCents: sum.taxCents + l.taxCents, totalCents: sum.totalCents + l.totalCents }),
+    { subtotalCents: 0, taxCents: 0, totalCents: 0 },
+  );
+}
+
 export function isConsistentSale(sale: SaleTax): boolean {
   const lineSum = sale.lines.reduce((s, l) => s + l.taxCents, 0);
   return (

@@ -3,23 +3,40 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { getOwnerPractitionerId, seedE2eStudio, sql } from "./helpers/seed";
 const T = 20_000;
-const SETTLE = 400;
+// Two frames let the input's :hover/:active start its transition; then every finite transition on the element or an ancestor (colour is inherited) is waited out.
+const settled = (l: Locator) =>
+  l.evaluate(async (el) => {
+    const frame = () => new Promise<number>((r) => requestAnimationFrame(r));
+    void getComputedStyle(el).backgroundColor;
+    await frame();
+    await frame();
+    for (let round = 0; round < 20; round++) {
+      const moving = document.getAnimations().filter((a) => {
+        const effect = a.effect as KeyframeEffect | null;
+        if (!effect?.target?.contains(el) || a.playState !== "running") return false;
+        return effect.getComputedTiming().endTime !== Infinity;
+      });
+      if (moving.length === 0) return;
+      await Promise.all(moving.map((a) => a.finished.catch(() => undefined)));
+    }
+    throw new Error("still animating after 20 rounds");
+  });
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
 const hashOf = async (practitionerId: string) =>
   (await sql<{ h: string | null }>("select calendar_feed_token_hash as h from public.practitioners where id = $1", [practitionerId]))[0]?.h ?? null;
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
-  await page.waitForTimeout(SETTLE);
+  await settled(row);
   const rest = await bg(row);
   const restText = await row.evaluate((e) => getComputedStyle(e).textDecorationLine + getComputedStyle(e).color);
   await row.hover();
-  await page.waitForTimeout(SETTLE);
+  await settled(row);
   const hover = await bg(row);
   const hoverText = await row.evaluate((e) => getComputedStyle(e).textDecorationLine + getComputedStyle(e).color);
   expect(hover !== rest || hoverText !== restText, `${label}: hover differs from rest`).toBe(true);
   await page.mouse.down();
-  await page.waitForTimeout(SETTLE);
+  await settled(row);
   const pressed = await bg(row);
   const pressedText = await row.evaluate((e) => getComputedStyle(e).textDecorationLine + getComputedStyle(e).color);
   await page.mouse.move(1, 1);

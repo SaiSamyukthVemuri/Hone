@@ -58,6 +58,11 @@ const STACK_CODE = codeOnly(STACK);
 const SKELETON_HTML = renderToStaticMarkup(
   createElement(SecondaryStackSkeleton),
 );
+let SKELETON_TEXT = SKELETON_HTML;
+for (let markup = ""; markup !== SKELETON_TEXT; ) {
+  markup = SKELETON_TEXT;
+  SKELETON_TEXT = markup.replace(/<[^>]*>/g, "");
+}
 
 // ---------------------------------------------------------------------------
 // 1. Essential practitioner content does not wait on the streamed slice
@@ -124,12 +129,12 @@ describe("2 — the fallback claims nothing", () => {
   it("renders no digit — UNKNOWN is not ZERO", () => {
     // A count, a currency figure, or "4 of 4 steps" would each assert a fact
     // no read has established yet.
-    expect(SKELETON_HTML.replace(/<[^>]*>/g, "")).not.toMatch(/\d/);
-    expect(SKELETON_HTML.replace(/<[^>]*>/g, "")).not.toContain("$");
+    expect(SKELETON_TEXT).not.toMatch(/\d/);
+    expect(SKELETON_TEXT).not.toContain("$");
   });
 
   it("renders no words at all", () => {
-    const text = SKELETON_HTML.replace(/<[^>]*>/g, "").trim();
+    const text = SKELETON_TEXT.trim();
     expect(text, `fallback rendered visible text: ${text}`).toBe("");
   });
 

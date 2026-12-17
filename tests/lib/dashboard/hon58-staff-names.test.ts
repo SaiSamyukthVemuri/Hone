@@ -112,6 +112,8 @@ describe("missing-records assistant", () => {
   it("a real failure still refuses with the fixed message and is not retried", async () => {
     state.failFirst = true;
     await expect(getMissingRecordsAssistant("studio-1", NOW)).rejects.toThrow(/^Failed to load missing records$/);
-    expect(clientReads()).toHaveLength(1);
+    const reads = clientReads();
+    expect(reads).toHaveLength(3);
+    for (const r of reads) expect(r.columns).toContain("preferred_name");
   });
 });

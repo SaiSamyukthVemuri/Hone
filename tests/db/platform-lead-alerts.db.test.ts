@@ -8,6 +8,7 @@ import {
   closePool,
   resolveLocalDbUrl,
 } from "./helpers/harness";
+import { parkedOrSettled } from "./helpers/waitlist-concurrency";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "@/e2e/helpers/local-env";
 import type {
   IdempotentEmailTransport,
@@ -229,10 +230,12 @@ describe("the lead and its alert intent are saved together", () => {
     const b = new Client({ connectionString: resolveLocalDbUrl() });
     await Promise.all([a.connect(), b.connect()]);
     try {
+      const bPid = (await b.query("select pg_backend_pid() as pid")).rows[0].pid as number;
       await a.query("begin");
       const first = await a.query("select result from public.record_platform_early_access_signup($1)", [email]);
       const second = b.query("select result from public.record_platform_early_access_signup($1)", [email]);
-      await new Promise((r) => setTimeout(r, 150));
+      // Commit once the second signup has reached its wait (or finished), in place of a fixed 150ms head start.
+      await parkedOrSettled(bPid, second);
       await a.query("commit");
       const results = [first.rows[0].result, (await second).rows[0].result].sort();
       expect(results).toEqual(["duplicate", "recorded"]);
@@ -602,11 +605,13 @@ describe("expiry, configuration blockers and the operator's retry", () => {
       const b = new Client({ connectionString: resolveLocalDbUrl() });
       await Promise.all([a.connect(), b.connect()]);
       try {
+        const bPid = (await b.query("select pg_backend_pid() as pid")).rows[0].pid as number;
         await a.query("begin");
         const re = await a.query("select result, claim_token from public.claim_platform_lead_alert($1, 120)", [gone.id]);
         expect(re.rows[0].result).toBe("claimed");
         const blocked = b.query("select public.record_platform_lead_alerts_unconfigured('recipient_not_configured', $1) n", [gone.id]);
-        await new Promise((r) => setTimeout(r, 300));
+        // Commit once the blocker has reached its wait (or finished), in place of a fixed 300ms head start.
+        await parkedOrSettled(bPid, blocked);
         await a.query("commit");
         expect(Number((await blocked).rows[0].n)).toBe(0);
         expect(await alertRow(gone.id)).toMatchObject({ status: "sending", claim_token: re.rows[0].claim_token, attempt_count: 2, last_error_code: "lease_expired" });
@@ -765,10 +770,41 @@ describe("the delivery worker, through the existing fake Resend transport", () =
   it("a worker mid-send keeps its alert: a concurrent sweep sends nothing", async () => {
     const r = await recordDemo();
     const sent: Sent[] = [];
-    const inFlight = delivery.deliverPlatformLeadAlert(r.alert_id!, deps(HOLD, sent));
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const sweep = await delivery.sweepPlatformLeadAlerts(deps(OPS, sent));
-    expect(sweep.attempted).toBe(0);
+    // The worker is held INSIDE the provider call by a gate this test opens,
+    // rather than by the fake's fixed 4s hold plus a 500ms guess at when the
+    // send began. Reaching the gate proves it is mid-send.
+    let reachedSend = () => {};
+    const sending = new Promise<void>((resolve) => {
+      reachedSend = resolve;
+    });
+    let openGate = () => {};
+    const gate = new Promise<void>((resolve) => {
+      openGate = resolve;
+    });
+    const inner = spy(sent);
+    const held: IdempotentEmailTransport = {
+      emails: {
+        send: async (payload, options) => {
+          reachedSend();
+          await gate;
+          return inner.emails.send(payload, options);
+        },
+      },
+    };
+    const inFlight = delivery.deliverPlatformLeadAlert(r.alert_id!, { ...deps(OPS, sent), transport: held });
+    await Promise.race([
+      sending,
+      inFlight.then((out) => {
+        throw new Error(`the worker finished without reaching the send: ${JSON.stringify(out)}`);
+      }),
+    ]);
+    try {
+      const sweep = await delivery.sweepPlatformLeadAlerts(deps(OPS, sent));
+      expect(sweep.attempted).toBe(0);
+    } finally {
+      openGate();
+      await inFlight.catch(() => {});
+    }
     expect(await inFlight).toEqual({ result: "accepted" });
     expect(sent).toHaveLength(1);
   });

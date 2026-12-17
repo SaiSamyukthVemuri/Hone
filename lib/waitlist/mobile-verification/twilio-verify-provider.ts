@@ -1,5 +1,6 @@
 import "server-only";
 import { liveMobileVerificationArmed } from "./arming";
+import { isSupportedSmsDestination } from "@/lib/sms/phone";
 import type {
   MobileVerificationProvider,
   VerificationCheckOutcome,
@@ -83,6 +84,7 @@ export class TwilioVerifyProvider implements MobileVerificationProvider {
   async start(destination: VerificationDestination): Promise<VerificationStartOutcome> {
     const config = readConfig();
     if (!config) return "unavailable";
+    if (!isSupportedSmsDestination(destination.e164)) return "refused";
 
     const form = new URLSearchParams();
     form.set("To", destination.e164);

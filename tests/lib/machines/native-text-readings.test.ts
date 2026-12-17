@@ -214,10 +214,9 @@ for (const [index, profile] of APILUS_3G_TEXT_FIXTURES.entries()) {
       .map(p => p.p_mode_key)).toEqual(confirmed);
     expect(APILUS_3G_TEXT_PROFILES[index].availability).toBe("active");
     if (index === 1) {
-      const held = APILUS_3G_TEXT_PROFILES[index].modes.find(m => m.key === "omniblend")!;
-      expect(held.captureHold).toBeTruthy();
-      expect(held.fields.some(f => f.key === "starting_current")).toBe(false);
-      expect(published.some(p => p.p_mode_key === "omniblend")).toBe(false);
+      const omni = published.find((p) => p.p_mode_key === "omniblend");
+      expect(omni).toBeDefined();
+      expect(omni?.p_fields.some((f) => f.field_key === "starting_current")).toBe(false);
     }
   });
 }
