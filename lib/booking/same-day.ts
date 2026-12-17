@@ -136,6 +136,36 @@ export async function checkSameDay(
   }
 }
 
+// A held visit: the studio's timezone is read here, and the duration is the hold's own span.
+export async function checkHeldSameDay(
+  db: Pick<SupabaseClient, "from">,
+  input: { studioId: string; clientId: string; startsAt: string; endsAt: string; ack: string | null },
+): Promise<SameDayDecision> {
+  const start = new Date(input.startsAt);
+  const minutes = Math.round((Date.parse(input.endsAt) - start.getTime()) / 60_000);
+  if (Number.isNaN(start.getTime()) || !Number.isFinite(minutes)) return { kind: "proceed" };
+  try {
+    const { data, error } = await db.from("studios").select("timezone").eq("id", input.studioId).maybeSingle();
+    const timezone = (data as { timezone?: string | null } | null)?.timezone;
+    if (error || !timezone) {
+      logSameDayReadFailure(input.studioId, error ? dbErrorCode(error) : "no_timezone");
+      return { kind: "proceed" };
+    }
+    return checkSameDay(db, {
+      studioId: input.studioId,
+      clientId: input.clientId,
+      timezone,
+      proposedStart: start,
+      durationMinutes: minutes,
+      ack: input.ack,
+      audience: "client",
+    });
+  } catch (err) {
+    logSameDayReadFailure(input.studioId, err instanceof Error ? err.name : "unknown");
+    return { kind: "proceed" };
+  }
+}
+
 // Constraint: advisory only. A failed read books as before and logs no client data.
 function logSameDayReadFailure(studioId: string, code: string | null | undefined) {
   console.error(
