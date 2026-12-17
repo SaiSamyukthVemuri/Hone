@@ -81,10 +81,13 @@ describe("emailing a studio-recorded receipt", () => {
     expect(rpcCalls()).toEqual([["claim_payment_receipt_send", null]]);
   });
 
-  it("releases a retryable refusal and parks a permanent one as failed", async () => {
-    m.send.mockResolvedValue({ ok: false, error: "rate_limited", retryable: true });
-    await expect(sendRecordedPaymentReceipt(args)).resolves.toBe("failed");
-    expect(rpcCalls().at(-1)).toEqual(["settle_payment_receipt_send", "released"]);
+  it.each(["provider_unavailable", "unknown"])("keeps the claim held after a retryable %s failure, which may have delivered", async (error) => {
+    m.send.mockResolvedValue({ ok: false, error, retryable: true });
+    await expect(sendRecordedPaymentReceipt(args)).resolves.toBe("in_flight");
+    expect(rpcCalls()).toEqual([["claim_payment_receipt_send", null]]);
+  });
+
+  it("parks a permanent refusal as failed", async () => {
     m.send.mockResolvedValue({ ok: false, error: "invalid_recipient", retryable: false });
     await expect(sendRecordedPaymentReceipt(args)).resolves.toBe("failed");
     expect(m.rpc.mock.calls.at(-1)?.[1]).toMatchObject({ p_outcome: "failed", p_failure_code: "invalid_recipient" });
