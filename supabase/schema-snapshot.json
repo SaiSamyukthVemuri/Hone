@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0501_payment_receipts.sql",
-    "sha256": "0a0f3f7f824918b73dbfc0fd1c5b3cd7442aa00b4b4441932d9077d78c3a5e5f"
+    "sha256": "25a864b66675da39a18c5c55bffd7b3f65aa2df52eed5f04b5af140127e421e9"
   },
   "public": {
     "tables": [

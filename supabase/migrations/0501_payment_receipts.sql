@@ -337,12 +337,16 @@ declare
   v_client uuid;
 begin
   if p_client_id is null then raise exception 'payment receipts: unknown client' using errcode = '22023'; end if;
-  select ap.client_id into v_client from public.appointments ap
-  where ap.studio_id = p_studio_id and ap.id = case p_source
-    when 'charge_attempt' then (select a.appointment_id from public.payment_charge_attempts a where a.id = p_payment_id and a.studio_id = p_studio_id)
+  -- A card charge names its own client and may have no appointment (a freeform session).
+  if p_source = 'charge_attempt' then
+    select a.client_id into v_client from public.payment_charge_attempts a where a.id = p_payment_id and a.studio_id = p_studio_id;
+  else
+    select ap.client_id into v_client from public.appointments ap
+    where ap.studio_id = p_studio_id and ap.id = case p_source
     when 'visit_external_payment' then (select e.appointment_id from public.visit_external_payments e where e.id = p_payment_id and e.studio_id = p_studio_id)
     when 'settlement' then (select t.appointment_id from public.appointment_settlements t where t.id = p_payment_id and t.studio_id = p_studio_id)
-  end;
+    end;
+  end if;
   if v_client is distinct from p_client_id then
     return query select 'not_eligible'::text, null::integer, null::timestamptz, null::jsonb, null::text, null::jsonb; return;
   end if;
