@@ -14,6 +14,8 @@ import {
 // stock. "Reselect this probe" on a saved area writes a NEW row through the
 // same create RPC and never updates the earlier one, so each physical probe has
 // exactly one consumption row and earlier lot links stay as they were.
+// These pin an invariant the base already holds (no stock deduction, insert-only
+// create), so they are regression guards rather than red-first tests.
 
 let studio: SeededStudio;
 const F3 = "sterex-gold-two-piece-f3-short";
@@ -29,25 +31,36 @@ async function seedLot(lot: string, opts: { expiry?: string | null } = {}): Prom
   return id;
 }
 
+// The same positional shape tests/db/lint-clinical-cross-studio.db.test.ts uses
+// for create_block_with_entry (0166), the RPC createBlockWithEntryAction calls.
+const CREATE_BLOCK_SQL = `select * from public.create_block_with_entry(
+  $1,$2,$3::jsonb,$4::jsonb,$5::jsonb,$6,$7,$8::text[],$9,$10,$11,$12,$13,$14,$15::jsonb,
+  $16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)`;
+
 async function createProbeEntry(sessionId: string, itemId: string, lot: string): Promise<string> {
+  const J = (v: unknown) => JSON.stringify(v);
+  const params = [
+    sessionId,
+    studio.clientId,
+    J({
+      block_name: null,
+      mode: "thermo",
+      primary_area: "Chin",
+      probe_key: F3,
+      probe_label: "Synthetic F3",
+      probe_lot_number: lot,
+      probe_lot_confirmed: true,
+      probe_inventory_item_id: itemId,
+    }),
+    J({ block_notes: null, probe_inventory_item_id: itemId }),
+    J([{ area: "Chin", laterality: "not_applicable", display_order: 0 }]),
+    true, "Chin", ["Chin"],
+    null, null, "thermo", 1, null, null, J([]), null, null, null, null, null, null, null, null, null, null, null,
+  ];
   return asUser(studio.userId, async (q) => {
-    const r = await q(
-      `select public.create_session_block_with_areas($1,$2,$3::jsonb,$4::jsonb) as id`,
-      [
-        studio.studioId,
-        sessionId,
-        JSON.stringify({
-          primary_area: "Chin",
-          probe_key: F3,
-          probe_label: "Synthetic F3",
-          probe_lot_number: lot,
-          probe_lot_confirmed: true,
-          probe_inventory_item_id: itemId,
-        }),
-        JSON.stringify([{ area: "Chin", laterality: "not_applicable" }]),
-      ],
-    );
-    return r.rows[0].id as string;
+    const r = await q(CREATE_BLOCK_SQL, params);
+    const row = r.rows[0] as Record<string, unknown>;
+    return row.block_id as string;
   });
 }
 

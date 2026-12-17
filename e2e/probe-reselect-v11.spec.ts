@@ -41,7 +41,7 @@ async function expectNoHorizontalOverflow(page: Page) {
 
 for (const vp of VIEWPORTS) {
   test.describe(`HON-305 reselect at ${vp.name}`, () => {
-    test.use({ viewport: vp.viewport, hasTouch: vp.touch, isMobile: vp.name === "phone-390" });
+    test.use({ viewport: vp.viewport, hasTouch: vp.touch, isMobile: vp.touch });
 
     test("reselect adds a new probe entry from the same eligible lot, and explains an ineligible one", async ({ page }, info) => {
       const seed = await seedE2eStudio();
