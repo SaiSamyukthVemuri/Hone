@@ -59,9 +59,7 @@ describe("Charting Focus layout: items 1-3", () => {
     await unmount();
   });
 
-  it("2: the header drops the empty Charting badge and the running-total line in Focus", () => {
-    expect(CSS).toContain('[data-charting-view="new"] .chartingBadge { display: none; }');
-    expect(PAGE).toContain("styles.chartingBadge");
+  it("2: the header drops the running-total line in Focus", () => {
     expect(PAGE).toMatch(/className=\{`\$\{styles\.currentOnly\}[^`]*`\}>\s*\{runningTotal\.sessionNumber === 1/);
   });
 

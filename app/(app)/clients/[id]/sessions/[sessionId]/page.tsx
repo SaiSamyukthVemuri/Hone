@@ -1,5 +1,5 @@
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
-import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartFinishCheckout, ChartPaymentDetails, ChartPaymentDue, ChartUnlinkedCheckout, FinishChartButton, type ChartFinish } from "./ChartWorkspace";
+import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartFinishCheckout, ChartPaymentDetails, ChartPaymentDue, ChartUnlinkedCheckout, FinishChartButton, VisitStateStrip, type ChartFinish } from "./ChartWorkspace";
 import { paymentDueSummary, visitStates } from "./visit-states";
 import { FocusActionRow } from "./FocusActionRow";
 import { chartCheckoutEntry, chartPaymentBadge } from "./chart-checkout-entry";
@@ -573,9 +573,7 @@ export default async function SessionDetailPage({
             <ChartingViewToggle />
           </div>
           <div className={`${styles.status} flex flex-wrap items-center gap-3`}>
-            {states.appointment && <span className={styles.badgeGroup} data-testid="header-appointment-state"><small>Appointment</small><span className={styles.badge}>{states.appointment.label}</span></span>}
-            <span className={`${styles.badgeGroup} ${styles.chartingBadge}`}><small>Charting</small><span className={styles.badge}>{chartingLabel(finishState.charting)}</span></span>
-            {paymentBadge && <span className={styles.badgeGroup}><small>Payment</small><span className={styles.badge}>{paymentBadge}</span></span>}
+            <VisitStateStrip states={states} placement="header" />
             <ChartCheckoutButton />
           </div>
           <div className={styles.started}>

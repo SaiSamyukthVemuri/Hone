@@ -164,18 +164,19 @@ export function FinishChartButton({ finish, view }: { finish: ChartFinish; view:
   );
 }
 
-export function VisitStateStrip({ states }: { states: VisitStates }) {
+export function VisitStateStrip({ states, placement = "bar" }: { states: VisitStates; placement?: "header" | "bar" }) {
   const items = [
     ["appointment", "Appointment", states.appointment],
     ["chart", "Chart", states.chart],
     ["payment", "Payment", states.payment],
   ] as const;
+  const header = placement === "header";
   return (
-    <ul className={styles.visitStates} data-testid="visit-states">
+    <ul className={header ? styles.headerStates : styles.visitStates} data-testid={header ? "header-states" : "visit-states"}>
       {items.map(([key, name, state]) => state && (
-        <li key={key} data-testid={`visit-state-${key}`} data-done={state.done}>
+        <li key={key} className={header ? styles.badgeGroup : undefined} data-testid={`${header ? "header-state" : "visit-state"}-${key}`} data-done={state.done}>
           <small>{name}</small>
-          <span>{state.done ? "✓ " : ""}{state.label}</span>
+          <span className={header ? styles.badge : undefined}>{state.done ? "✓ " : ""}{state.label}</span>
         </li>
       ))}
     </ul>
