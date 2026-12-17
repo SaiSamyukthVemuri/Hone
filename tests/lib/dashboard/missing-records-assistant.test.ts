@@ -277,8 +277,8 @@ describe("dashboard wiring (source pins)", () => {
   // Its items now flow through the ONE normalized To-do model and render in
   // the single To-do list. The loader and the item contract are unchanged, so
   // these pins moved to the surfaces that actually carry them.
-  const LIST = readFileSync(
-    join(process.cwd(), "app/(app)/dashboard/todo-list.tsx"),
+  const PANEL = readFileSync(
+    join(process.cwd(), "app/(app)/dashboard/needs-attention-panel.tsx"),
     "utf8",
   );
   const MODEL = readFileSync(
@@ -304,20 +304,11 @@ describe("dashboard wiring (source pins)", () => {
     }
   });
 
-  // The invariant is that the list performs no MUTATION and no I/O: every row's
-  // action is a real link, and the list never submits a form, invokes a server
-  // action, or fetches. DASH-TRUTH-02 adds one purely presentational disclosure
-  // toggle (show/hide already-loaded rows), which mutates nothing and is
-  // explicitly permitted — so the check now targets the real hazards.
-  it("the unified list stays link-only for ACTIONS (no form, no server action, no fetch)", () => {
-    expect(LIST).not.toMatch(/<form|action=|fetch\(/);
-    // each row action is still a Link, never a button
-    const rowAction = LIST.slice(LIST.indexOf("{item.action.label}") - 800, LIST.indexOf("{item.action.label}"));
-    expect(rowAction).toMatch(/<PendingLink\b/);
-    // the only interactive control is the disclosure toggle
-    const buttons = LIST.match(/<button/g) ?? [];
-    expect(buttons).toHaveLength(1);
-    expect(LIST).toMatch(/data-testid="todo-disclosure-toggle"/);
+  it("each row's action in the live panel is a link (no form, no fetch)", () => {
+    expect(PANEL).not.toMatch(/<form|action=|fetch\(/);
+    const at = PANEL.indexOf("{item.action.label}");
+    expect(at).toBeGreaterThan(0);
+    expect(PANEL.slice(at - 300, at)).toMatch(/<PendingLink\b/);
   });
 });
 
