@@ -70,8 +70,18 @@ describe("0524 recurring break extension and closures", () => {
   it("keeps the occurrence at the rule's range: nothing writes a trimmed time into the occurrence", () => {
     const inserts = [...UP.matchAll(/insert into public\.studio_recurring_break_occurrences[\s\S]*?values\s*\(([\s\S]*?)\)/g)].map((m) => m[1]);
     expect(inserts.length).toBeGreaterThan(0);
-    for (const v of inserts) expect(v).toContain("v_starts_at, v_ends_at");
+    for (const v of inserts) expect(v.trim().endsWith("v_iter, v_starts_at, v_ends_at")).toBe(true);
     expect(UP).not.toMatch(/update public\.studio_recurring_break_occurrences/);
+  });
+
+  it("regrows a released booking's break copies through the one writer, on the booking's old resource", () => {
+    const appt = lastBody(UP, "sync_appointment_to_calendar_reservation");
+    expect(appt).toContain("perform public.write_break_reservations(r.id, v_old_rk);");
+    expect(appt).not.toMatch(/acquire_studio_capacity_lock|for (no key )?update/);
+    expect(lastBody(UP, "rematerialize_studio_reservations")).toContain("perform public.write_break_reservations(r.id);");
+    expect(lastBody(UP, "sync_recurring_break_occurrence_to_calendar_reservation")).toContain(
+      "perform public.write_break_reservations(new.id);",
+    );
   });
 
   it("only deletes break occurrences that have not begun", () => {
