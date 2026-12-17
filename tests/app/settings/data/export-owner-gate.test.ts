@@ -308,6 +308,11 @@ vi.mock("@/lib/supabase/server", () => ({
     const filters: Record<string, unknown> = { table, columns };
     const chain = {
       eq: (key: string, value: unknown) => { filters[key] = value; return chain; },
+      in: () => chain, gt: () => chain, order: () => chain,
+      limit: async () => {
+        if (table !== "appointments" || filters.studio_id !== "studio-A" || filters.client_id !== "client-A") throw new Error("upcoming-appointment scope lost");
+        return { data: [], error: null };
+      },
       maybeSingle: async () => {
         if (table === "practitioners") {
           auditState.membershipReads.push(filters);

@@ -18,6 +18,7 @@ import { CLIENT_NAME_MAX, CLIENT_NAME_TOO_LONG } from "@/lib/clients/identity";
 import { isStaffRole } from "@/lib/clients/directory-rules";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { safeLog } from "@/lib/logging/safe-log";
+import { futureAppointmentsBlockingArchive } from "@/lib/clients/archive-guard";
 import {
   findPossibleDuplicateClient,
   type PossibleDuplicate,
@@ -323,6 +324,13 @@ export async function archiveClientAction(formData: FormData): Promise<void> {
 
   const supabase = await createClient();
   const nowIso = new Date().toISOString();
+  const upcoming = await futureAppointmentsBlockingArchive(supabase, studio.id, clientId, nowIso);
+  if (!upcoming.ok) {
+    throw new Error("Could not check this client's upcoming appointments. Nothing was archived.");
+  }
+  if (upcoming.appointments.length > 0) {
+    redirect(`/clients/${clientId}/edit?archive=blocked`);
+  }
   const { error } = await supabase
     .from("clients")
     .update({

@@ -12,14 +12,19 @@ import { LegalIdentityForm } from "@/components/legal-identity-form";
 import { createClient } from "@/lib/supabase/server";
 import { updateClientAction, unarchiveClientAction } from "../actions";
 import { ArchiveClientControl } from "./ArchiveClientControl";
+import { futureAppointmentsBlockingArchive } from "@/lib/clients/archive-guard";
+import { formatStudioDateTime } from "@/lib/clients/last-visit";
 import { UnarchiveClientForm } from "../../UnarchiveClientForm";
 
 export default async function EditClientPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ archive?: string }>;
 }) {
   const { id } = await params;
+  const archiveBlocked = (await searchParams)?.archive === "blocked";
   const { studio } = await requirePractitionerWithStudio();
   const data = await getClientById(studio.id, id);
   if (!data) notFound();
@@ -43,7 +48,11 @@ export default async function EditClientPage({
 
   const isArchived = c.archived_at != null;
 
-  const legal = await readLegalIdentity(await createClient(), id);
+  const supabase = await createClient();
+  const legal = await readLegalIdentity(supabase, id);
+  const upcoming = isArchived
+    ? null
+    : await futureAppointmentsBlockingArchive(supabase, studio.id, id, new Date().toISOString());
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-8">
@@ -119,7 +128,14 @@ export default async function EditClientPage({
               preserved and remain reachable from this page. Real
               client deletion is not supported.
             </p>
-            <ArchiveClientControl clientId={id} clientName={clientDisplayName({ name: c.name, preferred_name: preferredName })} />
+            <ArchiveClientControl clientId={id} clientName={clientDisplayName({ name: c.name, preferred_name: preferredName })}
+              upcomingCheckFailed={upcoming != null && !upcoming.ok}
+              upcomingAppointments={(upcoming?.ok ? upcoming.appointments : []).map((a) => ({
+                id: a.id,
+                label: formatStudioDateTime(a.starts_at, studio.timezone),
+              }))}
+              blockedNotice={archiveBlocked}
+            />
           </>
         )}
       </section>

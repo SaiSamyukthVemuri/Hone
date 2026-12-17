@@ -12,6 +12,10 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { g
     return member;
   }
   if (table === "audit_logs") throw new Error("Direct user-scoped audit insert is forbidden");
+  if (table === "appointments") {
+    const upcoming = { select: () => upcoming, eq: () => upcoming, in: () => upcoming, gt: () => upcoming, order: () => upcoming, limit: async () => ({ data: [], error: null }) };
+    return upcoming;
+  }
   const query = {
     select: () => query,
     eq: (key: string, value: unknown) => { h.filters.push([key, value]); return query; },
