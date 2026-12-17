@@ -50,6 +50,7 @@ const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
   ["lib/billing/payment-receipt-view.ts", 2, "helper"],
   ["lib/clients/identity.ts", 2, "helper"],
   ["lib/finance/statement-csv.ts", 1, "fine"],
+  ["lib/intake/booking-prefill.ts", 1, "fine"],
   ["lib/clients/name-search.ts", 2, "fine"],
   ["lib/clinical-records/insurer-field-gaps.ts", 1, "fine"],
   ["lib/email/send-appointment.ts", 3, "fine"],
@@ -64,7 +65,8 @@ const UNRENDERED_EVIDENCE: Record<string, string> = {
   "app/(app)/calendar/postcare-auto-send.ts": "tests/app/calendar/calendar-communication-preview-name.test.ts (the postcare email renders no client name; the send is pinned to the stored name so preview and send agree)",
 };
 const FINE_REASON: Record<string, string> = {
-  "app/book/[slug]/visit/finish/page.tsx": "reads the stored name only for the existing signature field placeholder. The booking shell shows the shared display name and the signature still requires the name the client types.",
+  "app/book/[slug]/visit/finish/page.tsx": "reads the stored name once: as the signature field placeholder (the signature still requires the name the client types) and as the booking contact handed to lib/intake/booking-prefill.ts. The booking shell shows the shared display name.",
+  "lib/intake/booking-prefill.ts": "fills a blank intake \"Full legal name\" answer with the full name the client typed on the booking page moments earlier (stored as the client's name), so they are not asked twice; the field stays visible and editable. The preferred name would be the wrong value for a legal-name answer.",
   "lib/billing/manual-fee-card-view.ts": "renders client.name from the eligibility summary, which lib/billing/manual-fee-eligibility.ts now fills with clientDisplayName (preferred, else stored)",
   "app/(app)/financials/statements/statement-print-view.tsx": "renders document.client.name, which the statement document model has already resolved to the display name; the view reads no stored name field itself. The page title is the fixed words \"Client statement\", so the name now appears only through that one resolved value",
   "lib/finance/statement-csv.ts": "writes document.client.name (the model's resolved display name) into the header block only; the file reads no stored name field itself",
@@ -165,6 +167,7 @@ describe("statuses are true of the files they are attached to", () => {
       "lib/clients/legal-identity.ts",
       "lib/clients/name-search.ts",
       "lib/clients/print-identity.ts",
+      "lib/intake/booking-prefill.ts",
       "lib/intake/questions.ts",
     ]);
     const readers: string[] = [];

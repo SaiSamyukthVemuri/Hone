@@ -99,7 +99,7 @@ export default async function FinishPage({
   }
   const prefill = intake?.ok
     ? prefillIntakeFromBooking(intake.initialResponses, {
-      name: client?.name ?? null, email: client?.email ?? null, pendingEmail: client?.pending_email ?? null, phone: client?.phone ?? null,
+      name: signaturePlaceholder || null, email: client?.email ?? null, pendingEmail: client?.pending_email ?? null, phone: client?.phone ?? null,
     }, { firstBooking })
     : null;
   if (intake?.ok && prefill) intake = { ...intake, initialResponses: prefill.responses };
