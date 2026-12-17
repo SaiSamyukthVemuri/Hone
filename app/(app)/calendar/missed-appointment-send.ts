@@ -17,6 +17,7 @@ export type MissedEmailOutcome =
   | "threw";
 
 // Constraint: at most one missed-appointment email per appointment, ever; a re-mark after undo never resends.
+// Security: the caller passes the service-role client it already holds; this module never creates one.
 export function shouldSendMissedEmail(a: {
   flagOn: boolean;
   studioSetting: boolean | null | undefined;
@@ -42,11 +43,11 @@ function logOutcome(appointmentId: string, outcome: MissedEmailOutcome): MissedE
 }
 
 export async function sendMissedAppointmentEmailOnMark(
+  admin: SupabaseClient,
   appointmentId: string,
   studioId: string,
   deps?: {
     env?: Record<string, string | undefined>;
-    admin?: SupabaseClient;
     send?: typeof sendNoShowFollowupToClient;
     record?: typeof recordEmailAttempt;
     origin?: string;
@@ -55,11 +56,6 @@ export async function sendMissedAppointmentEmailOnMark(
   const env = deps?.env ?? process.env;
   if (!noShowEmailFlagOn(env)) return logOutcome(appointmentId, "skipped_flag");
   try {
-    let admin = deps?.admin;
-    if (!admin) {
-      const { createAdminClient } = await import("@/lib/supabase/admin-server");
-      admin = createAdminClient();
-    }
     const { data: appt, error } = await admin
       .from("appointments")
       .select("id, status, no_show_email_sent_at, client:clients(name, email), studio:studios(id, name, slug, owner_email, postcare_contact_email, send_no_show_followup, studio_managed_appointments, client_cancellation_enabled, client_reschedule_enabled, client_portal_enabled)")

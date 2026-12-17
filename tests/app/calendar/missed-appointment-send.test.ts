@@ -58,7 +58,7 @@ describe("sendMissedAppointmentEmailOnMark", () => {
   it("does not touch the database or the sender while the flag is off", async () => {
     const admin = adminWith(row());
     const send = vi.fn();
-    const out = await sendMissedAppointmentEmailOnMark(APPT, STUDIO, { env: {}, admin: admin as never, send });
+    const out = await sendMissedAppointmentEmailOnMark(admin as never, APPT, STUDIO, { env: {}, send });
     expect(out).toBe("skipped_flag");
     expect(admin.from).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
@@ -68,8 +68,8 @@ describe("sendMissedAppointmentEmailOnMark", () => {
     const admin = adminWith(row());
     const send = vi.fn<(args: Record<string, unknown>) => Promise<{ ok: true }>>(async () => ({ ok: true as const }));
     const record = vi.fn(async () => {});
-    const out = await sendMissedAppointmentEmailOnMark(APPT, STUDIO, {
-      env: ON, admin: admin as never, send: send as never, record, origin: "https://app.example.test",
+    const out = await sendMissedAppointmentEmailOnMark(admin as never, APPT, STUDIO, {
+      env: ON, send: send as never, record, origin: "https://app.example.test",
     });
     expect(out).toBe("sent");
     expect(admin.query.eq).toHaveBeenCalledWith("studio_id", STUDIO);
@@ -84,8 +84,8 @@ describe("sendMissedAppointmentEmailOnMark", () => {
 
   it("never resends after a successful send, so undo and re-mark stay silent", async () => {
     const send = vi.fn();
-    const out = await sendMissedAppointmentEmailOnMark(APPT, STUDIO, {
-      env: ON, admin: adminWith(row({ no_show_email_sent_at: "2026-12-01T10:00:00Z" })) as never, send,
+    const out = await sendMissedAppointmentEmailOnMark(adminWith(row({ no_show_email_sent_at: "2026-12-01T10:00:00Z" })) as never, APPT, STUDIO, {
+      env: ON, send,
     });
     expect(out).toBe("skipped_already_sent");
     expect(send).not.toHaveBeenCalled();
@@ -94,8 +94,8 @@ describe("sendMissedAppointmentEmailOnMark", () => {
   it("records a failed send without stamping it sent", async () => {
     const admin = adminWith(row());
     const record = vi.fn(async () => {});
-    const out = await sendMissedAppointmentEmailOnMark(APPT, STUDIO, {
-      env: ON, admin: admin as never, send: vi.fn(async () => ({ ok: false as const, reason: "provider_error" })) as never, record, origin: "https://x.test",
+    const out = await sendMissedAppointmentEmailOnMark(admin as never, APPT, STUDIO, {
+      env: ON, send: vi.fn(async () => ({ ok: false as const, reason: "provider_error" })) as never, record, origin: "https://x.test",
     });
     expect(out).toBe("failed");
     expect(record).toHaveBeenCalledWith(admin, APPT, "no_show", false);
@@ -103,9 +103,8 @@ describe("sendMissedAppointmentEmailOnMark", () => {
 
   it("stays silent when the studio has not switched it on", async () => {
     const send = vi.fn();
-    const out = await sendMissedAppointmentEmailOnMark(APPT, STUDIO, {
+    const out = await sendMissedAppointmentEmailOnMark(adminWith(row({ studio: { id: STUDIO, name: "Sample Studio", slug: "s", send_no_show_followup: false } })) as never, APPT, STUDIO, {
       env: ON,
-      admin: adminWith(row({ studio: { id: STUDIO, name: "Sample Studio", slug: "s", send_no_show_followup: false } })) as never,
       send,
     });
     expect(out).toBe("skipped_setting");
@@ -114,7 +113,7 @@ describe("sendMissedAppointmentEmailOnMark", () => {
 
   it("never throws into the mark action", async () => {
     const admin = { from: () => { throw new Error("boom"); } };
-    const out = await sendMissedAppointmentEmailOnMark(APPT, STUDIO, { env: ON, admin: admin as never });
+    const out = await sendMissedAppointmentEmailOnMark(admin as never, APPT, STUDIO, { env: ON });
     expect(out).toBe("threw");
   });
 });
