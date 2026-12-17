@@ -81,6 +81,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     ],
     order: 20,
   },
+  { id: "studio-email-templates", group: "studio", label: "Email templates", href: "/settings/messages/email-templates", roles: OWNER, order: 25 },
   { id: "team", group: "studio", label: "Team", href: "/settings/team", roles: OWNER, order: 30 },
   {
     id: "booking",

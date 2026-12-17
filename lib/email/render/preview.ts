@@ -39,7 +39,7 @@ export function renderPreview(input: {
   branding?: BrandingOverrides | null;
   override?: BrandingOverrides | null;
   logoUrl?: string | null;
-}): RenderedEmail {
+}): RenderedEmail & { senderName: string } {
   const now = input.now ?? new Date();
   const scenario = input.source === "studio" ? null : sampleScenario(input.source as SampleScenarioKey, now);
   const data = scenario ? scenario.data : studioData(input.studio, now);
@@ -48,11 +48,12 @@ export function renderPreview(input: {
     global: { ...(scenario?.branding ?? {}), designKey: input.designKey, ...(input.branding ?? {}), logoUrl: input.logoUrl ?? null },
     override: input.override ?? null,
   });
-  return renderEmail({
+  const email = renderEmail({
     content: input.content ?? TEMPLATES[input.templateKey].defaultContent(),
     theme,
     data: { ...data, test: input.test },
     now,
     assetOrigin: input.assetOrigin,
   });
+  return { ...email, senderName: theme.displayName };
 }
