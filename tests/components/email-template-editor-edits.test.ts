@@ -163,4 +163,9 @@ describe("the branding save", () => {
     const frame = host.querySelector("iframe") as HTMLIFrameElement | null;
     expect(frame?.getAttribute("srcdoc") ?? host.innerHTML).toContain("This invitation expires");
   });
+
+  it("captions the preview with the sample that fits the email", () => {
+    expect(mount("waitlist_invitation").textContent).toContain("Preview uses a sample waitlist client. Nothing is sent.");
+    expect(mount("appointment_reminder").textContent).toContain("Preview uses a sample booking. Nothing is sent.");
+  });
 });

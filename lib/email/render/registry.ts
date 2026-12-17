@@ -12,10 +12,24 @@ export const TEMPLATE_KEYS = [
 ] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
+export const TEMPLATE_GROUPS = ["Booking", "Waitlist", "Intake and consent", "Portal", "Payments", "Care"] as const;
+export type TemplateGroup = (typeof TEMPLATE_GROUPS)[number];
+
+const SAMPLE_PHRASE: Readonly<Record<SampleKind, string>> = {
+  booking: "a sample booking",
+  waitlist: "a sample waitlist client",
+  forms: "a sample intake form request",
+  portal: "a sample portal message",
+};
+
+export function sampleCaption(key: TemplateKey): string {
+  return `Preview uses ${SAMPLE_PHRASE[TEMPLATES[key].sample]}. Nothing is sent.`;
+}
+
 export type TemplateDefinition = {
   key: TemplateKey;
   label: string;
-  group: "Booking" | "Waitlist" | "Forms" | "Portal";
+  group: TemplateGroup;
   sample: SampleKind;
   description: string;
   trigger: string;
@@ -260,7 +274,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
     trigger: "Before an appointment while the intake form is incomplete",
     requirement: "optional",
     label: "Intake form reminder",
-    group: "Forms",
+    group: "Intake and consent",
     description: "Sent before an appointment when the client's intake form is still incomplete.",
     fields: APPOINTMENT_FIELDS,
     actions: ["completeIntake"],
@@ -283,7 +297,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
     trigger: "When staff ask a client to complete an updated intake form",
     requirement: "required",
     label: "Updated intake form request",
-    group: "Forms",
+    group: "Intake and consent",
     description: "Sent when you ask a client to complete an updated intake form.",
     fields: STUDIO_FIELDS,
     actions: ["completeIntake"],

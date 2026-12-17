@@ -104,7 +104,7 @@ describe("Settings > Messages > Email templates", () => {
     expect(store.loadTemplateState).toHaveBeenCalledWith("s-1", "appointment_missed");
     expect(html).toContain("Hone doesn&#x27;t send it yet");
     expect(html).toContain('<label for="email-template-picker"');
-    for (const g of ["Booking", "Waitlist", "Forms", "Portal"]) expect(html).toContain(`<optgroup label="${g}">`);
+    for (const g of ["Booking", "Waitlist", "Intake and consent", "Portal"]) expect(html).toContain(`<optgroup label="${g}">`);
     expect(html).toMatch(/<option value="appointment_missed" selected="">Missed appointment<\/option>/);
   });
 
