@@ -128,8 +128,9 @@ export async function requestConsentSignatures(
   let forms: NeedForm[];
   let intake: Record<string, unknown> | null;
   try {
+    // Constraint: read every column; a self-service switch column may not exist yet (missing = default).
     studio = one(await admin.from("studios")
-      .select("id, name, slug, timezone, owner_email, postcare_contact_email, client_portal_enabled, client_cancellation_enabled, client_reschedule_enabled, studio_managed_appointments")
+      .select("*")
       .eq("id", studioId).maybeSingle());
     client = one(await admin.from("clients").select("id, email, archived_at")
       .eq("studio_id", studioId).eq("id", clientId).maybeSingle());

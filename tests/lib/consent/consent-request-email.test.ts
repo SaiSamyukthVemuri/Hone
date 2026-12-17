@@ -231,6 +231,7 @@ describe("ask a client to sign their consent forms", () => {
     expect(inForm?.[2]).not.toContain("card_authorization");
     expect(fake.selects.consent_form_templates.join(",")).not.toMatch(/body/);
     expect(fake.selects.client_consent_signatures.join(",")).not.toMatch(/body|signature_name/);
+    expect(fake.selects.studios).toEqual(["*"]);
   });
 
   it("fails closed when the forms or the signatures cannot be read", async () => {
