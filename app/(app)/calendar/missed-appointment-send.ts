@@ -1,3 +1,4 @@
+import { clientCommunicationName } from "@/lib/clients/identity";
 import { recordEmailAttempt, sendNoShowFollowupToClient } from "@/lib/email/send-appointment";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { noShowEmailFlagOn } from "@/lib/email/no-show-email-flag";
@@ -58,12 +59,12 @@ export async function sendMissedAppointmentEmailOnMark(
   try {
     const { data: appt, error } = await admin
       .from("appointments")
-      .select("id, status, no_show_email_sent_at, client:clients(name, email), studio:studios(id, name, slug, owner_email, postcare_contact_email, send_no_show_followup, studio_managed_appointments, client_cancellation_enabled, client_reschedule_enabled, client_portal_enabled)")
+      .select("id, status, no_show_email_sent_at, client:clients(name, preferred_name, email), studio:studios(id, name, slug, owner_email, postcare_contact_email, send_no_show_followup, studio_managed_appointments, client_cancellation_enabled, client_reschedule_enabled, client_portal_enabled)")
       .eq("id", appointmentId)
       .eq("studio_id", studioId)
       .maybeSingle();
     if (error || !appt) return logOutcome(appointmentId, "load_error");
-    const client = pickOne(appt.client as unknown as { name: string | null; email: string | null } | null);
+    const client = pickOne(appt.client as unknown as { name: string | null; preferred_name: string | null; email: string | null } | null);
     const studio = pickOne(appt.studio as unknown as Studio | null);
     if (!studio) return logOutcome(appointmentId, "load_error");
 
@@ -78,7 +79,7 @@ export async function sendMissedAppointmentEmailOnMark(
 
     const result = await (deps?.send ?? sendNoShowFollowupToClient)({
       appointmentId,
-      clientName: client?.name ?? "",
+      clientName: client ? clientCommunicationName(client) : "",
       clientEmail: client!.email as string,
       studio,
       rebookUrl: `${deps?.origin ?? getRequiredAppOrigin()}/book/${studio.slug}`,

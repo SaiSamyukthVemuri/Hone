@@ -9,6 +9,8 @@ import { resolveTimeFormat, type TimeFormat } from "@/lib/booking/tz";
 import { isServiceColorKey } from "@/lib/calendar/service-colors";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { KNOWN_MODALITIES, type Service } from "@/lib/types/database";
+
+type ServiceRow = Service & { postcare_aftercare_text?: string | null; postcare_auto_send?: boolean | null };
 import { createServiceAction, toggleServiceActiveAction, updateServiceAction } from "./actions";
 import { CalendarColorField, DurationField, ServiceVisibilityForm } from "./ServiceFormControls";
 import { AFTERCARE_TEXT_MAX, serviceAftercareChoice } from "@/lib/postcare/visit-aftercare";
@@ -55,7 +57,7 @@ export default async function ServicesSettingsPage() {
 }
 
 function ServiceForm({ service, calendarColorAvailable, timeFormat, studioAutoSend = false }: {
-  service?: Service;
+  service?: ServiceRow;
   calendarColorAvailable: boolean;
   timeFormat: TimeFormat;
   studioAutoSend?: boolean;
@@ -140,7 +142,7 @@ function ServiceForm({ service, calendarColorAvailable, timeFormat, studioAutoSe
   );
 }
 
-function ServiceAftercareFields({ service, studioAutoSend }: { service: Service; studioAutoSend: boolean }) {
+function ServiceAftercareFields({ service, studioAutoSend }: { service: ServiceRow; studioAutoSend: boolean }) {
   return (
     <fieldset className="min-w-0 space-y-4 border-t border-line pt-4">
       <legend><SectionLabel size="caption">Aftercare email</SectionLabel></legend>
