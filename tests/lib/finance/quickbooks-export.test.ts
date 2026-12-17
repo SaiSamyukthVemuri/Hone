@@ -260,3 +260,17 @@ describe("PD-P17-02: a transaction-date export beside the visit-date one", () =>
     expect(name(range, "transaction")).toBe("quickbooks-payments-by-transaction-date-2026-12-01-to-2026-12-31.csv");
   });
 });
+
+describe("PD-P17-02: only money that becomes a row needs a recorded time", () => {
+  it("a waived amount or a still-owes note with no time does not block the transaction-date export", () => {
+    const statement = buildStatement({
+      studioCurrency: "usd",
+      appointments: [appt("w1", "2026-11-20T15:00:00Z")],
+      cardRows: [],
+      settlementRows: [settle("w1", "paid_cash", 5000, { at: "2026-11-20T16:00:00Z" } as Partial<StatementSettlementRow>), settle("w1", "waived", 500), settle("w1", "still_owes", null)],
+      legacyFeeRows: [],
+    });
+    const rows = (quickbooksRows as unknown as (...a: unknown[]) => { localDate: string; cents: number }[])(statement, new Map([["w1", info("2026-11-20")]]), { dateBasis: "transaction", timezone: "America/Toronto" });
+    expect(rows.map((r) => [r.localDate, r.cents])).toEqual([["2026-11-20", 5000]]);
+  });
+});

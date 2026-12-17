@@ -9,7 +9,12 @@ export function quickbooksDateHint(format: QuickbooksDateFormat): string {
 }
 
 export const QUICKBOOKS_EXPORT_HINT =
-  "Every payment and refund for visits in these dates, one row each, refunds as negative amounts. Rows are dated by the visit, so the totals match Statements. Payments still settling or in another currency are left out. QuickBooks Online takes up to 1,000 rows per upload: Banking, Upload from file. Stripe's fee is not recorded in Hone, so that column is blank.";
+  "One row per payment and refund, refunds as negative amounts. Payments still settling or in another currency are left out. QuickBooks Online takes up to 1,000 rows per upload: Banking, Upload from file. Stripe's fee is not recorded in Hone, so that column is blank.";
+
+export const QUICKBOOKS_DATE_BASIS_OPTIONS = [
+  { value: "visit", label: "Visit date", hint: "Payments and refunds for visits in these dates, dated by the visit. Totals match Statements." },
+  { value: "transaction", label: "Transaction date", hint: "Payments and refunds made in these dates, dated by the day they were recorded. A December refund for a November visit is in December." },
+] as const;
 
 const INPUT = cx("rounded-lg border border-line-strong bg-white px-3 text-sm text-fg", CONTROL_MIN_TOUCH, FOCUS_RING);
 const BUTTON = cx("inline-flex items-center rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-fg hover:bg-surface-sunken", CONTROL_MIN_TOUCH, FOCUS_RING);
@@ -28,6 +33,18 @@ export function QuickbooksExportForm({ studioId, startLocal, endLocalExclusive, 
           To
           <input type="date" name="to" required defaultValue={addDays(endLocalExclusive, -1)} className={INPUT} />
         </label>
+        <fieldset className="flex basis-full flex-col gap-2 text-sm text-fg">
+          <legend className="mb-1 font-medium">Date each row by</legend>
+          {QUICKBOOKS_DATE_BASIS_OPTIONS.map((o) => (
+            <label key={o.value} className={cx("flex items-start gap-2", CONTROL_MIN_TOUCH)}>
+              <input type="radio" name="basis" value={o.value} defaultChecked={o.value === "visit"} className={cx("mt-1", FOCUS_RING)} />
+              <span>
+                <span className="block">{o.label}</span>
+                <span className="block text-fg-muted">{o.hint}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
         <button type="submit" className={BUTTON}>
           Download CSV
         </button>

@@ -151,7 +151,7 @@ describe("PD-P17-02: the transaction-date export reads money by when it was reco
     await loadBasis(client, "2026-12-01", "2026-12-31", "transaction");
     expect(calls.some((c) => c.table === "appointments" && c.method === "gte" && c.args[0] === "starts_at")).toBe(false);
     const ors = calls.filter((c) => c.method === "or").map((c) => `${c.table} ${String(c.args[0])}`);
-    expect(ors.some((s) => s.startsWith("payment_refunds") && s.includes("confirmed_at.gte.2026-12-01T05:00:00.000Z"))).toBe(true);
+    expect(ors.some((s) => s.startsWith("payment_refunds") && s.includes("confirmed_at.gte.\"2026-12-01T05:00:00.000Z\""))).toBe(true);
     expect(ors.some((s) => s.startsWith("visit_external_payments") && s.includes("confirmed_at"))).toBe(true);
   });
   it("without a basis, or with the visit basis, the export is the visit-date one", async () => {

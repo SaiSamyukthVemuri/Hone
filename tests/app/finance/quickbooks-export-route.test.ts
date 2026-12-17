@@ -115,8 +115,8 @@ describe("PD-P17-02: the date basis", () => {
     const { createElement } = await import("react");
     const { QuickbooksExportForm } = await import("@/app/(app)/financials/statement/quickbooks-export-form");
     const out = renderToStaticMarkup(createElement(QuickbooksExportForm, { studioId: studio.id, startLocal: "2026-04-01", endLocalExclusive: "2026-05-01", dateFormat: "MM/DD/YYYY" }));
-    expect(out).toMatch(/<input type="radio" name="basis" value="visit" checked=""/);
-    expect(out).toMatch(/<input type="radio" name="basis" value="transaction"/);
+    const radios = (out.match(/<input type="radio"[^>]*>/g) ?? []).map((t) => ({ name: /name="([^"]*)"/.exec(t)?.[1], value: /value="([^"]*)"/.exec(t)?.[1], checked: /\bchecked=""/.test(t) }));
+    expect(radios).toEqual([{ name: "basis", value: "visit", checked: true }, { name: "basis", value: "transaction", checked: false }]);
     expect(out).toContain("Visit date");
     expect(out).toContain("Transaction date");
   });
