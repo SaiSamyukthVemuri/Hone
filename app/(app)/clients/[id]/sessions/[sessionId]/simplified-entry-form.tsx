@@ -31,6 +31,7 @@ import { useReportVisitDraft, useVisitMachineContext, visitMachineLine } from "@
 import { useChartingView } from "@/components/charting-view-context";
 import { savedBlockMachineLabel } from "@/lib/machines/block-machine-label";
 import { SectionLabel } from "@/components/ui/section-label";
+import { ChartLeaveGuard } from "@/components/charting-leave-guard";
 
 type Props = {
   block: SessionBlock;
@@ -85,10 +86,11 @@ export function SimplifiedEntryForm({
   const hasMachine = Boolean(block.studio_machine_id || block.machine_profile_id);
   const machineCtx = useVisitMachineContext(isNewView && hasMachine ? { clientId, sessionId, blockId: block.id } : null);
   const machineLabel = useMemo(() => (machineCtx ? savedBlockMachineLabel(block, machineCtx) : null), [machineCtx, block]);
+  const unsaved = JSON.stringify(draft) !== JSON.stringify(emptyDraft());
   useReportVisitDraft(`pass:${block.id}`, {
     machine: visitMachineLine(machineLabel, block.machine_frequency),
     draftAreas: [],
-    unsaved: JSON.stringify(draft) !== JSON.stringify(emptyDraft()),
+    unsaved,
     attention: error !== null || recovery !== null,
     activity: JSON.stringify(draft),
   });
@@ -201,6 +203,7 @@ export function SimplifiedEntryForm({
       data-testid="add-pass-form"
       className="flex flex-col gap-4 rounded-md border border-dashed border-neutral-300 bg-neutral-50 p-4 dark:border-neutral-700 dark:bg-neutral-900/50"
     >
+      <ChartLeaveGuard dirty={unsaved} />
       <div className="flex items-center justify-between">
         <h4 className="text-sm font-medium">Add another pass</h4>
       </div>
