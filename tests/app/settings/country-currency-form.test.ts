@@ -42,6 +42,10 @@ async function submit() {
   });
 }
 const button = () => host!.querySelector<HTMLButtonElement>("button[type=submit]")!;
+const named = (label: string) => [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+async function openChange() {
+  await act(async () => named("Change")!.click());
+}
 
 beforeEach(() => {
   h.result = { ok: true, saved: { country: "CA", currency: "cad" } };
@@ -91,9 +95,12 @@ describe("CountryCurrencyForm", () => {
     expect(h.refreshed).toBe(1);
   });
 
-  it("shows the saved pair, sends it as the expected country, and allows a change only to the other country", async () => {
+  it("shows the saved pair as a summary, and the form only after Change", async () => {
     mount({ saved: { country: "CA", currency: "cad" }, hasPrices: false, blocked: null });
-    expect(host!.querySelector("[data-testid=country-currency-saved]")!.textContent).toBe("Saved: Canada · Canadian dollars (CAD)");
+    expect(host!.querySelector("[data-testid=country-currency-saved]")!.textContent).toContain("Country: Canada · Currency: CAD");
+    expect(host!.querySelector("form")).toBeNull();
+    await openChange();
+    expect(named("Change")).toBeUndefined();
     expect([...host!.querySelector("select")!.options].map((o) => o.value)).toEqual(["CA", "US"]);
     expect(button().textContent).toBe("Change country");
     expect(button().disabled).toBe(true);
@@ -102,15 +109,34 @@ describe("CountryCurrencyForm", () => {
     expect(h.posted[0]).toMatchObject({ expected_country: "CA", country: "US" });
   });
 
-  it("shows why the country is locked instead of a form once money or Stripe exists", () => {
-    mount({ saved: { country: "US", currency: "usd" }, hasPrices: true, blocked: "payment_history" });
+  it("Cancel closes the form without saving", async () => {
+    mount({ saved: { country: "CA", currency: "cad" }, hasPrices: true, blocked: null });
+    await openChange();
+    await choose("US");
+    await act(async () => named("Cancel")!.click());
     expect(host!.querySelector("form")).toBeNull();
+    expect(h.posted).toEqual([]);
+  });
+
+  it("keeps the price confirmation when the owner changes a saved country", async () => {
+    mount({ saved: { country: "CA", currency: "cad" }, hasPrices: true, blocked: null });
+    await openChange();
+    await choose("US");
+    expect(host!.querySelector<HTMLInputElement>("[name=prices_confirmed]")!.required).toBe(true);
+  });
+
+  it("shows why the country is locked instead of a Change button once money or Stripe exists", () => {
+    mount({ saved: { country: "US", currency: "usd" }, hasPrices: true, blocked: "payment_history" });
+    expect(host!.querySelector("[data-testid=country-currency-saved]")!.textContent).toContain("Country: United States · Currency: USD");
+    expect(host!.querySelector("form")).toBeNull();
+    expect(named("Change")).toBeUndefined();
     expect(host!.querySelector("[data-testid=country-currency-locked]")!.textContent).toContain("already has payments recorded");
   });
 
   it("shows a refusal with a link to the step that fixes it", async () => {
     h.result = { ok: false, error: "Turn off tax collection before you change the country.", fix: "taxes" };
     mount({ saved: { country: "CA", currency: "cad" }, hasPrices: false, blocked: null });
+    await openChange();
     await choose("US");
     await submit();
     const alert = host!.querySelector("[role=alert]")!;

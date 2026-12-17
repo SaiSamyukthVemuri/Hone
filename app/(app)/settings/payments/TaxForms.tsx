@@ -1,13 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
 import type { TaxCardRow } from "@/lib/billing/tax/settings-card";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
-import { COUNTRY_CURRENCY_PATH } from "@/lib/billing/studio-country";
-import { disableTaxCollectionAction, confirmTaxCollectionAction, createStudioTaxAction, endStudioTaxAction, setServiceTaxAction, withdrawStudioTaxAction } from "./tax-actions";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { normalizeTaxName } from "@/lib/billing/tax/setup-draft";
+import { disableTaxCollectionAction, createStudioTaxAction, endStudioTaxAction, setServiceTaxAction, withdrawStudioTaxAction } from "./tax-actions";
 
 export function NewTaxForm() {
   const router = useRouter();
@@ -35,10 +35,9 @@ export function NewTaxForm() {
         });
       }}
     >
-      <h4 className="text-sm font-medium text-fg">Add a tax</h4>
       <div className="grid gap-3 sm:grid-cols-3">
         <FieldLabel label="Name" required>
-          <input name="label" required maxLength={50} autoComplete="off" className={fieldControlClass()} />
+          <input name="label" required maxLength={50} autoComplete="off" onBlur={(e) => { e.currentTarget.value = normalizeTaxName(e.currentTarget.value); }} className={fieldControlClass()} />
         </FieldLabel>
         <FieldLabel label="Rate (%)" required>
           <input name="rate" required inputMode="decimal" autoComplete="off" className={fieldControlClass()} />
@@ -160,53 +159,42 @@ export function ServiceTaxSelect({ serviceId, name, decided, taxId, taxes }: {
   );
 }
 
-export function CollectionForm({ enabled, version, registration }: { enabled: boolean; version: number; registration: string | null }) {
-  const [pending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-  const [countryFix, setCountryFix] = useState(false);
+export function TurnOffTaxButton({ version }: { version: number }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
   return (
-    <form className="grid gap-4 rounded-lg border border-line bg-surface p-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        const data = new FormData(event.currentTarget);
-        setError(null);
-        setCountryFix(false);
-        startTransition(async () => {
-          const result = await (enabled ? disableTaxCollectionAction(data) : confirmTaxCollectionAction(data));
-          if (!result.ok) {
-            setError(result.error);
-            setCountryFix(result.fix === "country");
-          } else router.refresh();
-        });
-      }}>
-      <h3 className="font-medium">{enabled ? "Disable" : "Enable"} tax collection</h3>
-      <input type="hidden" name="version" value={version} />
-      {enabled ? (
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" name="disable" required />
-          Stop collecting tax on new sales. Existing bills, receipts and refunds keep their original tax details.
-        </label>
-      ) : (
-        <>
-      <FieldLabel label="Tax registration number (optional)">
-        <input name="registration" autoComplete="off" maxLength={50} defaultValue={registration ?? ""} className={fieldControlClass()} />
-      </FieldLabel>
-      <p className="text-sm text-fg-muted">If provided, this number appears on applicable client receipts. Rates apply by visit date. No-show and late cancellation fees are excluded.</p>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" name="responsibility" required />
-        I accept responsibility for tax registration, rates, which services are taxable, and remitting the taxes collected.
-      </label>
-        </>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-danger-fg">
-          {error}
-          {countryFix && <> <Link href={COUNTRY_CURRENCY_PATH} className="font-medium underline underline-offset-2">Set country &amp; currency</Link></>}
-        </p>
-      )}
-      <Button type="submit" disabled={pending}>{pending ? "Saving…" : enabled ? "Disable tax collection" : "Enable tax collection"}</Button>
-    </form>
+    <>
+      <Button type="button" size="sm" variant="secondary" onClick={() => { setError(null); setOpen(true); }}>
+        Turn off tax collection
+      </Button>
+      <ConfirmDialog
+        open={open}
+        title="Turn off tax collection?"
+        description="New sales won't include tax. Past bills, receipts and refunds keep their tax details."
+        confirmLabel="Turn off"
+        busyLabel="Turning off…"
+        tone="danger"
+        pending={pending}
+        error={error}
+        onCancel={() => setOpen(false)}
+        onConfirm={() => {
+          const data = new FormData();
+          data.set("version", String(version));
+          data.set("disable", "on");
+          setError(null);
+          startTransition(async () => {
+            const result = await disableTaxCollectionAction(data);
+            if (!result.ok) {
+              setError(result.error);
+              return;
+            }
+            setOpen(false);
+            router.refresh();
+          });
+        }}
+      />
+    </>
   );
 }

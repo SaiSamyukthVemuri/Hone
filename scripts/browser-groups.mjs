@@ -157,6 +157,7 @@ export const BROWSER_GROUPS = {
     specs: [
       "cancellation-fee-rules.spec.ts",
       "studio-country-currency.spec.ts",
+      "tax-setup-guided.spec.ts",
       "disabled-button-feedback.spec.ts",
       "invitation-reconciliation.spec.ts",
       "invite-only.spec.ts",
