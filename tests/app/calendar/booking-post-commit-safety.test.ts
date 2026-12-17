@@ -169,13 +169,13 @@ describe("SCH-002 internal submit advisory availability failures", () => {
   });
   it("refuses an archived client before the command and asks for reactivation (PD-P7B-03)", async () => {
     booking.clientArchived = true;
-    expect(await bookFor()).toEqual({ ok: false, code: "client_archived", error: "This client is archived. Reactivate them first." });
+    expect(await bookFor()).toEqual({ ok: false, code: "client_archived", error: "This client is archived. Unarchive them first." });
     expect(booking.rpc).not.toHaveBeenCalled();
   });
   it("maps the database's archived-client refusal (P7A02) to the same calm copy", async () => {
     booking.rpcError = { code: "P7A02" };
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    try { expect(await bookFor()).toEqual({ ok: false, code: "client_archived", error: "This client is archived. Reactivate them first." }); }
+    try { expect(await bookFor()).toEqual({ ok: false, code: "client_archived", error: "This client is archived. Unarchive them first." }); }
     finally { log.mockRestore(); }
   });
   it("keeps the generic copy for a command error that is not 23P01", async () => {

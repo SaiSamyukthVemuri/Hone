@@ -18,7 +18,7 @@ describe("archived-client booking refusal", () => {
     expect(ARCHIVED_CLIENT_BOOKING_DB_CODE).toBe("P7A02");
     expect(isArchivedClientBookingRefusal({ code: "P7A02" })).toBe(true);
     for (const e of [null, undefined, {}, { code: "P7A01" }, { code: "23514" }]) expect(isArchivedClientBookingRefusal(e)).toBe(false);
-    expect(ARCHIVED_CLIENT_BOOKING_MESSAGE).toBe("This client is archived. Reactivate them first.");
+    expect(ARCHIVED_CLIENT_BOOKING_MESSAGE).toBe("This client is archived. Unarchive them first.");
     expect(ARCHIVED_CLIENT_BOOKING_MESSAGE).not.toMatch(/—/);
   });
 
