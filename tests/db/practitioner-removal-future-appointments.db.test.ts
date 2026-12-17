@@ -255,6 +255,19 @@ describe("0527 revert_appointment_outcome: never restore a future appointment to
     expect((await apptRow(id)).practitioner_id).toBe(P(1));
   });
 
+  it("the replacement must pass the same checks as a reassign: service eligibility and working hours (Codex P2 on #2365)", async () => {
+    const id = await terminal(P(1), at("10:00"), "cancelled", true);
+    expect(await remove(P(1))).toBe("ok");
+    await adminQuery(`delete from public.service_practitioners where service_id = $1 and practitioner_id = $2`, [serviceId, P(2)]);
+    const before = await snapshot(id);
+    expect(await revert6(id, "cancelled", P(2))).toBe("not_eligible");
+    expect(await snapshot(id)).toBe(before);
+
+    const late = await terminal(P(1), at("20:00"), "cancelled");
+    expect(await revert6(late, "cancelled", P(2))).toBe("outside_availability");
+    expect((await apptRow(late)).status).toBe("cancelled");
+  });
+
   it("history is untouched: a past appointment of a removed practitioner is restored with its original attribution", async () => {
     const id = await terminal(P(1), "now() - interval '2 hours'", "completed");
     expect(await remove(P(1))).toBe("ok");
