@@ -91,10 +91,16 @@ describe("Settings > Messages > Email templates", () => {
     expect(html).toContain("Version 2: an earlier version, brought back");
     expect(html).toContain("Dec 16, 2026, 2:05 PM · Jordan Lee");
     expect(html).toContain("Dec 15, 2026, 10:30 AM · A former team member");
-    expect(html).toContain("Branding update 3");
+    expect(html).toContain("Current branding");
     expect(html).toContain("In use");
     expect(html).not.toContain("u-1");
     expect(html).not.toContain("u-gone");
+  });
+
+  it("says under the tabs what each email is for, and that missed-appointment emails are not sent yet", async () => {
+    const html = renderToStaticMarkup((await resolve(await Page({ searchParams: Promise.resolve({ template: "appointment_missed" }) }))) as ReactElement);
+    expect(store.loadTemplateState).toHaveBeenCalledWith("s-1", "appointment_missed");
+    expect(html).toContain("Hone doesn&#x27;t send it yet");
   });
 
   it("an unknown template falls back to the reminder", async () => {

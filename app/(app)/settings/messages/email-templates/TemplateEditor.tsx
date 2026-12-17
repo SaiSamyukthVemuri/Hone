@@ -583,7 +583,7 @@ export function TemplateEditor(props: {
                   {props.brandingHistory.slice(0, 5).map((b, i) => (
                     <li key={b.revision} className="flex items-center justify-between gap-3 py-2">
                       <span className="flex min-w-0 flex-col">
-                        <span className="font-medium">Branding update {b.revision}</span>
+                        <span className="font-medium">{i === 0 ? "Current branding" : "Earlier branding"}</span>
                         <span className="text-xs text-fg-muted">{b.by ? `${b.when} · ${b.by}` : b.when}</span>
                       </span>
                       {i === 0 && <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-xs text-fg-muted">In use</span>}

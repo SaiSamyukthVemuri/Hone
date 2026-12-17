@@ -7,6 +7,7 @@ const para = (...children: Inline[]): RichText => [{ type: "paragraph", children
 export const TEMPLATE_KEYS = [
   "booking_confirmation", "appointment_reminder", "appointment_rescheduled", "appointment_cancelled",
   "waitlist_invitation", "waitlist_confirmation", "intake_reminder", "intake_request", "portal_message",
+  "appointment_missed",
 ] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
@@ -97,6 +98,25 @@ function cancelledSections(): Section[] {
   ];
 }
 
+function missedSections(): Section[] {
+  return [
+    { id: "hero", kind: "hero", tag: [t("Missed appointment")], heading: [t("We missed you, "), f("client.firstName"), t(".")], details: { duration: false, practitioner: true, service: false } },
+    {
+      id: "note",
+      kind: "text",
+      title: [],
+      body: para(t("We're sorry we didn't get to see you. If something came up, we'd be glad to find you a new time.")),
+    },
+    {
+      id: "book-again",
+      kind: "bookAgain",
+      body: para(t("Choose a time that suits you.")),
+      label: [t("Book a new appointment")],
+    },
+    { id: "closing", kind: "closing" },
+  ];
+}
+
 export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   booking_confirmation: {
     key: "booking_confirmation",
@@ -151,6 +171,20 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
     defaultContent: () => ({
       subject: [t("Your appointment with "), f("studio.name"), t(" is cancelled")],
       sections: cancelledSections(),
+      footer: { contact: true },
+    }),
+  },
+  appointment_missed: {
+    key: "appointment_missed",
+    label: "Missed appointment",
+    group: "Booking",
+    description: "For a client who missed an appointment. Hone doesn't send it yet: missed-appointment emails need to be switched on first.",
+    fields: APPOINTMENT_FIELDS,
+    actions: ["bookAgain", "managePreferences"],
+    removableSections: ["text", "closing", "bookAgain"],
+    defaultContent: () => ({
+      subject: [t("We missed you at "), f("studio.name")],
+      sections: missedSections(),
       footer: { contact: true },
     }),
   },

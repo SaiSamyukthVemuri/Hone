@@ -62,6 +62,7 @@ export default async function EmailTemplatesPage({ searchParams }: { searchParam
           </Link>
         ))}
       </nav>
+      <p className="-mt-5 text-sm text-fg-muted">{TEMPLATES[templateKey].description}</p>
 
       <TemplateEditor
         key={`${templateKey}:${state.draftVersion}:${state.publishedVersion}:${branding.revision}`}
