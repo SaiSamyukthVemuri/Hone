@@ -18,8 +18,8 @@ export type PortalReceiptResult =
   | { ok: false; reason: "not_found" | "not_live" | "read_failed" };
 
 
-function readFailed(event: string, error: unknown) {
-  console.error(JSON.stringify({ event, code: dbErrorCode(error) }));
+function readFailed(event: string, code: string) {
+  console.error(JSON.stringify({ event, code }));
   return null;
 }
 
@@ -30,7 +30,7 @@ export async function listPortalReceipts(session: PortalReceiptSession): Promise
   const { data, error } = await createAdminClient().rpc("list_client_payment_receipts", {
     p_studio_id: session.studioId, p_client_id: session.clientId,
   });
-  if (error) return readFailed("portal_receipts_read_failed", error);
+  if (error) return readFailed("portal_receipts_read_failed", dbErrorCode(error));
   const live = inferStripeLivemode();
   const rows: PortalReceiptRow[] = [];
   for (const row of (data ?? []) as ListRow[]) {
