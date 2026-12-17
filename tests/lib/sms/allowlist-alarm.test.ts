@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 // The real allowlist runs here: the alarm is about a studio the list leaves out.
 vi.unmock("@/lib/sms/studio-allowlist");
+vi.unmock("@/lib/sms/allowlist-alarm");
 
 type Row = Record<string, unknown>;
 const db: { sms_outbound_messages: Row[]; ops_alerts: Row[]; failRead: boolean } = { sms_outbound_messages: [], ops_alerts: [], failRead: false };

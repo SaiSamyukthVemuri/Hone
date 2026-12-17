@@ -46,13 +46,13 @@ describe("every sendSmsSafely caller sends only from the sender the resolver app
     const readers = (pattern: RegExp) =>
       [...walk("app"), ...walk("lib"), ...walk("components")].filter((f) => pattern.test(read(f))).sort();
     expect(readers(/\bcurrentSmsSender\s*\(/)).toEqual([path.join("lib", "sms", "consent-ledger.ts"), path.join("lib", "sms", "studio-sender.ts")]);
-    expect(readers(/TWILIO_FROM_NUMBER/)).toEqual([path.join("lib", "sms", "consent-ledger.ts")]);
+    expect(readers(/TWILIO_FROM_NUMBER/)).toEqual([path.join("lib", "sms", "consent-ledger.ts"), path.join("lib", "sms", "studio-sender.ts")]);
     for (const f of [...CALLERS, "lib/sms/consent-gate.ts"]) {
       expect(read(f), f).not.toContain("studioMaySendSms");
       expect(read(f), f).not.toContain("sharedSenderPermission");
     }
     expect(readers(/\bsharedSenderPermission\s*\(/)).toEqual(
-      [path.join("lib", "sms", "studio-allowlist.ts"), path.join("lib", "sms", "studio-sender.ts"), path.join("lib", "waitlist", "mobile-verification-flow.ts")].sort(),
+      [path.join("lib", "sms", "allowlist-alarm.ts"), path.join("lib", "sms", "studio-allowlist.ts"), path.join("lib", "sms", "studio-sender.ts"), path.join("lib", "waitlist", "mobile-verification-flow.ts")].sort(),
     );
     expect(read("tests/setup/sms-studio-allowlist-open.ts")).not.toContain("sharedSenderPermission");
     const resolver = read("lib/sms/studio-sender.ts");
