@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0542_clinical_correction_history.sql",
+    "sha256": "8e1f0dd27432b43fd78c288abf461a6c770f7208786a1ec4f81151f0b4a09bbd"
   },
   "public": {
     "tables": [
@@ -229,6 +229,7 @@
       "begin_appointment_email_message",
       "begin_appointment_sms_message",
       "begin_waitlist_invitation_proof",
+      "block_area_set",
       "block_holds_legacy_readings",
       "build_session_snapshot",
       "bump_appointment_sync_version",
@@ -552,6 +553,7 @@
       "reconcile_setup_intent_succeeded",
       "record_adjusted_appointment_settlement",
       "record_appointment_settlement",
+      "record_block_area_set_change",
       "record_block_machine_identity",
       "record_calendar_sync_result",
       "record_client_archive_audit_governed",
