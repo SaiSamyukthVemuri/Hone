@@ -163,3 +163,39 @@ describe("emails Hone owns stay off the resolver", () => {
     }
   });
 });
+
+describe("published templates carry the real facts of each path", () => {
+  const ADDRESS = "1 Sample Street, Toronto, ON";
+  function publishWith(key: Key, body: string, fields: string[]) {
+    publish(key, "Owner wording");
+    const content = { ...TEMPLATES[key].defaultContent(), subject: [{ type: "text" as const, text: "Owner wording" }] };
+    const [hero, ...rest] = content.sections;
+    content.sections = [hero, { id: "facts", kind: "text", title: [], body: [{ type: "paragraph", children: [{ type: "text", text: body }, ...fields.map((f) => ({ type: "field" as const, key: f as never }))] }] }, ...rest];
+    state.tables.studio_email_template_versions[0].content = content;
+  }
+
+  it("keeps a booking-page-only address out of cancellation and portal emails", async () => {
+    const hidden = { ...(studio as object), address_visibility: "booking_page" } as never;
+    publishWith("appointment_cancelled", "Address: ", ["studio.address"]);
+    await appt.sendCancellationEmail({ to: "client@harness.local", recipientName: "Jordan", clientName: "Jordan Sample", studio: hidden, serviceName: "Electrolysis", durationMinutes: 60, startsAt: start, actorName: "Avery", actorRole: "owner", reason: null, isClient: true, appointmentId: APPT_ID });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).not.toContain(ADDRESS);
+    publishWith("portal_message", "Address: ", ["studio.address"]);
+    const portal = await portalMessageEmail({ ...(hidden as object), id: STUDIO_ID } as never, PORTAL);
+    expect(portal.subject.startsWith("Owner wording")).toBe(true);
+    expect(portal.text).not.toContain(ADDRESS);
+  });
+
+  it("an intake reminder states the real end time and length", async () => {
+    publishWith("intake_reminder", "Length: ", ["appointment.duration"]);
+    await appt.sendIntakeReminderToClient({ studioId: STUDIO_ID, kind: "24h", clientEmail: "client@harness.local", studioName: "Sample Studio", startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery", timezone: "America/Toronto", intakeUrl: INTAKE, appointmentId: APPT_ID });
+    expect(last().text).toMatch(/Length: (60 minutes|1 hour)/);
+    expect(last().text).not.toContain("0 minutes");
+  });
+
+  it("a missed-appointment email can name the appointment it is about", async () => {
+    publishWith("appointment_missed", "You missed: ", ["appointment.service"]);
+    await appt.sendNoShowFollowupToClient({ clientName: "Jordan Sample", clientEmail: "client@harness.local", studio, rebookUrl: `${ORIGIN}/book/sample-studio`, appointmentId: APPT_ID, appointment: { startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery" } });
+    expect(last().text).toContain("You missed: Electrolysis");
+  });
+});
