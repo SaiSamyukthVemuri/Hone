@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { RETURN_TO_COOKIE, returnToDestination } from "@/lib/auth/return-to";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import {
+  checkoutAllowedFor,
   isSelfServeCheckoutEnabled,
   parsePlanKey,
 } from "@/lib/subscriptions/plans";
@@ -23,8 +24,12 @@ export async function startOwnerSignIn(
 ): Promise<Result> {
   const plan = parsePlanKey(planInput);
   const returning = planInput === "signin";
-  if ((!plan && !returning) || !isSelfServeCheckoutEnabled(process.env))
-    return unavailable;
+  // Security: Google needs public signup; a typed email must be admitted before any code is sent.
+  const admitted =
+    emailInput === undefined
+      ? isSelfServeCheckoutEnabled(process.env)
+      : checkoutAllowedFor(process.env, emailInput);
+  if ((!plan && !returning) || !admitted) return unavailable;
   const next = returning ? "/dashboard" : "/no-access?plan=" + plan;
   try {
     const origin = getRequiredAppOrigin();
@@ -63,7 +68,7 @@ export async function confirmOwnerCode(
 ): Promise<Result> {
   const plan = parsePlanKey(planInput);
   const returning = planInput === "signin";
-  if ((!plan && !returning) || !isSelfServeCheckoutEnabled(process.env))
+  if ((!plan && !returning) || !checkoutAllowedFor(process.env, emailInput))
     return unavailable;
   const planned = returning ? "/dashboard" : "/no-access?plan=" + plan;
   const email = emailInput.trim().toLowerCase();

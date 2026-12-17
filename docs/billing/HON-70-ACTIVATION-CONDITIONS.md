@@ -7,6 +7,35 @@ separate decision from activation.
 
 Where the flag is defined: `isSelfServeCheckoutEnabled` in `lib/subscriptions/plans.ts`.
 
+## Controlled live acceptance: `HONE_BILLING_ACCEPTANCE_EMAILS`
+
+This lets only the named buyers buy a subscription while the public flag stays off. It is defined in
+`lib/subscriptions/plans.ts`.
+
+* **Format.** A comma-separated list of emails. Each entry is trimmed and lowercased, empty segments
+  are skipped, and duplicates count once. Matching is exact: no wildcards and no plus-tag stripping.
+* **Fail-closed.** If the list is unset or empty, no one is admitted. One malformed entry voids the
+  whole list, so a typo never widens access. On a Vercel deployment other than Production (for
+  example a Preview) the list is ignored.
+* **`billingRuntimeEnabled`** is true when the flag is `true` or the list is non-empty. It gates:
+  * the billing webhook and both subscription crons;
+  * owner billing settings, the billing notice and the team seat limits;
+  * whether `/signup` renders at all.
+* **`checkoutAllowedFor(email)`** is true when the flag is `true` or the email is on the list. It is
+  checked:
+  * on the typed email before any sign-in code is sent;
+  * on the session email at `/no-access`;
+  * on the verified session email before the signup claim and the Stripe checkout.
+
+  Google sign-in at `/signup` still needs the public flag.
+* **What an unlisted buyer sees.** A signed-in unlisted user gets the same 404 at `/signup` as today,
+  and today's invite-only page at `/no-access`. A signed-out visitor sees the email form while the list
+  is set. An unlisted email gets the same generic "Sign-in is unavailable" answer as with the flag
+  off, and no code is sent.
+* **Public pages.** `/pricing`, the home page, the site header and the login layout read only the
+  public flag, so they stay off.
+* **Kill switch.** Unset or empty the list and redeploy. Everything returns to the off state.
+
 **Paid signup stays OFF until migration 0413 is applied** (HON-84, #1955). A paid studio's announcement is the
 one internal signup email per new studio, and 0413's `studio_signup_alerts` record is what keeps it to one
 across the paid path and the owner-activation path. Without 0413 the paid path's call finds no record: it sends

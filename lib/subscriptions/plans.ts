@@ -53,8 +53,40 @@ export const PLAN_KEYS: readonly PlanKey[] = ["solo", "studio"];
 
 const PRICE_ID_SHAPE = /^price_[A-Za-z0-9]+$/;
 
+// Constraint: public pages read only this flag, never the acceptance list.
 export function isSelfServeCheckoutEnabled(env: SubscriptionEnv): boolean {
   return env.HONE_SELF_SERVE_CHECKOUT_ENABLED === "true";
+}
+
+const ACCEPTANCE_EMAIL =
+  /^[a-z0-9._%+-]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
+
+// Security: one malformed entry voids the whole acceptance list, so a typo never widens access.
+export function parseBillingAcceptanceEmails(raw: string | undefined): ReadonlySet<string> {
+  const emails = new Set<string>();
+  for (const part of (raw ?? "").split(",")) {
+    const email = part.trim().toLowerCase();
+    if (email === "") continue;
+    if (email.length > 254 || !ACCEPTANCE_EMAIL.test(email)) return new Set();
+    emails.add(email);
+  }
+  return emails;
+}
+
+function acceptanceEmails(env: SubscriptionEnv): ReadonlySet<string> {
+  // Security: a Vercel deployment other than Production never honours the acceptance list.
+  if (env.VERCEL_ENV !== undefined && env.VERCEL_ENV !== "production") return new Set();
+  return parseBillingAcceptanceEmails(env.HONE_BILLING_ACCEPTANCE_EMAILS);
+}
+
+export function billingRuntimeEnabled(env: SubscriptionEnv): boolean {
+  return isSelfServeCheckoutEnabled(env) || acceptanceEmails(env).size > 0;
+}
+
+export function checkoutAllowedFor(env: SubscriptionEnv, email: string | null | undefined): boolean {
+  if (isSelfServeCheckoutEnabled(env)) return true;
+  const normalized = (email ?? "").trim().toLowerCase();
+  return normalized !== "" && acceptanceEmails(env).has(normalized);
 }
 
 export function parsePlanKey(value: unknown): PlanKey | null {
