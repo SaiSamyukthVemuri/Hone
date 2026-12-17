@@ -77,8 +77,7 @@ export async function ensureIntakeForClient(params: {
   return issued;
 }
 
-// Shows the client's open intake on a page they are already on. Nothing is sent, so the staff-facing
-// send record (last sent, send count, link expiry) is left untouched.
+// Constraint: an inline view sends nothing, so the staff send record (last sent, count, expiry) is untouched.
 export async function openIntakeForInlineView(params: {
   studioId: string;
   clientId: string;
