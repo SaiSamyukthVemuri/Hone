@@ -23,7 +23,7 @@ vi.mock("@/lib/supabase/server", () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       h.calls.push({ fn, args });
       if (fn === "create_studio_tax") return { data: [{ result: "created", studio_tax_id: h.ids.shift() }], error: null };
-      return { data: h.results[fn] ?? [{ result: fn === "confirm_studio_tax_collection" ? "on" : "saved", version: 3 }], error: null };
+      return { data: h.results[fn] ?? [{ result: fn === "confirm_studio_tax_setup" ? "on" : "saved", version: 3 }], error: null };
     },
   }),
 }));
@@ -54,22 +54,21 @@ beforeEach(() => {
 });
 
 describe("enableTaxesFromSetupAction", () => {
-  it("creates the new rates, then sets each service, then turns collection on, in one confirmation", async () => {
+  it("creates the new rates, then sets every service and turns collection on in one database command", async () => {
     expect(await submit()).toEqual({ ok: true });
-    expect(h.calls.map((c) => c.fn)).toEqual([
-      "create_studio_tax",
-      "set_studio_tax_service_choice",
-      "set_studio_tax_service_choice",
-      "set_studio_tax_service_choice",
-      "confirm_studio_tax_collection",
-    ]);
+    expect(h.calls.map((c) => c.fn)).toEqual(["create_studio_tax", "confirm_studio_tax_setup"]);
     expect(h.calls[0].args).toEqual({ p_studio_id: "s1", p_label: "HST", p_rate_milli_pct: 13_000, p_effective_from: "2027-01-01", p_rate_confirmed: true });
-    expect(h.calls.slice(1, 4).map((c) => c.args)).toEqual([
-      { p_studio_id: "s1", p_service_id: "svc-1", p_choice: "named_tax", p_studio_tax_id: "t-new-1", p_pricing_mode: "exclusive" },
-      { p_studio_id: "s1", p_service_id: "svc-2", p_choice: "exempt", p_studio_tax_id: null, p_pricing_mode: null },
-      { p_studio_id: "s1", p_service_id: "svc-3", p_choice: "named_tax", p_studio_tax_id: "t-old", p_pricing_mode: "exclusive" },
-    ]);
-    expect(h.calls[4].args).toEqual({ p_studio_id: "s1", p_expected_version: 2, p_registration_number: "123456789RT0001", p_accept_responsibility: true });
+    expect(h.calls[1].args).toEqual({
+      p_studio_id: "s1",
+      p_expected_version: 2,
+      p_choices: [
+        { service_id: "svc-1", choice: "named_tax", studio_tax_id: "t-new-1" },
+        { service_id: "svc-2", choice: "exempt", studio_tax_id: null },
+        { service_id: "svc-3", choice: "named_tax", studio_tax_id: "t-old" },
+      ],
+      p_registration_number: "123456789RT0001",
+      p_accept_responsibility: true,
+    });
   });
 
   it("writes nothing when another tab already turned collection on, so a stale confirmation cannot change live service taxes", async () => {
@@ -87,7 +86,7 @@ describe("enableTaxesFromSetupAction", () => {
     expect(await submit()).toMatchObject({ ok: false });
     h.settings = { data: [], error: null };
     expect(await submit({ version: 0 })).toEqual({ ok: true });
-    expect(h.calls.map((c) => c.fn).at(-1)).toBe("confirm_studio_tax_collection");
+    expect(h.calls.map((c) => c.fn).at(-1)).toBe("confirm_studio_tax_setup");
   });
 
   it("writes nothing without the responsibility acknowledgement or the rate confirmation", async () => {
@@ -113,7 +112,7 @@ describe("enableTaxesFromSetupAction", () => {
   });
 
   it("reports the rates it created when the final confirmation is refused, so a retry reuses them", async () => {
-    h.results.confirm_studio_tax_collection = [{ result: "jurisdiction_missing", version: 2 }];
+    h.results.confirm_studio_tax_setup = [{ result: "jurisdiction_missing", version: 2 }];
     const first = await submit();
     expect(first).toEqual({
       ok: false,
@@ -124,14 +123,16 @@ describe("enableTaxesFromSetupAction", () => {
   });
 
   it("maps a stale version to a refresh prompt", async () => {
-    h.results.confirm_studio_tax_collection = [{ result: "stale", version: 5 }];
+    h.results.confirm_studio_tax_setup = [{ result: "stale", version: 5 }];
     expect(await submit()).toMatchObject({ ok: false, error: "Tax settings have changed. Refresh and review them before continuing." });
   });
 
-  it("stops at the first refused service choice and keeps collection off", async () => {
-    h.results.set_studio_tax_service_choice = [{ result: "tax_ended" }];
+  it("names a refused service choice, which the database rolled back with the whole setup", async () => {
+    h.results.confirm_studio_tax_setup = [{ result: "tax_ended", version: 2, service_id: "svc-3" }];
     expect(await submit()).toMatchObject({ ok: false, error: "That tax has ended. Choose another.", created: { r1: "t-new-1" } });
-    expect(h.calls.map((c) => c.fn)).not.toContain("confirm_studio_tax_collection");
+    h.results.confirm_studio_tax_setup = [{ result: "not_found", version: 2, service_id: "svc-9" }];
+    expect(await submit()).toMatchObject({ ok: false, error: "Tax settings have changed. Refresh and review them before continuing." });
+    expect(h.calls.map((c) => c.fn)).not.toContain("set_studio_tax_service_choice");
   });
 
   it("sends a blank registration number as none", async () => {
@@ -145,7 +146,7 @@ describe("enableTaxesFromSetupAction", () => {
     ["no_taxed_service", "Assign a current or scheduled tax to an active service."],
     ["settings_missing", "Collection could not be enabled. Review the studio’s payment and tax settings."],
   ])("names the %s refusal without its code", async (result, error) => {
-    h.results.confirm_studio_tax_collection = [{ result, version: 2 }];
+    h.results.confirm_studio_tax_setup = [{ result, version: 2 }];
     expect(await submit()).toEqual({ ok: false, error, created: { r1: "t-new-1" } });
   });
 });

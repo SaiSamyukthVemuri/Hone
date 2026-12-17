@@ -73,16 +73,19 @@ async function setServiceChoice(studioId: string, serviceId: string, taxId: stri
 
 type Refusal = { error: string; fix?: "country" };
 
-async function confirmCollection(studioId: string, version: number, registration: string, client?: Supabase): Promise<Refusal | null> {
+type SetupChoice = { service_id: string; choice: "exempt" | "named_tax"; studio_tax_id: string | null };
+
+async function confirmSetup(studioId: string, version: number, registration: string, choices: SetupChoice[], client: Supabase): Promise<Refusal | null> {
   try {
-    const supabase = client ?? (await createClient());
-    const { data, error } = await supabase.rpc("confirm_studio_tax_collection", {
-      p_studio_id: studioId, p_expected_version: version,
+    const { data, error } = await client.rpc("confirm_studio_tax_setup", {
+      p_studio_id: studioId, p_expected_version: version, p_choices: choices,
       p_registration_number: registration || null, p_accept_responsibility: true,
     });
     const result = firstRow(data)?.result;
     if (error) return { error: TRY_AGAIN };
     if (result === "stale") return { error: SETTINGS_CHANGED };
+    if (result === "tax_ended") return { error: "That tax has ended. Choose another." };
+    if (result === "not_found") return { error: SETTINGS_CHANGED };
     if (result === "invalid_input") return { error: "Check the registration number or leave it blank." };
     if (result === "services_undecided") return { error: "Choose a rate or Exempt for every active service." };
     if (result === "no_taxed_service") return { error: "Assign a current or scheduled tax to an active service." };
@@ -243,11 +246,11 @@ export async function enableTaxesFromSetupAction(input: { draft: unknown; versio
     if ("error" in saved) return refuse(saved.error);
     created[rate.key] = saved.id;
   }
-  for (const [serviceId, ref] of Object.entries(draft.assignments)) {
-    const refused = await setServiceChoice(studio.id, serviceId, ref === EXEMPT ? null : created[ref] ?? ref, supabase);
-    if (refused) return refuse(refused);
-  }
-  const refused = await confirmCollection(studio.id, input.version, draft.registration.trim(), supabase);
+  const choices: SetupChoice[] = Object.entries(draft.assignments).map(([serviceId, ref]) =>
+    ref === EXEMPT
+      ? { service_id: serviceId, choice: "exempt", studio_tax_id: null }
+      : { service_id: serviceId, choice: "named_tax", studio_tax_id: created[ref] ?? ref });
+  const refused = await confirmSetup(studio.id, input.version, draft.registration.trim(), choices, supabase);
   if (refused) return refuse(refused.error, refused.fix);
   revalidatePath("/settings/payments/taxes");
   return { ok: true };
