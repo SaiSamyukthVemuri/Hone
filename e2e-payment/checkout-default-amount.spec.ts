@@ -859,7 +859,7 @@ test.describe("a non-owner practitioner (card charges are owner-only)", () => {
     await page.goto(`/clients/${seed.clientId}/sessions/${seed.sessionId}`);
     // The chart page itself rendered for her (so an empty payment area is not a
     // blank page): the exit control every practitioner gets is there.
-    await expect(page.getByText(/done, back to client|back to sessions/i).first()).toBeVisible({
+    await expect(page.getByText(/^(finish chart|back to sessions)$/i).first()).toBeVisible({
       timeout: 20_000,
     });
 

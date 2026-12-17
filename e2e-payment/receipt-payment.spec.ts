@@ -255,7 +255,7 @@ test("receipt success, non-owner view: NO Session payment region at all, and no 
   await loginByMagicLink(page, member.email);
   await page.goto(`/clients/${nonOwner.clientId}/sessions/${nonOwner.sessionId}`);
   // The chart page itself rendered for her, so an absent payment area is not a blank page.
-  await expect(page.getByText(/done, back to client|back to sessions/i).first()).toBeVisible({
+  await expect(page.getByText(/^(finish chart|back to sessions)$/i).first()).toBeVisible({
     timeout: 20_000,
   });
 
