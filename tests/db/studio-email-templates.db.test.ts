@@ -52,7 +52,7 @@ describe("0506 studio email branding and templates", () => {
   it("branding saves with compare-and-set and a logo path only under the studio's own prefix", async () => {
     const first = await branding(studio.userId, 0);
     expect(first.rows[0].revision).toBe("1");
-    await expect(branding(studio.userId, 0)).rejects.toMatchObject({ code: "40001" });
+    await expect(branding(studio.userId, 0)).rejects.toMatchObject({ code: "HN409" });
     await expect(branding(studio.userId, 1, studio.studioId, `studio/${other.studioId}/abcdefghijklmnop.png`)).rejects.toMatchObject({ code: "23514" });
     await expect(branding(studio.userId, 1, studio.studioId, "../../etc/passwd")).rejects.toMatchObject({ code: "23514" });
     const second = await branding(studio.userId, 1, studio.studioId, `studio/${studio.studioId}/abcdefghijklmnop.png`);
@@ -69,12 +69,12 @@ describe("0506 studio email branding and templates", () => {
 
   it("one draft, one published version; publish, restore and revert keep history", async () => {
     await draft(studio.userId, 0);
-    await expect(draft(studio.userId, 0)).rejects.toMatchObject({ code: "40001" });
+    await expect(draft(studio.userId, 0)).rejects.toMatchObject({ code: "HN409" });
     await draft(studio.userId, 1);
-    await expect(draft(studio.userId, 1), "a re-save takes a new version").rejects.toMatchObject({ code: "40001" });
-    await expect(publish(2, 1, 2)).rejects.toMatchObject({ code: "40001" });
+    await expect(draft(studio.userId, 1), "a re-save takes a new version").rejects.toMatchObject({ code: "HN409" });
+    await expect(publish(2, 1, 2)).rejects.toMatchObject({ code: "HN409" });
     expect((await brandingRow()).settings).toEqual({});
-    await expect(publish(2, 0, 1)).rejects.toMatchObject({ code: "40001" });
+    await expect(publish(2, 0, 1)).rejects.toMatchObject({ code: "HN409" });
     await publish(2, 0, 2);
     expect(await brandingRow()).toMatchObject({ revision: 3, settings: { designKey: "minimal" }, logo_path: `studio/${studio.studioId}/abcdefghijklmnop.png`, draft_settings: null, draft_logo_path: null });
     expect(await brandingHistory()).toEqual([{ revision: 3, settings: { designKey: "minimal" } }]);
@@ -100,8 +100,8 @@ describe("0506 studio email branding and templates", () => {
     await branding(studio.userId, 3);
     await discard(0, 4);
     expect(await brandingRow()).toMatchObject({ revision: 5, settings: { designKey: "minimal" }, draft_settings: null });
-    await expect(discard(0, 5)).rejects.toMatchObject({ code: "40001" });
-    await expect(publish(0, 5, 5)).rejects.toMatchObject({ code: "40001" });
+    await expect(discard(0, 5)).rejects.toMatchObject({ code: "HN409" });
+    await expect(publish(0, 5, 5)).rejects.toMatchObject({ code: "HN409" });
     await asUser(studio.userId, (q) => q(`select * from public.save_studio_email_branding($1,5,$2,null)`, [studio.studioId, { designKey: "classic" }]));
     const r = await publish(0, 5, 6);
     expect(r.rows[0].id).toBeNull();
@@ -121,24 +121,24 @@ describe("0506 studio email branding and templates", () => {
       const second = await save(seen, "Tab A, second");
       const latest = second.rows[0].version as number;
       expect(latest, "every save gives the draft a new version a stale tab cannot match").not.toBe(seen);
-      await expect(save(seen, "Tab B, stale")).rejects.toMatchObject({ code: "40001" });
+      await expect(save(seen, "Tab B, stale")).rejects.toMatchObject({ code: "HN409" });
       await expect(
         asUser(tabs.userId, (q) => q(`select public.publish_email_template_draft($1,$2,$3,0,0)`, [tabs.studioId, KEY, seen])),
-      ).rejects.toMatchObject({ code: "40001" });
+      ).rejects.toMatchObject({ code: "HN409" });
       await expect(
         asUser(tabs.userId, (q) => q(`select public.discard_email_template_draft($1,$2,$3,0)`, [tabs.studioId, KEY, seen])),
-      ).rejects.toMatchObject({ code: "40001" });
+      ).rejects.toMatchObject({ code: "HN409" });
       const kept = await adminQuery(`select content->'subject'->0->>'value' as subject from public.studio_email_template_versions where studio_id=$1 and state='draft'`, [tabs.studioId]);
       expect(kept.rows).toEqual([{ subject: "Tab A, second" }]);
       await asUser(tabs.userId, (q) => q(`select public.publish_email_template_draft($1,$2,$3,0,0)`, [tabs.studioId, KEY, latest]));
       await expect(
         asUser(tabs.userId, (q) => q(`select public.publish_email_template_draft($1,$2,$3,0,0)`, [tabs.studioId, KEY, latest])),
-      ).rejects.toMatchObject({ code: "40001" });
+      ).rejects.toMatchObject({ code: "HN409" });
       await save(0, "Tab A, next draft");
       const next = (await adminQuery(`select version from public.studio_email_template_versions where studio_id=$1 and state='draft'`, [tabs.studioId])).rows[0].version;
       await expect(
         asUser(tabs.userId, (q) => q(`select public.publish_email_template_draft($1,$2,$3,0,0)`, [tabs.studioId, KEY, next])),
-      ).rejects.toMatchObject({ code: "40001" });
+      ).rejects.toMatchObject({ code: "HN409" });
     } finally {
       await adminQuery(`delete from public.studios where id=$1`, [tabs.studioId]);
     }
@@ -152,7 +152,7 @@ describe("0506 studio email branding and templates", () => {
           [tabs.studioId, KEY, expectedDraft, expectedPublished, { ...CONTENT, subject: [{ type: "text", value: subject }] }]));
       const b = (await save(0, 0, "Tab B")).rows[0].version as number;
       await asUser(tabs.userId, (q) => q(`select public.publish_email_template_draft($1,$2,$3,0,0)`, [tabs.studioId, KEY, b]));
-      await expect(save(0, 0, "Tab A, stale"), "tab A loaded before B published").rejects.toMatchObject({ code: "40001" });
+      await expect(save(0, 0, "Tab A, stale"), "tab A loaded before B published").rejects.toMatchObject({ code: "HN409" });
       expect((await adminQuery(`select count(*)::int as n from public.studio_email_template_versions where studio_id=$1 and state='draft'`, [tabs.studioId])).rows[0].n).toBe(0);
       const published = await adminQuery(`select content->'subject'->0->>'value' as subject from public.studio_email_template_versions where studio_id=$1 and state='published'`, [tabs.studioId]);
       expect(published.rows).toEqual([{ subject: "Tab B" }]);
@@ -172,10 +172,10 @@ describe("0506 studio email branding and templates", () => {
       await asUser(tabs.userId, (q) => q(`select public.discard_email_template_draft($1,$2,$3,0)`, [tabs.studioId, KEY, seen]));
       const fresh = (await save(0, "Tab B")).rows[0].version as number;
       expect(fresh, "the new draft takes a version the discarded one never had").not.toBe(seen);
-      await expect(save(seen, "Tab A, stale")).rejects.toMatchObject({ code: "40001" });
+      await expect(save(seen, "Tab A, stale")).rejects.toMatchObject({ code: "HN409" });
       await expect(
         asUser(tabs.userId, (q) => q(`select public.publish_email_template_draft($1,$2,$3,0,0)`, [tabs.studioId, KEY, seen])),
-      ).rejects.toMatchObject({ code: "40001" });
+      ).rejects.toMatchObject({ code: "HN409" });
       const kept = await adminQuery(`select content->'subject'->0->>'value' as subject from public.studio_email_template_versions where studio_id=$1 and state='draft'`, [tabs.studioId]);
       expect(kept.rows).toEqual([{ subject: "Tab B" }]);
     } finally {

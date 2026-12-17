@@ -13,6 +13,8 @@ import type { BrandingOverrides, TemplateContent } from "@/lib/email/render/type
 export type EditorResult = { ok: true } | { ok: false; reason: "not_owner" | "invalid" | "stale" | "failed" };
 
 const PATH = "/settings/messages/email-templates";
+// Constraint: 0506 signals a stale tab with HN409; PostgREST before v16 retries 40001 until the request is cut off.
+const STALE_CODE = "HN409";
 const version = (n: unknown, min = 0): n is number => Number.isSafeInteger(n) && (n as number) >= min;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -25,7 +27,7 @@ async function write(name: string, run: (db: Db) => PromiseLike<{ error: unknown
     if (error) {
       const code = dbErrorCode(error);
       console.error(JSON.stringify({ event: "email_template_write_failed", command: name, code }));
-      if (code === "40001") return { ok: false, reason: "stale" };
+      if (code === STALE_CODE) return { ok: false, reason: "stale" };
       if (code === "42501") return NOT_OWNER;
       return { ok: false, reason: "failed" };
     }
