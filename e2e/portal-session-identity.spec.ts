@@ -73,7 +73,7 @@ for (const size of WIDTHS) {
       const b = await bookedClient(page, studioY);
       // Different clients sharing one phone number, as in the case that found this.
       const phone = "+15555550123";
-      await sql(`update public.clients set phone = $1, sms_phone = $1 where id = any($2::uuid[])`, [phone, [a.clientId, b.clientId]]);
+      await sql(`update public.clients set phone = $1 where id = any($2::uuid[])`, [phone, [a.clientId, b.clientId]]);
       await seedE2eActiveCardOnFile(studioX, a.clientId);
       const intakeA = await seedE2eIntake(studioX.studioId, a.clientId, "submitted");
 
@@ -127,7 +127,7 @@ for (const size of WIDTHS) {
 
       // Another client of the SAME studio signed in on this browser is refused as well.
       const twin = await seedE2eDashboardClient(studioY, { label: "Same studio" });
-      await sql(`update public.clients set phone = $1, sms_phone = $1 where id = $2`, [phone, twin.clientId]);
+      await sql(`update public.clients set phone = $1 where id = $2`, [phone, twin.clientId]);
       await signInFromEmail(page, await portalLink(studioY, twin.clientId));
       await page.goto(`/manage/${tokenNew}`);
       await page.getByRole("link", { name: /back to client portal/i }).click();
