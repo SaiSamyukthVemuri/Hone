@@ -112,7 +112,8 @@ export function reconcileDraft(draft: TaxSetupDraft, live: { rates: readonly Sav
   const assignments = Object.fromEntries(
     Object.entries(draft.assignments).filter(([serviceId, ref]) => services.has(serviceId) && (ref === EXEMPT || refs.has(ref))),
   );
-  return { ...draft, rates, assignments };
+  if (rates.length === draft.rates.length) return { ...draft, rates, assignments };
+  return { ...draft, rates, assignments, step: draft.step > 2 ? 2 : draft.step, ratesConfirmed: false };
 }
 
 export function draftStorageKey(studioId: string, userId: string): string {

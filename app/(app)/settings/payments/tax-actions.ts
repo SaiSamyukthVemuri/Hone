@@ -11,6 +11,7 @@ import { EXEMPT, parseDraft, RATES_CONFIRM_ERROR, rateErrors, rateRef, type TaxS
 export type TaxActionResult = { ok: true } | { ok: false; error: string; fix?: "country" };
 
 const TRY_AGAIN = "We couldn't save the tax. Please try again.";
+const SETTINGS_CHANGED = "Tax settings have changed. Refresh and review them before continuing.";
 const CONFIRM_RATE = "Confirm that the rate is correct before saving.";
 const COUNTRY_FIRST = "Set your studio's country and currency before you turn on tax collection.";
 
@@ -81,7 +82,7 @@ async function confirmCollection(studioId: string, version: number, registration
     });
     const result = firstRow(data)?.result;
     if (error) return { error: TRY_AGAIN };
-    if (result === "stale") return { error: "Tax settings have changed. Refresh and review them before continuing." };
+    if (result === "stale") return { error: SETTINGS_CHANGED };
     if (result === "invalid_input") return { error: "Check the registration number or leave it blank." };
     if (result === "services_undecided") return { error: "Choose a rate or Exempt for every active service." };
     if (result === "no_taxed_service") return { error: "Assign a current or scheduled tax to an active service." };
@@ -229,6 +230,11 @@ export async function enableTaxesFromSetupAction(input: { draft: unknown; versio
   if (Object.values(draft.assignments).some((ref) => ref !== EXEMPT && !refs.has(ref))) return refuse(TRY_AGAIN);
 
   const supabase = await createClient();
+  const current = await supabase.from("studio_tax_settings").select("collection, version").eq("studio_id", studio.id)
+    .order("version", { ascending: false }).limit(1);
+  if (current.error || !Array.isArray(current.data)) return refuse(TRY_AGAIN);
+  const latest = current.data[0] as { collection?: unknown; version?: unknown } | undefined;
+  if ((latest?.version ?? 0) !== input.version || (latest !== undefined && latest.collection !== "off")) return refuse(SETTINGS_CHANGED);
   for (const rate of draft.rates) {
     if (rate.kind !== "new") continue;
     const rateMilliPct = parseRatePercent(rate.ratePercent);

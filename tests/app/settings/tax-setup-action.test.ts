@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   results: {} as Record<string, unknown>,
   ids: [] as string[],
+  settings: { data: [{ collection: "off", version: 2 }], error: null } as { data: unknown; error: unknown },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -15,6 +16,10 @@ vi.mock("@/lib/supabase/queries", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: async () => ({ data: h.rollout, error: null }) }) }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
+    from: (table: string) => {
+      const chain = { select: () => chain, eq: () => chain, order: () => chain, limit: async () => (table === "studio_tax_settings" ? h.settings : { data: null, error: "unexpected table" }) };
+      return chain;
+    },
     rpc: async (fn: string, args: Record<string, unknown>) => {
       h.calls.push({ fn, args });
       if (fn === "create_studio_tax") return { data: [{ result: "created", studio_tax_id: h.ids.shift() }], error: null };
@@ -45,6 +50,7 @@ beforeEach(() => {
   h.calls = [];
   h.results = {};
   h.ids = ["t-new-1", "t-new-2"];
+  h.settings = { data: [{ collection: "off", version: 2 }], error: null };
 });
 
 describe("enableTaxesFromSetupAction", () => {
@@ -64,6 +70,24 @@ describe("enableTaxesFromSetupAction", () => {
       { p_studio_id: "s1", p_service_id: "svc-3", p_choice: "named_tax", p_studio_tax_id: "t-old", p_pricing_mode: "exclusive" },
     ]);
     expect(h.calls[4].args).toEqual({ p_studio_id: "s1", p_expected_version: 2, p_registration_number: "123456789RT0001", p_accept_responsibility: true });
+  });
+
+  it("writes nothing when another tab already turned collection on, so a stale confirmation cannot change live service taxes", async () => {
+    h.settings = { data: [{ collection: "on", version: 3 }], error: null };
+    expect(await submit()).toMatchObject({ ok: false, error: "Tax settings have changed. Refresh and review them before continuing." });
+    h.settings = { data: [{ collection: "on", version: 2 }], error: null };
+    expect(await submit()).toMatchObject({ ok: false, error: "Tax settings have changed. Refresh and review them before continuing." });
+    expect(h.calls).toEqual([]);
+  });
+
+  it("writes nothing when the settings version moved since the page loaded, or cannot be read", async () => {
+    h.settings = { data: [{ collection: "off", version: 3 }], error: null };
+    expect(await submit()).toMatchObject({ ok: false, error: "Tax settings have changed. Refresh and review them before continuing." });
+    h.settings = { data: null, error: { code: "57014" } };
+    expect(await submit()).toMatchObject({ ok: false });
+    h.settings = { data: [], error: null };
+    expect(await submit({ version: 0 })).toEqual({ ok: true });
+    expect(h.calls.map((c) => c.fn).at(-1)).toBe("confirm_studio_tax_collection");
   });
 
   it("writes nothing without the responsibility acknowledgement or the rate confirmation", async () => {

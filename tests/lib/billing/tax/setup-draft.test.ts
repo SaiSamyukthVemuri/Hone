@@ -145,6 +145,18 @@ describe("stored drafts", () => {
     expect(live.rates).toEqual([NEW_HST]);
     expect(live.assignments).toEqual({ "svc-2": "r1" });
   });
+
+  it("sends a restored draft back to the rates step, unconfirmed, when a saved rate it relied on is gone", () => {
+    const gone = { kind: "existing" as const, id: "gone", label: "GST", rateMilliPct: 5000, effectiveFrom: "2026-01-01" };
+    const onlyGone = reconcileDraft(draft({ step: 3, ratesConfirmed: true, rates: [gone], assignments: { "svc-1": "gone" } }), { rates: [], services: SERVICES });
+    expect(onlyGone).toMatchObject({ step: 2, ratesConfirmed: false, rates: [], assignments: {} });
+    const someGone = reconcileDraft(draft({ step: 4, ratesConfirmed: true, rates: [NEW_HST, gone] }), { rates: [], services: SERVICES });
+    expect(someGone).toMatchObject({ step: 2, ratesConfirmed: false, rates: [NEW_HST] });
+    const intact = draft({ step: 3, ratesConfirmed: true, rates: [NEW_HST, gone] });
+    expect(reconcileDraft(intact, { rates: [{ id: "gone" } as never], services: SERVICES })).toMatchObject({ step: 3, ratesConfirmed: true });
+    const early = draft({ step: 1, rates: [gone] });
+    expect(reconcileDraft(early, { rates: [], services: SERVICES }).step).toBe(1);
+  });
 });
 
 describe("adoptCreated", () => {
