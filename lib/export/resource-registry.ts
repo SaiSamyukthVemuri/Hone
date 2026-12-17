@@ -1174,6 +1174,11 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
         reason: "security_material",
         note: "A hash of the signer's user agent. Same anti-repudiation purpose as ip_hash.",
       },
+      {
+        column: "submission_id",
+        reason: "internal_state",
+        note: "A random id per rendered portal form so a repeated submission stores one signature (0548). Not consent content.",
+      },
     ],
     sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database." },
     rowScope: "Every consent signature this studio holds, across all of its clients.",

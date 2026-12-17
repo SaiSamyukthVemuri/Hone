@@ -38,6 +38,7 @@ export async function signConsentFormAction(
   const renderedFormType = (formData.get("rendered_form_type") ?? "")
     .toString()
     .trim();
+  const submissionId = (formData.get("submission_id") ?? "").toString().trim();
 
   const session = await getCurrentPortalSession();
   if (!session) {
@@ -56,6 +57,7 @@ export async function signConsentFormAction(
       response: responseRaw.length > 0 ? responseRaw : null,
       renderedTemplateHash,
       renderedFormType,
+      submissionId: submissionId || null,
     },
     ipHash: hashFingerprint(clientIpFromHeaders(hdrs)),
     userAgentHash: hashFingerprint(hdrs.get("user-agent")),

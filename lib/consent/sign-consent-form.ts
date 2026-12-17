@@ -15,6 +15,7 @@ export type ConsentSignatureInteraction = {
   response: string | null;
   renderedTemplateHash: string;
   renderedFormType: string;
+  submissionId?: string | null;
 };
 
 export type RecordConsentSignatureInput = {
@@ -50,6 +51,7 @@ export type ConsentSignatureRejection =
   | "photo_response_missing"
   | "stale_template"
   | "stale_form_type"
+  | "submission_reused"
   | "insert_failed";
 
 const NAME_MIN = 1;
@@ -70,6 +72,15 @@ const ERR_UNAVAILABLE = "This form is no longer available to sign.";
 const ERR_GENERIC = "Couldn't sign this form. Please try again.";
 const ERR_PHOTO_RESPONSE = "Please choose your photo consent response.";
 const ERR_INSERT = "Couldn't save your signature. Please try again.";
+const ERR_SUBMISSION_REUSED =
+  "This form was already signed. Refresh the page to see it before signing again.";
+
+const SUBMISSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+function parseSubmissionId(raw: string | null | undefined): string | null {
+  const value = raw?.trim().toLowerCase() ?? "";
+  return SUBMISSION_ID_RE.test(value) ? value : null;
+}
 
 function reject(
   reason: ConsentSignatureRejection,
@@ -87,6 +98,7 @@ export async function recordConsentSignature(
   const signatureName = interaction.typedName.trim();
   const renderedTemplateHash = interaction.renderedTemplateHash.trim();
   const renderedFormType = interaction.renderedFormType.trim();
+  const submissionId = parseSubmissionId(interaction.submissionId);
 
   if (!templateId) return reject("missing_template", ERR_MISSING_TEMPLATE);
   if (signatureName.length < NAME_MIN) {
@@ -191,9 +203,37 @@ export async function recordConsentSignature(
       user_agent_hash: input.userAgentHash,
       response,
       response_label_snapshot: responseLabelSnapshot,
+      ...(submissionId ? { submission_id: submissionId } : {}),
     })
     .select("id")
     .single();
+  if (insertErr && submissionId && dbErrorCode(insertErr) === "23505") {
+    const { data: earlier, error: earlierErr } = await admin
+      .from("client_consent_signatures")
+      .select("id, template_id, template_hash, response")
+      .eq("studio_id", identity.studioId)
+      .eq("client_id", identity.clientId)
+      .eq("submission_id", submissionId)
+      .maybeSingle();
+    if (
+      !earlierErr &&
+      earlier &&
+      earlier.template_id === template.id &&
+      earlier.template_hash === snapshot.templateHash &&
+      earlier.response === response
+    ) {
+      return {
+        ok: true,
+        signatureId: earlier.id,
+        templateId: template.id,
+        formType: template.form_type,
+        templateVersion: snapshot.templateVersion,
+      };
+    }
+    if (!earlierErr && earlier) {
+      return reject("submission_reused", ERR_SUBMISSION_REUSED);
+    }
+  }
   if (insertErr || !created) {
     console.error(
       JSON.stringify({
