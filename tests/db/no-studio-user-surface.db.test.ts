@@ -867,6 +867,7 @@ const PINNED: string[] = [
   "fn public.set_own_default_machine(p_studio_id uuid, p_machine_id uuid, p_mode_key text)",
   "fn public.set_own_default_machine_frequency(p_studio_id uuid, p_frequency text)",
   "fn public.set_treatment_image_note(p_image_id uuid, p_client_id uuid, p_note text)",
+  "fn public.set_treatment_image_note(p_image_id uuid, p_client_id uuid, p_note text, p_expected_note text)",
   "fn public.setup_capture_history_for_block(p_block_id uuid)",
   "fn public.sms_normalized_phone(p_phone text)",
   "fn public.sms_trimmable_whitespace()",

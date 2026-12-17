@@ -1,0 +1,10 @@
+{
+  "pr": 2384,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0547_chart_write_preconditions.sql"
+  ],
+  "release_receipt": "01-ops/2384-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The editors call the new 4-argument forms added by 0547, so 0547 is applied before the application change ships."
+}
