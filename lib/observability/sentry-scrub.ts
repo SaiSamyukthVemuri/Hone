@@ -275,10 +275,17 @@ function stripLabelQuery(label: string): string {
 }
 
 const SPAN_URL_KEYS = ["http.url", "url.full", "url", "url.original", "http.target", "url.path"];
-const SPAN_QUERY_KEYS = ["url.query", "http.query", "url.fragment", "http.fragment"];
+const SPAN_QUERY_KEYS = [
+  "url.query",
+  "http.query",
+  "url.fragment",
+  "http.fragment",
+  "http.request.header.next_router_state_tree",
+];
+const REQUEST_HEADER_URL_KEYS = ["http.request.header.referer", "http.request.header.next_url"];
 
 function stripSpanUrlData(data: Record<string, unknown>): void {
-  for (const key of SPAN_URL_KEYS) {
+  for (const key of [...SPAN_URL_KEYS, ...REQUEST_HEADER_URL_KEYS]) {
     if (typeof data[key] === "string") data[key] = sanitizeUrlString(data[key] as string);
   }
   for (const key of SPAN_QUERY_KEYS) delete data[key];
