@@ -89,8 +89,7 @@ export type SenderStatusView = {
 
 export type SenderTexting = "shared" | "none" | "paused";
 
-// Constraint: on main every text leaves through the environment sender (lib/sms/twilio.ts), so "shared" means exactly
-// what sendSmsSafely needs before it can send.
+// Constraint: on main every text leaves through the environment sender, so "shared" mirrors sendSmsSafely's checks.
 export function sharedSenderTexting(env: Record<string, string | undefined> = process.env): SenderTexting {
   if (!env.TWILIO_ACCOUNT_SID || !env.TWILIO_AUTH_TOKEN) return "none";
   return env.TWILIO_MESSAGING_SERVICE_SID || env.TWILIO_FROM_NUMBER ? "shared" : "none";
