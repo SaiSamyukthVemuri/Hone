@@ -1,4 +1,4 @@
-export const EMAIL_SENDS_PER_SECOND = 8;
+export const EMAIL_SENDS_PER_SECOND = 5;
 
 export type SendPacer = { wait(): Promise<void> };
 

@@ -362,7 +362,6 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
           break;
         }
       }
-      if (micros(state.lower) > micros(state.upper)) exhausted = true;
       if (exhausted) { state.complete = true; state.after = null; done.add(pass); }
       if (!await save(pass, state, rotation)) return unavailable("coordination", "coordination_unavailable");
     }

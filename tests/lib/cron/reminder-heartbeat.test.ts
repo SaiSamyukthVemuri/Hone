@@ -1236,7 +1236,7 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
     expect(f.handle).not.toHaveBeenCalled();
     expect(f.sent.size).toBe(0);
   });
-  it("can close an expired finite fence after a full fetched page ages out without sending or retaining its tuple", async () => {
+  it("a full page that ages out of the window is skipped unsent, and the pass then completes without retaining its tuple", async () => {
     const f = scanFixture(); f.populate("email24h", 1001);
     await f.run();
     f.advance(2 * 60 * 60_000 - 500); f.handle.mockClear();

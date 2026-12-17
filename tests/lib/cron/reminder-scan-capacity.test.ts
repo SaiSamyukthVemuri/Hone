@@ -19,16 +19,14 @@ function misses(r: SimResult) {
 const none = { email24h: 0, email2h: 0, sms24h: 0, sms2h: 0, lateBookings: 0, retried: 0, rateLimited: 0 };
 
 describe("reminder capacity: 1,000 active studios with headroom (synthetic load)", () => {
-  it("1,000 busy studios on a two-minute schedule: no reminder in any pass is missed, late bookings and one-off failures included", async () => {
-    const r = await simulateReminderCapacity({ ...base, studios: 1000, profile: PROFILES.busy, cadenceMin: 2 });
-    expect(r.appointments).toBeGreaterThan(15_000);
-    expect(misses(r)).toEqual(none);
-  }, 120_000);
-
-  it("headroom: 2,000 light studios on a two-minute schedule miss nothing", async () => {
-    const r = await simulateReminderCapacity({ ...base, studios: 2000, profile: PROFILES.light, cadenceMin: 2 });
-    expect(misses(r)).toEqual(none);
-  }, 120_000);
+  it("1,000 busy studios on a one-minute schedule, and 1,500 (a heavier load) as headroom: no reminder in any pass is missed, late bookings and one-off failures included", async () => {
+    const target = await simulateReminderCapacity({ ...base, studios: 1000, profile: PROFILES.busy, cadenceMin: 1 });
+    const headroom = await simulateReminderCapacity({ ...base, studios: 1500, profile: PROFILES.busy, cadenceMin: 1 });
+    expect(target.appointments).toBeGreaterThan(15_000);
+    expect(headroom.peakSlot).toBeGreaterThan(target.peakSlot);
+    expect(headroom.appointments).toBeGreaterThan(target.appointments);
+    expect({ target: misses(target), headroom: misses(headroom) }).toEqual({ target: none, headroom: none });
+  }, 300_000);
 
   it("on today's fifteen-minute schedule, 100 light studios miss nothing", async () => {
     const r = await simulateReminderCapacity({ ...base, studios: 100, profile: PROFILES.light, cadenceMin: 15 });
