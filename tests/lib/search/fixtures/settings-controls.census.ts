@@ -158,7 +158,7 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
   },
   {
     page: "/settings/studio/email",
-    label: "Send follow-up email to no-shows",
+    label: "Email clients who miss an appointment",
     role: "owner",
     decision: "searchable",
     entryId: "settings-reminders",
