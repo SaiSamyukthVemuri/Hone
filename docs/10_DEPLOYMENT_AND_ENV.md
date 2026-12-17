@@ -11,8 +11,10 @@
 >   Willow Electrolysis has **6 succeeded live-mode charges**, most recent 2026-07-26. Any
 >   "live payments remain disabled" or "live mode is structurally blocked" aside below is
 >   **false**. Still off/held: public-booking card collection (off and unwired),
->   deposits/packages/partial payments (not built), live manual no-show / late-cancel fees
->   (server-side hard hold). Broad self-serve live payments are **not ready**.
+>   deposits/packages/partial payments (not built), live manual no-show fees (server-side
+>   hold except studios in `HONE_NO_SHOW_FEE_LIVE_STUDIO_IDS`). Live late-cancellation fees
+>   follow each studio's owner-enabled cancellation-fee rules (#1526). Broad self-serve live
+>   payments are **not ready**.
 > - **Runtime-bearing application HEAD:** `96b28d62a5f3b9acd67d00b24c80caebd6a66e5d`;
 >   Vercel production deployment `dpl_nZ6UBkGhK8vTAs8butVWwqNFXqmb` serving `hone.care`.
 >
