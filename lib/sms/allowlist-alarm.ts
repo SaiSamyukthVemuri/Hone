@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { recordOpsAlert } from "@/lib/ops/alerts";
+import { claimOpsAlertOnce } from "@/lib/ops/alerts";
 import { STUDIO_NOT_ALLOWLISTED, sharedSenderPermission } from "./studio-allowlist";
 
 export const ALLOWLIST_ALARM_EVENT = "sms_active_studio_not_allowlisted";
@@ -21,7 +21,7 @@ export type AllowlistAlarmOutcome =
   | "no_recent_sends"
   | "unreadable";
 
-// Constraint: one alert per studio per UTC day, deduped on ops_alerts so cold starts cannot repeat it.
+// Constraint: one alert per studio per UTC day, claimed on ops_alerts so cold starts cannot repeat it.
 export async function alarmActiveStudioNotAllowlisted(
   input: { studioId: string; textingEnabled: boolean },
   env: Record<string, string | undefined> = process.env,
@@ -53,7 +53,8 @@ export async function alarmActiveStudioNotAllowlisted(
       .limit(1);
     if (prior.error || !Array.isArray(prior.data)) return "unreadable";
     if (prior.data.length > 0) return "already_alerted_today";
-    await recordOpsAlert({
+    // Constraint: 0513's unique index makes the insert the claim; a concurrent loser gets 23505 and sends nothing.
+    const claim = await claimOpsAlertOnce({
       severity: "critical",
       event: ALLOWLIST_ALARM_EVENT,
       message: ALLOWLIST_ALARM_MESSAGE,
@@ -61,7 +62,7 @@ export async function alarmActiveStudioNotAllowlisted(
       route: "lib/sms/allowlist-alarm",
       safeDetails: { studio_id: input.studioId, reason: STUDIO_NOT_ALLOWLISTED },
     });
-    return "alerted";
+    return claim === "claimed" ? "alerted" : claim === "already_claimed" ? "already_alerted_today" : "unreadable";
   } catch {
     return "unreadable";
   }
