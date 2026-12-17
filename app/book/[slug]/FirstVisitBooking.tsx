@@ -319,6 +319,7 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
         confirm.set("holdId", started.holdId);
         confirm.set("signature_name", signature.trim() || name.trim());
         confirm.set("policy_accepted", "true");
+        if (askPolicy && policyOk && setup.policyHash) confirm.set("policy_hash", setup.policyHash);
         confirm.set("accuracy_confirmed", "true");
         const done = await finishBookingAction(confirm);
         if (!done.ok) {
