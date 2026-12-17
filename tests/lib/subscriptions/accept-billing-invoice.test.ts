@@ -173,7 +173,7 @@ describe("acceptBillingInvoice: customer.subscription.updated mirrors the cancel
     s.event.object.id = "sub_a";
     const record = vi.fn(async () => true);
     const run = () => acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
-      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, undefined, record);
+      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, { recordSchedule: record });
     return { ...s, record, run };
   }
 
@@ -223,7 +223,7 @@ describe("acceptBillingInvoice: the first invoice carries a schedule set before 
         reads.push(s.apply.mock.calls.length === 0 ? "before" : "after");
         return s.apply.mock.calls.length === 0 ? s.sub : { ...s.sub, ...after };
       },
-    } as never, ENV_ON, s.apply, undefined, record);
+    } as never, ENV_ON, s.apply, { recordSchedule: record });
     return { ...s, record, reads, run };
   }
 
@@ -272,7 +272,7 @@ describe("acceptBillingInvoice: the first invoice carries a schedule set before 
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const record = vi.fn(async () => false);
     const status = await acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
-      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, undefined, record);
+      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, { recordSchedule: record });
     expect(status).toBe(200);
     const logged = errors.mock.calls.map(([line]) => JSON.parse(String(line)));
     expect(logged).toEqual([expect.objectContaining({ event: "billing_cancel_schedule_unmatched", attempt_id: ATTEMPT, subscription_id: "sub_a" })]);
@@ -288,7 +288,7 @@ describe("acceptBillingInvoice: a subscription Stripe cancels while the first in
       constructEvent: () => s.event,
       readInvoice: async () => s.invoice,
       retrieveSubscription: async () => (s.apply.mock.calls.length === 0 ? s.sub : { ...s.sub, ...after }),
-    } as never, ENV_ON, s.apply, cancel, schedule);
+    } as never, ENV_ON, s.apply, { recordCancellation: cancel, recordSchedule: schedule });
     return { ...s, schedule, cancel, run };
   }
   it("the deletion arrives first and matches nothing (marker), then provisioning records the cancellation it reads back", async () => {
@@ -299,7 +299,7 @@ describe("acceptBillingInvoice: a subscription Stripe cancels while the first in
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const early = vi.fn(async () => false);
     const status = await acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
-      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, early);
+      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, { recordCancellation: early });
     expect(status).toBe(200);
     expect(early).toHaveBeenCalledWith({ p_subscription: "sub_a", p_customer: "cus_a", p_attempt: ATTEMPT, p_user: USER });
     expect(errors.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
@@ -326,7 +326,7 @@ describe("acceptBillingInvoice: a subscription Stripe cancels while the first in
     const schedule = vi.fn(async () => true);
     const cancel = vi.fn(async () => true);
     const status = await acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
-      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, cancel, schedule);
+      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, { recordCancellation: cancel, recordSchedule: schedule });
     expect(status).toBe(200);
     expect(s.apply).toHaveBeenCalledTimes(1);
     expect(s.apply.mock.calls[0][0].p_kind).toBe("initial_paid");
@@ -340,7 +340,7 @@ describe("acceptBillingInvoice: a subscription Stripe cancels while the first in
     Object.assign(s.sub, { status: "incomplete" });
     const cancel = vi.fn(async () => true);
     expect(await acceptBillingInvoice("raw", "sig", { constructEvent: () => s.event, readInvoice: async () => s.invoice,
-      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, cancel)).toBe(200);
+      retrieveSubscription: async () => s.sub } as never, ENV_ON, s.apply, { recordCancellation: cancel })).toBe(200);
     expect(s.apply).not.toHaveBeenCalled();
     expect(cancel).not.toHaveBeenCalled();
   });
