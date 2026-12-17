@@ -8,8 +8,16 @@
 --     date. Every caller (bills, settlements, card payments, the checkout rate) goes through it.
 --   - The link is NO ACTION: a studio's erasure removes every version in one statement, and withdrawing a rate that a
 --     later version replaces is refused rather than removing that version with it.
---   - A tax with no earlier version (every tax recorded before 0546) behaves exactly as before. Recorded sales, tax lines
---     and refunds are never touched. Moving a service to an unrelated tax by hand still gives 0446's result.
+--   - studio_tax_service_history records, from 0546 on, each named tax a service is given (backfilled with today's
+--     choices). An owner who stops a tax and creates a replacement by hand (Sam, 17 Dec) gets the same result as a
+--     rate change: a visit from before the service's current tax started is taxed at the one tax this service was
+--     given that was in effect on the visit date.
+--   - Never a silent zero (Sam, 17 Dec): when a visit predates the service's current tax, a studio tax was in effect on
+--     the visit date, and the history does not name exactly one tax this service had then, the result is
+--     'tax_history_unknown'. Every writer already refuses any result other than 'off' or 'assessed' and writes nothing.
+--   - Unchanged from 0446: an exempt service, a visit after the service's tax ended, a visit before the studio had any
+--     tax in effect, and a visit inside the service's current tax. Recorded sales, tax lines and refunds are never
+--     touched.
 -- Nothing is activated: the studio_taxes rollout stays as it is. Prepared and HELD for Sam's review; not applied hosted.
 -- ORDER: apply this BEFORE the application change ships (the Change rate form calls change_studio_tax_rate).
 begin;
@@ -29,7 +37,8 @@ begin
     raise exception '0546: public.studio_taxes_guard() is not the body this migration was written against; re-derive it' using errcode = 'check_violation';
   end if;
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'studio_taxes' and column_name = 'replaces_studio_tax_id')
-     or to_regprocedure('public.change_studio_tax_rate(uuid,uuid,integer,date,boolean)') is not null then
+     or to_regprocedure('public.change_studio_tax_rate(uuid,uuid,integer,date,boolean)') is not null
+     or to_regclass('public.studio_tax_service_history') is not null then
     raise exception '0546: already applied' using errcode = 'check_violation';
   end if;
 end;
@@ -41,6 +50,57 @@ alter table public.studio_taxes
     references public.studio_taxes (id, studio_id) on delete no action,
   add constraint studio_taxes_replaces_not_self_check check (replaces_studio_tax_id is distinct from id),
   add constraint studio_taxes_replaces_key unique (replaces_studio_tax_id);
+
+create table public.studio_tax_service_history (
+  id             bigint generated always as identity primary key,
+  studio_id      uuid not null references public.studios (id) on delete cascade,
+  service_id     uuid not null,
+  studio_tax_id  uuid not null,
+  recorded_at    timestamptz not null default now(),
+  constraint studio_tax_service_history_service_fk foreign key (service_id, studio_id)
+    references public.services (id, studio_id) on delete cascade,
+  constraint studio_tax_service_history_tax_fk foreign key (studio_tax_id, studio_id)
+    references public.studio_taxes (id, studio_id) on delete cascade
+);
+create index studio_tax_service_history_service_idx on public.studio_tax_service_history (studio_id, service_id);
+alter table public.studio_tax_service_history enable row level security;
+revoke all on public.studio_tax_service_history from public, anon, authenticated, service_role;
+
+create function public.studio_tax_service_history_guard() returns trigger
+language plpgsql volatile set search_path = pg_catalog, pg_temp
+as $$
+begin
+  raise exception 'studio_tax_service_history: history is never edited' using errcode = '23514';
+end;
+$$;
+create trigger studio_tax_service_history_guard_trg before update on public.studio_tax_service_history
+  for each row execute function public.studio_tax_service_history_guard();
+
+create function public.record_studio_tax_service_history() returns trigger
+language plpgsql volatile set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if new.choice <> 'named_tax' or new.studio_tax_id is null then
+    return null;
+  end if;
+  if tg_op = 'UPDATE' and old.choice = new.choice and old.studio_tax_id is not distinct from new.studio_tax_id then
+    return null;
+  end if;
+  insert into public.studio_tax_service_history (studio_id, service_id, studio_tax_id)
+  values (new.studio_id, new.service_id, new.studio_tax_id);
+  return null;
+end;
+$$;
+create trigger studio_tax_services_history_trg after insert or update on public.studio_tax_services
+  for each row execute function public.record_studio_tax_service_history();
+
+insert into public.studio_tax_service_history (studio_id, service_id, studio_tax_id, recorded_at)
+select t.studio_id, t.service_id, t.studio_tax_id, t.set_at
+  from public.studio_tax_services t
+ where t.choice = 'named_tax' and t.studio_tax_id is not null;
+
+revoke all privileges on function public.studio_tax_service_history_guard() from public, anon, authenticated, service_role;
+revoke all privileges on function public.record_studio_tax_service_history() from public, anon, authenticated, service_role;
 
 create or replace function public.studio_taxes_guard() returns trigger
 language plpgsql volatile set search_path = pg_catalog, pg_temp
@@ -90,6 +150,9 @@ declare
   v_label text;
   v_rate integer;
   v_mode text;
+  v_current uuid;
+  v_first date;
+  v_found integer;
 begin
   if p_subtotal_cents is null or p_subtotal_cents < 0 then
     raise exception 'studio_sale_tax: the subtotal is a whole number of cents, zero or more' using errcode = '22023';
@@ -114,24 +177,54 @@ begin
     return;
   end if;
   select s.id into v_settings from public.studio_tax_settings s where s.studio_id = p_studio_id order by s.version desc limit 1;
-  -- 0546: the service's tax, or the earlier version of it in effect on the tax date (HON-137: a rate change is a new
-  -- version). A tax with no earlier version is the only row, so the result is exactly 0446's.
-  with recursive versions as (
-    select x.id, x.label, x.rate_milli_pct, x.effective_from, x.effective_to, x.replaces_studio_tax_id, t.pricing_mode, 0 as depth
-      from public.studio_tax_services t
-      join public.studio_taxes x on x.id = t.studio_tax_id and x.studio_id = t.studio_id
-     where t.studio_id = p_studio_id and t.service_id = v_service and t.choice = 'named_tax'
-    union all
-    select p.id, p.label, p.rate_milli_pct, p.effective_from, p.effective_to, p.replaces_studio_tax_id, v.pricing_mode, v.depth + 1
-      from versions v
-      join public.studio_taxes p on p.id = v.replaces_studio_tax_id and p.studio_id = p_studio_id
-     where v.depth < 1000
-  )
-  select v.id, v.label, v.rate_milli_pct, v.pricing_mode into v_tax_id, v_label, v_rate, v_mode
-    from versions v
-   where v.effective_from <= v_date and (v.effective_to is null or v.effective_to >= v_date)
-   order by v.depth
-   limit 1;
+  select t.studio_tax_id, t.pricing_mode into v_current, v_mode
+    from public.studio_tax_services t
+   where t.studio_id = p_studio_id and t.service_id = v_service and t.choice = 'named_tax';
+  if v_current is not null then
+    -- 0546: the service's tax, or the earlier version of it in effect on the tax date (HON-137: a rate change is a new
+    -- version). A tax with no earlier version is the only row, so the result is exactly 0446's.
+    with recursive versions as (
+      select x.id, x.label, x.rate_milli_pct, x.effective_from, x.effective_to, x.replaces_studio_tax_id, 0 as depth
+        from public.studio_taxes x
+       where x.id = v_current and x.studio_id = p_studio_id
+      union all
+      select p.id, p.label, p.rate_milli_pct, p.effective_from, p.effective_to, p.replaces_studio_tax_id, v.depth + 1
+        from versions v
+        join public.studio_taxes p on p.id = v.replaces_studio_tax_id and p.studio_id = p_studio_id
+       where v.depth < 1000
+    )
+    select (array_agg(v.id order by v.depth) filter (where v.effective_from <= v_date and (v.effective_to is null or v.effective_to >= v_date)))[1],
+           min(v.effective_from)
+      into v_tax_id, v_first
+      from versions v;
+    -- Constraint (Sam, 17 Dec): a visit from before the service's current tax started is taxed from the service's
+    -- recorded history, or refused; never assessed at $0 while a studio tax was in effect on its date.
+    if v_tax_id is null and v_date < v_first then
+      with recursive versions as (
+        select x.id, x.effective_from, x.effective_to, x.replaces_studio_tax_id, 0 as depth
+          from public.studio_tax_service_history h
+          join public.studio_taxes x on x.id = h.studio_tax_id and x.studio_id = h.studio_id
+         where h.studio_id = p_studio_id and h.service_id = v_service
+        union all
+        select p.id, p.effective_from, p.effective_to, p.replaces_studio_tax_id, v.depth + 1
+          from versions v
+          join public.studio_taxes p on p.id = v.replaces_studio_tax_id and p.studio_id = p_studio_id
+         where v.depth < 1000
+      )
+      select count(distinct v.id), min(v.id::text)::uuid into v_found, v_tax_id
+        from versions v
+       where v.effective_from <= v_date and (v.effective_to is null or v.effective_to >= v_date);
+      if v_found > 1 or (v_found = 0 and exists (
+           select 1 from public.studio_taxes x
+            where x.studio_id = p_studio_id and x.effective_from <= v_date and (x.effective_to is null or x.effective_to >= v_date))) then
+        return query select 'tax_history_unknown'::text, null::uuid, null::date, null::uuid, null::integer, null::integer, null::uuid, null::text, null::integer, null::text;
+        return;
+      end if;
+    end if;
+    if v_tax_id is not null then
+      select x.label, x.rate_milli_pct into v_label, v_rate from public.studio_taxes x where x.id = v_tax_id;
+    end if;
+  end if;
   if v_tax_id is null then
     return query select 'assessed'::text, v_settings, v_date, v_service, p_subtotal_cents, 0, null::uuid, null::text, null::integer, null::text;
     return;

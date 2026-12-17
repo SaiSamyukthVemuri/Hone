@@ -1,5 +1,5 @@
 import { divRoundHalfUp } from "@/lib/billing/tax/engine";
-import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
+import { TAX_HISTORY_UNKNOWN_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 
 export type AppointmentSaleTax =
   | { kind: "off" }
@@ -32,6 +32,7 @@ export async function loadAppointmentSaleTax(
       | undefined;
     if (row?.result === "off") return { kind: "off" };
     if (row?.result === "timezone_missing") return { kind: "refused", message: TAX_TIMEZONE_MISSING_MESSAGE };
+    if (row?.result === "tax_history_unknown") return { kind: "refused", message: TAX_HISTORY_UNKNOWN_MESSAGE };
     if (row?.result !== "assessed") return REFUSED;
     const label = typeof row.label === "string" ? row.label : null;
     const rateMilliPct = typeof row.rate_milli_pct === "number" ? row.rate_milli_pct : null;

@@ -1,5 +1,6 @@
 -- Rollback of 0546. Refuses once any rate has been changed through change_studio_tax_rate: putting 0446's lookup back
--- would tax every earlier visit of a changed rate at $0 again, and the version links would be lost.
+-- would tax every earlier visit of a changed rate at $0 again, and the version links would be lost. The service tax
+-- history is dropped with it: 0446's lookup never reads it.
 begin;
 set local lock_timeout = '5s';
 
@@ -12,6 +13,10 @@ end;
 $$;
 
 drop function public.change_studio_tax_rate(uuid, uuid, integer, date, boolean);
+drop trigger studio_tax_services_history_trg on public.studio_tax_services;
+drop table public.studio_tax_service_history;
+drop function public.record_studio_tax_service_history();
+drop function public.studio_tax_service_history_guard();
 
 create or replace function public.studio_sale_tax(p_studio_id uuid, p_appointment_id uuid, p_subtotal_cents integer)
 returns table (result text, tax_settings_id uuid, tax_date date, service_id uuid, subtotal_cents integer, tax_cents integer,
