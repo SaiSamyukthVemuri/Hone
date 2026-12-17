@@ -2,7 +2,7 @@ import { escapeHtml } from "@/lib/email/escape-html";
 import { clientPreheader, preheaderBlock, withTextPreheader } from "@/lib/email/preheader";
 import { BODY_FONT, type Theme } from "./designs";
 import { cancellationDeadline, clockTime, deadlineLabel, durationLabel, longDate, noticePeriodLabel, resolveField, timeZoneLabel } from "./fields";
-import type { ActionKey, EmailData, Inline, RenderedEmail, RichText, Section, TemplateContent } from "./types";
+import type { ActionKey, ButtonAction, EmailData, Inline, NoticeKey, RenderedEmail, RichText, Section, TemplateContent } from "./types";
 
 export class EmailRenderError extends Error {}
 
@@ -183,6 +183,20 @@ function hero(s: Extract<Section, { kind: "hero" }>, ctx: Ctx): Out {
   };
 }
 
+const BUTTON_DEFAULT: Readonly<Record<ButtonAction, string>> = {
+  claimOpening: "Choose a time",
+  completeIntake: "Complete intake form",
+  openPortal: "Open my portal",
+};
+
+export const NOTICE_TEXT: Readonly<Record<NoticeKey, (data: EmailData) => string>> = {
+  waitlistSecurity: () => "For your security, opening the link is not enough on its own. When you choose to book or decline, you will need to verify this email address.",
+  waitlistOptOut: () => "If you no longer want to hear about openings, reply to this email and ask to be taken off the list.",
+  waitlistNoBooking: () => "No appointment has been booked.\nNo appointment time has been reserved.\nYou don't need to submit the waitlist form again.",
+  intakeIgnore: () => "If you've already completed it, you can ignore this message.",
+  portalPrivacy: () => "For your privacy, the message is only shown inside the portal.",
+};
+
 function section(s: Section, ctx: Ctx): Out {
   const { data, theme: t } = ctx;
   const a = data.appointment;
@@ -282,6 +296,20 @@ function section(s: Section, ctx: Ctx): Out {
       const body = rich(s.body, ctx);
       return block(ctx, null, { html: `${body.html}${button(ctx, url, label)}`, text: `${body.text}\n${label}: ${url}` });
     }
+    case "actionButton": {
+      const href = actionHref(data, s.action);
+      if (!href) return EMPTY;
+      const label = plainInlines(s.label, data) ?? BUTTON_DEFAULT[s.action];
+      return { html: row(button(ctx, href, label)), text: `${label}: ${href}` };
+    }
+    case "notice": {
+      const line = NOTICE_TEXT[s.notice](data);
+      return { html: row(P(ctx, escapeHtml(line).replace(/\n/g, "<br/>"), ` font-size:14px; color:${t.muted};`)), text: line };
+    }
+    case "expiry": {
+      const line = `This invitation expires ${data.expiresLabel?.trim() || "the time stated by the studio"}.`;
+      return { html: row(P(ctx, escapeHtml(line))), text: line };
+    }
     case "closing": {
       const closing = t.closing ? rich(t.closing, ctx) : EMPTY;
       const signature = t.signature ? rich(t.signature, ctx) : EMPTY;
@@ -343,6 +371,47 @@ function footer(ctx: Ctx, showContact: boolean): Out {
   };
 }
 
+function documentHtml({ theme, subject, studioName, testBanner, rows }: { theme: Theme; subject: string; studioName: string; testBanner: string; rows: string }): string {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="color-scheme" content="light dark" /><meta name="supported-color-schemes" content="light dark" /><title>${escapeHtml(subject)}</title>
+<style>
+@media (max-width: 620px) { .hone-pad { padding-left: 22px !important; padding-right: 22px !important; } .hone-main { padding: 20px 22px !important; } .hone-outer { padding: 0 !important; } .hone-art { display: none !important; } h1 { font-size: 28px !important; } }
+@media (prefers-color-scheme: dark) { .hone-page { background: #121513 !important; } .hone-card, .hone-header, .hone-footer { background: #1C201E !important; } .hone-card p, .hone-card h3, .hone-card li, .hone-main h1, .hone-header span, .hone-header div, .hone-footer { color: #E8ECEA !important; } .hone-card a { color: #CFE3DA !important; } }
+[data-ogsb] .hone-page { background: #121513 !important; } [data-ogsb] .hone-card, [data-ogsb] .hone-header, [data-ogsb] .hone-footer { background: #1C201E !important; } [data-ogsc] .hone-card p, [data-ogsc] .hone-card h3, [data-ogsc] .hone-card li, [data-ogsc] .hone-main h1, [data-ogsc] .hone-header span, [data-ogsc] .hone-header div, [data-ogsc] .hone-footer { color: #E8ECEA !important; } [data-ogsc] .hone-card a { color: #CFE3DA !important; }
+</style></head>
+<body class="hone-page" style="margin:0; padding:0; background:${theme.page};">
+${preheaderBlock(clientPreheader(studioName))}
+<table role="presentation" class="hone-page" width="100%" cellpadding="0" cellspacing="0" style="background:${theme.page};"><tr><td class="hone-outer" align="center" style="padding:28px 12px;">
+<table role="presentation" class="hone-card" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; background:${theme.card}; border-radius:14px; overflow:hidden;">
+${testBanner}${rows}
+</table>
+</td></tr></table>
+</body></html>`;
+}
+
+const TEST_BANNER_TEXT = "TEST EMAIL. Sample data only. Not sent to a client.";
+function testBannerRow(test: boolean): string {
+  return test
+    ? `<tr><td style="padding:10px 40px; background:#FFF4CC; font-family:${BODY_FONT}; font-size:13px; font-weight:700; color:#5C4400; text-align:center;">${TEST_BANNER_TEXT}</td></tr>`
+    : "";
+}
+
+export type LockedFrameInput = { theme: Theme; data: EmailData; subject: string; mainHtml: string; assetOrigin?: string | null };
+
+export function renderLockedFrame({ theme, data, subject, mainHtml, assetOrigin = null }: LockedFrameInput): string {
+  const ctx: Ctx = { data, theme, now: new Date(0), assetOrigin };
+  const rows = `${header(ctx).html}\n<tr><td class="hone-main" style="padding:28px 40px;">${mainHtml}</td></tr>\n${footer(ctx, true).html}`;
+  return documentHtml({ theme, subject: data.test ? `[TEST] ${subject}` : subject, studioName: data.studio.name, testBanner: testBannerRow(data.test), rows });
+}
+
+export function lockedParagraph(theme: Theme, html: string, extra = ""): string {
+  return `<p style="margin:0 0 16px 0; font-family:${BODY_FONT}; font-size:16px; line-height:1.6; color:${theme.ink};${extra}">${html}</p>`;
+}
+
+export function lockedButton(theme: Theme, href: string, label: string): string {
+  return button({ theme } as Ctx, href, label);
+}
+
 export type RenderInput = {
   content: TemplateContent;
   theme: Theme;
@@ -373,26 +442,12 @@ export function renderEmail({ content, theme, data, now = new Date(), assetOrigi
     ? `<tr><td style="padding:10px 40px; background:#FFF4CC; font-family:${BODY_FONT}; font-size:13px; font-weight:700; color:#5C4400; text-align:center;">TEST EMAIL. Sample data only. Not sent to a client.</td></tr>`
     : "";
 
-  const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><meta name="color-scheme" content="light dark" /><meta name="supported-color-schemes" content="light dark" /><title>${escapeHtml(subject)}</title>
-<style>
-@media (max-width: 620px) { .hone-pad { padding-left: 22px !important; padding-right: 22px !important; } .hone-main { padding: 20px 22px !important; } .hone-outer { padding: 0 !important; } .hone-art { display: none !important; } h1 { font-size: 28px !important; } }
-@media (prefers-color-scheme: dark) { .hone-page { background: #121513 !important; } .hone-card, .hone-header, .hone-footer { background: #1C201E !important; } .hone-card p, .hone-card h3, .hone-card li, .hone-main h1, .hone-header span, .hone-header div, .hone-footer { color: #E8ECEA !important; } .hone-card a { color: #CFE3DA !important; } }
-[data-ogsb] .hone-page { background: #121513 !important; } [data-ogsb] .hone-card, [data-ogsb] .hone-header, [data-ogsb] .hone-footer { background: #1C201E !important; } [data-ogsc] .hone-card p, [data-ogsc] .hone-card h3, [data-ogsc] .hone-card li, [data-ogsc] .hone-main h1, [data-ogsc] .hone-header span, [data-ogsc] .hone-header div, [data-ogsc] .hone-footer { color: #E8ECEA !important; } [data-ogsc] .hone-card a { color: #CFE3DA !important; }
-</style></head>
-<body class="hone-page" style="margin:0; padding:0; background:${theme.page};">
-${preheaderBlock(clientPreheader(data.studio.name))}
-<table role="presentation" class="hone-page" width="100%" cellpadding="0" cellspacing="0" style="background:${theme.page};"><tr><td class="hone-outer" align="center" style="padding:28px 12px;">
-<table role="presentation" class="hone-card" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; background:${theme.card}; border-radius:14px; overflow:hidden;">
-${testBanner}${head.html}
+  const html = documentHtml({ theme, subject, studioName: data.studio.name, testBanner, rows: `${head.html}
 ${top.html}
 <tr><td class="hone-main" style="padding:22px 40px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
 ${body.html}
 </table></td></tr>
-${foot.html}
-</table>
-</td></tr></table>
-</body></html>`;
+${foot.html}` });
 
   const bodyText = [data.test ? "TEST EMAIL. Sample data only. Not sent to a client." : "", head.text, top.text, body.text, foot.text]
     .filter(Boolean)

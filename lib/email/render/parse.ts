@@ -2,6 +2,9 @@ import { isHexColor } from "./contrast";
 import { FIELD_LABELS } from "./editor-text";
 import { TEMPLATES, type TemplateKey } from "./registry";
 import {
+  NOTICE_KEYS,
+  type ButtonAction,
+  type NoticeKey,
   DESIGN_KEYS,
   FIELD_KEYS,
   type BrandingOverrides,
@@ -144,6 +147,19 @@ function section(v: unknown, fields: ReadonlySet<FieldKey>): Section {
       const o = obj(v, [...base, "body", "label"], opt);
       return { id: id(o), kind, ...hidden(o), body: rich(o.body, fields), label: inlines(o.label, fields) };
     }
+    case "actionButton": {
+      const o = obj(v, [...base, "action", "label"], opt);
+      const action = str(o.action, 40) as ButtonAction;
+      if (!(["claimOpening", "completeIntake", "openPortal"] as const).includes(action as never)) fail("button action");
+      return { id: id(o), kind, ...hidden(o), action, label: inlines(o.label, fields) };
+    }
+    case "notice": {
+      const o = obj(v, [...base, "notice"], opt);
+      const notice = str(o.notice, 40) as NoticeKey;
+      if (!(NOTICE_KEYS as readonly string[]).includes(notice)) fail("notice");
+      return { id: id(o), kind, ...hidden(o), notice };
+    }
+    case "expiry":
     case "cancellationNotice":
     case "closing": {
       const o = obj(v, base, opt);
@@ -174,14 +190,15 @@ export function parseTemplateContent(value: unknown, templateKey: TemplateKey): 
       if (s.hidden && !def.removableSections.includes(s.kind)) fail(`${s.kind} cannot be hidden`);
     }
     const defaults = def.defaultContent().sections;
-    const allowed = new Set<SectionKind>([...defaults.map((s) => s.kind), "text"]);
-    for (const s of content.sections) if (!allowed.has(s.kind)) fail(`${s.kind} not in this template`);
-    for (const kind of allowed) {
-      const n = content.sections.filter((s) => s.kind === kind).length;
+    const slot = (s: Section) => (s.kind === "notice" ? `notice:${s.notice}` : s.kind === "actionButton" ? `actionButton:${s.action}` : s.kind);
+    const allowed = new Map<string, SectionKind>([...defaults.map((s) => [slot(s), s.kind] as const), ["text", "text"]]);
+    for (const s of content.sections) if (!allowed.has(slot(s))) fail(`${slot(s)} not in this template`);
+    for (const [key, kind] of allowed) {
+      const n = content.sections.filter((s) => slot(s) === key).length;
       if (kind === "text") {
         if (n > MAX_TEXT_SECTIONS) fail("too many text sections");
       } else if (n !== 1 && !(n === 0 && def.removableSections.includes(kind))) {
-        fail(`${kind} must appear once`);
+        fail(`${key} must appear once`);
       }
     }
     if (content.sections[0]?.kind !== "hero") fail("hero first");

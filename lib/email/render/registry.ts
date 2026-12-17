@@ -4,13 +4,16 @@ const t = (text: string): Inline => ({ type: "text", text });
 const f = (key: FieldKey): Inline => ({ type: "field", key });
 const para = (...children: Inline[]): RichText => [{ type: "paragraph", children }];
 
-export const TEMPLATE_KEYS = ["booking_confirmation", "appointment_reminder", "appointment_rescheduled", "appointment_cancelled"] as const;
+export const TEMPLATE_KEYS = [
+  "booking_confirmation", "appointment_reminder", "appointment_rescheduled", "appointment_cancelled",
+  "waitlist_invitation", "waitlist_confirmation", "intake_reminder", "intake_request", "portal_message",
+] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
 export type TemplateDefinition = {
   key: TemplateKey;
   label: string;
-  group: "Booking";
+  group: "Booking" | "Waitlist" | "Forms" | "Portal";
   description: string;
   fields: ReadonlyArray<FieldKey>;
   actions: ReadonlyArray<ActionKey>;
@@ -24,6 +27,13 @@ const APPOINTMENT_FIELDS: ReadonlyArray<FieldKey> = [
   "studio.name", "studio.phone", "studio.email", "studio.website", "studio.address",
   "policy.noticePeriod", "policy.deadline", "policy.cancellationFee", "policy.noShowFee",
 ];
+
+const STUDIO_FIELDS: ReadonlyArray<FieldKey> = ["client.firstName", "studio.name", "studio.phone", "studio.email", "studio.website", "studio.address"];
+const NOTICE_ONLY: ReadonlyArray<SectionKind> = ["text", "closing"];
+
+const plainHero = (tag: string, heading: Inline[]): Section => ({
+  id: "hero", kind: "hero", tag: [t(tag)], heading, details: { duration: false, practitioner: false, service: false },
+});
 
 const APPOINTMENT_ACTIONS: ReadonlyArray<ActionKey> = [
   "manage", "reschedule", "cancel", "addToCalendar", "completeIntake", "openPortal", "managePreferences", "directions", "bookAgain",
@@ -141,6 +151,106 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
     defaultContent: () => ({
       subject: [t("Your appointment with "), f("studio.name"), t(" is cancelled")],
       sections: cancelledSections(),
+      footer: { contact: true },
+    }),
+  },
+  waitlist_invitation: {
+    key: "waitlist_invitation",
+    label: "Waitlist opening",
+    group: "Waitlist",
+    description: "Sent when a consultation opening is offered to someone on your waitlist.",
+    fields: STUDIO_FIELDS,
+    actions: ["claimOpening"],
+    removableSections: NOTICE_ONLY,
+    defaultContent: () => ({
+      subject: [t("Your invitation to book a consultation with "), f("studio.name")],
+      sections: [
+        plainHero("Waitlist opening", [t("A consultation opening is available.")]),
+        { id: "lead", kind: "text", title: [], body: para(t("A consultation opening is available at "), f("studio.name"), t(". Choose a time that works for you.")) },
+        { id: "claim", kind: "actionButton", action: "claimOpening", label: [t("Choose a time")] },
+        { id: "expiry", kind: "expiry" },
+        { id: "security", kind: "notice", notice: "waitlistSecurity" },
+        { id: "opt-out", kind: "notice", notice: "waitlistOptOut" },
+        { id: "closing", kind: "closing" },
+      ],
+      footer: { contact: true },
+    }),
+  },
+  waitlist_confirmation: {
+    key: "waitlist_confirmation",
+    label: "Waitlist confirmation",
+    group: "Waitlist",
+    description: "Sent when a new client joins your waitlist from your booking page.",
+    fields: STUDIO_FIELDS,
+    actions: [],
+    removableSections: NOTICE_ONLY,
+    defaultContent: () => ({
+      subject: [t("You're on the waitlist · "), f("studio.name")],
+      sections: [
+        plainHero("Waitlist", [t("You're on the new-client waitlist for "), f("studio.name"), t(".")]),
+        { id: "next", kind: "text", title: [t("What happens next")], body: para(t("We'll contact you when consultation and treatment availability can be offered.")) },
+        { id: "no-booking", kind: "notice", notice: "waitlistNoBooking" },
+        { id: "closing", kind: "closing" },
+      ],
+      footer: { contact: true },
+    }),
+  },
+  intake_reminder: {
+    key: "intake_reminder",
+    label: "Intake form reminder",
+    group: "Forms",
+    description: "Sent before an appointment when the client's intake form is still incomplete.",
+    fields: APPOINTMENT_FIELDS,
+    actions: ["completeIntake"],
+    removableSections: NOTICE_ONLY,
+    defaultContent: () => ({
+      subject: [t("Please complete your intake form")],
+      sections: [
+        { id: "hero", kind: "hero", tag: [t("Intake form")], heading: [t("Please complete your intake form")], details: { duration: false, practitioner: true, service: true } },
+        { id: "lead", kind: "text", title: [], body: para(t("We still need your intake form before your appointment. Completing it ahead of time helps your practitioner prepare.")) },
+        { id: "complete", kind: "actionButton", action: "completeIntake", label: [t("Complete intake form")] },
+        { id: "ignore", kind: "notice", notice: "intakeIgnore" },
+        { id: "closing", kind: "closing" },
+      ],
+      footer: { contact: true },
+    }),
+  },
+  intake_request: {
+    key: "intake_request",
+    label: "Updated intake form request",
+    group: "Forms",
+    description: "Sent when you ask a client to complete an updated intake form.",
+    fields: STUDIO_FIELDS,
+    actions: ["completeIntake"],
+    removableSections: NOTICE_ONLY,
+    defaultContent: () => ({
+      subject: [t("Please complete your updated intake form")],
+      sections: [
+        plainHero("Intake form", [t("Please complete your updated intake form")]),
+        { id: "lead", kind: "text", title: [], body: para(f("studio.name"), t(" has asked you to review and complete an updated intake form.")) },
+        { id: "complete", kind: "actionButton", action: "completeIntake", label: [t("Complete intake form")] },
+        { id: "closing", kind: "closing" },
+      ],
+      footer: { contact: true },
+    }),
+  },
+  portal_message: {
+    key: "portal_message",
+    label: "New portal message",
+    group: "Portal",
+    description: "Sent when you send a client a secure message in their client portal. The message itself is never in the email.",
+    fields: STUDIO_FIELDS,
+    actions: ["openPortal"],
+    removableSections: NOTICE_ONLY,
+    defaultContent: () => ({
+      subject: [t("New secure message from "), f("studio.name")],
+      sections: [
+        plainHero("Secure message", [t("You have a new secure message.")]),
+        { id: "lead", kind: "text", title: [], body: para(f("studio.name"), t(" sent you a message in your client portal.")) },
+        { id: "open", kind: "actionButton", action: "openPortal", label: [t("Open my portal")] },
+        { id: "privacy", kind: "notice", notice: "portalPrivacy" },
+        { id: "closing", kind: "closing" },
+      ],
       footer: { contact: true },
     }),
   },
