@@ -47,7 +47,7 @@ export function ProfilePortalLinkButton({
   }
 
   return (
-    <div data-testid="profile-portal-link" className="flex flex-col gap-1">
+    <div data-testid="profile-portal-link" className="flex flex-col">
       <Button
         type="button"
         variant="secondary"
@@ -59,12 +59,12 @@ export function ProfilePortalLinkButton({
       </Button>
       <p aria-live="polite" className={NOTE}>
         {hint.kind === "sent" && (
-          <span data-testid="profile-portal-link-sent" className="text-success-fg">
+          <span data-testid="profile-portal-link-sent" className="mt-1 block text-success-fg">
             Portal link sent.
           </span>
         )}
         {hint.kind === "error" && (
-          <span data-testid="profile-portal-link-error" className="text-danger-fg">
+          <span data-testid="profile-portal-link-error" className="mt-1 block text-danger-fg">
             {hint.message}
           </span>
         )}
