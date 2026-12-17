@@ -62,6 +62,10 @@ describe("Client messages overview page", () => {
     expect(out).toContain("No reminder is sent at this time.");
   });
 
+  it("says texts come from Hone's shared number today", async () => {
+    expect(await html()).toContain("Texts come from Hone&#x27;s shared number");
+  });
+
   it("links each template to the email editor", async () => {
     const out = await html();
     expect(out).toContain('href="/settings/messages/email-templates?template=booking_confirmation"');

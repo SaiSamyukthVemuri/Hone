@@ -133,7 +133,7 @@ export function MessagesOverview({ overview, test }: { overview: Overview; test:
           ))}
           <Row row={overview.intakeReminder} test={test} />
         </ul>
-        <p className="text-xs text-fg-muted">Texts only reach clients who agreed to texts and haven&apos;t replied STOP. Reminder texts wait until 8 am to 9 pm studio time.</p>
+        <p className="text-xs text-fg-muted">Texts come from Hone&apos;s shared number and only reach clients who agreed to texts and haven&apos;t replied STOP. Reminder texts wait until 8 am to 9 pm studio time.</p>
       </Section>
 
       <Section id="messages-required" title="Required messages" lead="Sent whenever the event happens, so clients always know where they stand.">
