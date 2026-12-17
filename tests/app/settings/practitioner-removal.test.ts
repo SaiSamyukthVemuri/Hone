@@ -9,6 +9,12 @@ const ctx = vi.hoisted(() => ({ rpc: [] as Record<string, unknown>[], rpcData: "
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  notFound: () => {
+    throw new Error("NOT_FOUND");
+  },
+}));
 
 describe("removePractitionerAction: the server refuses while future appointments remain", () => {
   beforeEach(() => {
