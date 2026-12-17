@@ -362,7 +362,7 @@ const step = (n: number) => host!.querySelector(`[data-testid="new-view-step-${n
 const areasEl = () => host!.querySelector('[data-testid="selected-areas"]') as HTMLElement;
 const machineOpenEl = () => host!.querySelector('[data-testid="machine-first-open"]') as HTMLElement;
 const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-describe("the one-choice preselect (New view only)", () => {
+describe("the one-choice preselect (both views, Sam 17 Dec)", () => {
   const only = { ...DEVICE };
   async function mountCreate(
     view: "current" | "new",
@@ -515,9 +515,9 @@ describe("the one-choice preselect (New view only)", () => {
       expect(host!.querySelector('[data-testid="visit-save-results"]')!.textContent).toContain("Nothing entered");
     });
   });
-  it("Current view is untouched: the same studio opens on no machine and says nothing", async () => {
+  it("Current view opens on the sole machine too, and shows no New-view hint", async () => {
     await mountCreate("current", { devices: [only] });
-    expect(machineSelect().value).toBe("");
+    expect(machineSelect().value).toBe(only.deviceId);
     expect(host!.querySelector('[data-testid="new-view-hint-machine"]')).toBeNull();
   });
   it("zero units, a retired unit, or two units preselect nothing", async () => {
@@ -541,10 +541,10 @@ describe("the one-choice preselect (New view only)", () => {
     expect(host!.querySelector('[data-testid="new-view-hint-machine"]')).not.toBeNull();
     expect(saveCalls()).toBe(0);
   });
-  it("a view switch after mount selects nothing and changes nothing", async () => {
+  it("a view switch after mount keeps the chosen machine and saves nothing", async () => {
     await mountCreate("current", { devices: [only] });
     await click(toggle());
-    expect(machineSelect().value).toBe("");
+    expect(machineSelect().value).toBe(only.deviceId);
     expect(saveCalls()).toBe(0);
   });
 });
