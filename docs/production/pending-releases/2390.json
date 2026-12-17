@@ -1,0 +1,10 @@
+{
+  "pr": 2390,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0553_stale_save_hn409.sql"
+  ],
+  "release_receipt": "01-ops/2390-release-receipt.json",
+  "deploy_before_apply": "safe",
+  "deploy_before_apply_reason": "The app accepts both HN409 and 40001 as a stale save, so it behaves the same before and after 0553 is applied."
+}

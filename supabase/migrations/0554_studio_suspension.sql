@@ -1,4 +1,5 @@
 -- 0554 (HON-83): reversible studio suspension.
+-- ORDER: apply this BEFORE the application change ships
 --
 -- A platform admin can suspend a studio and restore it. Suspension REFUSES at read and write
 -- time; it deletes nothing, deactivates nothing, revokes no session and rewrites no expiry.
@@ -1277,7 +1278,7 @@ begin
 end;
 $$;
 
--- edit_studio_portal_presentation: 0408_portal_redesign_default.sql body, plus the 0554 suspension guard.
+-- edit_studio_portal_presentation: 0553_stale_save_hn409.sql body, plus the 0554 suspension guard.
 create or replace function public.edit_studio_portal_presentation(
   p_studio_id uuid, p_revision integer, p_operation text, p_draft jsonb default null
 ) returns integer
@@ -1331,7 +1332,7 @@ begin
      returning revision into next_revision;
   end if;
   if next_revision is null then
-    raise exception 'The portal settings have changed' using errcode = '40001';
+    raise exception 'The portal settings have changed' using errcode = 'HN409';
   end if;
   return next_revision;
 end;

@@ -213,7 +213,7 @@ describe("concurrency + staleness", () => {
         [studio.studioId],
       )
     ).rows as Array<{ id: string }>;
-    await expect(move(rows[3].id, "up", 0)).rejects.toThrow(/changed elsewhere/i);
+    await expect(move(rows[3].id, "up", 0)).rejects.toMatchObject({ code: "HN409", message: expect.stringMatching(/changed elsewhere/i) });
   });
   it("a CORRECT expected_position is accepted", async () => {
     const rows = (

@@ -35,7 +35,7 @@ const GUARDED: Array<{ file: string; fn: string }> = [
   { file: "0166_session_block_electrolysis_commands.sql", fn: "soft_delete_session_block" },
   { file: "0399_client_note_drafts.sql", fn: "discard_client_note_draft" },
   { file: "0254_perm_hon44_role_enforcement.sql", fn: "edit_client_pinned_note" },
-  { file: "0408_portal_redesign_default.sql", fn: "edit_studio_portal_presentation" },
+  { file: "0553_stale_save_hn409.sql", fn: "edit_studio_portal_presentation" },
   { file: "0221_delivery_concerns_and_purposes.sql", fn: "report_delivery_concern" },
   { file: "0399_client_note_drafts.sql", fn: "save_client_note_draft" },
   { file: "0204_new_client_admission_mode.sql", fn: "set_new_client_admission_mode" },

@@ -1,6 +1,10 @@
 {
   "pr": 1963,
   "runtime": true,
-  "migrations": ["supabase/migrations/0554_studio_suspension.sql"],
-  "release_receipt": "01-ops/1963-release-receipt.json"
+  "migrations": [
+    "supabase/migrations/0554_studio_suspension.sql"
+  ],
+  "release_receipt": "01-ops/1963-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The suspension control and every suspension check read objects 0554 adds, so 0554 is applied before this application ships."
 }

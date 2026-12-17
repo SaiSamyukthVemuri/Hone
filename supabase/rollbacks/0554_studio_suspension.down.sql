@@ -952,7 +952,7 @@ begin
 end;
 $$;
 
--- edit_studio_portal_presentation: as in 0408_portal_redesign_default.sql
+-- edit_studio_portal_presentation: as in 0553_stale_save_hn409.sql
 create or replace function public.edit_studio_portal_presentation(
   p_studio_id uuid, p_revision integer, p_operation text, p_draft jsonb default null
 ) returns integer
@@ -1005,7 +1005,7 @@ begin
      returning revision into next_revision;
   end if;
   if next_revision is null then
-    raise exception 'The portal settings have changed' using errcode = '40001';
+    raise exception 'The portal settings have changed' using errcode = 'HN409';
   end if;
   return next_revision;
 end;
