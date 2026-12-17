@@ -13,7 +13,7 @@ import { FIELD_LABELS, fieldToken, inlinesToText, richToText, textToInlines, tex
 import { isHexColor } from "@/lib/email/render/contrast";
 import { PREVIEW_SOURCES, previewSourceLabel, renderPreview, type PreviewSource, type PreviewStudio } from "@/lib/email/render/preview";
 import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
-import { DESIGN_KEYS, type BrandingOverrides, type FieldKey, type Inline, type RichText, type Section, type SectionKind, type TemplateContent } from "@/lib/email/render/types";
+import { DESIGN_KEYS, type BrandingOverrides, type FieldKey, type Inline, type RichText, type Section, type CareSource, type SectionKind, type TemplateContent } from "@/lib/email/render/types";
 import { versionLabel, type BrandingHistoryEntry, type HistoryEntry } from "@/lib/email/render/history";
 import {
   discardTemplateDraftAction,
@@ -44,7 +44,15 @@ const SECTION_LABELS: Record<SectionKind, string> = {
   actionButton: "Main button",
   notice: "Important notice",
   expiry: "When it expires",
+  careText: "Care wording",
+  review: "Review link",
   closing: "Sign-off",
+};
+
+const CARE_HELP: Record<CareSource, string> = {
+  aftercare: "Shows the aftercare wording for this visit, from your aftercare settings or the service.",
+  warningSigns: "Shows your warning signs wording from your aftercare settings, when you have some.",
+  products: "Shows your product recommendations from your aftercare settings, when you have some.",
 };
 
 const FAILURE: Record<Exclude<EditorResult, { ok: true }>["reason"], string> = {
@@ -518,13 +526,13 @@ export function TemplateEditor(props: {
                   {!s.hidden && (s.kind === "primaryAction" || s.kind === "calendar") && (
                     <InlineField label="Button text" value={s.label} allowed={allowed} onChange={(label) => editSection(s.id, { label })} />
                   )}
-                  {!s.hidden && (s.kind === "text" || s.kind === "policy" || s.kind === "preparation" || s.kind === "formsOutstanding" || s.kind === "previousTime") && (
+                  {!s.hidden && (s.kind === "text" || s.kind === "policy" || s.kind === "preparation" || s.kind === "formsOutstanding" || s.kind === "previousTime" || s.kind === "careText") && (
                     <InlineField label="Title" value={s.title} allowed={allowed} onChange={(title) => editSection(s.id, { title })} />
                   )}
                   {!s.hidden && (s.kind === "text" || s.kind === "policy" || s.kind === "formsOutstanding" || s.kind === "portal" || s.kind === "bookAgain") && (
                     <RichField label="Message" value={s.body} allowed={allowed} onChange={(body) => editSection(s.id, { body })} />
                   )}
-                  {!s.hidden && (s.kind === "formsOutstanding" || s.kind === "portal" || s.kind === "bookAgain" || s.kind === "actionButton") && (
+                  {!s.hidden && (s.kind === "formsOutstanding" || s.kind === "portal" || s.kind === "bookAgain" || s.kind === "actionButton" || s.kind === "review") && (
                     <InlineField label="Button text" value={s.label} allowed={allowed} onChange={(label) => editSection(s.id, { label })} />
                   )}
                   {s.kind === "policy" && <p className="text-xs text-fg-muted">Your change deadline and any fee are added automatically from your cancellation settings.</p>}
@@ -532,6 +540,8 @@ export function TemplateEditor(props: {
                   {(s.kind === "notice" || s.kind === "expiry") && <p className="text-xs text-fg-muted">This wording is set by Hone so it stays accurate.</p>}
                   {s.kind === "cancellationNotice" && <p className="text-xs text-fg-muted">Says whether the client or your studio cancelled. This wording is set by Hone.</p>}
                   {s.kind === "previousTime" && <p className="text-xs text-fg-muted">Shows the old date and time, crossed out.</p>}
+                  {s.kind === "careText" && <p className="text-xs text-fg-muted">{CARE_HELP[s.source]}</p>}
+                  {s.kind === "review" && <p className="text-xs text-fg-muted">Shows only when you have a review link in your aftercare settings.</p>}
                   {s.kind === "formsOutstanding" && <p className="text-xs text-fg-muted">Shows only when the client still has forms to complete.</p>}
                 </li>
               ))}

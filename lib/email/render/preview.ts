@@ -2,7 +2,7 @@ import { resolveTheme } from "./designs";
 import { renderEmail } from "./render";
 import { TEMPLATES, type TemplateKey } from "./registry";
 import { sampleEmailData, sampleScenario, SAMPLE_SCENARIO_KEYS, type SampleScenarioKey } from "./sample-data";
-import type { BrandingOverrides, DesignKey, EmailData, RenderedEmail, TemplateContent } from "./types";
+import type { BrandingOverrides, DesignKey, EmailData, PostcareFacts, RenderedEmail, TemplateContent } from "./types";
 
 export const PREVIEW_SOURCES = ["studio", ...SAMPLE_SCENARIO_KEYS] as const;
 export type PreviewSource = (typeof PREVIEW_SOURCES)[number];
@@ -12,7 +12,27 @@ export type PreviewStudio = {
   timezone: string;
   address: string | null;
   contactEmail: string | null;
+  postcare?: PostcareFacts | null;
 };
+
+const blank = (v: string | null | undefined): string | null => (v?.trim() ? v : null);
+
+// The studio's own aftercare settings, so the Aftercare preview shows wording the owner already wrote.
+export function studioPostcareFacts(studio: {
+  postcare_aftercare_text?: string | null;
+  postcare_warning_signs_text?: string | null;
+  postcare_product_recommendations_text?: string | null;
+  postcare_review_url?: string | null;
+  postcare_review_prompt_text?: string | null;
+}): PostcareFacts {
+  return {
+    aftercare: blank(studio.postcare_aftercare_text),
+    warningSigns: blank(studio.postcare_warning_signs_text),
+    products: blank(studio.postcare_product_recommendations_text),
+    reviewUrl: blank(studio.postcare_review_url),
+    reviewPrompt: blank(studio.postcare_review_prompt_text),
+  };
+}
 
 export function previewSourceLabel(source: PreviewSource): string {
   return source === "studio" ? "Your studio" : sampleScenario(source).label;
@@ -24,7 +44,7 @@ function studioData(studio: PreviewStudio, now: Date): EmailData {
     studio: { name: studio.name, phone: null, email: studio.contactEmail, website: null, address: studio.address },
     policy: null, preparation: null, intake: false, portal: true,
   });
-  return { ...base, client: { firstName: "Jordan", fullName: "Jordan Sample" } };
+  return { ...base, client: { firstName: "Jordan", fullName: "Jordan Sample" }, postcare: studio.postcare ?? null };
 }
 
 export function renderPreview(input: {

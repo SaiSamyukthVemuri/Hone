@@ -4,7 +4,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { sendEmailSafely } from "@/lib/email/send-appointment";
 import { studioClientContactEmail } from "@/lib/email/studio-identity";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
-import { renderPreview, PREVIEW_SOURCES, type PreviewSource } from "@/lib/email/render/preview";
+import { renderPreview, PREVIEW_SOURCES, studioPostcareFacts, type PreviewSource } from "@/lib/email/render/preview";
 import { isTemplateKey } from "@/lib/email/render/registry";
 import { parseBranding, parseTemplateContent } from "@/lib/email/render/parse";
 import { loadStudioBranding, logoPublicUrl } from "@/lib/email/templates-store";
@@ -56,6 +56,7 @@ export async function sendTestEmailAction(input: {
         timezone: studio.timezone,
         address: appointmentEmailAddress(studio),
         contactEmail: studioClientContactEmail(studio),
+        postcare: studioPostcareFacts(studio),
       },
       test: true,
       assetOrigin: assetOrigin(origin),

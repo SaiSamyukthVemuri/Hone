@@ -1,5 +1,6 @@
 import { escapeHtml } from "@/lib/email/escape-html";
 import { clientPreheader, preheaderBlock, withTextPreheader } from "@/lib/email/preheader";
+import { parseCareText } from "./care-text";
 import { BODY_FONT, type Theme } from "./designs";
 import { cancellationDeadline, clockTime, deadlineLabel, durationLabel, longDate, noticePeriodLabel, resolveField, timeZoneLabel } from "./fields";
 import type { ActionKey, ButtonAction, EmailData, Inline, NoticeKey, RenderedEmail, RichText, Section, TemplateContent } from "./types";
@@ -195,7 +196,32 @@ export const NOTICE_TEXT: Readonly<Record<NoticeKey, (data: EmailData) => string
   waitlistNoBooking: () => "No appointment has been booked.\nNo appointment time has been reserved.\nYou don't need to submit the waitlist form again.",
   intakeIgnore: () => "If you've already completed it, you can ignore this message.",
   portalPrivacy: () => "For your privacy, the message is only shown inside the portal.",
+  careDisclaimer: (data) => {
+    const who = data.appointment?.practitionerName?.trim() ? `${data.appointment.practitionerName.trim()} at ${data.studio.name}` : data.studio.name;
+    return `If something feels unusual or excessive, contact ${who} directly. This email is post-treatment care information, not a substitute for medical advice or emergency care.`;
+  },
 };
+
+function careOut(source: string | null | undefined, ctx: Ctx): Out {
+  const parts: Out[] = [];
+  for (const b of parseCareText(source)) {
+    if (b.kind === "para") {
+      const lines = b.lines.map((l) => inlines(l, ctx)).filter((r): r is Out => r !== null);
+      if (lines.length) parts.push({ html: P(ctx, lines.map((l) => l.html).join("<br/>")), text: lines.map((l) => l.text).join("\n") });
+    } else {
+      const items = b.items.map((i) => inlines(i, ctx)).filter((r): r is Out => r !== null);
+      if (items.length) {
+        parts.push({
+          html: `<ul style="margin:0 0 14px 0; padding-left:22px; font-family:${BODY_FONT}; font-size:16px; line-height:1.55; color:${ctx.theme.text};">${items.map((i) => `<li style="margin:0 0 4px 0;">${i.html}</li>`).join("")}</ul>`,
+          text: items.map((i) => `- ${i.text}`).join("\n"),
+        });
+      }
+    }
+  }
+  return join(parts);
+}
+
+const REVIEW_PROMPT = "If you had a good experience, reviews help small businesses.";
 
 function section(s: Section, ctx: Ctx): Out {
   const { data, theme: t } = ctx;
@@ -309,6 +335,16 @@ function section(s: Section, ctx: Ctx): Out {
     case "expiry": {
       const line = `This invitation expires ${data.expiresLabel?.trim() || "the time stated by the studio"}.`;
       return { html: row(P(ctx, escapeHtml(line))), text: line };
+    }
+    case "careText":
+      return block(ctx, s.title, careOut(data.postcare?.[s.source], ctx));
+    case "review": {
+      const url = data.postcare?.reviewUrl?.trim();
+      const href = url && safeHref(url)?.startsWith("https://") ? url : null;
+      if (!href) return EMPTY;
+      const prompt = data.postcare?.reviewPrompt?.trim() || REVIEW_PROMPT;
+      const label = plainInlines(s.label, data) ?? "Leave a review";
+      return { html: row(P(ctx, `${escapeHtml(prompt)} ${link(ctx, href, label)}.`)), text: `${prompt} ${label}: ${href}` };
     }
     case "closing": {
       const closing = t.closing ? rich(t.closing, ctx) : EMPTY;
