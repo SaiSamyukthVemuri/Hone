@@ -137,6 +137,12 @@ describe("an expired prepared card charge frees its amount before another tender
       "record_visit_external_payment",
     ]);
   });
+  it("expires stale card preparations across the whole visit, not only the newest chart, before preparing another card payment", async () => {
+    const out = await prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "50.00", submission_id: SUB, expected_currency: "cad" }));
+    expect(out).toMatchObject({ ok: true });
+    expect(S.steps).toEqual([["expire", { studioId: "11111111-1111-4111-8111-111111111111", appointmentId: APPT, chargeReason: "session_payment" }]]);
+    expect(S.inserts).toHaveLength(1);
+  });
   it("expires nothing for a malformed request", async () => {
     await recordExternalPaymentAction(form({ appointment_id: APPT, method: "paid_cash", amount_dollars: "0", submission_id: SUB }));
     expect(S.steps).toEqual([]);
