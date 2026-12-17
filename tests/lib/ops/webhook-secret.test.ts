@@ -3,6 +3,7 @@ import { afterEach, describe, it, expect, vi } from "vitest";
 import { withoutRecordIds } from "@/lib/logging/safe-log";
 import { logInternalError } from "@/lib/logging/internal-error-log";
 import { redactOpsAlertMessage, redactOpsAlertDetails } from "@/lib/ops/redact";
+import { redactCredentials } from "@/lib/logging/webhook-secret";
 
 const key = "x-vercel-protection-bypass";
 const value = "syntheticCanary";
@@ -14,6 +15,9 @@ function leakForms(secret: string): string[] {
     "https://example.invalid/webhook?" + key + "=" + secret,
     encodeURIComponent(encodeURIComponent("https://example.invalid/webhook?" + key + "=" + secret)),
     key + "%3D" + secret,
+    key + "+%3D+" + secret,
+    key + "&#61;" + secret,
+    "VERCEL_BYPASS_TOKEN&#x3D;" + secret,
     key.toUpperCase() + ": " + secret,
     "'" + key + "': '" + secret + "'",
     '{\\"' + key + '\\":\\"' + secret + '\\"}',
@@ -66,6 +70,20 @@ describe("keeps useful diagnostics readable", () => {
     expect(withoutRecordIds([{ [key]: value, route: "/api/stripe/webhook" }])).toEqual([
       { [key]: "[Redacted]", route: "/api/stripe/webhook" },
     ]);
+  });
+});
+
+describe("redactCredentials stays linear", () => {
+  const adversarial = [
+    "webhook".repeat(15_000),
+    "webhooks/" + "a".repeat(100_000),
+    ("x-vercel-protection-bypass" + "%3D").repeat(3_500),
+  ];
+  it.each(adversarial.map((text, i) => [i, text] as const))("input %i of 100 KB finishes under 50 ms", (_i, text) => {
+    redactCredentials("warm webhook?x=1");
+    const start = performance.now();
+    redactCredentials(text);
+    expect(performance.now() - start).toBeLessThan(50);
   });
 });
 

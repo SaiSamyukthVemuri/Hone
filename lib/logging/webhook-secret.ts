@@ -12,13 +12,15 @@ export const STRIPE_SECRET_PATTERNS: readonly RegExp[] = [
   /\bwhsec_[A-Za-z0-9]+/g,
 ];
 const BYPASS_ASSIGNMENT_RE = new RegExp(`(${BYPASS_NAME}${names.separator})${VALUE}`, "g");
-const WEBHOOK_QUERY_RE = /(webhooks?[^?\s"'<>]*\?)([^\s"'<>]+)/gi;
+const URL_TOKEN_RE = /[^\s"'<>]+/g;
 
 function redactPlain(text: string, placeholder: string): string {
   let out = text.replace(BYPASS_ASSIGNMENT_RE, (_m, head: string) => head + placeholder);
-  out = out.replace(WEBHOOK_QUERY_RE, (_m, head: string, query: string) =>
-    head + query.replace(/=[^&]+/g, (v) => (v === `=${placeholder}` ? v : `=${placeholder}`)),
-  );
+  out = out.replace(URL_TOKEN_RE, (token) => {
+    const q = token.indexOf("?");
+    if (q < 0 || !/webhook/i.test(token.slice(0, q))) return token;
+    return token.slice(0, q + 1) + token.slice(q + 1).replace(/=[^&]+/g, `=${placeholder}`);
+  });
   for (const re of STRIPE_SECRET_PATTERNS) out = out.replace(re, placeholder);
   return out;
 }
