@@ -54,8 +54,8 @@ export function buildPlan(files) {
   );
   add(
     "db integration (local supabase)",
-    c.database || c.security || c.full_matrix_required,
-    c.database ? "database/migration paths changed" : c.security ? "security paths changed" : c.full_matrix_required ? "full matrix required" : "skipped: no database or security paths",
+    c.database || c.golden_db || c.security || c.full_matrix_required,
+    c.database ? "database/migration paths changed" : c.golden_db ? `golden path DB-write proofs (${c.golden_paths.join(", ")})` : c.security ? "security paths changed" : c.full_matrix_required ? "full matrix required" : "skipped: no database or security paths",
   );
   add(
     "browser e2e (local stack)",

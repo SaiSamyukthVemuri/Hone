@@ -1,6 +1,6 @@
 import { readWithPreferredName, preferredNameColumn } from "@/lib/clients/preferred-name-read";
 import type { DirectorySourceClient } from "@/lib/clients/directory-rules";
-import type { IntakeStatusValue } from "@/lib/clients/directory-query";
+import type { IntakeStatus } from "@/lib/types/database";
 
 export const DIRECTORY_CLIENT_COLUMNS = "id, name, pronouns, email, phone, archived_at";
 
@@ -86,9 +86,9 @@ export async function readCurrentIntake(
   supabase: DirectorySupabase,
   studioId: string,
   clientIds?: readonly string[],
-): Promise<Map<string, IntakeStatusValue> | null> {
+): Promise<Map<string, IntakeStatus> | null> {
   const best = new Map<string, string>();
-  const out = new Map<string, IntakeStatusValue>();
+  const out = new Map<string, IntakeStatus>();
   if (clientIds && clientIds.length === 0) return out;
   for (let block = 0; block < MAX_BLOCKS; block += 1) {
     let q = supabase
@@ -102,7 +102,7 @@ export async function readCurrentIntake(
       .order("id", { ascending: false })
       .range(block * BLOCK, block * BLOCK + BLOCK - 1);
     if (res.error) return null;
-    const rows = (res.data ?? []) as Array<{ client_id: string; status: IntakeStatusValue; created_at: string }>;
+    const rows = (res.data ?? []) as Array<{ client_id: string; status: IntakeStatus; created_at: string }>;
     for (const r of rows) {
       const cur = best.get(r.client_id);
       if (cur !== undefined && r.created_at <= cur) continue;

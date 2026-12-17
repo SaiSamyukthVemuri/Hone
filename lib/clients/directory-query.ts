@@ -1,10 +1,10 @@
 import { directoryMatchRank, directorySortKey, matchesDirectoryQuery, normalizeDirectoryQuery } from "@/lib/clients/directory-search";
 import type { DirectoryIdentityRow } from "@/lib/clients/directory-rules";
 import { lastVisitMatcher, parseLastVisitFilter, type LastVisitFilter } from "@/lib/clients/last-visit-filter";
+import type { IntakeStatus } from "@/lib/types/database";
 
 export const DIRECTORY_PAGE_SIZE = 25;
 
-export type IntakeStatusValue = "in_progress" | "submitted" | "reviewed";
 export type IntakeState = "not_submitted" | "awaiting_review" | "reviewed" | "unavailable";
 export type NextAppointment =
   | { state: "scheduled"; startsAt: string }
@@ -24,7 +24,7 @@ export type DirectoryParams = {
 
 export type DirectoryAggregates = {
   nextAppointments: ReadonlyMap<string, string> | null;
-  intake: ReadonlyMap<string, IntakeStatusValue> | null;
+  intake: ReadonlyMap<string, IntakeStatus> | null;
   lastVisits?: ReadonlyMap<string, string> | null;
 };
 
@@ -76,7 +76,7 @@ export function parseDirectoryParams(
   return { q, filters, sort, lastVisit, page };
 }
 
-function intakeState(status: IntakeStatusValue | undefined): IntakeState {
+function intakeState(status: IntakeStatus | undefined): IntakeState {
   if (status === "submitted") return "awaiting_review";
   if (status === "reviewed") return "reviewed";
   return "not_submitted";

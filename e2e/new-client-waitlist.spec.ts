@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
+import { randomBytes } from "node:crypto";
 import { getOwnerPractitionerId, seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
+import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
 import {
   PRACTITIONER_SMS_CONSENT_SCOPE,
   SMS_JOIN_CONSENT_QUESTION,
@@ -13,6 +15,7 @@ import {
   WAITLIST_PHONE_INVALID,
   WAITLIST_PHONE_REQUIRED,
 } from "@/lib/waitlist/signup-contact";
+import { WAIT_INVITATION_TTL_HOURS } from "@/lib/waitlist/invitation-window";
 
 // ===========================================================================
 // NEW-CLIENT WAITLIST, END TO END (WAIT-01 gate + WAIT-02 durable record)
@@ -48,6 +51,11 @@ const WAITLIST_SLUG = "e2e-waitlist-p0";
 // for every send. That default is the safety net for specs nobody has
 // enumerated; the explicit prefixes above are this spec's own claim, and they
 // survive any future change to that default.
+//
+// ONE DELIBERATE EXCEPTION: the invitation-redemption test at the end of this
+// file needs the proof code to be SENT, so its invitee is a `success+` address
+// (inviteeEmail). Its studio notice is still refused, and every other test
+// keeps the `reject+` canary.
 //
 // THAT IS THE MOST VALUABLE SETTING THIS SPEC COULD HAVE. Under WAIT-01 a
 // refused provider meant the visitor was told they had NOT joined, because the
@@ -850,5 +858,260 @@ test.describe("the studio's waitlist queue", () => {
     // "Waiting: N" would be a false label. The per-section heading below still
     // carries the waiting-only count.
     await expect(page.getByText(/^Waitlist entries:\s*1$/)).toBeVisible();
+  });
+});
+
+// ===========================================================================
+// THE INVITED NEW CLIENT REDEEMS THE INVITATION, IN A REAL BROWSER
+// ===========================================================================
+//
+// Every other browser spec stops at the operator's side of an invitation or
+// stamps the redemption directly. This one walks the recipient's half: the
+// /invitation/<token> page, the proof exchange, Book, and the durable result.
+//
+// TWO VALUES CANNOT REACH A BROWSER IN THIS LANE, AND EACH IS SUPPLIED AS NEAR
+// TO THE PRODUCT AS POSSIBLE.
+//
+//   * THE TOKEN. 0188 stores only its SHA-256 digest, and the raw value exists
+//     only in the return value of the issuing command. The lane's fake Resend
+//     ledger records recipient and subject only (HONE_E2E_FAKE_RESEND_LEDGER_BODIES
+//     is not armed in e2e/helpers/local-env.ts), so the invitation email's link
+//     cannot be read back. The test therefore calls the SAME command the
+//     owner's invite composer calls (admit_new_client_waitlist_entry, from
+//     lib/waitlist/invite-to-book-adapter.ts) and takes the raw token from its
+//     return value. No token hash is computed here, and no invitation email is
+//     sent on this path.
+//
+//   * THE PROOF CODE. The recipient really requests it, and the server really
+//     mints it (begin_waitlist_invitation_proof) and really sends it to the
+//     STORED address, which the ledger confirms below. Its body is unreadable
+//     for the same reason as above, so after the mint the test replaces the
+//     stored challenge digest with the digest of a code it knows. The column is
+//     not one the append-only trigger protects, and the digest is computed by
+//     the database's own `extensions.digest`, exactly as begin_ does. Everything
+//     after that is the product's own path: complete_ verifies the code and
+//     mints the capability cookie, and Book runs the public booking engine.
+//
+// THE BOOKING COMMAND FLAG. WAITLIST_BOOKING_COMMAND is not set for the browser
+// lane, so Book takes the redeem-first path (redeem, then the 0195 atomic
+// appointment + conversion). The durable link asserted below (invitation ->
+// entry -> converted client -> appointment) holds on that path; the 0313
+// redeem-and-book command's own `waitlist_invitation_bookings` row is not
+// asserted, because this lane does not exercise that command.
+
+/**
+ * `success+` ASKS the fake transport to ACCEPT this recipient. The proof code has
+ * to be sent: a refused send renders "We couldn't send your code just now" and
+ * the code field never appears.
+ */
+function inviteeEmail(runId: string) {
+  return `success+waitlist-invitee-${runId}@harness.local`;
+}
+
+test.describe("an invited new client at a waitlisted studio", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true });
+
+  test("opens the invitation link, proves it is them, books a time, and the booking is durable", async ({
+    page,
+  }) => {
+    const seed = await seedWaitlistStudio();
+    const email = inviteeEmail(seed.runId);
+    const name = "Invited Person";
+
+    await test.step("joins the waitlist through the real public form", async () => {
+      await openWaitlistForm(page);
+      await fillAndSubmitWaitlist(page, { name, email, phone: "416 555 0181" });
+      await expect(
+        page.getByRole("heading", { name: /you[’']re on the waitlist/i }),
+      ).toBeVisible({ timeout: 60_000 });
+    });
+    const joined = await waitlistRows(seed.studioId);
+    expect(joined).toHaveLength(1);
+    expect(joined[0]).toMatchObject({ name, email, status: "waiting" });
+    const entryId = joined[0].id;
+
+    const [studio] = await sql<{ timezone: string; today: string; last: string }>(
+      `select timezone,
+              (now() at time zone timezone)::date::text       as today,
+              ((now() at time zone timezone)::date + 6)::text as last
+         from public.studios where id = $1`,
+      [seed.studioId],
+    );
+    const [service] = await sql<{ id: string; name: string }>(
+      `select id, name from public.services where studio_id = $1`,
+      [seed.studioId],
+    );
+
+    const invitation = await test.step("the studio issues the invitation", async () => {
+      const [owner] = await sql<{ user_id: string }>(
+        `select user_id from public.practitioners
+          where studio_id = $1 and role = 'owner' and user_id is not null limit 1`,
+        [seed.studioId],
+      );
+      // The admission round is plumbing the owner never sees; the adapter opens
+      // one on `no_round_open`. Opened up front here, as the delivery-status spec does.
+      await sql(`select * from public.open_new_client_waitlist_admission_round($1, $2, 20)`, [
+        seed.studioId,
+        owner.user_id,
+      ]);
+      const [issued] = await sql<{ result: string; invitation_id: string | null; raw_token: string | null }>(
+        `select result, invitation_id, raw_token
+           from public.admit_new_client_waitlist_entry(
+                  $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::date, $6::date,
+                  null::smallint[], $7::integer, $8::integer)`,
+        [
+          seed.studioId,
+          owner.user_id,
+          entryId,
+          service.id,
+          studio.today,
+          studio.last,
+          WAIT_INVITATION_TTL_HOURS,
+          // The consultation-fit estimate the adapter computes; any value above
+          // the competing count lets this single invitation through.
+          100,
+        ],
+      );
+      if (issued?.result !== "admitted" || !issued.invitation_id || !/^[a-f0-9]{64}$/.test(issued.raw_token ?? "")) {
+        throw new Error(`admit_new_client_waitlist_entry did not admit the entry: ${issued?.result ?? "no row"}`);
+      }
+      return { id: issued.invitation_id, token: issued.raw_token as string };
+    });
+
+    // THE BEFORE STATE, so the after state is provably caused by Book.
+    const before = await countsFor(seed.studioId, email);
+    expect(before.appointments).toBe(0);
+    expect(before.clients).toBe(0);
+    const [unredeemed] = await sql<{ redeemed_at: string | null }>(
+      `select redeemed_at from public.new_client_waitlist_invitations where id = $1`,
+      [invitation.id],
+    );
+    expect(unredeemed.redeemed_at).toBeNull();
+
+    await test.step("the link shows the offer and asks for proof, with no times", async () => {
+      await page.goto(`/invitation/${invitation.token}`);
+      await expect(page.getByRole("heading", { name: service.name, exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(page.getByText(seed.studioName).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: /^book this time$/i })).toHaveCount(0);
+      await expect(page.locator("button[aria-pressed]")).toHaveCount(0);
+    });
+
+    const code = randomBytes(32).toString("hex");
+    await test.step("requests a code, which is sent to the stored address", async () => {
+      // Taken AFTER the join, whose acknowledgement went to this same address.
+      const mark = markResendLedger();
+      await page.getByRole("button", { name: /^email me a code$/i }).click();
+      await expect(page.getByLabel(/enter the code we sent to/i)).toBeVisible({ timeout: 30_000 });
+
+      const sent = readResendLedger(mark, { to: email });
+      expect(sent, "exactly one proof email, to the stored address").toHaveLength(1);
+      expect(sent[0].mode).toBe("success");
+
+      // See the header: the minted code's body is unreadable in this lane, so
+      // its stored digest is replaced with the digest of a code the test knows.
+      // Scoped to a challenge that EXISTS, so a mint that did not happen fails here.
+      const swapped = await sql<{ id: string }>(
+        `update public.new_client_waitlist_invitations
+            set proof_challenge_hash = encode(extensions.digest($2::text, 'sha256'), 'hex')
+          where id = $1 and proof_challenge_hash is not null
+          returning id`,
+        [invitation.id, code],
+      );
+      expect(swapped, "no minted challenge to replace: the proof request did not commit").toHaveLength(1);
+    });
+
+    let chosenTime = "";
+    await test.step("confirms the code and sees bookable times", async () => {
+      await page.getByLabel(/enter the code we sent to/i).fill(code);
+      await page.getByRole("button", { name: /^confirm it[’']s you$/i }).click();
+      await expect(page.getByRole("heading", { name: /^choose a time$/i })).toBeVisible({
+        timeout: 60_000,
+      });
+      // The entry joined with a phone, so the offer must not ask for one.
+      await expect(page.getByLabel(/^your phone number$/i)).toHaveCount(0);
+
+      const slot = page.locator("button[aria-pressed]").first();
+      await expect(slot).toBeVisible();
+      chosenTime = (await slot.innerText()).replace(/\s+/g, " ").trim();
+      expect(chosenTime).toMatch(/^\d{1,2}:\d{2} [AP]M$/);
+      await slot.click();
+      await expect(slot).toHaveAttribute("aria-pressed", "true");
+    });
+
+    await test.step("books it and is told it is booked", async () => {
+      const book = page.getByRole("button", { name: /^book this time$/i });
+      await expect(book).toBeEnabled();
+      await book.click();
+      await expect(page.getByRole("heading", { name: /^you[’']re booked$/i })).toBeVisible({
+        timeout: 60_000,
+      });
+      await expect(page.getByRole("button", { name: /^book this time$/i })).toHaveCount(0);
+      await expect(page.locator("button[aria-pressed]")).toHaveCount(0);
+    });
+
+    await test.step("the booking and the redemption are durable, and linked", async () => {
+      const [inv] = await sql<{
+        redeemed_at: string | null;
+        declined_at: string | null;
+        expired_at: string | null;
+        released_at: string | null;
+        entry_id: string;
+      }>(
+        `select redeemed_at, declined_at, expired_at, released_at, entry_id
+           from public.new_client_waitlist_invitations where id = $1`,
+        [invitation.id],
+      );
+      expect(inv.redeemed_at, "the invitation was not marked redeemed").not.toBeNull();
+      expect(inv).toMatchObject({ declined_at: null, expired_at: null, released_at: null, entry_id: entryId });
+
+      const [converted] = await sql<{ status: string; converted_client_id: string | null }>(
+        `select status, converted_client_id from public.new_client_waitlist_entries where id = $1`,
+        [entryId],
+      );
+      expect(converted.status).toBe("converted");
+      expect(converted.converted_client_id).not.toBeNull();
+
+      const appointments = await sql<{
+        status: string;
+        client_id: string;
+        service_id: string;
+        client_email: string;
+        local_date: string;
+        starts_at: Date;
+      }>(
+        `select a.status, a.client_id, a.service_id, c.email as client_email,
+                (a.starts_at at time zone s.timezone)::date::text as local_date,
+                a.starts_at
+           from public.appointments a
+           join public.clients c on c.id = a.client_id
+           join public.studios s on s.id = a.studio_id
+          where a.studio_id = $1`,
+        [seed.studioId],
+      );
+      expect(appointments, "exactly one appointment for this studio").toHaveLength(1);
+      const [appointment] = appointments;
+      expect(appointment).toMatchObject({
+        status: "confirmed",
+        client_id: converted.converted_client_id,
+        service_id: service.id,
+        client_email: email,
+      });
+
+      // The time the database holds is the time the recipient chose and was told.
+      const heldTime = new Intl.DateTimeFormat("en-US", {
+        timeZone: studio.timezone,
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      })
+        .format(new Date(appointment.starts_at))
+        .replace(/\s+/g, " ");
+      expect(heldTime).toBe(chosenTime);
+      const booked = (await page.locator("p").filter({ hasText: service.name }).first().innerText())
+        .replace(/\s+/g, " ");
+      expect(booked).toContain(`${appointment.local_date} at ${chosenTime}`);
+    });
   });
 });

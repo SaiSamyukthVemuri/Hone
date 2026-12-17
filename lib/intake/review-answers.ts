@@ -4,7 +4,7 @@ import {
   type Step,
   type Question,
 } from "@/lib/intake/questions";
-import type { IntakeLifecycleStatus } from "@/lib/intake/acknowledgements";
+import type { IntakeStatus } from "@/lib/types/database";
 
 export type ReviewAnswerState =
   | "answered"
@@ -43,7 +43,7 @@ function hasStoredAnswer(q: Question, value: unknown): boolean {
 export function reviewAnswerState(
   q: Question,
   responses: Record<string, unknown>,
-  status: IntakeLifecycleStatus,
+  status: IntakeStatus,
   steps?: ReadonlyArray<Step>,
 ): ReviewAnswerState {
   if (!isQuestionVisible(q, responses, steps)) return "not_applicable";

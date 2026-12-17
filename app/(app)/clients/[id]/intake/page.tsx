@@ -18,10 +18,10 @@ import {
   type Question, type Step,
 } from "@/lib/intake/questions";
 import { computeFitzpatrickEstimate } from "@/lib/intake/fitzpatrick";
+import type { IntakeStatus } from "@/lib/types/database";
 import {
   ACKNOWLEDGEMENT_REVIEW_COPY,
   readElectrolysisAcknowledgement,
-  type IntakeLifecycleStatus,
 } from "@/lib/intake/acknowledgements";
 import {
   INTAKE_CONSENT_REVIEW_COPY,
@@ -618,7 +618,7 @@ function ElectrolysisAcknowledgementSummary({
   status,
 }: {
   responses: Record<string, unknown>;
-  status: IntakeLifecycleStatus;
+  status: IntakeStatus;
 }) {
   const view = readElectrolysisAcknowledgement(responses, status);
 
@@ -774,7 +774,7 @@ function IntakeConsentFormsSummary({
   portalPhotos,
 }: {
   responses: Record<string, unknown>;
-  status: IntakeLifecycleStatus;
+  status: IntakeStatus;
   portalPhotos: PortalPhotoConsentView[];
 }) {
   const view = readIntakeConsentResponses(responses, status);

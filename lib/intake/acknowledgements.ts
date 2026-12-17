@@ -1,3 +1,5 @@
+import type { IntakeStatus } from "@/lib/types/database";
+
 export const ELECTROLYSIS_ACKNOWLEDGEMENT = {
   id: "electrolysis_acknowledgement",
 
@@ -47,8 +49,6 @@ export function normalizeElectrolysisAcknowledgementClaim(
   return { id, version, wording, accepted: raw.accepted === true };
 }
 
-export type IntakeLifecycleStatus = "in_progress" | "submitted" | "reviewed";
-
 export type AcknowledgementView =
   | {
       state: "acknowledged";
@@ -63,7 +63,7 @@ export type AcknowledgementView =
 
 export function readElectrolysisAcknowledgement(
   responses: Record<string, unknown> | null | undefined,
-  status: IntakeLifecycleStatus,
+  status: IntakeStatus,
 ): AcknowledgementView {
   const map =
     responses && typeof responses === "object" && !Array.isArray(responses)

@@ -1,3 +1,5 @@
+import type { IntakeStatus } from "@/lib/types/database";
+
 export const INTAKE_CONSENT_COLLECTED_FORM_TYPES = [
   "treatment_consent",
 ] as const;
@@ -171,8 +173,6 @@ export type IntakeConsentView =
   | { state: "none_recorded" }
   | { state: "unreadable" };
 
-export type IntakeLifecycleStatus = "in_progress" | "submitted" | "reviewed";
-
 function readFormRecord(value: unknown): IntakeConsentFormView | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const raw = value as Record<string, unknown>;
@@ -205,7 +205,7 @@ function readFormRecord(value: unknown): IntakeConsentFormView | null {
 
 export function readIntakeConsentResponses(
   responses: Record<string, unknown> | null | undefined,
-  status: IntakeLifecycleStatus,
+  status: IntakeStatus,
 ): IntakeConsentView {
   const map =
     responses && typeof responses === "object" && !Array.isArray(responses)
