@@ -1,5 +1,5 @@
 import type { CustomerProfileStatus } from "./provider/types";
-import type { SenderApproval, SenderStatus } from "./sender-status";
+import type { SenderApproval, SenderStatus, SenderTexting } from "./sender-status";
 
 export const OWNER_TEXTING_LABEL = {
   setup_not_started: "Setup not started",
@@ -103,4 +103,9 @@ export function ownerTextingConfigured(args: {
 }): boolean {
   if (!args.sender?.phoneNumber) return false;
   return (args.sender.status === "active" && args.approval === "approved") || args.allowlisted;
+}
+
+// Constraint: the sender refuses only on a studio pause; payment country is not a sending gate.
+export function ownerTextingEligible(texting: SenderTexting): boolean {
+  return texting !== "paused";
 }

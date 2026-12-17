@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   OWNER_TEXTING_LABEL,
   ownerTextingConfigured,
+  ownerTextingEligible,
   projectOwnerTextingState,
   type OwnerTextingFacts,
   type OwnerTextingGates,
@@ -96,5 +97,25 @@ describe("ownerTextingConfigured (Codex P2: an approved own number sends whateve
     const { readFileSync } = await import("node:fs");
     const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");
     expect(page).toMatch(/configured: ownerTextingConfigured\(/);
+  });
+});
+
+describe("ownerTextingEligible (Codex P2: the eligible gate follows what the sender enforces)", () => {
+  it("only a studio pause makes the gate unmet, because the sender refuses only then", () => {
+    expect(ownerTextingEligible("paused")).toBe(false);
+    expect(ownerTextingEligible("none")).toBe(true);
+    expect(ownerTextingEligible("shared")).toBe(true);
+  });
+  it("an active, approved number with no readable payment country is shown as active, not as paused", () => {
+    const sender = { status: "active" as const, phoneNumber: NUMBER };
+    const p = projectOwnerTextingState(facts({ sender, approval: "approved", gates: { ...ALL_GATES, eligible: ownerTextingEligible("none") } }));
+    expect(p.state).toBe("active");
+    expect(p.instruction).not.toMatch(/paused/);
+  });
+  it("the page derives the gate from the helper, and payment country is not part of it", async () => {
+    const { readFileSync } = await import("node:fs");
+    const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");
+    expect(page).toMatch(/eligible: ownerTextingEligible\(reading\.texting\),/);
+    expect(page).not.toMatch(/eligible:[^\n]*jurisdiction/);
   });
 });
