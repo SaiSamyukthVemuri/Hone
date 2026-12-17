@@ -26,14 +26,17 @@ describe("0246 prospective-only snapshot boundary", () => {
   });
   it("both trusted creators explicitly issue NULL until reader rollout; the export pins the version, never the whole snapshot", () => {
     const creators = readFileSync("lib/intake/queries.ts", "utf8");
-    expect([...creators.matchAll(/questionnaire_snapshot:\s*null/g)]).toHaveLength(2);
-    expect(creators).not.toContain("ISSUED_QUESTIONNAIRE");
+    const opener = readFileSync("lib/intake/open-intake.ts", "utf8");
+    expect([...opener.matchAll(/questionnaire_snapshot:\s*null/g)]).toHaveLength(1);
+    expect(opener).toMatch(/\.insert\(\{\s*questionnaire_snapshot:\s*null,\s*\.\.\.row\s*\}\)/);
+    expect(creators + opener).not.toContain("ISSUED_QUESTIONNAIRE");
+    expect(creators).not.toMatch(/\.insert\(/);
     const ensure = creators.slice(creators.indexOf("export async function ensureIntakeForClient("),
       creators.indexOf("export async function createIntakeRequestForClient("));
     const reissue = creators.slice(creators.indexOf("export async function createIntakeRequestForClient("),
       creators.indexOf("export async function getIntakeHistoryForClient("));
     for (const body of [ensure, reissue]) {
-      expect(body).toMatch(/\.insert\(\{[\s\S]*?questionnaire_snapshot:\s*null,/);
+      expect(body).toMatch(/await openIntake\(admin, \{/);
     }
     const registry = readFileSync("lib/export/resource-registry.ts", "utf8");
     expect(registry).toMatch(/client_intake_forms:\s*\{\s*kind: "exported",\s*file: "client_intake_forms\.csv"/);

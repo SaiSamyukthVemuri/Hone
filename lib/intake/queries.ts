@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { generateIntakeToken } from "./tokens";
 import type { ClientIntakeForm } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { openIntake } from "./open-intake";
 
 export const INTAKE_LINK_TTL_DAYS = 14;
 
@@ -71,6 +72,24 @@ export async function ensureIntakeForClient(params: {
   emailed?: boolean;
 }): Promise<{ id: string; url: string } | null> {
   const admin = createAdminClient();
+  const issued = await openIntakeLink(admin, params);
+  if (issued) await stampIntakeLinkIssued(admin, issued.id, { emailed: params.emailed ?? true });
+  return issued;
+}
+
+// Constraint: an inline view sends nothing, so the staff send record (last sent, count, expiry) is untouched.
+export async function openIntakeForInlineView(params: {
+  studioId: string;
+  clientId: string;
+  appOrigin: string;
+}): Promise<{ id: string; url: string } | null> {
+  return openIntakeLink(createAdminClient(), params);
+}
+
+async function openIntakeLink(
+  admin: SupabaseClient,
+  params: { studioId: string; clientId: string; appOrigin: string },
+): Promise<{ id: string; url: string } | null> {
 
   const { data: existing, error: lookupErr } = await admin
     .from("client_intake_forms")
@@ -93,27 +112,14 @@ export async function ensureIntakeForClient(params: {
   if (existing) {
     intakeId = existing.id;
   } else {
-    const { data: created, error: insertErr } = await admin
-      .from("client_intake_forms")
-      .insert({
-        questionnaire_snapshot: null,
-        studio_id: params.studioId,
-        client_id: params.clientId,
-      })
-      .select("id")
-      .single();
-    if (insertErr || !created) {
-      console.error("Failed to create intake:", dbErrorCode(insertErr));
-      return null;
-    }
-    intakeId = created.id;
+    const opened = await openIntake(admin, { studio_id: params.studioId, client_id: params.clientId });
+    if (!opened) return null;
+    intakeId = opened.id;
   }
 
   const expires = new Date(Date.now() + INTAKE_LINK_TTL_DAYS * 24 * 60 * 60 * 1000);
   const token = generateIntakeToken(intakeId, expires);
-  const url = `${params.appOrigin}/intake/${token}`;
-  await stampIntakeLinkIssued(admin, intakeId, { emailed: params.emailed ?? true });
-  return { id: intakeId, url };
+  return { id: intakeId, url: `${params.appOrigin}/intake/${token}` };
 }
 
 export async function createIntakeRequestForClient(params: {
@@ -123,27 +129,19 @@ export async function createIntakeRequestForClient(params: {
   appOrigin: string;
 }): Promise<{ id: string; url: string } | null> {
   const admin = createAdminClient();
-  const { data: created, error: insertErr } = await admin
-    .from("client_intake_forms")
-    .insert({
-      questionnaire_snapshot: null,
-      studio_id: params.studioId,
-      client_id: params.clientId,
-      requested_at: new Date().toISOString(),
-      requested_by: params.requestedBy,
-    })
-    .select("id")
-    .single();
-  if (insertErr || !created) {
-    console.error(
-      "Failed to create intake reissue row:",
-      dbErrorCode(insertErr),
-    );
-    return null;
+  const requested = { requested_at: new Date().toISOString(), requested_by: params.requestedBy };
+  const opened = await openIntake(admin, { studio_id: params.studioId, client_id: params.clientId, ...requested });
+  if (!opened) return null;
+  if (opened.reused) {
+    const { error } = await admin.from("client_intake_forms").update(requested).eq("id", opened.id);
+    if (error) {
+      console.error("Failed to stamp the intake request:", dbErrorCode(error));
+      return null;
+    }
   }
-  const url = generateIntakeLinkUrl(created.id, params.appOrigin);
-  return { id: created.id, url };
+  return { id: opened.id, url: generateIntakeLinkUrl(opened.id, params.appOrigin) };
 }
+
 
 export async function getIntakeHistoryForClient(
   studioId: string,

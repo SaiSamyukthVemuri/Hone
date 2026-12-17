@@ -368,12 +368,13 @@ export type PendingReceipt = {
   runtime: boolean;
   migrations: string[];
   release_receipt: string;
-  deploy_before_apply?: "safe" | "requires_apply_first" | "deploy_first_compatible";
+  deploy_before_apply?: "safe" | "requires_apply_first" | "deploy_first_compatible" | "deploy_first";
   deploy_before_apply_reason?: string;
   deploy_first_compatible_proofs?: Record<string, string[]>;
+  deploy_first_rollback_order?: string;
 };
 
-const RECEIPT_KEYS = new Set(["pr", "merge", "runtime", "migrations", "release_receipt", "deploy_before_apply", "deploy_before_apply_reason", "deploy_first_compatible_proofs"]);
+const RECEIPT_KEYS = new Set(["pr", "merge", "runtime", "migrations", "release_receipt", "deploy_before_apply", "deploy_before_apply_reason", "deploy_first_compatible_proofs", "deploy_first_rollback_order"]);
 const MERGE_SUBJECT = /^Merge pull request #(\d+) from /;
 /**
  * A squash merge has ONE parent, GitHub's default subject "<title> (#N)" and
@@ -416,8 +417,11 @@ export function parseReceipt(text: string): { ok: true; receipt: PendingReceipt 
   if ((o.deploy_before_apply === undefined) !== (o.deploy_before_apply_reason === undefined)) {
     return { ok: false, reason: "deploy_before_apply and deploy_before_apply_reason go together" };
   }
-  if (o.deploy_before_apply !== undefined && o.deploy_before_apply !== "safe" && o.deploy_before_apply !== "requires_apply_first" && o.deploy_before_apply !== "deploy_first_compatible") {
-    return { ok: false, reason: 'deploy_before_apply must be "safe", "requires_apply_first" or "deploy_first_compatible"' };
+  if (o.deploy_before_apply !== undefined && o.deploy_before_apply !== "safe" && o.deploy_before_apply !== "requires_apply_first" && o.deploy_before_apply !== "deploy_first_compatible" && o.deploy_before_apply !== "deploy_first") {
+    return { ok: false, reason: 'deploy_before_apply must be "safe", "requires_apply_first", "deploy_first_compatible" or "deploy_first"' };
+  }
+  if (o.deploy_first_rollback_order !== undefined && (o.deploy_before_apply !== "deploy_first" || typeof o.deploy_first_rollback_order !== "string" || !o.deploy_first_rollback_order.trim())) {
+    return { ok: false, reason: 'deploy_first_rollback_order, when present, is a sentence on a "deploy_first" receipt' };
   }
   const proofs = o.deploy_first_compatible_proofs;
   if (proofs !== undefined && (o.deploy_before_apply !== "deploy_first_compatible" || typeof proofs !== "object" || proofs === null || Array.isArray(proofs) || !Object.values(proofs).every((l) => Array.isArray(l) && l.every((p) => typeof p === "string")))) {

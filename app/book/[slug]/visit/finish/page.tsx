@@ -8,7 +8,7 @@ import { getCurrentPortalSession } from "@/lib/portal/session";
 import { getFirstVisitCapability } from "@/lib/booking/first-visit-capability";
 import { loadOpenHold } from "@/lib/booking/holds";
 import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { openIntakeForInlineView } from "@/lib/intake/queries";
 import { loadIntakeForToken } from "@/lib/intake/load-for-token";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { Suspense } from "react";
@@ -93,13 +93,13 @@ export default async function FinishPage({
 
   let intake: Awaited<ReturnType<typeof loadIntakeForToken>> | null = null;
   if (steps.steps.intake) {
-    const issued = await ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin: getRequiredAppOrigin() });
+    const issued = await openIntakeForInlineView({ studioId: studio.id, clientId, appOrigin: getRequiredAppOrigin() });
     const token = issued?.url.split("/intake/")[1] ?? null;
     intake = token ? await loadIntakeForToken(token, "booking") : { ok: false, error: "Your intake couldn't be opened. Please contact the studio." };
   }
   const prefill = intake?.ok
     ? prefillIntakeFromBooking(intake.initialResponses, {
-      name: client?.name ?? null, email: client?.email ?? null, pendingEmail: client?.pending_email ?? null, phone: client?.phone ?? null,
+      name: signaturePlaceholder || null, email: client?.email ?? null, pendingEmail: client?.pending_email ?? null, phone: client?.phone ?? null,
     }, { firstBooking })
     : null;
   if (intake?.ok && prefill) intake = { ...intake, initialResponses: prefill.responses };
@@ -124,7 +124,7 @@ export default async function FinishPage({
         }}
         intake={intake}
         consents={consents}
-        policy={policy || null}
+        policy={scoped ? null : policy || null}
         clientName={signaturePlaceholder}
         dueLine={quote.dueLine}
         firstBooking={firstBooking ? { studioName: studio.name, smsFingerprint } : null}
