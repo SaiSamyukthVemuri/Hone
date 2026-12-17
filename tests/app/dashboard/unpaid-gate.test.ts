@@ -27,6 +27,7 @@ const ok = {
   upcomingVisitClients: () => Promise.resolve(new Set<string>()) as never,
   followUpAssistant: () => Promise.resolve({ items: [], hasItems: false, totalFound: 0 }) as never,
   expiringSupplies: () => Promise.resolve([]) as never,
+  disinfectantNotices: () => Promise.resolve({ status: "ok", alerts: [] }) as never,
 };
 function props(over: Record<string, unknown> = {}) {
   const p: Record<string, unknown> = {
