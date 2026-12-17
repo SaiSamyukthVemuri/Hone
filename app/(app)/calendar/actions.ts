@@ -35,10 +35,12 @@ import { localDateString } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
+import { checkSameDay, sameDayAckFrom, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
 
 export type BookResult =
   | { ok: true; appointmentId: string }
-  | { ok: false; error: string; code?: "slot_taken" };
+  | { ok: false; error: string; code?: "slot_taken" }
+  | { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
 
 type BookingRpcRow = {
   result: string;
@@ -221,6 +223,19 @@ export async function bookAppointmentForClientAction(
       console.error("booking_action_availability_read_failed");
       return { ok: false, error: "Could not create the appointment. Please try again." };
     }
+  }
+
+  const sameDay = await checkSameDay(supabase, {
+    studioId: studio.id,
+    clientId,
+    timezone: studio.timezone,
+    proposedStart: start,
+    durationMinutes: effectiveDurationMinutes,
+    ack: sameDayAckFrom(formData),
+    audience: "staff",
+  });
+  if (sameDay.kind === "warn") {
+    return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
   }
 
   const appointmentToken = generateAppointmentToken();

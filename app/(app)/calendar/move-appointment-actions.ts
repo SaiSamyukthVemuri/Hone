@@ -10,10 +10,11 @@ import {
   filterFutureSlots,
   INTERNAL_SLOT_PACKING,
 } from "@/lib/booking/slots";
-import { utcInstantFromLocal, localTimeString } from "@/lib/booking/tz";
+import { utcInstantFromLocal, localTimeString, localDateString } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { checkSameDay, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
 
 const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -183,7 +184,8 @@ export type MoveAppointmentResult =
       notificationStatus: MoveNotificationStatus;
       message: string;
     }
-  | { ok: false; error: string; code?: "conflict" | "stale" | "no_change" };
+  | { ok: false; error: string; code?: "conflict" | "stale" | "no_change" }
+  | { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
 
 export type MoveMode = "available_slot" | "custom_time";
 
@@ -196,6 +198,7 @@ export async function moveAppointmentAction(input: {
   mode: MoveMode;
   outsideAvailabilityConfirmed: boolean;
   targetPractitionerId?: string | null;
+  sameDayAck?: string | null;
 }): Promise<MoveAppointmentResult> {
   const appointmentId = typeof input?.appointmentId === "string" ? input.appointmentId : "";
   const { expectedStartsAt, expectedEndsAt, localDate, localTime } = input ?? {};
@@ -307,6 +310,26 @@ export async function moveAppointmentAction(input: {
       if (!message.startsWith("availability_read_failed:")) throw err;
       console.error("move_appointment_advisory_read_failed");
       return { ok: false, error: "We couldn't move the appointment. Please try again." };
+    }
+  }
+
+  // A move within the same studio-local day never re-asks about appointments already on that day.
+  if (appt.client_id && localDateString(new Date(appt.starts_at), studio.timezone) !== localDate) {
+    const rls = await observeDb().catch(() => null);
+    const sameDay = rls
+      ? await checkSameDay(rls, {
+          studioId: studio.id,
+          clientId: appt.client_id,
+          timezone: studio.timezone,
+          proposedStart: newStart,
+          durationMinutes: appt.duration_minutes,
+          excludeAppointmentId: appointmentId,
+          ack: typeof input.sameDayAck === "string" ? input.sameDayAck : null,
+          audience: "staff",
+        })
+      : { kind: "proceed" as const };
+    if (sameDay.kind === "warn") {
+      return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
     }
   }
 
