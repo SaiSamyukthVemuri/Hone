@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { getAppointmentSettlements, resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
+import { hasMeaningfulAdjustmentReason } from "@/lib/billing/checkout-final-amount";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { safeLog } from "@/lib/logging/safe-log";
 import {
@@ -116,7 +117,7 @@ function readFeeAdjustment(form: FormData): AdjustedFee | SeenFee | null | "inva
   const reason = typeof raw === "string" ? raw.trim() : "";
   if (reference === null || reference <= 0 || final === null) return "invalid";
   if (final === reference) return reason ? "invalid" : { unchanged: reference };
-  if (!reason || reason.length > 200) return "invalid";
+  if (!hasMeaningfulAdjustmentReason(reason) || reason.length > 200) return "invalid";
   return { p_reference_fee_cents: reference, p_final_fee_cents: final, p_fee_adjustment_reason: reason };
 }
 

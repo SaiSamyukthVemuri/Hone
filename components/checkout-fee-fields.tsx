@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { CheckoutMethod } from "@/components/checkout-method-picker";
 import { centsToAmountInputValue, parseCadAmountToCents } from "@/lib/billing/cad-amount";
 import { currencyLabel, formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
+import { hasMeaningfulAdjustmentReason } from "@/lib/billing/checkout-final-amount";
 import { SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH, SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
 import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
@@ -28,7 +29,7 @@ export function splitBillFeeFields(draft: CheckoutFeeDraft | undefined, quoteCen
   if (finalCents === null) return { ok: false, message: `Enter a valid fee before ${purpose}.` };
   if (finalCents === quoteCents) return { ok: true, fields: seen };
   const reason = draft.reason.trim();
-  if (!reason) return { ok: false, message: `Add a reason for the changed fee before ${purpose}.` };
+  if (!hasMeaningfulAdjustmentReason(reason)) return { ok: false, message: `Add a reason for the changed fee before ${purpose}.` };
   return { ok: true, fields: { ...seen, final_amount_dollars: (finalCents / 100).toFixed(2), adjustment_reason: reason } };
 }
 
