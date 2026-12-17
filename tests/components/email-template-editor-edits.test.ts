@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const calls = vi.hoisted(() => ({ template: [] as unknown[], branding: [] as unknown[], refresh: 0, templateResult: { ok: true } as unknown, hold: null as Promise<void> | null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => { calls.refresh += 1; } }) }));
 vi.mock("@/app/(app)/settings/messages/email-templates/editor-actions", () => ({
-  saveBrandingAction: vi.fn(async (input: unknown) => { calls.branding.push(input); return { ok: true }; }),
+  saveBrandingAction: vi.fn(async (input: unknown) => { calls.branding.push(input); return { ok: true, revision: 40 + calls.branding.length }; }),
   saveTemplateDraftAction: vi.fn(async (input: unknown) => { calls.template.push(input); if (calls.hold) await calls.hold; return calls.templateResult; }),
   discardTemplateDraftAction: vi.fn(),
   publishTemplateDraftAction: vi.fn(),
@@ -107,6 +107,22 @@ describe("email template editor", () => {
     expect(calls.refresh).toBe(1);
   });
 
+  it("after branding saves and the wording does not, the next branding save uses the new branding revision", async () => {
+    calls.templateResult = { ok: false, reason: "invalid" };
+    const host = mount();
+    act(() => type(byLabel(host, "Studio name"), "Sample Studio Team"));
+    act(() => type(byLabel(host, "Subject"), "My own subject"));
+    await act(async () => button(host, "Save draft").click());
+    await settle();
+    expect(calls.branding[0]).toMatchObject({ expectedRevision: 0 });
+    act(() => type(byLabel(host, "Studio name"), "Sample Studio Team Two"));
+    calls.templateResult = { ok: true };
+    await act(async () => button(host, "Save draft").click());
+    await settle();
+    expect(calls.branding[1], "the revision branding saved last time, not the one the page loaded with").toMatchObject({ expectedRevision: 41 });
+    expect(calls.template).toHaveLength(2);
+  });
+
   it("sends the published version the tab saw with every wording save", async () => {
     const host = mount();
     act(() => type(byLabel(host, "Subject"), "My own subject"));
@@ -135,6 +151,7 @@ describe("the branding save", () => {
   it("does not revalidate the page, so a refused wording save cannot remount the editor", async () => {
     const src = (await import("node:fs")).readFileSync("app/(app)/settings/messages/email-templates/editor-actions.ts", "utf8");
     const body = src.slice(src.indexOf("export async function saveBrandingAction"), src.indexOf("\nexport async function", src.indexOf("export async function saveBrandingAction") + 10));
-    expect(body.trimEnd()).toMatch(/\}, false\);\n\}$/);
+    expect(body).toMatch(/write\("save_studio_email_branding", [\s\S]*\}, false\);/);
+    expect(body).not.toMatch(/revalidatePath/);
   });
 });

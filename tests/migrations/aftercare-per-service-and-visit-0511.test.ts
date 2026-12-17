@@ -6,6 +6,7 @@ import { isRepoMax } from "./helpers/migration-state";
 const up = readFileSync("supabase/migrations/0511_aftercare_per_service_and_visit.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0511_aftercare_per_service_and_visit.down.sql", "utf8");
 const FN = "set_postcare_visit_override(uuid, uuid, uuid, text, boolean)";
+const RELEASE = "release_postcare_claim(uuid, uuid, timestamptz)";
 
 describe("0511 aftercare per service and per visit", () => {
   it("is the repository maximum while nothing sits above it", () => {
@@ -30,12 +31,15 @@ describe("0511 aftercare per service and per visit", () => {
   it("makes the visit command service-role only", () => {
     expect(up).toContain(`revoke execute on function public.${FN}\n  from public, anon, authenticated;`);
     expect(up).toContain(`grant execute on function public.${FN}\n  to service_role;`);
-    expect([...up.matchAll(/^grant /gm)]).toHaveLength(1);
+    expect(up).toContain(`revoke execute on function public.${RELEASE}\n  from public, anon, authenticated;`);
+    expect(up).toContain(`grant execute on function public.${RELEASE}\n  to service_role;`);
+    expect([...up.matchAll(/^grant /gm)]).toHaveLength(2);
     expect(up).toMatch(/security definer\nset search_path = pg_catalog, pg_temp/);
   });
   it("rolls back only when no service or visit holds its own setting", () => {
     expect(down).toContain("raise exception 'Services hold their own aftercare settings");
     expect(down).toContain("raise exception 'Visits hold their own aftercare settings");
     expect(down).toContain(`drop function public.${FN};`);
+    expect(down).toContain(`drop function public.${RELEASE};`);
   });
 });
