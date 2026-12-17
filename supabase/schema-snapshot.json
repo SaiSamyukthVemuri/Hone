@@ -3,7 +3,7 @@
   "migrations": {
     "count": 324,
     "last": "0551_owner_client_delivery_failures.sql",
-    "sha256": "3d56ac0f4c83942af7988e12e21a3b809f07af3586a5a925dc6da000efd706ce"
+    "sha256": "022215abf828bf8cd11b501ccec33b83e755780cad6722f5e7638db2d5cc65c9"
   },
   "public": {
     "tables": [

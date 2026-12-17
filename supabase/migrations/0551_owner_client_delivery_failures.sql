@@ -1,7 +1,8 @@
 -- ORDER: apply this BEFORE the application change ships
 -- HON-299: the client and appointment delivery notices read failures scoped to that client before any limit.
 -- 0236's owner_delivery_incidents bounds the whole studio to 200 retained appointments first, so a client's open
--- failure could drop out of it. Same evidence rule as 0236; 0236 itself is unchanged.
+-- failure could drop out of it. Same evidence rule as 0236 (latest retained attempt per incident and appointment);
+-- 0236 itself is unchanged.
 begin;
 set local lock_timeout = '5s';
 
@@ -29,7 +30,7 @@ begin
     where a.studio_id = p_studio_id and a.client_id = p_client_id
       and (p_appointment_id is null or a.id = p_appointment_id)
   ), attempts as (
-    select 'email'::text as channel, m.id as message_id, m.appointment_id, m.claimed_at,
+    select 'email'::text as channel, d.purpose, d.failure_class, m.id as message_id, m.appointment_id, m.claimed_at,
            coalesce(m.provider_reason, m.bounce_type, m.provider_error) as reason
     from open_incidents d
     join public.email_outbound_messages m on m.studio_id = p_studio_id
@@ -37,7 +38,7 @@ begin
     join client_appointments a on a.id = m.appointment_id
     where d.channel = 'email'
     union all
-    select 'sms'::text, m.id, m.appointment_id, m.claimed_at,
+    select 'sms'::text, d.purpose, d.failure_class, m.id, m.appointment_id, m.claimed_at,
            case when m.provider_error_code is not null then 'twilio_' || m.provider_error_code::text end
     from open_incidents d
     join public.sms_outbound_messages m on m.studio_id = p_studio_id
@@ -45,9 +46,10 @@ begin
     join client_appointments a on a.id = m.appointment_id
     where d.channel = 'sms'
   ), latest as (
-    select distinct on (t.appointment_id, t.channel) t.*
+    -- One row per open incident (channel, purpose, failure class) and appointment, as 0236.
+    select distinct on (t.appointment_id, t.channel, t.purpose, t.failure_class) t.*
     from attempts t
-    order by t.appointment_id, t.channel, t.claimed_at desc, t.message_id desc
+    order by t.appointment_id, t.channel, t.purpose, t.failure_class, t.claimed_at desc, t.message_id desc
   )
   select l.appointment_id, l.channel, l.reason, l.claimed_at
   from latest l
