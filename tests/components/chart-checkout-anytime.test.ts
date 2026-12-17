@@ -9,7 +9,11 @@ const { complete, finishWaive, record, refresh, push, loadQuote, loadState } = v
   complete: vi.fn(), finishWaive: vi.fn(), record: vi.fn(), refresh: vi.fn(), push: vi.fn(), loadQuote: vi.fn(), loadState: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push, replace: push }) }));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getDashboardCheckoutQuoteAction: loadQuote, getDashboardCheckoutStateAction: loadState }));
+vi.mock("@/app/(app)/quick-checkout-actions", () => ({
+  getDashboardCheckoutQuoteAction: loadQuote, getDashboardCheckoutStateAction: loadState,
+  getQuickCheckoutContextAction: async () => ({ ok: false, reason: "Card checkout", clientId: null, settlement: null, isOwner: true }),
+}));
+vi.mock("@/app/(app)/visit-payment-actions", () => ({ getSplitStateAction: async () => ({ enabled: false, state: null }) }));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({ finishVisitAndWaiveFeeAction: finishWaive, recordAppointmentSettlementAction: record }));
 vi.mock("@/app/(app)/calendar/actions", () => ({ markAppointmentCompleteAction: complete }));
 vi.mock("next/dynamic", () => ({
@@ -147,6 +151,7 @@ describe("chart checkout for a finished visit", () => {
     expect(triggers).toHaveLength(2);
     await click(triggers[0]);
     await click(triggers[1]);
+    await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
     expect(host.querySelectorAll('[data-testid="quick-checkout-modal"]')).toHaveLength(1);
     await click(buttons("Close checkout")[0]);
     expect(draft()).toBe("Chin, 3 min");

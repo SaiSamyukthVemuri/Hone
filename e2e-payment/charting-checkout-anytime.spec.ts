@@ -173,10 +173,12 @@ for (const w of WIDTHS) {
         await openChart(page, seed);
         await typeUnsavedBlockNote(page);
         await checkoutButtons(page).last().click();
+        const dialog = page.getByRole("alertdialog");
+        await expect(dialog.getByRole("button", { name: "Card", exact: true })).toHaveAttribute("aria-pressed", "true", { timeout: T });
+        await expect(dialog.getByTestId("checkout-saved-card")).toHaveText("Saved card: Visa ending in 4242");
+        await dialog.getByRole("button", { name: "Continue to card · $225.00 CAD", exact: true }).click();
         const modal = page.getByTestId("quick-checkout-modal");
         await expect(modal).toBeVisible({ timeout: T });
-        await modal.getByRole("button", { name: "Card", exact: true }).click();
-        await expect(modal.getByTestId("checkout-saved-card")).toHaveText("Saved card: Visa ending in 4242");
         await modal.getByRole("button", { name: /^review card charge$/i }).click();
         const runCharge = modal.getByRole("button", { name: /^run charge$/i });
         await expect(runCharge).toBeVisible({ timeout: T });
@@ -257,11 +259,14 @@ for (const w of WIDTHS) {
         await page.reload();
         await expectStates(page, { appointment: "Completed", chart: "Not charted yet", payment: "Payment due" });
         await checkoutButtons(page).first().click();
-        const modal = page.getByTestId("quick-checkout-modal");
-        await expect(modal).toBeVisible({ timeout: T });
-        await expect(modal).toContainText("$56.50");
+        const owed = page.getByRole("alertdialog");
+        await expect(owed.getByTestId("checkout-owed")).toContainText("$56.50", { timeout: T });
+        await expect(owed.getByText("Record payment received")).toHaveCount(0);
+        await expect(owed.getByText("Card total")).toHaveCount(0);
+        await owed.getByRole("button", { name: "Cash", exact: true }).click();
+        await expect(owed.getByRole("button", { name: "Record $56.50 CAD", exact: true })).toBeVisible();
         await shot(page, `${w.name}-4-outstanding`);
-        await page.getByTestId("quick-checkout-close").click();
+        await owed.getByRole("button", { name: "Cancel", exact: true }).click();
         expect((await settlements(seed.appointmentId)).map(r => r.method)).toEqual(["still_owes"]);
       } finally {
         await cleanup(seed);

@@ -1,10 +1,10 @@
 "use client";
 
 import { createContext, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DashboardCheckoutEntry } from "@/components/dashboard-checkout-entry";
+import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
 import { useChartingView } from "@/components/charting-view-context";
 import { useVisitSave } from "@/components/charting-visit-save";
 import { markAftercareExplainedAction } from "@/app/(app)/records/actions";
@@ -13,11 +13,6 @@ import type { PaymentDueSummary, VisitStates } from "./visit-states";
 import { FOCUS_RING } from "@/components/ui/control-base";
 import type { ChartCheckoutEntry } from "./chart-checkout-entry";
 import styles from "./workspace.module.css";
-
-const QuickCheckoutModal = dynamic(
-  () => import("@/components/quick-checkout-modal").then((mod) => mod.QuickCheckoutModal),
-  { loading: () => <p role="status" className="fixed bottom-4 right-4 z-50 rounded-lg bg-neutral-900 p-3 text-white">Opening checkout…</p> },
-);
 
 const OpenCheckout = createContext<(() => void) | null>(null);
 const FinishFlow = createContext<{ entry: ChartCheckoutEntry | null; trigger: RefObject<(() => void) | null> } | null>(null);
@@ -38,7 +33,7 @@ export function ChartCheckout({ children, entry }: {
         {children}
       </FinishFlow.Provider>
       {open && entry?.kind === "checkout" && (
-        <QuickCheckoutModal open stayOnPage appointmentId={entry.appointmentId} onClose={() => {
+        <CompletedVisitCheckout stayOnPage appointmentId={entry.appointmentId} onClose={() => {
           setOpen(false);
           router.refresh();
         }} />

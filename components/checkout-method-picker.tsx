@@ -5,7 +5,7 @@ import { PRACTITIONER_METHODS, SETTLEMENT_ACTION_LABEL, type SettlementMethod } 
 export type CheckoutMethod = "stripe" | SettlementMethod;
 
 export function CheckoutMethodPicker({
-  method, onSelect, isOwner, disabled = false, showStripe = true, stripeUnavailable, waiverOnly = false, savedCard = null,
+  method, onSelect, isOwner, disabled = false, showStripe = true, stripeUnavailable, waiverOnly = false, savedCard = null, omit = [],
 }: {
   method: CheckoutMethod | null;
   onSelect: (method: CheckoutMethod) => void;
@@ -15,8 +15,10 @@ export function CheckoutMethodPicker({
   stripeUnavailable?: string;
   waiverOnly?: boolean;
   savedCard?: string | null;
+  omit?: readonly CheckoutMethod[];
 }) {
-  const methods: CheckoutMethod[] = waiverOnly ? (isOwner ? ["waived"] : []) : isOwner ? [...PRACTITIONER_METHODS, "waived"] : [...PRACTITIONER_METHODS];
+  const methods: CheckoutMethod[] = (waiverOnly ? (isOwner ? ["waived"] : []) : isOwner ? [...PRACTITIONER_METHODS, "waived"] : [...PRACTITIONER_METHODS])
+    .filter((m: CheckoutMethod) => !omit.includes(m));
   if (showStripe && !waiverOnly) methods.unshift("stripe");
   return (
     <fieldset className="min-w-0" disabled={disabled}>
