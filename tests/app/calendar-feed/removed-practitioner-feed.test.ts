@@ -17,6 +17,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       if (table === "practitioners") {
         return builder(() => ({ data: { id: "p1", studio_id: "s1", active: state.practitionerActive }, error: null }));
       }
+      if (table === "studios") {
+        return builder(() => ({ data: { id: "s1", address: null, suspended_at: null }, error: null }));
+      }
       if (table === "appointments") {
         return builder(
           () => ({ data: [{ id: "a1", starts_at: "2026-12-08T15:00:00.000Z", ends_at: "2026-12-08T15:30:00.000Z" }], error: null }),

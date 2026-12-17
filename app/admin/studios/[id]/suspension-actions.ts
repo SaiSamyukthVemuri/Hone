@@ -33,7 +33,7 @@ async function changeSuspension(action: SuspensionAction, formData: FormData): P
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return { ok: false, message: "Not authorized." };
-  if (!isAdmin(user)) {
+  if (!user.email || !isAdmin(user)) {
     await logAdminAction({
       actorUserId: user.id,
       action: auditAction(action),
