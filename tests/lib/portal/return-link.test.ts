@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decidePortalAccess, portalLinkForAppointment, type PortalOwner } from "@/lib/portal/return-link";
 import type { PortalSessionState } from "@/lib/portal/session";
+import { TOKEN_ROUTE_PREFIXES, canonicalizeTokenPaths } from "@/lib/security/token-routes";
 
 const owner: PortalOwner = { studioId: "studio-y", clientId: "client-b", studioSlug: "studio-y" };
 
@@ -36,6 +37,22 @@ describe("portalLinkForAppointment", () => {
 
   it("offers no link when the studio's portal is off", () => {
     expect(portalLinkForAppointment("a.b", false)).toBeNull();
+  });
+});
+
+describe("the portal link carries its appointment token only inside a token route", () => {
+  const link = portalLinkForAppointment("tok.en-secret", true) ?? "";
+
+  it("lives under a registered token route, so it gets Referrer-Policy: no-referrer and noindex", () => {
+    expect(TOKEN_ROUTE_PREFIXES.some((prefix) => link.startsWith(`${prefix}/`))).toBe(true);
+  });
+
+  it("is fully redacted by the shared token-path scrubber, query string included", () => {
+    expect(canonicalizeTokenPaths(`https://hone.test${link}`)).not.toContain("tok.en-secret");
+  });
+
+  it("never puts the token on /portal or /portal/login", () => {
+    expect(link).not.toMatch(/^\/portal(\/login)?(\?|$)/);
   });
 });
 

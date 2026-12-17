@@ -183,7 +183,7 @@ for (const size of WIDTHS) {
       // Signed out, B follows the portal link to the sign-in page; A signs in at the same studio in another tab.
       await page.goto(`/manage/${tokenB}`);
       await page.getByRole("link", { name: /back to client portal/i }).click();
-      await expect(page).toHaveURL(/\/portal\/login/);
+      await expect(page.getByRole("heading", { name: /^Sign in to your .* portal$/ })).toBeVisible();
       const other = await context.newPage();
       await signInFromEmail(other, await portalLink(studio, a.clientId));
       await page.reload();
