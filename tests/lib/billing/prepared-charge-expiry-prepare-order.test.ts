@@ -32,7 +32,7 @@ describe("prepareSessionPaymentChargeAction clears the whole visit's stale prepa
     const fn = body(read("app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts"), "prepareSessionPaymentChargeAction");
     const guard = fn.indexOf("checkAppointmentCardMoney(");
     expect(guard, "cross-chart guard").toBeGreaterThan(-1);
-    const visitExpiry = fn.search(/expireStalePreparedCharges\([^)]*\{[^}]*appointmentId[^}]*chargeReason: "session_payment"[^}]*\}/);
+    const visitExpiry = fn.search(/expireStalePreparedCharges\(createAdminClient\(\), \{[^}]*appointmentId[^}]*chargeReason: "session_payment"[^}]*\}/);
     expect(visitExpiry, "visit-scoped session-payment expiry").toBeGreaterThan(-1);
     expect(visitExpiry).toBeLessThan(guard);
   });
