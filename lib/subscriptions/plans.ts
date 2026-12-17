@@ -49,6 +49,16 @@ export function teamAllowance(plan: PlanKey): string {
   return `${practitioners} · ${reception}`;
 }
 
+export function planPriceLabel(plan: PlanKey): string {
+  return `$${PLANS[plan].unitAmount / 100} USD/month`;
+}
+
+export function subscriptionMoney(cents: number, currency = "usd"): string {
+  const abs = Math.abs(cents);
+  const amount = `${cents < 0 ? "-" : ""}$${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+  return `${amount} ${currency.toUpperCase()}`;
+}
+
 export const PLAN_KEYS: readonly PlanKey[] = ["solo", "studio"];
 
 const PRICE_ID_SHAPE = /^price_[A-Za-z0-9]+$/;

@@ -59,7 +59,7 @@ afterEach(() => vi.unstubAllEnvs());
 it("lists Subscription for subscribed owners, including paused owners, and shows local deadlines", async () => {
   expect((await nav("owner")).items.map(i => i.label)).toEqual(["Subscription"]);
   const overdue = await page();
-  for (const label of ["Studio plan", "US$99 per month", "Payment overdue", "10:00", "EST", "Update card", "Pay outstanding invoice", "View invoices and receipts"]) {
+  for (const label of ["Studio plan", "$99 USD/month", "Payment overdue", "10:00", "EST", "Update card", "Pay outstanding invoice", "View invoices and receipts"]) {
     expect(overdue).toContain(label);
   }
   h.rpc.mockResolvedValue({ data: { ...billing, status: "paused" } });
@@ -67,8 +67,11 @@ it("lists Subscription for subscribed owners, including paused owners, and shows
   expect(await page()).toContain("Access paused");
   h.rpc.mockResolvedValue({ data: { ...billing, plan: "solo", status: "active", deadline: null, invoice: null } });
   const active = await page();
-  for (const label of ["Solo plan", "US$49 per month", "Active", "no receptionist", "Update card"]) expect(active).toContain(label);
+  for (const label of ["Solo plan", "$49 USD/month", "Active", "no receptionist", "Update card"]) expect(active).toContain(label);
   expect(active).not.toContain("Pay outstanding invoice");
+  expect(active).not.toContain("US$");
+  h.rpc.mockResolvedValue({ data: { ...billing, status: "canceled", deadline: null, invoice: null } });
+  expect(await page()).toContain("Restart Studio · $99 USD/month");
 });
 
 it("never mistakes a failed ledger read for an active subscription", async () => {
@@ -173,7 +176,7 @@ it("shows the renewal, masked card, editable tax ID and real invoice links for a
   h.invoices.mockResolvedValue({ rows: [{ id: "in_paid", date: 1795600000, total: 9900, currency: "usd",
     status: "paid", pdf: "https://pay.stripe.com/invoice/example/pdf", hosted: null, payable: false }], next: "in_paid" });
   const html = await page();
-  for (const label of ["Renews December", "4242", "12/2030", "Add tax ID", "US$99.00", "Download PDF", "Load more", "Change tier", "Cancel at end of billing period", "Test staff", "pending@example.test", "Invitations Hone will revoke"]) expect(html).toContain(label);
+  for (const label of ["Renews December", "4242", "12/2030", "Add tax ID", "$99.00 USD", "Download PDF", "Load more", "Change tier", "Cancel at end of billing period", "Test staff", "pending@example.test", "Invitations Hone will revoke"]) expect(html).toContain(label);
   h.profile.mockResolvedValue({ hasMethod: false, taxIds: [], renews: null, ends: 1798200000 });
   h.taxEdit.mockResolvedValue(false);
   const ending = await page();

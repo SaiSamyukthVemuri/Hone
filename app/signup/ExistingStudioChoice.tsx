@@ -3,7 +3,7 @@ import { beginAnotherStudioCheckout } from "@/app/(auth)/no-access/checkout-acti
 import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
 import { Button } from "@/components/ui/button";
 import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
-import { PLANS, type PlanKey } from "@/lib/subscriptions/plans";
+import { planPriceLabel, PLANS, type PlanKey } from "@/lib/subscriptions/plans";
 import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
 import { STUDIO_COUNTRY_REQUIRED } from "@/lib/billing/signup-country";
 import { StudioCountryChoice } from "@/components/billing/studio-country-choice";
@@ -34,7 +34,7 @@ export async function ExistingStudioChoice({ plan, studios, reason }: { plan: Pl
     <main className="mx-auto grid min-h-screen max-w-md content-center gap-5 px-6">
       <h1 className="text-3xl font-semibold">You already have a Hone studio</h1>
       <p>
-        You chose the {label} plan · US${PLANS[plan].unitAmount / 100}/month. Choose what to do next. Nothing changes
+        You chose the {label} plan · {planPriceLabel(plan)}. Choose what to do next. Nothing changes
         until you confirm.
       </p>
       {notice && <p role="status">{notice}</p>}

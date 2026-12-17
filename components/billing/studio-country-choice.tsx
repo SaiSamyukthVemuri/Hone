@@ -13,7 +13,7 @@ export function StudioCountryChoice() {
           </span>
         </label>
       ))}
-      <p className="text-sm">Your Hone subscription is billed in US dollars either way.</p>
+      <p className="text-sm">Your Hone subscription is billed in US dollars (USD) either way.</p>
     </fieldset>
   );
 }

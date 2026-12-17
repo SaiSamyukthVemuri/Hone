@@ -21,7 +21,7 @@ it("keeps the Studio tier while an owner requests, retries, and submits the emai
     await act(async () =>
       root.render(createElement(SignupForm, { plan: "studio" })),
     );
-    expect(host.textContent).toContain("US$99/month");
+    expect(host.textContent).toContain("$99 USD/month");
     const fill = (input: HTMLInputElement, value: string) =>
       act(() => {
         Object.getOwnPropertyDescriptor(
@@ -85,7 +85,7 @@ async function mount(props: { plan: "solo" | "studio" | null; mode?: "start" | "
 it("changes the plan in place, keeping the email and the code already entered, and submits the new plan", async () => {
   const f = await mount({ plan: "solo" });
   try {
-    expect(f.host.textContent).toContain("US$49/month");
+    expect(f.host.textContent).toContain("$49 USD/month");
     expect(f.host.querySelector('a[href="/pricing"]')).toBeNull();
     h.start.mockResolvedValue({ ok: true });
     f.fill(f.host.querySelector('input[type="email"]')!, "owner@example.test");
@@ -93,7 +93,7 @@ it("changes the plan in place, keeping the email and the code already entered, a
     f.fill(f.host.querySelector('input[autocomplete="one-time-code"]')!, "654321");
     await f.click(f.button("Change plan")!);
     await f.click(f.radio("studio")!);
-    expect(f.host.textContent).toContain("US$99/month");
+    expect(f.host.textContent).toContain("$99 USD/month");
     expect(f.host.querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe("owner@example.test");
     expect(f.host.querySelector<HTMLInputElement>('input[autocomplete="one-time-code"]')!.value).toBe("654321");
     h.confirm.mockResolvedValue({ ok: false, error: "That code expired." });
