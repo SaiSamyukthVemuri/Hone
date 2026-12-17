@@ -12,7 +12,7 @@ describe("template registry metadata for the notification overview", () => {
 
   it("studio-chosen extras are optional; transactional notices are required", () => {
     expect(TEMPLATES.appointment_missed.requirement).toBe("optional");
-    expect(TEMPLATES.booking_confirmation.requirement).toBe("required");
+    expect(TEMPLATES.booking_confirmation.requirement, "on by default, and the owner may switch it off").toBe("optional");
     expect(TEMPLATES.appointment_cancelled.requirement).toBe("required");
   });
 });

@@ -123,7 +123,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   booking_confirmation: {
     key: "booking_confirmation",
     trigger: "When an appointment is booked",
-    requirement: "required",
+    requirement: "optional",
     label: "Booking confirmation",
     group: "Booking",
     description: "Sent when an appointment is booked.",
