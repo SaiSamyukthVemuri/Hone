@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { TEMPLATES } from "@/lib/email/render/registry";
 import { clientEmailData } from "@/lib/email/render/send-data";
-import { resolveClientEmail, type PublishedSnapshot, type SnapshotReader } from "@/lib/email/render/send-resolver";
+import { resolveClientEmail, startSnapshotRead, type PublishedSnapshot, type SnapshotReader } from "@/lib/email/render/send-resolver";
 import type { TemplateContent } from "@/lib/email/render/types";
 
 const NOW = new Date("2026-12-17T15:00:00Z");
@@ -38,6 +38,12 @@ describe("published template resolver", () => {
     const r = await resolve(async () => { throw new Error("db down"); });
     expect(r.html).toBe(FALLBACK.html);
     expect(r).toMatchObject({ source: "fallback", reason: "read_failed" });
+  });
+
+  it("a read that never answers is cut off and the code email goes out", async () => {
+    const pending = startSnapshotRead(studio.id, "waitlist_invitation", () => new Promise(() => {}), 20);
+    const r = await resolveClientEmail({ studioId: studio.id, templateKey: "waitlist_invitation", fallback: FALLBACK, data: () => clientEmailData({ studio, clientName: null }), pending });
+    expect(r).toMatchObject({ source: "fallback", reason: "read_failed", html: FALLBACK.html });
   });
 
   it("falls back when the studio is activated but has published nothing for this email", async () => {
