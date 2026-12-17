@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import os from "node:os";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractPdfText } from "./helpers/pdf-text";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => h.deploymentLive }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
@@ -91,7 +91,7 @@ function seed(over: { attempt?: Record<string, unknown>; client?: Record<string,
 }
 beforeEach(() => {
   vi.resetModules();
-  dir = mkdtempSync(path.join(os.tmpdir(), "hone-receipt-view-"));
+  dir = makeTmpDir("hone-receipt-view-");
   ledgerFile = path.join(dir, "ledger.jsonl");
   for (const k of DEPLOY_SIGNALS) delete process.env[k];
   delete process.env.RESEND_API_KEY;
@@ -207,6 +207,18 @@ describe("HON-140 viewing a card payment receipt", () => {
     expect(email.subject).toBe(r.document.subject);
     for (const row of r.document.detailRows) expect(email.text).toContain(`${row.label}: ${row.value}`);
     expect(ledger()).toHaveLength(0);
+  });
+
+  it("shows registration only from the original taxed studio settings", async () => {
+    const snapshot = { tax_settings_id: TAX_SETTINGS, tax_date: "2026-11-30", subtotal_cents: 20000, tax_cents: 2500 };
+    for (const [studio_id, id, registration_number, expected] of [
+      [STUDIO, TAX_SETTINGS, "AB-123", "AB-123"], [STUDIO, TAX_SETTINGS, null, undefined],
+      [STUDIO, STUDIO, "old", undefined], [TAX_SETTINGS, TAX_SETTINGS, "foreign", undefined],
+    ] as const) {
+      seed({ attempt: { ...snapshot, visit_bill_id: null, receipt_settings: { id, studio_id, registration_number } } });
+      const rows = rowsOf(await view("owner"));
+      expect(rows["Tax registration"]).toBe(expected);
+    }
   });
 
   it("uses the charge's stored tax amount and currency for the owner view without adding it to email copy", async () => {

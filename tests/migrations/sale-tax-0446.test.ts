@@ -67,3 +67,26 @@ describe("0446 sale tax", () => {
     expect(down).toContain("drop function public.studio_sale_tax_from_collected(uuid,uuid,integer);");
   });
 });
+
+describe("0446 rollback preserves the pre-tax catalog fingerprint", () => {
+  // PostgreSQL fingerprints prosrc including comments and whitespace.
+  function body(sql: string, name: string) {
+    const start = sql.indexOf(`function public.${name}(`);
+    expect(start).toBeGreaterThanOrEqual(0);
+    const open = sql.indexOf("as $$", start);
+    const close = sql.indexOf("$$;", open + 5);
+    expect(open).toBeGreaterThan(start);
+    expect(close).toBeGreaterThan(open + 5);
+    return sql.slice(open + 5, close);
+  }
+  it.each([
+    ["ensure_visit_bill", "0394"],
+    ["record_appointment_settlement", "0254"],
+    ["record_adjusted_appointment_settlement", "0381"],
+    ["supersede_appointment_settlement", "0187"],
+    ["preserve_settlement_fee_adjustment", "0381"],
+  ])("restores the original body of %s from %s", (name, version) => {
+    const before = readFileSync(`supabase/migrations/${fileForVersion(version)}`, "utf8");
+    expect(body(DOWN, name)).toBe(body(before, name));
+  });
+});

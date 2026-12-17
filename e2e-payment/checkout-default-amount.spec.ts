@@ -743,10 +743,10 @@ test.describe("what $0 means is decided by the agreed price", () => {
     const region = sessionPaymentRegion(page);
     await expect(referenceField(page)).toContainText("$145.00");
     await finalChargeField(page).fill("0.00");
-    await expect(page.getByTestId("zero-charge-hint")).toContainText(/Confirm the fee waiver/i);
+    await expect(page.getByTestId("zero-charge-hint")).toContainText(/No payment will be taken/i);
     await expect(referenceField(page)).toContainText("$145.00");
     await expect(reasonField(page)).toBeVisible();
-    const confirm = region.getByRole("button", { name: "Confirm fee waiver", exact: true });
+    const confirm = region.getByRole("button", { name: "Record waiver", exact: true });
     // No reason: refused, nothing recorded.
     await reasonField(page).evaluate((el) => el.removeAttribute("required"));
     await confirm.click();
@@ -770,6 +770,32 @@ test.describe("what $0 means is decided by the agreed price", () => {
     expect(await settlementsFor(seed.scenario.appointmentId!)).toHaveLength(1);
   });
 
+  for (const appointmentStatus of ["completed", "confirmed"] as const) {
+    test(`explicit waiver inside the ${appointmentStatus} treatment chart records zero without charging`, async ({ page }) => {
+      const seed = await seedEligiblePaymentWithLogin({
+        label: `explicit-waiver-${appointmentStatus}`, appointmentStatus,
+        bookedService: { name: `${SERVICE_NAME_PREFIX} Waive`, priceCents: SERVICE_PRICE_CENTS },
+      });
+      await adminQuery(`update public.sessions set price_paid_cents = null where id = $1`, [seed.sessionId]);
+      await loginAsOwner(page, seed);
+      await openSessionDetail(page, seed);
+      const region = sessionPaymentRegion(page);
+      await region.getByRole("button", { name: "Waive fee", exact: true }).click();
+      await expect(region.getByText("Amount due")).toBeVisible();
+      await expect(region.getByText("$0.00 CAD", { exact: true })).toBeVisible();
+      await region.getByLabel("Reason for waiver", { exact: true }).fill("Courtesy");
+      await region.getByRole("button", { name: appointmentStatus === "confirmed" ? "Finish & waive fee" : "Record waiver", exact: true }).click();
+      await expect.poll(async () => (await settlementsFor(seed.appointmentId)).length).toBe(1);
+      expect(await settlementsFor(seed.appointmentId)).toMatchObject([{ method: "waived", amount_cents: SERVICE_PRICE_CENTS,
+        reference_fee_cents: SERVICE_PRICE_CENTS, quoted_amount_cents: 0, fee_adjustment_reason: "Courtesy" }]);
+      const result = await adminQuery("select status from public.appointments where id = $1", [seed.appointmentId]);
+      expect(result.rows[0].status).toBe("completed");
+      expect(await chargeAttemptsFor(seed.sessionId)).toEqual([]);
+      await page.reload();
+      await expect(sessionPaymentRegion(page)).toContainText(/fee waived/i);
+      expect(await settlementsFor(seed.appointmentId)).toHaveLength(1);
+    });
+  }
   test("STILL OWES: a $145 fee with $0 paid today keeps the full $145 outstanding", async ({ page }) => {
     const seed = await seedEligiblePaymentWithLogin({
       label: "zero-owes",
