@@ -121,3 +121,41 @@ describe("failures are not files", () => {
     expect(await load("owner", big.client)).toEqual({ access: "granted", ok: false, reason: "too_many_appointments" });
   });
 });
+
+describe("PD-P17-02: the transaction-date export reads money by when it was recorded", () => {
+  const NOV_APPT = "00000000-0000-4000-8000-0000000000aa";
+  const money = (): Record<string, Result> => ({
+    appointments: ok([{ id: NOV_APPT, client_id: CLIENT, starts_at: "2026-11-20T15:00:00+00:00", status: "completed", practitioner_id: null, service_id: "s1", duration_minutes: 60 }]),
+    visit_external_payments: ok([{ id: "ext-1", appointment_id: NOV_APPT, method: "paid_cash", amount_cents: 10000, currency: "usd", state: "confirmed", recorded_at: "2026-11-20T16:05:00+00:00", confirmed_at: "2026-11-20T16:05:00+00:00" }]),
+    payment_refunds: ok([{ id: "rf-1", stripe_refund_id: null, external_payment_id: "ext-1", appointment_id: NOV_APPT, attempt_id: null, amount_cents: 3000, currency: "usd", status: "succeeded", legacy: false, kind: "payment_reversal", requested_at: "2026-12-16T03:00:00+00:00", confirmed_at: "2026-12-16T03:00:00+00:00" }]),
+    clients: ok([{ id: CLIENT, name: "Ada Lovelace", preferred_name: "Ada" }]),
+    services: ok([{ id: "s1", name: "Electrolysis" }]),
+  });
+  const loadBasis = async (client: SupabaseClient, from: string, to: string, dateBasis?: "visit" | "transaction") => {
+    const { loadQuickbooksExport } = await import("@/lib/finance/quickbooks-read");
+    const fn = loadQuickbooksExport as unknown as (...a: unknown[]) => ReturnType<typeof loadQuickbooksExport>;
+    return fn({ role: "owner" }, toronto, "usd", from, to, client, dateBasis ? { dateBasis } : undefined);
+  };
+  const rowsOf = (r: Awaited<ReturnType<typeof loadBasis>>) => {
+    if (!(r.access === "granted" && r.ok)) throw new Error(JSON.stringify(r));
+    return r.rows.map((x) => [x.localDate, x.type, x.cents]);
+  };
+  it("December by transaction date holds the refund on the local day it was recorded, and no payment", async () => {
+    expect(rowsOf(await loadBasis(recording(money()).client, "2026-12-01", "2026-12-31", "transaction"))).toEqual([["2026-12-15", "Refund", -3000]]);
+  });
+  it("November by transaction date holds the payment only", async () => {
+    expect(rowsOf(await loadBasis(recording(money()).client, "2026-11-01", "2026-11-30", "transaction"))).toEqual([["2026-11-20", "Payment", 10000]]);
+  });
+  it("it finds the visit through the money's own timestamps, not the appointment date", async () => {
+    const { client, calls } = recording(money());
+    await loadBasis(client, "2026-12-01", "2026-12-31", "transaction");
+    expect(calls.some((c) => c.table === "appointments" && c.method === "gte" && c.args[0] === "starts_at")).toBe(false);
+    const ors = calls.filter((c) => c.method === "or").map((c) => `${c.table} ${String(c.args[0])}`);
+    expect(ors.some((s) => s.startsWith("payment_refunds") && s.includes("confirmed_at.gte.2026-12-01T05:00:00.000Z"))).toBe(true);
+    expect(ors.some((s) => s.startsWith("visit_external_payments") && s.includes("confirmed_at"))).toBe(true);
+  });
+  it("without a basis, or with the visit basis, the export is the visit-date one", async () => {
+    expect(rowsOf(await loadBasis(recording(money()).client, "2026-11-01", "2026-11-30"))).toEqual([["2026-11-20", "Payment", 10000], ["2026-11-20", "Refund", -3000]]);
+    expect(rowsOf(await loadBasis(recording(money()).client, "2026-11-01", "2026-11-30", "visit"))).toEqual([["2026-11-20", "Payment", 10000], ["2026-11-20", "Refund", -3000]]);
+  });
+});

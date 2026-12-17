@@ -87,3 +87,37 @@ describe("the QuickBooks CSV route", () => {
     expect(await r.text()).not.toMatch(/reconcile|Ada/);
   });
 });
+
+describe("PD-P17-02: the date basis", () => {
+  it("basis=transaction asks the read for the transaction-date export and names the file for it", async () => {
+    const r = await call("?from=2026-03-01&to=2026-03-31&basis=transaction");
+    expect(r.status).toBe(200);
+    expect(h.read).toHaveBeenCalledWith(owner.practitioner, studio, "usd", "2026-03-01", "2026-03-31", undefined, { dateBasis: "transaction" });
+    expect(r.headers.get("content-disposition")).toBe('attachment; filename="quickbooks-payments-by-transaction-date-2026-03-01-to-2026-03-31.csv"');
+  });
+  it("basis=visit, or no basis, is the visit-date export exactly as before", async () => {
+    for (const qs of ["?from=2026-03-01&to=2026-03-31&basis=visit", "?from=2026-03-01&to=2026-03-31"]) {
+      h.read.mockClear();
+      const r = await call(qs);
+      expect(r.headers.get("content-disposition")).toBe('attachment; filename="quickbooks-payments-2026-03-01-to-2026-03-31.csv"');
+      expect(h.read).toHaveBeenCalledWith(owner.practitioner, studio, "usd", "2026-03-01", "2026-03-31");
+    }
+  });
+  it("an unknown or repeated basis is 400 with nothing read", async () => {
+    for (const qs of ["?from=2026-03-01&to=2026-03-31&basis=payment", "?from=2026-03-01&to=2026-03-31&basis=visit&basis=transaction"]) {
+      h.read.mockClear();
+      expect((await call(qs)).status, qs).toBe(400);
+      expect(h.read).not.toHaveBeenCalled();
+    }
+  });
+  it("the form offers both dates, visit date chosen by default", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const { QuickbooksExportForm } = await import("@/app/(app)/financials/statement/quickbooks-export-form");
+    const out = renderToStaticMarkup(createElement(QuickbooksExportForm, { studioId: studio.id, startLocal: "2026-04-01", endLocalExclusive: "2026-05-01", dateFormat: "MM/DD/YYYY" }));
+    expect(out).toMatch(/<input type="radio" name="basis" value="visit" checked=""/);
+    expect(out).toMatch(/<input type="radio" name="basis" value="transaction"/);
+    expect(out).toContain("Visit date");
+    expect(out).toContain("Transaction date");
+  });
+});
