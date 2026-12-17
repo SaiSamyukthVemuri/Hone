@@ -39,12 +39,6 @@ export type DefaultRow = {
   close_time: string | null;
 };
 
-export type OverrideRow = {
-  is_open: boolean;
-  open_time: string | null;
-  close_time: string | null;
-};
-
 export type ReservationRow = {
   starts_at: string;
   ends_at: string;

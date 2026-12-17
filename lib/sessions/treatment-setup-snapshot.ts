@@ -1,15 +1,5 @@
 export type SessionMode = "thermo" | "galv" | "blend";
 
-export const ENTRY_SETUP_FIELDS = [
-  "thermolysis_intensity_percent",
-  "thermolysis_duration_seconds",
-  "galvanic_ma",
-  "galvanic_duration_seconds",
-  "units_of_lye",
-  "pulse_count",
-  "pulse_delay_seconds",
-] as const;
-
 export const BLOCK_SETUP_FIELDS = [
   "mode",
   "apilus_modality",

@@ -11,8 +11,6 @@ export const FITZ_QUESTION_KEYS = [
   "fitz_area_sun_exposure",
 ] as const;
 
-export type FitzpatrickQuestionKey = (typeof FITZ_QUESTION_KEYS)[number];
-
 export type FitzpatrickEstimate = {
   score: number;
   type: "I" | "II" | "III" | "IV" | "V-VI";

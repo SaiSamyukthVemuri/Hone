@@ -33,10 +33,6 @@ export function NewViewOnlyStep({ n, title }: { n: number; title: string }) {
   return useChartingView() === "new" ? <NewViewStep n={n} title={title} /> : null;
 }
 
-export function ChartingViewProvider({ value, children }: { value: ChartingViewValue; children: ReactNode }) {
-  return <ChartingViewContext.Provider value={value}>{children}</ChartingViewContext.Provider>;
-}
-
 export function NewViewHint({ testId, children }: { testId: string; children: ReactNode }) {
   if (useChartingView() !== "new") return null;
   return (
