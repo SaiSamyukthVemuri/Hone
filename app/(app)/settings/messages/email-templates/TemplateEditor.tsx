@@ -53,6 +53,8 @@ const FAILURE: Record<Exclude<EditorResult, { ok: true }>["reason"], string> = {
   failed: "That didn't save. Try again in a moment.",
 };
 
+const PARTIAL_SAVE = "Your branding was saved, but your wording wasn't, so it is still here to fix.";
+
 const TEST_FAILURE: Record<Exclude<SendTestResult, { ok: true }>["reason"], string> = {
   not_owner: "Only studio owners can send test emails.",
   invalid: "This email can't be sent as it is. Check the subject and each section.",
@@ -212,7 +214,7 @@ export function TemplateEditor(props: {
   const [pending, start] = useTransition();
   const target = useRef<Target | null>(null);
 
-  const editContent = (next: TemplateContent) => {
+  const editContent = (next: (current: TemplateContent) => TemplateContent) => {
     setContent(next);
     setContentDirty(true);
   };
@@ -221,20 +223,24 @@ export function TemplateEditor(props: {
     setBrandingDirty(true);
   };
   const editSection = (id: string, patch: Partial<Section>) =>
-    editContent({ ...content, sections: content.sections.map((s) => (s.id === id ? ({ ...s, ...patch } as Section) : s)) });
+    editContent((c) => ({ ...c, sections: c.sections.map((s) => (s.id === id ? ({ ...s, ...patch } as Section) : s)) }));
   const move = (index: number, by: -1 | 1) => {
-    const to = index + by;
-    if (to < 1 || to >= content.sections.length) return;
-    const sections = [...content.sections];
-    [sections[index], sections[to]] = [sections[to], sections[index]];
-    editContent({ ...content, sections });
+    editContent((c) => {
+      const to = index + by;
+      if (to < 1 || to >= c.sections.length) return c;
+      const sections = [...c.sections];
+      [sections[index], sections[to]] = [sections[to], sections[index]];
+      return { ...c, sections };
+    });
   };
   const textCount = content.sections.filter((s) => s.kind === "text").length;
   const addText = () => {
     const id = `text-${Date.now().toString(36)}-${nextTextId++}`;
-    const sections = [...content.sections];
-    sections.splice(sections.length - 1, 0, { id, kind: "text", title: [{ type: "text", text: "A note from us" }], body: [] });
-    editContent({ ...content, sections });
+    editContent((c) => {
+      const sections = [...c.sections];
+      sections.splice(sections.length - 1, 0, { id, kind: "text", title: [{ type: "text", text: "A note from us" }], body: [] });
+      return { ...c, sections };
+    });
   };
   const hero = content.sections.find((s) => s.kind === "hero");
   const calendar = content.sections.find((s) => s.kind === "calendar");
@@ -296,17 +302,33 @@ export function TemplateEditor(props: {
     });
 
   const saveDraft = () =>
-    run(async () => {
+    start(async () => {
+      setStatus(null);
       if (brandingDirty) {
         const b = await saveBrandingAction({ expectedRevision: props.brandingRevision, branding });
-        if (!b.ok) return b;
+        if (!b.ok) {
+          setStatus(FAILURE[b.reason]);
+          return;
+        }
       }
-      if (!contentDirty) return { ok: true };
-      return saveTemplateDraftAction({ templateKey: props.templateKey, expectedDraftVersion: props.draftVersion, content, override: null });
-    }, "Draft saved.");
+      if (contentDirty) {
+        const r = await saveTemplateDraftAction({ templateKey: props.templateKey, expectedDraftVersion: props.draftVersion, content, override: null });
+        if (!r.ok && brandingDirty) {
+          setBrandingDirty(false);
+          setStatus(`${PARTIAL_SAVE} ${FAILURE[r.reason]}`);
+          return;
+        }
+        if (!r.ok) {
+          setStatus(FAILURE[r.reason]);
+          return;
+        }
+      }
+      setStatus("Draft saved.");
+      router.refresh();
+    });
 
   const restoreDefault = () => {
-    editContent(def.defaultContent());
+    editContent(() => def.defaultContent());
     setFieldsVersion((v) => v + 1);
     setStatus("Hone's default wording is back. Save the draft to keep it.");
   };
@@ -472,7 +494,7 @@ export function TemplateEditor(props: {
           </Panel>
 
           <Panel title="Subject and wording" open>
-            <InlineField label="Subject" subject value={content.subject} allowed={subjectAllowed} onChange={(subject) => editContent({ ...content, subject })} hint="Only your studio name can go in a subject, so the inbox never shows a client's details." />
+            <InlineField label="Subject" subject value={content.subject} allowed={subjectAllowed} onChange={(subject) => editContent((c) => ({ ...c, subject }))} hint="Only your studio name can go in a subject, so the inbox never shows a client's details." />
             <div className="flex flex-col gap-2">
               <span className="text-xs text-fg-muted">Click in a text field, then add a booking detail.</span>
               <div className="flex flex-wrap gap-1.5">
@@ -502,7 +524,7 @@ export function TemplateEditor(props: {
                         <Button size="sm" variant="quiet" aria-label={`Move ${SECTION_LABELS[s.kind]} up`} disabled={i <= 1} onClick={() => move(i, -1)}>↑</Button>
                         <Button size="sm" variant="quiet" aria-label={`Move ${SECTION_LABELS[s.kind]} down`} disabled={i >= content.sections.length - 1} onClick={() => move(i, 1)}>↓</Button>
                         {s.kind === "text" ? (
-                          <Button size="sm" variant="quiet" onClick={() => editContent({ ...content, sections: content.sections.filter((x) => x.id !== s.id) })}>Remove</Button>
+                          <Button size="sm" variant="quiet" onClick={() => editContent((c) => ({ ...c, sections: c.sections.filter((x) => x.id !== s.id) }))}>Remove</Button>
                         ) : (
                           def.removableSections.includes(s.kind) && (
                             <Button size="sm" variant="quiet" onClick={() => editSection(s.id, { hidden: !s.hidden })}>{s.hidden ? "Show" : "Hide"}</Button>
@@ -544,7 +566,7 @@ export function TemplateEditor(props: {
             )}
             {calendar && <Toggle label="Add to calendar link" checked={!calendar.hidden} onChange={(v) => editSection(calendar.id, { hidden: !v })} />}
             {location?.kind === "location" && <Toggle label="Map" checked={location.map && !location.hidden} disabled={location.hidden} onChange={(v) => editSection(location.id, { map: v })} />}
-            <Toggle label="Studio contact details" checked={content.footer.contact} onChange={(v) => editContent({ ...content, footer: { contact: v } })} />
+            <Toggle label="Studio contact details" checked={content.footer.contact} onChange={(v) => editContent((c) => ({ ...c, footer: { contact: v } }))} />
           </Panel>
 
           <Panel title="Version history">
