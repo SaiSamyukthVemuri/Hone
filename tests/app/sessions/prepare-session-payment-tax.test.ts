@@ -235,8 +235,8 @@ describe("session checkout records the booked price and the adjustment reason in
     expect(db.inserted[0]).toMatchObject({ amount_cents: 7000, reference_amount_cents: 8000, adjustment_reason: "Loyalty discount" });
     expect(db.inserted[0].internal_note).toBe("Checkout adjusted from $80.00 to $70.00. Reason: Loyalty discount");
   });
-  it("tax off: an unchanged price writes the booked price and no reason", async () => {
-    await prepareSessionPaymentChargeAction(form("80.00"));
+  it("tax off: an unchanged price writes the booked price and no reason, even when one was typed", async () => {
+    await prepareSessionPaymentChargeAction(form("80.00", "Loyalty discount"));
     expect(db.inserted[0]).toMatchObject({ reference_amount_cents: 8000, adjustment_reason: null });
   });
   it("tax on: the command gets the booked price and the reason", async () => {
