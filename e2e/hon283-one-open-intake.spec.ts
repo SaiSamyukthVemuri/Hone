@@ -35,13 +35,14 @@ test.describe("HON-283: one open intake per client", () => {
     const finish = page.url();
     expect((await intakeRows(clientId)).filter((r) => !r.deleted_at)).toHaveLength(1);
 
-    for (let round = 0; round < 3; round++) {
+    for (let round = 0; round < 5; round++) {
       await sql(`delete from public.client_intake_forms where client_id = $1`, [clientId]);
-      const tabs = await Promise.all([1, 2, 3].map(() => page.context().newPage()));
-      await Promise.all([...tabs.map((tab) => tab.goto(finish)), page.reload()]);
+      const tabs = await Promise.all([1, 2].map(() => page.context().newPage()));
+      const loads = Array.from({ length: 8 }, () => page.context().request.get(finish));
+      await Promise.all([...loads, ...tabs.map((tab) => tab.goto(finish)), page.reload()]);
       await page.reload();
       const rows = await intakeRows(clientId);
-      expect(rows, `round ${round}: four parallel loads and a refresh open one intake`).toHaveLength(1);
+      expect(rows, `round ${round}: eleven parallel loads and a refresh open one intake`).toHaveLength(1);
       expect(rows[0]!.status).toBe("in_progress");
       await Promise.all(tabs.map((tab) => tab.close()));
     }
@@ -71,7 +72,8 @@ test.describe("HON-283: one open intake per client", () => {
     await expect(page).toHaveURL(/\/visit\/finish\?hold=/, { timeout: 20_000 });
     const finish = page.url();
     const tab = await page.context().newPage();
-    await Promise.all([tab.goto(finish), page.reload()]);
+    await sql(`delete from public.client_intake_forms where client_id = (select id from public.clients where studio_id = $1 and normalized_email = $2)`, [seed.studioId, email]);
+    await Promise.all([tab.goto(finish), page.reload(), ...Array.from({ length: 8 }, () => page.context().request.get(finish))]);
     await page.reload();
     const clients = await sql<{ id: string }>(`select id from public.clients where studio_id = $1 and normalized_email = $2`, [seed.studioId, email]);
     expect(clients, "one client for the address").toHaveLength(1);
