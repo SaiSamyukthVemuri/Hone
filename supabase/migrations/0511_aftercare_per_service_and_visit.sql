@@ -106,9 +106,46 @@ begin
 end;
 $$;
 
+-- Constraint: a send that finds the visit skipped after claiming gives the claim back here, because settle_postcare_send would record a provider failure that never happened.
+create function public.release_postcare_claim(
+  p_appointment_id uuid,
+  p_studio_id      uuid,
+  p_claimed_at     timestamptz
+) returns text
+language plpgsql security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_appt public.appointments%rowtype;
+begin
+  select * into v_appt
+    from public.appointments a
+   where a.id = p_appointment_id
+     and a.studio_id = p_studio_id
+   for update;
+  if not found then
+    return 'not_found';
+  end if;
+  if p_claimed_at is null or v_appt.postcare_email_claimed_at is distinct from p_claimed_at then
+    return 'stale_claim';
+  end if;
+
+  update public.appointments a
+     set postcare_email_claimed_at    = null,
+         postcare_email_send_attempts = greatest(coalesce(a.postcare_email_send_attempts, 0) - 1, 0)
+   where a.id = p_appointment_id
+     and a.studio_id = p_studio_id;
+  return 'released';
+end;
+$$;
+
 revoke execute on function public.set_postcare_visit_override(uuid, uuid, uuid, text, boolean)
   from public, anon, authenticated;
 grant execute on function public.set_postcare_visit_override(uuid, uuid, uuid, text, boolean)
+  to service_role;
+revoke execute on function public.release_postcare_claim(uuid, uuid, timestamptz)
+  from public, anon, authenticated;
+grant execute on function public.release_postcare_claim(uuid, uuid, timestamptz)
   to service_role;
 
 commit;
