@@ -957,6 +957,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_new_client_waitlist_entries: "--sD",
   claim_postcare_send: "--sD",
   claim_reminder_sms_send: "--sD",
+  mark_reminder_email_fallback_due: "--sD",
   claim_session_payment_charge_attempt: "--sD",
   claim_sms_send: "--sD",
   claim_stripe_event: "--sD",
