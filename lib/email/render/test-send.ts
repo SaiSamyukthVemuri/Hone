@@ -3,6 +3,7 @@ import { isSafeReplyToAddress } from "@/lib/email/studio-identity";
 
 export type EmailTestMode =
   | { kind: "allowlist"; recipients: ReadonlyArray<string> }
+  | { kind: "capture"; recipients: ReadonlyArray<string> }
   | { kind: "off"; reason: "production" | "not_configured" };
 
 export function emailTestMode(origin: string | null, env: Record<string, string | undefined>): EmailTestMode {
@@ -11,7 +12,9 @@ export function emailTestMode(origin: string | null, env: Record<string, string 
     .split(",")
     .map((r) => r.trim().toLowerCase())
     .filter((r) => isSafeReplyToAddress(r));
-  return recipients.length > 0 ? { kind: "allowlist", recipients: [...new Set(recipients)] } : { kind: "off", reason: "not_configured" };
+  if (recipients.length === 0) return { kind: "off", reason: "not_configured" };
+  const unique = [...new Set(recipients)];
+  return env.KAPPA_OWNER_ACCEPTANCE === "true" ? { kind: "capture", recipients: unique } : { kind: "allowlist", recipients: unique };
 }
 
 export function maskRecipient(address: string): string {

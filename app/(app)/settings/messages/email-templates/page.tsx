@@ -62,7 +62,7 @@ export default async function EmailTemplatesPage({ searchParams }: { searchParam
         logoUrl={logoPublicUrl(branding.logoPath)}
         studio={{ name: studio.name, timezone: studio.timezone, address: appointmentEmailAddress(studio), contactEmail: studioClientContactEmail(studio) }}
         assetOrigin={origin.startsWith("https://") ? origin : null}
-        testRecipients={mode.kind === "allowlist" ? mode.recipients.map(maskRecipient) : []}
+        testRecipients={mode.kind === "off" ? [] : mode.recipients.map(maskRecipient)}
       />
     </section>
   );

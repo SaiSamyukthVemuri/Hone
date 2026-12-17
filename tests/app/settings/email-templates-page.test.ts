@@ -108,6 +108,31 @@ describe("Settings > Messages > Email templates", () => {
     expect(send.sendEmailSafely).not.toHaveBeenCalled();
   });
 
+  it("on the Kappa test site, captures the exact TEST email for the owner and never calls the sender", async () => {
+    vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
+    vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "true");
+    const r = await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0 });
+    expect(send.sendEmailSafely).not.toHaveBeenCalled();
+    expect(r.ok).toBe(true);
+    if (!r.ok || !r.captured) throw new Error("expected a captured email");
+    expect(r.sentTo).toBe("q***@test.example");
+    expect(r.captured.subject.startsWith("[TEST] ")).toBe(true);
+    expect(r.captured.text).toContain("TEST EMAIL");
+    expect(r.captured.html).toContain("TEST");
+  });
+
+  it("capture mode stays off without an allowlist and never applies on hone.care", async () => {
+    vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "true");
+    vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "");
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
+    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0 })).toEqual({ ok: false, reason: "test_sending_off" });
+    vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://hone.care");
+    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0 })).toEqual({ ok: false, reason: "test_sending_off" });
+    expect(send.sendEmailSafely).not.toHaveBeenCalled();
+  });
+
   it("refuses a practitioner", async () => {
     queries.requirePractitionerWithStudio.mockResolvedValue({ ...owner, practitioner: { ...owner.practitioner, role: "practitioner" } });
     expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "us", recipientIndex: 0 })).toEqual({ ok: false, reason: "not_owner" });

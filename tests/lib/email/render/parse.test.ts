@@ -84,3 +84,22 @@ describe("parseTemplateContent for the cancelled email", () => {
     expect(parseTemplateContent(noNotice, "appointment_cancelled")).toBeNull();
   });
 });
+
+describe("literal detail tokens", () => {
+  it("refuses a subject that would send a raw {First name} to every client", () => {
+    const c = TEMPLATES.appointment_reminder.defaultContent();
+    for (const text of ["Reminder: {First name}", "See you {first name }", "{Studio name} and {Service}"]) {
+      const bad = { ...c, subject: [{ type: "text", text }] };
+      expect(parseTemplateContent(bad, "appointment_reminder"), text).toBeNull();
+    }
+  });
+  it("refuses a token left as text in a body or link, and keeps ordinary braces", () => {
+    const c = TEMPLATES.booking_confirmation.defaultContent();
+    const withText = (text: string) => ({
+      ...c,
+      sections: [...c.sections.slice(0, -1), { id: "t1", kind: "text", title: [], body: [{ type: "paragraph", children: [{ type: "text", text }] }] }, c.sections[c.sections.length - 1]],
+    });
+    expect(parseTemplateContent(withText("Hi {First name}"), "booking_confirmation")).toBeNull();
+    expect(parseTemplateContent(withText("Bring {your} water {}"), "booking_confirmation")).not.toBeNull();
+  });
+});

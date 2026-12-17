@@ -65,16 +65,16 @@ const LOGO_FAILURE: Record<Exclude<LogoResult, { ok: true }>["reason"], string> 
   failed: "The logo didn't save. Try again in a moment.",
 };
 
-type Target = { el: HTMLInputElement | HTMLTextAreaElement; set: (value: string) => void };
+type Target = { el: HTMLInputElement | HTMLTextAreaElement; set: (value: string) => void; allowed: ReadonlySet<FieldKey>; subject: boolean };
 const FocusContext = createContext<{ focus: (t: Target) => void }>({ focus: () => {} });
 
-function InlineField(props: { label: string; value: Inline[]; allowed: ReadonlySet<FieldKey>; onChange: (v: Inline[]) => void; hint?: string }) {
+function InlineField(props: { label: string; value: Inline[]; allowed: ReadonlySet<FieldKey>; onChange: (v: Inline[]) => void; hint?: string; subject?: boolean }) {
   const { focus } = useContext(FocusContext);
   const text = inlinesToText(props.value);
   const set = (v: string) => props.onChange(textToInlines(v, props.allowed));
   return (
     <FieldLabel label={props.label} hint={props.hint}>
-      <input className={fieldControlClass()} value={text} maxLength={500} onFocus={(e) => focus({ el: e.currentTarget, set })} onChange={(e) => set(e.target.value)} />
+      <input className={fieldControlClass()} value={text} maxLength={500} onFocus={(e) => focus({ el: e.currentTarget, set, allowed: props.allowed, subject: props.subject === true })} onChange={(e) => set(e.target.value)} />
     </FieldLabel>
   );
 }
@@ -88,7 +88,7 @@ function RichField(props: { label: string; value: RichText; allowed: ReadonlySet
   };
   return (
     <FieldLabel label={props.label} hint="A blank line starts a new paragraph. Start lines with “- ” for a list.">
-      <textarea className={fieldControlClass({ className: "min-h-24" })} value={text} maxLength={4000} onFocus={(e) => focus({ el: e.currentTarget, set })} onChange={(e) => set(e.target.value)} />
+      <textarea className={fieldControlClass({ className: "min-h-24" })} value={text} maxLength={4000} onFocus={(e) => focus({ el: e.currentTarget, set, allowed: props.allowed, subject: false })} onChange={(e) => set(e.target.value)} />
     </FieldLabel>
   );
 }
@@ -181,6 +181,12 @@ export function TemplateEditor(props: {
       setStatus("Click in a text field, then add a booking detail.");
       return;
     }
+    if (!t.allowed.has(key)) {
+      setStatus(t.subject
+        ? `${FIELD_LABELS[key]} can't go in the subject. Only your studio name can.`
+        : `${FIELD_LABELS[key]} can't go in this field.`);
+      return;
+    }
     const at = t.el.selectionStart ?? t.el.value.length;
     const end = t.el.selectionEnd ?? at;
     const token = fieldToken(key);
@@ -240,6 +246,8 @@ export function TemplateEditor(props: {
     setStatus("Hone's default wording is back. Save the draft to keep it.");
   };
 
+  const [captured, setCaptured] = useState<{ subject: string; html: string; text: string; to: string } | null>(null);
+
   const sendTest = () =>
     start(async () => {
       setStatus(null);
@@ -251,6 +259,11 @@ export function TemplateEditor(props: {
         content,
         branding,
       });
+      if (r.ok && r.captured) {
+        setCaptured({ ...r.captured, to: r.sentTo });
+        setStatus(`Test email captured for ${r.sentTo}. On this test site nothing is sent.`);
+        return;
+      }
       setStatus(r.ok ? `Test email sent to ${r.sentTo}. It is marked TEST.` : TEST_FAILURE[r.reason]);
     });
 
@@ -392,7 +405,7 @@ export function TemplateEditor(props: {
           </Panel>
 
           <Panel title="Subject and wording">
-            <InlineField label="Subject" value={content.subject} allowed={subjectAllowed} onChange={(subject) => editContent({ ...content, subject })} hint="Only your studio name can go in a subject, so the inbox never shows a client's details." />
+            <InlineField label="Subject" subject value={content.subject} allowed={subjectAllowed} onChange={(subject) => editContent({ ...content, subject })} hint="Only your studio name can go in a subject, so the inbox never shows a client's details." />
             <div className="flex flex-col gap-2">
               <span className="text-xs text-fg-muted">Click in a text field, then add a booking detail.</span>
               <div className="flex flex-wrap gap-1.5">
@@ -517,7 +530,21 @@ export function TemplateEditor(props: {
               </div>
             </div>
           </div>
-          {preview.email ? (
+          {captured ? (
+            <div className="flex flex-col gap-3 rounded-lg border border-line-strong p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-fg">Test email captured, not sent</h2>
+                <Button size="sm" variant="secondary" onClick={() => setCaptured(null)}>Back to live preview</Button>
+              </div>
+              <p className="text-sm [overflow-wrap:anywhere]"><span className="text-fg-muted">To: </span>{captured.to}</p>
+              <p className="text-sm [overflow-wrap:anywhere]"><span className="text-fg-muted">Subject: </span>{captured.subject}</p>
+              <iframe title="Captured test email" srcDoc={captured.html} sandbox="" className="mx-auto h-[1100px] w-full rounded-lg border border-line bg-white" style={{ maxWidth: mobile ? 390 : 680 }} />
+              <details className="text-sm">
+                <summary className="cursor-pointer text-fg-muted">Plain-text version</summary>
+                <pre className="mt-2 whitespace-pre-wrap break-words font-sans text-sm">{captured.text}</pre>
+              </details>
+            </div>
+          ) : preview.email ? (
             <>
               <p className="text-sm [overflow-wrap:anywhere]">
                 <span className="text-fg-muted">Subject: </span>

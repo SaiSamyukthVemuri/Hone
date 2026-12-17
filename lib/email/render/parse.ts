@@ -1,4 +1,5 @@
 import { isHexColor } from "./contrast";
+import { FIELD_LABELS } from "./editor-text";
 import { TEMPLATES, type TemplateKey } from "./registry";
 import {
   DESIGN_KEYS,
@@ -38,11 +39,20 @@ const optBool = (v: unknown): boolean | undefined => (v === undefined ? undefine
 const str = (v: unknown, max = MAX_TEXT): string => (typeof v === "string" && v.length <= max ? v : fail("bad string"));
 const arr = (v: unknown, max: number): unknown[] => (Array.isArray(v) && v.length <= max ? v : fail("bad array"));
 
+const TOKEN_LABELS = new Set(Object.values(FIELD_LABELS).map((l) => l.toLowerCase()));
+function plainText(v: unknown, max?: number): string {
+  const text = str(v, max);
+  for (const m of text.matchAll(/\{([^{}]{1,60})\}/g)) {
+    if (TOKEN_LABELS.has(m[1].trim().toLowerCase())) fail("unresolved detail token");
+  }
+  return text;
+}
+
 function inline(v: unknown, fields: ReadonlySet<FieldKey>): Inline {
   const type = (v as { type?: unknown })?.type;
   if (type === "text") {
     const o = obj(v, ["type", "text"], ["bold", "italic"]);
-    const out: Inline = { type: "text", text: str(o.text) };
+    const out: Inline = { type: "text", text: plainText(o.text) };
     if (o.bold !== undefined) out.bold = bool(o.bold);
     if (o.italic !== undefined) out.italic = bool(o.italic);
     return out;
@@ -57,7 +67,7 @@ function inline(v: unknown, fields: ReadonlySet<FieldKey>): Inline {
     const o = obj(v, ["type", "href", "text"]);
     const href = str(o.href, 500);
     if (!/^(https:\/\/|mailto:|tel:)/i.test(href)) fail("link scheme");
-    return { type: "link", href, text: str(o.text, 200) };
+    return { type: "link", href, text: plainText(o.text, 200) };
   }
   return fail("bad inline");
 }

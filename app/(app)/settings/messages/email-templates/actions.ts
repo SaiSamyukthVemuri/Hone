@@ -13,7 +13,7 @@ import { DESIGN_KEYS, type DesignKey } from "@/lib/email/render/types";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 export type SendTestResult =
-  | { ok: true; sentTo: string }
+  | { ok: true; sentTo: string; captured?: { subject: string; html: string; text: string } }
   | { ok: false; reason: "not_owner" | "invalid" | "test_sending_off" | "recipient_not_allowed" | "send_failed" };
 
 function assetOrigin(origin: string): string | null {
@@ -39,7 +39,7 @@ export async function sendTestEmailAction(input: {
 
   const origin = getRequiredAppOrigin();
   const mode = emailTestMode(origin, process.env);
-  if (mode.kind !== "allowlist") return { ok: false, reason: "test_sending_off" };
+  if (mode.kind === "off") return { ok: false, reason: "test_sending_off" };
   const to = Number.isInteger(input.recipientIndex) ? mode.recipients[input.recipientIndex] : undefined;
   if (!to) return { ok: false, reason: "recipient_not_allowed" };
 
@@ -64,6 +64,9 @@ export async function sendTestEmailAction(input: {
     });
   } catch {
     return { ok: false, reason: "invalid" };
+  }
+  if (mode.kind === "capture") {
+    return { ok: true, sentTo: maskRecipient(to), captured: { subject: email.subject, html: email.html, text: email.text } };
   }
   const sent = await sendEmailSafely({
     studioIdentity: { displayName: studio.name, replyTo: null },
