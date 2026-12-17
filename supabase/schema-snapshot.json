@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0500_owner_studio_country_currency.sql",
+    "sha256": "830d2ad30074d415b92ca9dab573e2fbaa9ac1ccff932def9afc03972ed89222"
   },
   "public": {
     "tables": [
@@ -395,6 +395,7 @@
       "get_refunds_for_appointment",
       "get_releasable_studio_sms_claim",
       "get_studio_machine_choices",
+      "get_studio_payment_country_display",
       "get_studio_payment_settings_display",
       "get_visit_payment_position",
       "get_visit_payment_positions",
@@ -675,6 +676,7 @@
       "set_studio_machine_default",
       "set_studio_machine_model",
       "set_studio_onboarding_updated_at",
+      "set_studio_payment_country_as_owner",
       "set_studio_payment_jurisdiction",
       "set_studio_receptionist_active",
       "set_studio_require_card_on_file",
@@ -710,12 +712,14 @@
       "studio_account_acceptable_for_jurisdiction",
       "studio_capacity_enabled",
       "studio_client_id_photo_switch_log_write",
+      "studio_has_configured_prices",
       "studio_has_gone_live",
       "studio_machine_setting_events_guard",
       "studio_machine_setting_events_truncate_guard",
       "studio_machines_enable_model_trigger",
       "studio_membership_kind_lock",
       "studio_named_stripe_accounts",
+      "studio_payment_trace",
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_membership_guard",
       "studio_sale_tax",

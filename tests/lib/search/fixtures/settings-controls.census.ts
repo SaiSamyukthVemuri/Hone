@@ -439,6 +439,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     entryId: "settings-payments",
   },
   {
+    page: "/settings/payments/country",
+    label: "Country & currency",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-country-currency",
+  },
+  {
     page: "/settings/payments/taxes",
     label: "Rate (%)",
     role: "owner",

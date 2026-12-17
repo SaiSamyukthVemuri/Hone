@@ -81,6 +81,7 @@ function sensitive(c: Call): boolean {
 // carry no provider free text (provider text can echo a recipient's phone number, so those are operator-only). Details here are constants or
 // enumerated codes. appointmentId and image ids are records those members can already read under their own RLS.
 const STAYS_STUDIO_READABLE = [
+  "app/(app)/settings/payments/country-actions.ts::studio_country_needs_support",
   "app/(app)/clients/[id]/images/sign-treatment-image.ts::treatment_image_sign_rejected_invalid_path",
   "app/(app)/clients/[id]/images/sign-treatment-image.ts::treatment_image_sign_failed",
   "app/api/cron/appointment-reminders/route.ts::reminder_send_exhausted",

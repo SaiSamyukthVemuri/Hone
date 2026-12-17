@@ -50,8 +50,8 @@ export async function createStudioWithOwnerInvite(
 
   const country = formData.get("payment_country");
   const jurisdiction = SUPPORTED_JURISDICTIONS.find((pair) => pair.country === country);
-  if (country !== null && country !== "" && !jurisdiction) {
-    fail("Choose a supported payment country and currency.");
+  if (!jurisdiction) {
+    fail("Choose the payment country and currency the owner confirmed.");
   }
 
   const enableOnboardingV2 = formData.get("enable_onboarding_v2") != null;

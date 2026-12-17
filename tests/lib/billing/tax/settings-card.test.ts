@@ -8,6 +8,8 @@ const filters = vi.fn();
 const order = vi.fn();
 const limit = vi.fn();
 const session = vi.hoisted(() => vi.fn());
+const jurisdiction = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: jurisdiction }));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: session }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/settings/payments/tax-actions", () => ({ confirmTaxCollectionAction: vi.fn(), createStudioTaxAction: vi.fn(), endStudioTaxAction: vi.fn(), withdrawStudioTaxAction: vi.fn(), setServiceTaxAction: vi.fn() }));
@@ -225,6 +227,7 @@ describe("Settings → Payments → Taxes", () => {
     rpc.mockReset().mockResolvedValue({ data: true, error: null });
     session.mockResolvedValue({ practitioner: { role: "owner" }, studio });
     select.mockReset().mockResolvedValue({ data: [], error: null });
+    jurisdiction.mockReset().mockResolvedValue({ ok: true, jurisdiction: { country: "CA", currency: "cad" } });
   });
 
   async function render() {
@@ -266,6 +269,27 @@ describe("Settings → Payments → Taxes", () => {
     expect(html).toContain("Tax collection is on");
     expect(html).toContain("HST (13%)");
     expect(html).toContain("$100.00 + $13.00 HST = $113.00");
+  });
+
+  it("HON-90: a studio without a country is sent to Country & currency instead of the collection form", async () => {
+    const ready = async (table: string) => ({
+      data: table === "studio_tax_settings" ? [{ collection: "off", version: 1 }]
+        : table === "studio_taxes" ? [startsJan1]
+        : table === "services" ? [{ id: "s1", name: "Treatment", price_cents: 10000 }]
+        : [{ service_id: "s1", choice: "named_tax", studio_tax_id: "t-hst" }],
+      error: null,
+    });
+    select.mockImplementation(ready);
+    expect(await render()).toContain("Enable tax collection");
+    jurisdiction.mockResolvedValue({ ok: false, reason: "missing" });
+    const html = await render();
+    expect(html).toContain("country-currency-prompt");
+    expect(html).toContain("Set your studio&#x27;s country and currency before you turn on tax collection.");
+    expect(html).toContain('href="/settings/payments/country"');
+    expect(html).not.toContain("Enable tax collection");
+    expect(html).toContain("new-tax-form");
+    jurisdiction.mockResolvedValue({ ok: false, reason: "read_failed" });
+    expect(await render()).not.toContain("country-currency-prompt");
   });
 
   it("does not claim a collection state or show the editor on a failed settings read", async () => {

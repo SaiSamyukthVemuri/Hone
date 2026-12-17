@@ -353,6 +353,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     // An owner can stop collection even while the platform switch is off.
     disableTaxCollectionAction: "owner(self)",
   },
+  // HON-90. The owner sets the studio's country and client currency. Refused at the top unless the signed-in
+  // practitioner is the owner; set_studio_payment_country_as_owner (0500) checks the owner again in its body.
+  "app/(app)/settings/payments/country-actions.ts": {
+    saveStudioCountryAction: "owner(self)",
+  },
   "app/(app)/settings/payments/fee-amounts-actions.ts": {
     updateStudioFeeAmountsAction: "owner(self)",
   },
@@ -665,6 +670,8 @@ export const RPC_NAMES: readonly string[] = [
   "create_taxed_session_charge_attempt",
   "studio_tax_active",
   "confirm_studio_tax_collection",
+  "get_studio_payment_country_display",
+  "set_studio_payment_country_as_owner",
   "set_studio_tax_collection",
   "create_studio_tax",
   "end_studio_tax",
@@ -896,6 +903,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   create_taxed_session_charge_attempt: "--sD",
   studio_tax_active: "--sD",
   confirm_studio_tax_collection: "-u-D",
+  get_studio_payment_country_display: "-u-D",
+  set_studio_payment_country_as_owner: "-u-D",
   set_studio_tax_collection: "-u-D",
   create_studio_tax: "-u-D",
   edit_studio_portal_presentation: "-u-D",

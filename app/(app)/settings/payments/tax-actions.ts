@@ -7,10 +7,11 @@ import { parseRatePercent } from "@/lib/billing/tax/engine";
 import { isCalendarDate, studioYesterday } from "@/lib/billing/tax/settings-card";
 import { studioTaxesEnabled } from "@/lib/billing/tax/settings-card-server";
 
-export type TaxActionResult = { ok: true } | { ok: false; error: string };
+export type TaxActionResult = { ok: true } | { ok: false; error: string; fix?: "country" };
 
 const TRY_AGAIN = "We couldn't save the tax. Please try again.";
 const CONFIRM_RATE = "Confirm that the rate is correct before saving.";
+const COUNTRY_FIRST = "Set your studio's country and currency before you turn on tax collection.";
 
 async function ownerStudio(): Promise<{ id: string; timezone: string } | { error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
@@ -173,6 +174,7 @@ export async function confirmTaxCollectionAction(formData: FormData): Promise<Ta
     if (result === "invalid_input") return { ok: false, error: "Check the registration number or leave it blank." };
     if (result === "services_undecided") return { ok: false, error: "Choose a rate or Exempt for every active service." };
     if (result === "no_taxed_service") return { ok: false, error: "Assign a current or scheduled tax to an active service." };
+    if (result === "jurisdiction_missing") return { ok: false, error: COUNTRY_FIRST, fix: "country" };
     if (result !== "on") return { ok: false, error: "Collection could not be enabled. Review the studio’s payment and tax settings." };
   } catch {
     return { ok: false, error: "Refresh to check the current collection status before trying again." };
