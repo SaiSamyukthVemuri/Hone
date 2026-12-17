@@ -113,7 +113,7 @@ const SMS_ATTEMPTS_COLUMN = {
 
 type ReminderSmsHistory = Partial<Record<(typeof SMS_ATTEMPTS_COLUMN)[ReminderKind], number | null>>;
 
-// Constraint: a refusal before the provider stamps at once, so an unstamped claim means the provider may have been asked.
+// Constraint: pre-provider refusals stamp at once, so an unstamped claim may have reached the provider.
 export function reminderTextAttempted(appt: ReminderSmsHistory, kind: ReminderKind): boolean {
   return (appt[SMS_ATTEMPTS_COLUMN[kind]] ?? 0) > 0;
 }
