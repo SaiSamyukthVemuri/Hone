@@ -53,6 +53,14 @@ export async function POST(request: Request): Promise<Response> {
   } catch (error) {
     const goneAtStripeSoRetryCannotHelp =
       error instanceof Stripe.errors.StripeInvalidRequestError && error.code === "resource_missing";
-    return new Response(null, { status: goneAtStripeSoRetryCannotHelp ? 200 : 503 });
+    if (!goneAtStripeSoRetryCannotHelp) return new Response(null, { status: 503 });
+    console.error(
+      JSON.stringify({
+        event: "billing_webhook_object_missing",
+        detail: { code: "resource_missing" },
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    return new Response(null, { status: 200 });
   }
 }
