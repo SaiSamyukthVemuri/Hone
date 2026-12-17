@@ -44,7 +44,9 @@ describe("Done-charting guard: non-blocking aftercare prompt", () => {
     expect(GUARD).toMatch(/role="dialog"/);
     // Escape is delegated, not removed. This caller must keep the emergency
     // exit enabled even while its mark action is pending.
-    expect(GUARD).toMatch(/useDialogKeyboard<HTMLDivElement>\(\{\s*open,\s*busy: false,[\s\S]*?onClose: \(\) => setOpen\(false\)/);
+    expect(GUARD).toMatch(/useDialogKeyboard<HTMLDivElement>\(\{\s*open,\s*busy: false,\s*onClose: close,/);
+    // Closing returns focus to Finish chart, which was disabled while the visit saved.
+    expect(GUARD).toMatch(/function close\(\) \{\s*setOpen\(false\);\s*requestAnimationFrame\(\(\) => openerRef\.current\?\.focus\(\)\);/);
     expect(GUARD).toMatch(/ref=\{panelRef\}\s*tabIndex=\{-1\}/);
     expect(KEYBOARD).toMatch(/if \(e\.key === "Escape"\) \{\s*if \(!busy\) onClose\(\)/);
     // Documentation mentions the forbidden integrations to explain the
