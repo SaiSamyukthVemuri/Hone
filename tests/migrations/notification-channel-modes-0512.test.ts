@@ -19,8 +19,10 @@ describe("0512 notification channel modes", () => {
   });
   it("adds every fallback flag off, so no studio changes behaviour", () => {
     for (const flag of FLAGS) expect(up).toContain(`add column ${flag} boolean not null default false`);
-    expect(up).toContain("add column sms_reminder_24h_fallback_due_at timestamptz,");
-    expect(up).toContain("add column sms_reminder_2h_fallback_due_at timestamptz;");
+    for (const k of ["24h", "2h"]) {
+      expect(up).toContain(`add column sms_reminder_${k}_fallback_due_at timestamptz`);
+      expect(up).toContain(`add column sms_reminder_${k}_fallback_starts_at timestamptz`);
+    }
   });
   it("touches no existing column default and writes no row outside the command", () => {
     expect(up).not.toMatch(/alter column/i);
@@ -40,15 +42,17 @@ describe("0512 notification channel modes", () => {
     ]);
     expect(up).not.toMatch(/create policy/i);
   });
-  it("stamps a fallback only for a confirmed appointment whose studio chose it, once", () => {
+  it("stamps a fallback only for a confirmed appointment whose studio chose it, once per start time", () => {
     for (const k of ["24h", "2h"]) {
       expect(up).toContain(`and s.reminder_${k}_email_fallback`);
-      expect(up).toContain(`and a.sms_reminder_${k}_fallback_due_at is null;`);
+      expect(up).toContain(`sms_reminder_${k}_fallback_starts_at = a.starts_at`);
+      expect(up).toContain(`and a.sms_reminder_${k}_fallback_starts_at is distinct from a.starts_at;`);
     }
     expect(up.match(/and a\.status = 'confirmed'/g)).toHaveLength(2);
   });
   it("rollback refuses while any studio uses a fallback", () => {
     expect(down.indexOf("raise exception")).toBeLessThan(down.indexOf("drop column"));
     for (const flag of FLAGS) expect(down).toContain(flag);
+    for (const k of ["24h", "2h"]) expect(down).toContain(`drop column sms_reminder_${k}_fallback_starts_at`);
   });
 });

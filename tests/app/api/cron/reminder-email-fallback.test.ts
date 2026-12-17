@@ -34,6 +34,7 @@ const h = vi.hoisted(() => {
     emailResults: [] as Array<{ id: string; ok: boolean }>,
     rpcs: [] as string[],
     due24: null as string | null,
+    due24For: null as string | null,
     lostClaims: new Set<string>(),
     forceQuietSkip: false,
     prefs: [] as Array<{ reminder: string; enabled: boolean }>,
@@ -116,6 +117,7 @@ const h = vi.hoisted(() => {
           id: r.id,
           starts_at: r.starts_at,
           sms_reminder_24h_fallback_due_at: state.due24,
+          sms_reminder_24h_fallback_starts_at: r.real ? state.due24For : state.due24 ? r.starts_at : null,
           sms_reminder_24h_sent_at: state.smsSentAt.has(r.id) ? "2026-10-08T17:00:00.000Z" : null,
           ...(cl ? { client: r.real ? cl : { ...cl, archived_at: r.archived ? "2026-01-01T00:00:00Z" : null } } : {}),
         })),
@@ -189,9 +191,12 @@ const h = vi.hoisted(() => {
         return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
       }
       if (fn === "mark_reminder_email_fallback_due") {
-        const first = state.due24 === null;
-        if (first) state.due24 = new Date().toISOString();
-        return Promise.resolve({ data: first, error: null });
+        const fresh = state.due24For !== START;
+        if (fresh) {
+          state.due24 = new Date().toISOString();
+          state.due24For = START;
+        }
+        return Promise.resolve({ data: fresh, error: null });
       }
       if (fn === "settle_sms_message") {
         state.smsSentAt.add(APPT.id);
@@ -281,6 +286,7 @@ beforeEach(() => {
   s.emailResults = [];
   s.rpcs = [];
   s.due24 = null;
+  s.due24For = null;
   s.lostClaims = new Set();
   s.forceQuietSkip = false;
   s.prefs = [];
@@ -460,5 +466,38 @@ describe("studio channel mode composed with the client's own reminder choices", 
     expect(h.state.prefsReads).toBe(0);
     expect(h.state.emailSends).toEqual(["client@example.test"]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a fallback stamped for an earlier start time", () => {
+  const OLD_START = "2026-10-10T17:00:00.000Z";
+
+  it("after a move, the new-time reminder goes by text, once, with no email", async () => {
+    h.state.due24 = "2026-10-09T17:05:00.000Z";
+    h.state.due24For = OLD_START;
+    await run();
+    await run();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(h.state.emailSends).toEqual([]);
+  });
+
+  it("after a move, a text refused for the new time stamps again and the email goes once", async () => {
+    h.state.due24 = "2026-10-09T17:05:00.000Z";
+    h.state.due24For = OLD_START;
+    h.state.client.phone = NO_COUNTRY_CODE;
+    await run();
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.due24For).toBe(h.APPT.starts_at);
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+
+  it("moved back to the start the stamp was made for, the stamp counts again: email once, no text", async () => {
+    h.state.due24 = "2026-10-08T16:00:00.000Z";
+    h.state.due24For = h.APPT.starts_at;
+    await run();
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
   });
 });
