@@ -14,7 +14,7 @@ import { isHexColor } from "@/lib/email/render/contrast";
 import { PREVIEW_SOURCES, previewSourceLabel, renderPreview, type PreviewSource, type PreviewStudio } from "@/lib/email/render/preview";
 import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
 import { DESIGN_KEYS, type BrandingOverrides, type FieldKey, type Inline, type RichText, type Section, type SectionKind, type TemplateContent } from "@/lib/email/render/types";
-import type { TemplateVersionSummary } from "@/lib/email/templates-store";
+import { versionLabel, type BrandingHistoryEntry, type HistoryEntry } from "@/lib/email/render/history";
 import {
   discardTemplateDraftAction,
   publishTemplateDraftAction,
@@ -185,7 +185,8 @@ export function TemplateEditor(props: {
   publishedVersion: number;
   publishedIsDefault: boolean;
   unreadable: boolean;
-  history: TemplateVersionSummary[];
+  history: HistoryEntry[];
+  brandingHistory: BrandingHistoryEntry[];
   brandingRevision: number;
   brandingHasDraft: boolean;
   initialBranding: BrandingOverrides;
@@ -554,19 +555,18 @@ export function TemplateEditor(props: {
               {props.brandingHasDraft && " Your branding has unpublished changes. Publishing applies them to every email."}
             </p>
             {props.history.filter((h) => h.state !== "draft").length > 0 && (
-              <ul className="flex flex-col gap-2 text-sm">
+              <ol className="flex flex-col divide-y divide-line text-sm">
                 {props.history
                   .filter((h) => h.state !== "draft")
                   .slice(0, 10)
                   .map((h) => (
-                    <li key={h.id} className="flex items-center justify-between gap-2">
-                      <span>
-                        Version {h.version}
-                        {h.source === "restore_default" ? " · Hone's default" : h.source === "revert" ? " · brought back" : ""}
-                        <span className="text-fg-muted"> · {new Date(h.publishedAt ?? h.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })}</span>
+                    <li key={h.id} className="flex items-center justify-between gap-3 py-2">
+                      <span className="flex min-w-0 flex-col">
+                        <span className="font-medium">{versionLabel(h)}</span>
+                        <span className="text-xs text-fg-muted">{h.by ? `${h.when} · ${h.by}` : h.when}</span>
                       </span>
                       {h.state === "published" ? (
-                        <span className="text-xs text-fg-muted">Published</span>
+                        <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-xs text-fg-muted">In use</span>
                       ) : (
                         <Button size="sm" variant="quiet" disabled={pending} onClick={() => run(() => revertTemplateAction({ templateKey: props.templateKey, versionId: h.id, publishedVersion: props.publishedVersion }), `Version ${h.version} is published again.`)}>
                           Use this version
@@ -574,7 +574,23 @@ export function TemplateEditor(props: {
                       )}
                     </li>
                   ))}
-              </ul>
+              </ol>
+            )}
+            {props.brandingHistory.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <h3 className="text-xs font-medium text-fg-muted">Branding, shared by every email</h3>
+                <ol className="flex flex-col divide-y divide-line text-sm">
+                  {props.brandingHistory.slice(0, 5).map((b, i) => (
+                    <li key={b.revision} className="flex items-center justify-between gap-3 py-2">
+                      <span className="flex min-w-0 flex-col">
+                        <span className="font-medium">Branding update {b.revision}</span>
+                        <span className="text-xs text-fg-muted">{b.by ? `${b.when} · ${b.by}` : b.when}</span>
+                      </span>
+                      {i === 0 && <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-xs text-fg-muted">In use</span>}
+                    </li>
+                  ))}
+                </ol>
+              </div>
             )}
             {hasDraft && (
               <Button size="sm" variant="quiet" disabled={pending} onClick={() => run(() => discardTemplateDraftAction({ templateKey: props.templateKey, draftVersion: props.draftVersion, brandingRevision: props.brandingRevision }), "Draft discarded.")}>

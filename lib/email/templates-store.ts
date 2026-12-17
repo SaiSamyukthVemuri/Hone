@@ -13,7 +13,10 @@ export type TemplateVersionSummary = {
   source: "edit" | "restore_default" | "revert";
   createdAt: string;
   publishedAt: string | null;
+  authorId: string | null;
 };
+
+export type BrandingVersionSummary = { revision: number; publishedAt: string; authorId: string | null };
 
 export type TemplateState = {
   templateKey: TemplateKey;
@@ -35,6 +38,8 @@ type VersionRow = {
   branding_override: unknown;
   created_at: string;
   published_at: string | null;
+  created_by: string | null;
+  published_by: string | null;
 };
 
 const LOGO_PATH = /^studio\/[0-9a-f-]{36}\/[A-Za-z0-9_-]{16,64}\.(png|jpg)$/;
@@ -67,7 +72,7 @@ export async function loadTemplateState(studioId: string, templateKey: TemplateK
   const db = await createClient();
   const { data, error } = await db
     .from("studio_email_template_versions")
-    .select("id, version, state, source, content, branding_override, created_at, published_at")
+    .select("id, version, state, source, content, branding_override, created_at, published_at, created_by, published_by")
     .eq("studio_id", studioId)
     .eq("template_key", templateKey)
     .order("version", { ascending: false })
@@ -93,6 +98,23 @@ export async function loadTemplateState(studioId: string, templateKey: TemplateK
       source: r.source,
       createdAt: r.created_at,
       publishedAt: r.published_at,
+      authorId: r.published_by ?? r.created_by,
     })),
   };
+}
+
+export async function loadBrandingHistory(studioId: string): Promise<BrandingVersionSummary[]> {
+  const db = await createClient();
+  const { data, error } = await db
+    .from("studio_email_branding_versions")
+    .select("revision, published_at, published_by")
+    .eq("studio_id", studioId)
+    .order("revision", { ascending: false })
+    .limit(10);
+  if (error) throw new Error("email branding history read failed");
+  return ((data ?? []) as { revision: number; published_at: string; published_by: string | null }[]).map((r) => ({
+    revision: r.revision,
+    publishedAt: r.published_at,
+    authorId: r.published_by,
+  }));
 }
