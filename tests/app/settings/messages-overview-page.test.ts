@@ -60,7 +60,7 @@ describe("Client messages overview page", () => {
   it("states the real reminder outcome when email and text are both on", async () => {
     const out = await html();
     expect(out).toContain("Clients who agreed to texts get an email and a text. Everyone else gets the email.");
-    expect(out).toContain("No reminder is sent at this time.");
+    expect(out).toContain("No appointment reminder is sent at this time. Clients with an unfinished intake form still get the intake reminder email.");
   });
 
   it("shows whether the new email designs are active for the studio", async () => {

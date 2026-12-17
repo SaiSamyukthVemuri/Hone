@@ -88,11 +88,14 @@ function templateRow(
   return row.email?.switchKey ? { ...row, requirement: "optional" } : row;
 }
 
-export function reminderOutcome(emailOn: boolean, textOn: boolean): string {
+const INTAKE_STILL_SENT = " Clients with an unfinished intake form still get the intake reminder email.";
+
+export function reminderOutcome(emailOn: boolean, textOn: boolean, intakeOn = false): string {
   if (emailOn && textOn) return "Clients who agreed to texts get an email and a text. Everyone else gets the email.";
   if (emailOn) return "Every client with an email address gets the email.";
-  if (textOn) return "Only clients who agreed to texts are reminded, by text.";
-  return "No reminder is sent at this time.";
+  const intake = intakeOn ? INTAKE_STILL_SENT : "";
+  if (textOn) return `Only clients who agreed to texts are reminded, by text.${intake}`;
+  return intakeOn ? `No appointment reminder is sent at this time.${intake}` : "No reminder is sent at this time.";
 }
 
 export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview {
@@ -100,6 +103,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
   const email2 = studio.send_2h_reminders === true;
   const text24 = studio.send_24h_sms_reminders === true;
   const text2 = studio.send_2h_sms_reminders === true;
+  const intakeOn = studio.send_intake_reminders !== false;
   const waitlistTexts: TextChannel = { status: onOff(studio.send_waitlist_invitation_sms), manageHref: WAITLIST_PATH };
 
   const timings: ReminderTiming[] = [
@@ -108,19 +112,19 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       label: "About 24 hours before",
       email: { status: onOff(email24), switchKey: "send_24h_reminders" },
       text: { status: onOff(text24), manageHref: TEXT_PREFERENCES_HREF },
-      outcome: reminderOutcome(email24, text24),
+      outcome: reminderOutcome(email24, text24, intakeOn),
     },
     {
       id: "2h",
       label: "About 2 hours before",
       email: { status: onOff(email2), switchKey: "send_2h_reminders" },
       text: { status: onOff(text2), manageHref: TEXT_PREFERENCES_HREF },
-      outcome: reminderOutcome(email2, text2),
+      outcome: reminderOutcome(email2, text2, intakeOn),
     },
   ];
 
   const intakeReminder = templateRow("intake_reminder", {
-    email: { status: onOff(studio.send_intake_reminders !== false), switchKey: "send_intake_reminders" },
+    email: { status: onOff(intakeOn), switchKey: "send_intake_reminders" },
     note: "Goes with the reminders above, or alone when they are off. Stops once the form is submitted.",
   });
 
@@ -131,7 +135,15 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       text: { status: onOff(studio.send_confirmation_sms), manageHref: TEXT_PREFERENCES_HREF },
       note: confirmationOn ? null : "Turned off for your studio, so clients get no confirmation email.",
     }),
-    templateRow("appointment_rescheduled"),
+    templateRow(
+      "appointment_rescheduled",
+      confirmationOn
+        ? {}
+        : {
+            email: { status: "on" },
+            note: "Sent when your team moves an appointment. A client who moves their own appointment gets no email while the booking confirmation is off.",
+          },
+    ),
     templateRow("appointment_cancelled"),
     templateRow("intake_request"),
     templateRow("portal_message"),
