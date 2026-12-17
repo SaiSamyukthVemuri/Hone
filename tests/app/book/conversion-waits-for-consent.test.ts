@@ -135,31 +135,6 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
     ),
   };
 });
-const authorizeCalls: unknown[] = [];
-let authorizeResult: "authorized" | "scope_refused" = "authorized";
-vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
-  const actual =
-    await orig<typeof import("@/lib/booking/waitlist-invitation")>();
-  return {
-    ...actual,
-    authorizeInvitationForBooking: vi.fn(async (input: unknown) => {
-      authorizeCalls.push(input);
-      if (authorizeResult === "scope_refused") {
-        return { kind: "scope_refused", reason: "service" } as never;
-      }
-      return {
-        kind: "authorized",
-        rawToken: "raw-token",
-        invitation: { invitationId: "inv-1", entryId: "entry-1" },
-      } as never;
-    }),
-    consumeInvitationForBooking: vi.fn(async () => ({
-      kind: "redeemed",
-      studioId: STUDIO_ID,
-      entryId: "entry-1",
-    })),
-  };
-});
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
