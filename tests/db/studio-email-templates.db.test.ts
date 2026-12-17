@@ -6,12 +6,13 @@ let other: SeededStudio;
 let member: { userId: string; practitionerId: string };
 
 const KEY = "appointment_reminder";
+const SEEN_PUBLISHED = `(select coalesce(max(version), 0) from public.studio_email_template_versions where studio_id = $1 and template_key = $2 and state = 'published')`;
 const CONTENT = { subject: [{ type: "text", value: "Reminder" }], sections: [], footer: { contact: true } };
 
 const branding = (user: string, rev: number, studioId = studio.studioId, logo: string | null = null) =>
   asUser(user, (q) => q(`select * from public.save_studio_email_branding($1,$2,$3,$4)`, [studioId, rev, { designKey: "minimal" }, logo]));
 const draft = (user: string, expected: number, studioId = studio.studioId) =>
-  asUser(user, (q) => q(`select * from public.save_email_template_draft($1,$2,$3,$4,null)`, [studioId, KEY, expected, CONTENT]));
+  asUser(user, (q) => q(`select * from public.save_email_template_draft($1,$2,$3,${SEEN_PUBLISHED},$4,null)`, [studioId, KEY, expected, CONTENT]));
 const publish = (draftVersion: number, publishedVersion: number, brandingRevision: number) =>
   asUser(studio.userId, (q) => q(`select * from public.publish_email_template_draft($1,$2,$3,$4,$5)`, [studio.studioId, KEY, draftVersion, publishedVersion, brandingRevision]));
 const discard = (draftVersion: number, brandingRevision: number) =>
@@ -113,7 +114,7 @@ describe("0506 studio email branding and templates", () => {
     const tabs = await seedStudio("email-templates-stale-tabs");
     try {
       const save = (expected: number, subject: string) =>
-        asUser(tabs.userId, (q) => q(`select * from public.save_email_template_draft($1,$2,$3,$4,null)`,
+        asUser(tabs.userId, (q) => q(`select * from public.save_email_template_draft($1,$2,$3,${SEEN_PUBLISHED},$4,null)`,
           [tabs.studioId, KEY, expected, { ...CONTENT, subject: [{ type: "text", value: subject }] }]));
       const first = await save(0, "Tab A, first");
       const seen = first.rows[0].version as number;
@@ -143,11 +144,29 @@ describe("0506 studio email branding and templates", () => {
     }
   });
 
+  it("a tab that saw no draft cannot save after another tab published, so it can never publish over that version", async () => {
+    const tabs = await seedStudio("email-templates-stale-published");
+    try {
+      const save = (expectedDraft: number, expectedPublished: number, subject: string) =>
+        asUser(tabs.userId, (q) => q(`select * from public.save_email_template_draft($1,$2,$3,$4,$5,null)`,
+          [tabs.studioId, KEY, expectedDraft, expectedPublished, { ...CONTENT, subject: [{ type: "text", value: subject }] }]));
+      const b = (await save(0, 0, "Tab B")).rows[0].version as number;
+      await asUser(tabs.userId, (q) => q(`select public.publish_email_template_draft($1,$2,$3,0,0)`, [tabs.studioId, KEY, b]));
+      await expect(save(0, 0, "Tab A, stale"), "tab A loaded before B published").rejects.toMatchObject({ code: "40001" });
+      expect((await adminQuery(`select count(*)::int as n from public.studio_email_template_versions where studio_id=$1 and state='draft'`, [tabs.studioId])).rows[0].n).toBe(0);
+      const published = await adminQuery(`select content->'subject'->0->>'value' as subject from public.studio_email_template_versions where studio_id=$1 and state='published'`, [tabs.studioId]);
+      expect(published.rows).toEqual([{ subject: "Tab B" }]);
+      await save(0, b, "Tab A, after refresh");
+    } finally {
+      await adminQuery(`delete from public.studios where id=$1`, [tabs.studioId]);
+    }
+  });
+
   it("a discarded draft's version is never reused, so a tab that saw it cannot save over or publish a newer draft", async () => {
     const tabs = await seedStudio("email-templates-discard-reuse");
     try {
       const save = (expected: number, subject: string) =>
-        asUser(tabs.userId, (q) => q(`select * from public.save_email_template_draft($1,$2,$3,$4,null)`,
+        asUser(tabs.userId, (q) => q(`select * from public.save_email_template_draft($1,$2,$3,${SEEN_PUBLISHED},$4,null)`,
           [tabs.studioId, KEY, expected, { ...CONTENT, subject: [{ type: "text", value: subject }] }]));
       const seen = (await save(0, "Tab A")).rows[0].version as number;
       await asUser(tabs.userId, (q) => q(`select public.discard_email_template_draft($1,$2,$3,0)`, [tabs.studioId, KEY, seen]));
@@ -166,7 +185,7 @@ describe("0506 studio email branding and templates", () => {
 
   it("an owner cannot revert to another studio's version or read another studio's rows", async () => {
     const foreign = (await adminQuery(`select id from public.studio_email_template_versions where studio_id=$1 limit 1`, [studio.studioId])).rows[0].id;
-    await asUser(other.userId, (q) => q(`select * from public.save_email_template_draft($1,$2,0,$3,null)`, [other.studioId, KEY, CONTENT]));
+    await asUser(other.userId, (q) => q(`select * from public.save_email_template_draft($1,$2,0,${SEEN_PUBLISHED},$3,null)`, [other.studioId, KEY, CONTENT]));
     await asUser(other.userId, (q) => q(`select public.publish_email_template_draft($1,$2,1,0,0)`, [other.studioId, KEY]));
     await expect(
       asUser(other.userId, (q) => q(`select public.revert_email_template($1,$2,$3,1)`, [other.studioId, KEY, foreign])),
@@ -197,7 +216,7 @@ describe("0506 studio email branding and templates", () => {
       await expect(asRole(role, (q) => q(`select * from public.studio_email_template_counters`))).rejects.toMatchObject({ code: "42501" });
     }
     for (const role of ["anon", "service_role"] as const) {
-      await expect(asRole(role, (q) => q(`select public.save_email_template_draft($1,$2,0,'{}',null)`, [studio.studioId, KEY]))).rejects.toMatchObject({ code: "42501" });
+      await expect(asRole(role, (q) => q(`select public.save_email_template_draft($1,$2,0,0,'{}',null)`, [studio.studioId, KEY]))).rejects.toMatchObject({ code: "42501" });
     }
     await expect(asRole("anon", (q) => q(`select * from public.studio_email_branding`))).rejects.toMatchObject({ code: "42501" });
     const at = await asRole("service_role", (q) => q(`select public.set_studio_email_templates_activation($1,true) as at`, [studio.studioId]));
