@@ -15,8 +15,7 @@ function clientIp(h: Headers): string | null {
   return forwarded || h.get("x-real-ip")?.trim() || null;
 }
 
-// The hash is sent only when the client ticked the policy box. Without it, the database refuses a booking at a
-// studio that has a policy, so nothing is ever accepted on a client's behalf.
+// Constraint: the hash is sent only when the client ticked the box; nothing is accepted on their behalf.
 export function bookingPolicyAcceptance(formData: FormData, hdrs: Headers): BookingPolicyAcceptanceArgs {
   const shown = formData.get("policy_hash");
   const hash =
