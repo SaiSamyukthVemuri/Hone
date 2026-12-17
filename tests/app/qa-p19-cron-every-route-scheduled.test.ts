@@ -24,11 +24,15 @@ describe("QA-P19-01: every background job has a scheduling decision", () => {
   it.each(routes)("%s is scheduled in vercel.json or listed in the schedule table", (route) => {
     expect(inVercel.has(route) || documented.has(route), `${route} has no scheduling decision`).toBe(true);
   });
-  it("the over-invite batch route, whose page promises sending continues in the background, is scheduled", () => {
+  // Ported from the QA archive with one exclusion: its last test required the batch route to be LIVE-scheduled. Activation needs the
+  // operator's approval, so here it must have a declared, recorded decision; the activation change asserts the vercel.json entry.
+  it("the over-invite batch route, whose page promises sending continues in the background, has a declared schedule on record", () => {
     expect(readFileSync("components/waitlist/over-invite-link.tsx", "utf8")).toMatch(/sending continues in the background/);
     const route = "/api/cron/waitlist-invitation-batches";
     const row = scheduleTable.split("\n").find((l) => l.startsWith(`| \`${route}\``)) ?? "";
-    expect(inVercel.has(route) || /scheduler|vercel\.json/i.test(row)).toBe(true);
+    expect(row).toMatch(/every 15 minutes/);
+    expect(row).toMatch(/daily `vercel\.json` fallback/);
+    expect(inVercel.has(route) || /NOT ACTIVE/.test(row)).toBe(true);
     expect(row).not.toMatch(/NOT scheduled/i);
   });
 });
