@@ -97,7 +97,7 @@ export async function readAppointmentsWithMoneyBetween(
     paged("visit_external_payments", "id, appointment_id", within("confirmed_at", "recorded_at")),
     paged("payment_refunds", "id, appointment_id", within("confirmed_at", "requested_at")),
     paged("appointment_settlements", "id, appointment_id", within("recorded_at")),
-    paged("payment_charge_attempts", "id, appointment_id, session_id", within("created_at", "refunded_at")),
+    paged("payment_charge_attempts", "id, appointment_id, session_id", within("charged_at", "created_at", "refunded_at")),
   ]);
   for (const r of reads) if (!r.ok) return r;
   const found = reads.flatMap((r) => (r.ok ? r.rows : []));
@@ -138,6 +138,7 @@ type CardDb = {
   appointment_id: string | null;
   session_id: string | null;
   stripe_payment_intent_id: string | null;
+  charged_at?: string | null;
   created_at?: string | null;
   refunded_at?: string | null;
 };
@@ -162,7 +163,7 @@ export async function readMoneyForAppointments(
   const ref = (reference: string | null | undefined, via?: MoneyVia) => (withRefs ? { reference: reference ?? null, ...(via ? { via } : {}) } : {});
   const when = (at: string | null | undefined) => (withTimes ? { at: at ?? null } : {});
   const times = (cols: string) => (withTimes ? `, ${cols}` : "");
-  const cardCols = `${CARD_COLS}${times("created_at, refunded_at")}`;
+  const cardCols = `${CARD_COLS}${times("charged_at, created_at, refunded_at")}`;
   const externalCols: string = `id, appointment_id, method, amount_cents, currency, state${times("recorded_at, confirmed_at")}`;
   const refundCols: string = `id, stripe_refund_id, external_payment_id, appointment_id, attempt_id, amount_cents, currency, status, legacy, kind${times("requested_at, confirmed_at")}`;
   const settlementCols: string = `id, appointment_id, method, amount_cents, currency, quoted_amount_cents${times("recorded_at")}`;
@@ -260,7 +261,7 @@ export async function readMoneyForAppointments(
       inBill: typeof r.visit_bill_id === "string" && r.visit_bill_id.length > 0,
       ...ref(r.stripe_payment_intent_id ?? r.id),
       ...(withRefs ? { refundReference: splitRefundedAttempts.has(r.id) ? null : r.stripe_refund_id } : {}),
-      ...(withTimes ? { at: r.created_at ?? null, refundAt: r.refunded_at ?? null } : {}),
+      ...(withTimes ? { at: r.charged_at ?? r.created_at ?? null, refundAt: r.refunded_at ?? null } : {}),
     });
   }
   return {

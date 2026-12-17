@@ -12,8 +12,8 @@ export const QUICKBOOKS_EXPORT_HINT =
   "One row per payment and refund, refunds as negative amounts. Payments still settling or in another currency are left out. QuickBooks Online takes up to 1,000 rows per upload: Banking, Upload from file. Stripe's fee is not recorded in Hone, so that column is blank.";
 
 export const QUICKBOOKS_DATE_BASIS_OPTIONS = [
-  { value: "visit", label: "Visit date", hint: "Payments and refunds for visits in these dates, dated by the visit. Totals match Statements." },
-  { value: "transaction", label: "Transaction date", hint: "Payments and refunds made in these dates, dated by the day they were recorded. A December refund for a November visit is in December." },
+  { value: "visit", label: "Visit date", hint: "Dated by the visit. Totals match Statements." },
+  { value: "transaction", label: "Transaction date", hint: "Dated by the day the money moved, so a December refund for a November visit is in December." },
 ] as const;
 
 const INPUT = cx("rounded-lg border border-line-strong bg-white px-3 text-sm text-fg", CONTROL_MIN_TOUCH, FOCUS_RING);

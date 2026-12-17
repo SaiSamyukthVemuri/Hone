@@ -176,3 +176,34 @@ describe("PD-P17-02: a refund is dated when it was confirmed, not when it was as
     expect(r.rows.map((x) => [x.localDate, x.type, x.cents])).toEqual([["2026-12-02", "Refund", -3000]]);
   });
 });
+
+describe("PD-P17-02: every read on the transaction-date path is scoped to the caller's studio", () => {
+  it("the money discovery reads, the appointment read and the money reads all filter on studio_id", async () => {
+    const { client, calls } = recording({ ...healthy(), appointment_settlements: ok([{ id: "set-1", appointment_id: APPT, method: "paid_cash", amount_cents: 4500, currency: "usd", quoted_amount_cents: 4500, recorded_at: "2026-03-01T06:00:00+00:00" }]) });
+    const { loadQuickbooksExport } = await import("@/lib/finance/quickbooks-read");
+    const r = await loadQuickbooksExport({ role: "owner" }, toronto, "usd", "2026-03-01", "2026-03-31", client, { dateBasis: "transaction" });
+    expect(r).toMatchObject({ access: "granted", ok: true });
+    const queries: Call[][] = [];
+    for (const c of calls) {
+      if (c.method === "from") queries.push([c]);
+      else queries[queries.length - 1]?.push(c);
+    }
+    expect(queries.filter((q) => q.some((c) => c.method === "or")).map((q) => q[0].table).sort()).toEqual(["appointment_settlements", "payment_charge_attempts", "payment_refunds", "visit_external_payments"]);
+    for (const q of queries) {
+      const scoped = q.some((c) => c.method === "eq" && c.args[0] === "studio_id" && c.args[1] === STUDIO);
+      expect(scoped, `${q[0].table}: ${q.map((c) => c.method).join(".")}`).toBe(true);
+    }
+  });
+  it("a card payment is dated by when it was charged", async () => {
+    const attempt = {
+      id: "att-9", charge_reason: "session_payment", status: "succeeded", amount_cents: 6000, currency: "usd",
+      refund_status: null, refund_amount_cents: null, stripe_refund_status: null, stripe_refund_id: null,
+      stripe_charge_refund_event_id: null, stripe_livemode: true, appointment_id: APPT, session_id: null, visit_bill_id: null, stripe_payment_intent_id: "pi_9",
+      created_at: "2026-02-27T15:00:00+00:00", charged_at: "2026-03-02T15:00:00+00:00", refunded_at: null,
+    };
+    const { loadQuickbooksExport } = await import("@/lib/finance/quickbooks-read");
+    const r = await loadQuickbooksExport({ role: "owner" }, toronto, "usd", "2026-03-01", "2026-03-31", recording({ ...healthy(), appointment_settlements: ok([]), payment_charge_attempts: ok([attempt]) }).client, { dateBasis: "transaction" });
+    if (!(r.access === "granted" && r.ok)) throw new Error(JSON.stringify(r));
+    expect(r.rows.map((x) => [x.localDate, x.type, x.cents])).toEqual([["2026-03-02", "Payment", 6000]]);
+  });
+});
