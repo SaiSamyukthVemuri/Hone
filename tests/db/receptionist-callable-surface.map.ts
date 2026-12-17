@@ -219,6 +219,7 @@ export const PINS: Record<string, string> = {
   "public.set_session_performer/3": "error:23514|Session not found or not writable by this practitioner.",
   "public.set_session_price/3": "error:23514|Session not found or not writable by this practitioner.",
   "public.set_session_treatment_plan/3": "error:23514|Session not found or not writable by this practitioner.",
+  "public.set_sterile_item_used_up/3": "status:not_member",
   "public.set_treatment_image_capture_stage/3": "null",
   "public.set_treatment_image_note/3": "null",
   "public.setup_capture_history_for_block/1": "emptyish",
