@@ -117,4 +117,12 @@ describe("cancel at the end of the period", () => {
     expect(html).toContain("Your subscription ends on December 25, 2026.");
     expect(html).toContain("Pay outstanding invoice");
   });
+
+  // HON-89: the same deadline and words as the owner banner and the payment-failed email
+  // (tests/lib/subscriptions/billing-deadline-agreement.test.ts): studio time zone America/Toronto.
+  it("the payment deadline reads exactly as the banner and the email show it", async () => {
+    status = { ...active, status: "past_due", overdue: true, deadline: "2026-12-14T19:40:00Z" };
+    const html = await page();
+    expect(html).toContain("Pay before Dec 14, 2026, 2:40 PM EST to keep new bookings and chart entries available.");
+  });
 });
