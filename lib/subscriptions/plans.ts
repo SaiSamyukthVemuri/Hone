@@ -84,12 +84,15 @@ function keyIsLive(env: SubscriptionEnv): boolean {
   }
 }
 
+// Security: AUD1878-01, test-mode billing never runs on Hone's production address. Every checkout path reads this.
+function testBillingAtProductionAddress(env: SubscriptionEnv): boolean {
+  return servesCanonicalProductionHost(env) && !keyIsLive(env);
+}
+
 // Constraint: public pages read only this flag, never the acceptance list.
 export function isSelfServeCheckoutEnabled(env: SubscriptionEnv): boolean {
   if (env.HONE_SELF_SERVE_CHECKOUT_ENABLED !== "true") return false;
-  // Security: AUD1878-01, test-mode billing never runs on Hone's production address.
-  if (servesCanonicalProductionHost(env) && !keyIsLive(env)) return false;
-  return true;
+  return !testBillingAtProductionAddress(env);
 }
 
 const ACCEPTANCE_EMAIL =
@@ -110,6 +113,7 @@ export function parseBillingAcceptanceEmails(raw: string | undefined): ReadonlyS
 function acceptanceEmails(env: SubscriptionEnv): ReadonlySet<string> {
   // Security: a Vercel deployment other than Production never honours the acceptance list.
   if (env.VERCEL_ENV !== undefined && env.VERCEL_ENV !== "production") return new Set();
+  if (testBillingAtProductionAddress(env)) return new Set();
   return parseBillingAcceptanceEmails(env.HONE_BILLING_ACCEPTANCE_EMAILS);
 }
 
@@ -123,6 +127,10 @@ export function signupPageOpen(env: SubscriptionEnv): boolean {
 
 export function billingRuntimeEnabled(env: SubscriptionEnv): boolean {
   return signupPageOpen(env) || env.HONE_BILLING_RUNTIME_ENABLED === "true";
+}
+
+export function restartCheckoutAllowed(env: SubscriptionEnv): boolean {
+  return billingRuntimeEnabled(env) && !testBillingAtProductionAddress(env);
 }
 
 export function checkoutAllowedFor(env: SubscriptionEnv, email: string | null | undefined): boolean {

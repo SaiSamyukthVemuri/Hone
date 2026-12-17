@@ -3,9 +3,9 @@ import { isBillingLive } from "./billing-mode";
 import {
   PLANS,
   type PlanKey,
-  billingRuntimeEnabled,
   checkoutAllowedFor,
   parsePlanKey,
+  restartCheckoutAllowed,
   resolvePlanPriceId,
   type PlanDefinition,
   type SubscriptionEnv,
@@ -99,7 +99,7 @@ export async function createSubscriptionCheckout(
   req: CheckoutRequest,
 ): Promise<CheckoutResult> {
   const enabled = req.restart
-    ? billingRuntimeEnabled(req.env)
+    ? restartCheckoutAllowed(req.env)
     : checkoutAllowedFor(req.env, req.user?.email);
   if (!enabled) {
     return { ok: false, reason: "checkout_disabled" };
