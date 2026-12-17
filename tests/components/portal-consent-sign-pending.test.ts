@@ -3,9 +3,9 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
+const nav = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }));
 const sign = vi.hoisted(() => ({ action: vi.fn() }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: nav.refresh, push: vi.fn(), replace: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => nav }));
 vi.mock("@/app/portal/consent-actions", () => ({ signConsentFormAction: sign.action }));
 
 import { PortalConsentForms } from "@/app/portal/PortalConsentForms";
