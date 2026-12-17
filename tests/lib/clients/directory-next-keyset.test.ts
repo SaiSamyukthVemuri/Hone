@@ -31,7 +31,7 @@ function memoryDb(rows: Row[], onRead: (readIndex: number) => void) {
                 .filter((r) => preds.every((p) => p(r)))
                 .sort((x, y) => (x.starts_at < y.starts_at ? -1 : x.starts_at > y.starts_at ? 1 : x.id < y.id ? -1 : 1))
                 .slice(a, b + 1)
-                .map(({ client_id, starts_at }) => ({ client_id, starts_at }));
+                .map(({ id, client_id, starts_at }) => ({ id, client_id, starts_at }));
               onRead(reads++);
               return { data: out, error: null };
             },

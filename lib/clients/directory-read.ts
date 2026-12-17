@@ -11,6 +11,7 @@ type Q = {
   is: (c: string, v: null) => Q;
   in: (c: string, v: string[]) => Q;
   not: (c: string, op: string, v: null) => Q;
+  or: (filters: string) => Q;
   order: (c: string, o: { ascending: boolean }) => Q;
   range: (a: number, b: number) => PromiseLike<Result>;
 };
@@ -59,27 +60,36 @@ export async function readNextAppointments(
 ): Promise<Map<string, string> | null> {
   const next = new Map<string, string>();
   if (clientIds && clientIds.length === 0) return next;
+  let after: { startsAt: string; id: string } | null = null;
   for (let block = 0; block < MAX_BLOCKS; block += 1) {
     let q = supabase
       .from("appointments")
-      .select("client_id, starts_at")
+      .select("client_id, starts_at, id")
       .eq("studio_id", studioId)
       .eq("status", "confirmed")
       .gt("starts_at", nowIso);
     if (clientIds) q = q.in("client_id", [...clientIds]);
+    if (after) q = q.or(keysetAfter(after));
     const res: Result = await q
       .order("starts_at", { ascending: true })
       .order("id", { ascending: true })
-      .range(block * BLOCK, block * BLOCK + BLOCK - 1);
+      .range(0, BLOCK - 1);
     if (res.error) return null;
-    const rows = (res.data ?? []) as Array<{ client_id: string; starts_at: string }>;
+    const rows = (res.data ?? []) as Array<{ client_id: string; starts_at: string; id: string }>;
     for (const r of rows) {
       const cur = next.get(r.client_id);
       if (cur === undefined || r.starts_at < cur) next.set(r.client_id, r.starts_at);
     }
     if (rows.length < BLOCK) return next;
+    const last = rows[rows.length - 1];
+    after = { startsAt: last.starts_at, id: last.id };
   }
   return null;
+}
+
+function keysetAfter(after: { startsAt: string; id: string }): string {
+  const ts = JSON.stringify(after.startsAt);
+  return `starts_at.gt.${ts},and(starts_at.eq.${ts},id.gt.${JSON.stringify(after.id)})`;
 }
 
 export async function readCurrentIntake(
