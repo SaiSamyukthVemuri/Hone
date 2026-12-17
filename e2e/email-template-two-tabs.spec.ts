@@ -15,7 +15,7 @@ async function saveSubject(page: Page, subject: string) {
   await page.getByRole("button", { name: "Save draft" }).click();
 }
 
-const status = (page: Page) => page.getByRole("status");
+const status = (page: Page) => page.locator('main p[role="status"]');
 
 test("a stale tab cannot save, publish or discard over another tab's draft, including after discard and recreate", async ({ page, context }) => {
   const s = await seedE2eStudio();
