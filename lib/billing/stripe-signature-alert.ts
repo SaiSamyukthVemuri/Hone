@@ -32,7 +32,7 @@ function upstashCounter(): CounterStore | null {
   return {
     async incrWithin(key, windowSeconds) {
       const n = await redis.incr(key);
-      if (n === 1) await redis.expire(key, windowSeconds);
+      await redis.expire(key, windowSeconds, "NX");
       return n;
     },
   };

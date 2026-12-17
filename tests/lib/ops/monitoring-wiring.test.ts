@@ -19,7 +19,7 @@ vi.mock("@/lib/sessions/chart-save-signal", async (importOriginal) => ({
   reportChartSaveFailure: (code: string) => { h.chartSignals.push(code); },
 }));
 
-import { recordOpsAlertDurably } from "@/lib/ops/alerts";
+import { recordOpsAlert, recordOpsAlertDurably } from "@/lib/ops/alerts";
 import { mapBlockCommandError } from "@/lib/sessions/block-command-errors";
 
 beforeEach(() => { h.messages = []; h.order = []; h.chartSignals = []; vi.spyOn(console, "error").mockImplementation(() => undefined); });
@@ -32,6 +32,11 @@ describe("critical ops alerts reach Sentry independently of the database and the
     expect(h.order).toContain("sentry");
     expect(h.messages).toHaveLength(1);
     expect(JSON.stringify(h.messages)).not.toContain("Jane");
+  });
+  it("the plain recordOpsAlert path that the new signals use forwards too", async () => {
+    vi.stubEnv("HONE_OPS_ALERT_SENTRY", "1");
+    await recordOpsAlert({ severity: "critical", event: "stripe_webhook_signature_failing", message: "m", route: "/api/stripe/webhook" });
+    expect(h.messages.map((m) => (m.context.tags as Record<string, string>).ops_event)).toEqual(["stripe_webhook_signature_failing"]);
   });
   it("warnings are not forwarded, and nothing is forwarded with the flag off", async () => {
     vi.stubEnv("HONE_OPS_ALERT_SENTRY", "1");
