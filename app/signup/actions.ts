@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { RETURN_TO_COOKIE, returnToDestination } from "@/lib/auth/return-to";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
@@ -13,6 +13,9 @@ import {
 import { INVITE_ONLY_MESSAGE } from "@/lib/auth/invite-only-copy";
 import { invitationDestination } from "@/lib/supabase/invitation-destination";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
+import { RATE_LIMIT_MESSAGE, limitPractitionerSignInCode, limitPractitionerSignInLink } from "@/lib/rate-limit/public";
+import { isProviderEmailLimit, reportProviderEmailLimit } from "@/lib/auth/provider-email-limit";
+import { SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie, signInBrowserId } from "@/lib/auth/sign-in-browser";
 
 type Result = { ok: true; destination?: string } | { ok: false; error: string };
 const unavailable = {
@@ -53,6 +56,9 @@ export async function startOwnerSignIn(
     const email = emailInput.trim().toLowerCase();
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
       return { ok: false, error: "Enter a valid email address." };
+    const browserId = signInBrowserId((await cookies()).get(SIGN_IN_BROWSER_COOKIE)?.value, email);
+    const limit = await limitPractitionerSignInLink({ headers: await headers(), email, browserId });
+    if (!limit.allowed) return { ok: false, error: RATE_LIMIT_MESSAGE };
     const { error } = await auth.auth.signInWithOtp({
       email,
       options: {
@@ -60,7 +66,14 @@ export async function startOwnerSignIn(
         emailRedirectTo: origin + "/signup",
       },
     });
-    return error ? unavailable : { ok: true };
+    if (!error) return { ok: true };
+    // Security: an unknown address or a send limit must answer like a sent code (AUD1878-02).
+    if (/signups not allowed/i.test(error.message)) return { ok: true };
+    if (isProviderEmailLimit(error)) {
+      reportProviderEmailLimit(error, "/signup");
+      return { ok: true };
+    }
+    return unavailable;
   } catch {
     return unavailable;
   }
@@ -83,6 +96,11 @@ export async function confirmOwnerCode(
   } as const;
   if (!/^\d{6,10}$/.test(code) || !email || email.length > 254) return invalid;
   try {
+    const jar = await cookies();
+    const requestHeaders = await headers();
+    const browserId = signInBrowserId(jar.get(SIGN_IN_BROWSER_COOKIE)?.value, email);
+    const limit = await limitPractitionerSignInCode({ headers: requestHeaders, email, browserId });
+    if (!limit.allowed) return invalid;
     const db = await createClient();
     const { data, error } = await db.auth.verifyOtp({
       email,
@@ -90,6 +108,10 @@ export async function confirmOwnerCode(
       type: "email",
     });
     if (error || !data.user) return invalid;
+    const trusted = issueSignInBrowserCookie(data.user.email ?? email, {
+      secure: requestHeaders.get("x-forwarded-proto") !== "http",
+    });
+    if (trusted) jar.set(trusted.name, trusted.value, trusted.options);
     const remembered = await spendRememberedReturn();
     const next = returning && remembered ? remembered : planned;
     const { dest, clearSelection } = await invitationDestination(db, next, data.user.id);
