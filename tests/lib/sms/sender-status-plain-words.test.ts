@@ -12,7 +12,7 @@ const errored = (code: string) =>
       last_error_code: code, last_error_at: "2026-12-01T00:00:00Z", released_at: null,
       created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z",
     } as never,
-  });
+  }, "shared");
 
 describe("text-message sender problems are explained in words with a next step (SUP-05)", () => {
   const codes = Object.keys(RECOVERY_ROUTE_BY_ERROR_CODE);
@@ -29,7 +29,7 @@ describe("text-message sender problems are explained in words with a next step (
     expect(view.detail).not.toMatch(/cannot be continued from this screen/);
     expect(view.detail).toMatch(/Hone support|Hone will review/);
     expect(view.detail).toMatch(/shared number/);
-    expect(view.detail).toMatch(/email reminders are not affected/i);
+    expect(view.detail).toMatch(/email reminders still go out as usual/i);
   });
 
   it("the card no longer prints the raw provider code", () => {

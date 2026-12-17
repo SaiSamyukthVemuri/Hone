@@ -99,7 +99,7 @@ describe("the status vocabulary matches migration 0191, not a restatement", () =
 
 describe("every status presents, including the one production is actually in", () => {
   it("no row -> the honest empty state, which every studio is in today", () => {
-    const view = presentSenderStatus(ok(null));
+    const view = presentSenderStatus(ok(null), "shared");
     expect(view.status).toBeNull();
     expect(view.tone).toBe("none");
     expect(view.headline).toBe("No sender configured");
@@ -150,6 +150,7 @@ describe("every status presents, including the one production is actually in", (
           released_at: "2026-09-20T00:00:00Z",
         }),
       ),
+      "shared",
     );
     expect(view.tone).toBe("retired");
     expect(view.recovery).toBe("none");
@@ -340,7 +341,7 @@ describe("a failed read is never reported as an absent sender (#749 review)", ()
   it("an ANSWERED empty read still gets the honest empty state", () => {
     // Anti-vacuity for the pair: the fix must not collapse the other way and
     // make a genuine "no row" look like a failure.
-    const view = presentSenderStatus(ok(null));
+    const view = presentSenderStatus(ok(null), "shared");
     expect(view.tone).toBe("none");
     expect(view.headline).toBe("No sender configured");
     expect(view.detail).toMatch(/shared sender/i);
@@ -566,6 +567,7 @@ describe("the null branches claim only what the row proves", () => {
     // "are my texts going out?".
     const v = presentSenderStatus(
       ok(row({ status: "released", released_at: "2026-09-20T00:00:00Z" })),
+      "shared",
     );
     expect(v.detail).toMatch(/shared sender/i);
   });

@@ -10,6 +10,7 @@ import { SmsSenderStatusCard } from "../SmsSenderStatusCard";
 import {
   presentSenderStatus,
   readOwnStudioSmsSender,
+  sharedSenderTexting,
 } from "@/lib/sms/sender-status";
 
 export default async function TextMessagingSetupPage() {
@@ -36,7 +37,7 @@ export default async function TextMessagingSetupPage() {
         </PendingLink>
         .
       </SettingsViewHeading>
-      <SmsSenderStatusCard view={presentSenderStatus(smsRead)} />
+      <SmsSenderStatusCard view={presentSenderStatus(smsRead, sharedSenderTexting())} />
     </section>
   );
 }

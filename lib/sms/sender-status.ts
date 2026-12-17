@@ -87,7 +87,22 @@ export type SenderStatusView = {
   lastTestOkAt: string | null;
 };
 
-export function presentSenderStatus(read: SenderRead): SenderStatusView {
+export type SenderTexting = "shared" | "none" | "paused";
+
+// Constraint: on main every text leaves through the environment sender (lib/sms/twilio.ts), so "shared" means exactly
+// what sendSmsSafely needs before it can send.
+export function sharedSenderTexting(env: Record<string, string | undefined> = process.env): SenderTexting {
+  if (!env.TWILIO_ACCOUNT_SID || !env.TWILIO_AUTH_TOKEN) return "none";
+  return env.TWILIO_MESSAGING_SERVICE_SID || env.TWILIO_FROM_NUMBER ? "shared" : "none";
+}
+
+const SHARED_SENDS = "Messages are sent using Hone's shared sender.";
+const NONE_SENDS = "This studio sends no texts for now. Email reminders still go out as usual.";
+const PAUSED_SENDS = "Hone has paused this studio's texts, so it sends none. Email reminders still go out as usual.";
+const sendsNow = (texting: SenderTexting) =>
+  texting === "shared" ? SHARED_SENDS : texting === "paused" ? PAUSED_SENDS : NONE_SENDS;
+
+export function presentSenderStatus(read: SenderRead, texting: SenderTexting = "none"): SenderStatusView {
   if (!read.ok) {
     return {
       status: null,
@@ -109,7 +124,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
       tone: "none",
       headline: "No sender configured",
       detail:
-        "This studio has no SMS sender of its own. Messages are sent using Hone's shared sender.",
+        `This studio has no SMS sender of its own. ${sendsNow(texting)}`,
       phoneNumber: null,
       recovery: "none",
       errorCode: null,
@@ -129,7 +144,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
         tone: "none",
         headline: "No sender configured",
         detail:
-          "This studio has no SMS sender of its own. Messages are sent using Hone's shared sender.",
+          `This studio has no SMS sender of its own. ${sendsNow(texting)}`,
         phoneNumber: null,
         recovery: "none",
         errorCode: null,
@@ -186,7 +201,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
         status: row.status,
         tone: "attention",
         headline: "Setup did not finish",
-        detail: detailForError(recoveryFromError),
+        detail: detailForError(recoveryFromError, texting),
         phoneNumber: row.phone_number,
         recovery: recoveryFromError,
         errorCode,
@@ -221,7 +236,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
             tone: "retired",
             headline: "Number released",
             detail:
-              "This number was given up and is never reused. Messages are sent using Hone's shared sender.",
+              `This number was given up and is never reused. ${sendsNow(texting)}`,
             phoneNumber: row.phone_number,
             recovery: "none",
             errorCode: null,
@@ -232,7 +247,7 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
             tone: "retired",
             headline: "Sender setup closed",
             detail:
-              "This studio's previous sender setup was closed. Messages are sent using Hone's shared sender.",
+              `This studio's previous sender setup was closed. ${sendsNow(texting)}`,
             phoneNumber: null,
             recovery: "none",
             errorCode: null,
@@ -241,19 +256,24 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
   }
 }
 
-const MEANWHILE = "Meanwhile, any texts go from Hone's shared number, and email reminders are not affected.";
+const MEANWHILE: Record<SenderTexting, string> = {
+  shared: "Meanwhile, any texts go from Hone's shared number, and email reminders still go out as usual.",
+  none: "Meanwhile, this studio sends no texts, and email reminders still go out as usual.",
+  paused: "Meanwhile, Hone has paused this studio's texts, so it sends none. Email reminders still go out as usual.",
+};
 
-function detailForError(route: RecoveryRoute): string {
+function detailForError(route: RecoveryRoute, texting: SenderTexting): string {
+  const meanwhile = MEANWHILE[texting];
   switch (route) {
     case "retry":
-      return `Setup stopped part-way. Contact Hone support to try again. ${MEANWHILE}`;
+      return `Setup stopped part-way. Contact Hone support to try again. ${meanwhile}`;
     case "operator_decision":
-      return `The number or messaging service did not match what Hone expected. Hone will review it. ${MEANWHILE}`;
+      return `The number or messaging service did not match what Hone expected. Hone will review it. ${meanwhile}`;
     case "release_only":
-      return `This number cannot be set up. Contact Hone support to choose another. ${MEANWHILE}`;
+      return `This number cannot be set up. Contact Hone support to choose another. ${meanwhile}`;
     case "support":
     case "none":
-      return `Setup stopped. Contact Hone support to finish it. ${MEANWHILE}`;
+      return `Setup stopped. Contact Hone support to finish it. ${meanwhile}`;
   }
 }
 
