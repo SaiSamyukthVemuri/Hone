@@ -22,3 +22,7 @@ export function maskRecipient(address: string): string {
   if (at <= 0) return "***";
   return `${address[0]}***${address.slice(at)}`;
 }
+
+export function qaSamplesEnabled(origin: string | null, env: Record<string, string | undefined>): boolean {
+  return origin !== CANONICAL_HOST && env.KAPPA_OWNER_ACCEPTANCE === "true";
+}

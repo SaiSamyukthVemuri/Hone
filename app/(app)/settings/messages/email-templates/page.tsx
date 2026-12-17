@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
 import { isTemplateKey, TEMPLATE_KEYS, TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
-import { emailTestMode, maskRecipient } from "@/lib/email/render/test-send";
+import { emailTestMode, maskRecipient, qaSamplesEnabled } from "@/lib/email/render/test-send";
 import { studioClientContactEmail } from "@/lib/email/studio-identity";
 import { loadStudioBranding, loadTemplateState, logoPublicUrl } from "@/lib/email/templates-store";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
@@ -64,6 +64,7 @@ export default async function EmailTemplatesPage({ searchParams }: { searchParam
         studio={{ name: studio.name, timezone: studio.timezone, address: appointmentEmailAddress(studio), contactEmail: studioClientContactEmail(studio) }}
         assetOrigin={origin.startsWith("https://") ? origin : null}
         testRecipients={mode.kind === "off" ? [] : mode.recipients.map(maskRecipient)}
+        qaSamples={qaSamplesEnabled(origin, process.env)}
       />
     </section>
   );
