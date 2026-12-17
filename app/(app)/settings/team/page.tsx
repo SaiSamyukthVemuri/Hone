@@ -34,6 +34,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { shouldShowReviewLink } from "@/lib/appointments/review-link";
 import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
 
 function relativeTime(iso: string): string {
   const then = new Date(iso).getTime();
@@ -103,7 +104,7 @@ export default async function TeamSettingsPage() {
             join your studio.
           </p>
         </div>
-        <InviteForm receptionistInvites={receptionistInvites} />
+        <InviteForm receptionistInvites={receptionistInvites} signInOrigin={getRequiredAppOrigin()} />
       </section>
 
       <PendingInvitations invitations={invitations} />
@@ -300,7 +301,7 @@ function PendingInvitations({
                 triggerLabel="Revoke"
                 triggerAriaLabel={`Revoke the invitation for ${inv.email}`}
                 title="Revoke this invitation?"
-                description={`The invitation sent to ${inv.email} will stop working, so they can no longer join the studio with it. You can invite them again later.`}
+                description={`The invitation for ${inv.email} will stop working, so they can no longer join the studio with it. You can invite them again later.`}
                 confirmLabel="Revoke invitation"
                 busyLabel="Revoking…"
                 afterSuccess={{ focusId: "pending-invitations", announceId: "team-live", message: `The invitation for ${inv.email} was revoked.` }}
