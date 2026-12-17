@@ -113,13 +113,92 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
   it("studio-to-client Stripe payments are explicitly NOT changed", () => {
     expect(TERMS).toMatch(/separate from the payments your studio takes from its own clients/i);
   });
+  const CENSUS = String.raw`subscriptions\.create|stripe_subscription|customer\.subscription|invoice\.payment_failed`;
+  const FLAG_OFF_MACHINERY = ["lib/subscriptions/", "app/api/billing/webhook/"];
+  const censusHits = (grepOutput: string): string[] =>
+    grepOutput
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .filter((f) => !FLAG_OFF_MACHINERY.some((prefix) => f.startsWith(prefix)));
   it("the subscription census assumption is still true", async () => {
     const { execSync } = await import("node:child_process");
-    const hits = execSync(
-      `grep -rlE "subscriptions\\.create|stripe_subscription|customer\\.subscription|invoice\\.payment_failed" app lib || true`,
+    const raw = execSync(`grep -rlE "${CENSUS}" app lib || true`, { cwd: REPO, encoding: "utf8" });
+    expect(censusHits(raw), "subscription machinery appeared outside the flag-off HON-70 locations; revisit Terms section 8").toEqual([]);
+  });
+  it("activation tripwire: only the reviewed files outside lib/subscriptions/ import it (Insurance C-1b)", async () => {
+    const REVIEWED_IMPORTERS = [
+      "app/(app)/calendar/actions.ts",
+      "app/(app)/layout.tsx",
+      "app/(app)/settings/subscription/actions.ts",
+      "app/(app)/settings/subscription/invoice-history.tsx",
+      "app/(app)/settings/subscription/page.tsx",
+      "app/(app)/settings/subscription/subscription-controls.tsx",
+      "app/(app)/settings/team/InviteForm.tsx",
+      "app/(app)/settings/team/actions.ts",
+      "app/(app)/settings/team/page.tsx",
+      "app/(auth)/login/layout.tsx",
+      "app/(auth)/no-access/checkout-action.ts",
+      "app/(auth)/no-access/page.tsx",
+      "app/(desk)/desk/booking-actions.ts",
+      "app/_components/marketing/SiteHeader.tsx",
+      "app/api/billing/webhook/route.ts",
+      "app/api/cron/subscription-changes/route.ts",
+      "app/api/cron/subscription-emails/route.ts",
+      "app/page.tsx",
+      "app/pricing/page.tsx",
+      "app/signup/ExistingStudioChoice.tsx",
+      "app/signup/SignupForm.tsx",
+      "app/signup/actions.ts",
+      "app/signup/existing-actions.ts",
+      "app/signup/page.tsx",
+      "lib/email/send-studio-welcome.ts",
+      "lib/email/send-welcome.ts",
+      "lib/email/templates/studio-welcome.ts",
+      "lib/platform-alerts/signup-alert-server.ts",
+      "lib/sessions/session-command-errors.ts",
+      "lib/settings/nav-registry.ts",
+    ];
+    const { execSync } = await import("node:child_process");
+    const raw = execSync(
+      `grep -rlE "(from|import\\()\\s*[\\"'](@/lib/subscriptions|(\\.\\./)+subscriptions|(\\.\\./)+lib/subscriptions)" app lib components middleware.ts || true`,
       { cwd: REPO, encoding: "utf8" },
-    ).trim();
-    expect(hits, "subscription machinery appeared; revisit Terms section 8").toBe("");
+    );
+    const importers = raw.split("\n").map((l) => l.trim()).filter(Boolean)
+      .filter((f) => !f.startsWith("lib/subscriptions/")).sort();
+    expect(importers).toEqual(REVIEWED_IMPORTERS);
+  });
+  it("anti-vacuity: the importer grep really finds the one known importer", async () => {
+    const src = readFileSync(path.join(REPO, "app/api/billing/webhook/route.ts"), "utf8");
+    expect(src).toMatch(/from\s+["']@\/lib\/subscriptions\//);
+  });
+  it("anti-vacuity: the census still sees the permitted machinery, and still flags the same shape anywhere else", async () => {
+    const { execSync } = await import("node:child_process");
+    const raw = execSync(`grep -rlE "${CENSUS}" app lib || true`, { cwd: REPO, encoding: "utf8" });
+    expect(raw).toMatch(/^lib\/subscriptions\//m);
+    expect(censusHits("app/foo/bar.ts\nlib/billing/x.ts\nlib/subscriptions-extra/y.ts\napp/api/billing/other/route.ts")).toEqual([
+      "app/foo/bar.ts",
+      "lib/billing/x.ts",
+      "lib/subscriptions-extra/y.ts",
+      "app/api/billing/other/route.ts",
+    ]);
+    expect(censusHits("lib/subscriptions/webhook.ts\napp/api/billing/webhook/route.ts")).toEqual([]);
+  });
+  it("the permitted machinery is dormant: the flag defaults OFF and the webhook route 404s with it off", async () => {
+    const { isSelfServeCheckoutEnabled } = await import("@/lib/subscriptions/plans");
+    expect(isSelfServeCheckoutEnabled({})).toBe(false);
+    expect(isSelfServeCheckoutEnabled({ HONE_SELF_SERVE_CHECKOUT_ENABLED: "TRUE" })).toBe(false);
+    const { POST } = await import("@/app/api/billing/webhook/route");
+    const saved = process.env.HONE_SELF_SERVE_CHECKOUT_ENABLED;
+    delete process.env.HONE_SELF_SERVE_CHECKOUT_ENABLED;
+    try {
+      expect((await POST(new Request("http://localhost/api/billing/webhook", {method:"POST"}))).status).toBe(404);
+    } finally {
+      if (saved !== undefined) process.env.HONE_SELF_SERVE_CHECKOUT_ENABLED = saved;
+    }
+  });
+  it("the Terms are NOT edited by this change: section 8 still says there is no automated subscription billing", () => {
+    expect(TERMS).toMatch(/no automated Hone subscription billing system at this time/i);
   });
 });
 describe("#4 — the export is not sold as a database backup", () => {

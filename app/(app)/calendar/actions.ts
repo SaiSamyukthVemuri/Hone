@@ -1,5 +1,6 @@
 "use server";
 
+import { BILLING_LOCK_STAFF_MESSAGE, isBillingLockError } from "@/lib/subscriptions/lock-message";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
@@ -257,6 +258,10 @@ export async function bookAppointmentForClientAction(
         error: "This time overlaps another appointment or a block. Choose a different time.",
         code: "slot_taken",
       };
+    }
+    if (isBillingLockError(rpcErr)) {
+      logBookingDbError("book_appointment", "billing_lock", dbErrorCode(rpcErr));
+      return { ok: false, error: BILLING_LOCK_STAFF_MESSAGE };
     }
     logBookingDbError("book_appointment", "rpc", dbErrorCode(rpcErr));
     return { ok: false, error: "Could not create the appointment. Please try again." };

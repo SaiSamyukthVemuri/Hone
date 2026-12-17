@@ -165,7 +165,7 @@ describe("extractLedgerHrefs", () => {
 describe("tripwire: the real Resend path does not mention the body capture", () => {
   const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8");
   it("nothing outside the fake module mentions the bodies switch or the new ledger fields", () => {
-    for (const p of ["lib/email/client.ts", "lib/email/send-appointment.ts", "lib/email/send-welcome.ts", "lib/email/new-client-waitlist-send.ts"]) {
+    for (const p of ["lib/email/client.ts", "lib/email/send-appointment.ts", "lib/email/send-welcome.ts", "lib/email/send-studio-welcome.ts", "lib/email/new-client-waitlist-send.ts"]) {
       const src = read(p);
       expect(["LEDGER_BODIES", "text_sha256", "extractLedgerHrefs"].some((marker) => src.includes(marker)), p).toBe(false);
     }

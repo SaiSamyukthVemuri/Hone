@@ -1,0 +1,165 @@
+import { FROM_ADDRESS, getResendTransport } from "@/lib/email/client";
+import { isE2eFakeResendEnabled, isHarnessRecipient, type MinimalEmailTransport } from "@/lib/email/e2e-fake-resend";
+import { CANONICAL_HOST } from "@/lib/marketing/content";
+import { buildStudioWelcomeEmail } from "@/lib/email/templates/studio-welcome";
+import { parsePlanKey } from "@/lib/subscriptions/plans";
+import { outcomeFromProviderResult } from "@/lib/platform-alerts/retry";
+
+export type StudioWelcomeClaim = {
+  studio: string;
+  studio_name: string | null;
+  plan: string;
+  source: "paid" | "admin";
+  recipient: string | null;
+  owner_name: string | null;
+  invited: boolean;
+  delivery_key: string;
+  lease: string;
+};
+
+export type StudioWelcomeResult = "sent" | "none" | "retry" | "refused" | "not_configured" | "unavailable";
+
+export const WELCOME_PRODUCTION_ORIGIN: string = CANONICAL_HOST;
+const TEST_INBOX_DOMAIN = "resend.dev";
+const HARNESS_DOMAIN = "harness.local";
+
+export function welcomeRecipientAllowed(origin: string | null | undefined, address: string | null | undefined): boolean {
+  if (typeof address !== "string" || !/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(address)) return false;
+  const domain = address.slice(address.lastIndexOf("@") + 1).toLowerCase();
+  if (domain === HARNESS_DOMAIN) return false;
+  if (typeof origin === "string" && origin.replace(/\/+$/, "") === WELCOME_PRODUCTION_ORIGIN) return true;
+  return domain === TEST_INBOX_DOMAIN;
+}
+
+type Rpc = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>;
+export type StudioWelcomeDeps = {
+  rpc: Rpc;
+  transport: MinimalEmailTransport | null;
+  origin: string;
+  fake?: boolean;
+};
+
+function mark(code: string): void {
+  console.error(`studio_welcome_email:${code}`);
+}
+
+type WelcomeMessage = { from: string; to: string; subject: string; html: string; text: string };
+
+function frozenMessage(data: unknown): WelcomeMessage | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const d = data as Record<string, unknown>;
+  const fields = ["from", "to", "subject", "html", "text"] as const;
+  if (!fields.every((k) => typeof d[k] === "string" && (d[k] as string).length > 0)) return null;
+  return { from: d.from as string, to: d.to as string, subject: d.subject as string, html: d.html as string, text: d.text as string };
+}
+
+function recipientAllowed(deps: StudioWelcomeDeps, address: string): boolean {
+  return welcomeRecipientAllowed(deps.origin, address) || Boolean(deps.fake && isHarnessRecipient(address));
+}
+
+export async function deliverStudioWelcome(studioId: string | null, deps: StudioWelcomeDeps): Promise<StudioWelcomeResult> {
+  let claim: StudioWelcomeClaim | null;
+  try {
+    const { data, error } = await deps.rpc("claim_studio_welcome_email", { p_studio: studioId });
+    if (error) {
+      mark("claim_failed");
+      return "unavailable";
+    }
+    claim = (data ?? null) as StudioWelcomeClaim | null;
+  } catch {
+    mark("claim_failed");
+    return "unavailable";
+  }
+  if (!claim) return "none";
+  const finish = async (sent: boolean) => {
+    try {
+      const { data, error } = await deps.rpc("finish_studio_welcome_email", {
+        p_studio: claim!.studio,
+        p_lease: claim!.lease,
+        p_sent: sent,
+      });
+      return !error && data === true;
+    } catch {
+      return false;
+    }
+  };
+  if (!claim.recipient) {
+    mark("no_recipient");
+    await finish(false);
+    return "retry";
+  }
+  if (!recipientAllowed(deps, claim.recipient)) {
+    mark("recipient_refused");
+    return "refused";
+  }
+  if (!deps.transport) {
+    return "not_configured";
+  }
+  const mail = buildStudioWelcomeEmail({
+    studioId: claim.studio,
+    studioName: claim.studio_name ?? "",
+    ownerName: claim.owner_name,
+    plan: parsePlanKey(claim.plan),
+    invited: claim.invited,
+    paid: claim.source === "paid",
+    origin: deps.origin,
+  });
+  let message: WelcomeMessage | null = null;
+  try {
+    const { data, error } = await deps.rpc("freeze_studio_welcome_email", {
+      p_studio: claim.studio,
+      p_lease: claim.lease,
+      p_payload: { from: FROM_ADDRESS, to: claim.recipient, subject: mail.subject, html: mail.html, text: mail.text },
+    });
+    message = error ? null : frozenMessage(data);
+  } catch {
+    message = null;
+  }
+  if (!message) {
+    mark("freeze_refused");
+    return "retry";
+  }
+  if (!recipientAllowed(deps, message.to)) {
+    mark("recipient_refused");
+    return "refused";
+  }
+  let result: Awaited<ReturnType<MinimalEmailTransport["emails"]["send"]>>;
+  try {
+    result = await deps.transport.emails.send(
+      { from: message.from, to: message.to, subject: message.subject, html: message.html, text: message.text },
+      { idempotencyKey: "hone-studio-welcome/" + claim.delivery_key },
+    );
+  } catch {
+    mark("send_unconfirmed");
+    return "retry";
+  }
+  const outcome = outcomeFromProviderResult(result);
+  if (outcome.status === "rejected" && outcome.code !== "invalid_idempotent_request") {
+    mark("provider_rejected");
+    await finish(false);
+    return "retry";
+  }
+  if (outcome.status !== "accepted") {
+    mark("send_unconfirmed");
+    return "retry";
+  }
+  if (!(await finish(true))) mark("finish_failed");
+  return "sent";
+}
+
+export function studioWelcomeDeps(
+  admin: { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> },
+  origin: string,
+): StudioWelcomeDeps {
+  return { rpc: (fn, args) => admin.rpc(fn, args), transport: getResendTransport(), origin, fake: isE2eFakeResendEnabled() };
+}
+
+export async function drainStudioWelcomes(deps: StudioWelcomeDeps, max = 10): Promise<number> {
+  let sent = 0;
+  for (let n = 0; n < max; n++) {
+    const result = await deliverStudioWelcome(null, deps);
+    if (result === "sent") sent++;
+    if (result !== "sent" && result !== "retry" && result !== "refused") break;
+  }
+  return sent;
+}
