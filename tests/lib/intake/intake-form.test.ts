@@ -83,6 +83,8 @@ describe("v3 intake form copies", () => {
     ["an unknown override field", { questions: { personal: withItem(1, "address", { helpText: "x" }) } }],
     ["a multi-line label", { questions: { personal: withItem(1, "address", { label: "a\nb" }) } }],
     ["a bad form version", { catalogue_version: "studio_x" }],
+    ["a non-object entry beside every standard question", { questions: { personal: [...keys(1), null] } }],
+    ["a keyless entry beside every standard question", { questions: { personal: [...keys(1), 7] } }],
   ])("refuses %s", (_, change) => {
     expect(read(form(change as Record<string, unknown>)).kind).toBe("invalid");
   });
