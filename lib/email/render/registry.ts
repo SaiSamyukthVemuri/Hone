@@ -228,6 +228,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   },
   postcare_aftercare: {
     key: "postcare_aftercare",
+    sample: "booking",
     trigger: "After a visit, when aftercare is sent",
     requirement: "optional",
     label: "Aftercare",
