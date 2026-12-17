@@ -1,0 +1,10 @@
+{
+  "pr": 2316,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0504_legal_acceptances.sql"
+  ],
+  "release_receipt": "01-ops/2316-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Application code that records or reads legal acceptances requires the 0504 tables and functions before it ships."
+}
