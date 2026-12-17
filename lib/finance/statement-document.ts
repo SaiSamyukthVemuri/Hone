@@ -2,7 +2,7 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { AMOUNT_KINDS, COLLECTED_KINDS, type StatementKind, type StatementMoneyLine } from "@/lib/finance/statement";
 
 export const TOTAL_PAID_DEFINITION =
-  "Total spend is money recorded as collected and kept, including a cancellation or no-show fee only once its payment is confirmed. A payment that was fully refunded is shown on its own line and is not in total spend.";
+  "Net collected is money recorded as collected and kept, including a cancellation or no-show fee only once its payment is confirmed. Gross collected also counts payments that were later refunded.";
 
 export type VisitState =
   | "paid"
@@ -493,9 +493,26 @@ export function visitCountPhrase(n: number): string {
   return `${n} visit${n === 1 ? "" : "s"}`;
 }
 
+export type CollectedFigures = { grossCents: number; refundedCents: number; netCents: number };
+
+function grossCollectedCents(item: { paidCents: number; refundedCents: number; lines: readonly StatementMoneyLine[] }): number {
+  return item.paidCents + item.refundedCents - sumKinds(item.lines, ["refunded_partial"]);
+}
+
+export function collectedFigures(doc: Pick<StatementDocument, "totals" | "visits"> & Partial<Pick<StatementDocument, "feeItems">>): CollectedFigures {
+  const grossCents = doc.totals.paidCents + doc.totals.refundedCents - partialRefundedCents(doc);
+  return { grossCents, refundedCents: doc.totals.refundedCents, netCents: grossCents - doc.totals.refundedCents };
+}
+
+export function awaitingSummary(doc: Pick<StatementDocument, "awaiting">): string | null {
+  return doc.awaiting.length > 0 ? `${visitCountPhrase(doc.awaiting.length)} awaiting payment confirmation` : null;
+}
+
 export function paidSummaryLine(doc: StatementDocument, fmt: (cents: number) => string): string {
-  const parts = [`${fmt(doc.totals.paidCents)} paid`];
-  if (doc.awaiting.length > 0) parts.push(`${visitCountPhrase(doc.awaiting.length)} awaiting payment confirmation`);
+  const c = collectedFigures(doc);
+  const parts = [`Gross collected ${fmt(c.grossCents)}`, `Refunded ${fmt(c.refundedCents)}`, `Net collected ${fmt(c.netCents)}`];
+  const awaiting = awaitingSummary(doc);
+  if (awaiting) parts.push(awaiting);
   return parts.join(" · ");
 }
 
@@ -582,16 +599,18 @@ export function toIssueSnapshot(doc: StatementDocument) {
 }
 
 export const CSV_COLUMNS = ["row_type", "date", "time", "service", "practitioner", "fee_state", "fee_cents", "state", "reasons", "paid_cents", "refunded_cents", "waived_cents", "owed_cents"] as const;
+export const CSV_COLUMNS_V2 = CSV_COLUMNS.map((c) => (c === "paid_cents" ? "gross_collected_cents" : c));
 
-export function toCsvRows(doc: StatementDocument): Cell[][] {
-  const rows: Cell[][] = [[...CSV_COLUMNS]];
+export function toCsvRows(doc: StatementDocument, collected: "paid" | "gross" = "paid"): Cell[][] {
+  const amount = (x: { paidCents: number; refundedCents: number; lines: readonly StatementMoneyLine[] }) => (collected === "gross" ? grossCollectedCents(x) : x.paidCents);
+  const rows: Cell[][] = [collected === "gross" ? [...CSV_COLUMNS_V2] : [...CSV_COLUMNS]];
   for (const v of doc.visits) {
     const f = pickFee(v.fee);
-    rows.push(["visit", v.localDate, v.localTime, v.serviceName, v.practitionerName, f.state, f.cents, v.state, v.reasons.join("|"), v.paidCents, v.refundedCents, v.waivedCents, v.owedCents]);
+    rows.push(["visit", v.localDate, v.localTime, v.serviceName, v.practitionerName, f.state, f.cents, v.state, v.reasons.join("|"), amount(v), v.refundedCents, v.waivedCents, v.owedCents]);
   }
   for (const i of doc.feeItems) {
     const f = pickFee(i.fee);
-    rows.push([i.reason, i.localDate, null, null, null, f.state, f.cents, i.state, "", i.paidCents, i.refundedCents, i.waivedCents, null]);
+    rows.push([i.reason, i.localDate, null, null, null, f.state, f.cents, i.state, "", amount(i), i.refundedCents, i.waivedCents, null]);
   }
   for (const r of doc.notCompleted) rows.push(["not_completed", r.localDate, r.localTime, r.serviceName, r.practitionerName, null, null, "not_completed", "", null, null, null, null]);
   return rows;

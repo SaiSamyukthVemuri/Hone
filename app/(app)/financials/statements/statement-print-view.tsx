@@ -4,7 +4,7 @@ import {
   TOTAL_PAID_DEFINITION,
   awaitingVisitLine,
   formatLocalDate,
-  paidSummaryLine,
+  awaitingSummary,
   partialRefundedCents,
   refundPendingCents,
   type DocumentVisit,
@@ -19,7 +19,7 @@ import { formatClock12h, splitCurrency } from "@/lib/finance/statement-money";
 import { latestFirst } from "@/lib/finance/statement-paging";
 import { FEE_ITEM_STATE_LABEL, balanceText, moneyLineTexts, visitFeeWithBasis, visitStateLabel } from "@/lib/finance/statement-screen";
 
-import { MONEY_LABELS, REFUND_PENDING_LABEL, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
+import { REFUND_PENDING_LABEL, STATEMENT_MONEY_LABELS, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
 import { PrintButton } from "./print-button";
 
 export const PRINT_CSS = `
@@ -88,12 +88,12 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
       </header>
 
       <section aria-label="Summary" className="space-y-2">
-        <p className="text-xl font-semibold">{`${MONEY_LABELS.collected} ${amt(money.collectedCents)}`}</p>
-        <p className="text-sm">{`${MONEY_LABELS.refunded} ${amt(money.refundedCents)} · ${MONEY_LABELS.net} ${amt(money.netCents)}`}</p>
+        <p className="text-xl font-semibold">{`${STATEMENT_MONEY_LABELS.collected} ${amt(money.collectedCents)}`}</p>
+        <p className="text-sm">{`${STATEMENT_MONEY_LABELS.refunded} ${amt(money.refundedCents)} · ${STATEMENT_MONEY_LABELS.net} ${amt(money.netCents)}`}</p>
         {refundStatusLabel(money) ? <p className="text-sm">{refundStatusLabel(money)}</p> : null}
         {money.refundPendingCents > 0 ? <p className="text-sm">{`${REFUND_PENDING_LABEL} ${amt(money.refundPendingCents)}`}</p> : null}
         {moneyRows(money, { statement: true }).notFinalNote ? <p className="text-sm">{moneyRows(money, { statement: true }).notFinalNote}</p> : null}
-        <p className="text-sm">{paidSummaryLine(doc, format)}</p>
+        {awaitingSummary(doc) ? <p className="text-sm">{awaitingSummary(doc)}</p> : null}
         <p className="text-sm">{balance.text}{balance.hint ? ` ${balance.hint}` : ""}</p>
         {awaiting.length > 0 ? <ul className="space-y-1 text-sm">{awaiting.map((v) => <li key={v.appointmentId}>{awaitingVisitLine(v, format)}</li>)}</ul> : null}
         <p className="text-xs text-fg-muted">{TOTAL_PAID_DEFINITION}</p>
@@ -112,7 +112,7 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
                 <th scope="col" className="py-1 pr-3">Date &amp; time</th>
                 <th scope="col" className="py-1 pr-3">Visit</th>
                 <th scope="col" className="py-1 pr-3">Payment details</th>
-                <th scope="col" className="py-1 text-right">Paid</th>
+                <th scope="col" className="py-1 text-right">Collected</th>
               </tr>
             </thead>
             <tbody>
