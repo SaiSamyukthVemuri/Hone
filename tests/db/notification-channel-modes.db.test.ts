@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminQuery, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { randomUUID } from "node:crypto";
+import { adminQuery, asRole, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
 let studio: SeededStudio;
 
@@ -66,5 +67,61 @@ describe("0512 notification channel modes", () => {
       { column_name: "sms_reminder_24h_fallback_due_at", data_type: "timestamp with time zone", is_nullable: "YES", column_default: null },
       { column_name: "sms_reminder_2h_fallback_due_at", data_type: "timestamp with time zone", is_nullable: "YES", column_default: null },
     ]);
+  });
+
+  describe("mark_reminder_email_fallback_due", () => {
+    let slot = 0;
+    const seedAppointment = async (status = "confirmed") => {
+      const id = randomUUID();
+      slot += 2;
+      await adminQuery(
+        `insert into public.appointments (id, studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, status, cancellation_token_hash)
+         values ($1,$2,$3,$4, now() + make_interval(days => 1, hours => $6), now() + make_interval(days => 1, hours => $6 + 1), 60, $5, encode(sha256(gen_random_uuid()::text::bytea), 'hex'))`,
+        [id, studio.studioId, studio.practitionerId, studio.clientId, status, slot],
+      );
+      return id;
+    };
+    const mark = (id: string, kind: string) =>
+      asRole("service_role", (q) => q(`select public.mark_reminder_email_fallback_due($1,$2) as marked`, [id, kind])).then((r) => r.rows[0].marked);
+    const markTwiceThenRead = (id: string, kinds: string[]) =>
+      asRole("service_role", async (q) => {
+        const marked: boolean[] = [];
+        const stamps: Array<{ d24: string | null; d2: string | null }> = [];
+        for (const k of kinds) {
+          marked.push((await q(`select public.mark_reminder_email_fallback_due($1,$2) as marked`, [id, k])).rows[0].marked);
+          stamps.push((await q(`select sms_reminder_24h_fallback_due_at::text as d24, sms_reminder_2h_fallback_due_at::text as d2 from public.appointments where id=$1`, [id])).rows[0]);
+        }
+        return { marked, stamps };
+      });
+    const due = async (id: string) =>
+      (await adminQuery(`select sms_reminder_24h_fallback_due_at as d24, sms_reminder_2h_fallback_due_at as d2 from public.appointments where id=$1`, [id])).rows[0];
+
+    it("is callable by the service role only", async () => {
+      const id = await seedAppointment();
+      await expect(asRole("anon", (q) => q(`select public.mark_reminder_email_fallback_due($1,'24h')`, [id]))).rejects.toMatchObject({ code: "42501" });
+      await expect(asUser(studio.userId, (q) => q(`select public.mark_reminder_email_fallback_due($1,'24h')`, [id]))).rejects.toMatchObject({ code: "42501" });
+    });
+
+    it("stamps nothing while the studio has not chosen the fallback", async () => {
+      const id = await seedAppointment();
+      expect(await mark(id, "24h")).toBe(false);
+      expect(await due(id)).toEqual({ d24: null, d2: null });
+    });
+
+    it("stamps once, only the asked timing, only for a confirmed appointment", async () => {
+      await adminQuery(
+        `update public.studios set send_24h_reminders = true, send_24h_sms_reminders = true, reminder_24h_email_fallback = true where id=$1`,
+        [studio.studioId],
+      );
+      const id = await seedAppointment();
+      const { marked, stamps } = await markTwiceThenRead(id, ["24h", "24h", "2h", "1h"]);
+      expect(marked).toEqual([true, false, false, false]);
+      expect(stamps[0]!.d24).not.toBeNull();
+      expect(stamps[0]!.d2).toBeNull();
+      expect(stamps[3]).toEqual(stamps[0]);
+      const cancelled = await seedAppointment("cancelled");
+      expect(await mark(cancelled, "24h")).toBe(false);
+      await adminQuery(`update public.studios set reminder_24h_email_fallback = false where id=$1`, [studio.studioId]);
+    });
   });
 });
