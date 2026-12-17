@@ -159,3 +159,20 @@ describe("PD-P17-02: the transaction-date export reads money by when it was reco
     expect(rowsOf(await loadBasis(recording(money()).client, "2026-11-01", "2026-11-30", "visit"))).toEqual([["2026-11-20", "Payment", 10000], ["2026-11-20", "Refund", -3000]]);
   });
 });
+
+describe("PD-P17-02: a refund is dated when it was confirmed, not when it was asked for", () => {
+  it("requested 30 Nov, confirmed 2 Dec: the refund is in December by transaction date", async () => {
+    const NOV_APPT = "00000000-0000-4000-8000-0000000000bb";
+    const data: Record<string, Result> = {
+      appointments: ok([{ id: NOV_APPT, client_id: CLIENT, starts_at: "2026-11-20T15:00:00+00:00", status: "completed", practitioner_id: null, service_id: "s1", duration_minutes: 60 }]),
+      visit_external_payments: ok([{ id: "ext-2", appointment_id: NOV_APPT, method: "paid_cash", amount_cents: 10000, currency: "usd", state: "confirmed", recorded_at: "2026-11-20T16:05:00+00:00", confirmed_at: "2026-11-20T16:05:00+00:00" }]),
+      payment_refunds: ok([{ id: "rf-2", stripe_refund_id: null, external_payment_id: "ext-2", appointment_id: NOV_APPT, attempt_id: null, amount_cents: 3000, currency: "usd", status: "succeeded", legacy: false, kind: "payment_reversal", requested_at: "2026-11-30T18:00:00+00:00", confirmed_at: "2026-12-02T18:00:00+00:00" }]),
+      clients: ok([{ id: CLIENT, name: "Ada Lovelace", preferred_name: "Ada" }]),
+      services: ok([{ id: "s1", name: "Electrolysis" }]),
+    };
+    const { loadQuickbooksExport } = await import("@/lib/finance/quickbooks-read");
+    const r = await loadQuickbooksExport({ role: "owner" }, toronto, "usd", "2026-12-01", "2026-12-31", recording(data).client, { dateBasis: "transaction" });
+    if (!(r.access === "granted" && r.ok)) throw new Error(JSON.stringify(r));
+    expect(r.rows.map((x) => [x.localDate, x.type, x.cents])).toEqual([["2026-12-02", "Refund", -3000]]);
+  });
+});
