@@ -336,6 +336,34 @@ describe("QA-P5-01: what the extension does on a day it reaches a booking", () =
     expect(await occurrence(ruleId, day)).toBeNull();
   });
 
+  it("with practitioner calendars on, reports a studio-wide break shortened around one practitioner's booking", async () => {
+    // Every practitioner's copy of a studio-wide break is rebuilt from the one occurrence range, so one
+    // practitioner's booking cannot clip only their copy. The opened slice for the others is reported.
+    const second = randomUUID();
+    await adminQuery(
+      `insert into public.practitioners (id, studio_id, display_name, email, role, active)
+       values ($1,$2,'Second','second-${randomUUID().slice(0, 8)}@harness.local','practitioner',true)`,
+      [second, S.studioId],
+    );
+    await adminQuery(
+      `update public.studios set practitioner_capacity_enabled = true, practitioner_capacity_booking_enabled = true where id = $1`,
+      [S.studioId],
+    );
+    const day = await tuesdayOnOrAfter(await plusDays(await todayLocal(), 390));
+    await bookAt(day, "11:30", 60);
+    const ruleId = await lunch();
+    expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "shortened_shared" }]);
+    expect(await occurrence(ruleId, day)).toEqual({ s: "12:30", e: "13:00" });
+    const copies = await adminQuery(
+      `select r.resource_key, to_char(r.starts_at at time zone $3,'HH24:MI') s
+         from public.studio_calendar_reservations r
+         join public.studio_recurring_break_occurrences o on r.source_kind='recurring_break_occurrence' and r.source_id=o.id
+        where o.rule_id=$1 and o.occurrence_date=$2::date order by r.resource_key`,
+      [ruleId, day, TZ],
+    );
+    expect(copies.rows.map((r) => r.s)).toEqual(["12:30", "12:30"]);
+  });
+
   it("refuses a closure today once today's break has begun (begun breaks are history)", async () => {
     const ruleId = await lunch();
     const today = await todayLocal();

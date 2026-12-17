@@ -54,7 +54,10 @@ describe("recurring-break cron extension", () => {
         { skipped_on: "2028-01-04", outcome: "shortened" },
         { skipped_on: "2028-01-05", outcome: "skipped" },
       ],
-      r2: [{ skipped_on: "2028-01-06", outcome: "covered" }],
+      r2: [
+        { skipped_on: "2028-01-06", outcome: "covered" },
+        { skipped_on: "2028-01-07", outcome: "shortened_shared" },
+      ],
     };
     let n = 0;
     state.rpc = () => ({ data: answers[["r1", "r2"][n++]], error: null });
@@ -66,14 +69,19 @@ describe("recurring-break cron extension", () => {
       succeeded: 2,
       shortened_occurrences: 1,
       covered_occurrences: 1,
-      skipped_occurrences: 1,
+      skipped_occurrences: 2,
       failures: [],
     });
     expect(logs.text()).toContain('"event":"recurring_break_occurrences_skipped"');
     expect(state.alerts).toEqual([
       expect.objectContaining({
         event: "recurring_break_occurrences_skipped",
-        safeDetails: expect.objectContaining({ skipped: [{ rule_id: "r1", studio_id: "s1", date: "2028-01-05" }] }),
+        safeDetails: expect.objectContaining({
+          skipped: [
+            { rule_id: "r1", studio_id: "s1", date: "2028-01-05", outcome: "skipped" },
+            { rule_id: "r2", studio_id: "s2", date: "2028-01-07", outcome: "shortened_shared" },
+          ],
+        }),
       }),
     ]);
   });
