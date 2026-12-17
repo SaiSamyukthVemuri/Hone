@@ -81,6 +81,14 @@ for (const vp of VIEWPORTS) {
           { lot: "SYN-CUR", itemId: current },
           { lot: "SYN-CUR", itemId: current },
         ]);
+        const saved = await sql<{ mode: string | null; primary_area: string | null; probe_key: string | null }>(
+          `select mode, primary_area, probe_key from public.session_blocks where session_id = $1 and deleted_at is null order by sort_order, created_at`,
+          [sessionId],
+        );
+        expect(saved.map((r) => [r.mode, r.primary_area, r.probe_key])).toEqual([
+          ["thermo", "Chin", F4],
+          ["thermo", "Chin", F4],
+        ]);
       });
 
       await test.step("an ineligible lot is not selected: the reason and another lot are offered inline", async () => {

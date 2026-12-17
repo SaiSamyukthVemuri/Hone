@@ -841,7 +841,7 @@ export function BlockSetupForm({
         return;
       }
       railSend("reselect", block.id);
-      onCancel();
+      closeForm();
       return;
     }
     const result = resolveProbeReselect({
