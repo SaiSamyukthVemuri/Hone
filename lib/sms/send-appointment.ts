@@ -30,7 +30,7 @@ import {
   type ConsentGateInput,
 } from "./consent-gate";
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
-import { isSmsDestinationBlocked, noteSmsSendDestination, platformSmsSender } from "./destination-block";
+import { isSmsDestinationBlocked, noteSmsSendDestination, platformSmsSender, smsSendingNumber, type SmsSenderIdentity } from "./destination-block";
 
 type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
 
@@ -361,6 +361,8 @@ async function sendReminder(
   smsType: "reminder_24h" | "reminder_2h",
   args: SendReminderInput,
 ): Promise<ReminderSmsResult> {
+  const sender = platformSmsSender();
+  if (!smsSendingNumber(sender)) return { ok: false, skipped: true, reason: "sender_unverifiable" };
   const gate = passesConsentGate({
     studio: args.studio,
     client: args.client,
@@ -380,7 +382,7 @@ async function sendReminder(
     return { ok: false, skipped: true, reason: stopSkip };
   }
 
-  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to: gate.normalizedPhone, sender: platformSmsSender() })) {
+  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to: gate.normalizedPhone, sender })) {
     return { ok: false, skipped: true, reason: "destination_blocked" };
   }
 
@@ -414,6 +416,7 @@ async function sendReminder(
     intakeLinkIncluded = Boolean(args.intakeUrl) && body.includes(args.intakeUrl as string);
     attempt = await sendWithLedgerRow({
       admin: args.admin,
+      sender,
       studioId: args.studio.id,
       appointmentId: args.appointmentId,
       smsType,
@@ -547,6 +550,7 @@ async function sendWithLedgerRow(args: {
   body: string;
   budget?: LedgerBudget;
   mayDispatch?: (nowMs: number) => boolean;
+  sender: SmsSenderIdentity;
 }): Promise<LedgeredAttempt> {
   const messageId = await boundedLedgerStep(
     "begin",
@@ -559,7 +563,7 @@ async function sendWithLedgerRow(args: {
     null,
     args.budget,
   );
-  if (messageId) await noteSmsSendDestination(args.admin, { messageId, to: args.to, sender: platformSmsSender() });
+  if (messageId) await noteSmsSendDestination(args.admin, { messageId, to: args.to, sender: args.sender });
   if (args.mayDispatch && !args.mayDispatch(Date.now())) {
     return { result: { ok: false, error: SMS_QUIET_HOURS_DEFERRED, retryable: true, attempt: "none" }, messageId };
   }
@@ -599,6 +603,8 @@ type SendOneArgs = {
 };
 
 async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
+  const sender = platformSmsSender();
+  if (!smsSendingNumber(sender)) return { ok: false, skipped: true, reason: "sender_unverifiable" };
   const gate = passesConsentGate({
     studio: args.studio,
     client: args.client,
@@ -618,7 +624,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     return { ok: false, skipped: true, reason: stopSkip };
   }
 
-  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to: gate.normalizedPhone, sender: platformSmsSender() })) {
+  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to: gate.normalizedPhone, sender })) {
     return { ok: false, skipped: true, reason: "destination_blocked" };
   }
 
@@ -640,6 +646,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     const to = args.to(gate.normalizedPhone);
     attempt = await sendWithLedgerRow({
       admin: args.admin,
+      sender,
       studioId: args.studio.id,
       appointmentId: args.appointmentId,
       smsType: args.smsType,

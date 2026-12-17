@@ -9,7 +9,7 @@ import {
   smsStatusCallbackUrl,
   type SmsSkipReason,
 } from "@/lib/sms/delivery-ledger";
-import { isSmsDestinationBlocked, noteSmsSendDestination, platformSmsSender } from "@/lib/sms/destination-block";
+import { isSmsDestinationBlocked, noteSmsSendDestination, platformSmsSender, smsSendingNumber } from "@/lib/sms/destination-block";
 import { prospectMayReceiveSms } from "@/lib/waitlist/prospect-sms-consent";
 import {
   lookupPhoneWideSuppression,
@@ -65,6 +65,13 @@ export async function sendWaitlistInvitationSms(args: {
     return { state: "not_claimed", reason: claim.result };
   }
 
+  const sender = platformSmsSender();
+  if (!smsSendingNumber(sender)) {
+    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: "sender_unverifiable" });
+    log({ outcome: "skipped", reason: "sender_unverifiable" });
+    return { state: "skipped", reason: "sender_unverifiable" };
+  }
+
   const skip =
     eligibilitySkip(claim.target) ??
     (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null);
@@ -92,7 +99,7 @@ export async function sendWaitlistInvitationSms(args: {
   }
 
   const to = normalizePhoneForSms(phone) as string;
-  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to, sender: platformSmsSender() })) {
+  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to, sender })) {
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: "destination_blocked" });
     log({ outcome: "skipped", reason: "destination_blocked" });
     return { state: "skipped", reason: "destination_blocked" };
@@ -104,7 +111,7 @@ export async function sendWaitlistInvitationSms(args: {
     expiresAtLabel: invitationExpiryLabel(new Date(claim.target.expiresAt), args.studio.timezone),
   });
   const statusCallbackUrl = smsStatusCallbackUrl(claim.messageId);
-  await noteSmsSendDestination(args.admin, { messageId: claim.messageId, to, sender: platformSmsSender() });
+  await noteSmsSendDestination(args.admin, { messageId: claim.messageId, to, sender });
 
   let result: SendSmsResult = await sendSmsSafely({ to, body, statusCallbackUrl });
   if (!result.ok && result.attempt === "refused" && result.retryable) {

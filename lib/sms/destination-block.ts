@@ -5,42 +5,32 @@ import { normalizePhoneForSms } from "./twilio";
 
 export const US_CARRIER_BLOCK_ERROR_CODE = 30034;
 
-const MESSAGING_SERVICE_SID_RE = /^MG[0-9a-fA-F]{32}$/;
 const CHECK_BOUND_MS = 1_000;
+const NANP_TOLL_FREE = /^\+1(800|833|844|855|866|877|888)[2-9][0-9]{6}$/;
 
-function senderKeyFrom(messagingServiceSid: unknown, fromNumber: unknown): string | null {
-  if (typeof messagingServiceSid === "string" && messagingServiceSid.length > 0) {
-    return MESSAGING_SERVICE_SID_RE.test(messagingServiceSid) ? messagingServiceSid : null;
-  }
-  if (typeof fromNumber === "string" && fromNumber.length > 0) {
-    return normalizePhoneForSms(fromNumber);
-  }
-  return null;
+export type SmsSenderIdentity = { messagingServiceSid: string | null; senderE164: string | null };
+
+// Security: the number the text leaves from, or null; a Messaging Service alone says nothing about it.
+export function smsSendingNumber(sender: SmsSenderIdentity): string | null {
+  return normalizePhoneForSms(sender.senderE164);
 }
 
-export type SmsSenderIdentity = { messagingServiceSid: string | null; from: string | null };
-
-// Constraint: same sender precedence as sendSmsSafely, or a block would never match the sender that was used.
-export function smsSenderKey(sender: SmsSenderIdentity): string | null {
-  return senderKeyFrom(sender.messagingServiceSid, sender.from);
-}
-
-// Constraint: only for a send that leaves from the platform sender; a studio's own sender must be passed instead.
+// Constraint: sendSmsSafely sends a Messaging Service with no From, so its number is unknown: fail closed.
 export function platformSmsSender(env: NodeJS.ProcessEnv = process.env): SmsSenderIdentity {
-  return { messagingServiceSid: env.TWILIO_MESSAGING_SERVICE_SID ?? null, from: env.TWILIO_FROM_NUMBER ?? null };
+  const messagingServiceSid = env.TWILIO_MESSAGING_SERVICE_SID?.trim() || null;
+  return { messagingServiceSid, senderE164: messagingServiceSid ? null : normalizePhoneForSms(env.TWILIO_FROM_NUMBER ?? null) };
 }
 
-// Constraint: a Messaging Service counts as Canadian, because its numbers are not in config.
-function smsSenderIsUs(sender: SmsSenderIdentity): boolean {
-  if (sender.messagingServiceSid) return false;
-  const from = normalizePhoneForSms(sender.from);
-  return from !== null && isUsSmsNumber(from);
+function smsSenderReachesUs(number: string): boolean {
+  return isUsSmsNumber(number) || NANP_TOLL_FREE.test(number);
 }
 
 // Constraint: US carriers block a Canadian sender's text to a US number (30034), and it is still billed.
 export function isUsDestinationFromCanadianSender(to: string, sender: SmsSenderIdentity): boolean {
   const destination = normalizePhoneForSms(to);
-  return destination !== null && isUsSmsNumber(destination) && !smsSenderIsUs(sender);
+  if (destination === null || !isUsSmsNumber(destination)) return false;
+  const number = smsSendingNumber(sender);
+  return number === null || !smsSenderReachesUs(number);
 }
 
 function isMissingObject(error: { code?: unknown } | null | undefined): boolean {
@@ -79,9 +69,9 @@ export async function isSmsDestinationBlocked(
   admin: SupabaseClient,
   input: { studioId: string; to: string; sender: SmsSenderIdentity },
 ): Promise<boolean> {
+  const senderKey = smsSendingNumber(input.sender);
+  if (!senderKey) return true;
   if (isUsDestinationFromCanadianSender(input.to, input.sender)) return true;
-  const senderKey = smsSenderKey(input.sender);
-  if (!senderKey) return false;
   const answer = await boundedRpc(() =>
     admin.rpc("sms_destination_blocked", {
       p_studio_id: input.studioId,
@@ -101,7 +91,7 @@ export async function noteSmsSendDestination(
   admin: SupabaseClient,
   input: { messageId: string; to: string; sender: SmsSenderIdentity },
 ): Promise<void> {
-  const senderKey = smsSenderKey(input.sender);
+  const senderKey = smsSendingNumber(input.sender);
   if (!senderKey) return;
   const answer = await boundedRpc(() =>
     admin.rpc("note_sms_send_destination", {
