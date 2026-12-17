@@ -66,7 +66,6 @@ import {
   type SetupSubmissionGroup,
 } from "@/lib/machines/machine-queries";
 import {
-  resolveSelection,
   selectDevice,
   selectableDevices,
   type SelectionScope,
@@ -81,10 +80,7 @@ import {
   ScopeMismatchError,
   type PersistenceCapability,
 } from "@/lib/machines/selection-store";
-import {
-  inventoryUnavailable,
-  listStudioDevices,
-} from "@/lib/machines/studio-devices";
+import { listStudioDevices } from "@/lib/machines/studio-devices";
 import { xcellRegistrationState } from "@/lib/machines/xcell-registration-gate";
 import { readChartingRollout, ROLLOUT_UNAVAILABLE_MESSAGE, xcellRouteDecision } from "@/lib/rollouts/charting-rollout";
 import { listStudioMachines, machinesByIds, recordBlockMachineIdentity } from "@/lib/machines/machine-queries";
@@ -187,48 +183,10 @@ export async function loadMachineSetupContext(input: {
   const inventory = await listStudioDevices(db, scope.studioId);
   const catalogue = await offeredCatalogue(db, scope.studioId, inventory.devices.map((d) => d.profileId));
 
-  let remembered: MachineSetupContext["remembered"] = null;
-  let rememberedUnavailable: MachineSetupContext["rememberedUnavailable"] = null;
-  let persistence = DATABASE_PERSISTENCE;
-  let rememberedReadFailed = false;
-  try {
-    if (inventoryUnavailable(inventory)) {
-      const stored = await store(db).read(scope);
-      if (stored) {
-        rememberedUnavailable = {
-          deviceId: stored.deviceId,
-          reason:
-            "Your machines could not be read just now, so the one remembered for you could not be confirmed. Nothing is selected - try again before charting.",
-        };
-      }
-    } else {
-      const resolved = await resolveSelection(
-        scope,
-        inventory.devices,
-        store(db),
-        catalogue,
-      );
-      if (resolved.state === "ready") {
-        remembered = {
-          deviceId: resolved.device.deviceId,
-          modeKey: resolved.mode?.key ?? null,
-        };
-      } else if (resolved.state === "unavailable") {
-        rememberedUnavailable = {
-          deviceId: resolved.deviceId,
-          reason: resolved.reason,
-        };
-      } else if (resolved.state === "not-verified") {
-        rememberedUnavailable = {
-          deviceId: resolved.device.deviceId,
-          reason: resolved.reason,
-        };
-      }
-    }
-  } catch {
-    persistence = NO_PERSISTENCE;
-    rememberedReadFailed = true;
-  }
+  // Constraint: a practitioner's last pick is never a default (Sam, 17 Dec); only one she sets on purpose would be.
+  const remembered: MachineSetupContext["remembered"] = null;
+  const rememberedUnavailable: MachineSetupContext["rememberedUnavailable"] = null;
+  const persistence = DATABASE_PERSISTENCE;
 
   const prior = await latestRecordedSetup(
     db,
@@ -241,13 +199,7 @@ export async function loadMachineSetupContext(input: {
 
   const suggestedMachine = suggestMachineFromPriorSetup({
     scope,
-    remembered: rememberedReadFailed
-      ? "not-verified"
-      : remembered === null && rememberedUnavailable === null
-        ? "none"
-        : remembered === null
-          ? "unavailable"
-          : "selected",
+    remembered: "none",
     priorDeviceIds: priorSetup.map((r) => r.deviceId),
     devices: inventory.devices,
     catalogue,
@@ -357,24 +309,12 @@ export async function loadMachineSetupContext(input: {
   const needNames = [
     ...priorSetup.map((r) => r.deviceId),
     ...recordedSetup.map((r) => r.deviceId),
-    ...(rememberedUnavailable ? [rememberedUnavailable.deviceId] : []),
   ].filter((id): id is string => typeof id === "string" && id.length > 0);
 
   if (needNames.length > 0) {
     const named = await machinesByIds(db, scope.studioId, needNames);
     if (named.ok) {
       for (const m of named.value) unitNames[m.deviceId] = m.displayName;
-      if (rememberedUnavailable) {
-        const stored = named.value.find(
-          (m) => m.deviceId === rememberedUnavailable!.deviceId,
-        );
-        if (stored?.retiredAt) {
-          rememberedUnavailable = {
-            deviceId: stored.deviceId,
-            reason: `${stored.displayName} was taken out of service. Choose a replacement - nothing is selected for you.`,
-          };
-        }
-      }
     }
   }
 

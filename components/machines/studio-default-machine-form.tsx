@@ -40,7 +40,7 @@ export function StudioDefaultMachineForm({
   if (units.length === 0) {
     return (
       <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400" data-testid="studio-default-machine-none">
-        Register a machine to choose your studio default.
+        No machines are registered yet, so there is no default to choose.
       </p>
     );
   }

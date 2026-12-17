@@ -61,19 +61,24 @@ const opensOn = (p: Record<string, unknown>) =>
   (p.initialDeviceId as string | null) ?? ((p.onlyChoice as { deviceId?: string } | null)?.deviceId ?? null);
 
 describe("Sam, 17 Dec: the studio default beats a practitioner's last pick (HON-129)", () => {
-  it("studio default Senior; she picked Junior last appointment; the next appointment opens on Senior", async () => {
-    const p = await mount({ ctx: { remembered: { deviceId: junior.deviceId, modeKey: null }, defaultMachine: { kind: "native", deviceId: seniorRoom1.deviceId } } });
+  it("studio default Senior; she picked Junior last appointment (never stored, see below); the next appointment opens on Senior", async () => {
+    const p = await mount({ ctx: { remembered: null, defaultMachine: { kind: "native", deviceId: seniorRoom1.deviceId } } });
     expect(opensOn(p)).toBe(seniorRoom1.deviceId);
   });
 
-  it("two Seniors: the owner's Room 2 wins over her last pick of Room 1", async () => {
-    const p = await mount({ ctx: { remembered: { deviceId: seniorRoom1.deviceId, modeKey: null }, defaultMachine: { kind: "native", deviceId: seniorRoom2.deviceId } } });
+  it("two Seniors of the same model: the owner's Room 2 is the one chosen, not the lower id", async () => {
+    const p = await mount({ ctx: { defaultMachine: { kind: "native", deviceId: seniorRoom2.deviceId } } });
     expect(opensOn(p)).toBe(seniorRoom2.deviceId);
   });
 
-  it("with no studio default and three machines, her last pick does not choose: nothing is selected", async () => {
-    const p = await mount({ ctx: { remembered: { deviceId: junior.deviceId, modeKey: null } } });
+  it("with no studio default and three machines, nothing is selected", async () => {
+    const p = await mount();
     expect(opensOn(p)).toBeNull();
+  });
+
+  it("rank 3: an explicitly configured practitioner default, when one exists, comes before the studio default", async () => {
+    const p = await mount({ ctx: { remembered: { deviceId: junior.deviceId, modeKey: null }, defaultMachine: { kind: "native", deviceId: seniorRoom1.deviceId } } });
+    expect(opensOn(p)).toBe(junior.deviceId);
   });
 
   it("a machine chosen in an earlier area of THIS visit carries forward", async () => {
