@@ -77,6 +77,11 @@ describe("email template editor actions", () => {
     expect(await saveBrandingAction({ expectedRevision: 3, branding: { logoUrl: "https://evil.example/x.png" } })).toEqual({ ok: false, reason: "invalid" });
   });
 
+  it("returns the revision the branding save produced, so the editor's next save is not refused as stale", async () => {
+    db.rpc.mockResolvedValue({ data: { studio_id: "s-1", revision: 7 }, error: null });
+    expect(await saveBrandingAction({ expectedRevision: 6, branding: { designKey: "minimal" } })).toEqual({ ok: true, revision: 7 });
+  });
+
   it("while a branding draft exists, saving keeps the draft's logo, not the published one", async () => {
     db.maybeSingle.mockResolvedValue({ data: { logo_path: "studio/x/published-logo-0001.png", draft_settings: {}, draft_logo_path: null }, error: null });
     await saveBrandingAction({ expectedRevision: 4, branding: { designKey: "classic" } });
