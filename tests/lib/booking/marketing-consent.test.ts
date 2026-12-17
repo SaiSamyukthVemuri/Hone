@@ -80,9 +80,11 @@ describe("booking action — non-blocking consent capture (source)", () => {
     expect(consentIdx).toBeGreaterThan(insertIdx);
     expect(ACTION).toMatch(/buildBookingMarketingConsentRow\(\{/);
   });
-  it("is fire-and-forget + swallows failure so a booking never fails on consent", () => {
-    expect(ACTION).toMatch(/void \(async \(\) => \{[\s\S]*booking_tracking_consents/);
+  it("is awaited before the conversion dispatch and swallows failure, so a booking never fails on consent", () => {
+    // Behaviour (order, failure, booking still succeeds): tests/app/book/conversion-waits-for-consent.test.ts
+    expect(ACTION).toMatch(/const consentSaved = await postCommit\([\s\S]*booking_tracking_consents/);
     expect(ACTION).toMatch(/public_booking_marketing_consent_insert_failed/);
+    expect(ACTION).toMatch(/if \(consentSaved\) void dispatchBookingConversion\(\{/);
   });
 });
 describe("conversion dispatch is wired but gated (no browser pixel; inert by default)", () => {
