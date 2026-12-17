@@ -43,12 +43,13 @@ const ACCEPTED = [
   "Loyalty discount", "R\u00E9duction client", "\u5024\u5F15\u304D", "\u062E\u0635\u0645 \u0644\u0644\u0639\u0645\u064A\u0644",
   "\u5BA2\u6237\u6298\u6263", "\uACE0\uAC1D \uD560\uC778", "\u0917\u094D\u0930\u093E\u0939\u0915 \u091B\u0942\u091F",
   "Rabatt 10%", "50% promo", "10", "Promo \u2122 client", "Courtesy \u{1F468}\u200D\u{1F469}\u200D\u{1F467}",
+  "\u0661\u0660", "\u00BD", "\u2460", "\uFF11\uFF10", "\u0967\u0966", "\u{1D7CE}",
 ];
 
 // Where the database rule and the application rule (hasMeaningfulAdjustmentReason) disagree on a single character.
 // The database is LOOSER on Alphabetic combining marks (below) and on the circled and squared Latin letters, which
-// are Alphabetic symbols; the application refuses both. It is STRICTER on number characters outside ASCII 0-9:
-// pg_c_utf8 classifies [[:digit:]] as ASCII only, and those are not Alphabetic.
+// are Alphabetic symbols; the application refuses both. It is never STRICTER: the number characters pg_c_utf8 does not
+// class as Alphabetic or [[:digit:]] are listed in the helper.
 const ALPHABETIC_MARKS = [
   "0345", "0363-036F", "05B0-05BD", "05BF", "05C1-05C2", "05C4-05C5", "05C7", "0610-061A", "064B-0657", "0659-065F",
   "0670", "06D6-06DC", "06E1-06E4", "06E7-06E8", "06ED", "0711", "0730-073F", "07A6-07B0", "0816-0817", "081B-0823",
@@ -89,11 +90,17 @@ const expand = (ranges: string[]) => ranges.flatMap((r) => {
 describe("0523 helper: the same verdicts as the application on the reasons the application tests", () => {
   it("refuses the reasons the application refuses", async () => {
     const verdicts = await meaningful(REFUSED);
-    for (const t of REFUSED) expect(verdicts[t], JSON.stringify(t)).toBe(false);
+    for (const t of REFUSED) {
+      expect(hasMeaningfulAdjustmentReason(t), JSON.stringify(t)).toBe(false);
+      expect(verdicts[t], JSON.stringify(t)).toBe(false);
+    }
   });
-  it("accepts reasons in words in any script, a bare number, and symbols beside words", async () => {
+  it("accepts reasons in words in any script, a bare number in any script, and symbols beside words", async () => {
     const verdicts = await meaningful(ACCEPTED);
-    for (const t of ACCEPTED) expect(verdicts[t], JSON.stringify(t)).toBe(true);
+    for (const t of ACCEPTED) {
+      expect(hasMeaningfulAdjustmentReason(t), JSON.stringify(t)).toBe(true);
+      expect(verdicts[t], JSON.stringify(t)).toBe(true);
+    }
   });
   it("a null reason is null, so each command's own null check decides", async () => {
     const r = await adminQuery(`select public.adjustment_reason_is_meaningful(null) as m`);
@@ -102,7 +109,7 @@ describe("0523 helper: the same verdicts as the application on the reasons the a
 });
 
 describe("0523 helper: every assigned code point, compared with the application rule", () => {
-  it("disagrees only on the listed marks and circled letters (looser) and non-ASCII numbers (stricter)", { timeout: 120_000 }, async () => {
+  it("is never stricter, and looser only on the listed marks and circled letters", { timeout: 120_000 }, async () => {
     const looser: number[] = [];
     const stricter: number[] = [];
     const STEP = 0x10000;
@@ -121,11 +128,7 @@ describe("0523 helper: every assigned code point, compared with the application 
     const marks = looser.filter((i) => /\p{M}/u.test(String.fromCodePoint(i)));
     expect(marks).toEqual(expand(ALPHABETIC_MARKS));
     expect(looser.filter((i) => !/\p{M}/u.test(String.fromCodePoint(i)))).toEqual(expand(CIRCLED_LETTERS));
-    expect(stricter.length).toBeGreaterThan(0);
-    for (const i of stricter) {
-      const c = String.fromCodePoint(i);
-      expect(/\p{N}/u.test(c) && !/[0-9]/.test(c) && !/\p{Alphabetic}/u.test(c), i.toString(16)).toBe(true);
-    }
+    expect(stricter.map((i) => i.toString(16))).toEqual([]);
   });
 });
 

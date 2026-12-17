@@ -13,14 +13,16 @@
 -- are 0446's otherwise, guarded by md5 before and after the replace.
 --
 -- THE RULE. The helper removes the blank fillers U+2800, U+115F, U+1160, U+3164 and U+FFA0, then requires one character
--- that is Alphabetic or an ASCII digit, classified under the builtin pg_c_utf8 collation so the answer is Unicode-aware
--- and does not depend on the database's ctype. pg_c_utf8 is PostgreSQL 17's builtin C.UTF-8 collation; production runs
--- PostgreSQL 17.6.1.121 (docs/production/migration-ledger.md, the apply record that names the production project), and
--- the local image is 17.6.1.131. Known differences from the application rule, pinned by
--- tests/db/adjustment-reason-meaningful-0523.db.test.ts:
---   * looser: a reason made only of Alphabetic marks or Alphabetic symbols (e.g. a bare U+093E, a circled letter);
---   * stricter: a reason made only of non-ASCII number characters (e.g. Arabic-Indic digits, "½", "①"). Any letter
---     or ASCII digit beside them passes.
+-- that is Alphabetic, an ASCII digit, or one of the listed number characters, classified under the builtin pg_c_utf8
+-- collation so the answer is Unicode-aware and does not depend on the database's ctype. pg_c_utf8 treats [[:digit:]]
+-- as ASCII only, so the number characters the application accepts (Unicode General_Category N that are not Alphabetic:
+-- Arabic-Indic digits, "½", "①" and the rest) are listed as explicit ranges, generated from the same Unicode data
+-- the application uses; the database is never stricter than the application. pg_c_utf8 is PostgreSQL 17's builtin
+-- C.UTF-8 collation; production runs PostgreSQL 17.6.1.121 (docs/production/migration-ledger.md, the apply record
+-- that names the production project), and the local image is 17.6.1.131.
+-- The one known difference from the application rule, pinned by tests/db/adjustment-reason-meaningful-0523.db.test.ts,
+-- is LOOSER: a reason made only of Alphabetic combining marks or Alphabetic symbols (e.g. a bare U+093E, a circled
+-- letter) passes here and is refused by the application.
 --
 -- NO TABLE CONSTRAINT, NO BACKFILL. visit_bill_supersede (price reduction, refund restore) and the
 -- preserve_settlement_fee_adjustment trigger (settlement correction) copy an existing row's reason into a new row. A
@@ -50,7 +52,21 @@ $$;
 create function public.adjustment_reason_is_meaningful(p_reason text) returns boolean
 language sql immutable parallel safe set search_path = pg_catalog, pg_temp
 as $$
-  select translate(p_reason, U&'\2800\115F\1160\3164\FFA0', '') collate pg_catalog.pg_c_utf8 ~ '[[:alpha:]0-9]'
+  select translate(p_reason, U&'\2800\115F\1160\3164\FFA0', '') collate pg_catalog.pg_c_utf8 ~ (
+    '[[:alpha:]0-9' ||
+    U&'\00B2-\00B3\00B9\00BC-\00BE\0660-\0669\06F0-\06F9\07C0-\07C9\0966-\096F\09E6-\09EF\09F4-\09F9\0A66-\0A6F\0AE6-\0AEF\0B66-\0B6F' ||
+    U&'\0B72-\0B77\0BE6-\0BF2\0C66-\0C6F\0C78-\0C7E\0CE6-\0CEF\0D58-\0D5E\0D66-\0D78\0DE6-\0DEF\0E50-\0E59\0ED0-\0ED9\0F20-\0F33\1040-\1049' ||
+    U&'\1090-\1099\1369-\137C\17E0-\17E9\17F0-\17F9\1810-\1819\1946-\194F\19D0-\19DA\1A80-\1A89\1A90-\1A99\1B50-\1B59\1BB0-\1BB9\1C40-\1C49' ||
+    U&'\1C50-\1C59\2070\2074-\2079\2080-\2089\2150-\215F\2189\2460-\249B\24EA-\24FF\2776-\2793\2CFD\3192-\3195\3220-\3229' ||
+    U&'\3248-\324F\3251-\325F\3280-\3289\32B1-\32BF\A620-\A629\A830-\A835\A8D0-\A8D9\A900-\A909\A9D0-\A9D9\A9F0-\A9F9\AA50-\AA59\ABF0-\ABF9' ||
+    U&'\FF10-\FF19\+010107-\+010133\+010175-\+010178\+01018A-\+01018B\+0102E1-\+0102FB\+010320-\+010323\+0104A0-\+0104A9\+010858-\+01085F\+010879-\+01087F\+0108A7-\+0108AF\+0108FB-\+0108FF\+010916-\+01091B' ||
+    U&'\+0109BC-\+0109BD\+0109C0-\+0109CF\+0109D2-\+0109FF\+010A40-\+010A48\+010A7D-\+010A7E\+010A9D-\+010A9F\+010AEB-\+010AEF\+010B58-\+010B5F\+010B78-\+010B7F\+010BA9-\+010BAF\+010CFA-\+010CFF\+010D30-\+010D39' ||
+    U&'\+010D40-\+010D49\+010E60-\+010E7E\+010F1D-\+010F26\+010F51-\+010F54\+010FC5-\+010FCB\+011052-\+01106F\+0110F0-\+0110F9\+011136-\+01113F\+0111D0-\+0111D9\+0111E1-\+0111F4\+0112F0-\+0112F9\+011450-\+011459' ||
+    U&'\+0114D0-\+0114D9\+011650-\+011659\+0116C0-\+0116C9\+0116D0-\+0116E3\+011730-\+01173B\+0118E0-\+0118F2\+011950-\+011959\+011BF0-\+011BF9\+011C50-\+011C6C\+011D50-\+011D59\+011DA0-\+011DA9\+011DE0-\+011DE9' ||
+    U&'\+011F50-\+011F59\+011FC0-\+011FD4\+016130-\+016139\+016A60-\+016A69\+016AC0-\+016AC9\+016B50-\+016B59\+016B5B-\+016B61\+016D70-\+016D79\+016E80-\+016E96\+01CCF0-\+01CCF9\+01D2C0-\+01D2D3\+01D2E0-\+01D2F3' ||
+    U&'\+01D360-\+01D378\+01D7CE-\+01D7FF\+01E140-\+01E149\+01E2F0-\+01E2F9\+01E4F0-\+01E4F9\+01E5F1-\+01E5FA\+01E8C7-\+01E8CF\+01E950-\+01E959\+01EC71-\+01ECAB\+01ECAD-\+01ECAF\+01ECB1-\+01ECB4\+01ED01-\+01ED2D' ||
+    U&'\+01ED2F-\+01ED3D\+01F100-\+01F10C\+01FBF0-\+01FBF9' ||
+    ']')
 $$;
 
 revoke all privileges on function public.adjustment_reason_is_meaningful(text) from public;
@@ -262,7 +278,7 @@ grant execute on function public.ensure_visit_bill(uuid, uuid, integer, text, bo
 grant execute on function public.record_adjusted_appointment_settlement(uuid, uuid, text, integer, text, boolean, integer, integer, text) to authenticated;
 
 comment on function public.adjustment_reason_is_meaningful(text) is
-  '0523 (QA-P23-01). True when the reason, without the blank fillers U+2800, U+115F, U+1160, U+3164 and U+FFA0, has an Alphabetic character or an ASCII digit under pg_c_utf8. Called only by ensure_visit_bill and record_adjusted_appointment_settlement. Granted to nobody.';
+  '0523 (QA-P23-01). True when the reason, without the blank fillers U+2800, U+115F, U+1160, U+3164 and U+FFA0, has an Alphabetic character, an ASCII digit or a Unicode number character under pg_c_utf8. Called only by ensure_visit_bill and record_adjusted_appointment_settlement. Granted to nobody.';
 
 do $$
 begin
