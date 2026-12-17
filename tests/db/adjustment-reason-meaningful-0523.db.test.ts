@@ -46,47 +46,6 @@ const ACCEPTED = [
   "\u0661\u0660", "\u00BD", "\u2460", "\uFF11\uFF10", "\u0967\u0966", "\u{1D7CE}",
 ];
 
-// Where the database rule and the application rule (hasMeaningfulAdjustmentReason) disagree on a single character.
-// The database is LOOSER on Alphabetic combining marks (below) and on the circled and squared Latin letters, which
-// are Alphabetic symbols; the application refuses both. It is never STRICTER: the number characters pg_c_utf8 does not
-// class as Alphabetic or [[:digit:]] are listed in the helper.
-const ALPHABETIC_MARKS = [
-  "0345", "0363-036F", "05B0-05BD", "05BF", "05C1-05C2", "05C4-05C5", "05C7", "0610-061A", "064B-0657", "0659-065F",
-  "0670", "06D6-06DC", "06E1-06E4", "06E7-06E8", "06ED", "0711", "0730-073F", "07A6-07B0", "0816-0817", "081B-0823",
-  "0825-0827", "0829-082C", "0897", "08D4-08DF", "08E3-08E9", "08F0-0903", "093A-093B", "093E-094C", "094E-094F",
-  "0955-0957", "0962-0963", "0981-0983", "09BE-09C4", "09C7-09C8", "09CB-09CC", "09D7", "09E2-09E3", "0A01-0A03",
-  "0A3E-0A42", "0A47-0A48", "0A4B-0A4C", "0A51", "0A70-0A71", "0A75", "0A81-0A83", "0ABE-0AC5", "0AC7-0AC9",
-  "0ACB-0ACC", "0AE2-0AE3", "0AFA-0AFC", "0B01-0B03", "0B3E-0B44", "0B47-0B48", "0B4B-0B4C", "0B56-0B57",
-  "0B62-0B63", "0B82", "0BBE-0BC2", "0BC6-0BC8", "0BCA-0BCC", "0BD7", "0C00-0C04", "0C3E-0C44", "0C46-0C48",
-  "0C4A-0C4C", "0C55-0C56", "0C62-0C63", "0C81-0C83", "0CBE-0CC4", "0CC6-0CC8", "0CCA-0CCC", "0CD5-0CD6",
-  "0CE2-0CE3", "0CF3", "0D00-0D03", "0D3E-0D44", "0D46-0D48", "0D4A-0D4C", "0D57", "0D62-0D63", "0D81-0D83",
-  "0DCF-0DD4", "0DD6", "0DD8-0DDF", "0DF2-0DF3", "0E31", "0E34-0E3A", "0E4D", "0EB1", "0EB4-0EB9", "0EBB-0EBC",
-  "0ECD", "0F71-0F83", "0F8D-0F97", "0F99-0FBC", "102B-1036", "1038", "103B-103E", "1056-1059", "105E-1060",
-  "1062-1064", "1067-106D", "1071-1074", "1082-108D", "108F", "109A-109D", "1712-1713", "1732-1733", "1752-1753",
-  "1772-1773", "17B6-17C8", "1885-1886", "18A9", "1920-192B", "1930-1938", "1A17-1A1B", "1A55-1A5E", "1A61-1A74",
-  "1ABF-1AC0", "1ACC-1ACE", "1B00-1B04", "1B35-1B43", "1B80-1B82", "1BA1-1BA9", "1BAC-1BAD", "1BE7-1BF1",
-  "1C24-1C36", "1DD3-1DF4", "2DE0-2DFF", "A674-A67B", "A69E-A69F", "A802", "A80B", "A823-A827", "A880-A881",
-  "A8B4-A8C3", "A8C5", "A8FF", "A926-A92A", "A947-A952", "A980-A983", "A9B4-A9BF", "A9E5", "AA29-AA36", "AA43",
-  "AA4C-AA4D", "AA7B-AA7D", "AAB0", "AAB2-AAB4", "AAB7-AAB8", "AABE", "AAEB-AAEF", "AAF5", "ABE3-ABEA", "FB1E",
-  "10376-1037A", "10A01-10A03", "10A05-10A06", "10A0C-10A0F", "10D24-10D27", "10D69", "10EAB-10EAC", "10EFA-10EFC",
-  "11000-11002", "11038-11045", "11073-11074", "11080-11082", "110B0-110B8", "110C2", "11100-11102", "11127-11132",
-  "11145-11146", "11180-11182", "111B3-111BF", "111CE-111CF", "1122C-11234", "11237", "1123E", "11241",
-  "112DF-112E8", "11300-11303", "1133E-11344", "11347-11348", "1134B-1134C", "11357", "11362-11363", "113B8-113C0",
-  "113C2", "113C5", "113C7-113CA", "113CC-113CD", "11435-11441", "11443-11445", "114B0-114C1", "115AF-115B5",
-  "115B8-115BE", "115DC-115DD", "11630-1163E", "11640", "116AB-116B5", "1171D-1172A", "1182C-11838", "11930-11935",
-  "11937-11938", "1193B-1193C", "11940", "11942", "119D1-119D7", "119DA-119DF", "119E4", "11A01-11A0A",
-  "11A35-11A39", "11A3B-11A3E", "11A51-11A5B", "11A8A-11A97", "11B60-11B67", "11C2F-11C36", "11C38-11C3E",
-  "11C92-11CA7", "11CA9-11CB6", "11D31-11D36", "11D3A", "11D3C-11D3D", "11D3F-11D41", "11D43", "11D47",
-  "11D8A-11D8E", "11D90-11D91", "11D93-11D96", "11EF3-11EF6", "11F00-11F01", "11F03", "11F34-11F3A", "11F3E-11F40",
-  "1611E-1612E", "16F4F", "16F51-16F87", "16F8F-16F92", "16FF0-16FF1", "1BC9E", "1E000-1E006", "1E008-1E018",
-  "1E01B-1E021", "1E023-1E024", "1E026-1E02A", "1E08F", "1E6E3", "1E6E6", "1E6EE-1E6EF", "1E6F5", "1E947",
-];
-const CIRCLED_LETTERS = ["24B6-24E9", "1F130-1F149", "1F150-1F169", "1F170-1F189"];
-const expand = (ranges: string[]) => ranges.flatMap((r) => {
-  const [a, b = a] = r.split("-").map((h) => parseInt(h, 16));
-  return Array.from({ length: b - a + 1 }, (_, i) => a + i);
-});
-
 describe("0523 helper: the same verdicts as the application on the reasons the application tests", () => {
   it("refuses the reasons the application refuses", async () => {
     const verdicts = await meaningful(REFUSED);
@@ -108,27 +67,24 @@ describe("0523 helper: the same verdicts as the application on the reasons the a
   });
 });
 
-describe("0523 helper: every assigned code point, compared with the application rule", () => {
-  it("is never stricter, and looser only on the listed marks and circled letters", { timeout: 120_000 }, async () => {
-    const looser: number[] = [];
-    const stricter: number[] = [];
+describe("0523 helper: every code point, compared with the application rule", () => {
+  it("agrees with the application on every code point, including those newer than PostgreSQL's Unicode tables", { timeout: 120_000 }, async () => {
+    const looser: string[] = [];
+    const stricter: string[] = [];
     const STEP = 0x10000;
     for (let start = 1; start <= 0x10FFFF; start += STEP) {
       const r = await adminQuery(
         `select i, public.adjustment_reason_is_meaningful(chr(i)) as m from generate_series($1::int, $2::int) as i
-          where i not between 55296 and 57343 and unicode_assigned(chr(i))`,
+          where i not between 55296 and 57343`,
         [start, Math.min(start + STEP - 1, 0x10FFFF)],
       );
       for (const { i, m } of r.rows) {
         const app = hasMeaningfulAdjustmentReason(String.fromCodePoint(i));
-        if (m && !app) looser.push(i);
-        if (!m && app) stricter.push(i);
+        if (m && !app) looser.push(i.toString(16));
+        if (!m && app) stricter.push(i.toString(16));
       }
     }
-    const marks = looser.filter((i) => /\p{M}/u.test(String.fromCodePoint(i)));
-    expect(marks).toEqual(expand(ALPHABETIC_MARKS));
-    expect(looser.filter((i) => !/\p{M}/u.test(String.fromCodePoint(i)))).toEqual(expand(CIRCLED_LETTERS));
-    expect(stricter.map((i) => i.toString(16))).toEqual([]);
+    expect({ looser, stricter }).toEqual({ looser: [], stricter: [] });
   });
 });
 
