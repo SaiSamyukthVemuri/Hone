@@ -80,7 +80,7 @@ for (const size of WIDTHS) {
       // Client A in studio X signs in on this browser and sees their own visit and card.
       await signInFromEmail(page, await portalLink(studioX, a.clientId));
       await expect(appointmentRow(page, a.appointmentId)).toHaveCount(1);
-      await page.goto("/portal?view=records");
+      await page.goto("/portal?view=payments");
       await expect(page.getByText(/visa ending in 4242/i)).toBeVisible();
 
       // Client B's manage link in studio Y must not lead back into A's portal.
@@ -122,7 +122,7 @@ for (const size of WIDTHS) {
       await page.getByRole("link", { name: /back to client portal/i }).click();
       await expect(appointmentRow(page, confirmed[0].id)).toHaveCount(1);
       await expect(appointmentRow(page, a.appointmentId)).toHaveCount(0);
-      await page.goto(`/portal?studio=${encodeURIComponent(studioY.slug)}&view=records`);
+      await page.goto(`/portal?studio=${encodeURIComponent(studioY.slug)}&view=payments`);
       await expect(page.getByText(/visa ending in 4242/i)).toHaveCount(0);
 
       // Another client of the SAME studio signed in on this browser is refused as well.
