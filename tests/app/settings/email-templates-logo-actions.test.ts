@@ -83,7 +83,7 @@ describe("email logo actions", () => {
   });
 
   it("a stale tab leaves no orphan: the new object is removed and the old one kept", async () => {
-    db.rpc.mockResolvedValueOnce({ data: null, error: { code: "40001", message: "changed" } });
+    db.rpc.mockResolvedValueOnce({ data: null, error: { code: "HN409", message: "changed" } });
     expect(await uploadEmailLogoAction(form(PNG))).toEqual({ ok: false, reason: "stale" });
     const path = storage.upload.mock.calls[0][0];
     expect(storage.remove).toHaveBeenCalledTimes(1);

@@ -46,4 +46,10 @@ describe("0506 studio email templates", () => {
     expect(down).toContain("exists (select 1 from public.studio_email_branding)");
     expect(down).toContain("exists (select 1 from public.studio_email_branding_versions)");
   });
+
+  it("signals a stale tab with its own code, never 40001, which PostgREST before v16 retries until the request is cut off", () => {
+    const up = readFileSync("supabase/migrations/0506_studio_email_templates.sql", "utf8");
+    expect(up).not.toMatch(/errcode = '40001'/);
+    expect([...up.matchAll(/errcode = 'HN409'/g)].length).toBeGreaterThanOrEqual(8);
+  });
 });
