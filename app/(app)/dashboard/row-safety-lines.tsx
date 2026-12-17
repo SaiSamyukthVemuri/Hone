@@ -32,12 +32,14 @@ export function RowSafetyLines({
   unavailable,
   caution,
   cautionSource,
+  moreCautions = [],
   lastTreatment,
 }: {
   pinnedNotes: ReadonlyArray<{ id: string; text: string }> | null;
   unavailable: boolean;
   caution: string | null;
   cautionSource?: string | null;
+  moreCautions?: ReadonlyArray<string>;
   lastTreatment?: string | null;
 }) {
   return (
@@ -70,6 +72,18 @@ export function RowSafetyLines({
             </span>
           )}
         </span>
+      )}
+      {caution && moreCautions.length > 0 && (
+        <details data-testid="today-row-more-cautions" className="relative z-10 mt-0.5 w-fit max-w-full text-xs text-rose-900 dark:text-rose-200">
+          <summary className="w-fit cursor-pointer rounded-sm py-3 pointer-fine:py-0 font-semibold underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">
+            +{moreCautions.length} more {moreCautions.length === 1 ? "caution" : "cautions"}
+          </summary>
+          <ul className="mt-0.5 space-y-0.5">
+            {moreCautions.map((line, i) => (
+              <li key={`${i}:${line}`} className="whitespace-pre-wrap break-words">Caution: {line}</li>
+            ))}
+          </ul>
+        </details>
       )}
     </>
   );
