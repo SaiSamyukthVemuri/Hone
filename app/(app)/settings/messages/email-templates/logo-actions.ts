@@ -7,6 +7,9 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
+// Constraint: 0506 signals a stale tab with HN409; PostgREST before v16 retries 40001 until the request is cut off.
+const STALE_CODE = "HN409";
+
 export type LogoResult = { ok: true } | { ok: false; reason: "not_owner" | "invalid" | "too_large" | "stale" | "failed" };
 
 const BUCKET = "studio-email-assets";
@@ -37,7 +40,7 @@ async function saveLogoPath(studioId: string, expectedRevision: number, logoPath
   if (error) {
     const code = dbErrorCode(error);
     console.error(JSON.stringify({ event: "email_logo_save_failed", code }));
-    return { result: { ok: false, reason: code === "40001" ? "stale" : code === "42501" ? "not_owner" : "failed" }, previous: null };
+    return { result: { ok: false, reason: code === STALE_CODE ? "stale" : code === "42501" ? "not_owner" : "failed" }, previous: null };
   }
   const unpublishedDraftLogo = hasDraft && row?.draft_logo_path && row.draft_logo_path !== row.logo_path ? row.draft_logo_path : null;
   if (!unpublishedDraftLogo) return { result: { ok: true }, previous: null };
