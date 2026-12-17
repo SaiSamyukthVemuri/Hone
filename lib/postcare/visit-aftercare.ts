@@ -134,3 +134,18 @@ export async function loadVisitAftercareView(
     editable: loaded.ok && loaded.available,
   };
 }
+
+export function finishPostcareSettings(
+  studio: { postcare_delivery_mode?: string | null; postcare_aftercare_text?: string | null },
+  view: VisitAftercareView | null,
+): { deliveryMode: string | null; aftercareText: string | null; configured: boolean } {
+  if (!view) {
+    const aftercareText = studio.postcare_aftercare_text ?? null;
+    return { deliveryMode: studio.postcare_delivery_mode ?? null, aftercareText, configured: text(aftercareText) !== null };
+  }
+  return {
+    deliveryMode: view.autoSend ? "auto_on_complete" : "manual",
+    aftercareText: view.aftercareText,
+    configured: text(view.aftercareText) !== null,
+  };
+}
