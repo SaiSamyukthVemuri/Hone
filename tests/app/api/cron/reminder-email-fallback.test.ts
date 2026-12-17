@@ -1,0 +1,325 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
+const h = vi.hoisted(() => {
+  const START = "2026-10-09T17:00:00.000Z";
+  type ClientRow = {
+    name: string;
+    email: string | null;
+    phone: string | null;
+    sms_consent_at: string | null;
+    sms_opted_out_at: string | null;
+    archived_at: string | null;
+  };
+  const freshClient = (): ClientRow => ({
+    name: "Client",
+    email: "client@example.test",
+    phone: "604-555-0199",
+    sms_consent_at: "2026-09-01T00:00:00Z",
+    sms_opted_out_at: null,
+    archived_at: null,
+  });
+  const state = {
+    reminderPractitionerNames: [] as Array<string | null>,
+    client: freshClient(),
+    archiveAfterDiscovery: false,
+    archiveAfterClaim: false,
+    discovered: false,
+    crowd: [] as Array<{ id: string; starts_at: string; archived: boolean }>,
+    queries: 0,
+    emailSent: new Set<string>(),
+    smsSentAt: new Set<string>(),
+    emailSends: [] as string[],
+    emailClaims: [] as string[],
+    emailReleases: [] as Array<{ id: string; ok: boolean }>,
+    emailResults: [] as Array<{ id: string; ok: boolean }>,
+    rpcs: [] as string[],
+    due24: null as string | null,
+    freshClient,
+  };
+  const APPT = {
+    id: "00000000-0000-4000-8000-000000000001",
+    studio_id: "studio-1",
+    client_id: "client-1",
+    status: "confirmed",
+    starts_at: START,
+    reminder_24h_send_attempts: 0,
+    reminder_2h_send_attempts: 0,
+    sms_reminder_24h_send_attempts: 0,
+    sms_reminder_2h_send_attempts: 0,
+    service: { name: "Consultation", default_duration_minutes: 30, pre_care_instructions: null },
+    studio: {
+      id: "studio-1",
+      name: "Willow",
+      timezone: "America/Vancouver",
+      send_confirmation_sms: false,
+      send_24h_reminders: true,
+      send_2h_reminders: false,
+      send_24h_sms_reminders: true,
+      send_2h_sms_reminders: false,
+      reminder_24h_email_fallback: true,
+      reminder_2h_email_fallback: false,
+      confirmation_email_fallback: false,
+      send_intake_reminders: false,
+      show_treatment_time_to_clients: false,
+    },
+    practitioner: null,
+  };
+  function embeddedClient(select: string) {
+    const m = /client:clients(?:!inner)?\(([^)]*)\)/.exec(select);
+    if (!m) return undefined;
+    const cols = m[1]!.split(",").map((c) => c.trim()).filter(Boolean);
+    const out: Record<string, unknown> = {};
+    for (const c of cols) out[c] = (state.client as Record<string, unknown>)[c];
+    return out;
+  }
+  type Filter = [op: string, column: string, value: unknown];
+  function query(table: string) {
+    const filters: Filter[] = [];
+    let select = "";
+    let orClause = "";
+    let limitN = 1000;
+    const hasIs = (col: string) => filters.some(([op, c]) => op === "is" && c === col);
+    const answer = () => {
+      if (table === "studios") return { data: [{ id: "synthetic-studio", timezone: "America/Vancouver" }], error: null };
+      if (table !== "appointments") return { data: [], error: null };
+      const wants =
+        hasIs("reminder_24h_sent_at") ? "email24" : hasIs("sms_reminder_24h_sent_at") ? "sms24" : null;
+      if (!wants) return { data: [], error: null };
+      state.queries += 1;
+      const filtersArchived = filters.some(([op, c, v]) => op === "is" && c === "client.archived_at" && v === null);
+      const rows: Array<{ id: string; starts_at: string; archived: boolean; real: boolean }> = [];
+      if (wants === "email24") {
+        for (const c of state.crowd) rows.push({ ...c, real: false });
+      }
+      const fallbackRead = filters.some(([op, c]) => op === "not" && c === "sms_reminder_24h_fallback_due_at");
+      if (fallbackRead && (!state.due24 || state.emailSent.has(APPT.id))) return { data: [], error: null };
+      const already = wants === "email24" ? state.emailSent.has(APPT.id) : state.smsSentAt.has(APPT.id);
+      if (!already) rows.push({ id: APPT.id, starts_at: START, archived: !!state.client.archived_at, real: true });
+      let out = rows.filter((r) => !(filtersArchived && r.archived));
+      out.sort((x, y) => (x.starts_at === y.starts_at ? x.id.localeCompare(y.id) : x.starts_at.localeCompare(y.starts_at)));
+      const m = /starts_at\.gt\.\"([^\"]+)\",and\(starts_at\.eq\.\"[^\"]+\",id\.gt\.\"([^\"]+)\"\)/.exec(orClause);
+      if (m) out = out.filter((r) => r.starts_at > m[1]! || (r.starts_at === m[1] && r.id > m[2]!));
+      out = out.slice(0, limitN);
+      if (out.length) state.discovered = true;
+      const cl = embeddedClient(select);
+      return {
+        data: out.map((r) => ({
+          ...APPT,
+          id: r.id,
+          starts_at: r.starts_at,
+          sms_reminder_24h_fallback_due_at: state.due24,
+          ...(cl ? { client: r.real ? cl : { ...cl, archived_at: r.archived ? "2026-01-01T00:00:00Z" : null } } : {}),
+        })),
+        error: null,
+      };
+    };
+    const b: Record<string, unknown> = {};
+    b.select = (s: string) => {
+      select = s;
+      return b;
+    };
+    for (const m of ["order", "abortSignal", "filter", "range"]) b[m] = () => b;
+    b.not = (column: string, operator: string, value: unknown) => {
+      filters.push(["not", column, value]);
+      void operator;
+      return b;
+    };
+    b.limit = (n: number) => {
+      limitN = n;
+      return b;
+    };
+    b.or = (c: string) => {
+      orClause = c;
+      return b;
+    };
+    for (const op of ["eq", "is", "lt", "gt", "gte", "lte"]) {
+      b[op] = (column: string, value: unknown) => {
+        filters.push([op, column, value]);
+        return b;
+      };
+    }
+    b.maybeSingle = () => {
+      if (state.discovered && state.archiveAfterDiscovery) {
+        state.client.archived_at = "2026-10-09T12:00:00Z";
+        state.archiveAfterDiscovery = false;
+      }
+      if (table === "clients" || table === "studios") {
+        const src = (table === "clients" ? state.client : APPT.studio) as Record<string, unknown>;
+        const cols = select.split(",").map((c) => c.trim()).filter(Boolean);
+        const row: Record<string, unknown> = {};
+        for (const c of cols) row[c] = src[c];
+        return Promise.resolve({ data: row, error: null });
+      }
+      const cl = embeddedClient(select);
+      return Promise.resolve({
+        data: {
+          status: APPT.status,
+          starts_at: APPT.starts_at,
+          client_id: APPT.client_id,
+          studio: {
+            send_24h_sms_reminders: APPT.studio.send_24h_sms_reminders,
+            send_2h_sms_reminders: APPT.studio.send_2h_sms_reminders,
+          },
+          ...(cl ? { client: cl } : {}),
+        },
+        error: null,
+      });
+    };
+    b.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+      Promise.resolve(answer()).then(resolve, reject);
+    return b;
+  }
+  const admin = {
+    from: (table: string) => query(table),
+    rpc: (fn: string, args?: Record<string, unknown>) => {
+      state.rpcs.push(fn);
+      if (fn === "claim_reminder_sms_send") {
+        return Promise.resolve({ data: [{ result: "claimed", starts_at: START }], error: null });
+      }
+      if (fn === "begin_appointment_sms_message") {
+        return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
+      }
+      if (fn === "mark_reminder_email_fallback_due") {
+        const first = state.due24 === null;
+        if (first) state.due24 = new Date().toISOString();
+        return Promise.resolve({ data: first, error: null });
+      }
+      if (fn === "settle_sms_message") {
+        state.smsSentAt.add(APPT.id);
+        return Promise.resolve({ data: "settled", error: null });
+      }
+      void args;
+      return Promise.resolve({ data: null, error: null });
+    },
+  };
+  return { state, admin, APPT };
+});
+vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>();
+  return { ...actual, createUpstashReminderScanCoordinator: () => ({
+    acquire: async () => "offline-fixture", rotation: async () => ({ version: 1 as const, next: "email24h" as const, known: [] }),
+    checkpoint: async () => null, renew: async () => true, save: async () => true, release: async () => undefined,
+  }) };
+});
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => h.admin }));
+vi.mock("@/lib/email/reminder-authority-mode", () => ({ detectReminderAuthorityMode: async () => "legacy" }));
+vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
+vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: () => Promise.resolve() }));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
+vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
+vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/email/send-appointment")>();
+  return {
+    ...actual,
+    claimEmailSendOutcome: async (_a: unknown, id: string) => {
+      if (h.state.emailClaims.includes(id)) return "lost";
+      h.state.emailClaims.push(id);
+      if (h.state.archiveAfterClaim) h.state.client.archived_at = "2026-10-09T12:00:00Z";
+      return "claimed";
+    },
+    recordEmailResult: async (_a: unknown, id: string, _t: string, ok: boolean) => {
+      h.state.emailResults.push({ id, ok });
+      h.state.emailClaims = h.state.emailClaims.filter((c) => c !== id);
+      if (ok) h.state.emailSent.add(id);
+      else h.state.emailReleases.push({ id, ok });
+    },
+    send24hReminderToClient: async (p: { clientEmail: string; practitionerDisplayName: string | null }) => {
+      h.state.emailSends.push(p.clientEmail);
+      h.state.reminderPractitionerNames.push(p.practitionerDisplayName);
+      return { ok: true };
+    },
+    send2hReminderToClient: async (p: { clientEmail: string }) => {
+      h.state.emailSends.push(p.clientEmail);
+      return { ok: true };
+    },
+  };
+});
+import { GET } from "@/app/api/cron/appointment-reminders/route";
+const ENV_KEYS = ["APPOINTMENT_SIGNING_SECRET", "VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "NEXT_PUBLIC_APP_URL"] as const;
+const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
+let fetchMock: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-08T17:00:00.000Z"));
+  for (const k of ENV_KEYS) saved[k] = process.env[k];
+  delete process.env.VERCEL_ENV;
+  process.env.APPOINTMENT_SIGNING_SECRET = "s".repeat(48);
+  process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
+  process.env.TWILIO_AUTH_TOKEN = "token";
+  process.env.TWILIO_FROM_NUMBER = "+15550001111";
+  const s = h.state;
+  s.client = s.freshClient();
+  s.archiveAfterDiscovery = false;
+  s.archiveAfterClaim = false;
+  s.discovered = false;
+  s.crowd = [];
+  s.queries = 0;
+  s.emailSent = new Set();
+  s.smsSentAt = new Set();
+  s.emailSends = [];
+  s.reminderPractitionerNames = [];
+  (h.APPT as { practitioner: unknown }).practitioner = null;
+  s.emailClaims = [];
+  s.emailReleases = [];
+  s.emailResults = [];
+  s.rpcs = [];
+  s.due24 = null;
+  h.APPT.studio.reminder_24h_email_fallback = true;
+  fetchMock = vi.fn(() =>
+    Promise.resolve(new Response(JSON.stringify({ sid: `SM${"3c".repeat(16)}` }), { status: 201 })),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  for (const k of ENV_KEYS) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+});
+async function run() {
+  const res = await GET(new Request("https://hone.care/api/cron/appointment-reminders"));
+  expect(res.status).toBe(200);
+  return (await res.json()) as Record<string, Record<string, number>>;
+}
+const NO_COUNTRY_CODE = "1234-5678";
+
+describe("text, or email if the text can't be sent (24h reminder)", () => {
+  it("a text the provider accepts means no email, on this run or the next", async () => {
+    await run();
+    await run();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(h.state.emailSends).toEqual([]);
+    expect(h.state.rpcs).not.toContain("mark_reminder_email_fallback_due");
+  });
+
+  it("a text refused before handoff stamps the fallback and the email goes exactly once", async () => {
+    h.state.client.phone = NO_COUNTRY_CODE;
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.rpcs).toContain("mark_reminder_email_fallback_due");
+    expect(h.state.due24).not.toBeNull();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    await run();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+
+  it("a client who never agreed to texts gets the email at once, with no stamp", async () => {
+    h.state.client.sms_consent_at = null;
+    await run();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(h.state.rpcs).not.toContain("mark_reminder_email_fallback_due");
+  });
+
+  it("control: with the fallback off the studio gets today's behaviour, email and text", async () => {
+    h.APPT.studio.reminder_24h_email_fallback = false;
+    await run();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
