@@ -175,14 +175,14 @@ describe("group 3: the month, in the studio's timezone", () => {
     expect(yearMonthOf("2026-11-19")).toBe("2026-11");
   });
   it("the window instants come from local midnight TWICE (a DST month is not 30 days of 24h), in the studio's zone, not the server's", async () => {
-    const { utcInstantFromLocal } = await import("@/lib/booking/tz");
+    const { localDayStartUtc } = await import("@/lib/booking/tz");
     const r = monthRange("2026-11"); // US/Canada DST ends 1 Nov 2026
-    const start = utcInstantFromLocal(r.startLocal, "00:00", "America/Toronto");
-    const end = utcInstantFromLocal(r.endLocalExclusive, "00:00", "America/Toronto");
+    const start = localDayStartUtc(r.startLocal, "America/Toronto");
+    const end = localDayStartUtc(r.endLocalExclusive, "America/Toronto");
     expect(start.toISOString()).toBe("2026-11-01T04:00:00.000Z"); // still EDT at 00:00 on 1 Nov
     expect(end.toISOString()).toBe("2026-12-01T05:00:00.000Z"); // EST by 1 Dec
     expect((end.getTime() - start.getTime()) / 3_600_000).toBe(30 * 24 + 1); // 30 days plus the repeated hour
-    const west = utcInstantFromLocal(r.startLocal, "00:00", "America/Vancouver");
+    const west = localDayStartUtc(r.startLocal, "America/Vancouver");
     expect(west.toISOString()).toBe("2026-11-01T07:00:00.000Z");
     // a visit at 23:30 Toronto on 30 Nov is IN November, one at 00:30 on 1 Dec is not
     const inNov = new Date("2026-12-01T04:30:00Z"); // 23:30 EST 30 Nov
@@ -190,9 +190,9 @@ describe("group 3: the month, in the studio's timezone", () => {
     expect(inNov < end && inNov >= start).toBe(true);
     expect(inDec < end).toBe(false);
   });
-  it("the read module converts the window with utcInstantFromLocal twice, never start + N days", () => {
+  it("the read module converts the window with localDayStartUtc twice, never start + N days", () => {
     const src = read("lib/finance/statement-read.ts");
-    expect(src.match(/utcInstantFromLocal\(/g)?.length).toBe(2);
+    expect(src.match(/localDayStartUtc\(/g)?.length).toBe(2);
     expect(src).not.toMatch(/86_?400_?000|24 \* 60 \* 60/);
   });
 });

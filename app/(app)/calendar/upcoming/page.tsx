@@ -2,7 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { FormattedDateTime } from "@/components/formatted-date-time";
-import { addDays, todayInTz, utcInstantFromLocal } from "@/lib/booking/tz";
+import { addDays, todayInTz, localDayStartUtc } from "@/lib/booking/tz";
 import type { Appointment, Client, Service } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { clientDisplayName } from "@/lib/clients/identity";
@@ -18,8 +18,8 @@ export default async function UpcomingPage() {
   const today = todayInTz(studio.timezone);
   const end = addDays(today, 14);
 
-  const startUtc = utcInstantFromLocal(today, "00:00", studio.timezone);
-  const endUtc = utcInstantFromLocal(addDays(end, 1), "00:00", studio.timezone);
+  const startUtc = localDayStartUtc(today, studio.timezone);
+  const endUtc = localDayStartUtc(addDays(end, 1), studio.timezone);
 
   const supabase = await createClient();
   const { data, error } = await readWithPreferredName((includePreferred) =>

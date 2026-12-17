@@ -55,7 +55,7 @@ import {
   localWeekdayDate,
   resolveTimeFormat,
   todayInTz,
-  utcInstantFromLocal,
+  localDayStartUtc,
   type TimeFormat,
 } from "@/lib/booking/tz";
 import {
@@ -304,8 +304,8 @@ export default async function DashboardPage({
     )),
   );
 
-  const startUtc = utcInstantFromLocal(selectedDayLocal, "00:00", studio.timezone);
-  const endUtc = utcInstantFromLocal(selectedDayEndLocal, "00:00", studio.timezone);
+  const startUtc = localDayStartUtc(selectedDayLocal, studio.timezone);
+  const endUtc = localDayStartUtc(selectedDayEndLocal, studio.timezone);
 
   const boundaryRowsPromise = timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(
     () => null,

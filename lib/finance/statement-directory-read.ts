@@ -3,7 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { clientDisplayName } from "@/lib/clients/identity";
-import { localDateString, utcInstantFromLocal } from "@/lib/booking/tz";
+import { localDateString, localDayStartUtc } from "@/lib/booking/tz";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { createClient } from "@/lib/supabase/server";
 import type { Studio } from "@/lib/types/database";
@@ -32,8 +32,8 @@ export async function loadStatementDirectory(
 
   const supabase = supabaseClient ?? (await createClient());
   const range = monthRange(month);
-  const startUtc = utcInstantFromLocal(range.startLocal, "00:00", studio.timezone).toISOString();
-  const endUtc = utcInstantFromLocal(range.endLocalExclusive, "00:00", studio.timezone).toISOString();
+  const startUtc = localDayStartUtc(range.startLocal, studio.timezone).toISOString();
+  const endUtc = localDayStartUtc(range.endLocalExclusive, studio.timezone).toISOString();
 
   const appts = await readAppointmentsKeyset(supabase, studio.id, { startUtc, endUtc });
   if (!appts.ok) return appts.reason === "too_many_appointments" ? { access: "granted", ok: false, reason: "too_many_appointments" } : failed;

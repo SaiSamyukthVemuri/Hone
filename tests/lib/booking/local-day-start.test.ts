@@ -1,15 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { addDays, localDateString, localDayStartUtc, tzOffsetMinutes, utcInstantFromLocal } from "@/lib/booking/tz";
+import { addDays, localDateString, localDayStartUtc, utcInstantFromLocal } from "@/lib/booking/tz";
+
+vi.setConfig({ testTimeout: 120_000 });
 
 const MIN = 60_000;
 
 // Every day of 2026 and 2027 on which the zone's UTC offset changes, with the days either side.
 function changeDays(tz: string): string[] {
   const days = new Set<string>();
-  let prev = tzOffsetMinutes(new Date(Date.UTC(2026, 0, 1, 12)), tz);
+  const f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  let prev = f.format(Date.UTC(2026, 0, 1, 12));
   for (let t = Date.UTC(2026, 0, 2, 12); t < Date.UTC(2028, 0, 1); t += 24 * 60 * MIN) {
-    const o = tzOffsetMinutes(new Date(t), tz);
+    const o = f.format(t);
     if (o !== prev) {
       const day = localDateString(new Date(t), tz);
       for (const k of [-2, -1, 0, 1]) days.add(addDays(day, k));

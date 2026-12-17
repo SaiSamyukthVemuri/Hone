@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { readInChunks } from "./in-chunks";
 import { inferStripeLivemode } from "@/lib/stripe/server";
-import { todayInTz, utcInstantFromLocal } from "@/lib/booking/tz";
+import { todayInTz, localDayStartUtc } from "@/lib/booking/tz";
 import {
   resolvePeriodRange,
   type ReportingPeriod,
@@ -191,12 +191,8 @@ export async function getPracticeDashboardMetrics(
   const includeMoney = true;
   const todayLocal = todayInTz(timezone);
   const range = resolvePeriodRange(todayLocal, period);
-  const startUtc = utcInstantFromLocal(range.startLocal, "00:00", timezone);
-  const endUtc = utcInstantFromLocal(
-    range.endLocalExclusive,
-    "00:00",
-    timezone,
-  );
+  const startUtc = localDayStartUtc(range.startLocal, timezone);
+  const endUtc = localDayStartUtc(range.endLocalExclusive, timezone);
 
   const supabase = await createClient();
   const nowIso = new Date().toISOString();

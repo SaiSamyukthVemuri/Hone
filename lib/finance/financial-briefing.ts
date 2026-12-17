@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { addDays, localDateString, utcInstantFromLocal } from "@/lib/booking/tz";
+import { addDays, localDateString, localDayStartUtc } from "@/lib/booking/tz";
 import {
   resolvePeriodRange,
   type ReportingPeriod,
@@ -44,8 +44,8 @@ export async function loadFinancialsView(
   const todayLocal = localDateString(now, tz);
   const range = resolvePeriodRange(todayLocal, period);
 
-  const startUtc = utcInstantFromLocal(range.startLocal, "00:00", tz).toISOString();
-  const endUtc = utcInstantFromLocal(range.endLocalExclusive, "00:00", tz).toISOString();
+  const startUtc = localDayStartUtc(range.startLocal, tz).toISOString();
+  const endUtc = localDayStartUtc(range.endLocalExclusive, tz).toISOString();
 
   const calendar = await readCalendar(
     supabaseClient ?? (await createClient()),
