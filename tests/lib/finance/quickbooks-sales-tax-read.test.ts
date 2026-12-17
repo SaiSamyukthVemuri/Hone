@@ -80,7 +80,7 @@ describe("reading sales tax by sale (F27-01)", () => {
   });
   it("a refund that reversed tax, confirmed in the range, is read against its visit's sale", async () => {
     const res = healthy();
-    res.sale_tax_lines = [ok([]), ok([{ ...LINE, sale_kind: "visit_bill", sale_id: "bill-1" }])];
+    res.sale_tax_lines = [ok([]), ok([{ ...LINE, sale_kind: "visit_bill", sale_id: "bill-1", tax_date: "2026-02-20" }])];
     res.appointment_settlements = ok([]);
     res.visit_bills = ok([{ id: "bill-1", appointment_id: "a1" }]);
     res.payment_refunds = ok([{ id: "r1", appointment_id: "a1", attempt_id: null, amount_cents: 4520, reversed_tax_cents: 520, confirmed_at: "2026-03-05T15:00:00Z", stripe_refund_id: null }]);

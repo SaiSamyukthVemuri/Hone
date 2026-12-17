@@ -55,3 +55,32 @@ export function QuickbooksExportForm({ studioId, startLocal, endLocalExclusive, 
     </details>
   );
 }
+
+export const QUICKBOOKS_SALES_TAX_HINT =
+  "One row per sale with its tax: the tax name and rate recorded at the sale, then net, tax and gross. Sales are dated by the visit, refunds that gave tax back by the day they were confirmed, as negative amounts. Untaxed sales are left out.";
+
+export function QuickbooksSalesTaxForm({ studioId, startLocal, endLocalExclusive, dateFormat }: { studioId: string; startLocal: string; endLocalExclusive: string; dateFormat: QuickbooksDateFormat }) {
+  return (
+    <details className="rounded-xl border border-line bg-white px-[22px] py-4 max-[540px]:px-3">
+      <summary className={cx("cursor-pointer font-semibold text-fg", FOCUS_RING)}>Export sales tax for QuickBooks</summary>
+      <form method="get" action={QUICKBOOKS_EXPORT_PATH} className="mt-4 flex flex-wrap items-end gap-3">
+        <input type="hidden" name={PAGE_STUDIO_PARAM} value={studioId} />
+        <input type="hidden" name="report" value="sales_tax" />
+        <label className="flex flex-col gap-1 text-sm text-fg">
+          From
+          <input type="date" name="from" required defaultValue={startLocal} className={INPUT} />
+        </label>
+        <label className="flex flex-col gap-1 text-sm text-fg">
+          To
+          <input type="date" name="to" required defaultValue={addDays(endLocalExclusive, -1)} className={INPUT} />
+        </label>
+        <button type="submit" className={BUTTON}>
+          Download CSV
+        </button>
+      </form>
+      <p className="mt-3 text-sm text-fg-muted">
+        {quickbooksDateHint(dateFormat)} {QUICKBOOKS_SALES_TAX_HINT}
+      </p>
+    </details>
+  );
+}

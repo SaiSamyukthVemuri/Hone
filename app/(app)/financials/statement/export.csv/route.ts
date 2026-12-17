@@ -4,6 +4,8 @@ import { type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { parseQuickbooksDateBasis, quickbooksCsv, quickbooksCsvFileName, quickbooksDateFormat } from "@/lib/finance/quickbooks-export";
 import { loadQuickbooksExport } from "@/lib/finance/quickbooks-read";
+import { salesTaxCsv, salesTaxCsvFileName } from "@/lib/finance/quickbooks-sales-tax";
+import { loadQuickbooksSalesTax } from "@/lib/finance/quickbooks-sales-tax-read";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
@@ -27,6 +29,10 @@ export async function GET(request: NextRequest) {
   if (practitioner.role !== "owner") return refuse(403, "forbidden");
 
   const q = request.nextUrl.searchParams;
+  if (q.has("report")) {
+    if (q.getAll("report").length !== 1 || q.get("report") !== "sales_tax" || q.has("basis")) return refuse(400, "bad_request");
+    return salesTaxResponse(practitioner, studio, one(q, "from"), one(q, "to"));
+  }
   const basis = q.getAll("basis").length > 1 ? null : parseQuickbooksDateBasis(q.get("basis"));
   if (!basis) return refuse(400, "bad_request");
   const jurisdiction = await getStudioPaymentJurisdiction(studio.id);
@@ -50,6 +56,29 @@ export async function GET(request: NextRequest) {
     return refuse(503, "unavailable");
   }
 
+  return csvResponse(body, fileName);
+}
+
+type Who = Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>;
+
+async function salesTaxResponse(practitioner: Who["practitioner"], studio: Who["studio"], from: string | undefined, to: string | undefined) {
+  const jurisdiction = await getStudioPaymentJurisdiction(studio.id);
+  const currency: PaymentCurrency | null = jurisdiction.ok ? jurisdiction.jurisdiction.currency : null;
+  try {
+    const read = await loadQuickbooksSalesTax(practitioner, studio, currency, from, to);
+    if (read.access !== "granted") return refuse(403, "forbidden");
+    if (!read.ok) {
+      if (read.reason === "bad_request") return refuse(400, "bad_request");
+      if (read.reason === "too_many_rows") return refuse(422, "range_too_large");
+      return refuse(503, "unavailable");
+    }
+    return csvResponse(salesTaxCsv(read.rows, read.currency, quickbooksDateFormat(jurisdiction.ok ? jurisdiction.jurisdiction.country : null)), salesTaxCsvFileName(read.range));
+  } catch {
+    return refuse(503, "unavailable");
+  }
+}
+
+function csvResponse(body: string, fileName: string) {
   return new NextResponse(body, {
     status: 200,
     headers: {
