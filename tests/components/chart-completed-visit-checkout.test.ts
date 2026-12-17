@@ -137,6 +137,13 @@ describe("Checkout from the chart on a completed visit opens the one Checkout di
     expect(m.record).not.toHaveBeenCalled();
   });
 
+  it("keeps the full checkout, with its split payment, when the studio has split payments on", async () => {
+    m.split.mockResolvedValue({ enabled: true, state: null });
+    await openFromChart(context(4000, UNSETTLED));
+    expect(dialog()).toBeNull();
+    expect(host.querySelector('[data-testid="quick-checkout-modal"]')).not.toBeNull();
+  });
+
   it("keeps the full card checkout when a card charge already exists for the visit", async () => {
     await openFromChart(context(4000, UNSETTLED, [{ id: "att", status: "failed" }]));
     expect(dialog()).toBeNull();

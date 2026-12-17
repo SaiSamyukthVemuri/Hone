@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -31,17 +31,25 @@ export function DoneChartingButton({
   const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState<string | null>(null);
 
+  const openerRef = useRef<HTMLButtonElement | null>(null);
+
+  function close() {
+    setOpen(false);
+    requestAnimationFrame(() => openerRef.current?.focus());
+  }
+
   const { panelRef } = useDialogKeyboard<HTMLDivElement>({
     open,
     busy: false,
-    onClose: () => setOpen(false),
+    onClose: close,
   });
 
   function proceed() {
     router.push(doneHref);
   }
 
-  function onDoneClick() {
+  function onDoneClick(e: MouseEvent<HTMLButtonElement>) {
+    openerRef.current = e.currentTarget;
     setNotice(null);
     startTransition(async () => {
       const held = beforeDone ? await beforeDone() : null;
@@ -90,7 +98,7 @@ export function DoneChartingButton({
           <button
             type="button"
             aria-label="Close"
-            onClick={() => setOpen(false)}
+            onClick={close}
             className="absolute inset-0 bg-black/30 backdrop-blur-[1px]"
           />
           <div

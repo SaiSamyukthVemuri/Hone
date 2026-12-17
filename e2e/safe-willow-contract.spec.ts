@@ -95,7 +95,7 @@ test("SAFE-WILLOW: treatment-memory activation loop (synthetic Studio A)", async
     await page.getByRole("spinbutton", { name: /minutes performed/i }).fill("15");
     await page.getByRole("button", { name: "Mild discomfort" }).click();
     await page.getByRole("button", { name: "+ Mild redness" }).click();
-    await page.getByRole("button", { name: /save settings block/i }).click();
+    await page.getByRole("button", { name: /^save block$/i }).click();
     await expect(page.getByText(`SW-LOT-${seed.runId}`).first()).toBeVisible({
       timeout: 20_000,
     });
