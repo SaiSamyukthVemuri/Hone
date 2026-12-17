@@ -14,7 +14,12 @@ function render(content: TemplateContent, data: EmailData, branding = {}) {
 }
 
 function visibleText(html: string): string {
-  return html.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ");
+  let out = html;
+  for (let prev = ""; prev !== out; ) {
+    prev = out;
+    out = out.replace(/<style[\s\S]*?<\/style\s*>/gi, "").replace(/<[^>]*>/g, " ");
+  }
+  return out.replace(/[<>]/g, " ");
 }
 
 describe("renderEmail across every template, design and sample studio", () => {
