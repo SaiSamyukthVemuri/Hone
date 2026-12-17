@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import type { Studio } from "@/lib/types/database";
-import { isUsDestinationFromCanadianSender } from "./destination-block";
+import { isUsDestinationFromCanadianSender, platformSmsSender } from "./destination-block";
 
 export type SmsDeliveryFailure = "us_carrier_blocked" | "not_delivered" | "us_number_canadian_sender";
 
@@ -138,7 +138,7 @@ export function usNumberSmsNotice(
     studio.send_confirmation_sms === true || studio.send_24h_sms_reminders === true || studio.send_2h_sms_reminders === true;
   if (!input.isOwner || !studioTexts) return null;
   if (!client?.phone || !client.sms_consent_at || client.sms_opted_out_at) return null;
-  return isUsDestinationFromCanadianSender(client.phone, env) ? "us_number_canadian_sender" : null;
+  return isUsDestinationFromCanadianSender(client.phone, platformSmsSender(env)) ? "us_number_canadian_sender" : null;
 }
 
 export function worstSmsDeliveryFailure(

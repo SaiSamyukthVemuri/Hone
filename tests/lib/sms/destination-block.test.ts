@@ -102,6 +102,7 @@ const { send24hReminderSmsToClient, send2hReminderSmsToClient, sendBookingConfir
 );
 const { sendWaitlistInvitationSms } = await import("@/lib/waitlist/delivery/sms");
 const { sendWaitlistJoinAckSms } = await import("@/lib/waitlist/delivery/join-ack-sms");
+const { isSmsDestinationBlocked, noteSmsSendDestination } = await import("@/lib/sms/destination-block");
 
 const TOKEN = "test-auth-token";
 const BASE = "https://hone.care";
@@ -510,5 +511,54 @@ describe("before 0449 is applied, everything behaves as today", () => {
     db.blockWriteError = true;
     const res = await statusCallback(lastRow(), US_TO, "undelivered", "30034");
     expect(res.status).toBe(200);
+  });
+});
+
+describe("the check and the send note use the sender given for that send, not the platform number", () => {
+  const STUDIO_TOLL_FREE = "+18445550100";
+  const calls: Array<{ fn: string; key: unknown }> = [];
+  const recordingAdmin = {
+    rpc(fn: string, args: Record<string, unknown>) {
+      calls.push({ fn, key: args.p_sender_key });
+      return Promise.resolve({ data: false, error: null });
+    },
+  } as unknown as SupabaseClient;
+
+  it("a studio's own toll-free number is the key, while the platform has a messaging service", async () => {
+    vi.stubEnv("TWILIO_MESSAGING_SERVICE_SID", `MG${"a".repeat(32)}`);
+    vi.stubEnv("TWILIO_FROM_NUMBER", SENDER);
+    calls.length = 0;
+    const sender = { messagingServiceSid: null, from: STUDIO_TOLL_FREE };
+    await isSmsDestinationBlocked(recordingAdmin, { studioId: STUDIO, to: CA_TO, sender });
+    await noteSmsSendDestination(recordingAdmin, { messageId: "00000000-0000-4000-8000-0000000000bb", to: CA_TO, sender });
+    vi.unstubAllEnvs();
+    expect(calls).toEqual([
+      { fn: "sms_destination_blocked", key: STUDIO_TOLL_FREE },
+      { fn: "note_sms_send_destination", key: STUDIO_TOLL_FREE },
+    ]);
+  });
+
+  it("a studio's own messaging service is the key, while the platform sends from a number", async () => {
+    vi.stubEnv("TWILIO_FROM_NUMBER", SENDER);
+    calls.length = 0;
+    const sender = { messagingServiceSid: `MG${"c".repeat(32)}`, from: null };
+    await isSmsDestinationBlocked(recordingAdmin, { studioId: STUDIO, to: CA_TO, sender });
+    await noteSmsSendDestination(recordingAdmin, { messageId: "00000000-0000-4000-8000-0000000000bc", to: CA_TO, sender });
+    vi.unstubAllEnvs();
+    expect(calls.map((c) => c.key)).toEqual([`MG${"c".repeat(32)}`, `MG${"c".repeat(32)}`]);
+  });
+
+  it("the US pre-check judges the sender given for that send, not the platform number", async () => {
+    vi.stubEnv("TWILIO_FROM_NUMBER", "+14165550000");
+    calls.length = 0;
+    const usSender = { messagingServiceSid: null, from: "+12125550100" };
+    expect(await isSmsDestinationBlocked(recordingAdmin, { studioId: STUDIO, to: US_TO, sender: usSender })).toBe(false);
+    expect(calls.map((c) => c.key)).toEqual(["+12125550100"]);
+    vi.stubEnv("TWILIO_FROM_NUMBER", "+12125550100");
+    calls.length = 0;
+    const caSender = { messagingServiceSid: null, from: "+14165550000" };
+    expect(await isSmsDestinationBlocked(recordingAdmin, { studioId: STUDIO, to: US_TO, sender: caSender })).toBe(true);
+    expect(calls).toEqual([]);
+    vi.unstubAllEnvs();
   });
 });

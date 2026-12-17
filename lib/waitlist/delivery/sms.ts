@@ -9,7 +9,7 @@ import {
   smsStatusCallbackUrl,
   type SmsSkipReason,
 } from "@/lib/sms/delivery-ledger";
-import { isSmsDestinationBlocked, noteSmsSendDestination } from "@/lib/sms/destination-block";
+import { isSmsDestinationBlocked, noteSmsSendDestination, platformSmsSender } from "@/lib/sms/destination-block";
 import { prospectMayReceiveSms } from "@/lib/waitlist/prospect-sms-consent";
 import {
   lookupPhoneWideSuppression,
@@ -92,7 +92,7 @@ export async function sendWaitlistInvitationSms(args: {
   }
 
   const to = normalizePhoneForSms(phone) as string;
-  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to })) {
+  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to, sender: platformSmsSender() })) {
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: "destination_blocked" });
     log({ outcome: "skipped", reason: "destination_blocked" });
     return { state: "skipped", reason: "destination_blocked" };
@@ -104,7 +104,7 @@ export async function sendWaitlistInvitationSms(args: {
     expiresAtLabel: invitationExpiryLabel(new Date(claim.target.expiresAt), args.studio.timezone),
   });
   const statusCallbackUrl = smsStatusCallbackUrl(claim.messageId);
-  await noteSmsSendDestination(args.admin, { messageId: claim.messageId, to });
+  await noteSmsSendDestination(args.admin, { messageId: claim.messageId, to, sender: platformSmsSender() });
 
   let result: SendSmsResult = await sendSmsSafely({ to, body, statusCallbackUrl });
   if (!result.ok && result.attempt === "refused" && result.retryable) {

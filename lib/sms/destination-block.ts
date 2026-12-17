@@ -18,22 +18,29 @@ function senderKeyFrom(messagingServiceSid: unknown, fromNumber: unknown): strin
   return null;
 }
 
+export type SmsSenderIdentity = { messagingServiceSid: string | null; from: string | null };
+
 // Constraint: same sender precedence as sendSmsSafely, or a block would never match the sender that was used.
-export function currentSmsSenderKey(env: NodeJS.ProcessEnv = process.env): string | null {
-  return senderKeyFrom(env.TWILIO_MESSAGING_SERVICE_SID, env.TWILIO_FROM_NUMBER);
+export function smsSenderKey(sender: SmsSenderIdentity): string | null {
+  return senderKeyFrom(sender.messagingServiceSid, sender.from);
+}
+
+// Constraint: only for a send that leaves from the platform sender; a studio's own sender must be passed instead.
+export function platformSmsSender(env: NodeJS.ProcessEnv = process.env): SmsSenderIdentity {
+  return { messagingServiceSid: env.TWILIO_MESSAGING_SERVICE_SID ?? null, from: env.TWILIO_FROM_NUMBER ?? null };
 }
 
 // Constraint: a Messaging Service counts as Canadian, because its numbers are not in config.
-function smsSenderIsUs(env: NodeJS.ProcessEnv): boolean {
-  if (env.TWILIO_MESSAGING_SERVICE_SID) return false;
-  const from = normalizePhoneForSms(env.TWILIO_FROM_NUMBER ?? null);
+function smsSenderIsUs(sender: SmsSenderIdentity): boolean {
+  if (sender.messagingServiceSid) return false;
+  const from = normalizePhoneForSms(sender.from);
   return from !== null && isUsSmsNumber(from);
 }
 
 // Constraint: US carriers block a Canadian sender's text to a US number (30034), and it is still billed.
-export function isUsDestinationFromCanadianSender(to: string, env: NodeJS.ProcessEnv = process.env): boolean {
+export function isUsDestinationFromCanadianSender(to: string, sender: SmsSenderIdentity): boolean {
   const destination = normalizePhoneForSms(to);
-  return destination !== null && isUsSmsNumber(destination) && !smsSenderIsUs(env);
+  return destination !== null && isUsSmsNumber(destination) && !smsSenderIsUs(sender);
 }
 
 function isMissingObject(error: { code?: unknown } | null | undefined): boolean {
@@ -70,11 +77,10 @@ async function boundedRpc(
 // Constraint: cost control, not consent; a failed or missing read means not blocked.
 export async function isSmsDestinationBlocked(
   admin: SupabaseClient,
-  input: { studioId: string; to: string },
-  env: NodeJS.ProcessEnv = process.env,
+  input: { studioId: string; to: string; sender: SmsSenderIdentity },
 ): Promise<boolean> {
-  if (isUsDestinationFromCanadianSender(input.to, env)) return true;
-  const senderKey = currentSmsSenderKey(env);
+  if (isUsDestinationFromCanadianSender(input.to, input.sender)) return true;
+  const senderKey = smsSenderKey(input.sender);
   if (!senderKey) return false;
   const answer = await boundedRpc(() =>
     admin.rpc("sms_destination_blocked", {
@@ -93,10 +99,9 @@ export async function isSmsDestinationBlocked(
 // Security: the callback blocks the pair noted here, not the subject's current number.
 export async function noteSmsSendDestination(
   admin: SupabaseClient,
-  input: { messageId: string; to: string },
-  env: NodeJS.ProcessEnv = process.env,
+  input: { messageId: string; to: string; sender: SmsSenderIdentity },
 ): Promise<void> {
-  const senderKey = currentSmsSenderKey(env);
+  const senderKey = smsSenderKey(input.sender);
   if (!senderKey) return;
   const answer = await boundedRpc(() =>
     admin.rpc("note_sms_send_destination", {
