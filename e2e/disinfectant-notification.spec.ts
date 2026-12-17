@@ -130,6 +130,7 @@ test("HON-304: a new batch of the same disinfectant offers to discard the earlie
   const [{ timezone }] = await sql<{ timezone: string }>("select timezone from public.studios where id = $1", [studio.studioId]);
   const today = localDateString(new Date(), timezone);
   const earlier = await seedE2eOverdueDisinfectant(studio, { name: "Replace E2E spray" });
+  const twin = await seedE2eOverdueDisinfectant(studio, { name: "Replace E2E spray" });
   const other = await seedE2eOverdueDisinfectant(studio, { name: "Other E2E wipe" });
   const [{ id: ownerId }] = await sql<{ id: string }>(
     "select id from public.practitioners where studio_id = $1 and email = $2",
@@ -140,7 +141,7 @@ test("HON-304: a new batch of the same disinfectant offers to discard the earlie
   await loginAsOwner(page, studio);
 
   await page.goto("/notifications");
-  await expect(page.getByTestId("disinfectant-notice").filter({ hasText: "Replace E2E spray" })).toHaveCount(1);
+  await expect(page.getByTestId("disinfectant-notice").filter({ hasText: "Replace E2E spray" })).toHaveCount(2);
 
   const fillNewBatch = async () => {
     await page.goto("/records?section=disinfectants&view=add");
@@ -152,15 +153,23 @@ test("HON-304: a new batch of the same disinfectant offers to discard the earlie
 
   await fillNewBatch();
   await expect(offer).toBeVisible();
-  await expect(offer.locator('input[name="discard_previous_id"]')).toHaveCount(1);
+  await expect(offer.locator('input[name="discard_previous_id"]')).toHaveCount(2);
   await expect(earlierBox).not.toBeChecked();
   await expect(offer).toContainText("2019-12-01");
+  const twinBox = offer.locator(`input[name="discard_previous_id"][value="${twin.recordId}"]`);
+  await expect(twinBox).not.toBeChecked();
+  const labelOf = async (id: string) => (await offer.locator("label", { has: page.locator(`input[value="${id}"]`) }).innerText()).trim();
+  const [earlierLabel, twinLabel] = [await labelOf(earlier.recordId), await labelOf(twin.recordId)];
+  expect(earlierLabel).toContain("2019-12-01");
+  expect(twinLabel).toContain("2019-12-01");
+  expect(earlierLabel).toMatch(/Logged .+ · Ref [0-9A-F]{6}/);
+  expect(earlierLabel).not.toBe(twinLabel);
   await expect(offer.locator(`input[value="${other.recordId}"]`)).toHaveCount(0);
   await page.getByRole("button", { name: "Add disinfectant record" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Record saved." })).toBeVisible();
   expect(await discardedOn(earlier.recordId)).toBeNull();
   await page.goto("/notifications");
-  await expect(page.getByTestId("disinfectant-notice").filter({ hasText: "Replace E2E spray" })).toHaveCount(1);
+  await expect(page.getByTestId("disinfectant-notice").filter({ hasText: "Replace E2E spray" })).toHaveCount(2);
 
   await fillNewBatch();
   await expect(earlierBox).toBeVisible();
@@ -176,6 +185,7 @@ test("HON-304: a new batch of the same disinfectant offers to discard the earlie
   await expect(page.getByRole("status").filter({ hasText: "Record saved." })).toBeVisible();
   await expect.poll(() => discardedOn(earlier.recordId)).toBe(today);
   expect(await discardedOn(other.recordId)).toBeNull();
+  expect(await discardedOn(twin.recordId)).toBeNull();
 
   const [kept] = await sql<{ name: string; prepared: string; due: string }>(
     "select disinfectant_name as name, date_prepared::text as prepared, discard_due_date::text as due from public.record_keeping_disinfectants where id = $1",
@@ -196,6 +206,6 @@ test("HON-304: a new batch of the same disinfectant offers to discard the earlie
   expect(discard[0].recent).toBe(true);
 
   await page.goto("/notifications");
-  await expect(page.getByTestId("disinfectant-notice").filter({ hasText: "Replace E2E spray" })).toHaveCount(0);
+  await expect(page.getByTestId("disinfectant-notice").filter({ hasText: "Replace E2E spray" })).toHaveCount(1);
   await expect(page.getByTestId("disinfectant-notice").filter({ hasText: "Other E2E wipe" })).toHaveCount(1);
 });

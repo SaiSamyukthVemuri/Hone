@@ -589,6 +589,7 @@ export function AddDisinfectantForm({
                 <input type="checkbox" name="discard_previous_id" value={b.id} className="mt-0.5 h-5 w-5 shrink-0" />
                 <span>
                   Mark the batch prepared {b.date_prepared.slice(0, 10)} as discarded
+                  {b.reference && <span className="block text-xs font-medium text-neutral-700 dark:text-neutral-300">{b.reference}</span>}
                   <span className="block text-xs text-neutral-500">
                     It is recorded as discarded on this batch&apos;s date prepared, under your name. Its history is kept.
                   </span>

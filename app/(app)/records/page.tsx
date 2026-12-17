@@ -9,6 +9,7 @@ import {
   getPractitionersForStudio,
 } from "@/lib/supabase/queries";
 import { todayInTz } from "@/lib/booking/tz";
+import { disinfectantBatchReference } from "@/lib/record-keeping/disinfectant-batch-line";
 import {
   disinfectantDueStatus,
   disinfectantStatusLabel,
@@ -596,6 +597,7 @@ async function DisinfectantsSection({
         concentration: r.concentration,
         date_prepared: r.date_prepared,
         date_discarded: r.date_discarded,
+        reference: disinfectantBatchReference(r, timezone),
       }));
     domain.end();
     return (

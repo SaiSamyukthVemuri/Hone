@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  disinfectantBatchReference,
   isSameDisinfectantLine,
   previousBatchOffers,
   type OpenDisinfectantBatch,
@@ -85,5 +86,22 @@ describe("HON-304 previous batch offers", () => {
       next,
     );
     expect(offers.map((b) => b.id)).toEqual(["new", "old"]);
+  });
+});
+
+describe("HON-304 telling identical batches apart", () => {
+  const a = { id: "3f9a2c11-0000-4000-8000-000000000001", created_at: "2026-12-17T14:32:00Z" };
+  const b = { id: "8b71d0aa-0000-4000-8000-000000000002", created_at: "2026-12-17T14:32:00Z" };
+
+  it("names the logged time in the studio's timezone and a short batch reference", () => {
+    expect(disinfectantBatchReference(a, "America/New_York")).toBe("Logged Dec 17, 2026, 9:32 AM · Ref 3F9A2C");
+  });
+
+  it("gives two batches logged in the same minute different references", () => {
+    expect(disinfectantBatchReference(a, "UTC")).not.toBe(disinfectantBatchReference(b, "UTC"));
+  });
+
+  it("still gives a reference when the logged time is missing", () => {
+    expect(disinfectantBatchReference({ id: a.id, created_at: null }, "UTC")).toBe("Ref 3F9A2C");
   });
 });

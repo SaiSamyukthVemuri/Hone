@@ -20,6 +20,8 @@ const { AddDisinfectantForm } = await import("@/app/(app)/records/record-forms")
 const OPEN = [
   { id: "prev-spray", disinfectant_name: "Synthetic Spray", concentration: "1:10", date_prepared: "2026-12-01", date_discarded: null },
   { id: "prev-wipe", disinfectant_name: "Synthetic Wipe", concentration: "ready to use", date_prepared: "2026-12-02", date_discarded: null },
+  { id: "twin-a", disinfectant_name: "Twin Spray", concentration: "", date_prepared: "2026-12-10", date_discarded: null, reference: "Logged Dec 10, 2026, 9:00 AM · Ref AAAAAA" },
+  { id: "twin-b", disinfectant_name: "Twin Spray", concentration: "", date_prepared: "2026-12-10", date_discarded: null, reference: "Logged Dec 10, 2026, 4:15 PM · Ref BBBBBB" },
 ];
 
 const mounts: HTMLElement[] = [];
@@ -71,6 +73,17 @@ describe("HON-304: offer to discard the previous batch", () => {
     expect(boxes.map((b) => b.value)).toEqual(["prev-spray"]);
     expect(boxes[0].checked).toBe(false);
     expect(boxes[0].closest("label")?.textContent).toMatch(/1 Dec 2026|2026-12-01/);
+  });
+
+  it("labels two batches prepared on the same date differently, by logged time and reference", () => {
+    const host = mount();
+    type(host, "date_prepared", "2026-12-17");
+    type(host, "disinfectant_name", "Twin Spray");
+    const labels = offers(host).map((b) => b.closest("label")?.textContent ?? "");
+    expect(labels).toHaveLength(2);
+    expect(labels[0]).not.toBe(labels[1]);
+    expect(labels.join("|")).toContain("Ref AAAAAA");
+    expect(labels.join("|")).toContain("Logged Dec 10, 2026, 4:15 PM");
   });
 
   it("never offers a different disinfectant", () => {

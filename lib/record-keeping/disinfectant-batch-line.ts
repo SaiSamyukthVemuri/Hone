@@ -7,6 +7,7 @@ export type OpenDisinfectantBatch = DisinfectantLine & {
   id: string;
   date_prepared: string;
   date_discarded: string | null;
+  reference?: string;
 };
 
 export const DISCARD_PREVIOUS_LIMIT = 5;
@@ -36,4 +37,19 @@ export function previousBatchOffers(
     )
     .sort((x, y) => (x.date_prepared < y.date_prepared ? 1 : x.date_prepared > y.date_prepared ? -1 : x.id.localeCompare(y.id)))
     .slice(0, DISCARD_PREVIOUS_LIMIT);
+}
+
+export function disinfectantBatchReference(
+  batch: { id: string; created_at: string | null },
+  timezone: string,
+): string {
+  const ref = `Ref ${batch.id.replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+  const logged = batch.created_at ? new Date(batch.created_at) : null;
+  if (!logged || Number.isNaN(logged.getTime())) return ref;
+  const when = new Intl.DateTimeFormat("en-US", {
+    timeZone: timezone,
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(logged);
+  return `Logged ${when} · ${ref}`;
 }
