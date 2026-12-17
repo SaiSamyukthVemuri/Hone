@@ -413,6 +413,7 @@ async function sendReminderPass(opts: {
   } else {
     result = await sendIntakeReminderToClient({
       kind: opts.kind,
+      studioId: appt.studio_id,
       appointmentId: appt.id,
       clientEmail: appt.client.email,
       studioName: appt.studio.name,

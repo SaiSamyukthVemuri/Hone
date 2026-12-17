@@ -148,11 +148,10 @@ export function sampleScenario(key: SampleScenarioKey, now: Date = new Date()): 
   }
 }
 
-export function sampleForTemplate(template: { sample: SampleKind; actions: ReadonlyArray<ActionKey> }, data: EmailData, now: Date): EmailData {
+export function shapeForTemplate(template: { sample: SampleKind; actions: ReadonlyArray<ActionKey> }, data: EmailData): EmailData {
   const actions: EmailData["actions"] = {};
   for (const key of template.actions) if (data.actions[key]) actions[key] = data.actions[key];
   if (template.sample === "booking") return { ...data, actions };
-  const expiresAt = new Date(now.getTime() + WAIT_INVITATION_TTL_HOURS * 3_600_000);
   return {
     ...data,
     actions,
@@ -162,6 +161,13 @@ export function sampleForTemplate(template: { sample: SampleKind; actions: Reado
     intakeOutstanding: false,
     bookingReference: null,
     change: null,
-    expiresLabel: template.sample === "waitlist" ? invitationExpiryLabel(expiresAt, data.appointment?.timeZone) : null,
+    expiresLabel: template.sample === "waitlist" ? data.expiresLabel ?? null : null,
   };
+}
+
+export function sampleForTemplate(template: { sample: SampleKind; actions: ReadonlyArray<ActionKey> }, data: EmailData, now: Date): EmailData {
+  const shaped = shapeForTemplate(template, data);
+  if (template.sample !== "waitlist") return shaped;
+  const expiresAt = new Date(now.getTime() + WAIT_INVITATION_TTL_HOURS * 3_600_000);
+  return { ...shaped, expiresLabel: invitationExpiryLabel(expiresAt, data.appointment?.timeZone) };
 }

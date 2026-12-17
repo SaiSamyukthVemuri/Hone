@@ -5,6 +5,8 @@ import {
 } from "@/lib/email/new-client-waitlist-send";
 import { studioEmailIdentity } from "@/lib/email/studio-identity";
 import { buildWaitlistInvitationEmail } from "@/lib/email/templates/waitlist-invitation";
+import { resolveClientEmail } from "@/lib/email/render/send-resolver";
+import { clientEmailData } from "@/lib/email/render/send-data";
 import { emailWaitlistReference } from "@/lib/email/waitlist-reference";
 import { buildWaitlistRecipientProofEmail } from "@/lib/email/templates/waitlist-recipient-proof";
 import {
@@ -75,12 +77,30 @@ export async function sendWaitlistInvitationEmail(args: {
     };
   }
 
-  const email = buildWaitlistInvitationEmail({
-    studioName: args.studio.name ?? "",
+  const expiresAtLabel = invitationExpiryLabel(args.expiresAt, args.studio.timezone);
+  const invitationReference = emailWaitlistReference(args.invitationId);
+  const studioName = args.studio.name?.trim() ?? "";
+  const fallbackEmail = buildWaitlistInvitationEmail({
+    studioName,
     invitationUrl: args.invitationUrl,
-    expiresAtLabel: invitationExpiryLabel(args.expiresAt, args.studio.timezone),
-    invitationReference: emailWaitlistReference(args.invitationId),
+    expiresAtLabel,
+    invitationReference,
   });
+  const email = studioName
+    ? await resolveClientEmail({
+        studioId: args.studio.id,
+        templateKey: "waitlist_invitation",
+        fallback: fallbackEmail,
+        subjectReference: invitationReference,
+        now,
+        data: () => clientEmailData({
+          studio: { ...args.studio, name: studioName, timezone: args.studio.timezone ?? "UTC" },
+          clientName: null,
+          expiresLabel: expiresAtLabel,
+          actions: { claimOpening: args.invitationUrl },
+        }),
+      })
+    : fallbackEmail;
 
   const outcome = await sendWaitlistEmailIdempotent({
     namespace: "client",

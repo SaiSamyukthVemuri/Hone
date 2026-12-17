@@ -11,6 +11,8 @@ import { clientPreheader, withPreheader, withTextPreheader } from "@/lib/email/p
 import { emailBookingReference } from "@/lib/email/booking-reference";
 import { withReference } from "@/lib/email/subject-reference";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
+import { resolveClientEmail } from "@/lib/email/render/send-resolver";
+import { clientEmailData } from "@/lib/email/render/send-data";
 
 export type MoveNotificationStatus = "sent" | "skipped" | "degraded";
 
@@ -132,7 +134,7 @@ export async function notifyAppointmentMoved(
     const { data } = await admin
       .from("appointments")
       .select(
-        "id, starts_at, client:clients(name, email), service:services(name), studio:studios(name, timezone, address, owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)",
+        "id, starts_at, ends_at, duration_minutes, client:clients(name, email), service:services(name), studio:studios(name, timezone, address, owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)",
       )
       .eq("id", input.appointmentId)
       .eq("studio_id", input.studioId)
@@ -141,6 +143,8 @@ export async function notifyAppointmentMoved(
     const row = data as unknown as {
       id: string;
       starts_at: string;
+      ends_at?: string | null;
+      duration_minutes?: number | null;
       client: { name: string | null; email: string | null } | null;
       service: { name: string | null } | null;
       studio: {
@@ -169,7 +173,8 @@ export async function notifyAppointmentMoved(
       policy && clientManagePageAllowed(policy) ? `${input.appOrigin}/manage/${token}` : null;
     const rescheduleUrl = policy?.reschedule ? `${input.appOrigin}/reschedule/${token}` : null;
 
-    const { subject, html: htmlWithPreheader, text } = buildAppointmentMovedEmail({
+    const bookingReference = emailBookingReference(row.id);
+    const fallbackEmail = buildAppointmentMovedEmail({
       kind: input.resultKind ?? "moved",
       studioName,
       studioAddress: row.studio ? appointmentEmailAddress(row.studio) : null,
@@ -179,8 +184,32 @@ export async function notifyAppointmentMoved(
       practitionerName,
       manageUrl,
       rescheduleUrl,
-      bookingReference: emailBookingReference(row.id),
+      bookingReference,
     });
+    const studioAddress = row.studio ? appointmentEmailAddress(row.studio) : null;
+    const { subject, html: htmlWithPreheader, text } = (input.resultKind ?? "moved") === "moved"
+      ? await resolveClientEmail({
+          studioId: input.studioId,
+          templateKey: "appointment_rescheduled",
+          fallback: fallbackEmail,
+          subjectReference: bookingReference,
+          data: () => clientEmailData({
+            studio: { name: studioName, timezone: tz, address: studioAddress, owner_email: row.studio?.owner_email ?? null, postcare_contact_email: row.studio?.postcare_contact_email ?? null },
+            clientName: null,
+            appointment: {
+              startsAt: start,
+              endsAt: row.ends_at ? new Date(row.ends_at) : start,
+              durationMinutes: row.duration_minutes ?? 0,
+              serviceName: row.service?.name ?? null,
+              practitionerName,
+            },
+            bookingReference,
+            change: { previousStartsAt: null, cancelledBy: null },
+            actions: { manage: manageUrl, reschedule: rescheduleUrl },
+            addToCalendar: true,
+          }),
+        })
+      : fallbackEmail;
 
     const res = await sendEmailSafely({
       studioIdentity: {

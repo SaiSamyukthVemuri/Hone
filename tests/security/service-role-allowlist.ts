@@ -26,6 +26,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "studio/${studio.id}/",
   },
   {
+    path: "lib/email/render/send-resolver.ts",
+    purpose: "Read whether a studio turned on its own email templates, and its published wording and branding, when a client email is sent.",
+    why: "Read-only. Sends run from crons, public booking and server actions with no owner session. Each read is scoped by the server-derived studio id of the email being sent and the fixed template key; only the published row is read, never a draft, and any failure sends the code email unchanged.",
+    scopeGuard: ".eq(\"studio_id\", studioId)",
+  },
+  {
     path: "lib/billing/appointment-card-guard.ts",
     purpose: "HON-255: read a visit's card charge attempts (and its charts, deleted ones included) so a second card charge, or deleting a chart that holds card money, is refused.",
     why: "Read-only. Called only after the owner-gated prepare action, the session-payment executor, or the delete action has resolved the studio server-side and proved the session is visible. A deleted chart's payment must still be seen, and a staff practitioner deleting a chart has no RLS read on payment attempts. Every query is scoped by the server-derived studio id and by the appointment or session id; it writes nothing and returns only a verdict.",
