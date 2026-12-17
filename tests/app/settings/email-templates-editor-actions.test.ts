@@ -115,7 +115,7 @@ describe("email template editor actions", () => {
   });
 
   it("reports a stale tab and a database refusal plainly", async () => {
-    db.rpc.mockResolvedValueOnce({ data: null, error: { code: "40001", message: "changed" } });
+    db.rpc.mockResolvedValueOnce({ data: null, error: { code: "HN409", message: "changed" } });
     expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 2, publishedVersion: 1, brandingRevision: 3 })).toEqual({ ok: false, reason: "stale" });
     db.rpc.mockResolvedValueOnce({ data: null, error: { code: "42501", message: "no" } });
     expect(await publishTemplateDraftAction({ templateKey: "appointment_reminder", draftVersion: 2, publishedVersion: 1, brandingRevision: 3 })).toEqual({ ok: false, reason: "not_owner" });
