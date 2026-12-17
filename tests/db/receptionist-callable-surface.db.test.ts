@@ -3,7 +3,7 @@ import { defaultPortalPresentation } from "@/lib/portal/presentation";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 import { refused, shapeOf, vacuityPlan } from "./receptionist-callable-surface.classify";
-import { CLASSIFICATION, GLOBAL_REFERENCE, NO_ROW, PINS, UNPROVEN, INSERT_UNPROVEN } from "./receptionist-callable-surface.map";
+import { CLASSIFICATION, GLOBAL_REFERENCE, NO_ROW, PINS, PUBLIC_REFERENCE, UNPROVEN, INSERT_UNPROVEN } from "./receptionist-callable-surface.map";
 
 // D9 (Privacy): the database surface a receptionist session can reach, built from the CATALOG, not from the app's call list.
 // A receptionist is a signed-in user with no practitioners row in the studio. This proves, on a real migrated database and by DIRECT calls
@@ -443,7 +443,7 @@ describe("F3: tables that hold a row are tried for read, update and delete; empt
         const weak = !(t in GLOBAL_REFERENCE) && !tpls.get(t) && v.ins.kind.startsWith("error:") && v.ins.kind !== "error:42501";
         if (weak) weakInserts.add(t);
         const allowSel = k === "recA" && t === "studio_receptionists" ? 1 : 0;
-        if (!(v.sel.kind === "error:42501" || (v.sel.kind === "ok" && v.sel.rows === allowSel) || (t in GLOBAL_REFERENCE && k !== "anon" && v.sel.kind === "ok"))) findings.push(`select ${t} as ${k}: ${v.sel.kind} ${v.sel.rows ?? ""}`);
+        if (!(v.sel.kind === "error:42501" || (v.sel.kind === "ok" && v.sel.rows === allowSel) || (t in GLOBAL_REFERENCE && k !== "anon" && v.sel.kind === "ok") || (t in PUBLIC_REFERENCE && v.sel.kind === "ok"))) findings.push(`select ${t} as ${k}: ${v.sel.kind} ${v.sel.rows ?? ""}`);
         if (!weak && v.ins.kind !== "error:42501") findings.push(`insert ${t} as ${k}: ${v.ins.kind}`);
         if (!(v.upd.kind === "error:42501" || (v.upd.kind === "ok" && v.upd.rows === 0))) findings.push(`update ${t} as ${k}: ${v.upd.kind} ${v.upd.rows ?? ""}`);
         if (!(v.del.kind === "error:42501" || (v.del.kind === "ok" && v.del.rows === 0))) findings.push(`delete ${t} as ${k}: ${v.del.kind} ${v.del.rows ?? ""}`);
@@ -473,19 +473,23 @@ describe("C8 hook: the hosted comparison (NOT RUN HERE; needs the owner's author
   });
 });
 
-describe("F3 addendum: GLOBAL_REFERENCE class (readable by signed-in users by design; self-policing)", () => {
-  it("each has no studio column, exactly one policy (select, for authenticated, unconditional), and refuses every write", async () => {
-    for (const t of Object.keys(GLOBAL_REFERENCE)) {
+describe("F3 addendum: GLOBAL_REFERENCE and PUBLIC_REFERENCE classes (readable by design; self-policing)", () => {
+  const CLASSES = [
+    { tables: GLOBAL_REFERENCE, acl: ["authenticated:SELECT", "service_role:SELECT"], roles: "{authenticated}" },
+    { tables: PUBLIC_REFERENCE, acl: ["anon:SELECT", "authenticated:SELECT", "service_role:SELECT"], roles: "{anon,authenticated}" },
+  ];
+  it("each has no studio column, exactly one policy (select, for its readers, unconditional), and refuses every write", async () => {
+    for (const { tables, acl: expectedAcl, roles } of CLASSES) for (const t of Object.keys(tables)) {
       const col = Number((await adminQuery(`select count(*)::int as n from information_schema.columns where table_schema = 'public' and table_name = $1 and column_name in ('studio_id','client_id','practitioner_id','user_id','session_id','appointment_id')`, [t])).rows[0].n);
       expect(col, `${t} has no studio, client or person column`).toBe(0);
-      // Exact ACL: select for authenticated and service_role, nothing for anon, no write privilege for anyone.
+      // Exact ACL: select for the class's readers and service_role, no write privilege for anyone.
       const acl = (await adminQuery(`select r || ':' || string_agg(p, ',' order by p) as g from (select r, p from unnest(array['anon','authenticated','service_role']) r, unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p where has_table_privilege(r, ('public."' || $1 || '"')::regclass, p)) x group by r order by r`, [t])).rows.map((r: { g: string }) => r.g);
-      expect(acl, `${t} grants`).toEqual(["authenticated:SELECT", "service_role:SELECT"]);
+      expect(acl, `${t} grants`).toEqual(expectedAcl);
       // No foreign key out of the class: a catalog never points at studio, client, practitioner or session data.
       const fks = (await adminQuery(`select confrelid::regclass::text as r from pg_constraint where conrelid = ('public."' || $1 || '"')::regclass and contype = 'f'`, [t])).rows.map((r: { r: string }) => r.r.replace(/^public\./, "").replace(/"/g, ""));
-      expect(fks.filter((x) => !(x in GLOBAL_REFERENCE)), `${t} foreign keys leave the class`).toEqual([]);
+      expect(fks.filter((x) => !(x in tables)), `${t} foreign keys leave the class`).toEqual([]);
       const pol = (await adminQuery(`select cmd, roles::text as roles, qual from pg_policies where schemaname = 'public' and tablename = $1`, [t])).rows as { cmd: string; roles: string; qual: string }[];
-      expect(pol, `${t} policies`).toEqual([{ cmd: "SELECT", roles: "{authenticated}", qual: "true" }]);
+      expect(pol, `${t} policies`).toEqual([{ cmd: "SELECT", roles, qual: "true" }]);
       const colsRes = await adminQuery(`select a.attname from pg_attribute a where a.attrelid = ('public."' || $1 || '"')::regclass and a.attnum > 0 and not a.attisdropped and a.attgenerated = '' and a.attidentity <> 'a' order by a.attnum`, [t]);
       for (const k of ["recA", "stranger", "anon"] as const) {
         const ins = await verbsFor(actors[k], t, (colsRes.rows[0] as { attname: string }).attname);

@@ -38,6 +38,7 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.is_studio_member/1": { cls: "helper", anon: true, reason: "Boolean membership or ownership helper keyed on the caller's active practitioner row; returns false for a receptionist." },
   "public.is_studio_owner/1": { cls: "helper", anon: true, reason: "Boolean membership or ownership helper keyed on the caller's active practitioner row; returns false for a receptionist." },
   "public.latest_setup_for_client/3": { cls: "gated", reason: "Refusal shown for a receptionist, gate not proven by this test: the owner gets the same outcome here (see UNPROVEN)." },
+  "public.legal_reacceptance_required/0": { cls: "platform", reason: "Hone platform agreement, not studio data (0504): answers only for the caller (auth.uid()), listing which current Terms and Privacy versions they have not accepted; it reads no studio, client or practitioner row and writes nothing. Every signed-in user who has not accepted gets rows by design, so the refusal matrix does not apply; tests/db/legal-acceptances-0504.db.test.ts proves it answers for the caller only." },
   "public.list_dismissed_attention/1": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
   "public.member_owns_scoped_timed_block/2": { cls: "helper", reason: "Refusal shown for a receptionist, gate not proven by this test: the owner gets the same outcome here (see UNPROVEN)." },
   "public.my_pending_invitation/0": { cls: "invite", reason: "Identity-only by design (F1): acts on the caller's own verified email and pending invitation; ruled leave-as-is by Privacy." },
@@ -279,6 +280,11 @@ export const GLOBAL_REFERENCE: Record<string, string> = {
   machine_profile_mode_contract: "Machine-profile reference catalog (modes, channels): the same for every studio, no studio data.",
 };
 
+// PUBLIC_REFERENCE class. GLOBAL_REFERENCE's structure, readable by anon as well. Exact grants (asserted): select for anon, authenticated and service_role, no write privilege for anyone. One select policy "true" for anon and authenticated, no studio, client or person column.
+export const PUBLIC_REFERENCE: Record<string, string> = {
+  legal_document_versions: "Hone's published Terms of Service and Privacy Policy versions (0504): version, text hash, notice and effective dates. Public by design, so a page can name the current version before sign-in; no studio data.",
+};
+
 // Tables with no row on a fresh stack: their zero-read, update and delete checks are vacuous. Kept as small as possible; each needs a reason. Separate from INSERT_UNPROVEN.
 export const NO_ROW: Record<string, string> = {
   studio_tax_settings: "No row on a fresh stack (no studio has tax settings until its owner saves them); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Owner-only reads are proven with real rows in tests/db/studio-taxes.db.test.ts.",
@@ -307,6 +313,7 @@ export const NO_ROW: Record<string, string> = {
   client_consent_signatures: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   client_id_photo_audit: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   client_id_photo_consents: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
+  legal_acceptances: "No row on a fresh stack (no legacy acceptance to backfill, and nothing records one); closure is shown from the catalog (row-level security on, own-row SELECT policy, no write grant to any client role). Own-row reads and refused writes are proven with real rows in tests/db/legal-acceptances-0504.db.test.ts.",
   client_id_photo_pending_object_deletions: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   client_id_photos: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   client_identity_audit: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",

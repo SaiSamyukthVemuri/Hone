@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0504_legal_acceptances.sql",
+    "sha256": "c2e2c3c6b4a56f055b36fcb5d94db7380d6f53d485a6050bd3933c01d5921d76"
   },
   "public": {
     "tables": [
@@ -67,6 +67,8 @@
       "imported_treatment_memories",
       "imported_treatment_memory_audit_events",
       "laser_entries",
+      "legal_acceptances",
+      "legal_document_versions",
       "machine_profile_field_contract",
       "machine_profile_mode_contract",
       "manual_fee_charge_attempts",
@@ -437,6 +439,8 @@
       "join_new_client_waitlist_with_sms_answer",
       "keep_waitlist_withdrawal",
       "latest_setup_for_client",
+      "legal_reacceptance_required",
+      "legal_record_immutable",
       "link_invited_membership",
       "link_waitlist_followup_appointment",
       "list_dismissed_attention",
@@ -565,6 +569,7 @@
       "record_keeping_audit_probe_lot",
       "record_keeping_audit_row",
       "record_keeping_audit_session_aftercare",
+      "record_legal_acceptance",
       "record_new_client_waitlist_conversion",
       "record_payment_consent_for_session",
       "record_platform_demo_request",
