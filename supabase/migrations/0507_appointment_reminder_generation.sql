@@ -1,4 +1,4 @@
--- 0501. SMS-03: a rescheduled appointment earns reminders for its new time.
+-- 0507. SMS-03: a rescheduled appointment earns reminders for its new time.
 --
 -- THE GAP. Reminder slots live on the appointment row (reminder_{24h,2h}_* for email, sms_reminder_{24h,2h}_* for SMS). A slot
 -- that went out, or used its three attempts, stays spent after move_appointment_core changes starts_at, so the client is never
@@ -38,7 +38,7 @@ begin
   if (select md5(p.prosrc) from pg_proc p
        where p.oid = to_regprocedure('public.move_appointment_core(text,uuid,uuid,uuid,uuid,timestamptz,timestamptz,timestamptz,boolean)'))
      is distinct from 'd1deef17cf5cbe9f69f4e5e20f62c16e' then
-    raise exception '0501: the live move_appointment_core does not match the reviewed 0220 body' using errcode = 'check_violation';
+    raise exception '0507: the live move_appointment_core does not match the reviewed 0220 body' using errcode = 'check_violation';
   end if;
 end;
 $$;
@@ -60,7 +60,7 @@ create table public.appointment_reminder_deliveries (
 alter table public.appointment_reminder_deliveries enable row level security;
 revoke all on table public.appointment_reminder_deliveries from public, anon, authenticated, service_role;
 comment on table public.appointment_reminder_deliveries is
-  '0501 SMS-03: one row per appointment reminder delivered (or possibly delivered), per channel, interval and start time.';
+  '0507 SMS-03: one row per appointment reminder delivered (or possibly delivered), per channel, interval and start time.';
 
 insert into public.appointment_reminder_deliveries (appointment_id, studio_id, channel, kind, starts_at, generation, delivered_at)
 select a.id, a.studio_id, v.channel, v.kind, a.starts_at, 0, v.sent_at
@@ -280,7 +280,7 @@ begin
          updated_at                  = v_now
    where id = v_appt.id and studio_id = p_studio_id;
 
-  -- 0501 (SMS-03): a new start time earns its own reminders. Reassigning at the same time keeps them.
+  -- 0507 (SMS-03): a new start time earns its own reminders. Reassigning at the same time keeps them.
   if v_time_move then
     perform public.rearm_appointment_reminders(v_appt.id);
   end if;
@@ -360,7 +360,7 @@ begin
     return;
   end if;
 
-  -- Constraint: a stamped slot answers not_claimed, exactly as the claims before 0501 did.
+  -- Constraint: a stamped slot answers not_claimed, exactly as the claims before 0507 did.
   execute format('select %I from public.appointments where id = $1', v_slot || '_sent_at')
     into v_delivered using p_appointment_id;
   if v_delivered is not null then

@@ -2,8 +2,8 @@
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
     "count": 323,
-    "last": "0501_appointment_reminder_generation.sql",
-    "sha256": "10b9343f0faad269f192c51378da78a5107a1169a0fdd8a72fca4ee67d9b5ad7"
+    "last": "0507_appointment_reminder_generation.sql",
+    "sha256": "3d020b20dae9d8c5e632272fe365d2c0a94bb2afff52437ab50e1d96d7014996"
   },
   "public": {
     "tables": [

@@ -3,7 +3,7 @@
 // (declined, expired, released, or replaced) books nothing, so nothing can be reminded for it.
 // No waitlist flow replaces an EXISTING appointment: the waitlist is for new clients, and replace_waitlist_invitation
 // reissues a live, unbooked invitation (it refuses with invitation_redeemed once one is booked). Its pin is the replace case.
-// The reminder claim is the cron's: claim_appointment_reminder_v2 (0501). The recipient is read the way the cron reads it,
+// The reminder claim is the cron's: claim_appointment_reminder_v2 (0507). The recipient is read the way the cron reads it,
 // appointments joined to clients (app/api/cron/appointment-reminders/route.ts).
 
 import { randomUUID } from "node:crypto";

@@ -1,4 +1,4 @@
--- Rollback of 0501 (SMS-03). Restores move_appointment_core to its pre-0501 body (as defined by
+-- Rollback of 0507 (SMS-03). Restores move_appointment_core to its pre-0507 body (as defined by
 -- 0220), drops the v2 reminder claim functions, the rearm helper, the delivery history and appointments.reminder_generation.
 -- Writes no appointment data: every reminder slot keeps its current sent_at, claimed_at and attempts, which already describe
 -- the appointment's current start time.
@@ -11,12 +11,12 @@ set local lock_timeout = '5s';
 do $$
 begin
   if to_regclass('public.appointment_reminder_deliveries') is null then
-    raise exception '0501 rollback: 0501 is not applied; refusing' using errcode = '55000';
+    raise exception '0507 rollback: 0507 is not applied; refusing' using errcode = '55000';
   end if;
   if (select md5(p.prosrc) from pg_proc p
        where p.oid = 'public.move_appointment_core(text,uuid,uuid,uuid,uuid,timestamptz,timestamptz,timestamptz,boolean)'::regprocedure)
-     <> '89350bfbc3cd62b35e84773db19f6703' then
-    raise exception '0501 rollback: the live move_appointment_core is not the 0501 body; refusing' using errcode = 'check_violation';
+     <> '45fcbe8c23572ee1bcaac59bef027ed4' then
+    raise exception '0507 rollback: the live move_appointment_core is not the 0507 body; refusing' using errcode = 'check_violation';
   end if;
 end;
 $$;
@@ -238,7 +238,7 @@ begin
   if (select md5(p.prosrc) from pg_proc p
        where p.oid = 'public.move_appointment_core(text,uuid,uuid,uuid,uuid,timestamptz,timestamptz,timestamptz,boolean)'::regprocedure)
      <> 'd1deef17cf5cbe9f69f4e5e20f62c16e' then
-    raise exception '0501 rollback: restored move_appointment_core does not match the pre-0501 body' using errcode = 'check_violation';
+    raise exception '0507 rollback: restored move_appointment_core does not match the pre-0507 body' using errcode = 'check_violation';
   end if;
 end;
 $$;
