@@ -1860,6 +1860,20 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Transient queue of storage objects awaiting deletion through the Storage API. Holds only paths already removed from the record; never studio content.",
   },
+  legal_document_versions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Introduced by migration 0504. Hone's register of the published versions of its Terms of Service and privacy policy: version, text hash, materiality, notice and effective dates. Platform publication record, not studio content.",
+  },
+  legal_acceptances: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Introduced by migration 0504. Append-only evidence of which Terms and Privacy version each user accepted, when, in which context, with hashed IP and user agent. It records the agreement between Hone and the person, keyed by user; whether a studio export carries any of it needs a field review of the hashes it holds.",
+  },
 
   delivery_concerns: {
     kind: "pending",
