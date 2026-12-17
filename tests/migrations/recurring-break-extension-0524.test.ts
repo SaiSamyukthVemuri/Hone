@@ -12,6 +12,9 @@ const PREDECESSORS = [
   ["0139_scoped_conflict_lookup_and_rule_guard.sql", "find_recurring_break_conflict"],
   ["0134_practitioner_capacity_foundation.sql", "sync_blockout_to_calendar_reservation"],
   ["0137_scoped_blocks_and_breaks.sql", "sync_timed_block_to_calendar_reservation"],
+  ["0137_scoped_blocks_and_breaks.sql", "sync_recurring_break_occurrence_to_calendar_reservation"],
+  ["0384_rematerialize_reservations_actual_end.sql", "rematerialize_studio_reservations"],
+  ["0152_actual_overlap_hard_buffer_soft.sql", "sync_appointment_to_calendar_reservation"],
 ] as const;
 
 function lastBody(sql: string, name: string): string {
@@ -50,7 +53,8 @@ describe("0524 recurring break extension and closures", () => {
   it("grants the new commands per CLAUDE.md §5: helpers private, the cron command service-only", () => {
     for (const fn of [
       "materialize_recurring_break_rule_core(uuid, date, date, boolean)",
-      "recurring_break_scope_overlaps_reservation(uuid, uuid, timestamptz, timestamptz, text)",
+      "recurring_break_scope_overlaps_reservation(uuid, uuid, timestamptz, timestamptz, text[])",
+      "write_break_reservations(uuid, uuid)",
     ]) {
       for (const role of ["public", "anon", "authenticated", "service_role"]) {
         expect(UP).toContain(`revoke execute on function public.${fn} from ${role};`);
@@ -61,6 +65,13 @@ describe("0524 recurring break extension and closures", () => {
       expect(UP).toContain(`revoke execute on function public.extend_recurring_break_rule(uuid, date) from ${role};`);
     }
     expect(UP).toContain("grant execute on function public.extend_recurring_break_rule(uuid, date) to service_role;");
+  });
+
+  it("keeps the occurrence at the rule's range: nothing writes a trimmed time into the occurrence", () => {
+    const inserts = [...UP.matchAll(/insert into public\.studio_recurring_break_occurrences[\s\S]*?values\s*\(([\s\S]*?)\)/g)].map((m) => m[1]);
+    expect(inserts.length).toBeGreaterThan(0);
+    for (const v of inserts) expect(v).toContain("v_starts_at, v_ends_at");
+    expect(UP).not.toMatch(/update public\.studio_recurring_break_occurrences/);
   });
 
   it("only deletes break occurrences that have not begun", () => {

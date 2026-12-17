@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, closePool } from "./helpers/harness";
+import { adminQuery, adminTx, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioA, type SynthStudio } from "./helpers/synth-fleet";
 
 // QA-P5-01. The daily cron (app/api/cron/materialize-recurring-breaks) extends
@@ -39,6 +39,16 @@ async function tuesdayOnOrAfter(d: string): Promise<string> {
 async function localNoon(d: string): Promise<string> {
   const r = await adminQuery(`select (($1::date + time '12:00') at time zone $2) t`, [d, TZ]);
   return (r.rows[0].t as Date).toISOString();
+}
+async function copiesOn(ruleId: string, day: string): Promise<string[]> {
+  const r = await adminQuery(
+    `select to_char(r.starts_at at time zone $3,'HH24:MI') || '-' || to_char(r.ends_at at time zone $3,'HH24:MI') c
+       from public.studio_calendar_reservations r
+       join public.studio_recurring_break_occurrences o on r.source_kind='recurring_break_occurrence' and r.source_id=o.id
+      where o.rule_id=$1 and o.occurrence_date=$2::date order by r.resource_key`,
+    [ruleId, day, TZ],
+  );
+  return r.rows.map((x) => x.c as string);
 }
 async function occurrenceDates(ruleId: string): Promise<string[]> {
   const r = await adminQuery(
@@ -118,11 +128,15 @@ describe("QA-P5-01: one far-future appointment freezes a recurring break rule", 
       wednesdayHasLunch: after.includes(dayAfterAppt),
       noonOfferedThatWednesday: slotsThatWednesday.rows.map((r) => r.t).includes("12:00"),
       appointmentDayHasLunch: after.includes(apptDay),
+      appointmentDayLunchReservations: await copiesOn(ruleId, apptDay),
     }).toEqual({
       cron: { ok: true, code: null },
       wednesdayHasLunch: true,
       noonOfferedThatWednesday: false,
-      appointmentDayHasLunch: false,
+      // Per-owner design (OPS, 17 Dec): the occurrence keeps the rule's range; the studio's copy is covered
+      // by the appointment, so no reservation is written for it (Duet expected no occurrence at all).
+      appointmentDayHasLunch: true,
+      appointmentDayLunchReservations: [],
     });
   });
 
@@ -248,24 +262,25 @@ describe("QA-P5-02: a full-day blockout and a recurring break on the same date",
   });
 });
 
-// QA-P5-01 follow-through (OPS design decision, 17 Dec 2026): an appointment the extension reaches never
-// silently reopens break time. Edge overlap shortens that day's break; a booking strictly inside it skips
-// the day and reports it once; a booking covering the whole break reports covered.
-describe("QA-P5-01: what the extension does on a day it reaches a booking", () => {
-  async function bookAt(day: string, hhmm: string, minutes: number): Promise<void> {
+// QA-P5-01 follow-through (Sam and OPS, 17 Dec 2026): the occurrence always keeps the rule's range, and each
+// resource's reservation copy is the break minus THAT resource's own bookings. One practitioner's booking never
+// makes another practitioner available, and a trimmed copy regrows when the booking is released.
+describe("QA-P5-01: per-owner break copies on a day the extension reaches a booking", () => {
+  async function bookAt(day: string, hhmm: string, minutes: number, practitionerId = S.practitionerId): Promise<string> {
     const svc = (
       await adminQuery(
         `insert into public.services (id, studio_id, name, default_duration_minutes, price_cents, active)
          values ($1,$2,$3,$4,0,true) returning id`,
-        [randomUUID(), S.studioId, `Treatment ${minutes}`, minutes],
+        [randomUUID(), S.studioId, `Treatment ${minutes} ${randomUUID().slice(0, 6)}`, minutes],
       )
     ).rows[0].id as string;
     const at = (await adminQuery(`select (($1::date + $2::time) at time zone $3) t`, [day, hhmm, TZ])).rows[0].t as Date;
     const r = await adminQuery(
       `select * from public.create_internal_appointment_v2($1,$2,$2,$3,$4,$5::timestamptz,$6,null,null,false)`,
-      [S.studioId, S.practitionerId, S.clientId, svc, at.toISOString(), hash64()],
+      [S.studioId, practitionerId, S.clientId, svc, at.toISOString(), hash64()],
     );
     expect(r.rows[0].result).toBe("created");
+    return r.rows[0].appointment_id as string;
   }
   async function lunch(): Promise<string> {
     return (
@@ -288,6 +303,16 @@ describe("QA-P5-01: what the extension does on a day it reaches a booking", () =
     );
     return r.rows[0] ?? null;
   }
+  async function copyFor(ruleId: string, day: string, resourceKey: string): Promise<string | null> {
+    const r = await adminQuery(
+      `select to_char(r.starts_at at time zone $4,'HH24:MI') || '-' || to_char(r.ends_at at time zone $4,'HH24:MI') c
+         from public.studio_calendar_reservations r
+         join public.studio_recurring_break_occurrences o on r.source_kind='recurring_break_occurrence' and r.source_id=o.id
+        where o.rule_id=$1 and o.occurrence_date=$2::date and r.resource_key=$3`,
+      [ruleId, day, resourceKey, TZ],
+    );
+    return (r.rows[0]?.c as string | undefined) ?? null;
+  }
   async function offered15(day: string): Promise<string[]> {
     const r = await adminQuery(
       `select to_char(c at time zone $3,'HH24:MI') t from public.public_booking_slot_candidates($1,$2::date,15) c order by c`,
@@ -295,73 +320,159 @@ describe("QA-P5-01: what the extension does on a day it reaches a booking", () =
     );
     return r.rows.map((x) => x.t as string);
   }
+  async function addPractitioner(): Promise<string> {
+    const id = randomUUID();
+    await adminQuery(
+      `insert into public.practitioners (id, studio_id, display_name, email, role, active)
+       values ($1,$2,'Second',$3,'practitioner',true)`,
+      [id, S.studioId, `second-${id.slice(0, 8)}@harness.local`],
+    );
+    return id;
+  }
+  async function calendarsOn(on = true): Promise<void> {
+    await adminQuery(
+      `update public.studios set practitioner_capacity_enabled = $2, practitioner_capacity_booking_enabled = $2 where id = $1`,
+      [S.studioId, on],
+    );
+  }
+  const farTuesday = async () => tuesdayOnOrAfter(await plusDays(await todayLocal(), 390));
 
-  it("shortens the break past an appointment on its start edge and keeps the rest unavailable", async () => {
-    const day = await tuesdayOnOrAfter(await plusDays(await todayLocal(), 390));
+  it("trims the studio's copy past an appointment on the break's start edge; the occurrence keeps the rule's range", async () => {
+    const day = await farTuesday();
     await bookAt(day, "11:30", 60);
     const ruleId = await lunch();
-    expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "shortened" }]);
-    expect(await occurrence(ruleId, day)).toEqual({ s: "12:30", e: "13:00" });
+    expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "clipped" }]);
+    expect(await occurrence(ruleId, day)).toEqual({ s: "12:00", e: "13:00" });
+    expect(await copyFor(ruleId, day, S.studioId)).toBe("12:30-13:00");
     const slots = await offered15(day);
     expect(slots).not.toContain("12:30");
     expect(slots).not.toContain("12:45");
     expect(slots).toContain("13:00");
   });
 
-  it("shortens the break before an appointment on its end edge", async () => {
-    const day = await tuesdayOnOrAfter(await plusDays(await todayLocal(), 390));
+  it("trims before an appointment on the break's end edge", async () => {
+    const day = await farTuesday();
     await bookAt(day, "12:30", 60);
     const ruleId = await lunch();
-    expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "shortened" }]);
-    expect(await occurrence(ruleId, day)).toEqual({ s: "12:00", e: "12:30" });
+    expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "clipped" }]);
+    expect(await copyFor(ruleId, day, S.studioId)).toBe("12:00-12:30");
     expect(await offered15(day)).not.toContain("12:00");
   });
 
-  it("skips and reports, once, a day with an appointment strictly inside the break", async () => {
-    const day = await tuesdayOnOrAfter(await plusDays(await todayLocal(), 390));
-    await bookAt(day, "12:15", 30);
+  it("regrows the studio's copy as soon as the appointment is cancelled", async () => {
+    const day = await farTuesday();
+    const appt = await bookAt(day, "11:30", 60);
     const ruleId = await lunch();
-    expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "skipped" }]);
-    expect(await occurrence(ruleId, day)).toBeNull();
-    expect(await occurrence(ruleId, await plusDays(day, 1))).toEqual({ s: "12:00", e: "13:00" });
-    // The next night reaches the same day again without reporting it a second time.
+    await extend(ruleId, await plusDays(day, 1));
+    await adminQuery(`update public.appointments set status = 'cancelled' where id = $1`, [appt]);
+    expect(await copyFor(ruleId, day, S.studioId)).toBe("12:00-13:00");
+    expect(await offered15(day)).not.toContain("12:00");
+    expect(await offered15(day)).toContain("11:30");
+  });
+
+  it("keeps the larger side around an appointment strictly inside the break, and reports it once", async () => {
+    const day = await farTuesday();
+    await bookAt(day, "12:15", 20);
+    const ruleId = await lunch();
+    expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "interior" }]);
+    expect(await occurrence(ruleId, day)).toEqual({ s: "12:00", e: "13:00" });
+    expect(await copyFor(ruleId, day, S.studioId)).toBe("12:35-13:00");
+    expect(await copyFor(ruleId, await plusDays(day, 1), S.studioId)).toBe("12:00-13:00");
     expect(await extend(ruleId, await plusDays(day, 2))).toEqual([]);
   });
 
-  it("reports covered when an appointment fills the whole break", async () => {
-    const day = await tuesdayOnOrAfter(await plusDays(await todayLocal(), 390));
+  it("writes no copy when an appointment fills the whole break, and reports covered", async () => {
+    const day = await farTuesday();
     await bookAt(day, "12:00", 60);
     const ruleId = await lunch();
     expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "covered" }]);
-    expect(await occurrence(ruleId, day)).toBeNull();
+    expect(await occurrence(ruleId, day)).toEqual({ s: "12:00", e: "13:00" });
+    expect(await copyFor(ruleId, day, S.studioId)).toBeNull();
   });
 
-  it("with practitioner calendars on, reports a studio-wide break shortened around one practitioner's booking", async () => {
-    // Every practitioner's copy of a studio-wide break is rebuilt from the one occurrence range, so one
-    // practitioner's booking cannot clip only their copy. The opened slice for the others is reported.
-    const second = randomUUID();
-    await adminQuery(
-      `insert into public.practitioners (id, studio_id, display_name, email, role, active)
-       values ($1,$2,'Second','second-${randomUUID().slice(0, 8)}@harness.local','practitioner',true)`,
-      [second, S.studioId],
-    );
-    await adminQuery(
-      `update public.studios set practitioner_capacity_enabled = true, practitioner_capacity_booking_enabled = true where id = $1`,
-      [S.studioId],
-    );
-    const day = await tuesdayOnOrAfter(await plusDays(await todayLocal(), 390));
-    await bookAt(day, "11:30", 60);
+  describe("with practitioner calendars on and a studio-wide break", () => {
+    it("trims only the booked practitioner's copy; the other practitioner keeps the whole break", async () => {
+      const second = await addPractitioner();
+      await calendarsOn();
+      const day = await farTuesday();
+      await bookAt(day, "11:30", 60);
+      const ruleId = await lunch();
+      expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "clipped" }]);
+      expect(await copyFor(ruleId, day, S.practitionerId)).toBe("12:30-13:00");
+      expect(await copyFor(ruleId, day, second)).toBe("12:00-13:00");
+      const slots = await offered15(day);
+      expect(slots).not.toContain("12:00");
+      expect(slots).not.toContain("12:15");
+    });
+
+    it("regrows the booked practitioner's copy on cancel, and refuses reassigning the booking into the other's break", async () => {
+      const second = await addPractitioner();
+      await calendarsOn();
+      const day = await farTuesday();
+      const appt = await bookAt(day, "11:30", 60);
+      const ruleId = await lunch();
+      await extend(ruleId, await plusDays(day, 1));
+      await expect(
+        adminQuery(`update public.appointments set practitioner_id = $2 where id = $1`, [appt, second]),
+      ).rejects.toMatchObject({ code: "23P01" });
+      await adminQuery(`update public.appointments set status = 'cancelled' where id = $1`, [appt]);
+      expect(await copyFor(ruleId, day, S.practitionerId)).toBe("12:00-13:00");
+      expect(await copyFor(ruleId, day, second)).toBe("12:00-13:00");
+    });
+
+    it("keeps trimmed copies through a practitioner added, removed, and calendars switched off and on", async () => {
+      const second = await addPractitioner();
+      await calendarsOn();
+      const day = await farTuesday();
+      await bookAt(day, "11:30", 60);
+      const ruleId = await lunch();
+      await extend(ruleId, await plusDays(day, 1));
+      const third = await addPractitioner();
+      expect(await copyFor(ruleId, day, third)).toBe("12:00-13:00");
+      expect(await copyFor(ruleId, day, S.practitionerId)).toBe("12:30-13:00");
+      await adminQuery(`delete from public.practitioners where id = $1`, [third]);
+      expect(await copyFor(ruleId, day, S.practitionerId)).toBe("12:30-13:00");
+      expect(await copyFor(ruleId, day, second)).toBe("12:00-13:00");
+      await calendarsOn(false);
+      expect(await copyFor(ruleId, day, S.studioId)).toBe("12:30-13:00");
+      await calendarsOn(true);
+      expect(await copyFor(ruleId, day, S.practitionerId)).toBe("12:30-13:00");
+      expect(await copyFor(ruleId, day, second)).toBe("12:00-13:00");
+    });
+
+    it("after a cancel, a new booking into the regrown break is refused", async () => {
+      await addPractitioner();
+      await calendarsOn();
+      const day = await farTuesday();
+      const appt = await bookAt(day, "11:30", 60);
+      const ruleId = await lunch();
+      await extend(ruleId, await plusDays(day, 1));
+      await adminQuery(`update public.appointments set status = 'cancelled' where id = $1`, [appt]);
+      const at = (await adminQuery(`select (($1::date + time '12:00') at time zone $2) t`, [day, TZ])).rows[0].t as Date;
+      await expect(
+        adminQuery(
+          `insert into public.appointments (studio_id, client_id, practitioner_id, starts_at, ends_at, duration_minutes, status, booked_outside_availability)
+           values ($1,$2,$3,$4,$5,30,'confirmed',true)`,
+          [S.studioId, S.clientId, S.practitionerId, at.toISOString(), new Date(at.getTime() + 30 * 60_000).toISOString()],
+        ),
+      ).rejects.toMatchObject({ code: "23P01" });
+    });
+  });
+
+  it("nightly repair regrows a copy trimmed by a booking that is gone", async () => {
+    const day = await farTuesday();
+    const appt = await bookAt(day, "11:30", 60);
     const ruleId = await lunch();
-    expect(await extend(ruleId, await plusDays(day, 1))).toEqual([{ d: day, outcome: "shortened_shared" }]);
-    expect(await occurrence(ruleId, day)).toEqual({ s: "12:30", e: "13:00" });
-    const copies = await adminQuery(
-      `select r.resource_key, to_char(r.starts_at at time zone $3,'HH24:MI') s
-         from public.studio_calendar_reservations r
-         join public.studio_recurring_break_occurrences o on r.source_kind='recurring_break_occurrence' and r.source_id=o.id
-        where o.rule_id=$1 and o.occurrence_date=$2::date order by r.resource_key`,
-      [ruleId, day, TZ],
-    );
-    expect(copies.rows.map((r) => r.s)).toEqual(["12:30", "12:30"]);
+    await extend(ruleId, await plusDays(day, 1));
+    // Bypass the release trigger to simulate a regrow that never happened.
+    await adminTx(async (q) => {
+      await q(`set local session_replication_role = replica`);
+      await q(`update public.appointments set status = 'cancelled' where id = $1`, [appt]);
+      await q(`delete from public.studio_calendar_reservations where source_kind='appointment' and source_id=$1`, [appt]);
+    });
+    expect(await copyFor(ruleId, day, S.studioId)).toBe("12:30-13:00");
+    await extend(ruleId, await plusDays(day, 2));
+    expect(await copyFor(ruleId, day, S.studioId)).toBe("12:00-13:00");
   });
 
   it("refuses a closure today once today's break has begun (begun breaks are history)", async () => {
@@ -388,7 +499,8 @@ describe("strict and extending break commands stay server-only", () => {
       ["materialize_recurring_break_rule(uuid,date)", true],
       ["extend_recurring_break_rule(uuid,date)", true],
       ["materialize_recurring_break_rule_core(uuid,date,date,boolean)", false],
-      ["recurring_break_scope_overlaps_reservation(uuid,uuid,timestamptz,timestamptz,text)", false],
+      ["recurring_break_scope_overlaps_reservation(uuid,uuid,timestamptz,timestamptz,text[])", false],
+      ["write_break_reservations(uuid,uuid)", false],
     ] as const) {
       const { rows } = await adminQuery(
         `select has_function_privilege('anon', $1::text, 'execute') as anon,

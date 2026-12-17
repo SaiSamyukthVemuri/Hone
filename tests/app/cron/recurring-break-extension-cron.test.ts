@@ -48,15 +48,15 @@ async function run() {
 }
 
 describe("recurring-break cron extension", () => {
-  it("extends with extend_recurring_break_rule and reports shortened, covered and skipped days", async () => {
+  it("extends with extend_recurring_break_rule, counts clipped and covered days and alerts on reopened time", async () => {
     const answers: Record<string, unknown> = {
       r1: [
-        { skipped_on: "2028-01-04", outcome: "shortened" },
-        { skipped_on: "2028-01-05", outcome: "skipped" },
+        { skipped_on: "2028-01-04", outcome: "clipped" },
+        { skipped_on: "2028-01-05", outcome: "interior" },
       ],
       r2: [
         { skipped_on: "2028-01-06", outcome: "covered" },
-        { skipped_on: "2028-01-07", outcome: "shortened_shared" },
+        { skipped_on: "2028-01-07", outcome: "contended" },
       ],
     };
     let n = 0;
@@ -67,29 +67,29 @@ describe("recurring-break cron extension", () => {
       ok: true,
       rules_processed: 2,
       succeeded: 2,
-      shortened_occurrences: 1,
+      clipped_occurrences: 1,
       covered_occurrences: 1,
-      skipped_occurrences: 2,
+      reopened_occurrences: 2,
       failures: [],
     });
-    expect(logs.text()).toContain('"event":"recurring_break_occurrences_skipped"');
+    expect(logs.text()).toContain('"event":"recurring_break_time_reopened"');
     expect(state.alerts).toEqual([
       expect.objectContaining({
-        event: "recurring_break_occurrences_skipped",
+        event: "recurring_break_time_reopened",
         safeDetails: expect.objectContaining({
-          skipped: [
-            { rule_id: "r1", studio_id: "s1", date: "2028-01-05", outcome: "skipped" },
-            { rule_id: "r2", studio_id: "s2", date: "2028-01-07", outcome: "shortened_shared" },
+          reopened: [
+            { rule_id: "r1", studio_id: "s1", date: "2028-01-05", outcome: "interior" },
+            { rule_id: "r2", studio_id: "s2", date: "2028-01-07", outcome: "contended" },
           ],
         }),
       }),
     ]);
   });
 
-  it("raises no skip alert when every day was kept, shortened or covered", async () => {
-    state.rpc = () => ({ data: [], error: null });
+  it("raises no alert when every day was kept, clipped or covered", async () => {
+    state.rpc = () => ({ data: [{ skipped_on: "2028-01-04", outcome: "clipped" }], error: null });
     const body = await run();
-    expect(body).toMatchObject({ ok: true, succeeded: 2, skipped_occurrences: 0 });
+    expect(body).toMatchObject({ ok: true, succeeded: 2, clipped_occurrences: 2, reopened_occurrences: 0 });
     expect(state.alerts).toEqual([]);
   });
 
