@@ -228,9 +228,12 @@ describe("rollback", () => {
       const keyList = ["charting_new_view_xcell", "front_desk", "split_payments", ...extraKeys].map((k) => `'${k}'`).join(", ");
       await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
         alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in (${keyList}));`);
-      for (const key of extraKeys.filter((k) => k !== "studio_taxes")) { // 0498 dropped studio_taxes' mode check
-        await adminQuery(`alter table public.platform_rollouts add constraint platform_rollouts_${key}_mode_check check (key <> '${key}' or mode in ('off', 'pilot'));
-          insert into public.platform_rollouts (key) values ('${key}') on conflict do nothing;`);
+      for (const key of extraKeys) {
+        // 0498 dropped studio_taxes' mode check (it allows All); the other rollouts stay off/pilot.
+        if (key !== "studio_taxes") {
+          await adminQuery(`alter table public.platform_rollouts add constraint platform_rollouts_${key}_mode_check check (key <> '${key}' or mode in ('off', 'pilot'))`);
+        }
+        await adminQuery(`insert into public.platform_rollouts (key) values ('${key}') on conflict do nothing`);
       }
     }
   });
