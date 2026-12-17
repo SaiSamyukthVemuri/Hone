@@ -52,8 +52,6 @@ export async function readOwnerSmsDeliveryFailures(
   }
 }
 
-// HON-214 (Sam, 16 Dec): the notice never says the client gets email. It adds a warning only when an open email delivery
-// incident still holds a failed email for one of this client's appointments. Exact copy awaits Sam's review on the PR.
 export const EMAIL_FAILING_WARNING = {
   enabled: true,
   text: "Email to this client has also failed recently. Check their email address, or contact them another way.",
@@ -68,8 +66,7 @@ export function smsDeliveryNoticeText(
   return enabled && input.emailFailing ? `${lead} ${EMAIL_FAILING_WARNING.text}` : lead;
 }
 
-// The appointments an OPEN email incident still holds a failed email for. Owner session only: owner_delivery_incidents
-// refuses anyone else (42501), so no service-role read is needed.
+// Security: read through the owner's own session; owner_delivery_incidents refuses anyone else (42501).
 export function emailFailedAppointmentIds(incidents: unknown): Set<string> {
   const ids = new Set<string>();
   if (!Array.isArray(incidents)) return ids;
