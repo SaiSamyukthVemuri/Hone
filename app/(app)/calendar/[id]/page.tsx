@@ -412,6 +412,7 @@ export default async function AppointmentDetailPage({
             status={typedStatus}
             startsAt={data.starts_at}
             endsAt={data.ends_at}
+            completeHere={!isOwner}
           />
         </section>
       )}

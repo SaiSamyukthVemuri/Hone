@@ -108,7 +108,7 @@ test.afterAll(async () => {
   await closePool();
 });
 
-test("iPhone: Mark completed via accessible dialog → in-place checkout → one fake charge, zero other providers", async ({
+test("iPhone: Checkout completes via accessible dialog → in-place checkout → one fake charge, zero other providers", async ({
   page,
 }) => {
   const egress = installEgressMonitors(page);
@@ -140,24 +140,25 @@ test("iPhone: Mark completed via accessible dialog → in-place checkout → one
   await loginAsOwner(page, seed);
   await page.goto(`/calendar/${seed.appointmentId}`);
 
-  // --- Mark completed is available because the appointment has ended.
-  const markCompleted = page.getByRole("button", { name: /^mark completed$/i });
-  await expect(markCompleted).toBeVisible();
-  await expect(markCompleted).toBeEnabled();
+  // --- One completion path on Calendar: the Payment section's Checkout. Outcome
+  //     keeps only Mark no-show for the owner.
+  const outcome = page.getByRole("button", { name: /^mark completed$/i });
+  await expect(outcome).toHaveCount(0);
+  const openCheckout = page.getByTestId("calendar-checkout").getByRole("button", { name: "Checkout", exact: true });
+  await expect(openCheckout).toBeEnabled();
 
   // --- Clicking opens the ACCESSIBLE in-DOM dialog — NOT native window.confirm
   //     (which WebKit can suppress). This is the core iPhone fix.
-  await markCompleted.click();
+  await openCheckout.click();
   const dialog = page.getByTestId("confirm-dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("role", "alertdialog");
   await expect(dialog).toHaveAttribute("aria-modal", "true");
-  await expect(
-    dialog.getByText(/mark this appointment completed\?/i),
-  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Card", exact: true }).click();
+  await expect(dialog.getByText("Completes the appointment. You confirm the card charge next.")).toBeVisible();
 
   // --- Confirm runs the trusted server action once; appointment → completed.
-  await page.getByTestId("confirm-dialog-confirm").click();
+  await dialog.getByRole("button", { name: "Continue to card · $225.00 CAD", exact: true }).click();
   await expect(dialog).toHaveCount(0);
 
   const apptStatus = (
@@ -167,7 +168,10 @@ test("iPhone: Mark completed via accessible dialog → in-place checkout → one
   ).rows[0].status;
   expect(apptStatus).toBe("completed");
 
-  // --- The Checkout entry surfaces in place (status flipped to completed).
+  // --- The card checkout opened in place; close it and reopen from the
+  //     Checkout entry that surfaces now the visit is completed.
+  await page.getByTestId("quick-checkout-close").click();
+  await expect(page.getByTestId("quick-checkout-modal")).toHaveCount(0);
   const checkoutButton = page.getByTestId("checkout-button");
   await expect(checkoutButton).toBeVisible();
 
@@ -290,7 +294,7 @@ test("iPhone: Cancel in the confirm dialog sends NO request (appointment stays c
   await loginAsOwner(page, seed);
   await page.goto(`/calendar/${seed.appointmentId}`);
 
-  await page.getByRole("button", { name: /^mark completed$/i }).click();
+  await page.getByTestId("calendar-checkout").getByRole("button", { name: "Checkout", exact: true }).click();
   const dialog = page.getByTestId("confirm-dialog");
   await expect(dialog).toBeVisible();
 
