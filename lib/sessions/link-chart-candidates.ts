@@ -3,8 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, formatTimeForStudio, todayInTz, utcInstantFromLocal, type TimeFormat } from "@/lib/booking/tz";
 import type { LinkableVisit } from "@/lib/sessions/link-chart-to-visit";
 
-// Constraint: link_chart_to_appointment (0516) decides; this only offers visits it would accept, so a failed read
-// offers none and the owner still has "Book a visit".
+// Constraint: 0516 decides; this offers only visits it would accept, and a failed read offers none.
 export async function loadTodaysLinkableVisits(
   supabase: SupabaseClient,
   args: { studioId: string; clientId: string; practitionerId: string; timezone: string; timeFormat: TimeFormat; now?: Date },
