@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 335,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "f48d480e2a6e5c5d0305f3f996a52706060fe9c24663d8602968c2c86a89e8e0"
+    "count": 336,
+    "last": "0505_stripe_payment_cancel_notice.sql",
+    "sha256": "da359b3e643d53821a21881754e89388adca735fc3a9533d43ef0f15e40bb863"
   },
   "public": {
     "tables": [
@@ -628,6 +628,7 @@
       "record_email_sweep_run",
       "record_hone_cancel_schedule",
       "record_hone_subscription_canceled",
+      "record_hone_subscription_ended",
       "record_keeping_audit_actor",
       "record_keeping_audit_probe_lot",
       "record_keeping_audit_row",

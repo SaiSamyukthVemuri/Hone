@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { normalizeSql } from "./helpers/grant-posture";
-import { fileForVersion } from "./helpers/migration-state";
+import { fileForVersion, isRepoMax } from "./helpers/migration-state";
 
 // 0505: source contract. Behaviour is proved in tests/db/stripe-payment-cancel-notice-0505.db.test.ts.
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0505")}`, "utf8");
@@ -12,6 +12,10 @@ const DOWN = normalizeSql(stripComments(readFileSync("supabase/rollbacks/0505_st
 const SIG = "public.record_hone_subscription_ended(text,text,uuid,uuid,text)";
 
 describe("0505 Stripe payment cancellation notice", () => {
+  it("is the repository maximum while nothing sits above it", () => {
+    expect(isRepoMax("0505")).toBe(true);
+  });
+
   it("runs in its own transaction with a lock timeout and leaves 0389's cancellation record in place", () => {
     expect(N.trimStart().startsWith(n("begin; set local lock_timeout = '5s';"))).toBe(true);
     expect(N.trimEnd().endsWith(n("commit;"))).toBe(true);

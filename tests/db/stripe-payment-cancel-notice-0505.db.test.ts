@@ -12,7 +12,9 @@ import { ENV_ON, SOLO_PRICE, subscription } from "../lib/subscriptions/helpers/f
 // so nothing reaches the network or a real inbox.
 const world = vi.hoisted(() => ({ subs: new Map<string, unknown>(), invoices: new Map<string, unknown>() }));
 const mail = vi.hoisted(() => ({
-  send: vi.fn(async (_payload: unknown, _options: unknown) => ({ data: { id: "email_" + Math.random().toString(36).slice(2) }, error: null })),
+  send: vi.fn<(payload: unknown, options: unknown) => Promise<{ data: { id: string }; error: null }>>(
+    async () => ({ data: { id: "email_" + Math.random().toString(36).slice(2) }, error: null }),
+  ),
 }));
 vi.mock("@/lib/subscriptions/billing-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/subscriptions/billing-client")>();

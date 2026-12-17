@@ -25,6 +25,10 @@ type ScheduleCommand = {
   p_subscription: string; p_customer: string; p_attempt: string; p_user: string; p_cancel_at: string | null; p_event_at: string;
 };
 
+export type CancellationCommand = {
+  p_subscription: string; p_customer: string; p_attempt: string; p_user: string; p_reason: string | null;
+};
+
 function scheduledEnd(sub: Awaited<ReturnType<BillingStripeClient["retrieveSubscription"]>>): string | null {
   const end = sub.cancel_at ?? (sub.cancel_at_period_end ? sub.items[0]?.current_period_end ?? null : null);
   return end === null ? null : new Date(end * 1000).toISOString();
@@ -41,7 +45,7 @@ export async function acceptBillingInvoice(
     Pick<Client, "readInvoice">,
   env: SubscriptionEnv,
   apply: (command: PaidInvoiceCommand) => Promise<string>,
-  recordCancellation?: (command: { p_subscription: string; p_customer: string; p_attempt: string; p_user: string }) => Promise<boolean>,
+  recordCancellation?: (command: CancellationCommand) => Promise<boolean>,
   recordSchedule?: (command: ScheduleCommand) => Promise<boolean>,
 ): Promise<number> {
   let event;
@@ -59,7 +63,9 @@ export async function acceptBillingInvoice(
     const sub = await client.retrieveSubscription(event.object.id);
     const { hone_attempt_id: attempt, hone_user_id: user } = sub.metadata;
     if (sub.id === event.object.id && matchesBillingMode(env, sub.livemode) && sub.status === "canceled" && isUserId(attempt) && isUserId(user)) {
-      const recorded = await recordCancellation({ p_subscription: sub.id, p_customer: sub.customer, p_attempt: attempt, p_user: user });
+      const recorded = await recordCancellation({
+        p_subscription: sub.id, p_customer: sub.customer, p_attempt: attempt, p_user: user, p_reason: sub.cancellation_reason,
+      });
       if (recorded === false) unmatched("billing_subscription_cancel_unmatched", attempt, sub.id);
     }
     return 200;
@@ -158,6 +164,7 @@ export async function acceptBillingInvoice(
       if (recordCancellation) {
         await recordCancellation({
           p_subscription: current.id, p_customer: invoice.customer, p_attempt: attempt, p_user: decision.entitlement.userId,
+          p_reason: current.cancellation_reason,
         });
       }
     } else if (recordSchedule) {
