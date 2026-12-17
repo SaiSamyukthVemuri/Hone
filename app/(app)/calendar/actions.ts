@@ -1,5 +1,6 @@
 "use server";
 
+import { sendMissedAppointmentEmailOnMark } from "./missed-appointment-send";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
@@ -556,6 +557,8 @@ export async function markAppointmentNoShowAction(
       error: "Only confirmed appointments can be marked as no-show.",
     };
   }
+
+  await sendMissedAppointmentEmailOnMark(appointmentId, studio.id);
 
   revalidatePath("/calendar");
   revalidatePath("/calendar/upcoming");
