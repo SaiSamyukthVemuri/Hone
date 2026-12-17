@@ -17,6 +17,22 @@ describe("the fee terms an owner sees on a booking policy record", () => {
     ]);
   });
 
+  it("keeps tier amounts that did not match the accepted wording, but never presents them as the terms in force", () => {
+    const lines = feeTermsLines({
+      currency: "usd",
+      late_cancel: {
+        source: "cancellation_fee_rules", enabled: true, notice_hours: 24, rules_match_policy: false,
+        notice_mode: "fixed", notice_value: 2500, same_day_mode: "fixed", same_day_value: 5000,
+      },
+      no_show: { source: "studio_setting", enabled: false, mode: "fixed", cents: null, percent_bp: null },
+    });
+    expect(lines[0]).toMatch(/did not match the accepted policy/);
+    expect(lines.slice(1, 3)).toEqual([
+      "Not in force: cancelled with less than 24 hours' notice: $25.00 USD",
+      "Not in force: cancelled the same day: $50.00 USD",
+    ]);
+  });
+
   it("reads the single studio setting and says when a fee was off", () => {
     expect(feeTermsLines({
       currency: null,

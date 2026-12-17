@@ -42,10 +42,17 @@ function lateCancelLines(t: Obj, currency: PaymentCurrency | null): string[] {
     const notice = amount(t.notice_mode, t.notice_value, currency);
     const sameDay = amount(t.same_day_mode, t.same_day_value, currency);
     const hours = int(t.notice_hours);
-    return [
-      `Cancelled with less than ${hours ?? "?"} hours' notice: ${notice ?? "amount not recorded"}`,
-      `Cancelled the same day: ${sameDay ?? "amount not recorded"}`,
+    const tiers = [
+      `cancelled with less than ${hours ?? "?"} hours' notice: ${notice ?? "amount not recorded"}`,
+      `cancelled the same day: ${sameDay ?? "amount not recorded"}`,
     ];
+    if (t.rules_match_policy === false) {
+      return [
+        "Late cancellation fee: the fee rules on file did not match the accepted policy, so no late cancellation fee could be charged under them.",
+        ...tiers.map((line) => `Not in force: ${line}`),
+      ];
+    }
+    return tiers.map((line) => line.charAt(0).toUpperCase() + line.slice(1));
   }
   return [`Late cancellation fee: ${amount(t.mode, t.mode === "percent" ? t.percent_bp : t.cents, currency) ?? "amount not set"}`];
 }
