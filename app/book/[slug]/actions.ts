@@ -1013,8 +1013,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     });
   });
 
-  // Constraint (privacy): the ad-conversion event goes out only once the client's marketing choice is on record.
-  // A failed consent save sends nothing to ad providers; the booking itself still succeeds.
+  // Constraint: the ad-conversion event goes out only after the marketing choice is saved; booking still succeeds.
   const consentSaved = await postCommit("public_booking_marketing_consent_insert_threw", false, async () => {
     const { error: consentErr } = await admin
       .from("booking_tracking_consents")
