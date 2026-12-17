@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0524_recurring_break_extension_and_closures.sql",
-    "sha256": "a4d7f533174d457444061be73bc79bd0440fb1c9eb1a0db7a49702954ebcf452"
+    "sha256": "27f56b632d8379e3f333d7380479ed7fa71664a0fb791098e8738b24c84fdde6"
   },
   "public": {
     "tables": [

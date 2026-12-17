@@ -1,4 +1,5 @@
--- ORDER: app-independent (the cron falls back to materialize_recurring_break_rule until this is applied)
+-- ORDER: apply this BEFORE the application change ships
+-- (The cron route also falls back to materialize_recurring_break_rule while extend_recurring_break_rule is missing.)
 -- 0524 (QA-P5-01, QA-P5-02, PD-P5-01; Sam 17 Dec 2026): recurring breaks keep extending past booked days, yield
 -- to full-day closures, come back when a closure is removed, and never make anyone available by accident.
 --
