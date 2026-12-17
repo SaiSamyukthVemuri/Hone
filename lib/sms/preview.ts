@@ -60,10 +60,11 @@ export function studioSmsPreviews(args: {
   const { links } = args;
   const base = { studioName: args.studioName, startsAt: args.startsAt, timezone: args.timezone };
   const withIntake = { ...base, intakeUrl: links.intakeUrl, manageUrl: links.manageUrl };
-  const pair = (title: string, build: (shortUrl: string | null) => string): SmsPreview => ({
+  // Constraint: with no destination behind it the sender issues no short link, so the "after" text has none either.
+  const pair = (title: string, build: (shortUrl: string | null) => string, linked = true): SmsPreview => ({
     title,
     now: text(build(null)),
-    after: text(build(links.shortUrl)),
+    after: text(build(linked ? links.shortUrl : null)),
   });
   const appointment: SmsPreview[] = [
     pair("Confirmation, with an intake form", (shortUrl) => buildBookingConfirmationSms({ ...withIntake, shortUrl })),
@@ -76,8 +77,8 @@ export function studioSmsPreviews(args: {
           pair("Reminder, a few hours before, intake form still open", (shortUrl) => build2hReminderSms({ ...withIntake, shortUrl })),
         ]
       : []),
-    pair("Reminder, about 24 hours before", (shortUrl) => build24hReminderSms({ ...withIntake, intakeUrl: null, shortUrl })),
-    pair("Reminder, a few hours before", (shortUrl) => build2hReminderSms({ ...withIntake, intakeUrl: null, shortUrl })),
+    pair("Reminder, about 24 hours before", (shortUrl) => build24hReminderSms({ ...withIntake, intakeUrl: null, shortUrl }), links.manageUrl !== null),
+    pair("Reminder, a few hours before", (shortUrl) => build2hReminderSms({ ...withIntake, intakeUrl: null, shortUrl }), links.manageUrl !== null),
   ];
   const invitation = pair("Waitlist invitation to book", (shortUrl) =>
     buildWaitlistInvitationSms({

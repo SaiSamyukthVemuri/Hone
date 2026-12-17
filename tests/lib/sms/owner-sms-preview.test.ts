@@ -132,6 +132,18 @@ describe("the owner's preview is the text the sender sends", () => {
     }
   });
 
+  it("Codex P2: with self-service off, a reminder with no intake form shows no short link, as the sender sends it", () => {
+    const off = studioSmsPreviews({
+      studioName: studio.name, timezone: TZ, startsAt, invitationExpiresAt: startsAt, links: smsPreviewLinks("https://hone.care", false), intakeReminders: true,
+    });
+    for (const title of ["Reminder, about 24 hours before", "Reminder, a few hours before"]) {
+      const p = off.find((x) => x.title === title)!;
+      expect(p.after?.body).toBe(p.now.body);
+      expect(p.after?.body).not.toMatch(/\/i\//);
+    }
+    expect(off.find((x) => x.title === "Reminder, about 24 hours before, intake form still open")!.after?.body).toMatch(/\/i\//);
+  });
+
   it("the example short link has a real short link's length and shape, so the preview's count is the sent count", async () => {
     expect(SMS_PREVIEW_SHORT_ID).toHaveLength(SMS_SHORT_ID_LENGTH);
     expect(isSmsShortId(SMS_PREVIEW_SHORT_ID)).toBe(true);
