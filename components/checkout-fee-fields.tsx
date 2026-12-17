@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { CheckoutMethod } from "@/components/checkout-method-picker";
 import { centsToAmountInputValue, parseCadAmountToCents } from "@/lib/billing/cad-amount";
 import { currencyLabel, formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
+import { normalizeAdjustmentReason, readAdjustmentReason } from "@/lib/billing/checkout-final-amount";
 import { SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH, SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
 import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
@@ -27,8 +28,8 @@ export function splitBillFeeFields(draft: CheckoutFeeDraft | undefined, quoteCen
   const finalCents = checkoutDraftAmount(draft.finalFee);
   if (finalCents === null) return { ok: false, message: `Enter a valid fee before ${purpose}.` };
   if (finalCents === quoteCents) return { ok: true, fields: seen };
-  const reason = draft.reason.trim();
-  if (!reason) return { ok: false, message: `Add a reason for the changed fee before ${purpose}.` };
+  const reason = readAdjustmentReason(draft.reason);
+  if (reason === null) return { ok: false, message: `Add a reason for the changed fee before ${purpose}.` };
   return { ok: true, fields: { ...seen, final_amount_dollars: (finalCents / 100).toFixed(2), adjustment_reason: reason } };
 }
 
@@ -69,7 +70,7 @@ export function useCheckoutFeeDraft(referenceCents: number | null, initial?: Che
 export function writeFeeAdjustment(fd: FormData, draft: CheckoutFeeDraft, finalCents: number) {
   fd.set("reference_fee_cents", String(draft.referenceCents));
   fd.set("final_fee_cents", String(finalCents));
-  if (draft.referenceCents !== finalCents) fd.set("fee_adjustment_reason", draft.reason.trim());
+  if (draft.referenceCents !== finalCents) fd.set("fee_adjustment_reason", normalizeAdjustmentReason(draft.reason));
 }
 
 export function waivedVisitData(appointmentId: string, draft: CheckoutFeeDraft, note?: FormDataEntryValue | null) {

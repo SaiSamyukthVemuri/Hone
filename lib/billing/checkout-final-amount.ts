@@ -33,6 +33,15 @@ const BLANK_FILLERS = /[⠀ᅟᅠㅤﾠ]/gu;
 
 const NON_CONTENT = /[\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{M}]/gu;
 
+export function normalizeAdjustmentReason(raw: string): string {
+  return raw.replace(/\s+/g, " ").trim();
+}
+
+export function readAdjustmentReason(raw: string): string | null {
+  const reason = normalizeAdjustmentReason(raw);
+  return hasMeaningfulAdjustmentReason(reason) ? reason : null;
+}
+
 export function hasMeaningfulAdjustmentReason(reason: string): boolean {
   const classified = reason
     .replace(BLANK_FILLERS, "")
@@ -127,8 +136,8 @@ export function decideCheckoutFinalAmount(input: {
     return { kind: "reject", error: OWNER_ONLY_AMOUNT_ERROR };
   }
 
-  const reason = adjustmentReasonRaw.replace(/\s+/g, " ").trim();
-  if (!hasMeaningfulAdjustmentReason(reason)) {
+  const reason = readAdjustmentReason(adjustmentReasonRaw);
+  if (reason === null) {
     return { kind: "reject", error: ADJUSTMENT_REASON_REQUIRED_ERROR };
   }
   if (reason.length > SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH) {

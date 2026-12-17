@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { getAppointmentSettlements, resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
+import { readAdjustmentReason } from "@/lib/billing/checkout-final-amount";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { safeLog } from "@/lib/logging/safe-log";
 import {
@@ -113,10 +114,11 @@ function readFeeAdjustment(form: FormData): AdjustedFee | SeenFee | null | "inva
   const reference = parseAmountCents(form.get("reference_fee_cents"));
   const final = parseAmountCents(form.get("final_fee_cents"));
   const raw = form.get("fee_adjustment_reason");
-  const reason = typeof raw === "string" ? raw.trim() : "";
+  const text = typeof raw === "string" ? raw : "";
+  const reason = readAdjustmentReason(text);
   if (reference === null || reference <= 0 || final === null) return "invalid";
-  if (final === reference) return reason ? "invalid" : { unchanged: reference };
-  if (!reason || reason.length > 200) return "invalid";
+  if (final === reference) return text.trim() ? "invalid" : { unchanged: reference };
+  if (reason === null || reason.length > 200) return "invalid";
   return { p_reference_fee_cents: reference, p_final_fee_cents: final, p_fee_adjustment_reason: reason };
 }
 

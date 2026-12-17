@@ -21,6 +21,7 @@ import {
 } from "@/lib/billing/settlement-types";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { formatCadFromCents } from "@/lib/billing/cad-amount";
+import { hasMeaningfulAdjustmentReason } from "@/lib/billing/checkout-final-amount";
 import { settlementCoverage } from "@/lib/billing/settlement-coverage";
 import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
@@ -148,7 +149,7 @@ export function AppointmentSettlementControls({
         return;
       }
       const reason = method === "waived" ? waiverReason : draft.reason;
-      if (!reason.trim()) {
+      if (!hasMeaningfulAdjustmentReason(reason)) {
         setError("Enter a reason for the fee waiver.");
         return;
       }
@@ -172,7 +173,7 @@ export function AppointmentSettlementControls({
       });
       return;
     }
-    if (draft && (finalCents === null || (finalCents !== draft.referenceCents && !draft.reason.trim()))) {
+    if (draft && (finalCents === null || (finalCents !== draft.referenceCents && !hasMeaningfulAdjustmentReason(draft.reason)))) {
       setError(finalCents === null ? "Enter a valid final fee." : "Enter a reason for the adjusted fee.");
       return;
     }

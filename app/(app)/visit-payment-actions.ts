@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
+import { readAdjustmentReason } from "@/lib/billing/checkout-final-amount";
 import { callCommand, loadVisitLedger, readRefundRow, splitPaymentsEnabled } from "@/lib/billing/visit-payments";
 import {
   commandNote, parseDollarsToCents, visitBalance, type CommandNote, type ExternalMethod, type VisitBalance, type VisitLedger,
@@ -60,9 +61,11 @@ export async function startSplitBillAction(formData: FormData): Promise<SplitAct
     finalCents = finalRaw === "0" || finalRaw === "0.00" ? 0 : parseDollarsToCents(finalRaw);
     if (finalCents === null) return refuse("invalid_input");
   }
+  const reason = readAdjustmentReason(str(formData.get("adjustment_reason")));
+  if (finalCents !== null && finalCents !== seen && reason === null) return refuse("invalid_input");
   const row = await callCommand("ensure_visit_bill", {
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_final_cents: finalCents,
-    p_fee_adjustment_reason: str(formData.get("adjustment_reason")) || null, p_livemode: inferStripeLivemode(),
+    p_fee_adjustment_reason: reason, p_livemode: inferStripeLivemode(),
   });
   return finish(who.studioId, appointmentId, row.result, row.id);
 }
