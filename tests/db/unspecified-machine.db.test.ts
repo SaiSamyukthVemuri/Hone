@@ -286,22 +286,25 @@ describe("0385 the down refuses on every referencing table", () => {
     const down = fs.readFileSync("supabase/rollbacks/0385_unspecified_machine.down.sql", "utf8");
     // The 0385 down is frozen. A table added later that can never name the placeholder is listed here with the
     // live catalog proof instead: its only writer refuses an unspecified unit, and its row goes with the unit.
-    const NEVER_PLACEHOLDER: Record<string, string> = { "public.studio_default_machine": "public.set_studio_default_machine(uuid, uuid)" };
+    // Keyed by the bare table name: regclass::text drops "public." while public is on the search_path.
+    const NEVER_PLACEHOLDER: Record<string, string> = { studio_default_machine: "public.set_studio_default_machine(uuid, uuid)" };
+    const bare = (t: string) => t.replace(/^public\./, "");
+    expect(referencing.map(bare), "the exemption names a table that really references studio_machines").toEqual(expect.arrayContaining(Object.keys(NEVER_PLACEHOLDER)));
     for (const t of referencing) {
-      const writer = NEVER_PLACEHOLDER[t];
+      const writer = NEVER_PLACEHOLDER[bare(t)];
       if (!writer) {
-        expect(down, `the down must check ${t}`).toContain(t.replace(/^public\./, ""));
+        expect(down, `the down must check ${t}`).toContain(bare(t));
         continue;
       }
       const def = (await adminQuery(`select pg_get_functiondef($1::regprocedure) d`, [writer])).rows[0].d as string;
       expect(def, `${writer} refuses the placeholder unit`).toMatch(/m\.retired_at is null and not m\.is_unspecified/);
       const fk = (await adminQuery(
-        `select confdeltype from pg_constraint where contype = 'f' and conrelid = $1::regclass and confrelid = 'public.studio_machines'::regclass`, [t],
+        `select confdeltype from pg_constraint where contype = 'f' and conrelid = $1::regclass and confrelid = 'public.studio_machines'::regclass`, [`public.${bare(t)}`],
       )).rows.map((x) => x.confdeltype as string);
       expect(fk, `${t} rows go with their unit`).toEqual(["c"]);
       const writable = (await adminQuery(
         `select r.rolname from pg_roles r where r.rolname in ('anon','authenticated','service_role')
-           and has_table_privilege(r.rolname, $1, 'insert,update') order by 1`, [t],
+           and has_table_privilege(r.rolname, $1, 'insert,update') order by 1`, [`public.${bare(t)}`],
       )).rows;
       expect(writable, `${t} has no direct writer`).toEqual([]);
     }
