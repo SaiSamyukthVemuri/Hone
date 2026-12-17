@@ -2009,4 +2009,125 @@ as $$
     and not public.studio_is_suspended(p_studio_id);
 $$;
 
+
+-- get_studio_machine_choices: 0435_machine_switches.sql body, plus the 0554 suspension guard.
+create or replace function public.get_studio_machine_choices()
+returns table (studio_id uuid, model_id text, enabled boolean, is_default boolean)
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$
+  select m.studio_id, m.model_id, m.enabled, (d.model_id = m.model_id) as is_default
+    from public.studio_machine_models m
+    join public.studio_machine_default d on d.studio_id = m.studio_id
+   where exists (select 1 from public.practitioners pr where pr.studio_id = m.studio_id and pr.user_id = auth.uid() and pr.active and pr.role in ('owner', 'practitioner'))
+     and public.platform_rollout_enabled_for('machine_switches', m.studio_id)
+     and not public.studio_is_suspended(m.studio_id) -- 0554 (HON-83)
+$$;
+
+-- set_studio_machine_default: 0435_machine_switches.sql body, plus the 0554 suspension guard.
+create or replace function public.set_studio_machine_default(p_studio uuid, p_model text)
+returns text language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare
+  v_uid uuid := auth.uid();
+  v_cur text;
+begin
+  if v_uid is null or p_studio is null or p_model is null
+     or not exists (select 1 from public.practitioners pr
+                     where pr.studio_id = p_studio and pr.user_id = v_uid and pr.active and pr.role = 'owner')
+     or p_model not in ('dectro-apilus:xcell-pur', 'dectro-apilus:xcell-pro', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g') then
+    raise exception 'Not available.' using errcode = '42501';
+  end if;
+  perform public.assert_studio_not_suspended(p_studio); -- 0554 (HON-83)
+  if not public.platform_rollout_enabled_for('machine_switches', p_studio) then
+    raise exception 'Machine switches are not available yet.' using errcode = 'check_violation';
+  end if;
+  select d.model_id into v_cur from public.studio_machine_default d where d.studio_id = p_studio for update;
+  if not found then raise exception 'Not available.' using errcode = '42501'; end if;
+  perform 1 from public.studio_machine_models m where m.studio_id = p_studio and m.model_id = p_model and m.enabled for update;
+  if not found then return 'not_enabled'; end if;
+  if v_cur = p_model then return 'unchanged'; end if;
+  update public.studio_machine_default set model_id = p_model, updated_by = v_uid, updated_at = now() where studio_id = p_studio;
+  insert into public.studio_machine_setting_events (studio_id, kind, model_id, value, actor_user_id)
+  values (p_studio, 'default_set', p_model, '{"default": true}'::jsonb, v_uid);
+  return 'changed';
+end $$;
+
+-- set_studio_machine_model: 0435_machine_switches.sql body, plus the 0554 suspension guard.
+create or replace function public.set_studio_machine_model(p_studio uuid, p_model text, p_enabled boolean)
+returns text language plpgsql security definer set search_path = pg_catalog, pg_temp as $$
+declare
+  v_uid uuid := auth.uid();
+  v_prev boolean;
+  v_default text;
+  v_version integer;
+  v_label text;
+begin
+  if v_uid is null or p_studio is null or p_model is null or p_enabled is null
+     or not exists (select 1 from public.practitioners pr
+                     where pr.studio_id = p_studio and pr.user_id = v_uid and pr.active and pr.role = 'owner')
+     or p_model not in ('dectro-apilus:xcell-pur', 'dectro-apilus:xcell-pro', 'dectro-apilus:senior-3g', 'dectro-apilus:junior-3g') then
+    raise exception 'Not available.' using errcode = '42501';
+  end if;
+  perform public.assert_studio_not_suspended(p_studio); -- 0554 (HON-83)
+  if not public.platform_rollout_enabled_for('machine_switches', p_studio) then
+    raise exception 'Machine switches are not available yet.' using errcode = 'check_violation';
+  end if;
+  select d.model_id into v_default from public.studio_machine_default d where d.studio_id = p_studio for update;
+  select m.enabled into v_prev from public.studio_machine_models m where m.studio_id = p_studio and m.model_id = p_model for update;
+  if not found or v_default is null then raise exception 'Not available.' using errcode = '42501'; end if;
+  if v_prev = p_enabled then
+    -- AN EXPLICIT OWNER SET IS ALWAYS A RECORDED CHOICE, even when it changes nothing (a model seeded off that the owner switches off): the
+    -- registration trigger reads the change log to know whether anyone decided, so a no-op set leaves its event when no choice is on record
+    -- yet (and only then: an append-only table must not grow with every repeated click).
+    if not exists (select 1 from public.studio_machine_setting_events e
+                    where e.studio_id = p_studio and e.model_id = p_model and e.kind = 'model_set') then
+      insert into public.studio_machine_setting_events (studio_id, kind, model_id, value, actor_user_id)
+      values (p_studio, 'model_set', p_model, jsonb_build_object('enabled', p_enabled), v_uid);
+    end if;
+    return 'unchanged';
+  end if;
+  if not p_enabled and v_default = p_model then
+    return 'is_default';
+  end if;
+  -- XCELL PRO SHARES THE xCELL FIELDS but nothing can chart it until its own contract is published, so it cannot be switched on before then
+  -- (a studio must never be left with only a machine that charts nothing).
+  if p_enabled and p_model = 'dectro-apilus:xcell-pro'
+     and not exists (select 1 from public.machine_profile_mode_contract c where c.machine_profile_id = p_model) then
+    return 'unpublished';
+  end if;
+  if p_enabled and p_model in ('dectro-apilus:senior-3g', 'dectro-apilus:junior-3g') then
+    -- A NATIVE MODEL IS CHARTED ON A UNIT. Reuse a live registered unit; otherwise create one from the newest PUBLISHED contract, after the
+    -- event (so the registration trigger reads a recorded choice and stays out). No published contract: nothing changes.
+    perform pg_advisory_xact_lock(hashtextextended(p_studio::text || '|' || p_model, 0));
+    if not exists (select 1 from public.studio_machines u
+                    where u.studio_id = p_studio and u.machine_profile_id = p_model and u.retired_at is null and not u.is_unspecified) then
+      select max(c.machine_profile_version) into v_version from public.machine_profile_mode_contract c where c.machine_profile_id = p_model;
+      if v_version is null then
+        return 'unpublished';
+      end if;
+      insert into public.studio_machine_setting_events (studio_id, kind, model_id, value, actor_user_id)
+      values (p_studio, 'model_set', p_model, '{"enabled": true}'::jsonb, v_uid);
+      v_label := case p_model when 'dectro-apilus:senior-3g' then 'Apilus Senior 3G' else 'Apilus Junior 3G' end;
+      -- the display name is unique per studio (any unit, live or retired): a taken name gets the first free numbered suffix
+      if exists (select 1 from public.studio_machines u where u.studio_id = p_studio and lower(btrim(u.display_name)) = lower(v_label)) then
+        select v_label || ' (' || n || ')' into v_label
+          from generate_series(2, 99) as n
+         where not exists (select 1 from public.studio_machines u
+                            where u.studio_id = p_studio and lower(btrim(u.display_name)) = lower(v_label || ' (' || n || ')'))
+         order by n limit 1;
+      end if;
+      insert into public.studio_machines (studio_id, machine_profile_id, machine_profile_version, display_name, installed_options)
+      values (p_studio, p_model, v_version, v_label, '{}');
+      insert into public.studio_machine_setting_events (studio_id, kind, model_id, value, actor_user_id)
+      values (p_studio, 'unit_created', p_model, '{"created": true}'::jsonb, v_uid);
+      update public.studio_machine_models set enabled = true, updated_by = v_uid, updated_at = now()
+       where studio_id = p_studio and model_id = p_model;
+      return 'changed';
+    end if;
+  end if;
+  update public.studio_machine_models set enabled = p_enabled, updated_by = v_uid, updated_at = now()
+   where studio_id = p_studio and model_id = p_model;
+  insert into public.studio_machine_setting_events (studio_id, kind, model_id, value, actor_user_id)
+  values (p_studio, 'model_set', p_model, jsonb_build_object('enabled', p_enabled), v_uid);
+  return 'changed';
+end $$;
+
 commit;
