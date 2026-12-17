@@ -27,6 +27,12 @@ import {
   getSplitStateAction, startSplitBillAction, type SplitState,
 } from "@/app/(app)/visit-payment-actions";
 
+export function staffReceiptHrefFor(ctx: { isOwner: boolean; clientId: string }): ReceiptHrefFor | undefined {
+  if (!ctx.isOwner || !ctx.clientId) return undefined;
+  const client = encodeURIComponent(ctx.clientId);
+  return (payment) => `/clients/${client}/receipts/${encodeURIComponent(payment.attemptId)}`;
+}
+
 export function QuickCheckoutModal({
   appointmentId,
   open,
@@ -292,7 +298,7 @@ export function QuickCheckoutModal({
             </div>
 
             <SessionPaymentPrepareCard
-              receiptHrefFor={receiptHrefFor}
+              receiptHrefFor={receiptHrefFor ?? staffReceiptHrefFor(ctx)}
               initialFeeDraft={initialFeeDraft}
               onWaiverSelected={setWaiverSelected}
               onDraftObserved={(d) => { feeDraftRef.current = d; }}
