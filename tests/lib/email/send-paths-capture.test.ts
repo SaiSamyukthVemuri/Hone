@@ -50,6 +50,7 @@ const { portalMessageEmail } = await import("@/lib/email/render/send-paths");
 const { notifyAppointmentMoved } = await import("@/lib/email/notify-appointment-moved");
 const { createAdminClient } = await import("@/lib/supabase/admin-server");
 const { TEMPLATES } = await import("@/lib/email/render/registry");
+const { sendStudioContact } = await import("@/lib/email/render/send-data");
 type Key = import("@/lib/email/render/registry").TemplateKey;
 
 const STUDIO_ID = "11111111-1111-4111-8111-111111111111";
@@ -191,6 +192,19 @@ describe("published templates carry the real facts of each path", () => {
     await appt.sendIntakeReminderToClient({ studioId: STUDIO_ID, kind: "24h", clientEmail: "client@harness.local", studioName: "Sample Studio", startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery", timezone: "America/Toronto", intakeUrl: INTAKE, appointmentId: APPT_ID });
     expect(last().text).toMatch(/Length: (60 minutes|1 hour)/);
     expect(last().text).not.toContain("0 minutes");
+  });
+
+  it("intake request and reminder emails can give the studio's contact email and email-visible address", async () => {
+    publishWith("intake_request", "Help: ", ["studio.email"]);
+    await appt.sendIntakeUpdateRequestToClient({ studioId: STUDIO_ID, clientEmail: "client@harness.local", studioName: "Sample Studio", studioContact: sendStudioContact(studio), intakeUrl: INTAKE, intakeId: APPT_ID });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain("Help: owner@sample.example");
+    const reminder = { studioId: STUDIO_ID, kind: "24h" as const, clientEmail: "client@harness.local", studioName: "Sample Studio", startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery", timezone: "America/Toronto", intakeUrl: INTAKE, appointmentId: APPT_ID };
+    publishWith("intake_reminder", "Where: ", ["studio.address"]);
+    await appt.sendIntakeReminderToClient({ ...reminder, studioContact: sendStudioContact(studio) });
+    expect(last().text).toContain(`Where: ${ADDRESS}`);
+    await appt.sendIntakeReminderToClient({ ...reminder, studioContact: sendStudioContact({ ...studio, address_visibility: "booking_page" }) });
+    expect(last().text).not.toContain(ADDRESS);
   });
 
   it("a missed-appointment email can name the appointment it is about", async () => {
