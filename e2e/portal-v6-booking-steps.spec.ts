@@ -214,8 +214,8 @@ test.describe("Portal V6 first visit acceptance (HON-142 fixes 1-6)", () => {
       await page.locator("#first-visit-name").fill(name);
       await page.locator("#first-visit-phone").fill("12");
       // P3: the studio's forms and policy are agreed and signed once here, before the intake.
-      await expect(page.getByText("Synthetic treatment consent")).toBeVisible();
-      await expect(page.getByText("Booking policy")).toBeVisible();
+      await expect(page.getByText("Synthetic treatment consent", { exact: true })).toBeVisible();
+      await expect(page.getByText("Booking policy", { exact: true })).toBeVisible();
       await expect(page.locator("#first-visit-signature-hint")).toContainText("This is your only signature");
       await page.getByRole("button", { name: "Continue to intake" }).click();
       await expect(page.locator("#first-visit-email-error")).toHaveText("Enter your email address.");
@@ -340,8 +340,8 @@ test.describe("Portal V6 first visit acceptance (HON-142 fixes 1-6)", () => {
     await expect(firstTime).toBeVisible({ timeout: 20_000 });
     await firstTime.click();
     await expect(page.getByText("Card authorization", { exact: true })).toBeVisible();
-    await expect(page.getByText("Synthetic treatment consent")).toBeVisible();
-    await expect(page.getByText("Booking policy")).toBeVisible();
+    await expect(page.getByText("Synthetic treatment consent", { exact: true })).toBeVisible();
+    await expect(page.getByText("Booking policy", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Type your name to sign")).toHaveCount(1);
     await expect(page.locator("#first-visit-signature-hint")).toContainText("This is your only signature");
   });

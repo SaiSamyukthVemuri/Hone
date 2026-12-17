@@ -29,8 +29,9 @@ const answersWithout = (...missing: string[]) => Object.fromEntries(QUESTIONS
   .filter((q) => q.required && !q.conditional && !missing.includes(q.key))
   .map((q) => [q.key, answer(q)]));
 
+const PREFILLED = new Set(["legal_name", "email", "phone"]);
 const ONE_OF_EACH_TYPE = (["short_text", "long_text", "date", "yes_no", "single_select", "multi_select", "checkbox"] as const)
-  .map((type) => ({ type, key: QUESTIONS.find((q) => q.type === type && q.required && !q.conditional)!.key }));
+  .map((type) => ({ type, key: QUESTIONS.find((q) => q.type === type && q.required && !q.conditional && !PREFILLED.has(q.key))!.key }));
 
 async function openIntake(page: Page, seed: E2eSeed): Promise<string> {
   const clientId = randomUUID();
