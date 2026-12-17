@@ -3,6 +3,7 @@ import { emailTestMode } from "@/lib/email/render/test-send";
 import { buildMessagesOverview } from "@/lib/messages/overview";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { PendingLink } from "@/components/pending-link";
+import { buttonClasses } from "@/components/ui/button";
 import { OwnerOnlyNotice, SettingsViewHeading, STUDIO_WIDE_SCOPE } from "@/components/settings/view-heading";
 import { MessagesOverview, type TestSendState } from "./MessagesOverview";
 
@@ -25,6 +26,11 @@ export default async function ClientMessagesPage() {
         </PendingLink>
         .
       </SettingsViewHeading>
+      <div>
+        <PendingLink href="/settings/messages/email-templates" pendingLabel="Opening email templates…" className={buttonClasses({ variant: "secondary", size: "sm" })}>
+          Email templates
+        </PendingLink>
+      </div>
       <MessagesOverview overview={buildMessagesOverview(studio)} test={test} />
     </section>
   );

@@ -292,7 +292,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     category: "Settings",
     href: "/settings/messages/email-templates",
     description: "Design the emails your clients get: branding, wording and sections",
-    keywords: ["email templates", "email design", "email branding", "reminder email", "confirmation email", "email logo", "email colours"],
+    keywords: ["email templates", "email design", "email branding", "email wording", "reminder email", "confirmation email", "waitlist email", "invitation email", "intake email", "email logo", "email colours"],
     visibility: "owner",
     priority: 309,
   },
