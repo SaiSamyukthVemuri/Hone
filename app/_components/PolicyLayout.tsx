@@ -5,26 +5,6 @@ import { SkipLink } from "@/app/_components/marketing/SkipLink";
 import { SafeAnalytics } from "@/app/_components/SafeAnalytics";
 import { MarketingSurface, Container, Display } from "@/app/_components/marketing/primitives";
 
-// Shared shell for /privacy and /terms, and ONLY for them.
-//
-// THE SAME SHELL AS EVERY OTHER MARKETING PAGE (MKT-03 revision 2). These two
-// pages rendered the older public header and footer, with a different nav (a
-// "Records" link the rest of the site does not have), different type (Fraunces
-// headings, Inter body) and a mobile menu whose closed dialog stayed focusable
-// behind aria-hidden. A visitor reaching the policy from the marketing footer
-// arrived on what looked like another site. They now use the marketing header,
-// footer and type scale. THE POLICY TEXT IS NOT CHANGED: this file owns layout
-// only, and every word a policy says lives in its own page.
-//
-// The older MarketingHeader/MarketingFooter are left exactly as they were: the
-// booking, intake, portal and token routes still render them, and those are not
-// marketing pages.
-//
-// LANDMARKS. The outer element was <main>, which put the header's <nav> and
-// the footer's contentinfo INSIDE the main landmark — so "main" was the entire
-// page, and a landmark jump or a skip link led nowhere useful. The shell is a
-// plain wrapper; only the policy <article> sits in <main id="main-content">,
-// which is the same shape every other marketing page uses.
 export function PolicyLayout({
   title,
   effectiveDate,
@@ -61,17 +41,11 @@ export function PolicyLayout({
         </article>
       </main>
       <SiteFooter />
-      {/* PR #142. PolicyLayout wraps the privacy + terms pages.
-          Both are safe marketing routes (no bearer token in URL),
-          so SafeAnalytics mounts here. Token routes never use
-          PolicyLayout. */}
       <SafeAnalytics />
     </MarketingSurface>
   );
 }
 
-// Section headings carry a link to themselves, so a clause can be cited by URL.
-// The link is a 44px row on touch (DESIGN LAW 5) with a visible outline focus.
 const HEADING_LINK =
   "inline-flex min-h-11 items-center no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--color-mineral)] pointer-fine:min-h-0";
 

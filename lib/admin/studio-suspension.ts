@@ -4,7 +4,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 
 // HON-83. Server-only command and loader behind the admin Suspend / Restore control on
 // /admin/studios/[id]. Both take the SERVICE-ROLE client; the caller owns the isAdmin gate.
-// The command is the 0412 database function set_studio_suspension, which writes the state and
+// The command is the 0554 database function set_studio_suspension, which writes the state and
 // the who/when/why record in one transaction and replays a retried request id.
 
 export const SUSPENSION_REASON_MIN = 3;
@@ -88,7 +88,7 @@ export type StudioSuspensionView =
       events: StudioLifecycleEventView[];
     };
 
-// Missing relation / column: 0412 is not applied to this database yet.
+// Missing relation / column: 0554 is not applied to this database yet.
 const NOT_APPLIED = new Set(["42P01", "42703", "PGRST205", "PGRST204"]);
 
 type Reader = {
@@ -110,7 +110,7 @@ export const SUSPENSION_HISTORY_LIMIT = 10;
 
 /**
  * The studio's suspension state and its latest events, newest first. `select("*")` on the
- * studio row on purpose: naming suspended_at would fail with 42703 before 0412 applies, and the
+ * studio row on purpose: naming suspended_at would fail with 42703 before 0554 applies, and the
  * page must keep rendering then (the control reports itself unavailable instead).
  */
 export async function loadStudioSuspension(admin: unknown, studioId: string): Promise<StudioSuspensionView> {
@@ -153,8 +153,8 @@ export async function loadStudioSuspension(admin: unknown, studioId: string): Pr
 }
 
 /**
- * The signed-in user's own suspended studios (0412 my_suspended_studios), through the user's
- * session client. Before 0412 applies the function does not exist: nothing can be suspended
+ * The signed-in user's own suspended studios (0554 my_suspended_studios), through the user's
+ * session client. Before 0554 applies the function does not exist: nothing can be suspended
  * then, so that is an empty list. Any other failure throws: a broken read is never "not
  * suspended" for a gate.
  */

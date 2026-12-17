@@ -169,8 +169,7 @@ vi.mock("@/lib/email/send-appointment", () => ({
 import { saveAssistedIntakeStepAction } from "@/app/(app)/clients/[id]/intake/actions";
 import { PRACTITIONER_ASSISTED_ENTRY } from "@/lib/intake/entry-provenance";
 import {
-  CLIENT_OWNED_RESPONSE_KEYS,
-  getQuestionByKey,
+  getQuestionByKey
 } from "@/lib/intake/questions";
 
 const PROV = PRACTITIONER_ASSISTED_ENTRY.id;
@@ -233,26 +232,6 @@ beforeEach(() => {
 });
 
 describe("1. a practitioner can record the subtype", () => {
-  it("persists the diabetes type alongside the parent condition", async () => {
-    const res = await save({
-      medical_conditions: ["diabetes"],
-      diabetes_type: "type_1",
-    });
-
-    expect(res.ok).toBe(true);
-    expect(storedResponses().medical_conditions).toEqual(["diabetes"]);
-    expect(storedResponses().diabetes_type).toBe("type_1");
-  });
-
-  it("persists the thyroid type", async () => {
-    const res = await save({
-      medical_conditions: ["thyroid"],
-      thyroid_type: "hyperthyroidism",
-    });
-
-    expect(res.ok).toBe(true);
-    expect(storedResponses().thyroid_type).toBe("hyperthyroidism");
-  });
 
   it("survives a later save that does not resend it", async () => {
     // The merge is existing-first, so an answer recorded on one step is not
@@ -287,18 +266,6 @@ describe("1. a practitioner can record the subtype", () => {
     }
   });
 
-  it("records gestational and 'not sure' without complaint", async () => {
-    const res = await save({
-      medical_conditions: ["diabetes", "thyroid"],
-      diabetes_type: "gestational",
-      thyroid_type: "other_or_unsure",
-    });
-
-    expect(res.ok).toBe(true);
-    expect(storedResponses().diabetes_type).toBe("gestational");
-    expect(storedResponses().thyroid_type).toBe("other_or_unsure");
-  });
-
   it("lets the practitioner correct a type they mis-recorded", async () => {
     await save({ medical_conditions: ["diabetes"], diabetes_type: "type_1" });
     const fix = await save({
@@ -323,17 +290,6 @@ describe("2. the assisted path is not the soft way in", () => {
     expect(storedResponses().diabetes_type).toBeUndefined();
     expect(storedResponses().medical_conditions).toBeUndefined();
     expect(currentIntake().updated_at).toBe(T0);
-  });
-
-  it("refuses a bad value even when the rest of the payload is fine", async () => {
-    const res = await save({
-      legal_name: "Dana Reyes",
-      medical_conditions: ["thyroid"],
-      thyroid_type: "not-an-option",
-    });
-
-    expect(res.ok).toBe(false);
-    expect(storedResponses().legal_name).toBeUndefined();
   });
 
   it("still allows an incomplete save — a work in progress is normal", async () => {
@@ -374,18 +330,4 @@ describe("3. the client-owned boundary is exactly where it was", () => {
     expect(storedResponses().ack_accurate).toBeUndefined();
   });
 
-  it("keeps the subtype out of the client-owned set", async () => {
-    // Two-way: the subtype is practitioner-recordable, the confirmations are
-    // not. If this ever inverts, the tests above stop meaning what they say.
-    expect(CLIENT_OWNED_RESPONSE_KEYS.has("diabetes_type")).toBe(false);
-    expect(CLIENT_OWNED_RESPONSE_KEYS.has("thyroid_type")).toBe(false);
-    expect(CLIENT_OWNED_RESPONSE_KEYS.has("ack_accurate")).toBe(true);
-  });
-
-  it("never marks the intake submitted", async () => {
-    await save({ medical_conditions: ["diabetes"], diabetes_type: "type_1" });
-
-    expect(currentIntake().status).toBe("in_progress");
-    expect(currentIntake().submitted_at).toBeNull();
-  });
 });

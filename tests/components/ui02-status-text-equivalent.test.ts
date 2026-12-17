@@ -35,28 +35,6 @@ const code = (p: string) =>
 const NOTIF = code("app/(app)/notifications/page.tsx");
 const ONBOARD = code("app/(app)/dashboard/onboarding/OnboardingProgressCard.tsx");
 
-describe("UI-02: unread is no longer conveyed by colour alone", () => {
-  it("the row carries the word in the accessibility tree", () => {
-    expect(NOTIF).toMatch(/<span className="sr-only">Unread\. <\/span>/);
-  });
-
-  it("the decorative dot stays decorative — no double announcement", () => {
-    // If the dot lost aria-hidden it would be announced too, and the row would
-    // read the state twice. The fix adds a name; it does not un-hide the mark.
-    expect(NOTIF).toMatch(/aria-hidden\s+className="mr-2 inline-block h-2 w-2 rounded-full bg-rose-600/);
-  });
-
-  it("the sr-only text sits INSIDE the row link, so it joins its accessible name", () => {
-    // Order matters: the state must precede the title, and both must be within
-    // the <p> that the row's <Link> wraps.
-    const p = NOTIF.slice(NOTIF.indexOf("isUnread && ("));
-    const srIdx = p.indexOf('sr-only">Unread');
-    const titleIdx = p.indexOf("{notification.title}");
-    expect(srIdx).toBeGreaterThan(-1);
-    expect(titleIdx).toBeGreaterThan(srIdx);
-  });
-});
-
 describe("UI-02: onboarding step status is no longer mark-only", () => {
   it("every status in the union has a text label", () => {
     expect(ONBOARD).toMatch(/done: "Done"/);

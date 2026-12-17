@@ -5,12 +5,12 @@ import {
   clientSelfServicePolicyFromStudio,
 } from "@/lib/booking/client-self-service-policy";
 
-// HON-83. A studio's suspension is one column on its row (0412). Until 0412 is
+// HON-83. A studio's suspension is one column on its row (0554). Until 0554 is
 // applied the column is absent, and absent must mean "not suspended": nothing
 // changes for any studio before the operator can suspend one.
 
 describe("studioIsSuspended", () => {
-  it("absent column (before 0412 applies), null and undefined rows mean NOT suspended", () => {
+  it("absent column (before 0554 applies), null and undefined rows mean NOT suspended", () => {
     expect(studioIsSuspended({ id: "s1" })).toBe(false);
     expect(studioIsSuspended({ id: "s1", suspended_at: null })).toBe(false);
     expect(studioIsSuspended(null)).toBe(false);
@@ -47,7 +47,7 @@ describe("client self-service follows suspension", () => {
     ).toEqual({ cancellation: false, reschedule: true, portal: true });
   });
 
-  it("a row read before 0412 (no suspended_at key) keeps today's behaviour", () => {
+  it("a row read before 0554 (no suspended_at key) keeps today's behaviour", () => {
     expect(clientSelfServicePolicyFromStudio({})).toEqual({ cancellation: true, reschedule: true, portal: true });
   });
 });

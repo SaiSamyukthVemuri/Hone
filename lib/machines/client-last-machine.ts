@@ -4,13 +4,6 @@ import { selectableDevices, type SelectionScope, type StudioDevice } from "./sel
 export type ClientLastMachineRow = { profileId: string | null; deviceId: string | null; modeKey: string | null };
 export type ClientLastMachineChoice = { deviceId: string | null; modeKey: string | null; legacy: boolean };
 
-/**
- * THIS CLIENT's last machine, checked like any other choice before it is offered
- *. A unit the picker would refuse is dropped; a mode
- * that is not one of that unit's ACTIVE modes becomes null, which the panel
- * resolves to the unit's first active mode, exactly as for the remembered
- * preference. The existing workflow is offered only when that is the model.
- */
 export function validateClientLastMachine(input: {
   last: ClientLastMachineRow | null;
   scope: SelectionScope;

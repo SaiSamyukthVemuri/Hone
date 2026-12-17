@@ -4,10 +4,6 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import type { StoredDismissal } from "./attention-dismissal";
 
-// The ONLY reader of the signed-in owner's dismissals (migration 0298, held). The database command is owner-only and scoped to the
-// caller's own user id, so this returns THIS owner's dismissals and nobody else's. A read that fails is "unavailable": the caller then
-// shows every reminder (nothing is hidden on a guess) and offers no Dismiss, because it could not tell what is already dismissed.
-
 export type DismissalRead = { ok: true; rows: StoredDismissal[]; capped: boolean } | { ok: false };
 
 export async function loadMyDismissals(studioId: string): Promise<DismissalRead> {
@@ -30,14 +26,6 @@ export async function loadMyDismissals(studioId: string): Promise<DismissalRead>
   }
 }
 
-// Privacy AP2: restore the dismissals of studio reminders that have resolved (see resolvedStudioDismissalKeys). Uses ONLY the conditional restore command (an
-// appended `restore` event for the caller's own dismissal); it touches no balance, payment, setup status, message or access.
-// CONDITIONAL (Codex P2 4492399987): each restore carries the `event_seq` of the dismissal THIS page load observed, and the database applies it only
-// while that is still the key's latest event. The restore runs after the response, so the owner may meanwhile have dismissed the same key again
-// (another tab); that newer dismissal is left alone. A key whose observed event is unknown is skipped, never restored unconditionally.
-// Best effort: a failure leaves the dismissal in place, which is exactly the state before this ran.
-// NOT on the render path (AP2-3): the client is built here (it needs the request's cookies), but the restore calls run in after(), once the
-// response is sent, and their results are not read, so a slow or failing restore can never delay or break the dashboard.
 export async function restoreResolvedDismissals(
   studioId: string,
   itemKeys: ReadonlyArray<string>,
@@ -54,10 +42,8 @@ export async function restoreResolvedDismissals(
       try {
         await Promise.all(calls.map((args) => supabase.rpc("restore_attention_item_if_latest", args)));
       } catch {
-        // intentionally silent: nothing to report to the owner, and no raw error leaves this function
       }
     });
   } catch {
-    // intentionally silent: the dismissal simply stays until the next load
   }
 }

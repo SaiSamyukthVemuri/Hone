@@ -1,15 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// The owner's deactivate/reactivate action. The owner
-// is resolved on the server; the browser supplies only the receptionist id and
-// the desired state; the 0216 command is called only after the owner check.
-
 const ctx = vi.hoisted(() => ({
   role: "owner" as "owner" | "practitioner",
   rpc: vi.fn(),
   adminCreated: vi.fn(),
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
@@ -23,22 +17,18 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     return { rpc: ctx.rpc };
   },
 }));
-
 const { setReceptionistActiveAction } = await import("@/app/(app)/settings/team/receptionist-actions");
-
 const form = (fields: Record<string, string>) => {
   const f = new FormData();
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
 };
-
 beforeEach(() => {
   ctx.role = "owner";
   ctx.rpc.mockReset();
   ctx.adminCreated.mockReset();
   ctx.rpc.mockResolvedValue({ data: "updated", error: null });
 });
-
 describe("setReceptionistActiveAction", () => {
   it("calls the 0216 command with the SERVER-resolved studio and owner, never form values", async () => {
     await setReceptionistActiveAction(
@@ -52,14 +42,11 @@ describe("setReceptionistActiveAction", () => {
       p_active: false,
     });
   });
-
   it("refuses a non-owner before any database call", async () => {
     ctx.role = "practitioner";
-    // HON-124 item 20: refusals are RETURNED sentences (a thrown message is redacted in production).
     expect(await setReceptionistActiveAction(form({ id: "rec-1", active: "true" }))).toEqual({ ok: false, error: "Only the studio owner can manage the team." });
     expect(ctx.rpc).not.toHaveBeenCalled();
   });
-
   it("never even CONSTRUCTS the admin client for a non-owner, or for a malformed request; the owner path constructs it exactly once", async () => {
     ctx.role = "practitioner";
     expect(await setReceptionistActiveAction(form({ id: "rec-1", active: "true" }))).toMatchObject({ ok: false });
@@ -67,11 +54,9 @@ describe("setReceptionistActiveAction", () => {
     ctx.role = "owner";
     expect(await setReceptionistActiveAction(form({ id: "rec-1", active: "yes" }))).toMatchObject({ ok: false });
     expect(ctx.adminCreated).not.toHaveBeenCalled();
-    // POSITIVE CONTROL: the owner's valid call does construct it, once, so the zero above is not a broken counter.
     await setReceptionistActiveAction(form({ id: "rec-1", active: "false" }));
     expect(ctx.adminCreated).toHaveBeenCalledTimes(1);
   });
-
   it("sends the SESSION's studio and owner, whatever studio or owner the form carries under any name", async () => {
     await setReceptionistActiveAction(
       form({
@@ -89,23 +74,19 @@ describe("setReceptionistActiveAction", () => {
     expect(args.p_owner_practitioner_id).toBe("owner-practitioner");
     expect(JSON.stringify(args)).not.toMatch(/forged/);
   });
-
   it("refuses a malformed state or a missing id before any database call", async () => {
     expect(await setReceptionistActiveAction(form({ id: "rec-1", active: "yes" }))).toMatchObject({ ok: false });
     expect(await setReceptionistActiveAction(form({ active: "true" }))).toMatchObject({ ok: false });
     expect(ctx.rpc).not.toHaveBeenCalled();
   });
-
   it("surfaces the database's refusal for another studio's receptionist", async () => {
     ctx.rpc.mockResolvedValue({ data: "not_found", error: null });
     expect(await setReceptionistActiveAction(form({ id: "other-studio-rec", active: "false" }))).toMatchObject({ ok: false, error: expect.stringMatching(/could not be found/) });
   });
-
   it("names the one-active-row-per-email refusal (a database rule)", async () => {
     ctx.rpc.mockResolvedValue({ data: null, error: { code: "23505" } });
     expect(await setReceptionistActiveAction(form({ id: "rec-1", active: "true" }))).toMatchObject({ ok: false, error: expect.stringMatching(/already uses this email/) });
   });
-
   it("treats no_change as success", async () => {
     ctx.rpc.mockResolvedValue({ data: "no_change", error: null });
     await expect(setReceptionistActiveAction(form({ id: "rec-1", active: "true" }))).resolves.toEqual({ ok: true });

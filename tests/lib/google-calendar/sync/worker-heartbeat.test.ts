@@ -1,14 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// Google Calendar — Phase B2.3-c2: the worker heartbeat (§16). Fail-open,
-// PHI-free, its own key/type (distinct from the reconciliation heartbeat).
-
 const h = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
   setCalls: [] as Array<{ key: string; value: unknown; opts: { ex: number } }>,
   throwOnSet: false,
 }));
-
 vi.mock("@upstash/redis", () => ({
   Redis: class {
     async set(key: string, value: unknown, opts: { ex: number }) {
@@ -22,9 +17,7 @@ vi.mock("@upstash/redis", () => ({
     }
   },
 }));
-
 import { recordWorkerRun, readWorkerHeartbeat, type WorkerHeartbeat } from "@/lib/google-calendar/sync/worker-heartbeat";
-
 const ALLOWED_KEYS = new Set([
   "at",
   "started_at",
@@ -44,7 +37,6 @@ const ALLOWED_KEYS = new Set([
   "error_class",
   "by_code",
 ]);
-
 const savedUrl = process.env.UPSTASH_REDIS_REST_URL;
 const savedTok = process.env.UPSTASH_REDIS_REST_TOKEN;
 beforeEach(() => {
@@ -60,7 +52,6 @@ afterEach(() => {
   if (savedTok === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN;
   else process.env.UPSTASH_REDIS_REST_TOKEN = savedTok;
 });
-
 const HB: WorkerHeartbeat = {
   at: new Date(1_000_000).toISOString(),
   started_at: new Date(999_000).toISOString(),
@@ -72,7 +63,6 @@ const HB: WorkerHeartbeat = {
   recorded_done: 0,
   by_code: {},
 };
-
 describe("worker heartbeat", () => {
   it("writes to the dedicated gcal_worker:last_run key with a bounded TTL", async () => {
     await recordWorkerRun(HB);
@@ -80,7 +70,6 @@ describe("worker heartbeat", () => {
     expect(h.setCalls[0].key).toBe("gcal_worker:last_run");
     expect(h.setCalls[0].opts.ex).toBeGreaterThan(0);
   });
-
   it("stores ONLY PHI-free aggregate keys", async () => {
     await recordWorkerRun({ ...HB, claimed: 3, handled: 3, recorded_done: 2, record_rejected: 1, timed_out: false, error_class: null, by_code: { ok: 2, retry_transient: 1 } });
     const value = h.setCalls[0].value as Record<string, unknown>;
@@ -88,18 +77,15 @@ describe("worker heartbeat", () => {
       expect(ALLOWED_KEYS.has(k)).toBe(true);
     }
   });
-
   it("round-trips through read", async () => {
     await recordWorkerRun(HB);
     const back = await readWorkerHeartbeat();
     expect(back).toMatchObject({ outcome: "ok", no_work: true });
   });
-
   it("fail-open: a Redis set failure never throws", async () => {
     h.throwOnSet = true;
     await expect(recordWorkerRun(HB)).resolves.toBeUndefined();
   });
-
   it("unconfigured Upstash: write is a silent no-op, read is null", async () => {
     delete process.env.UPSTASH_REDIS_REST_URL;
     delete process.env.UPSTASH_REDIS_REST_TOKEN;

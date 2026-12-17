@@ -16,52 +16,12 @@ import {
 } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 
-// SMS-04 — the ONE text a genuinely new waitlist join gets.
-//
-// WHO. Only a person who just joined on the public form and answered Yes, with
-// a usable number and no STOP. The database decides "genuinely new" and "once":
-// claim_waitlist_join_ack_sms (0210) admits one claim per entry, only for a
-// still-waiting public-form entry whose consent is the form's own Yes recorded
-// in the join itself, only within 15 minutes of the join, only once per number
-// per 24 hours, and only while the studio's waitlist texts are on. Nobody
-// already on a waitlist can qualify: consent recorded later (an owner's record,
-// a backfill) is never the form's own, and turning the switch on runs nothing.
-//
-// WHEN. Called once, from the join request, after the database committed the
-// entry and after the response was sent (waitlist-actions.ts). A duplicate
-// submission never reaches here: the join answers already_waiting and creates
-// no entry.
-//
-// THE SAME PROTECTIONS AS THE INVITATION TEXT (sms.ts), in the same order:
-// - prospectMayReceiveSms is the one eligibility authority (STOP first, then
-//   recorded consent; verification optional, D4(2));
-// - a number that does not normalise is never tried (`invalid_phone`);
-// - STOP is re-read PHONE-WIDE just before sending, and a failed read sends
-//   nothing (`opted_out` / `suppression_check_failed`);
-// - the production fence lives in sendSmsSafely (`non_production_deployment`).
-// Every skip is settled on the claimed row with its reason.
-//
-// RETRIES. An attempt whose answer was lost (`ambiguous`) is never repeated:
-// it may already have reached the person. Only a definite, retryable refusal
-// is tried once more, inside this request.
-//
-// NOTHING ELSE. No entry state is read or written, the join's result and its
-// emails are unaffected by any outcome here, and this never throws.
-//
-// LOGGING. One structured line per join: the outcome and a reason slug. No
-// record id (MSG-007).
-// Never the phone number or the body. A refused or lost text also raises ONE
-// durable `sms_send_failed` warning, before the best-effort ledger settle.
-
 export type WaitlistJoinAckSmsOutcome =
   | { state: "accepted" }
   | { state: "refused" | "unknown" }
   | { state: "skipped"; reason: SmsSkipReason }
-  /** No claim was taken: switched off, not a new self-service join with its
-   *  own Yes, already texted, or the claim could not be reached (fail closed). */
   | { state: "not_claimed"; reason: string };
 
-/** The gap before the one permitted repeat of a definite, retryable refusal. */
 export const WAITLIST_JOIN_ACK_SMS_RETRY_DELAY_MS = 750;
 
 function eligibilitySkip(target: {
@@ -79,8 +39,6 @@ function eligibilitySkip(target: {
   return "no_consent";
 }
 
-// MSG-007: no record id (#828 G-26). The ledger row claimed above is the
-// correlation an operator uses.
 function log(fields: Record<string, unknown>): void {
   console.log(
     JSON.stringify({ event: "waitlist_join_ack_sms", ...fields, timestamp: new Date().toISOString() }),
@@ -90,11 +48,8 @@ function log(fields: Record<string, unknown>): void {
 export async function sendWaitlistJoinAckSms(args: {
   admin: SupabaseClient;
   studio: { id: string; name?: string | null };
-  /** The entry the join just created. */
   entryId: string;
-  /** Test seam for the retry gap. */
   sleep?: (ms: number) => Promise<void>;
-  /** The phone-wide STOP read. Defaults to the database lookup. */
   phoneSuppression?: (phone: string) => Promise<PhoneSuppressionAnswer>;
 }): Promise<WaitlistJoinAckSmsOutcome> {
 
@@ -116,9 +71,6 @@ export async function sendWaitlistJoinAckSms(args: {
     return { state: "skipped", reason: skip };
   }
 
-  // STOP IS PHONE-WIDE, AND IT IS READ AT THE MOMENT OF SENDING: the number may
-  // have said STOP on any client or prospect row, in any studio, before this
-  // entry existed. A read that fails does not send.
   const phone = claim.target.phone as string;
   const suppression = await (args.phoneSuppression ??
     ((p: string) => lookupPhoneWideSuppression(args.admin, p)))(phone);
@@ -142,7 +94,6 @@ export async function sendWaitlistJoinAckSms(args: {
 
   let result: SendSmsResult = await sendSmsSafely({ to, body, statusCallbackUrl });
   if (!result.ok && result.attempt === "refused" && result.retryable) {
-    // Definitely not sent, and worth one more try: nothing can be duplicated.
     await (args.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))))(
       WAITLIST_JOIN_ACK_SMS_RETRY_DELAY_MS,
     );
@@ -153,10 +104,8 @@ export async function sendWaitlistJoinAckSms(args: {
   log({
     outcome: settle.outcome,
     ...(settle.outcome === "skipped" ? { reason: settle.skipReason } : {}),
-    // The provider SID, as sms_sent carries it: correlates without a record id.
     ...(result.ok ? { messageSid: result.messageSid } : { error: result.error }),
   });
-  // The durable failure alert first; the ledger settle below is best-effort.
   if (settle.outcome === "refused" || settle.outcome === "unknown") {
     await recordOpsAlert({
       severity: "warning",

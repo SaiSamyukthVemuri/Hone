@@ -1,23 +1,15 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
-
-// HON-54: a future appointment assigned to ANOTHER practitioner. The page and the action now answer the refusal with a sentence (unit tests); this file
-// proves the DATABASE side the answer depends on, on the real chain, with synthetic data: who start_session refuses and with exactly which words, that
-// the assignee reaches a chart, that the future booking stays confirmed with exactly ONE linked session, and that the page's pre-check query is valid
-// against the real schema (the named assignment foreign key and the columns it reads).
 afterAll(async () => {
   await closePool();
 });
-
 const hash64 = () => randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
 const ASSIGNED_ELSEWHERE_RAISED = "Appointment is assigned to a different practitioner.";
-
 let studio: SeededStudio;
 let assignee: { userId: string; practitionerId: string };
 let colleague: { userId: string; practitionerId: string };
 let appointmentId: string;
-
 async function createFutureBooking(): Promise<string> {
   const serviceId = randomUUID();
   await adminQuery(`insert into public.services (id, studio_id, name, default_duration_minutes, active) values ($1, $2, 'Synthetic', 30, true)`, [serviceId, studio.studioId]);
@@ -34,7 +26,6 @@ async function createFutureBooking(): Promise<string> {
   expect(r.result, "the future booking is created for the assignee").toBe("created");
   return r.appointment_id;
 }
-
 const startAs = async (userId: string, appt: string | null) =>
   asUser(userId, (q) => q(`select * from public.start_session($1, 'electrolysis', $2, 90, $3)`, [studio.clientId, appt, studio.studioId]));
 const attempt = async <T,>(fn: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; message: string }> => {
@@ -46,7 +37,6 @@ const attempt = async <T,>(fn: () => Promise<T>): Promise<{ ok: true; value: T }
 };
 const sessionsFor = async (appt: string) => (await adminQuery(`select id, practitioner_id, appointment_id from public.sessions where appointment_id = $1`, [appt])).rows;
 const statusOf = async (appt: string) => String((await adminQuery(`select status from public.appointments where id = $1`, [appt])).rows[0].status);
-
 describe("HON-54: a future booking assigned to another practitioner", () => {
   it("setup: a studio, an assignee, a colleague, a future booking assigned to the assignee", async () => {
     studio = await seedStudio("hon54");
@@ -56,7 +46,6 @@ describe("HON-54: a future booking assigned to another practitioner", () => {
     expect(await statusOf(appointmentId)).toBe("confirmed");
     expect(await sessionsFor(appointmentId)).toEqual([]);
   });
-
   it("the owner opening a colleague's booking is refused by the command with the exact words the action recognises, and nothing is written", async () => {
     const r = await attempt(() => startAs(studio.userId, appointmentId));
     expect(r.ok).toBe(false);
@@ -64,34 +53,29 @@ describe("HON-54: a future booking assigned to another practitioner", () => {
     expect(await sessionsFor(appointmentId)).toEqual([]);
     expect(await statusOf(appointmentId)).toBe("confirmed");
   });
-
   it("another practitioner (not the assignee) is refused the same way", async () => {
     const r = await attempt(() => startAs(colleague.userId, appointmentId));
     expect(r.ok).toBe(false);
     expect(r.ok === false && r.message).toContain(ASSIGNED_ELSEWHERE_RAISED);
     expect(await sessionsFor(appointmentId)).toEqual([]);
   });
-
   it("the assignee reaches a chart from the same booking: the booking stays CONFIRMED and has exactly ONE linked session, charted by the assignee", async () => {
     const r = await startAs(assignee.userId, appointmentId);
     expect(r.rows.length).toBe(1);
     const linked = await sessionsFor(appointmentId);
     expect(linked.length).toBe(1);
     expect(linked[0].practitioner_id).toBe(assignee.practitionerId);
-    expect(await statusOf(appointmentId)).toBe("confirmed"); // a future booking is not completed by opening its chart
+    expect(await statusOf(appointmentId)).toBe("confirmed");
   });
-
   it("starting again from the same booking reuses that chart: still exactly one linked session", async () => {
     const again = await startAs(assignee.userId, appointmentId);
     expect(again.rows.length).toBe(1);
     expect((await sessionsFor(appointmentId)).length).toBe(1);
     expect(await statusOf(appointmentId)).toBe("confirmed");
   });
-
   it("the assignee presses Finish on the still-future booking: completion is refused (not started yet), the booking stays confirmed, and its one linked session is untouched", async () => {
     const before = await sessionsFor(appointmentId);
     expect(before.length, "the chart opened above is the booking's only session").toBe(1);
-    // markAppointmentCompleteAction calls this service-role-only command through the admin client, passing the signed-in practitioner's id.
     const finish = await attempt(() =>
       adminQuery(`select public.mark_appointment_complete($1, $2, $3)`, [appointmentId, studio.studioId, assignee.practitionerId]),
     );
@@ -100,7 +84,6 @@ describe("HON-54: a future booking assigned to another practitioner", () => {
     expect(await statusOf(appointmentId)).toBe("confirmed");
     expect(await sessionsFor(appointmentId)).toEqual(before);
   });
-
   it("reassigned: once the booking belongs to the colleague the old assignee is refused and the colleague can chart (the answer follows the appointment as it is now)", async () => {
     const other = await seedStudio("hon54-reassign");
     const a2 = await seedMember(other, "hon54-a2");
@@ -121,7 +104,6 @@ describe("HON-54: a future booking assigned to another practitioner", () => {
     expect((await attempt(() => start(a2.userId))).ok, "the former assignee is now refused").toBe(false);
     expect((await attempt(() => start(b2.userId))).ok, "the new assignee can chart").toBe(true);
   });
-
   it("the page's pre-check query is valid on the real schema: the assignment foreign key it names exists, and the owner can read the assignee's name and active flag", async () => {
     const fk = await adminQuery(`select conname from pg_constraint where conrelid = 'public.appointments'::regclass and conname = 'appointments_practitioner_same_studio_fk' and contype = 'f'`);
     expect(fk.rows.length, "the embed names this foreign key").toBe(1);
@@ -132,7 +114,6 @@ describe("HON-54: a future booking assigned to another practitioner", () => {
     expect(seen.rows[0].active).toBe(true);
     expect(String(seen.rows[0].display_name)).toContain("hon54-assignee");
   });
-
   it("no existence oracle at the database: another studio's appointment, and a nonexistent id, are refused with the SAME message and write nothing", async () => {
     const other = await seedStudio("hon54-other");
     const otherSvc = randomUUID();
@@ -150,11 +131,10 @@ describe("HON-54: a future booking assigned to another practitioner", () => {
     expect(foreign.ok).toBe(false);
     expect(nonexistent.ok).toBe(false);
     expect(foreign.ok === false && nonexistent.ok === false && foreign.message).toBe(nonexistent.ok === false ? nonexistent.message : "");
-    expect(foreign.ok === false && foreign.message).not.toContain(foreignAppt); // the id, names and times are never echoed
+    expect(foreign.ok === false && foreign.message).not.toContain(foreignAppt);
     expect(foreign.ok === false && foreign.message).not.toMatch(/hon54|\d{4}-\d{2}-\d{2}/);
     expect(await sessionsFor(foreignAppt)).toEqual([]);
   });
-
   it("control for the Finish case above: the same booking, once it has STARTED, completes through the same call, so that refusal was the start-time gate and not a broken fixture", async () => {
     await adminQuery(`update public.appointments set starts_at = now() - interval '10 minutes', ends_at = now() + interval '20 minutes' where id = $1`, [appointmentId]);
     const finish = await attempt(() =>

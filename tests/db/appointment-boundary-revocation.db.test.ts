@@ -875,7 +875,7 @@ describe("0172 — no trigger or function drift", () => {
       "appointments_enforce_buffer_trg",
       // B6 / 0175: refuses illegal lifecycle edges. Writes no audit row.
       "appointments_enforce_transition_trg",
-      // HON-83 / 0412: refuses a NEW appointment for a suspended studio (insert only). Writes no audit row.
+      // HON-83 / 0554: refuses a NEW appointment for a suspended studio (insert only). Writes no audit row.
       "appointments_refuse_suspended_studio",
       "appointments_set_capacity_enabled_trg",
       // B6 / 0175: DB-authoritative updated_at. Writes no audit row.

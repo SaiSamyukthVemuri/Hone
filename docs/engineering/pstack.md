@@ -48,7 +48,8 @@ days across several compactions. So `.claude/settings.json` runs
 session start, resume, clear and compaction (`SessionStart`). It restates this
 rule with the paths of the pinned `0.15.46` install, and tells the agent to
 name the playbook it follows. When that version is not installed, it says so
-and points to the setup below. It never blocks a prompt. The hook's
+and points to the setup below. After a compaction, when installed, it adds a short recovery
+order (`HONE_NOW_DIR` names the NOW folder). It never blocks a prompt. The hook's
 `PSTACK_VERSION` must match the pin above; `tests/docs/pstack-hook.test.ts`
 fails when they drift.
 
@@ -63,9 +64,15 @@ with upstream defaults. Apply these adaptations before executing a playbook:
   Substantive bugs should have a reproducer before the fix when feasible.
 - **Types and scope.** Name the data shape before changing logic across a
   boundary. Prefer one clear owner and the smallest verifiable change. Delete
-  obsolete paths when the intended change permits it. Preserve comments that
-  explain clinical, security, payment, or compatibility constraints and keep
-  license notices. Do not strip existing comments across the repo by default.
+  obsolete paths when the intended change permits it.
+- **Comments (no-comments).** Run the no-comments skill as a cleanup step on the
+  files a PR already touches, never as a repo-wide sweep (operator decision,
+  2026-12-06). Remove redundant or stale comments only where the deletion is
+  easy to review. Always keep comments in applied migrations (they are frozen),
+  license notices, tooling directives (`eslint-disable`, `@ts-expect-error`,
+  `@vitest-environment` and similar), and comments that explain clinical,
+  security, payment, or compatibility constraints. If a source guard reads a
+  comment you want to remove, state what the guard protects before changing it.
 - **Proof.** Use Hone's existing unit, component, DB, browser, and provider-fake
   harnesses. Do not generate a competing verification framework. Check the
   committed artifact before publishing with `npm run verify:prepush`.

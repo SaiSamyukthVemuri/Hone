@@ -12,9 +12,7 @@ import { loginAsOwner } from "./helpers/flows";
 // the browser computes. This measures the real boxes, the real focus paint, the
 // real wrap at 390px, and that the row still behaves like navigation.
 //
-// The controls: the Sessions-tab action row on the Client Profile
-// (client-appointment-timeline), which was `px-3 py-1.5 text-xs` = ~30px with
-// no focus indicator on any of its thirteen Cluster B controls.
+// Measure the treatment and other-appointment timeline actions on the Client Profile Sessions tab.
 
 const IPHONE = {
   viewport: { width: 390, height: 844 },
@@ -71,7 +69,8 @@ async function timelineControls(page: Page, clientId: string) {
   // This is also why geometry alone is not acceptance: inside a closed
   // <details> these anchors still report a 104x44 box to
   // getBoundingClientRect. Only a visibility-aware locator tells the truth.
-  const groups = page.locator("details:has(a)");
+  const sessions = page.getByTestId("profile-sessions-tab");
+  const groups = sessions.getByTestId("client-appointment-timeline").locator("details:has(a)");
   const gn = await groups.count();
   for (let i = 0; i < gn; i++) {
     const g = groups.nth(i);
@@ -80,11 +79,11 @@ async function timelineControls(page: Page, clientId: string) {
     }
   }
 
-  const row = page
-    .locator("a:visible")
-    .filter({ hasText: /^(View session|Chart session|Open appointment)$/ });
-  await expect(row.first()).toBeVisible({ timeout: 15_000 });
-  return row;
+  const treatment = sessions.getByTestId("sessions-treatment-timeline");
+  await expect(treatment.getByRole("link", { name: /^(Open chart|Resume chart)$/ })).toBeVisible({ timeout: 15_000 });
+  return sessions
+    .locator('[data-testid="sessions-treatment-timeline"], [data-testid="client-appointment-timeline"]')
+    .getByRole("link", { name: /^(View session|Chart session|Open appointment|Open chart|Resume chart)$/ });
 }
 
 test.describe("UI-01G: Cluster B on a touch device", () => {
@@ -100,6 +99,7 @@ test.describe("UI-01G: Cluster B on a touch device", () => {
     for (let i = 0; i < n; i++) {
       const c = controls.nth(i);
       const name = (await c.innerText()).trim();
+      await c.scrollIntoViewIfNeeded();
       const b = await box(c);
       expect(b.height, `"${name}" is under the thumb floor`).toBeGreaterThanOrEqual(44);
 
@@ -192,9 +192,12 @@ test.describe("UI-01G: desktop density is not inflated", () => {
     await loginAsOwner(page, seed);
     const controls = await timelineControls(page, clientId);
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(false);
-    const b = await box(controls.first());
-    expect(b.height, "desktop must stay compact, not inflate to 44px").toBeLessThan(44);
-    expect(b.height, "…but not collapse either").toBeGreaterThanOrEqual(28);
+    for (const control of await controls.all()) {
+      const name = (await control.innerText()).trim();
+      const b = await box(control);
+      expect(b.height, `"${name}" must stay compact on desktop`).toBeLessThan(44);
+      expect(b.height, `"${name}" must keep a usable desktop target`).toBeGreaterThanOrEqual(28);
+    }
     await page.locator("body").click({ position: { x: 2, y: 2 } });
     let reached = false;
     for (let i = 0; i < 60 && !reached; i++) {

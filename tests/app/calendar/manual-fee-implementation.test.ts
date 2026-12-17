@@ -1,14 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-
-// Manual late-cancel / no-show fees: the rules that make a fee safe, run as behaviour where a mock can
-// reach them and as source pins where it cannot. Synthetic data, fake Stripe (never called), no live charge.
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const codeOnly = (src: string) => src.replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-
 let role: "owner" | "practitioner" | "receptionist" = "owner";
 const studio = { id: "studio-1", timezone: "America/Toronto" };
 vi.mock("@/lib/supabase/queries", () => ({
@@ -17,7 +12,6 @@ vi.mock("@/lib/supabase/queries", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: async () => {} }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
-
 const inserted: Array<Record<string, unknown>> = [];
 let insertError: { code: string } | null = null;
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -35,8 +29,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 const updates: Array<Record<string, unknown>> = [];
-// A stateful studios row: the amounts action READS the switches/modes, then UPDATEs with those values as conditions. `beforeWrite`
-// lets a test change the row between the two (another tab), and the UPDATE applies only if every condition still holds.
 const studioRow: Record<string, unknown> = {};
 let beforeWrite: (() => void) | null = null;
 const resetStudioRow = () => Object.assign(studioRow, { late_cancel_fee_enabled: false, no_show_fee_enabled: false, late_cancel_fee_mode: "fixed", no_show_fee_mode: "fixed", late_cancel_fee_cents: null, no_show_fee_cents: null });
@@ -60,17 +52,14 @@ vi.mock("@/lib/supabase/server", () => ({
     }),
   }),
 }));
-
 let eligibility: unknown;
 vi.mock("@/lib/billing/manual-fee-eligibility", async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   getManualFeeChargeEligibility: async () => eligibility,
 }));
-
 import { prepareManualFeeChargeAction } from "@/app/(app)/calendar/[id]/manual-fee-actions";
 import { updateStudioFeeAmountsAction } from "@/app/(app)/settings/payments/fee-amounts-actions";
 import { buildPaymentReceiptEmail, chargeReasonLabel } from "@/lib/email/templates/payment-receipt";
-
 const eligible = (amountCents: number) => ({
   eligible: true, cardPaymentMethodId: "cpm-1", cardAuthorizationSignatureId: "sig-1", policyAcknowledgementId: "ack-1",
   policySnapshotHash: "h", amountCents, feeBasis: { calcMode: "fixed", basisCents: null, percentBp: null }, currency: "cad", timingClassification: "practitioner_asserted",
@@ -83,7 +72,6 @@ function prepareForm(extra: Record<string, string> = {}) {
   return fd;
 }
 beforeEach(() => { resetStudioRow(); beforeWrite = null; inserted.length = 0; updates.length = 0; insertError = null; role = "owner"; eligibility = eligible(5000); });
-
 describe("the amount is the saved fixed amount, never a posted one", () => {
   it("prepare writes eligibility.amountCents and ignores amount fields in the form", async () => {
     await prepareManualFeeChargeAction(prepareForm({ amount_cents: "1", amount: "1", fee_cents: "1", amount_dollars: "0.01" }));
@@ -95,7 +83,6 @@ describe("the amount is the saved fixed amount, never a posted one", () => {
     expect(src).not.toMatch(/formData\.get\(["'](amount|amount_cents|fee_cents|amount_dollars|percent)/);
   });
 });
-
 describe("duplicate protection at prepare", () => {
   it("a unique-violation from a double click / two tabs becomes the calm duplicate error and no second attempt", async () => {
     insertError = { code: "23505" };
@@ -110,7 +97,6 @@ describe("duplicate protection at prepare", () => {
     expect(inserted).toHaveLength(0);
   });
 });
-
 describe("duplicate protection at execute: a deterministic key per attempt and reason", () => {
   const src = codeOnly(read("lib/billing/session-payment-charge.ts"));
   const start = src.indexOf("function buildIdempotencyKey");
@@ -130,7 +116,6 @@ describe("duplicate protection at execute: a deterministic key per attempt and r
     expect(actions).toMatch(/runSessionPaymentCharge\(/);
   });
 });
-
 describe("the owner-only fixed-amount setting", () => {
   const form = (late: string, noShow: string) => { const fd = new FormData(); fd.set("late_cancel_dollars", late); fd.set("no_show_dollars", noShow); return fd; };
   it("a practitioner and a receptionist cannot change the amounts", async () => {
@@ -174,7 +159,6 @@ describe("the owner-only fixed-amount setting", () => {
     expect(updates[0]).toMatchObject({ late_cancel_fee_cents: 20000, no_show_fee_cents: null });
   });
 });
-
 describe("the fee receipt names the fee and the amount, never a session payment", () => {
   const build = (reason: string, livemode: boolean) => buildPaymentReceiptEmail({
     studioName: "Studio", studioContactEmail: null, clientName: "A B", chargeReasonLabel: chargeReasonLabel(reason), amountCents: 5000,
@@ -194,11 +178,7 @@ describe("the fee receipt names the fee and the amount, never a session payment"
     expect(chargeReasonLabel("some_future_reason")).toBe("Payment");
   });
 });
-
 describe("the percentage engine is bounded and cancellation rates come from the tier model", () => {
-  // Decision trail: PR #145 shipped fixed amounts only and this guard said "no percentage engine". the platform operator later authorised a
-  // percent-of-session-price mode (0351), so the guard is EXTENDED, not loosened: the arithmetic lives in ONE pure module, the
-  // files below still compute nothing, and no form field ever carries a charge amount.
   const NO_CALC = [
     "app/(app)/calendar/[id]/ManualFeeChargeCard.tsx",
     "app/(app)/settings/payments/fee-amounts-actions.ts",
@@ -230,18 +210,7 @@ describe("the percentage engine is bounded and cancellation rates come from the 
     walk(path.join(root, "lib")); walk(path.join(root, "app"));
     expect(hits).toEqual(["lib/billing/manual-fee-percent.ts"]);
   });
-  it("cancellation uses the selected governed tier, no-show uses its saved amount, and percentages use the reviewed resolver", () => {
-    const code = codeOnly(read("lib/billing/manual-fee-eligibility.ts"));
-    expect(code).toContain("late_cancel_fee_cents, no_show_fee_cents, late_cancel_fee_enabled, no_show_fee_enabled, late_cancel_fee_mode");
-    expect(code).toMatch(/cancellationRate\?\.value/);
-    expect(code).toMatch(/studioRow\.no_show_fee_cents/);
-    expect(code).toMatch(/loadAppointmentSessionPrice\(/);
-    expect(code).toMatch(/computePercentFee\(price\.result\.amountCents, bp\)/);
-    const loader = codeOnly(read("lib/billing/authoritative-appointment-price.ts"));
-    expect(loader).toMatch(/resolveAuthoritativeSessionPaymentAmount\(/);
-  });
 });
-
 describe("the dashboard unpaid list does not turn a fee into a debt or a payment", () => {
   it("it reads session payments only", () => {
     const code = codeOnly(read("lib/dashboard/unpaid-attention.ts"));

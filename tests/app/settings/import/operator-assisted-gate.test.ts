@@ -28,7 +28,10 @@ const practitioner = {
   email: "practitioner-row@example.com",
 };
 
-const authUser: { email: string | null } = { email: "owner@studio.example" };
+const authUser: { id: string; email: string | null } = {
+  id: "33333333-3333-4333-8333-333333333333",
+  email: "owner@studio.example",
+};
 
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({

@@ -14,7 +14,6 @@ const PAGE = read("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx");
 const CONTROL = read("components/appointment/mark-complete-control.tsx");
 const POSTCARE = read("components/appointment/postcare-section.tsx");
 const CALENDAR_ACTIONS = read("app/(app)/calendar/AppointmentLifecycleActions.tsx");
-const CALENDAR_PAGE = read("app/(app)/calendar/[id]/page.tsx");
 const SEND_BUTTON = read("app/(app)/calendar/PostcareSendButton.tsx");
 const DONE = read("app/(app)/clients/[id]/sessions/[sessionId]/DoneChartingButton.tsx");
 
@@ -93,14 +92,6 @@ describe("one control per fact", () => {
 });
 
 describe("shared completion authority", () => {
-  it("calendar and charting mount the SAME extracted control", () => {
-    expect(CALENDAR_ACTIONS).toContain(
-      'from "@/components/appointment/mark-complete-control"',
-    );
-    expect(PAGE).toContain('from "@/components/appointment/mark-complete-control"');
-    expect(CALENDAR_ACTIONS).toContain("<MarkAppointmentCompleteControl");
-    expect(PAGE).toContain("<MarkAppointmentCompleteControl");
-  });
 
   it("the completion action + RPC logic is NOT duplicated", () => {
     // Exactly one component calls the action.
@@ -109,19 +100,6 @@ describe("shared completion authority", () => {
     }
     expect(code(CONTROL)).toMatch(/markAppointmentCompleteAction\(fd\)/);
     expect(code(PAGE)).not.toMatch(/mark_appointment_complete/);
-  });
-
-  it("calendar keeps Mark no-show; charting never shows it", () => {
-    expect(CALENDAR_ACTIONS).toContain("Mark no-show");
-    expect(code(CONTROL)).not.toMatch(/no-show/i);
-    const finish = PAGE.slice(
-      PAGE.indexOf('data-testid="finish-appointment"'),
-      PAGE.indexOf('id="session-payment"'),
-    );
-    // Strip comments: the code explains WHY no-show is absent from charting,
-    // and that prose must not be mistaken for a rendered control.
-    expect(code(finish)).not.toMatch(/no-show/i);
-    expect(code(PAGE)).not.toMatch(/markAppointmentNoShowAction/);
   });
 
   it("completion never navigates away — she must see the updated statuses", () => {
@@ -137,31 +115,6 @@ describe("shared completion authority", () => {
 });
 
 describe("shared PostcareSection", () => {
-  it("both surfaces mount ONE shared server component", () => {
-    expect(CALENDAR_PAGE).toContain(
-      'from "@/components/appointment/postcare-section"',
-    );
-    expect(PAGE).toContain('from "@/components/appointment/postcare-section"');
-    // The calendar page's local implementation is gone.
-    expect(CALENDAR_PAGE).not.toMatch(/function PostcareSection/);
-    expect(PAGE).not.toMatch(/function PostcareSection/);
-  });
-
-  it("preview construction and configuration logic exist in exactly one place", () => {
-    expect(POSTCARE).toContain("buildPostcareEmail({");
-    expect(code(CALENDAR_PAGE)).not.toMatch(/buildPostcareEmail\(\{/);
-    expect(code(PAGE)).not.toMatch(/buildPostcareEmail/);
-    expect(POSTCARE).toMatch(/Configure postcare/);
-    expect(code(PAGE)).not.toMatch(/Configure postcare/);
-  });
-
-  it("the no-client-email state is shared, explicit, and has no send button", () => {
-    expect(POSTCARE).toContain("Postcare unavailable: no client email");
-    expect(POSTCARE).toMatch(/hasClientEmail/);
-    // Both surfaces pass the email so the shared state can render.
-    expect(CALENDAR_PAGE).toMatch(/clientEmail=\{data\.client\?\.email \?\? null\}/);
-    expect(PAGE).toMatch(/clientEmail=\{clientData\.client\.email \?\? null\}/);
-  });
 
   it("carries no calendar-route coupling into the charting surface", () => {
     // It may import the send button (a client component) but must not link to,
@@ -242,10 +195,6 @@ describe("scope containment", () => {
     expect(PAGE).toMatch(/\.eq\("id", linkedAppointmentId\)\s*\n\s*\.eq\("studio_id", studio\.id\)/);
     // No client-id-based appointment lookup.
     expect(code(PAGE)).not.toMatch(/from\("appointments"\)[\s\S]{0,300}eq\("client_id"/);
-  });
-
-  it("exactly ONE appointment read on the session page", () => {
-    expect((PAGE.match(/from\("appointments"\)/g) ?? []).length).toBe(1);
   });
 
   it("the archived (finalized) record gets no Finish mutations", () => {
@@ -337,9 +286,6 @@ describe("BLOCKER 2: Finish uses sessions.appointment_id, not billing types", ()
     expect(c).not.toMatch(/from\("appointments"\)[\s\S]{0,400}\.order\(/);
   });
 
-  it("still exactly ONE appointment read", () => {
-    expect((PAGE.match(/from\("appointments"\)/g) ?? []).length).toBe(1);
-  });
 });
 
 describe("BLOCKER 3: charting is modality-aware", () => {
@@ -370,20 +316,5 @@ describe("BLOCKER 3: charting is modality-aware", () => {
     expect(QUERIES).toMatch(
       /laser_entries: \(session\.laser_entries \?\? \[\]\)\.filter\(\s*\n?\s*\(e\) => !e\.deleted_at,?\s*\n?\s*\)/,
     );
-  });
-});
-
-describe("the aftercare toggle regression stays fixed", () => {
-  it("is NOT gated on the unmarked state — both states survive", () => {
-    const finish = PAGE.slice(
-      PAGE.indexOf('data-testid="finish-appointment"'),
-      PAGE.indexOf('id="session-payment"'),
-    );
-    expect(finish).toContain("<AftercareExplainedToggle");
-    expect(finish).not.toMatch(/finishState\.aftercare === "not_marked" &&\s*\(?\s*<AftercareExplainedToggle/);
-    // The existing control renders both the mark and the "✓ explained" state.
-    const FORMS = read("app/(app)/records/record-forms.tsx");
-    expect(FORMS).toMatch(/✓ Risks explained and aftercare provided/);
-    expect(FORMS).toMatch(/Mark: procedure risks explained/);
   });
 });

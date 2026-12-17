@@ -2,36 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SuppressionCandidate } from "./suppression";
 
-// ===========================================================================
-// PHONE-WIDE STOP CANDIDATES: READ COMPLETELY, OR NOT AT ALL
-// (Codex P1 4234615485)
-// ===========================================================================
-//
-// PostgREST caps every response at its row limit (max_rows; 1,000 on Hone's
-// stacks) and answers 200 with the first window and no error. A STOP decision
-// over that window is a guess: a STOP row outside it reads as "not opted out".
-//
-// So both sources are read in KEYSET pages: ordered by id, each page after the
-// last id seen, until a page comes back EMPTY. A short page is never trusted to
-// be the last one, so a row limit below the page size cannot end the read
-// early. A row that exists for the whole read cannot be skipped; one inserted
-// mid-read is the in-flight case the send paths already accept.
-//
-// FAIL-CLOSED. A failed page, a page whose ids do not advance, or more pages
-// than the ceiling allows answers `{ ok: false }`. The caller then does not
-// text, does not record, or (the STOP route) records the scan as failed and
-// lets Twilio retry.
-//
-// THE SOURCES ARE THE STOP ROUTE'S OWN: `clients`, which the service role
-// reads, and 0202's `waitlist_prospect_suppression_candidates`, which returns a
-// table, so PostgREST filters, orders and limits its output as it does a
-// table's. Matching stays `selectHoneSuppressionTargets` (lib/sms/suppression).
-//
-// PII. Nothing here logs a number.
-// ===========================================================================
-
 export const SUPPRESSION_READ_PAGE_SIZE = 1000;
-/** 100 pages of 1,000: past this the read is bounded out, and fails closed. */
 export const SUPPRESSION_READ_MAX_PAGES = 100;
 
 export type SuppressionCandidatesRead =
@@ -39,16 +10,11 @@ export type SuppressionCandidatesRead =
   | { ok: false };
 
 type ReadOptions = {
-  /** Only rows already opted out: the send-time and owner-recording checks. */
   optedOutOnly: boolean;
 };
 
 type PageAnswer = PromiseLike<{ data: unknown; error: unknown }>;
 
-/**
- * The few builder calls a keyset page makes, typed structurally: supabase-js's
- * own generics, reassigned through a `let`, instantiate too deeply to check.
- */
 type KeysetQuery = {
   not(column: string, operator: "is", value: null): KeysetQuery;
   gt(column: string, value: string): KeysetQuery;
@@ -56,11 +22,6 @@ type KeysetQuery = {
   limit(count: number): PageAnswer;
 };
 
-/**
- * Every row a keyset query returns, or null when the read fails or cannot be
- * shown complete. `page(after)` must order by id ascending, filter id > after
- * when after is set, and limit to SUPPRESSION_READ_PAGE_SIZE.
- */
 async function readAllPages(page: (after: string | null) => PageAnswer): Promise<SuppressionCandidate[] | null> {
   const rows: SuppressionCandidate[] = [];
   let after: string | null = null;
@@ -70,7 +31,6 @@ async function readAllPages(page: (after: string | null) => PageAnswer): Promise
     if (data.length === 0) return rows;
     rows.push(...(data as SuppressionCandidate[]));
     const last = (data[data.length - 1] as { id?: unknown }).id;
-    // The keyset must move forward, or the loop could re-read a page forever.
     if (typeof last !== "string" || (after !== null && last <= after)) return null;
     after = last;
   }
@@ -88,7 +48,6 @@ async function read(
   }
 }
 
-/** Every client row with a phone (or only those opted out), read completely. */
 export function readClientSuppressionCandidates(
   admin: SupabaseClient,
   opts: ReadOptions,
@@ -104,7 +63,6 @@ export function readClientSuppressionCandidates(
   });
 }
 
-/** Every prospect row with a phone (or only those opted out), read completely. */
 export function readProspectSuppressionCandidates(
   admin: SupabaseClient,
   opts: ReadOptions,

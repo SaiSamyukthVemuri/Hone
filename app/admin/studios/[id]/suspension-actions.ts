@@ -20,7 +20,7 @@ import {
 // the reason and a request id generated when the confirmation opened, so a retried or
 // double-submitted click is answered with the first outcome instead of writing twice.
 //
-// What suspension does is enforced elsewhere (0412 and the application gates); this action only
+// What suspension does is enforced elsewhere (0554 and the application gates); this action only
 // changes the state and reports the server-confirmed result.
 
 export type StudioSuspensionActionResult =
@@ -93,7 +93,7 @@ async function changeSuspension(action: SuspensionAction, formData: FormData): P
     };
   }
 
-  // The reason itself is held by studio_lifecycle_events (0412), not here: this log's metadata
+  // The reason itself is held by studio_lifecycle_events (0554), not here: this log's metadata
   // is truncated and redacted. This row links the action to the operator audit view.
   await logAdminAction({
     actorUserId: user.id,

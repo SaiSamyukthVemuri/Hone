@@ -1,14 +1,5 @@
 import "server-only";
 
-// Server-side probe-lot validation (Charting Validation PR 3).
-//
-// probe_lots is a studio-scoped inventory table. A client-supplied probe_lot_id
-// must never be trusted: it has to be a well-formed UUID that belongs to the
-// caller's OWN studio. This validator enforces that before any write. Free-text
-// probe_lot_number is a separate, manual/unverified field and is NOT touched
-// here: a manual lot never becomes an inventory-verified probe_lot_id.
-
-// Type-only inline import so there is no runtime/unused import of createClient.
 type ServerSupabase = Awaited<
   ReturnType<typeof import("@/lib/supabase/server").createClient>
 >;
@@ -24,13 +15,6 @@ export type ProbeLotValidation =
   | { ok: true; value: string | null }
   | { ok: false; error: string };
 
-// Validate a client-supplied probe_lot_id:
-//   empty/null   -> ok, null (no inventory lot; manual/free-text is fine)
-//   malformed    -> rejected (not a UUID)
-//   wrong studio -> rejected (not in the caller's probe_lots inventory)
-//   valid        -> ok, the id
-// The lookup is studio-scoped AND RLS-scoped (probe_lots is members-only for the
-// caller's studio), so a cross-studio id returns no row and is rejected.
 export async function validateProbeLotId(
   supabase: ServerSupabase,
   studioId: string,

@@ -5,7 +5,7 @@ import { adminQuery, asRole, asUser, closePool, seedSession, seedStudio, type Se
 import { refused, shapeOf } from "./receptionist-callable-surface.classify";
 import { CLASSIFICATION } from "./receptionist-callable-surface.map";
 
-// HON-83 / 0412. EVERY function a signed-in person can call directly is swept against a SUSPENDED studio.
+// HON-83 / 0554. EVERY function a signed-in person can call directly is swept against a SUSPENDED studio.
 //
 // Codex P1 on #1963: rewriting is_studio_member / is_studio_owner and the actor resolvers is not enough, because some
 // security-definer commands resolve the caller's membership themselves. This sweep is built from the CATALOG (every

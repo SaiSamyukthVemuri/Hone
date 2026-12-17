@@ -118,7 +118,7 @@ describe("FREE-01 appointment payment state", () => {
   // Truthfulness: if money actually moved, say so.
   it("R5/R6/R7 terminal money states still win over free", () => {
     expect(deriveAppointmentPaymentState(true, [{ status: "succeeded", refund_status: null }], true)).toBe("paid");
-    expect(deriveAppointmentPaymentState(true, [{ status: "succeeded", refund_status: "succeeded" }], true)).toBe("refunded");
+    expect(deriveAppointmentPaymentState(true, [{ status: "succeeded", refund_status: "succeeded", amount_cents: 10000, refund_amount_cents: 4000 }], true)).toBe("refunded");
     expect(deriveAppointmentPaymentState(true, [{ status: "pending_stripe", refund_status: null }], true)).toBe("processing");
   });
 
@@ -136,9 +136,9 @@ const CARD = read("components/session-payment-prepare-card.tsx");
 const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts");
 
 describe("FREE-01 no money-moving path", () => {
-  it("F6 the dashboard/calendar cell renders No payment required, not Checkout", () => {
+  it("F6 the dashboard/calendar cell renders No payment due, not Checkout", () => {
     expect(CELL).toMatch(/paymentState === "free"/);
-    expect(CELL).toMatch(/No payment required/);
+    expect(CELL).toMatch(/No payment due/);
     const freeIdx = CELL.indexOf('paymentState === "free"');
     expect(freeIdx).toBeGreaterThan(-1);
 

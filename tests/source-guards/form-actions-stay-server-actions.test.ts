@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
-// HON-124 item 20 / Codex P2s on #1838. A <form action> in a CLIENT component must keep a SERVER action attached directly, so before hydration or without JS
+// A <form action> in a CLIENT component must keep a SERVER action attached directly, so before hydration or without JS
 // the browser's own post still reaches it. A client function in that slot (an inline `async (formData) => …`, or a handler declared in the same file) is
 // not a server-action reference and would do nothing there. With JS, an onSubmit handler prevents that post, runs the action itself and reads its ActionResult.
 // Scope: every "use client" file under app/ and components/ (server components may define inline "use server" actions, which ARE server actions).
@@ -60,13 +60,5 @@ describe("client <form action> keeps a server action attached", () => {
     expect(clientFormActions('async function handle(fd: FormData) {}\n<form action={handle}>')).toHaveLength(1);
     expect(clientFormActions('<form action={action as unknown as (fd: FormData) => Promise<void>} onSubmit={go}>')).toHaveLength(0);
     expect(clientFormActions("<form action={saveAction}>")).toHaveLength(0);
-  });
-  it("the converted forms attach the action and read the result in a handler", () => {
-    const read = (p: string) => strip(readFileSync(path.join(ROOT, p), "utf8"));
-    expect(read("app/(app)/settings/services/ServiceOrderList.tsx")).toMatch(/action=\{saveAction as unknown as/);
-    expect(read("app/(app)/settings/services/ServiceFormControls.tsx")).toMatch(/action=\{action as unknown as/);
-    expect(read("app/(app)/clients/UnarchiveClientForm.tsx")).toMatch(/action=\{action as unknown as/);
-    expect(read("app/(app)/clients/UnarchiveClientForm.tsx")).toContain("NEXT_REDIRECT");
-    expect(read("app/(app)/settings/availability/AvailabilityClient.tsx")).toMatch(/action=\{action as unknown as/);
   });
 });

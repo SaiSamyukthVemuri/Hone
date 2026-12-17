@@ -4,10 +4,6 @@ import { XCELL_ONE_CHOICE_LABEL, machineModelLabel, registrableProfiles } from "
 import type { StudioDevice } from "../../../lib/machines/selection";
 import { xcellMultiplexRoute } from "../../../lib/machines/xcell-route";
 import { XCELL_PUR_PROFILE_ID } from "../../../lib/machines/xcell-pur";
-
-// HON-71: MultiPlex is a MODE of the studio's one xCell choice. The route exists only when MultiPlex can really be saved, and no surface
-// ever shows a second, separately selectable "xCell Pur".
-
 const unit = (over: Partial<StudioDevice> = {}): StudioDevice => ({
   deviceId: "unit-1", studioId: "s", profileId: XCELL_PUR_PROFILE_ID, profileVersion: 1, displayName: "Dectro xCell", installedOptions: [], retiredAt: null, ...over,
 });
@@ -18,7 +14,6 @@ const base = {
   legacyOffered: true, registeredUnitAllowed: true, catalogue: MACHINE_CATALOGUE, devices: [unit()], unspecifiedUnits: [] as StudioDevice[], studioId: "s",
   publishedModes: ["multiplex"] as string[] | null,
 };
-
 describe("MultiPlex is offered to EVERY studio once it can really be saved", () => {
   it("a studio with NO registered machine, NO xCell history and the rollout off still gets the route, on the placeholder", () => {
     const r = xcellMultiplexRoute({ ...base, legacyOffered: false, registeredUnitAllowed: false, devices: [] });
@@ -71,7 +66,6 @@ describe("MultiPlex is offered to EVERY studio once it can really be saved", () 
     expect(xcellMultiplexRoute({ ...base, devices: [unit({ deviceId: "b" }), unit({ deviceId: "a" })] })?.deviceId).toBe("a");
   });
 });
-
 describe("one xCell, one name", () => {
   const pur = MACHINE_CATALOGUE.find((p) => p.profileId === XCELL_PUR_PROFILE_ID)!;
   it("shows the xCell Pur contract as the studio's xCell everywhere a model is named", () => {
@@ -79,9 +73,15 @@ describe("one xCell, one name", () => {
     expect(machineModelLabel(pur)).not.toMatch(/pur/i);
   });
   it("leaves every other model's label exactly as it was", () => {
+    const renamed: Record<string, string> = {
+      "dectro-apilus:senior-3g": "Apilus Senior 3G",
+      "dectro-apilus:junior-3g": "Apilus Junior 3G",
+    };
     for (const p of MACHINE_CATALOGUE.filter((x) => x.profileId !== XCELL_PUR_PROFILE_ID)) {
-      expect(machineModelLabel(p), p.profileId).toBe(`${p.manufacturer} ${p.model}${p.variant ? ` (${p.variant})` : ""}`);
+      const expected = renamed[p.profileId] ?? `${p.manufacturer} ${p.model}${p.variant ? ` (${p.variant})` : ""}`;
+      expect(machineModelLabel(p), p.profileId).toBe(expected);
     }
+    expect(MACHINE_CATALOGUE.map((p) => p.profileId)).toEqual(expect.arrayContaining(Object.keys(renamed)));
   });
   it("is offered for registration while the studio has no live xCell unit, and only then (one xCell, no duplicate)", () => {
     const none = registrableProfiles(MACHINE_CATALOGUE, [], true).map((p) => p.profileId);
@@ -90,30 +90,10 @@ describe("one xCell, one name", () => {
     const has = registrableProfiles(MACHINE_CATALOGUE, [{ profileId: XCELL_PUR_PROFILE_ID }], true).map((p) => p.profileId);
     expect(has).not.toContain(XCELL_PUR_PROFILE_ID);
     expect(has.length).toBe(MACHINE_CATALOGUE.length - 1);
-    // another model's unit does not hide it
     expect(registrableProfiles(MACHINE_CATALOGUE, [{ profileId: "dectro-apilus:senior-3g" }], true).map((p) => p.profileId)).toContain(XCELL_PUR_PROFILE_ID);
   });
   it("a studio NOT on the rollout allowlist is never offered the xCell, whatever else is true", () => {
     expect(registrableProfiles(MACHINE_CATALOGUE, [], false).map((p) => p.profileId)).not.toContain(XCELL_PUR_PROFILE_ID);
     expect(registrableProfiles(MACHINE_CATALOGUE, [], false).length).toBe(MACHINE_CATALOGUE.length - 1);
-  });
-  it("the settings page builds its list from the PUBLISHED models and the studio's live units", async () => {
-    const { readFileSync } = await import("node:fs");
-    const page = readFileSync("app/(app)/settings/machines/page.tsx", "utf8");
-    expect(page).toMatch(/registrableProfiles\(\s*listableProfiles\(/);
-    expect(page).toMatch(/listed\.ok \? listed\.value : \[\]/);
-    expect(page).toContain("await xcellRegistrationAllowed(studio.id)");
-  });
-  it("no user-facing file composes a model name by hand any more", async () => {
-    const { readFileSync } = await import("node:fs");
-    const files = [
-      "components/machines/machine-first-setup-panel.tsx", "components/machines/machine-prior-setup.tsx", "app/(app)/settings/machines/page.tsx",
-      "lib/machines/charting.ts", "lib/machines/profile-provenance.ts", "lib/machines/selection.ts", "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts",
-    ];
-    for (const f of files) {
-      const src = readFileSync(f, "utf8");
-      expect(src, f).not.toMatch(/\$\{[a-z.]*profile\.manufacturer\} \$\{[a-z.]*profile\.model\}|profile\.manufacturer\} \{[a-z.]*profile\.model/);
-    }
-    expect(readFileSync("app/(app)/settings/machines/page.tsx", "utf8")).toContain("registrableProfiles(");
   });
 });

@@ -12,8 +12,6 @@ export function CalendarScrollArea({ period, firstHour, children, ...props }: Pr
   const scroller = useRef<HTMLDivElement>(null);
   const positioned = useRef<string | null>(null);
 
-  // Move only on entering a different period. A background refresh must
-  // preserve where the viewer has scrolled, even if opening hours changed.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || positioned.current === period) return;

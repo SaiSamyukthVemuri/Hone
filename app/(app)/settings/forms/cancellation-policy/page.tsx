@@ -6,8 +6,6 @@ import {
 } from "@/components/settings/view-heading";
 import { PolicySettingsForm } from "../../studio/PolicySettingsForm";
 
-// Forms & postcare > Cancellation policy. Owner-only (the save action re-checks
-// the role). Saving does not collect a card or charge anyone.
 export const metadata = { title: "Cancellation policy" };
 
 export default async function CancellationPolicyPage() {

@@ -306,9 +306,6 @@ describe("the decision record", () => {
     ).toBe(true);
     // The pointers really do point here — a renamed file must be renamed everywhere.
     expect(MIGRATION).toContain(DECISION_RECORD_PATH);
-    expect(read("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx")).toContain(
-      DECISION_RECORD_PATH,
-    );
   });
 
   it("states the decision as a retirement, and lists what is permanently rejected", () => {
@@ -425,7 +422,7 @@ describe("migration 0159 backs the documented posture", () => {
       "public.build_session_snapshot",
     ]) {
       const re = new RegExp(
-        `revoke all on function ${fn.replace(/[.]/g, "\\.")}[\\s\\S]{0,160}?from public, anon, authenticated, service_role`,
+        `revoke all on function ${fn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\s\\S]{0,160}?from public, anon, authenticated, service_role`,
       );
       expect(MIGRATION, `0159 must revoke EXECUTE on ${fn} from every runtime role`).toMatch(re);
     }

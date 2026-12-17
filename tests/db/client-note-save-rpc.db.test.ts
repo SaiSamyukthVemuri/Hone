@@ -1,17 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
-
-// Migration 0399 (HON-130): the SAVE WRAPPERS the note and budget actions now call. They are SECURITY INVOKER: the same RLS, triggers and
-// constraints as the direct insert / upsert they replace, plus one transaction-local setting that names the draft generation to the clear trigger.
 let a: SeededStudio;
 let b: SeededStudio;
 let colleague: { userId: string; practitionerId: string };
-
 const ADD = `select public.add_client_clinical_note($1, $2, $3, $4::text[], $5, $6, $7) as id`;
 const BUDGET = `select public.upsert_client_budget_context($1, $2, $3, $4)`;
 const DIRECT = `insert into public.client_clinical_notes (client_id, studio_id, practitioner_id, kind, body, supersedes_note_id) values ($1, $2, $3, $4, $5, $6) returning id`;
-
 beforeAll(async () => {
   a = await seedStudio("sv-a");
   b = await seedStudio("sv-b");
@@ -21,7 +16,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const add = (user: string, clientId: string, kind: string, body: string, supersedes: string | null = null, generation: string | null = null, areas: string[] = [], occurredAt: string | null = null) =>
   asUser(user, async (q) => (await q(ADD, [clientId, kind, body, areas, occurredAt, supersedes, generation])).rows[0].id as string);
 const note = async (id: string) => (await adminQuery(`select * from public.client_clinical_notes where id = $1`, [id])).rows[0];
@@ -35,7 +29,6 @@ const code = async (p: Promise<unknown>) => {
     return (e as { code?: string }).code ?? "?";
   }
 };
-
 describe("add: same row as the direct insert, with and without a draft", () => {
   it("stores the note with attribution and studio from the SESSION, areas and a backdated date", async () => {
     const id = await add(a.userId, a.clientId, "skin_hair_analysis", "wrapper body", null, null, ["chin", "lip"], "2026-11-01T10:00:00Z");
@@ -59,7 +52,6 @@ describe("add: same row as the direct insert, with and without a draft", () => {
     expect(d.generation).toBeNull();
   });
 });
-
 describe("revise: one revision per note, a concurrent second revision is the 23505 stale conflict", () => {
   it("revises, links supersedes, and clears only the author's revise-target draft", async () => {
     const base = await add(a.userId, a.clientId, "consultation", "base");
@@ -77,7 +69,6 @@ describe("revise: one revision per note, a concurrent second revision is the 235
     expect(await code(add(a.userId, a.clientId, "skin_hair_analysis", "wrong kind", base))).not.toBe("ok");
   });
 });
-
 describe("gates: studio and practitioner come from the session, never an argument", () => {
   it("the function takes no studio or practitioner argument", async () => {
     const args = (await adminQuery(`select pg_get_function_arguments(oid) as a from pg_proc where proname in ('add_client_clinical_note','upsert_client_budget_context')`)).rows.map((r) => r.a as string).join(" ");
@@ -90,9 +81,6 @@ describe("gates: studio and practitioner come from the session, never an argumen
     await adminQuery(`update public.practitioners set active = false where id = $1`, [inactive.practitionerId]);
     const reception = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [reception, `sv-desk-${reception.slice(0, 8)}@harness.local`]);
-    // Since 0390 a receptionist cannot be added unless the studio has the Front Desk switched on and a seat (front_desk_not_enabled), so a chain that has 0390 needs the
-    // fixture below (the same rows the shared harness's enableFrontDesk writes). A chain without 0390 has neither table and needs nothing. The rollout mode is global, so a
-    // switch this test turned on is turned back off afterwards: a pilot row must not leak into a later DB file that assumes the Front Desk is off.
     let switchedOn = false;
     try {
       if ((await adminQuery(`select to_regclass('public.studio_front_desk_seats') is not null as gated`)).rows[0].gated) {
@@ -137,7 +125,6 @@ describe("gates: studio and practitioner come from the session, never an argumen
     expect((await adminQuery(`select count(*)::int n from public.client_clinical_notes where client_id = $1`, [a.clientId])).rows[0].n).toBe(before);
   });
 });
-
 describe("budget upsert: with and without a draft", () => {
   it("inserts then overwrites the one row per client, attributed to the session practitioner", async () => {
     await asUser(a.userId, (q) => q(BUDGET, [a.clientId, "no_stated_limit", "first", null]));
@@ -160,7 +147,6 @@ describe("budget upsert: with and without a draft", () => {
     expect((await draft(a, colleague.practitionerId, "budget", "current")).fields).toEqual({ budget_notes: "theirs" });
   });
 });
-
 describe("shape and grants", () => {
   it("both wrappers are SECURITY INVOKER with a pinned search_path", async () => {
     const rows = (await adminQuery(`select proname, prosecdef, proconfig from pg_proc where proname in ('add_client_clinical_note','upsert_client_budget_context')`)).rows;
@@ -183,9 +169,9 @@ describe("shape and grants", () => {
     await adminQuery(`delete from public.client_note_drafts where client_id = $1 and kind = 'consultation' and target = 'new'`, [a.clientId]);
     await adminQuery(`insert into public.client_note_drafts (studio_id, client_id, practitioner_id, kind, target, fields, generation) values ($1,$2,$3,'consultation','new','{"body":"d"}'::jsonb,$4)`, [a.studioId, a.clientId, a.practitionerId, g]);
     await asUser(a.userId, (q) => q(DIRECT, [a.clientId, a.studioId, a.practitionerId, "consultation", "direct one", null]));
-    await asUser(a.userId, (q) => q(DIRECT, [a.clientId, a.studioId, a.practitionerId, "consultation", "direct two", null])); // two notes: nothing refuses it
+    await asUser(a.userId, (q) => q(DIRECT, [a.clientId, a.studioId, a.practitionerId, "consultation", "direct two", null]));
     const d = await draft(a, a.practitionerId, "consultation", "new");
-    expect(d.fields).toEqual({ body: "d" }); // a Save naming no generation ends nothing: the live draft is untouched
+    expect(d.fields).toEqual({ body: "d" });
     expect(d.generation).toBe(g);
     expect(d.ended_generation).toBeNull();
   });

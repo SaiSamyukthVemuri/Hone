@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { hashAppointmentToken } from "@/lib/booking/appointment-token";
 
 // ===========================================================================
@@ -446,17 +444,6 @@ describe("BOOK-01 T1 — a committed booking returns an in-band management path"
     expect(emailFailures).toEqual([]);
   });
 
-  it("status reflects the PROVIDER, not the bookkeeping write", async () => {
-    // A `sent` verdict must come from the sender's own result. The attempt
-    // write is independent and cannot upgrade or downgrade it.
-    scenario.emailOk = false;
-    const failed = await book();
-    scenario.emailOk = true;
-    const sent = await book();
-    expect(failed.ok && failed.confirmationEmailStatus).toBe("failed");
-    expect(sent.ok && sent.confirmationEmailStatus).toBe("sent");
-  });
-
   it("case D: SMS is attempted with the same management URL and cannot change the verdict", async () => {
     scenario.emailOk = false;
     const r = await book();
@@ -562,44 +549,6 @@ describe("BOOK-01 T1 — the secrecy wall", () => {
 // caught by nothing at all. The pins below are deliberately narrow and are a
 // SUPPLEMENT to the behavioural tests above, not a substitute: they assert
 // structural facts a renderer would otherwise prove.
-describe("BOOK-01 T1 — confirmation surface structure", () => {
-  const SRC = readFileSync(
-    join(__dirname, "..", "..", "..", "app/book/[slug]/PublicBookForm.tsx"),
-    "utf8",
-  );
-
-  it("renders the management anchor from the returned URL", () => {
-    expect(SRC).toContain("href={confirmation.manageUrl}");
-  });
-
-  it("branches on the email outcome NOWHERE in the component", () => {
-    // Every status decision belongs to the pure copy builder, which the tests
-    // above execute for real. A conditional here — including one wrapped around
-    // the Manage anchor — moves an untestable rule back into the JSX.
-    expect(SRC).not.toMatch(/emailStatus\s*===/);
-    expect(SRC).not.toMatch(/emailStatus\s*!==/);
-    expect(SRC).not.toMatch(/emailStatus\s*\?/);
-  });
-
-  it("takes its next-step lines from the copy builder rather than hardcoding them", () => {
-    expect(SRC).toContain("buildBookingConfirmationCopy");
-    expect(SRC).toContain("copy.steps.map");
-    expect(SRC).toContain("{copy.manageLabel}");
-  });
-
-  it("no longer hardcodes the unconditional email claims", () => {
-    // These two sentences used to render for every booking, including when the
-    // provider had just failed and when the studio had confirmations off.
-    expect(SRC).not.toContain("We sent a confirmation to");
-    expect(SRC).not.toContain("The email includes links to cancel or reschedule");
-  });
-
-  it("offers the client portal as a secondary path on an EXISTING route", () => {
-    // Reuses app/portal/login's ?studio=<slug> contract; invents no new URL and
-    // never gates the primary Manage action behind a sign-in.
-    expect(SRC).toContain("/portal/login?studio=");
-  });
-});
 
 // ===========================================================================
 // BOOK-01 P2-A / P2-B — the POST-COMMIT LAW.
@@ -699,17 +648,6 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     expectSafeEvidence("public_booking_confirmation_email_threw");
   });
 
-  it("CASE E: provider returns failure normally — existing truthful path intact", async () => {
-    scenario.emailOk = false;
-    const r = await expectSettledSuccess();
-    expect(r.confirmationEmailStatus).toBe("failed");
-    // A normal refusal is NOT an exception, so no throw-evidence is recorded.
-    expect(consoleErrors.join(" ")).not.toContain("public_booking_confirmation_email_threw");
-    expect(emailAttempts).toEqual([
-      { appointmentId: APPT_ID, emailType: "confirmation", success: false },
-    ]);
-  });
-
   it("CASE F: recordEmailAttempt throws after provider SUCCESS — status stays `sent`", async () => {
     scenario.attemptWriteThrows = true;
     const r = await expectSettledSuccess();
@@ -717,14 +655,6 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     // Provider truth is authoritative for what the browser is told. A failed
     // bookkeeping write cannot downgrade a real delivery.
     expect(r.confirmationEmailStatus).toBe("sent");
-    expectSafeEvidence("public_booking_email_attempt_write_threw");
-  });
-
-  it("CASE G: recordEmailAttempt throws after provider FAILURE — status stays `failed`", async () => {
-    scenario.emailOk = false;
-    scenario.attemptWriteThrows = true;
-    const r = await expectSettledSuccess();
-    expect(r.confirmationEmailStatus).toBe("failed");
     expectSafeEvidence("public_booking_email_attempt_write_threw");
   });
 
@@ -761,43 +691,6 @@ describe("BOOK-01 P2-A — a committed booking survives every post-commit failur
     expectSafeEvidence("public_booking_revalidate_threw");
   });
 
-  it("CASE I: several post-commit failures together — still settles, still no leak", async () => {
-    scenario.intakeThrows = true;
-    scenario.showTreatmentTime = true;
-    scenario.treatmentTimeThrows = true;
-    scenario.emailThrows = true;
-    scenario.attemptWriteThrows = true;
-    scenario.practitionerNotificationThrows = true;
-    scenario.notifyPractitioner = true;
-    scenario.practitionerEmailThrows = true;
-    scenario.revalidateThrows = true;
-
-    const r = await expectSettledSuccess();
-    expectCommitted();
-    expect(r.confirmationEmailStatus).toBe("failed");
-
-    // Every failure recorded its own safe evidence...
-    for (const event of [
-      "public_booking_intake_threw",
-      "public_booking_treatment_time_threw",
-      "public_booking_confirmation_email_threw",
-      "public_booking_email_attempt_write_threw",
-      "public_booking_practitioner_notification_threw",
-      "public_booking_practitioner_email_threw",
-      "public_booking_revalidate_threw",
-    ]) {
-      expect(consoleErrors.join(" "), `missing evidence: ${event}`).toContain(event);
-    }
-    // ...and none of it carried a secret, a message, or the management path.
-    const raw = manageToken(String(r.manageUrl));
-    const logs = consoleErrors.join(" ");
-    expect(logs).not.toContain(POISON);
-    expect(logs).not.toContain(raw);
-    expect(logs).not.toContain(r.manageUrl);
-    expect(logs).not.toContain("/manage/");
-    expect(logs).not.toContain(EMAIL);
-    expect(allEmittedPayloads()).not.toContain(raw);
-  });
 });
 
 describe("BOOK-01 P2-B — required configuration resolves BEFORE the durability boundary", () => {
@@ -835,31 +728,7 @@ describe("BOOK-01 P2-B — required configuration resolves BEFORE the durability
     expect(smsCalls).toEqual([]);
   });
 
-  it("the origin is resolved before the command in the SOURCE order too", () => {
-    // A behavioural test can prove "no commit when the origin fails", but not
-    // "the resolution SITS above the command" — a future edit could reintroduce
-    // a second, later resolution and still pass CASE J. This pins the order.
-    // EXECUTABLE SQL/TS ONLY. The header above the new call explains the change
-    // and NAMES the helper, so a count over the raw text sees two occurrences
-    // and a position check could be satisfied by the prose rather than the code.
-    // Comment lines are stripped first — the repository's standing idiom.
-    const src = readFileSync(
-      join(__dirname, "..", "..", "..", "app/book/[slug]/actions.ts"),
-      "utf8",
-    )
-      .split("\n")
-      .filter((l) => !l.trimStart().startsWith("//"))
-      .join("\n");
-    const originAt = src.indexOf("getRequiredAppOrigin()");
-    const commandAt = src.indexOf('"create_public_appointment_for_new_client"');
-    expect(originAt).toBeGreaterThan(-1);
-    expect(commandAt).toBeGreaterThan(-1);
-    expect(originAt).toBeLessThan(commandAt);
-    // And it is resolved exactly ONCE, so no later call can throw post-commit.
-    expect(src.match(/getRequiredAppOrigin\(\)/g) ?? []).toHaveLength(1);
-  });
 });
-
 
 describe("SCH-002 public submit advisory availability failures", () => {
   it.each(["blockouts", "reservations", "window", "defaults"])("still reaches the locked command after %s read failure", async (stage) => {

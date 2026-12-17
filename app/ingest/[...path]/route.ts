@@ -1,8 +1,3 @@
-// #828 G-07/G-26: the same-origin PostHog proxy. Replaces the bare
-// next.config.ts rewrite, which forwarded every browser header (the page URL as
-// Referer, the Supabase auth Cookie, the client IP) to PostHog. Only allowlisted
-// paths, methods and headers pass; see lib/observability/egress-proxy.ts.
-
 import {
   POSTHOG_ALLOWED_METHODS,
   forwardUpstream,

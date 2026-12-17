@@ -1,3 +1,5 @@
+import type { ReceiptPeriodParams } from "@/lib/billing/receipt-period";
+import { renderOwnerReceipts } from "@/components/payment/owner-card-receipts";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import { localDateString } from "@/lib/booking/tz";
 import { loadOwnerClientStatement } from "@/lib/finance/owner-client-statement";
@@ -11,11 +13,6 @@ import { ClientStatementView } from "../client-statement-view";
 import { loadFinderState } from "../finder-data";
 import { StatementsTabs } from "../statements-chrome";
 
-// ===========================================================================
-// One client's statement: a month or the full history. Owner-only, READ-ONLY; viewing never charges and never messages anyone.
-// ===========================================================================
-// The client comes from the URL as an id and is VERIFIED to belong to the signed-in owner's studio by the read module before anything else is read;
-// another studio's id and an unknown id are the same "not found". THE GATE IS ON THE PAGE, before any read. FINANCIAL TRUTH IS NEVER CACHED.
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Client statement" };
@@ -25,7 +22,7 @@ export default async function ClientStatementPage({
   searchParams,
 }: {
   params: Promise<{ clientId: string }>;
-  searchParams: Promise<{ month?: string | string[]; view?: string | string[] }>;
+  searchParams: Promise<{ month?: string | string[]; view?: string | string[] } & ReceiptPeriodParams>;
 }) {
   const { practitioner, studio } = await timed("statements.identity", () => requirePractitionerWithStudio());
   if (practitioner.role !== "owner") {
@@ -46,8 +43,18 @@ export default async function ClientStatementPage({
     );
   }
   const { month, view, currency } = result;
-  // The tabs and "Find a client", as on the other statements screens. The finder is read only AFTER the owner gate above.
-  const finder = await loadFinderState(practitioner, studio);
+  const [finder, receipts] = await Promise.all([
+    loadFinderState(practitioner, studio),
+    renderOwnerReceipts({
+      viewer: practitioner,
+      studioId: studio.id,
+      clientId: result.document.client.id,
+      studioTimezone: studio.timezone,
+      params: sp,
+      filterAction: `/financials/statements/${encodeURIComponent(result.document.client.id)}`,
+      navigation: { month, view },
+    }),
+  ]);
 
   return (
     <ClientStatementView
@@ -62,6 +69,7 @@ export default async function ClientStatementPage({
       tabs={<StatementsTabs active="clients" month={month} />}
       finder={finder}
       studioName={studio.name}
+      receipts={receipts}
     />
   );
 }

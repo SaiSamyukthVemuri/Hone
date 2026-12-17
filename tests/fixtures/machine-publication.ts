@@ -1,6 +1,4 @@
 import type { MachineProfile } from "../../lib/machines/profile-contract";
-
-/** Fabricated verification evidence; makes no claim about any real model. */
 export function publicationFixture(profileId = "synthetic:publication-proof"): MachineProfile {
   return {
     profileId, version: 1, family: "Synthetic/Demo", manufacturer: "Synthetic",

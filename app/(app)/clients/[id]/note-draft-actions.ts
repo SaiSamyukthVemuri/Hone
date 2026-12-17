@@ -1,9 +1,5 @@
 "use server";
 
-// HON-130: server entry points for autosaved note drafts. Drafts are transient author-private text (migration 0399); these
-// actions never write client_clinical_notes or client_budget_context. Studio and practitioner come from the SESSION inside the
-// database command, never from the request. Results are CLOSED codes: no draft text is ever logged or put in an error.
-
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { safeLog } from "@/lib/logging/safe-log";
@@ -33,9 +29,7 @@ export async function saveNoteDraftAction(input: {
   fields: NoteDraftFields;
   expectedRevision: number;
   writer: string;
-  /** The practitioner:studio the sending saver was created under. */
   scope: string;
-  /** The draft lifecycle this write belongs to (a client-minted uuid). */
   generation: string;
 }): Promise<NoteDraftSaveResult> {
   if (!validKey(input.key) || !UUID.test(input.writer) || !UUID.test(input.generation) || !Number.isInteger(input.expectedRevision) || input.expectedRevision < 0) {
@@ -45,9 +39,7 @@ export async function saveNoteDraftAction(input: {
   if (!fields) return { status: "invalid" };
   try {
     const { studio, practitioner } = await getCurrentPractitionerWithStudio();
-    // Another user signed in (in another tab) since this saver was created: refuse, store nothing. Checked BEFORE the command is called.
     if (input.scope !== draftScope(practitioner.id, studio.id)) return { status: "refused" };
-    // Server-side switch: OFF means nothing is stored, whatever the client sends.
     if (!noteDraftsEnabledFor(studio.id)) return { status: "disabled" };
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("save_client_note_draft", {
@@ -87,7 +79,6 @@ export async function discardNoteDraftAction(key: NoteDraftKey, scope: string, g
   try {
     const { studio, practitioner } = await getCurrentPractitionerWithStudio();
     if (scope !== draftScope(practitioner.id, studio.id)) return { ok: false };
-    // NOT behind the switch: an author can always delete their own draft, whether or not autosave is on for the studio.
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("discard_client_note_draft", {
       p_studio_id: studio.id,
@@ -96,7 +87,6 @@ export async function discardNoteDraftAction(key: NoteDraftKey, scope: string, g
       p_target: key.target,
       p_generation: generation,
     });
-    // ok means the server CONFIRMED the draft is gone: false from the database (no live draft of that generation) is a failed discard, not a success.
     return { ok: !error && data === true };
   } catch {
     return { ok: false };

@@ -219,7 +219,6 @@ const QUESTIONS = "lib/intake/questions.ts";
 // follows the code to its new home rather than being weakened.
 const FIELD = "components/intake/intake-question-field.tsx";
 
-
 describe("16. the wording lives in exactly one source", () => {
   // A distinctive fragment of the wording. If it appears in more than one
   // shipped file, the client and practitioner surfaces have drifted apart.
@@ -280,16 +279,6 @@ describe("18. no migration, and no schema change", () => {
       .filter((f) => read(`${dir}/${f}`).includes(CANON.id));
     expect(offenders).toEqual([]);
   });
-
-  it("retirement writes nothing, and still adds no column or table", () => {
-    // Retiring the collection removed both write paths. What matters for this
-    // guard is unchanged: no column, table or type was ever added, and none is
-    // added by removing it either. Historical records stay in the `responses`
-    // map migration 0015 already provides.
-    const src = read(ACTIONS);
-    expect(src).not.toMatch(/merged\[ELECTROLYSIS_ACKNOWLEDGEMENT\.id\]/);
-    expect(src).not.toMatch(/acknowledgement_version|acknowledged_at:/);
-  });
 });
 
 describe("17. Session 1D surfaces are not involved", () => {
@@ -308,7 +297,7 @@ describe("17. Session 1D surfaces are not involved", () => {
   }
 
   it("the acknowledgement is confined to the intake surface", () => {
-    const importers = [MODULE, QUESTIONS, ACTIONS, WIZARD, REVIEW];
+    const importers = [MODULE, QUESTIONS, REVIEW];
     for (const rel of importers) {
       expect(read(rel)).toMatch(/acknowledgement|ELECTROLYSIS_ACKNOWLEDGEMENT/i);
     }
@@ -424,20 +413,6 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     // The historical record is neither rewritten nor promoted to accepted.
     expect(storedAck()).toEqual(unticked);
     expect(storedResponses()[CANON.questionKey]).toBe(false);
-  });
-
-  it("the public sanitizer no longer names the retired key at all", () => {
-    const src = read("app/intake/[token]/actions.ts");
-    const fn = src.slice(
-      src.indexOf("function sanitizeResponses"),
-      src.indexOf("export async function saveIntakeStepAction"),
-    );
-    const code = fn
-      .split("\n")
-      .filter((l) => !/^\s*\/\//.test(l))
-      .join("\n");
-    expect(code).not.toContain("ELECTROLYSIS_ACKNOWLEDGEMENT");
-    expect(code).toContain("INTAKE_CONSENT_RESPONSES.id");
   });
 
   it("#529's consent response is what a new intake records instead", async () => {

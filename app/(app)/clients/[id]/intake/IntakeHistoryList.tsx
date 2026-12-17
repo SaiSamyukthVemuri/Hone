@@ -27,11 +27,6 @@ type Props = {
   clientHasEmail: boolean;
 };
 
-// Read-only list of every non-deleted intake for the client, newest
-// first. The first row is tagged "Current"; later rows are visible so
-// the practitioner can audit reissues and reach prior submitted
-// intakes via the View action. Copy link / Resend email are exposed
-// ONLY for in_progress rows; submitted/reviewed rows show neither.
 export function IntakeHistoryList({ clientId, rows, clientHasEmail }: Props) {
   if (rows.length === 0) return null;
   return (
@@ -130,11 +125,6 @@ function IntakeHistoryRow({
             </span>
           )}
         </div>
-        {/* RESP-CLIENT-INTAKE-01 RANK 3. This was a raw <a>, so switching
-            between intake versions — a QUERY-ONLY change on the page you are
-            already on — replaced the whole document: measured, zero RSC
-            requests, one document request, and the live document destroyed.
-            The href is byte-identical; only the element changed. */}
         <PendingLink
           href={`/clients/${clientId}/intake?intake=${row.id}`}
           pendingLabel="Opening intake version…"

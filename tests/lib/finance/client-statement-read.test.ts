@@ -2,15 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-
 type Result = { data: unknown; error: unknown };
 type Call = { table: string; method: string; args: unknown[] };
 const ROOT = path.resolve(__dirname, "../../..");
-
-/** A recording fake. A table maps to a queue of results: each await takes the next, the last repeats. */
 function recording(results: Record<string, Result | Result[]>) {
   const calls: Call[] = [];
   const queues = new Map<string, Result[]>();
@@ -52,7 +48,6 @@ const load = async (role: string, client: SupabaseClient, currency: string | nul
   const { loadClientStatementRead } = await import("@/lib/finance/client-statement-read");
   return loadClientStatementRead({ role }, studio, currency, id, NOW, client);
 };
-
 describe("access: owner only, before any query", () => {
   it("every non-owner role is refused and NO query is made", async () => {
     for (const role of ["practitioner", "assistant", "admin", "", "OWNER"]) {
@@ -77,7 +72,6 @@ describe("access: owner only, before any query", () => {
     expect(scoped).toEqual([`id=${CLIENT}`, `studio_id=${studio.id}`]);
   });
 });
-
 describe("appointment-first, keyset paged over the full history", () => {
   it("a visit with no money row is KEPT", async () => {
     const r = await load("owner", recording(healthy()).client);
@@ -122,7 +116,6 @@ describe("appointment-first, keyset paged over the full history", () => {
     expect(await load("owner", recording({ ...healthy(), appointments: ok([appt(1, { client_id: "other" })]) }).client)).toMatchObject({ ok: false, reason: "read_failed" });
   });
 });
-
 describe("fail closed", () => {
   it("an error in any table fails the whole read; a money table at the 1000-row cap fails it; 999 does not", async () => {
     for (const table of ["clients", "appointments", "sessions", "payment_charge_attempts", "appointment_settlements", "manual_fee_charge_attempts"]) {
@@ -141,7 +134,6 @@ describe("fail closed", () => {
     expect(s.some((c) => c.method === "select" && String(c.args[0]).includes("quoted_amount_cents"))).toBe(true);
   });
 });
-
 describe("source guard: read-only, no service role, no Stripe, no mail", () => {
   const src = readFileSync(path.join(ROOT, "lib/finance/client-statement-read.ts"), "utf8");
   const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");

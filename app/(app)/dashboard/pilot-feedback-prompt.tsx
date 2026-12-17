@@ -3,12 +3,6 @@ import {
   type PilotSurface,
 } from "@/lib/pilot/feedback-mailto";
 
-// Pilot Love Loop V1 (PR #250). A visually quiet "Was this useful?"
-// footer for a high-value surface. Pure server component: every action
-// is a plain mailto: anchor (no client JS, no modal, no popup, no
-// external script, no analytics). Opens the practitioner's own mail
-// client pre-filled with generic, non-sensitive context only.
-
 export function PilotFeedbackPrompt({
   surface,
   promptText = "Was this useful?",

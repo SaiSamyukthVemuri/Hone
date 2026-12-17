@@ -8,20 +8,12 @@ import {
   STUDIO_WIDE_SCOPE,
 } from "@/components/settings/view-heading";
 
-// Integrations > Google Calendar. Owner-only; REUSES the audited Google Calendar
-// OAuth/connection engine (lib/google-calendar/*) and the existing
-// GoogleCalendarCard. It adds no event sync and touches no worker, outbound flag,
-// outbox or calendar link. Synchronization stays OFF. Authorization is
-// server-derived: this page redirects non-owners, the rail entry is owner-only,
-// and every underlying server action re-authorizes and never trusts a browser id.
 export default async function GoogleCalendarIntegrationPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") {
     return <OwnerOnlyNotice>Only studio owners can manage the Google Calendar connection.</OwnerOnlyNotice>;
   }
 
-  // The card renders ONLY when the studio connection flag is on; when it's off the
-  // card is hidden and the server actions reject anyway.
   const googleEnabled = studio.google_calendar_connection_enabled === true;
   const google = googleEnabled
     ? await getOwnConnectionReadiness(studio.id, practitioner.id)
@@ -34,7 +26,6 @@ export default async function GoogleCalendarIntegrationPage() {
         manage this connection.
       </SettingsViewHeading>
 
-      {/* Dormancy banner: synchronization is OFF. Do not imply appointments sync. */}
       <div
         role="note"
         data-testid="integrations-sync-off"

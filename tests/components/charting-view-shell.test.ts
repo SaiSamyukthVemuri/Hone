@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-// The Current / New view switch over the REAL form, the real connected wrapper and panel. Synthetic records.
-// (Fixtures follow block-setup-auto-select-mounted.test.ts.)
 const prefAction = vi.hoisted(() => ({ setChartingViewAction: vi.fn(async () => ({ ok: true })) }));
 vi.mock("@/app/(app)/charting-view-actions", () => prefAction);
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
@@ -26,10 +23,8 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({
   updateTreatmentAreaWithEntryAction: vi.fn(),
   createTreatmentAreaWithEntryAction: vi.fn(),
 }));
-
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import type { StudioDevice } from "@/lib/machines/selection";
-
 const PROFILE: MachineProfile = {
   profileId: "fixture:mounted",
   version: 1,
@@ -71,7 +66,6 @@ const PROFILE: MachineProfile = {
     },
   ],
 };
-
 const DEVICE: StudioDevice = {
   deviceId: "room-9",
   studioId: "studio-synthetic",
@@ -82,14 +76,12 @@ const DEVICE: StudioDevice = {
   retiredAt: null,
 };
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 const { ChartingViewShell, ChartingViewToggle, ChartingVisitSummary } = await import("@/components/charting-view-shell");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const CTX = {
   scope: SCOPE,
   devices: [DEVICE],
@@ -115,8 +107,6 @@ const BLOCK = {
   probe_lot_confirmed: false, block_notes: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null,
   updated_at: "2026-11-06T10:00:00.000Z", deleted_at: null,
 };
-
-
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -126,15 +116,12 @@ afterEach(() => {
   ctxBox.ctx = { ...CTX };
   vi.clearAllMocks();
 });
-
 function tree(initialView: "current" | "new") {
   const children = createElement(
     "div",
     null,
     createElement("h1", null, "Electrolysis session"),
     createElement(ChartingViewToggle),
-    // A real form with a real submit control, like the page's next-visit and notes forms: if the switch ever submitted
-    // "a form", this is one it could reach.
     createElement(
       "form",
       { "data-testid": "sibling-form", onSubmit: (e: { preventDefault: () => void }) => e.preventDefault() },
@@ -184,9 +171,7 @@ const saveCalls = () =>
   actions.recordBlockMachineIdentityAction.mock.calls.length +
   actions.rememberMachineSelectionAction.mock.calls.length +
   actions.clearMachineSelectionAction.mock.calls.length;
-
 ctxBox.ctx = { ...CTX };
-
 describe("the switch itself", () => {
   it("is a small 'New view' switch: Current by default, a real switch role, outside every form, a button that cannot submit", async () => {
     await mount();
@@ -241,7 +226,6 @@ describe("the switch itself", () => {
     expect(toggle().className).toContain("min-h-[44px]");
   });
 });
-
 describe("switching never loses or sends anything", () => {
   it("keeps the very same content node, and an unsaved note, through a round trip", async () => {
     await mount();
@@ -254,7 +238,6 @@ describe("switching never loses or sends anything", () => {
     expect(content()).toBe(before);
     expect(notes().value).toBe("an unsaved note");
   });
-
   it("keeps the machine panel's typed settings and the machine pick, in both directions", async () => {
     await mount();
     await openPanel();
@@ -273,12 +256,10 @@ describe("switching never loses or sends anything", () => {
     expect(reading().value).toBe("120");
     expect(machineSelect().value).toBe("room-9");
   });
-
   it("keeps a typed probe lot (and its provenance) through a switch", async () => {
     await mount();
     const lot = host!.querySelector<HTMLInputElement>('[data-testid="probe-lot-input"]');
     if (lot === null) {
-      // The lot field appears once a probe is chosen: choose the first available probe.
       const probe = host!.querySelector<HTMLSelectElement>("select[name='probeKey'], [data-testid='probe-picker'] select");
       expect(probe, "a probe picker is present").not.toBeNull();
     }
@@ -291,7 +272,6 @@ describe("switching never loses or sends anything", () => {
     expect(field.value).toBe("LOT-ABC-123");
     expect(host!.querySelector('[data-testid="probe-lot-source"]')?.textContent ?? null).toBe(source);
   });
-
   it("a toggle click submits nothing: no submit event, no form.submit() or requestSubmit(), with a real form in the DOM", async () => {
     await mount();
     expect(host!.querySelectorAll("form").length, "a real form is mounted").toBeGreaterThan(0);
@@ -312,7 +292,6 @@ describe("switching never loses or sends anything", () => {
       submit.mockRestore();
     }
   });
-
   it("sends nothing: no save, no machine write, no machine memory change, whichever way it switches", async () => {
     await mount();
     await openPanel();
@@ -325,7 +304,6 @@ describe("switching never loses or sends anything", () => {
     expect(saveCalls()).toBe(callsBefore);
     expect(prefAction.setChartingViewAction).toHaveBeenCalledTimes(3);
   });
-
   it("a failed 'remember my choice' shows the notice, switches anyway, and leaves the charting untouched", async () => {
     prefAction.setChartingViewAction.mockResolvedValueOnce({ ok: false } as never);
     await mount();
@@ -336,7 +314,6 @@ describe("switching never loses or sends anything", () => {
     expect(host!.querySelector('[data-testid="charting-view-notice"]')!.getAttribute("role")).toBe("status");
     expect(notes().value).toBe("kept");
   });
-
   it("leaving the page discards everything: a fresh mount starts empty and on the saved view", async () => {
     await mount();
     await setInput(notes(), "left behind");
@@ -349,13 +326,10 @@ describe("switching never loses or sends anything", () => {
     expect(rootEl().getAttribute("data-charting-view")).toBe("current");
   });
 });
-
-// ---- Block editing in New view: the same editor, the New order, nothing remounted ----------------------------------
 const step = (n: number) => host!.querySelector(`[data-testid="new-view-step-${n}"]`);
 const areasEl = () => host!.querySelector('[data-testid="selected-areas"]') as HTMLElement;
 const machineOpenEl = () => host!.querySelector('[data-testid="machine-first-open"]') as HTMLElement;
 const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-
 describe("the one-choice preselect (New view only)", () => {
   const only = { ...DEVICE };
   async function mountCreate(view: "current" | "new", ctx: Record<string, unknown>) {
@@ -505,7 +479,6 @@ describe("the one-choice preselect (New view only)", () => {
     expect(saveCalls()).toBe(0);
   });
 });
-
 describe("the This visit card follows the open form", () => {
   const sum = () => host!.querySelector<HTMLElement>('[data-testid="charting-view-summary"]')!;
   const row = (id: string) => sum().querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
@@ -586,7 +559,7 @@ describe("the This visit card follows the open form", () => {
     document.body.appendChild(host);
     root = createRoot(host);
     const A = { ...BLOCK, id: "bA", studio_machine_id: "room-9", machine_profile_id: "fixture:mounted", machine_mode_key: "galvanic" };
-    const B = null; // a NEW block form beside the saved one
+    const B = null;
     const form = (b: unknown) => createElement(BlockSetupForm, { key: b ? (b as { id: string }).id : "new", sessionId: "s1", clientId: "c1", previousBlock: null, block: b as never, firstEntry: null, onCancel: () => undefined });
     await act(async () =>
       root!.render(
@@ -603,7 +576,6 @@ describe("the This visit card follows the open form", () => {
       await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
     }
     expect(host.querySelectorAll('[data-testid="machine-select"]').length, "both panels open").toBe(2);
-    // The new block's unit is picked explicitly (create mode applies a pick at once and writes nothing).
     const sels = Array.from(host.querySelectorAll<HTMLSelectElement>('[data-testid="machine-select"]'));
     const newSel = sels[sels.length - 1];
     const setSel = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
@@ -711,7 +683,6 @@ describe("the This visit card follows the open form", () => {
     expect(saveCalls()).toBe(0);
   });
 });
-
 describe('"Your machine is already selected." shows only when a machine really is selected', () => {
   const hint = () => host!.querySelector('[data-testid="new-view-hint-machine"]');
   it("New view, a machine selected: shown", async () => {
@@ -747,7 +718,6 @@ describe('"Your machine is already selected." shows only when a machine really i
     expect(hint()).toBeNull();
   });
 });
-
 describe("block editing in New view", () => {
   it("Current view is exactly today's order with no step headings: machine first, then the areas", async () => {
     await mount();
@@ -756,7 +726,6 @@ describe("block editing in New view", () => {
     expect(step(3)).toBeNull();
     expect(before(machineOpenEl(), areasEl()), "machine panel precedes the areas").toBe(true);
   });
-
   it("New view: numbered steps; Areas treated first, then Treatment settings (the machine panel), then Client response", async () => {
     await mount("new");
     expect(step(1)!.textContent).toContain("Choose areas");
@@ -769,7 +738,6 @@ describe("block editing in New view", () => {
     expect(before(machineOpenEl(), step(3)!)).toBe(true);
     expect(before(step(3)!, notes())).toBe(true);
   });
-
   it("New view only: the one-block-covers-several-areas line sits under step 1; Current view has no such line", async () => {
     await mount();
     expect(host!.querySelector('[data-testid="new-view-hint-areas"]')).toBeNull();
@@ -779,7 +747,6 @@ describe("block editing in New view", () => {
     expect(before(step(1)!, hint)).toBe(true);
     expect(before(hint, areasEl())).toBe(true);
   });
-
   it("switching moves the machine panel and the area editor WITHOUT remounting them: same nodes, typed values kept, nothing sent", async () => {
     await mount();
     await openPanel();
@@ -806,7 +773,6 @@ describe("block editing in New view", () => {
     expect(reading().value).toBe("120");
     expect(saveCalls()).toBe(callsBefore);
   });
-
   it("the editor's controls are the same in both views (same save and cancel controls)", async () => {
     await mount();
     const idsCurrent = Array.from(host!.querySelectorAll("[data-testid]"))
@@ -823,8 +789,6 @@ describe("block editing in New view", () => {
     expect(idsNew).toContain("cancel-treatment-area");
   });
 });
-
-
 describe("blockNothingToSave: the terms", () => {
   it.each([
     [{ dirty: false, identityDirty: false, error: null, saveUnresolved: false }, true],

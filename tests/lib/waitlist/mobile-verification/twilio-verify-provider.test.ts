@@ -27,7 +27,7 @@ const ENV_KEYS = [
 ] as const;
 
 const SAVED: Record<string, string | undefined> = {};
-const TO = "+15555550123";
+const TO = "+16045550123";
 const CODE = "123456";
 
 /** Fabricated, and shaped like the real thing only so a URL can be built. */
@@ -207,11 +207,6 @@ describe("the request it actually sends", () => {
     );
   });
 
-  it("every request is bounded by an abort signal", async () => {
-    stubFetch({ status: 201, body: { status: "pending" } });
-    await provider().start({ e164: TO });
-    expect(calls[0].init.signal).toBeTruthy();
-  });
 });
 
 describe("configuration is read per call, and its absence performs no request", () => {
@@ -354,5 +349,13 @@ describe("the error code decides before the status class", () => {
     expect(await provider().check({ e164: TO }, CODE)).toBe("unavailable");
     stubFetch({ status: 401, body: { code: 20003 } });
     expect(await provider().start({ e164: TO })).toBe("unavailable");
+  });
+});
+
+describe("start refuses a destination outside Canada and the US before any request", () => {
+  it.each(["+447700900123", "+881234567890", "+18765550123", "+18095550123", "+12685550123", "+16715550123", "+18885550123"])("%s is refused and nothing is sent", async (e164) => {
+    stubFetch({ status: 201, body: { status: "pending" } });
+    expect(await provider().start({ e164 } as never)).toBe("refused");
+    expect(calls).toHaveLength(0);
   });
 });

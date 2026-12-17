@@ -6,10 +6,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadAppointmentSessionPrice } from "@/lib/billing/authoritative-appointment-price";
 import { manualFeeConfigIssue, type FeeConfigRow } from "@/lib/billing/manual-fee-percent";
 
-// No-show still uses the legacy studio switch and independent release gate.
-// Cancellation fees use the governed tier configuration (0357), not the legacy flat-rate switch.
-// Both paths refuse unreadable settings and recheck before a new charge; recovery/refunds remain available.
-
 export const LATE_CANCEL_FEE_DISABLED_MESSAGE =
   "Late cancellation fees are turned off for this studio. The owner can turn them on in Settings, Payments.";
 export const NO_SHOW_FEE_DISABLED_MESSAGE =
@@ -22,8 +18,6 @@ export type ManualFeeSettingRow = {
   no_show_fee_enabled?: unknown;
 } | null;
 
-// Pure. Returns the user-facing message when the studio setting blocks this reason, or null when it allows it.
-// A reason that is not a manual fee (session_payment, anything else) is NOT governed by this setting: null.
 export function manualFeeSettingBlockMessage(chargeReason: string, row: ManualFeeSettingRow): string | null {
   if (chargeReason === "late_cancellation_fee") {
     return row?.late_cancel_fee_enabled === true ? null : LATE_CANCEL_FEE_DISABLED_MESSAGE;
@@ -34,19 +28,16 @@ export function manualFeeSettingBlockMessage(chargeReason: string, row: ManualFe
   return null;
 }
 
-// Legacy no-show presentation. Cancellation settings use cancellationFeeState instead.
 export type ManualFeeEffectiveState = "off" | "active" | "not_active_config" | "not_active_payments" | "not_active_release";
 
 export function manualFeeEffectiveState(args: {
   chargeReason: "late_cancellation_fee" | "no_show_fee";
   settingRow: ManualFeeSettingRow & FeeConfigRow;
-  // true only when payments are known to be ready; false or unknown is NOT ready.
   paymentsReady: boolean;
   livemode: boolean;
   studioId: string;
 }): ManualFeeEffectiveState {
   if (manualFeeSettingBlockMessage(args.chargeReason, args.settingRow) !== null) return "off";
-  // Saved ON is not enough: the saved amount or percentage must be one prepare would accept (same validator).
   if (manualFeeConfigIssue(args.chargeReason, args.settingRow) !== null) return "not_active_config";
   if (args.paymentsReady !== true) return "not_active_payments";
   if (liveChargeReasonBlockMessage(args.chargeReason, args.livemode, args.studioId) !== null) return "not_active_release";
@@ -61,21 +52,6 @@ export const MANUAL_FEE_STATE_COPY: Record<ManualFeeEffectiveState, { saved: str
   not_active_release: { saved: "Saved as on", effective: "Not active yet: not released for your studio" },
 };
 
-// ---------------------------------------------------------------------------
-// Execute-time hold for a NEW manual fee: the owner's settings now, compared with what was FROZEN at prepare.
-// ---------------------------------------------------------------------------
-//
-// Read from the database at the moment of the call, in two small fee-only queries (never added to the runner's shared
-// attempt select, so session payments keep working before 0351 is applied): the studio's current settings, and the
-// attempt's frozen calc_mode / basis_cents / percent_bp. It returns a message when the fee must NOT go out:
-//   * the fee type is switched off, or
-//   * the studio's mode, percentage (percent) or amount (fixed) differs from what was frozen on the attempt, or
-//   * the attempt carries no frozen calculation (calc_mode NULL) or either read fails (fail closed).
-// Execute never recomputes an amount. It charges attempt.amount_cents, and this only decides whether that frozen figure
-// still matches the owner's current settings.
-//
-// RECOVERY. A refusal here leaves a still-"ready" attempt in place, and it occupies the one-fee-per-appointment slot (0338).
-// The owner cancels it from the appointment (cancel is not gated by this check) and prepares it again with the new settings.
 export const MANUAL_FEE_PRICE_CHANGED_MESSAGE =
   "This appointment's service price is no longer a usable price (it is now $0, missing or ambiguous), so the fee was not sent. Cancel this prepared charge and check the price.";
 
@@ -120,8 +96,6 @@ export async function loadManualFeeExecuteHold(
     if (frozen.data.calc_mode === "percent") {
       const bp = late ? studio.data.late_cancel_fee_percent_bp : studio.data.no_show_fee_percent_bp;
       if (mode !== "percent" || bp !== frozen.data.percent_bp) return MANUAL_FEE_SETTINGS_CHANGED_MESSAGE;
-      // The appointment's price must still be a usable one. A price that became $0, missing or ambiguous (or cannot be read)
-      // after prepare blocks the send. A DIFFERENT positive price does not: the frozen amount is what the owner confirmed.
       const price = await loadAppointmentSessionPrice({
         admin: admin as SupabaseClient,
         studioId: attempt.studio_id,
@@ -143,7 +117,6 @@ export async function loadManualFeeExecuteHold(
   }
 }
 
-/** The new tier model is independent of legacy single-rate switches, which never enroll a studio. */
 async function loadCancellationExecuteHold(db: SupabaseClient, attempt: { id: string; studio_id: string; amount_cents: number }): Promise<string | null> {
   try {
     const config = await loadCancellationFeeRules(db, attempt.studio_id);

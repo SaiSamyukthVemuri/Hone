@@ -1,10 +1,6 @@
 import type { SettingsNavEntry } from "@/lib/settings/nav";
 import { personalCalendarSlot } from "./personal-slot";
 
-// Calendar rail group. Display preferences are studio-wide and OWNER-ONLY, so
-// they are an owner-only child; every per-practitioner view Willow adds through
-// personal-slot.tsx is a child for every role. With no slot the group has no
-// visible child for a practitioner and is hidden for them.
 export const calendarNav: ReadonlyArray<SettingsNavEntry> = [
   {
     id: "calendar",

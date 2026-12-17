@@ -1,27 +1,32 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 const root = path.resolve(__dirname, "../..");
 const script = path.join(root, "scripts/publish-machine-contracts.mjs");
-const dryRun = () => JSON.parse(execFileSync(process.execPath, [script, "--dry-run"], {
+// One dry run serves every test: each run compiles the catalogue with the TypeScript
+// compiler (about a second), and the argv, env and tree are identical every time.
+// Lazy, so the compile happens inside the first test that needs it, not at collection.
+let dryRunOutput: ReturnType<typeof JSON.parse> | undefined;
+const dryRun = () => (dryRunOutput ??= JSON.parse(execFileSync(process.execPath, [script, "--dry-run"], {
   cwd: root, encoding: "utf8", timeout: 15000,
   env: { ...process.env, HONE_MACHINE_PUBLICATION_SERVICE_ROLE_KEY: "test-secret-must-not-appear", NEXT_PUBLIC_SUPABASE_URL: "https://hosted.invalid" },
-}));
+})));
 
 describe("machine publication operator entry", () => {
   it("runs on the declared TypeScript compiler, without credentials or a server", () => {
     const { sha256, ...plan } = dryRun();
     expect(sha256).toBe(createHash("sha256").update(JSON.stringify(plan)).digest("hex"));
-    // First slice: the ten v3 modes publish; Junior Thermolysis and OmniBlend (and every v1/v2 contract) are skipped with reasons.
-    // Deliberately 10 + 1: the ten Senior/Junior 3G v3 rows (pinned below) plus the one xCell Pur MultiPlex row.
-    const rows: { p_machine_profile_id: string }[] = plan.publish;
-    expect(rows.filter((r) => r.p_machine_profile_id.endsWith("-3g"))).toHaveLength(10);
+    // First slice: the twelve v3 modes publish (Sam, 5 Dec: Junior Thermolysis and OmniBlend joined the ten); every v1/v2 contract is
+    // skipped with reasons. Deliberately 12 + 1: the Senior/Junior 3G v3 rows plus the one xCell Pur MultiPlex row.
+    const rows: { p_machine_profile_id: string; p_mode_key: string }[] = plan.publish;
+    expect(rows.filter((r) => r.p_machine_profile_id.endsWith("-3g"))).toHaveLength(12);
+    expect(rows.filter((r) => r.p_machine_profile_id === "dectro-apilus:junior-3g").map((r) => r.p_mode_key)).toEqual(["thermolysis", "flash", "blend", "omniblend", "electrolysis"]);
     expect(rows.filter((r) => r.p_machine_profile_id === "dectro-apilus:xcell-pur")).toHaveLength(1);
-    expect(rows).toHaveLength(11);
+    expect(rows).toHaveLength(13);
     expect(plan.skipped.length).toBeGreaterThan(0);
     expect(JSON.stringify(plan)).not.toContain("test-secret-must-not-appear");
   }, 20000);
@@ -41,10 +46,9 @@ describe("machine publication operator entry", () => {
 });
 
 describe("--owned-target refusals (no real slot file, no real docker: a temp HOME and a fake docker on PATH)", () => {
-  const { sha256 } = dryRun();
   // A fake `docker` driven by files in its own temp dir: names.txt, port-<container>, label-<container>.
   const fixture = (opts: { holder?: string | null; names?: string[]; ports?: Record<string, string>; labels?: Record<string, string> }) => {
-    const dir = mkdtempSync(path.join(tmpdir(), "pub-owned-"));
+    const dir = makeTmpDir("pub-owned-");
     const home = path.join(dir, "home"), bin = path.join(dir, "bin");
     mkdirSync(path.join(home, "hone-handoffs"), { recursive: true }); mkdirSync(bin);
     if (opts.holder !== null) writeFileSync(path.join(home, "hone-handoffs/heavy-slot"), `${opts.holder ?? "photos"}\n`);
@@ -61,7 +65,7 @@ esac
     return { dir, home, bin };
   };
   const run = (f: ReturnType<typeof fixture>, env: Record<string, string>) =>
-    spawnSync(process.execPath, [script, "--apply-local", "--owned-target", `--expect-plan=${sha256}`], {
+    spawnSync(process.execPath, [script, "--apply-local", "--owned-target", `--expect-plan=${dryRun().sha256}`], {
       cwd: root, encoding: "utf8", timeout: 30000,
       env: { ...process.env, HOME: f.home, PATH: `${f.bin}:${process.env.PATH}`, HONE_MACHINE_PUBLICATION_SERVICE_ROLE_KEY: "x", ...env },
     });

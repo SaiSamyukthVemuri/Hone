@@ -323,7 +323,7 @@ describe("every ordering surface uses the same canonical key", () => {
 
   it("a refused move rolls the optimistic order back and shows why", () => {
     const list = read("app/(app)/settings/services/ServiceOrderList.tsx");
-    expect(list).toMatch(/setOrder\(previous\); \/\/ rollback/);
+    expect(list).toMatch(/setOrder\(previous\);/);
     expect(list).toMatch(/role="alert"/);
   });
 

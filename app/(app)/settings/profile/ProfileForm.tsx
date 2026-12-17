@@ -13,7 +13,6 @@ type Props = {
 
 export function ProfileForm({ initialDisplayName, email }: Props) {
   const [displayName, setDisplayName] = useState(initialDisplayName);
-  // The last saved value: leaving with typed-but-unsaved edits asks first.
   const [saved, setSaved] = useState(initialDisplayName);
   useUnsavedChangesGuard("profile-details", displayName !== saved);
   const [pending, startTransition] = useTransition();

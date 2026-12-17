@@ -601,12 +601,5 @@ describe("the null branches claim only what the row proves", () => {
       ).toBeGreaterThan(0);
     });
 
-    it("neither family fires on the shipped neutral wording", () => {
-      // The complement of the two assertions above: the guards must be
-      // satisfiable, not merely strict.
-      for (const status of ["releasing", "released"] as const) {
-        mustBeNeutral(presentSenderStatus(ok(row({ status }))));
-      }
-    });
   });
 });

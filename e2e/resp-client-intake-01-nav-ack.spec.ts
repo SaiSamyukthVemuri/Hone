@@ -3,6 +3,8 @@ import {
   seedE2eStudio,
   seedE2eClientWithPreviousAreas,
   seedE2eIntake,
+  getOwnerPractitionerId,
+  sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
@@ -38,9 +40,6 @@ import { loginAsOwner } from "./helpers/flows";
 // pending UI.
 
 const T = 60_000;
-
-/** The destination heading each control is supposed to reach. */
-type Dest = { heading: RegExp; url: (clientId: string, extra?: string) => string };
 
 async function holdNavigation(
   page: Page,
@@ -208,13 +207,15 @@ test.describe("RESP-CLIENT-INTAKE-01: the clinical navigation slice acknowledges
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}?tab=sessions`);
 
-    const control = page.getByRole("link", { name: "Open session" }).first();
+    const chartHref = `/clients/${clientId}/sessions/${previousSessionId}`;
+    const control = page.getByTestId("sessions-treatment-timeline")
+      .getByRole("link", { name: /^(Open|Resume) chart$/ })
+      .and(page.locator(`a[href="${chartHref}"]`));
     await expect(control).toBeVisible();
 
     const { navigations } = await proveAcknowledgement(page, {
       control,
-      matches: (url) =>
-        url.pathname === `/clients/${clientId}/sessions/${previousSessionId}`,
+      matches: (url) => url.pathname === chartHref,
       holdPrefetch: true,
       // The charting page's own h1 — `{modality} session`. The seed charts an
       // electrolysis visit, and no such heading exists on the Sessions tab we
@@ -222,7 +223,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the clinical navigation slice acknowledges
       destinationHeading: page.getByRole("heading", {
         name: "electrolysis session",
       }),
-      expectUrl: `/clients/${clientId}/sessions/${previousSessionId}`,
+      expectUrl: chartHref,
       // The Sessions tab unmounts when this commits, so the acknowledgement has
       // to outlive the tap without the control disappearing early.
       survivesFor: 600,
@@ -244,13 +245,12 @@ test.describe("RESP-CLIENT-INTAKE-01: the clinical navigation slice acknowledges
       control,
       matches: (url) => url.pathname === `/clients/${clientId}/intake`,
       holdPrefetch: true,
-      // NOT "Health intake": the Health & Forms tab we are leaving renders its
-      // own <h2>Health intake</h2>, so that marker exists on BOTH pages and the
-      // "destination does not exist yet" assertion would fail against the
-      // origin. "Intake history" is rendered only by the intake route, and the
-      // fixture seeds two intakes so the list is present.
+      // The Health & Forms tab we are leaving renders <h2>Health intake</h2> and
+      // <h2>Intake history</h2> panels, so only the intake route's <h1> marks
+      // the destination; the profile's own <h1> is the client's name.
       destinationHeading: page.getByRole("heading", {
-        name: "Intake history",
+        level: 1,
+        name: "Health intake",
         exact: true,
       }),
       expectUrl: `/clients/${clientId}/intake`,
@@ -299,7 +299,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the two raw anchors are soft navigations n
 
     // The href must be byte-identical to the one the <a> carried.
     expect(await control.getAttribute("href")).toBe(
-      `/clients/${clientId}?tab=treatment`,
+      `/clients/${clientId}?tab=notes`,
     );
 
     let rsc = 0;
@@ -322,7 +322,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the two raw anchors are soft navigations n
     // `<h2>Skin</h2>` for the retired legacy column, so a loose match would
     // have resolved against the ORIGIN page and this test would have passed
     // without the navigation ever happening.
-    await page.waitForURL((u) => u.search === "?tab=treatment", {
+    await page.waitForURL((u) => u.search === "?tab=notes", {
       timeout: 20_000,
     });
     await expect(
@@ -339,7 +339,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the two raw anchors are soft navigations n
     expect(stamp, "the document must survive the navigation").toBe("alive");
 
     // Query preserved exactly.
-    expect(new URL(page.url()).search).toBe("?tab=treatment");
+    expect(new URL(page.url()).search).toBe("?tab=notes");
   });
 
   test("Intake history View version: RSC soft navigation, document NOT replaced", async ({
@@ -469,40 +469,31 @@ test.describe("RESP-CLIENT-INTAKE-01: the proof discriminates", () => {
 test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
   test.setTimeout(T * 3);
 
-  test("the 390px Treatment Photos link acknowledges", async ({ page }) => {
+  test("the 390px Browse older photos link acknowledges", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     const { seed, clientId } = await seedFixture();
+    const owner = await getOwnerPractitionerId(seed.studioId);
+    await sql(
+      `insert into public.treatment_images
+         (id, studio_id, client_id, storage_bucket, storage_path, original_filename,
+          content_type, size_bytes, uploaded_by)
+       select photo.id, $1, $2, 'treatment-images',
+              concat($1::uuid, '/', $2::uuid, '/', photo.id, '.png'),
+              'synthetic.png', 'image/png', 1024, $3
+       from (select gen_random_uuid() as id from generate_series(1, 25)) photo`,
+      [seed.studioId, clientId, owner],
+    );
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}?tab=photos`);
 
-    // Photos is its own tab now; the link to the images route lives on it.
-    const control = page.getByRole("link", { name: "Open treatment photos" });
+    const control = page.getByRole("link", { name: "Browse older photos" });
     await expect(control).toBeVisible();
 
     const { navigations } = await proveAcknowledgement(page, {
       control,
       matches: (url) => url.pathname === `/clients/${clientId}/images`,
       holdPrefetch: true,
-      destinationHeading: page.getByRole("heading", { name: "Treatment Photos" }),
-      expectUrl: `/clients/${clientId}/images`,
-      survivesFor: 600,
-    });
-    expect(navigations).toBe(1);
-  });
-
-  test("the desktop Treatment Photos link acknowledges", async ({ page }) => {
-    const { seed, clientId } = await seedFixture();
-    await loginAsOwner(page, seed);
-    await page.goto(`/clients/${clientId}?tab=photos`);
-
-    const control = page.getByRole("link", { name: "Open treatment photos" });
-    await expect(control).toBeVisible();
-
-    const { navigations } = await proveAcknowledgement(page, {
-      control,
-      matches: (url) => url.pathname === `/clients/${clientId}/images`,
-      holdPrefetch: true,
-      destinationHeading: page.getByRole("heading", { name: "Treatment Photos" }),
+      destinationHeading: page.getByRole("heading", { level: 1, name: "Treatment Photos", exact: true }),
       expectUrl: `/clients/${clientId}/images`,
       survivesFor: 600,
     });

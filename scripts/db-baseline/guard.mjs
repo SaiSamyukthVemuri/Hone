@@ -1,6 +1,3 @@
-// Refusals that run BEFORE anything is dropped, written to the database, or cached. Pure functions over facts the
-// CLI measures, so each refusal is unit-tested. `restore` and `seal` are DESTRUCTIVE: they drop the public and
-// supabase_migrations schemas of the stack they point at.
 import path from "node:path";
 
 const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])$/;
@@ -56,9 +53,6 @@ export function guardProblems(f) {
   return problems;
 }
 
-/**
- * The cache is an owner-set directory OUTSIDE the repository, never a default and never a path in the source.
- */
 export function cacheDirProblems(cacheDir, repoRoot) {
   if (!cacheDir) return ["no cache directory: set HONE_DB_BASELINE_CACHE (an owner-set directory outside the repo) or pass --cache"];
   const abs = path.resolve(cacheDir);

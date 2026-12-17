@@ -5,10 +5,6 @@ import {
   appointmentSmsConsentLabel,
 } from "@/lib/sms/appointment-sms-copy";
 
-// The appointment-SMS opt-in as the client sees it on the public booking form, and as /sms-consent shows it. ONE component, so the evidence
-// page is the real step, not a picture of it. Opt-in only: unticked by default, never required, and declining does NOT block booking.
-// `studioName` is the SERVER-RESOLVED studio name (never form input). In the form the box is controlled; on /sms-consent it is rendered
-// read-only (`preview`), still unticked.
 export function AppointmentSmsConsent({
   studioName,
   checked,
@@ -26,8 +22,7 @@ export function AppointmentSmsConsent({
         type="checkbox"
         name={preview ? undefined : "sms_consent_checkbox"}
         {...(preview
-          ? // The evidence page renders this on the SERVER: a server component cannot hand an event handler to an element, so the
-            // read-only copy carries none (and is uncontrolled, always unticked).
+          ?
             { defaultChecked: false }
           : { checked, onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange?.(e.target.checked) })}
         disabled={preview}

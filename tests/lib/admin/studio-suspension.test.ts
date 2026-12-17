@@ -16,7 +16,7 @@ function rpcClient(response: { data: unknown; error: unknown }) {
 }
 
 describe("setStudioSuspension", () => {
-  it("calls the one 0412 command with the actor, the reason and the request id", async () => {
+  it("calls the one 0554 command with the actor, the reason and the request id", async () => {
     const { calls, client } = rpcClient({ data: [{ outcome: "suspended", suspended_at: "2026-12-05T10:00:00Z", event_id: "e1" }], error: null });
     const r = await setStudioSuspension(client, { studioId: STUDIO, action: "suspend", reason: "Unpaid invoice", requestId: REQ, actor: ACTOR });
     expect(calls).toEqual([["set_studio_suspension", {
@@ -49,7 +49,7 @@ function tableClient(tables: Record<string, { data: unknown; error: unknown }>) 
 }
 
 describe("loadStudioSuspension", () => {
-  it("before 0412 applies (no column, no table) the control reports itself unavailable, and the studio as active", async () => {
+  it("before 0554 applies (no column, no table) the control reports itself unavailable, and the studio as active", async () => {
     const v = await loadStudioSuspension(tableClient({
       studios: { data: { id: STUDIO, name: "S" }, error: null },
       studio_lifecycle_events: { data: null, error: { code: "42P01" } },

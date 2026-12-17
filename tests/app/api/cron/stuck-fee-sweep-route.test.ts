@@ -1,14 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({ authorized: true, summary: {} as Record<string, unknown> }));
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => h.authorized }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/billing/stuck-fee-sweep", () => ({ sweepStuckFeeAttempts: async () => h.summary }));
-
 const { GET } = await import("@/app/api/cron/stuck-fee-sweep/route");
 const ok = { scanned: 0, stuck: 0, alerted: 0, already_alerted: 0, alert_failed: 0, read_failed: false, truncated: false };
 beforeEach(() => { h.authorized = true; h.summary = { ...ok }; });
-
 describe("stuck fee sweep route", () => {
   it("401 without the cron secret, and the sweep does not run", async () => {
     h.authorized = false;

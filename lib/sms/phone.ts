@@ -1,29 +1,7 @@
-// Phone normalization for SMS: format coercion and digit extraction only.
-//
-// PURE AND BROWSER-SAFE. No imports, no I/O, no secrets, so the public
-// waitlist form can validate a number with the SAME law the sender applies
-// before it texts (SMS-04: a phone number is required for every new public
-// waitlist signup). Moved verbatim out of lib/sms/twilio.ts, which re-exports
-// both functions for every existing caller; behaviour is unchanged, and
-// public.sms_normalized_phone (0199) remains its parity-proven SQL twin
-// (tests/db/sms-phone-parity.db.test.ts).
+import caUsAreaCodes from "./ca-us-area-codes.json";
 
 const VALID_E164_DIGIT_RANGE = { min: 8, max: 15 } as const;
 
-/**
- * Normalize a free-text phone string into Twilio-acceptable E.164
- * format (`+` followed by 8-15 digits). Returns null for anything we
- * cannot safely coerce; the caller treats null as "do not send SMS".
- *
- * Rules:
- *   - `+` prefix kept verbatim if the digits after it land in 8..15.
- *   - 10 digits assumed North-America-Numbering-Plan and prepended
- *     with `+1` (Hone is currently Canadian-only).
- *   - 11 digits starting with `1` get a `+` prepended.
- *   - Anything else returns null. We deliberately do not guess country
- *     codes for international numbers; an invalid Twilio destination
- *     would surface as a non-retryable error anyway.
- */
 export function normalizePhoneForSms(raw: string | null): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();
@@ -46,31 +24,26 @@ export function normalizePhoneForSms(raw: string | null): string | null {
   return null;
 }
 
-/**
- * Canonical phone digits for matching. Used to compare:
- *   1. a public-booking-submitted phone against a stored client phone
- *      (consent gate in app/book/[slug]/actions.ts),
- *   2. an inbound Twilio STOP From-number against stored client phones
- *      (app/api/twilio/inbound-sms/route.ts).
- *
- * Both surfaces MUST share the same normalization so consent and STOP
- * always resolve to the same client. The earlier "digits only"
- * implementation broke for the common case where one side stored a
- * 10-digit Canadian/US number ("647-555-1234" -> "6475551234") and
- * the other side carried the E.164 country prefix ("+16475551234" ->
- * "16475551234"), so a real client replying STOP could fail to opt
- * out. We now canonicalize through normalizePhoneForSms first (which
- * promotes 10-digit NANP to "+1XXXXXXXXXX" and accepts any
- * +-prefixed international number with 8-15 digits) and only then
- * strip non-digits. The fallback to plain-digit-strip preserves the
- * historical behaviour for inputs we cannot canonicalize.
- *
- * Returns "" for null/empty so callers can compare with strict
- * equality without a null check.
- */
 export function normalizePhoneForMatch(raw: string | null): string {
   const e164 = normalizePhoneForSms(raw);
   if (e164) return e164.replace(/\D/g, "");
   if (typeof raw !== "string") return "";
   return raw.replace(/\D/g, "");
 }
+
+const CA_US_AREA_CODES: ReadonlySet<string> = new Set([...caUsAreaCodes.canada, ...caUsAreaCodes.unitedStates]);
+
+const NANP_E164 = /^\+1([2-9]\d\d)[2-9]\d\d\d{4}$/;
+
+// Security: texts go only to Canadian and US numbers, so a public form cannot buy SMS abroad (pumping).
+export function isSupportedSmsDestination(e164: string): boolean {
+  const match = NANP_E164.exec(e164);
+  return match !== null && CA_US_AREA_CODES.has(match[1]);
+}
+
+export function isTextablePhone(raw: string | null): boolean {
+  const e164 = normalizePhoneForSms(raw);
+  return e164 !== null && isSupportedSmsDestination(e164);
+}
+
+export const SMS_CA_US_ONLY = "Texts can go only to a Canadian or US mobile number.";

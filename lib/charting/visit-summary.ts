@@ -1,6 +1,3 @@
-// The read-only "This visit" summary of the New view, derived from what the session actually holds for ITS modality:
-// electrolysis charts as settings blocks, laser as laser entries (passes). Deriving laser from the electrolysis blocks
-// told a practitioner a charted laser visit had nothing. Pure: no reads, no writes.
 import { formatAreaLabel, resolveBlockAreas } from "@/lib/sessions/block-areas";
 
 export type VisitSummary = {

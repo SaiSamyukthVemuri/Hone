@@ -1,6 +1,6 @@
-// HON-83. Whether a studio row is suspended (migration 0412, studios.suspended_at).
+// HON-83. Whether a studio row is suspended (migration 0554, studios.suspended_at).
 //
-// ABSENT OR NULL MEANS ACTIVE. Until 0412 is applied the column does not exist, and a row read
+// ABSENT OR NULL MEANS ACTIVE. Until 0554 is applied the column does not exist, and a row read
 // with `select *` simply has no such key: every studio then behaves exactly as it does today.
 // That is why suspended_at is OPTIONAL on the Studio type, and why this takes any object.
 //

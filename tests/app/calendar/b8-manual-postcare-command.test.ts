@@ -150,7 +150,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 }));
 
 import { sendPostcareEmailAction } from "@/app/(app)/calendar/actions";
-import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL } from "../../lib/email/practitioner-name-leak-helpers";
+import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL } from "../../lib/email/practitioner-name-leak-helpers";
 
 function fd(over: Record<string, string> = {}): FormData {
   const f = new FormData();
@@ -413,7 +413,7 @@ describe("B8 deployment skew — STATE A: new app, old (0176) database", () => {
 // visit. A blank (or email-shaped) display name says "your practitioner" and
 // never carries an email address.
 describe("HON-48 manual postcare: the client email never names the practitioner by email", () => {
-  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+  it.each(LEAKY_CALL_SITE)("display name %s", async (_label, displayName) => {
     state.row = appointmentRow({ practitioner: { id: PRACTITIONER, display_name: displayName } });
     const res = await sendPostcareEmailAction(fd());
     expect(res.ok, JSON.stringify(res)).toBe(true);

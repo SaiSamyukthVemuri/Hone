@@ -7,8 +7,6 @@ import { expectedCsvFiles, exportedResources } from "@/lib/export/resource-regis
 type AuditResult = { error: null | { code: "audit_write_unavailable" } };
 const refused = (): AuditResult => ({ error: { code: "audit_write_unavailable" } });
 
-// The request resolver intentionally caches membership. Privileged emission
-// must independently verify the current session and exact active membership.
 async function freshAuditMembership(
   client: Awaited<ReturnType<typeof createClient>>,
   practitionerId: string,
@@ -25,8 +23,6 @@ async function freshAuditMembership(
   return { role: member.role, userId: user.id };
 }
 
-// These are internal server helpers, NOT exported Server Actions. There is no
-// helper transport accepting a raw actor/studio/action/entity-type/metadata object.
 export async function recordClientArchiveAudit(input: {
   expectedStudioId: string;
   clientId: string;
@@ -50,21 +46,14 @@ export async function recordClientArchiveAudit(input: {
     if (!membership) return refused();
 
     const admin = createAdminClient();
-    // The early session read is only a refusal optimization. This command
-    // locks/rechecks membership and inserts the fixed audit row atomically.
     const { data: recorded, error: writeError } = await admin.rpc("record_client_archive_audit_governed", {
       p_actor_id: practitioner.id, p_user_id: membership.userId,
       p_studio_id: studio.id, p_client_id: data.id,
       p_archived: input.change === "archive",
       p_archived_at: input.change === "archive" ? input.archivedAt! : null,
     });
-    // Missing/skewed RPC, refused membership and malformed success all fail
-    // closed. Never fall back to service/user direct table INSERT.
     return writeError || recorded !== true ? refused() : { error: null };
   } catch {
-    // Archive/unarchive already committed before this best-effort emission.
-    // A thrown lookup/transport failure must not falsely report rollback or
-    // prevent the caller's safe diagnostic, revalidation and redirect.
     return refused();
   }
 }
@@ -96,8 +85,6 @@ export async function recordStudioExportAudit(input: {
       p_actor_id: practitioner.id, p_user_id: membership.userId, p_studio_id: studio.id,
       p_filename: input.filename, p_files: [...input.files], p_row_counts: { ...input.rowCounts },
     });
-    // Atomic authorization/audit is a release prerequisite, not an optional
-    // enhancement. A missing/refused command withholds the archive.
     return error || recorded !== true ? refused() : { error: null };
   } catch {
     return refused();

@@ -6,8 +6,6 @@ import {
 } from "@/components/settings/view-heading";
 import { PostcareSettingsForm } from "../../studio/PostcareSettingsForm";
 
-// Forms & postcare > Postcare. Owner-only: updateStudioPostcareAction is gated
-// server-side as well. Postcare data lives on the studio record.
 export const metadata = { title: "Postcare" };
 
 export default async function PostcarePage() {

@@ -6,7 +6,6 @@ import { SafeAnalytics } from "@/app/_components/SafeAnalytics";
 import { signOut } from "../(app)/dashboard/actions";
 import { CONTROL_MIN_TOUCH, NAV_ROW_FEEDBACK_ON_DARK, cx } from "@/components/ui/control-base";
 
-// One class string for all six header controls (five links and the sign-out button): a 44px touch row with the shared dark-bar hover, pressed and focus steps.
 const ADMIN_NAV_ROW = cx(CONTROL_MIN_TOUCH, "rounded-sm px-2 text-neutral-200", NAV_ROW_FEEDBACK_ON_DARK);
 
 export default async function AdminLayout({
@@ -19,7 +18,7 @@ export default async function AdminLayout({
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  if (!isAdmin(user.email)) redirect("/dashboard");
+  if (!isAdmin(user)) redirect("/dashboard");
 
   return (
     <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
@@ -76,7 +75,6 @@ export default async function AdminLayout({
       <main className="mx-auto max-w-6xl px-5 py-8 md:px-8 md:py-10">
         {children}
       </main>
-      {/* PR #142. Safe tree (no token descendants). */}
       <SafeAnalytics />
     </div>
   );

@@ -1,11 +1,3 @@
-// "Check the practitioner" (Sam 1 Nov): the OPEN appointments (confirmed: future, or started and
-// unfinished) whose assignee MAY be wrong, for the OWNER to review. Pure classification; it never
-// changes an assignment. An assignment changes only when the owner explicitly confirms a correction.
-//   a  no practitioner;
-//   b  assigned to an active OWNER in a studio with more than one active practitioner;
-//   c  assigned to the practitioner who BOOKED it while a linked session was performed by someone else.
-// The performing practitioner of a linked session is shown as a SUGGESTION, never applied.
-
 export type CheckReason = "no_practitioner" | "owner_default" | "booker_session_differs";
 
 export type OpenAppointment = {
@@ -13,14 +5,8 @@ export type OpenAppointment = {
   startsAt: string;
   practitionerId: string | null;
   createdByPractitionerId: string | null;
-  /** performed_by_practitioner_id of every linked (non-deleted) session */
   performedBy: string[];
-  /**
-   * Number of linked, non-deleted sessions. A session is the RECORD that treatment began; a past appointment date alone is
-   * not (Sam, 2 Nov: old appointments were wrongly described as "already started"). Absent means none.
-   */
   linkedSessionCount?: number;
-  /** Earliest recorded started_at among the linked, non-deleted sessions. */
   treatmentStartedAt?: string | null;
 };
 
@@ -28,16 +14,10 @@ export type PractitionerLite = {
   id: string;
   role: string;
   active: boolean;
-  /** display_name as stored; may be blank or the generic placeholder */
   displayName: string;
   email?: string | null;
 };
 
-/**
- *  upcoming            the date is ahead and NO treatment is recorded: the owner can change the practitioner here;
- *  date_passed         the date has passed and NO treatment is recorded: shown for review only;
- *  treatment_recorded  a session records the treatment, whatever the date: shown for review only.
- */
 export type AssignmentPhase = "upcoming" | "date_passed" | "treatment_recorded";
 
 export type CheckItem = {
@@ -49,7 +29,6 @@ export type CheckItem = {
   reasons: CheckReason[];
   currentPractitionerId: string | null;
   createdByPractitionerId: string | null;
-  /** distinct, sorted performing practitioners of the linked (non-deleted) sessions */
   performedBy: string[];
   suggestionPractitionerId: string | null;
 };
@@ -74,8 +53,6 @@ export function classifyForCheck(
     if (reasons.length === 0) continue;
     const suggestion = other && active.some((p) => p.id === other) ? other : null;
     const isFuture = new Date(r.startsAt).getTime() > now.getTime();
-    // A linked live session is the RECORD that treatment began, whatever the appointment date says (an early start, a mis-dated
-    // or rebooked row). It decides the phase first, so a row with a chart is never offered for reassignment.
     const phase: AssignmentPhase = (r.linkedSessionCount ?? 0) > 0 ? "treatment_recorded" : isFuture ? "upcoming" : "date_passed";
     items.push({
       id: r.id,
@@ -99,11 +76,8 @@ export const CHECK_REASON_TEXT: Record<CheckReason, string> = {
   booker_session_differs: "Assigned to whoever booked it, but the chart was written by someone else.",
 };
 
-// ---- names ------------------------------------------------------------------------------------------------------------------
-
 const GENERIC_NAMES = new Set(["", "practitioner", "unknown"]);
 
-/** A practitioner's display name where there is one; the email stands in only when there is no real name. */
 export function practitionerLabel(p: { displayName?: string | null; email?: string | null }): { name: string; email: string | null } {
   const name = (p.displayName ?? "").trim();
   const email = (p.email ?? "").trim() || null;

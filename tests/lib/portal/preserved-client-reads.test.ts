@@ -4,14 +4,12 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { checkActiveConsentTemplatesForPortal, getLatestSignaturesByTemplateForPortal } from "@/lib/consent/queries";
 import { readActiveCardForStudioClient, getActiveCardForStudioClient } from "@/lib/payment-methods/queries";
 import { getPortalIdentity } from "@/lib/portal/queries";
-
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 function database(fetch: typeof globalThis.fetch) {
   vi.mocked(createAdminClient).mockReturnValue(createClient("http://test.invalid", "fixture", { global: { fetch } }));
 }
 afterEach(() => vi.restoreAllMocks());
-
 describe("portal record lookup failures", () => {
   it.each([
     ["rejected", () => Response.json({ code: "42501", message: "permission denied" }, {status: 403})],

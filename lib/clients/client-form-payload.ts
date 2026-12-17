@@ -1,6 +1,3 @@
-// The FormData ClientForm submits. Pure, so the HON-58 "save anyway" rule is
-// testable without a DOM: one confirmation per warned client, sent only when
-// the practitioner chose "Save as a new client anyway" for that warning.
 export function buildClientFormData(
   values: Readonly<Record<string, string>>,
   hiddenFields?: Readonly<Record<string, string>>,

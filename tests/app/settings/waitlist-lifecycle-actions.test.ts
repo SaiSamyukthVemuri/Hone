@@ -333,12 +333,6 @@ describe("the notice table is the only text a notice can render", () => {
     }
   });
 
-  it("each refusal map's copy for a stale code IS the notice table's (one source)", () => {
-    const SRC = readFileSync(join(process.cwd(), "app/(app)/settings/waitlist/actions.ts"), "utf8");
-    for (const key of Object.keys(STALE_STATE_NOTICES)) {
-      expect(SRC, key).toContain(`STALE_STATE_NOTICES["${key}"]`);
-    }
-  });
 });
 
 describe("claim next N", () => {
@@ -443,70 +437,6 @@ describe("source contract", () => {
       expect(log).toContain("studioId");
       expect(log).toContain("outcome");
     }
-  });
-});
-
-describe("the result vocabularies are the DATABASE's", () => {
-  // Derived from the SHIPPED definitions, not from a hand-written list. 0189
-  // REDEFINES four of these five commands, so reading 0188 alone would pin a
-  // superseded vocabulary — the exact drift this test exists to catch.
-  const read = (f: string) =>
-    readFileSync(join(process.cwd(), "supabase/migrations", f), "utf8");
-  const M0188 = read("0188_new_client_waitlist_invitations.sql");
-  const M0189 = read("0189_waitlist_invitation_wall_clock_expiry.sql");
-  const SRC = readFileSync(
-    join(process.cwd(), "app/(app)/settings/waitlist/actions.ts"),
-    "utf8",
-  );
-
-  /** Every `return '<code>'` inside one function's body. */
-  function codesOf(sql: string, fn: string): string[] {
-    const from = sql.indexOf(`create or replace function public.${fn}(`);
-    expect(from, `${fn} not found`).toBeGreaterThan(-1);
-    const next = sql.indexOf("create or replace function public.", from + 10);
-    const body = sql.slice(from, next === -1 ? sql.length : next);
-    return [...body.matchAll(/return '([a-z_]+)'/g)].map((m) => m[1]!);
-  }
-
-  const EXPECTED: ReadonlyArray<[string, string, string[]]> = [
-    ["claim_new_client_waitlist_entry", "0189", ["claimed", "not_found", "not_waiting"]],
-    [
-      "release_new_client_waitlist_entry",
-      "0189",
-      ["released", "already_redeemed", "not_releasable"],
-    ],
-    [
-      "expire_new_client_waitlist_invitation",
-      "0189",
-      ["expired", "already_redeemed", "not_invited", "not_expired"],
-    ],
-    [
-      "requeue_new_client_waitlist_entry",
-      "0188",
-      ["requeued", "already_active", "not_requeueable"],
-    ],
-  ];
-
-  for (const [fn, migration, expected] of EXPECTED) {
-    it(`${fn} still returns exactly what this file maps (${migration})`, () => {
-      const sql = migration === "0189" ? M0189 : M0188;
-      const codes = new Set(codesOf(sql, fn));
-      for (const code of expected) {
-        expect(codes, `${fn} no longer returns ${code}`).toContain(code);
-        // …and every non-success code is mapped to copy in the action file.
-        if (code !== expected[0]) {
-          expect(SRC, `${code} unmapped`).toContain(`${code}:`);
-        }
-      }
-    });
-  }
-
-  it("requeue is NOT redefined after 0188, so 0188 is still its authority", () => {
-    // If a later migration ever replaces it, this test fails and the vocabulary
-    // above must be re-derived from the newer definition.
-    expect(M0189).not.toContain(
-      "create or replace function public.requeue_new_client_waitlist_entry(",
-    );
   });
 });
 

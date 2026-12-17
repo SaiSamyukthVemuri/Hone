@@ -45,7 +45,6 @@ export function SmsSettingsForm({ initial }: Props) {
   return (
     <section className="flex flex-col gap-4" data-testid="sms-settings">
       <div>
-        {/* The view heading (Text-message preferences) comes from the route. */}
         <p className="text-sm text-neutral-500">
           Texts go only to clients who have agreed to receive them and have not
           opted out. A client without a phone number or without that agreement

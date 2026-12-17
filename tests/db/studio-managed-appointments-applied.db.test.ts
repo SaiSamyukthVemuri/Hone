@@ -3,32 +3,15 @@ import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, closePool, resolveLocalDbUrl, seedStudio } from "./helpers/harness";
 import { patchedNames, patchedWhere, proposalHandle } from "./helpers/managed-appointments-proposal";
-
-// APPLIED-STATE qualification of the studio-managed proposal. The sibling file
-// proves the proposal inside a rolled-back transaction; two behaviours need real
-// COMMITTED state and two real connections:
-//   1. with the mode OFF, a valid request passes through EACH patched command;
-//   2. the setter versus a public booking: the guard's NO KEY UPDATE and the
-//      booking command's own FOR UPDATE serialize with no deadlock.
-// The proposal is applied for real in beforeAll and put back in afterAll from the
-// definitions read before it; the test then asserts the catalog is exactly as it
-// was. DB test files run serially (fileParallelism: false), so no other file sees
-// the applied state. A numbered migration is NOT assumed.
 const patched = patchedNames;
 const rows = async (text: string, params: unknown[] = []) => (await adminQuery(text, params)).rows;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 const handle = proposalHandle();
-
 beforeAll(() => handle.apply());
-
-// Tears down only what THIS suite applied; a refused (already-applied) run touches nothing.
 afterAll(async () => {
   try { await handle.teardown(); } finally { await closePool(); }
 });
-
 type Fx = { studioId: string; userId: string; clientId: string; serviceId: string };
-
 async function fixture(label: string): Promise<Fx> {
   const s = await seedStudio(`sma-${label}`);
   const svc = await rows(
@@ -39,7 +22,6 @@ async function fixture(label: string): Promise<Fx> {
   await adminQuery(`select * from public.open_new_client_waitlist_admission_round($1,$2,20)`, [s.studioId, s.userId]);
   return { studioId: s.studioId, userId: s.userId, clientId: s.clientId, serviceId: svc[0].id };
 }
-/** The nth legal slot, from the booking path's own candidate generator. */
 async function slot(f: Fx, nth: number): Promise<string> {
   for (let day = 2; day < 30; day += 1) {
     const when = new Date(Date.now() + day * 86_400_000).toISOString().slice(0, 10);
@@ -50,8 +32,6 @@ async function slot(f: Fx, nth: number): Promise<string> {
 }
 const apptCount = async (studio: string) => (await rows(`select count(*)::int as n from public.appointments where studio_id=$1`, [studio]))[0].n as number;
 const modeOf = async (studio: string) => (await rows(`select studio_managed_appointments as m from public.studios where id=$1`, [studio]))[0].m as boolean;
-
-/** Admit + prove a waitlist entry; the redeeming commands take it from here. */
 async function provenEntry(f: Fx, label: string) {
   const email = `w-${label}-${f.studioId.slice(0, 8)}@example.com`;
   const e = await rows(`select * from public.create_practitioner_waitlist_entry($1,$2,'Prospect',$3,null,null)`, [f.studioId, f.userId, email]);
@@ -64,7 +44,6 @@ async function provenEntry(f: Fx, label: string) {
   const c = await rows(`select * from public.complete_waitlist_invitation_proof($1,$2)`, [a[0].raw_token, b[0].raw_challenge]);
   return { entryId: e[0].entry_id as string, email, token: a[0].raw_token as string, cap: c[0].raw_capability as string };
 }
-
 describe("mode OFF: a valid request passes through each patched command", () => {
   it("every patched command carries the guard (the applied catalog, not the proposal text)", async () => {
     const guarded = await rows(
@@ -72,18 +51,13 @@ describe("mode OFF: a valid request passes through each patched command", () => 
     expect(guarded).toHaveLength(8);
     expect(guarded.every(r => r.has)).toBe(true);
   });
-
   it("the commands outside the guarded set are unreachable by a client (the README's list)", async () => {
-    // dropped by earlier migrations: nothing to guard, and a re-creation must be a deliberate change
     expect(await rows(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname in ('reschedule_appointment','finalize_card_required_public_booking')`)).toEqual([]);
-    // no client-facing grant, not even the service role
     const core = await rows(`select has_function_privilege('anon',p.oid,'execute') as anon, has_function_privilege('authenticated',p.oid,'execute') as auth, has_function_privilege('service_role',p.oid,'execute') as svc from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='cancel_appointment_core'`);
     expect(core).toEqual([{ anon: false, auth: false, svc: false }]);
-    // the v2 wrapper delegates to the guarded v3
     const wrapper = await rows(`select p.prosrc ilike '%reschedule_appointment_v3%' as delegates from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='reschedule_appointment_v2'`);
     expect(wrapper).toEqual([{ delegates: true }]);
   });
-
   it("create_public_appointment, create_public_appointment_v2 and the cancel/reschedule pair on a booked appointment", async () => {
     const f = await fixture("a");
     expect(await modeOf(f.studioId)).toBe(false);
@@ -94,17 +68,12 @@ describe("mode OFF: a valid request passes through each patched command", () => 
     const r2 = await rows(`select * from public.create_public_appointment_v2($1,$2,$3,$4::timestamptz,$5,null,null,null)`, [f.studioId, f.clientId, f.serviceId, await slot(f, 3), h2]);
     expect(r2[0].result).toBe("created");
     expect(await apptCount(f.studioId)).toBe(2);
-
-    // reschedule_appointment_v3 of the first appointment onto a free slot
     const h3 = hash64();
     const moved = await rows(`select * from public.reschedule_appointment_v3($1,$2,$3::timestamptz,$4,false,null)`, [r1[0].appointment_id, h1, await slot(f, 6), h3]);
     expect(moved[0].result, JSON.stringify(moved[0])).toBe("success");
-    // public_cancel_appointment_with_token (7 arguments) cancels the second one
-    // the presented policy hash is the digest of the studio's (empty) policy text, as the command derives it
     const cancelled = await rows(`select * from public.public_cancel_appointment_with_token($1,null,null,null,false,false,encode(extensions.digest(E'\\n---\\n','sha256'),'hex'))`, [h2]);
     expect(cancelled[0].result, JSON.stringify(cancelled[0])).toBe("cancelled");
   });
-
   it("create_public_appointment_for_new_client and _v2", async () => {
     const f = await fixture("b");
     await adminTx(async q => {
@@ -120,17 +89,14 @@ describe("mode OFF: a valid request passes through each patched command", () => 
     }
     expect(await apptCount(f.studioId)).toBe(2);
   });
-
   it("create_waitlist_public_appointment and redeem_and_book_waitlist_invitation", async () => {
     const f = await fixture("c");
-    // create_waitlist_public_appointment: a redeemed entry books the existing client bound to its address
     const p = await provenEntry(f, "wl");
     const red = await rows(`select * from public.redeem_new_client_waitlist_invitation_verified($1,$2)`, [p.token, p.cap]);
     expect(red[0].result).toBe("redeemed");
     const found = await rows(`select * from public.find_or_create_client_for_booking($1,$2,'Prospect',null)`, [f.studioId, p.email]);
     const wl = await rows(`select * from public.create_waitlist_public_appointment($1,$2,$3,$4::timestamptz,$5,$6,null,null)`, [f.studioId, found[0].client_id, f.serviceId, await slot(f, 0), hash64(), red[0].entry_id]);
     expect(wl[0].result, JSON.stringify(wl[0])).toBe("created_and_converted");
-    // redeem_and_book_waitlist_invitation: a second proven entry, redeemed inside the command
     const q = await provenEntry(f, "rb");
     const rb = await rows(
       `select * from public.redeem_and_book_waitlist_invitation($1,$2,$3,null,'Prospect',$4,'+15555550123',null,$5,$6::timestamptz,$7,false,null,null)`,
@@ -139,7 +105,6 @@ describe("mode OFF: a valid request passes through each patched command", () => 
     expect(await apptCount(f.studioId)).toBe(2);
   });
 });
-
 async function conn(): Promise<Client> {
   const c = new Client({ connectionString: resolveLocalDbUrl() });
   await c.connect();
@@ -157,13 +122,11 @@ async function waitUntilBlocked(pid: number, timeoutMs = 8000): Promise<boolean>
 }
 const book = (c: Client, f: Fx, start: string) =>
   c.query(`select * from public.create_public_appointment_v2($1,$2,$3,$4::timestamptz,$5,null,null,null)`, [f.studioId, f.clientId, f.serviceId, start, hash64()]);
-/** The setter, as the owner would call it through PostgREST: authenticated role + jwt claims, in a transaction. */
 async function beginSetter(c: Client, f: Fx) {
   await c.query("begin");
   await c.query(`select set_config('request.jwt.claims',$1,true)`, [JSON.stringify({ sub: f.userId, role: "authenticated" })]);
   await c.query("set local role authenticated");
 }
-
 describe("the setter versus public bookings: two connections, no deadlock", () => {
   it("a booking in flight holds the setter back; the booking stands; the mode then turns on", async () => {
     const f = await fixture("r1");
@@ -182,7 +145,6 @@ describe("the setter versus public bookings: two connections, no deadlock", () =
       expect(await modeOf(f.studioId)).toBe(true);
     } finally { await A.query("rollback").catch(() => undefined); await B.query("rollback").catch(() => undefined); await A.end(); await B.end(); }
   });
-
   it("a setter in flight holds the booking back; the booking is then refused with no record", async () => {
     const f = await fixture("r2");
     const B = await conn(), A = await conn();
@@ -199,7 +161,6 @@ describe("the setter versus public bookings: two connections, no deadlock", () =
       expect(await apptCount(f.studioId)).toBe(0);
     } finally { await A.query("rollback").catch(() => undefined); await B.query("rollback").catch(() => undefined); await A.end(); await B.end(); }
   });
-
   it("two bookings and the setter at once: no deadlock, no booking after the mode is on", async () => {
     const f = await fixture("r3");
     const B1 = await conn(), B2 = await conn(), A = await conn();
@@ -217,11 +178,9 @@ describe("the setter versus public bookings: two connections, no deadlock", () =
       expect(await setter).toBe("set");
       await A.query("commit");
       const outcome = await second;
-      // The second booking either serialised before the setter or was refused by it. It is never a deadlock.
       expect(["created", "42501"]).toContain(outcome);
       expect(outcome).not.toBe("40P01");
       await B2.query(outcome === "created" ? "commit" : "rollback");
-      // after the mode is on, a fresh booking is refused
       const late = await book(B2, f, await slot(f, 6)).then(() => "created", (e: { code?: string }) => e.code ?? "?");
       expect(late).toBe("42501");
     } finally { for (const c of [A, B1, B2]) { await c.query("rollback").catch(() => undefined); await c.end(); } }

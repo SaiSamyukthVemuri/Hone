@@ -1,11 +1,5 @@
 "use client";
 
-// Client wrapper around the practitioner cancellation server action.
-// Replaces the previous inline `<form action={server-fn}>` pattern,
-// which silently swallowed any error returned by the server action.
-// This component surfaces a safe user-facing message on failure and
-// refreshes the detail page on success.
-
 import { useTransition, useState } from "react";
 import { useRouter } from "next/navigation";
 import { cancelAppointmentAction } from "./actions";
@@ -20,7 +14,6 @@ export function PractitionerCancelForm({ appointmentId }: PractitionerCancelForm
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
-  // HON-124 item 14: pressing Cancel appointment asks first. The action below runs only from the dialog's Confirm.
   const [confirming, setConfirming] = useState(false);
 
   function ask(e: React.FormEvent) {
@@ -37,13 +30,9 @@ export function PractitionerCancelForm({ appointmentId }: PractitionerCancelForm
     startTransition(async () => {
       const res = await cancelAppointmentAction(fd);
       if (!res.ok) {
-        // Surface the action's user-facing message. The server
-        // action itself returns sanitized messages (it does NOT
-        // leak raw DB error text).
         setError(res.error);
         return;
       }
-      // The form unmounts once the page re-renders as cancelled, so the success line is carried by the page (?cancelled=1).
       const url = new URL(window.location.href);
       url.searchParams.set("cancelled", "1");
       router.replace(`${url.pathname}${url.search}`);

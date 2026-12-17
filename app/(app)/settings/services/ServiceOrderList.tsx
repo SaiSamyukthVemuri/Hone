@@ -25,8 +25,6 @@ export type OrderRow = {
 
 type MenuGroup = { label: string; ids: string[] };
 const CREATE = "new";
-// onSaved: the server accepted a save. setSaving: a save is in flight for that service, so its "Discard edits" must stay disabled until the request settles
-// (a discard would remount the form while the original save is still running; that save's onSaved would then erase a newer draft and close the mobile editor).
 const SavedServiceContext = createContext<{ onSaved: (id: string, name: string) => void; setSaving: (id: string, saving: boolean) => void }>({ onSaved: () => {}, setSaving: () => {} });
 
 export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, children }: {
@@ -43,13 +41,10 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
   return (
     <form
       aria-label={creating ? "New service" : `Edit ${title}`}
-      // The server action stays attached DIRECTLY, so before hydration or without JS the browser's own form post still reaches it. A client wrapper here would
-      // not be a server-action reference and would do nothing in that case. With JS the capture handler below prevents the default post and reads the result.
       action={saveAction as unknown as (data: FormData) => Promise<void>}
       className="@container/editor"
       aria-busy={pending}
       onSubmitCapture={async (event) => {
-        // Keep the dirty guard's baseline until the server accepts the save.
         event.preventDefault();
         event.stopPropagation();
         if (submitting.current) return;
@@ -60,7 +55,7 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
         setFailed(null);
         try {
           const result = await saveAction(data);
-          if (isActionFailure(result)) setFailed(result.error); // the edits stay in the form
+          if (isActionFailure(result)) setFailed(result.error);
           else onSaved(serviceId, String(data.get("name") ?? "").trim());
         } catch (err) {
           setFailed(actionFailureMessage(err, "Could not save this service. Your edits are still here. Check your connection and try again."));
@@ -88,7 +83,6 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
   );
 }
 
-
 const MOVE_LABELS: Record<ServiceMove, { label: string; glyph: string }> = {
   top: { label: "Move to top", glyph: "⤒" },
   up: { label: "Move up", glyph: "↑" },
@@ -105,8 +99,6 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
   const [selected, setSelected] = useState(first);
   const [mobileEditor, setMobileEditor] = useState<string | null>(null);
   const [reordering, setReordering] = useState(false);
-  // Keep visited forms mounted while switching services so a pending edit
-  // survives both the mobile Back control and the desktop master list.
   const [visited, setVisited] = useState(() => new Set([first]));
   const [formKeys, setFormKeys] = useState<Record<string, number>>({});
   const [savingIds, setSavingIds] = useState<Record<string, boolean>>({});
@@ -123,20 +115,12 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
     return () => window.removeEventListener("hashchange", followOrderLink);
   }, []);
 
-  // The server order is the source of truth; local state only leads it.
   const [order, setOrder] = useState<string[]>(() => rows.map((r) => r.id));
   const [optimisticOrder, setOptimisticOrder] = useOptimistic(order);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const serverOrderRef = useRef<string>(rows.map((r) => r.id).join(","));
 
-  // Re-sync when the server sends a new order (after revalidate, or after
-  // another surface changed the services).
-  //
-  // The ref advances ONLY when the sync is actually applied. Advancing it while
-  // a move was in flight would mark that server order as "already seen" and it
-  // would never be adopted: the list would keep showing a stale order until a
-  // full page load.
   const incoming = rows.map((r) => r.id).join(",");
   if (incoming !== serverOrderRef.current && !pending) {
     serverOrderRef.current = incoming;
@@ -148,7 +132,7 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
   const visibleIds = ordered.filter((r) => r.active).map((r) => r.id);
 
   function move(id: string, direction: ServiceMove) {
-    if (pending) return; // single-flight: one move at a time
+    if (pending) return;
     const position = visibleIds.indexOf(id);
     if (position === -1) return;
     const previous = order;
@@ -157,8 +141,7 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
       id,
       direction,
     ).map((v) => v.id);
-    if (nextVisible.join(",") === visibleIds.join(",")) return; // no-op at the end
-    // Hidden rows keep their trailing block; only the visible order changes.
+    if (nextVisible.join(",") === visibleIds.join(",")) return;
     const hidden = order.filter((v) => !visibleIds.includes(v));
     const next = [...nextVisible, ...hidden];
 
@@ -171,14 +154,11 @@ export function ServiceOrderList({ rows, groups, createEditor }: {
         expectedPosition: position,
       });
       if (result.ok) {
-        // Adopt the order the DATABASE produced, not the optimistic guess. The
-        // RPC declines the move when the caller's view was stale (the service
-        // was hidden or removed elsewhere) and returns what it actually wrote.
         const authoritative = result.order.filter((v) => byId.has(v));
         const hiddenTail = previous.filter((v) => !authoritative.includes(v));
         setOrder(authoritative.length > 0 ? [...authoritative, ...hiddenTail] : next);
       } else {
-        setOrder(previous); // rollback
+        setOrder(previous);
         setError(result.error);
       }
     });

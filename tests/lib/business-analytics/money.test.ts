@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import { assembleClientInputs, type AssembleAppointment, type AssembleResult } from "@/lib/finance/statement-document-assemble";
 import type { StatementCardRow } from "@/lib/finance/statement";
 import {
@@ -18,10 +17,6 @@ import {
 } from "@/lib/business-analytics/money-metrics";
 import { reconcileMonthSum, reconcileWithStatement, figureIfReconciled } from "@/lib/business-analytics/reconcile";
 import { bucketsOf, resolvePeriod } from "@/lib/business-analytics/period";
-
-// Business → Analytics. Synthetic appointments and money only. The money is classified by the REAL lib/finance code; this file pins how the
-// Overview splits and reconciles it.
-
 const NOW = "2026-11-19T15:00:00Z";
 const appt = (id: string, status: string, startsAt: string, practitionerId: string | null, clientId = `c-${id}`): AssembleAppointment => ({
   id, clientId, startsAt, status, practitionerId, serviceId: null, durationMinutes: 60,
@@ -31,17 +26,15 @@ const card = (appointmentId: string, amountCents: number, over: Partial<Statemen
   refundStatus: null, refundAmountCents: null, providerRefundStatus: null, stripeRefundId: null, cumulativeFullRefundVerified: false, stripeLivemode: true, ...over,
 });
 const cash = (appointmentId: string, amountCents: number, method = "paid_cash") => ({ appointmentId, method, amountCents, currency: "cad", quotedAmountCents: null });
-
-// One booking of EACH class, plus refund, in-flight and other-currency money that must never be summed.
 const appointments: AssembleAppointment[] = [
-  appt("done", "completed", "2026-11-05T15:00:00Z", "p1"), //        completed visit: card 10000
-  appt("noshow", "no_show", "2026-11-06T15:00:00Z", "p1"), //        fee item no_show_fee: card 5000
-  appt("cancelled", "cancelled", "2026-11-07T15:00:00Z", "p2"), //   fee item cancelled_booking_payment: cash 3000
-  appt("unfinished", "confirmed", "2026-11-08T15:00:00Z", "p2"), //  fee item uncompleted_booking_payment: cash 2000
-  appt("later", "confirmed", "2026-11-25T15:00:00Z", null), //       off the document (a booking to come): e-transfer 1500
-  appt("refunded", "completed", "2026-11-09T15:00:00Z", "p1"), //    full refund: not collected
-  appt("inflight", "completed", "2026-11-10T15:00:00Z", "p1"), //    refund in flight: unresolved
-  appt("usd", "completed", "2026-11-11T15:00:00Z", "p2"), //         other currency: never summed
+  appt("done", "completed", "2026-11-05T15:00:00Z", "p1"),
+  appt("noshow", "no_show", "2026-11-06T15:00:00Z", "p1"),
+  appt("cancelled", "cancelled", "2026-11-07T15:00:00Z", "p2"),
+  appt("unfinished", "confirmed", "2026-11-08T15:00:00Z", "p2"),
+  appt("later", "confirmed", "2026-11-25T15:00:00Z", null),
+  appt("refunded", "completed", "2026-11-09T15:00:00Z", "p1"),
+  appt("inflight", "completed", "2026-11-10T15:00:00Z", "p1"),
+  appt("usd", "completed", "2026-11-11T15:00:00Z", "p2"),
 ];
 const cardRows: StatementCardRow[] = [
   card("done", 10000),
@@ -51,13 +44,11 @@ const cardRows: StatementCardRow[] = [
   card("usd", 6000, { currency: "usd" }),
 ];
 const settlementRows = [cash("cancelled", 3000), cash("unfinished", 2000), cash("later", 1500, "paid_e_transfer")];
-
 const assemble = (over: Partial<Parameters<typeof assembleClientInputs>[0]> = {}): AssembleResult =>
   assembleClientInputs({
     studioCurrency: "cad", timezone: "America/Toronto", nowIso: NOW, appointments, cardRows, settlementRows, legacyFeeRows: [],
     serviceNames: new Map(), practitionerNames: new Map(), ...over,
   });
-
 describe("basis", () => {
   it("is visit date, with one fixed sentence", () => {
     expect(MONEY_BASIS).toBe("visit_date");
@@ -65,7 +56,6 @@ describe("basis", () => {
     expect(MONEY_BASIS_NOTE).toContain("not on the day it was made");
   });
 });
-
 describe("the four-way split (one booking of each class)", () => {
   const a = assemble();
   it("classifies each booking from the assembly's own outputs", () => {
@@ -89,7 +79,6 @@ describe("the four-way split (one booking of each class)", () => {
     });
     expect(r.split.totalCents).toBe(a.statement.all.collectedCents);
     expect(a.offDocumentCollectedCents).toBe(r.split.otherBookingsCents);
-    // Statements' identity: sum of per-client document money + off-document money = studio total.
     expect(r.split.onDocumentCents + a.offDocumentCollectedCents).toBe(a.statement.all.collectedCents);
   });
   it("a booking later today is in Collected on the 'other bookings' line, not on a visit", () => {
@@ -99,7 +88,7 @@ describe("the four-way split (one booking of each class)", () => {
     expect(headlineCollected(r.split, "completed_visits_only")).toBe(10000);
   });
   it("refund, in-flight and other-currency money is never summed", () => {
-    expect(a.statement.all.collectedCents).toBe(21500); // 8000 + 7000 + 6000 are in none of it
+    expect(a.statement.all.collectedCents).toBe(21500);
     const k = collectedCaveats(a.statement);
     expect(k.refundedInFullCents).toBe(8000);
     expect(k.unresolvedCount).toBe(1);
@@ -111,7 +100,6 @@ describe("the four-way split (one booking of each class)", () => {
     expect(splitCollected(a, new Map([["done", "completed_visit"]]))).toEqual({ ok: false, reason: "unclassified_appointment" });
   });
 });
-
 describe("reconciliation with Statements", () => {
   const a = assemble();
   const split = (() => {
@@ -142,14 +130,13 @@ describe("reconciliation with Statements", () => {
     expect(reconcileMonthSum({ windowCollectedCents: 30001, monthCollectedCents: [10000, 20000] })).toMatchObject({ reconciled: false, differenceCents: 1 });
   });
 });
-
 describe("the practitioner filter reconciles against the statement's byPractitioner", () => {
   const a = assemble();
   it("each practitioner's figure is their own bucket, Unattributed is the null bucket, all is the studio total", () => {
     expect(collectedForFilter(a.statement, { kind: "all" })).toBe(21500);
-    expect(collectedForFilter(a.statement, { kind: "one", practitionerId: "p1" })).toBe(15000); // done 10000 + noshow 5000
-    expect(collectedForFilter(a.statement, { kind: "one", practitionerId: "p2" })).toBe(5000); // cancelled 3000 + unfinished 2000
-    expect(collectedForFilter(a.statement, { kind: "unattributed" })).toBe(1500); // the booking to come has no practitioner
+    expect(collectedForFilter(a.statement, { kind: "one", practitionerId: "p1" })).toBe(15000);
+    expect(collectedForFilter(a.statement, { kind: "one", practitionerId: "p2" })).toBe(5000);
+    expect(collectedForFilter(a.statement, { kind: "unattributed" })).toBe(1500);
     expect(collectedForFilter(a.statement, { kind: "one", practitionerId: "nobody" })).toBe(0);
   });
   it("the buckets add up to the studio total", () => {
@@ -158,7 +145,6 @@ describe("the practitioner filter reconciles against the statement's byPractitio
     expect(practitionerBucketsReconcile(bad)).toBe(false);
   });
 });
-
 describe("average paid per visit: one visit set for both sides", () => {
   const pv = (id: string, state: PaidVisit["state"], paidCents: number): PaidVisit => ({ appointmentId: id, state, paidCents });
   it("an unknown-state visit is in neither the numerator nor the denominator, and is counted", () => {
@@ -167,7 +153,7 @@ describe("average paid per visit: one visit set for both sides", () => {
     expect(r.averageCents).toEqual({ known: true, value: 5000 });
   });
   it("rounds half up to a whole cent, and a repeated id counts once", () => {
-    expect(averagePaidPerVisit([pv("1", "paid", 1), pv("2", "paid", 2)]).averageCents).toEqual({ known: true, value: 2 }); // 1.5 -> 2
+    expect(averagePaidPerVisit([pv("1", "paid", 1), pv("2", "paid", 2)]).averageCents).toEqual({ known: true, value: 2 });
     expect(averagePaidPerVisit([pv("1", "paid", 100), pv("1", "paid", 100)]).denominatorVisits).toBe(1);
   });
   it("nothing to divide by is not available, never 0", () => {
@@ -175,7 +161,6 @@ describe("average paid per visit: one visit set for both sides", () => {
     expect(averagePaidPerVisit([pv("1", "unknown", 0)]).averageCents.known).toBe(false);
   });
 });
-
 describe("the collections-and-visits series", () => {
   const a = assemble();
   const period = (() => {
@@ -192,7 +177,7 @@ describe("the collections-and-visits series", () => {
     expect(r.points.find((p) => p.key === "2026-11-05")).toEqual({ key: "2026-11-05", collectedCents: 10000, completedVisits: 1 });
     expect(r.points.find((p) => p.key === "2026-11-25")).toEqual({ key: "2026-11-25", collectedCents: 1500, completedVisits: 0 });
     expect(r.points.reduce((n, p) => n + p.collectedCents, 0)).toBe(21500);
-    expect(r.points.reduce((n, p) => n + p.completedVisits, 0)).toBe(4); // done, refunded, inflight, usd
+    expect(r.points.reduce((n, p) => n + p.completedVisits, 0)).toBe(4);
   });
   it("the reference's completed-visits-only scope drops fees and other bookings", () => {
     const r = collectionsSeries({ window: period.current, buckets, statement: a.statement, localDateByAppointment: dates, classes: classifyMoney(a), scope: "completed_visits_only" });
@@ -201,10 +186,9 @@ describe("the collections-and-visits series", () => {
   });
   it("a payment on an appointment that was not supplied makes the series unavailable, never a short chart", () => {
     const orphan = assemble({ cardRows: [...cardRows, card("not-supplied", 4000)] });
-    expect(orphan.statement.all.collectedCents).toBe(25500); // the statement counts it
+    expect(orphan.statement.all.collectedCents).toBe(25500);
     const r = collectionsSeries({ window: period.current, buckets, statement: orphan.statement, localDateByAppointment: dates, classes: classifyMoney(orphan) });
     expect(r).toEqual({ ok: false, reason: "series_differs_from_collected" });
-    // the completed-visits-only scope never includes that money, so it is not refused
     const only = collectionsSeries({ window: period.current, buckets, statement: orphan.statement, localDateByAppointment: dates, classes: classifyMoney(orphan), scope: "completed_visits_only" });
     expect(only.ok).toBe(true);
   });
@@ -215,7 +199,6 @@ describe("the collections-and-visits series", () => {
     expect(r).toEqual({ ok: false, reason: "line_outside_window" });
   });
 });
-
 describe("change against the comparison period", () => {
   it("never a percentage of zero or of an unknown", () => {
     expect(percentChange(150, 100)).toEqual({ kind: "percent", percent: 50 });

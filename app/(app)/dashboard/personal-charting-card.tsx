@@ -1,12 +1,8 @@
 import type { ChartedWithin24hMetrics } from "@/lib/dashboard/practice-metrics";
 
-// The signed-in practitioner's own charting timeliness. Server component: it
-// renders for that person only (the page reads for them alone) and never shows
-// a name, a comparison or a rank.
 export function PersonalChartingCard({
   metrics,
 }: {
-  // `null` = the read failed. Stated, never shown as 0/0.
   metrics: ChartedWithin24hMetrics | null;
 }) {
   return (

@@ -16,15 +16,6 @@ import {
   deleteTimedBlockAction,
 } from "@/app/(app)/settings/availability/actions";
 
-// Edit/delete a one-off timed block from the calendar (PR C). REUSES the
-// existing owner-gated Settings actions (updateTimedBlockAction /
-// deleteTimedBlockAction), no new server action, no migration, no RLS change.
-// Owner-only edit/delete (the actions enforce assertOwnerWithStudio server-side
-// AND owner-only RLS); non-owners see a read-only detail panel. Recurring breaks
-// are NOT edited here, only one-off studio_timed_blocks.
-
-// Machine-value formatters (24h HH:MM + YYYY-MM-DD in the studio tz), matching
-// the Settings block editor so updateTimedBlockAction receives the same shape.
 function dateForInput(iso: string, tz: string): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: tz,
@@ -62,8 +53,6 @@ export function TimedBlockEditDrawer({
   studioTimezone: string;
   timeFormat: TimeFormat;
   onClose: () => void;
-  // BLOCK-SCOPE F3: present under practitioner capacity. Shows who the block
-  // closes time for; editing still never changes scope (see the save below).
   blockScopeNames?: BlockScopeNames;
 }) {
   const router = useRouter();
@@ -80,9 +69,6 @@ export function TimedBlockEditDrawer({
 
   useEffect(() => {
     if (!block) { seededId.current = null; return; }
-    // Seed the form from the block. Detect all-day by its local-midnight
-    // boundaries (never by 24h duration) so editing preserves the mode; a timed
-    // block seeds explicit times.
     setDate(dateForInput(block.starts_at, studioTimezone));
     const ad = isAllDayInterval(block.starts_at, block.ends_at, studioTimezone);
     setAllDay(ad);
@@ -90,8 +76,6 @@ export function TimedBlockEditDrawer({
     setEndLocal(ad ? "12:30" : timeForInput(block.ends_at, studioTimezone));
     setCategory(block.category);
     setPrivateNote(block.private_note ?? "");
-    // The same block arriving fresh after a refresh keeps the message that
-    // explains why the values just changed; a different block starts clean.
     if (seededId.current !== block.id) setError(null);
     seededId.current = block.id;
     setConfirmingDelete(false);
@@ -112,21 +96,17 @@ export function TimedBlockEditDrawer({
     setError(null);
     const fd = new FormData();
     fd.set("id", block!.id);
-    // HON-48: the version this drawer loaded; the action refuses a stale save.
     fd.set("expected_updated_at", block!.updated_at);
     fd.set("date", date);
     fd.set("start_local", startLocal);
     fd.set("end_local", endLocal);
     fd.set("category", category);
     fd.set("private_note", privateNote);
-    // Preserve/convert all-day. Scope (practitioner_id) is intentionally NOT
-    // sent: updateTimedBlockAction loads the existing row and preserves it.
     if (allDay) fd.set("all_day", "true");
     startTransition(async () => {
       const r = await updateTimedBlockAction(fd);
       if (!r.ok) {
         setError(r.error);
-        // Someone else changed or deleted this block: refetch so the calendar shows it.
         if (r.stale) router.refresh();
         return;
       }
@@ -157,8 +137,6 @@ export function TimedBlockEditDrawer({
   }
 
   const label = TIMED_BLOCK_LABEL[block.category] ?? "Unavailable";
-  // Displayed range honors the studio 12h/24h preference; the inputs above stay
-  // 24h machine values. An all-day block reads "All day" rather than 00:00–00:00.
   const rangeLabel = isAllDayInterval(block.starts_at, block.ends_at, studioTimezone)
     ? "All day"
     : `${formatClockLabel(timeForInput(block.starts_at, studioTimezone), timeFormat)}–${formatClockLabel(timeForInput(block.ends_at, studioTimezone), timeFormat)}`;
@@ -193,9 +171,6 @@ export function TimedBlockEditDrawer({
         </header>
 
         {!isOwner ? (
-          // Read-only for non-owners: the server actions are owner-gated
-          // (assertOwnerWithStudio + owner-only RLS), so edit/delete are never
-          // exposed here. They would be rejected.
           <div className="rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
             Only studio owners can edit or remove blocked time. Your studio owner
             can manage blocks in Settings → Availability.

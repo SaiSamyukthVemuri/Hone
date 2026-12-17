@@ -5,14 +5,8 @@ import { recordOpsAlert } from "@/lib/ops/alerts";
 import { waitlistDeclineAnswersEnabled } from "@/lib/waitlist/decline-answers-gate";
 import { declineOwnerEmailActivation } from "@/lib/waitlist/decline-owner-email-gate";
 
-// 0326: is the scheduled erase of overdue waitlist decline answers actually running? The 10:00 route cannot report its own absence, so the three
-// earlier daily crons (08:00, 09:00, 09:30) each call checkRetentionHealthAndAlert. It reads waitlist_retention_health() (service_role only) and
-// raises critical ops alerts through recordOpsAlert. EVERY alert carries counts, ages in hours and an error class: no studio, client, answer or id.
-
-export const RETENTION_MISSED_AFTER_SECONDS = 93_600; // 26 h, the contract's rule
-/** An unerased answer this long past its deadline is an unmet erasure obligation (Insurance #8). */
-export const RETENTION_OVERDUE_AFTER_SECONDS = 86_400; // 24 h
-/** Three checks run within 90 minutes; the failed alert may also come from the 10:00 route 22 h earlier. One alert per event per ~day. */
+export const RETENTION_MISSED_AFTER_SECONDS = 93_600;
+export const RETENTION_OVERDUE_AFTER_SECONDS = 86_400;
 export const RETENTION_ALERT_DEDUPE_HOURS = 23;
 
 export const RETENTION_EVENTS = {
@@ -23,10 +17,8 @@ export const RETENTION_EVENTS = {
   unavailable: "waitlist_retention_unavailable",
 } as const;
 export type RetentionAlertKind = keyof typeof RETENTION_EVENTS;
-/** An owner email still held or sending this long after it was created is stuck. */
 export const RETENTION_STUCK_EMAIL_AFTER_HOURS = 24;
 
-// Shape of waitlist_retention_health() in contract v2 (0326). Counts, timestamps and an outcome word only.
 export type RetentionHealth = {
   lastSuccessAt: string | null;
   lastRunAt: string | null;
@@ -47,7 +39,6 @@ const ms = (iso: string | null): number | null => {
 };
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
-/** Parse the one row of waitlist_retention_health(); anything malformed is null (unknown), never "healthy". numeric arrives as a number or a string. */
 export function parseRetentionHealth(data: unknown): RetentionHealth | null {
   const row = Array.isArray(data) ? data[0] : data;
   if (typeof row !== "object" || row === null) return null;
@@ -70,14 +61,6 @@ export function parseRetentionHealth(data: unknown): RetentionHealth | null {
   };
 }
 
-/**
- * The contract's alert rules (v2), plus the 24 h overdue rule. Pure. The age is computed from the timestamp, not trusted from the database.
- *  missed     = no success ever, or the last success is older than 26 h
- *  failed     = the last run's outcome is failed or partial_failure
- *  overdue    = the oldest unerased answer is more than 24 h past its deadline. (The 08:00, 09:00 and 09:30 checks run BEFORE the 10:00 job, so an
- *               answer that came due since yesterday's run is normally overdue by a few hours at check time: only 24 h means a missed or failing run.)
- *  stuckEmail = owner emails held or sending for more than 24 h and created since activation, counted by the caller, only once owner email is activated
- */
 export function evaluateRetentionHealth(
   h: RetentionHealth,
   nowMs: number,
@@ -134,7 +117,6 @@ export type RetentionCheckResult =
   | { status: "unavailable" }
   | { status: "checked"; findings: RetentionAlertKind[]; alerted: RetentionAlertKind[]; deduped: RetentionAlertKind[] };
 
-/** True when an unresolved alert for this event was already raised inside the dedupe window. Unreadable means "not seen", so a rare duplicate beats a silent miss. */
 async function alreadyAlerted(event: string, nowMs: number): Promise<boolean> {
   try {
     const since = new Date(nowMs - RETENTION_ALERT_DEDUPE_HOURS * 3_600_000).toISOString();
@@ -145,7 +127,6 @@ async function alreadyAlerted(event: string, nowMs: number): Promise<boolean> {
   }
 }
 
-/** Raise one deduped critical alert. Shared by the health check and the 10:00 route's own failed-run alert. Never throws. */
 export async function raiseRetentionAlert(
   kind: RetentionAlertKind,
   message: string,
@@ -160,7 +141,6 @@ export async function raiseRetentionAlert(
   return "alerted";
 }
 
-/** Owner emails held or sending for more than 24 h that were created since activation (earlier rows are never claimed, so they are not stuck, they are dark). Counts only; null when unreadable. */
 async function countStuckOwnerEmails(since: Date, nowMs: number): Promise<number | null> {
   try {
     const older = new Date(nowMs - RETENTION_STUCK_EMAIL_AFTER_HOURS * 3_600_000).toISOString();
@@ -180,11 +160,6 @@ async function countStuckOwnerEmails(since: Date, nowMs: number): Promise<number
   }
 }
 
-/**
- * The retention functions are missing or unreadable. Before anything depends on them (the answers flag off, owner email not activated) that is a quiet
- * log line. Once answers are being collected or owner email is activated, a job that cannot run is a missed erasure duty: raise a critical alert.
- * Returns whether it alerted. Shared by the 10:00 route and the health check. Never throws.
- */
 export async function alertRetentionUnavailable(reason: "not_installed" | "unavailable", route: string, nowMs: number = Date.now()): Promise<"alerted" | "deduped" | "quiet"> {
   let active = false;
   try {
@@ -205,13 +180,11 @@ export async function alertRetentionUnavailable(reason: "not_installed" | "unava
   );
 }
 
-/** Read the heartbeat and raise whatever is wrong. Read-only except for ops alerts. Never throws. */
 export async function checkRetentionHealthAndAlert(route: string, nowMs: number = Date.now()): Promise<RetentionCheckResult> {
   let health: RetentionHealth | null = null;
   try {
     const { data, error } = await createAdminClient().rpc("waitlist_retention_health");
     if (error) {
-      // Not installed yet (before 0326) or unreadable: the check cannot say anything, and says so in the log by class only.
       console.warn(JSON.stringify({ event: "waitlist_retention_health_unreadable", code: dbErrorCode(error), route, timestamp: new Date().toISOString() }));
       await alertRetentionUnavailable("unavailable", route, nowMs);
       return { status: "unavailable" };
@@ -225,7 +198,6 @@ export async function checkRetentionHealthAndAlert(route: string, nowMs: number 
     await alertRetentionUnavailable("unavailable", route, nowMs);
     return { status: "unavailable" };
   }
-  // The outbox read is the app's, not the health function's: the function cannot tell a pre-activation row (never sent, by design) from a stuck one.
   const activation = declineOwnerEmailActivation();
   const { findings } = evaluateRetentionHealth(health, nowMs, {
     stuckOwnerEmails: activation.enabled ? await countStuckOwnerEmails(activation.since, nowMs) : null,

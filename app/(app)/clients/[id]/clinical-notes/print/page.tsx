@@ -1,16 +1,9 @@
-// Clinical-notes EXPORT / PRINT view (migration 0126). Authenticated
-// practitioner route only. It lives under app/(app) so the same studio-member
-// auth + RLS that guards the profile guards this page. It is NOT reachable from
-// the client portal, public booking, receipts, email, or SMS.
-//
-// Renders the two clinical record kinds as clearly-separate, dated sections with
-// full attribution, area tags, and revision/superseded markers, in a layout
-// optimised for print. No mutations; read-only.
-
+import { displayArea } from "@/lib/sessions/display-area";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { getClientById } from "@/lib/supabase/queries";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { getClinicalNotesForExport } from "@/lib/clinical-notes/queries";
 import type { ClinicalNoteKind, ClinicalNoteWithAuthor } from "@/lib/types/database";
 import { PrintButton } from "./print-button";
@@ -66,14 +59,14 @@ export default async function ClinicalNotesPrintPage({
     <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-6 print:px-0 print:py-0">
       <header className="flex items-start justify-between gap-4 border-b border-neutral-300 pb-4 print:border-black">
         <div className="flex flex-col gap-1">
-          <h1 className="min-w-0 [overflow-wrap:anywhere] text-lg font-semibold">Clinical notes: {client.name}</h1>
+          <h1 className="min-w-0 [overflow-wrap:anywhere] text-lg font-semibold">Clinical notes: {clientDisplayName(client)}</h1>
           <p className="text-xs text-neutral-500">
             {studio.name} · exported {formatDate(new Date().toISOString())}
           </p>
         </div>
         <div className="flex items-center gap-3 print:hidden">
           <Link
-            href={`/clients/${id}?tab=treatment`}
+            href={`/clients/${id}?tab=notes`}
             className="text-sm font-medium text-neutral-600 underline dark:text-neutral-300"
           >
             Back
@@ -111,7 +104,7 @@ export default async function ClinicalNotesPrintPage({
                   </p>
                   {kind === "skin_hair_analysis" && note.areas.length > 0 && (
                     <p className="mt-1 text-[11px] text-neutral-600 dark:text-neutral-400">
-                      Areas: {note.areas.join(", ")}
+                      Areas: {note.areas.map(displayArea).join(", ")}
                     </p>
                   )}
                 </li>

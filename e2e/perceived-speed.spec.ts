@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
+  seedE2eClientWithPreviousAreas,
   seedE2eDashboardClient,
   seedE2eStudio,
   seedE2eTodayAppointment,
@@ -299,6 +300,7 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
   const liveRegion = cta.locator('[role="status"]');
   await expect(liveRegion).toBeAttached();
   await expect(liveRegion).toHaveText("");
+  await expect(cta).toHaveAccessibleName("Notes");
 
   // On a phone the taller dashboard row can leave this control partly below the fold, and Playwright scrolls a partly hidden
   // control into view before it clicks, which reads as the control moving. Bring it fully into view first so the box measured
@@ -306,7 +308,10 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
   await cta.scrollIntoViewIfNeeded();
   const resting = await cta.boundingBox();
   expect(resting).not.toBeNull();
-  expect(resting!.height).toBeGreaterThanOrEqual(44);
+  // #2006: dashboard visit actions are 44px on a touch (coarse) pointer and 32px on a precise pointer; this
+  // viewport-only context has a fine pointer, so it measures the precise-pointer floor.
+  const finePointer = await page.evaluate(() => matchMedia("(pointer: fine)").matches);
+  expect(resting!.height).toBeGreaterThanOrEqual(finePointer ? 32 : 44);
 
   await cta.click();
 
@@ -326,8 +331,8 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
     // The request is described, never an outcome.
     await expect(liveRegion).toHaveText("Opening client…");
 
-    // Accessible name survives; the control neither moves nor resizes.
-    await expect(cta).toHaveAccessibleName(/consultation notes/i);
+    // Chromium exposes the same link name while the live region announces the pending request.
+    await expect(cta).toHaveAccessibleName("Notes");
     expect(await cta.boundingBox()).toEqual(resting);
 
     // The transition has not committed, so the URL has not moved.
@@ -340,8 +345,8 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
     const landed = new URL(page.url());
     expect(landed.pathname).toBe(`/clients/${client.clientId}`);
     // The requested tab is preserved — the acknowledgement changed no semantics.
-    // The consultation CTA links straight to ?tab=treatment.
-    expect(landed.searchParams.get("tab")).toBe("treatment");
+    // The consultation CTA links straight to ?tab=notes.
+    expect(landed.searchParams.get("tab")).toBe("notes");
     await expect(page.locator("[data-link-pending]")).toHaveCount(0);
     await expect(liveRegion).toHaveCount(0);
   });
@@ -850,8 +855,8 @@ test.describe("UI-01D Client Profile tabs — desktop", () => {
     const tabRow = page.getByRole("navigation", {
       name: "Client profile sections",
     });
-    const overview = tabRow.getByRole("button", { name: "Overview" });
-    const sessions = tabRow.getByRole("button", { name: "Sessions" });
+    const overview = tabRow.getByRole("tab", { name: "Overview" });
+    const sessions = tabRow.getByRole("tab", { name: "Sessions" });
     // `:scope >` — the tab bar's OWN region, and deliberately not any region
     // inside it.
     //
@@ -936,7 +941,7 @@ test.describe("UI-01D Client Profile tabs — desktop", () => {
 
     await test.step("a second, unheld tab change leaves nothing behind", async () => {
       await page.unrouteAll({ behavior: "wait" });
-      const personal = tabRow.getByRole("button", { name: "Notes", exact: true });
+      const personal = tabRow.getByRole("tab", { name: "Notes", exact: true });
       await personal.click();
       await expect(personal).toHaveAttribute("aria-current", "page", {
         timeout: T,
@@ -964,10 +969,8 @@ test.describe("UI-01D Client Profile tabs — desktop", () => {
 // WITH the min-height; that pairing is what components/ui/control-base.ts
 // documents, and removing either half turns these assertions red.
 //
-// Two viewports because the Client Profile has two navigation surfaces: the
-// back link renders at every width, and the Treatment Photos link is
-// `md:hidden`, i.e. it exists ONLY below 768px. A desktop-only run would never
-// see the control that motivated the ticket.
+// Measure the profile back link at desktop width and the photo session link
+// at 390px, where the gallery filters stack.
 
 /** Every UI-01E claim about one repaired control, measured in the layout engine. */
 async function provesTheTouchFloor(page: Page, control: Locator, label: string) {
@@ -1031,23 +1034,21 @@ test.describe("UI-01E navigation touch floor — desktop", () => {
 test.describe("UI-01E navigation touch floor — 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("the mobile Treatment Photos link meets 44x44 and still navigates", async ({
+  test("the mobile Show all sessions link meets 44x44 and clears the photo session filter", async ({
     page,
   }) => {
     const seed = await seedE2eStudio();
-    const client = await seedE2eDashboardClient(seed, { label: "Touch Floor Mobile" });
+    const { clientId, previousSessionId } = await seedE2eClientWithPreviousAreas(seed);
     await loginAsOwner(page, seed);
-    await page.goto(`/clients/${client.clientId}?tab=photos`);
+    const destination = `/clients/${clientId}?tab=photos`;
+    await page.goto(`${destination}&photo_session=${previousSessionId}`);
 
-    // The link now lives on the Photos tab (the bar no longer hosts it).
-    const photos = page.getByRole("link", { name: "Open treatment photos" });
-    await provesTheTouchFloor(page, photos, "treatment photos");
+    const photos = page.getByRole("link", { name: "Show all sessions" });
+    await provesTheTouchFloor(page, photos, "show all sessions");
 
     await photos.click();
-    await expect(page).toHaveURL(
-      new RegExp(`/clients/${client.clientId}/images$`),
-      { timeout: T },
-    );
+    await expect(page).toHaveURL((url) => `${url.pathname}${url.search}` === destination, { timeout: T });
+    await expect(photos).toHaveCount(0);
   });
 });
 

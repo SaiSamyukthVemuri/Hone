@@ -6,7 +6,6 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAdmin } from "@/lib/admin";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { deliverWelcomeEmail } from "@/lib/email/send-welcome";
-// (welcome email is one truthful invitation; no account-variant)
 import { logAdminAction } from "@/lib/audit/admin-actions";
 
 import type { WelcomeEmailResult } from "@/lib/email/send-welcome";
@@ -18,11 +17,6 @@ export type ResendWelcomeResult = {
   error?: string;
 };
 
-// Operator-only "Resend welcome email" for a studio. Re-checks isAdmin (the
-// real gate; defense-in-depth over the /admin layout), then reuses the same
-// deliverWelcomeEmail path as studio creation, which also re-stamps the send
-// outcome on studio_onboarding. Never mints an auth user or touches
-// practitioners. Best-effort; surfaces the send outcome to the operator.
 export async function resendWelcomeEmailAction(
   studioId: string,
 ): Promise<ResendWelcomeResult> {
@@ -30,7 +24,7 @@ export async function resendWelcomeEmailAction(
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user || !isAdmin(user.email)) {
+  if (!user || !isAdmin(user)) {
     await logAdminAction({
       actorUserId: user?.id ?? null,
       actorEmail: user?.email ?? null,
@@ -52,7 +46,6 @@ export async function resendWelcomeEmailAction(
     return { ok: false, error: "Studio not found." };
   }
 
-  // One truthful invitation email (no account-variant inference).
   const status = await deliverWelcomeEmail(admin, {
     studioId: studio.id,
     ownerDisplayName: null,

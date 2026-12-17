@@ -12,11 +12,6 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { ClientsView, type ClientsViewProps } from "./clients-view";
 import { loadFinderState } from "./finder-data";
 
-// ===========================================================================
-// The Clients tab of Statements: every client with a visit in the month, and Find a client. Owner-only, READ-ONLY.
-// ===========================================================================
-// No write, no Stripe, no mail, no service-role client, no migration. Viewing never charges and never messages a client.
-// THE GATE IS ON THE PAGE, before any read; every loader repeats it as its own first statement. FINANCIAL TRUTH IS NEVER CACHED.
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Statements: Clients" };

@@ -63,7 +63,6 @@ async function readPeopleInvited(db: SupabaseClient, studioId: string, since: st
   } catch { return null; }
 }
 
-/** Invoker-only reads. Identity comes from the page's session, never a query string. No prospect contacts or invitation credentials are read. */
 export async function loadWaitlistAnalytics(
   practitioner: { role: string }, studio: { id: string; timezone: string }, raw: RawParams, now: Date,
   suppliedClient?: SupabaseClient,

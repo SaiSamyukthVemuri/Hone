@@ -1,32 +1,3 @@
-// CLIENTS DIRECTORY: LAST VISIT, behind ONE function (OPS R2, Insurance
-// CLIENTS-LAST-VISIT).
-//
-// DEFINITION: the LATER of
-//   (a) the newest session with deleted_at IS NULL, record_status <> 'void' and
-//       started_at <= now, and
-//   (b) the newest appointment with status = 'completed' and starts_at <= now.
-// Cancelled, no-show and still-confirmed past appointments never count. A draft or
-// empty session counts (a draft is a charting state, not evidence that no
-// treatment occurred). Both sources are needed: a walk-in or legacy session has no
-// appointment, and a completed appointment with no chart is a visit whose record
-// is missing.
-//
-// To change the definition, replace `readLastVisits` and keep its signature;
-// nothing else in the directory changes.
-//
-// BATCHED FOR THE VISIBLE PAGE, AND BOUNDED (Insurance K4): the page's client ids
-// only (no per-row query), in two windows. Phase 1 reads the last RECENT_WINDOW_DAYS
-// for the whole page, so an active client's several hundred old sessions are never
-// scanned; a client with a hit there is final, because the newest visit is in the
-// window. Phase 2 reads OLDER history only for the page's clients that had no hit,
-// who are by definition the inactive ones. Each phase is capped at MAX_BLOCKS blocks
-// of BLOCK rows per source, so the worst case is 4 x MAX_BLOCKS requests, and a cap
-// overflow is reported as unavailable, never as a partial answer. Every ordered read
-// ends with an id tie-break so offset paging cannot skip or repeat a row (K2).
-// It is displayed, never filtered or sorted on. No clinical content is selected:
-// only a client id and a timestamp. A failed read is `{ ok: false }`, shown as
-// "Unavailable", never as "no visit".
-
 export const LAST_VISIT_DEFINITION =
   "the later of the newest live non-void session start and the newest completed appointment start, both not in the future";
 
@@ -50,7 +21,6 @@ export const RECENT_WINDOW_DAYS = 365;
 
 export type LastVisitResult = { ok: true; value: Map<string, string> } | { ok: false };
 
-/** Latest timestamp per client from one source, or null when its read failed or exceeded the bound. */
 async function newestPerClient(
   page: (from: number, to: number) => PromiseLike<{ data: Row[] | null; error: unknown }>,
   timeColumn: string,
@@ -67,13 +37,11 @@ async function newestPerClient(
     }
     if (rows.length < BLOCK) return out;
   }
-  // More rows than the bound: never report a partial answer as the truth.
   return null;
 }
 
 type Window = { from: string | null; before: string | null };
 
-/** The later of the two sources, per client, inside one window; null when either read failed or overflowed. */
 async function newestInWindow(
   supabase: LastVisitSupabase,
   studioId: string,
@@ -117,8 +85,6 @@ async function newestInWindow(
       maxBlocks,
     ),
   ]);
-  // Either source failing makes the whole answer unavailable: the later of the
-  // two cannot be known from one.
   if (sessions === null || appointments === null) return null;
   const out = new Map<string, string>();
   for (const m of [sessions, appointments]) {
@@ -151,13 +117,6 @@ export async function readLastVisits(
   return { ok: true, value: recent };
 }
 
-// WHOLE-STUDIO READ, for the last-visit SORT and FILTER only (they decide the set or its order, so they
-// need every client, not one page). Same definition, same two sources, no client-id list (a studio-sized
-// `in (...)` is not safe in a URL). It reads only a client id and a timestamp. The bound is explicit and
-// larger than the page read's: WHOLE_MAX_BLOCKS blocks of BLOCK rows per source, so 30,000 rows each. A studio
-// past it gets `{ ok: false }` (the sort and filter say "unavailable"), never a partial answer that would
-// call someone unseen because their newest visit was beyond the cap. No migration: if a studio ever
-// outgrows this, the replacement is a database aggregate behind this same signature.
 export const WHOLE_MAX_BLOCKS = 30;
 
 export async function readAllLastVisits(
@@ -169,10 +128,6 @@ export async function readAllLastVisits(
   return all === null ? { ok: false } : { ok: true, value: all };
 }
 
-/**
- * A date in the STUDIO's timezone, formatted on the server so it is never blank
- * before hydration and never differs by the viewer's device (Insurance K3).
- */
 export function formatStudioDate(iso: string, timeZone: string): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "";
@@ -184,8 +139,6 @@ export function formatStudioDate(iso: string, timeZone: string): string {
   }
 }
 
-/** A date and time in the STUDIO's timezone, server-rendered: the next-appointment cell, so both
- *  clocks on a row are the studio's (Insurance M4). The en-US format stays for now. */
 export function formatStudioDateTime(iso: string, timeZone: string): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return "";

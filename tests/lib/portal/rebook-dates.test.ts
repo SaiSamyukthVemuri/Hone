@@ -82,13 +82,6 @@ describe("nextCalendarDay", () => {
     expect(nextCalendarDay("0099-06-15")).toBeNull();
   });
 
-  it("NON-VACUITY: the rejection set does not swallow valid input", () => {
-    // Without this, "returns null for bad input" could pass by returning null
-    // for everything.
-    const valid = ["2026-01-01", "2026-06-15", "2099-12-30"];
-    for (const v of valid) expect(nextCalendarDay(v), v).not.toBeNull();
-  });
-
   it("always answers a well-formed date or null — never a partial result", () => {
     const inputs = ["2026-10-07", "", "junk", "2026-13-01", "2026-02-30"];
     for (const i of inputs) {

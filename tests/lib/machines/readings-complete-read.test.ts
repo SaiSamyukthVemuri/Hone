@@ -504,14 +504,4 @@ describe("the page loop cannot come back", () => {
     );
   });
 
-  it("and the pagination constants are gone with it", () => {
-    // Left exported, they read as a supported knob and invite a caller to
-    // page again somewhere else.
-    const src = readFileSync(
-      nodePath.resolve(__dirname, "../../..", "lib/machines/machine-queries.ts"),
-      "utf8",
-    );
-    expect(src).not.toContain("BLOCK_READING_PAGE_SIZE");
-    expect(src).not.toContain("BLOCK_READING_MAX_PAGES");
-  });
 });

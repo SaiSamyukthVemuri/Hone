@@ -28,7 +28,6 @@ async function writeRules(
         error: "Only the studio owner can change cancellation fees.",
       };
     const db = await createClient();
-    // Session/RLS transport. The RPC independently verifies the owner, exact revision and current policy.
     const { data, error } = await db.rpc(command, {
       ...args,
       p_studio_id: studio.id,

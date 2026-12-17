@@ -1,8 +1,5 @@
 import type { CalendarPractitionerIdentity } from "@/lib/calendar/practitioner-identity";
 
-// The practitioner colour swatch + name shown on a team-calendar appointment
-// card (HON-48). The swatch is aria-hidden: the printed name carries the
-// meaning, the colour only speeds up scanning.
 export function PractitionerTag({
   identity,
   className = "",

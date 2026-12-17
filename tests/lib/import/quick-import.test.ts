@@ -20,23 +20,16 @@ import {
   validSourceType,
   type ExistingClient,
 } from "@/lib/import/quick-import";
-
-// PR #257: Quick Import V1 — pure pipeline tests. Heavy here because this is
-// where parsing/normalization/grouping/dedup/mapping safety lives; the action
-// + e2e prove the owner gate and the real writes.
-
 describe("delimited parsing", () => {
   it("detects TSV (spreadsheet paste) vs CSV", () => {
     expect(detectDelimiter("a\tb\tc\n1\t2\t3")).toBe("\t");
     expect(detectDelimiter("a,b,c\n1,2,3")).toBe(",");
   });
-
   it("parses the template CSV header + row", () => {
     const grid = parseDelimited(templateText());
     expect(grid[0][0]).toBe("client_name");
     expect(grid[1][0]).toBe("Maya Rodriguez");
   });
-
   it("parses TSV pasted from a spreadsheet", () => {
     const grid = parseDelimited("client_name\temail\nMaya R\tmaya@x.com");
     expect(grid).toEqual([
@@ -44,20 +37,17 @@ describe("delimited parsing", () => {
       ["Maya R", "maya@x.com"],
     ]);
   });
-
   it("handles quoted commas and quoted line breaks", () => {
     const grid = parseDelimited(
       'client_name,address\n"Maya, R","1 King St\nSuite 2"',
     );
     expect(grid[1]).toEqual(["Maya, R", "1 King St\nSuite 2"]);
   });
-
   it("handles escaped quotes and skips blank rows", () => {
     const grid = parseDelimited('client_name\n"Maya ""M"" R"\n\n   \nJordan');
     expect(grid).toEqual([["client_name"], ['Maya "M" R'], ["Jordan"]]);
   });
 });
-
 describe("header aliases + unknown columns", () => {
   it("maps common aliases case-insensitively", () => {
     expect(canonicalForHeader("Full Name")).toBe("client_name");
@@ -70,13 +60,11 @@ describe("header aliases + unknown columns", () => {
     expect(canonicalForHeader("notes")).toBe("general_notes");
     expect(canonicalForHeader("history")).toBe("imported_note");
   });
-
   it("ignores unknown columns safely (reported, not imported)", () => {
     const r = parseImportText("client_name,favourite_colour\nMaya,Blue");
     expect(r.ignoredColumns).toContain("favourite_colour");
     expect(r.rows[0].fields).toEqual({ client_name: "Maya" });
   });
-
   it("caps the import row count", () => {
     const lines = ["client_name"];
     for (let i = 0; i < IMPORT_ROW_CAP + 50; i++) lines.push(`Client ${i}`);
@@ -86,21 +74,18 @@ describe("header aliases + unknown columns", () => {
     expect(r.totalDataRows).toBe(IMPORT_ROW_CAP + 50);
   });
 });
-
 describe("value normalization", () => {
   it("normalizes email + phone for matching", () => {
     expect(normalizeEmail("  Maya@Example.COM ")).toBe("maya@example.com");
     expect(normalizePhone("(555) 010-0199")).toBe("5550100199");
   });
-
   it("parses unambiguous dates and leaves ambiguous ones null", () => {
     expect(parseDateLoose("2024-11-02")).toBe("2024-11-02");
-    expect(parseDateLoose("25/12/2024")).toBe("2024-12-25"); // day>12 => D/M/Y
-    expect(parseDateLoose("12/25/2024")).toBe("2024-12-25"); // day>12 => M/D/Y
-    expect(parseDateLoose("03/04/2024")).toBeNull(); // ambiguous
+    expect(parseDateLoose("25/12/2024")).toBe("2024-12-25");
+    expect(parseDateLoose("12/25/2024")).toBe("2024-12-25");
+    expect(parseDateLoose("03/04/2024")).toBeNull();
     expect(parseDateLoose("last spring")).toBeNull();
   });
-
   it("parses aftercare booleans confidently, else null", () => {
     expect(parseBooleanLoose("yes")).toBe(true);
     expect(parseBooleanLoose("x")).toBe(true);
@@ -108,14 +93,12 @@ describe("value normalization", () => {
     expect(parseBooleanLoose("maybe")).toBeNull();
     expect(parseBooleanLoose("")).toBeNull();
   });
-
   it("coerces unknown source_type to 'other'", () => {
     expect(validSourceType("Jane")).toBe("jane");
     expect(validSourceType("paper card")).toBe("paper_card");
     expect(validSourceType("magic")).toBe("other");
   });
 });
-
 describe("row validation", () => {
   it("treats a row with no usable name as an error (not importable)", () => {
     const r = parseImportText("client_name,email\n,nobody@x.com\nMaya,maya@x.com");
@@ -123,14 +106,12 @@ describe("row validation", () => {
     expect(errorRows).toHaveLength(1);
     expect(groups).toHaveLength(1);
   });
-
   it("builds a full name from first_name/last_name when client_name is absent", () => {
     const r = parseImportText("first_name,last_name\nMaya,Rodriguez");
     const { groups } = groupRows(r.rows);
     expect(groups[0].fullName).toBe("Maya Rodriguez");
   });
 });
-
 describe("within-file grouping", () => {
   it("groups multiple treatment-area rows for the same client into ONE client", () => {
     const text =
@@ -144,21 +125,18 @@ describe("within-file grouping", () => {
     expect(groups[0].rows).toHaveLength(3);
     expect(groups[0].treatmentAreas.sort()).toEqual(["Chin", "Neck", "Upper lip"]);
   });
-
   it("groups paper-card rows by name when there is no conflicting contact info", () => {
     const text =
       "client_name,treatment_area\nJordan L,Upper lip\nJordan L,Chin";
     const { groups } = groupRows(parseImportText(text).rows);
     expect(groups).toHaveLength(1);
   });
-
   it("does NOT group same-name rows with conflicting email (no false merge)", () => {
     const text =
       "client_name,email\nAlex P,alex1@x.com\nAlex P,alex2@x.com";
     const { groups } = groupRows(parseImportText(text).rows);
     expect(groups).toHaveLength(2);
   });
-
   it("does NOT group same-name rows with conflicting DOB", () => {
     const text =
       "client_name,date_of_birth\nAlex P,1990-01-01\nAlex P,1991-02-02";
@@ -166,7 +144,6 @@ describe("within-file grouping", () => {
     expect(groups).toHaveLength(2);
   });
 });
-
 describe("existing-client duplicate detection (create-only, never overwrite)", () => {
   const existing: ExistingClient[] = [
     { id: "c-email", name: "Maya R", email: "maya@x.com", phone: null, date_of_birth: null },
@@ -174,45 +151,37 @@ describe("existing-client duplicate detection (create-only, never overwrite)", (
     { id: "c-namedob", name: "Alex P", email: null, phone: null, date_of_birth: "1990-01-01" },
     { id: "c-nameonly", name: "Sam T", email: null, phone: null, date_of_birth: null },
   ];
-
   function planFor(text: string) {
     return buildImportPlan(parseImportText(text), existing);
   }
-
   it("skips a confident email duplicate by default", () => {
     const plan = planFor("client_name,email\nMaya R,MAYA@x.com");
     expect(plan.groups[0].action).toBe("skip_duplicate");
     expect(plan.groups[0].duplicateOf?.id).toBe("c-email");
     expect(plan.duplicateGroups).toBe(1);
   });
-
   it("skips a confident phone duplicate by default", () => {
     const plan = planFor("client_name,phone\nJordan L,(555) 010-0\n");
-    // phone normalizes to 5550100 — matches c-phone 555-0100
     expect(plan.groups[0].action).toBe("skip_duplicate");
     expect(plan.groups[0].duplicateOf?.reason).toMatch(/phone/i);
   });
-
   it("skips a confident name+DOB duplicate by default", () => {
     const plan = planFor("client_name,date_of_birth\nAlex P,1990-01-01");
     expect(plan.groups[0].action).toBe("skip_duplicate");
     expect(plan.groups[0].duplicateOf?.reason).toMatch(/date of birth/i);
   });
-
   it("WARNS (does not skip, does not merge) on a name-only match", () => {
     const plan = planFor("client_name,treatment_area\nSam T,Chin");
     expect(plan.groups[0].action).toBe("warning");
     expect(plan.groups[0].duplicateOf?.id).toBe("c-nameonly");
     expect(plan.groups[0].warnings.join(" ")).toMatch(/possible existing client/i);
   });
-
   it("creates a brand-new client when there is no match", () => {
     const plan = planFor("client_name,email\nNew Person,new@x.com");
     expect(plan.groups[0].action).toBe("create");
     expect(plan.groups[0].duplicateOf).toBeNull();
   });
 });
-
 describe("imported_treatment_memories mapping", () => {
   it("maps treatment-memory fields into the insert shape", () => {
     const r = parseImportText(
@@ -231,19 +200,16 @@ describe("imported_treatment_memories mapping", () => {
     expect(mem!.source_row_number).toBe(1);
     expect(mem!.source_type).toBe("paper_card");
   });
-
   it("preserves an unparseable visit date as occurred_on_text (warning, not fatal)", () => {
     const r = parseImportText("client_name,treatment_area,last_visit_date\nMaya R,Chin,last spring");
     const mem = toMemoryInsertFields(r.rows[0], "other");
     expect(mem!.occurred_on).toBeNull();
     expect(mem!.occurred_on_text).toBe("last spring");
   });
-
   it("returns null for a client-only row (no memory created)", () => {
     const r = parseImportText("client_name,email\nMaya R,maya@x.com");
     expect(toMemoryInsertFields(r.rows[0], "other")).toBeNull();
   });
-
   it("maps client fields to safe columns (general_notes -> notes; no normalized_email)", () => {
     const { groups } = groupRows(
       parseImportText(
@@ -261,7 +227,6 @@ describe("imported_treatment_memories mapping", () => {
     expect(Object.keys(c)).not.toContain("id");
   });
 });
-
 describe("client identity key is the single source of truth for matching", () => {
   it("prioritizes email > phone > name+DOB > name", () => {
     expect(
@@ -277,7 +242,6 @@ describe("client identity key is the single source of truth for matching", () =>
       clientIdentityKey({ email: "", phone: "", name: "maya", dateOfBirth: null }),
     ).toBe("name:maya");
   });
-
   it("recomputing the key from a group's stored identity matches its group key (the confirm-match invariant)", () => {
     const text =
       "client_name,email,phone,date_of_birth,treatment_area\n" +
@@ -296,7 +260,6 @@ describe("client identity key is the single source of truth for matching", () =>
       expect(recomputed).toBe(g.key);
     }
   });
-
   it("warns when different names share one contact detail (shared-landline guard)", () => {
     const { groups } = groupRows(
       parseImportText("client_name,phone\nCat A,555-1234\nDog B,(555) 1234").rows,
@@ -305,7 +268,6 @@ describe("client identity key is the single source of truth for matching", () =>
     expect(groups[0].warnings.join(" ")).toMatch(/different names share/i);
   });
 });
-
 describe("safe wording in the pure module", () => {
   it("uses no clinical-advice or false-assurance wording", () => {
     const SRC = readFileSync(

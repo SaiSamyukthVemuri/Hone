@@ -11,8 +11,6 @@ function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
 
-// The full migration chain, used to prove no file after 0087 re-creates a
-// broad policy on the hardened tables.
 const CHAIN = readdirSync(join(process.cwd(), "supabase/migrations"))
   .filter((f) => f.endsWith(".sql"))
   .sort()
@@ -29,11 +27,8 @@ const NO_DELETE_TABLES = [
   "treatment_goals",
   "client_personal_notes",
 ];
-// NOTE: this list asserts what migration 0087 *itself* kept. electrolysis_entries
-// and laser_entries were later HARDENED by migration 0115 (their delete policy
-// dropped + grant revoked) once passes became soft-delete-only (0114/PR #391),
-// so in the FINAL DB state those two are NOT member-deletable. The final posture
-// is proven in tests/db/clinical-delete-posture.db.test.ts + the 0115 test.
+// Constraint: this is 0087's own posture. 0115 later made electrolysis_entries and laser_entries non-deletable;
+// the final posture is proved in tests/db/clinical-delete-posture.db.test.ts and the 0115 test.
 const DELETE_KEPT_TABLES = [
   "electrolysis_entries",
   "laser_entries",
@@ -56,8 +51,6 @@ describe("chain invariants after 0087", () => {
 
 describe("app compatibility", () => {
   it("no app code hard-deletes the no-delete tables", () => {
-    // Each from("<table>") call followed by .delete() within a few
-    // lines would break under the new policies; prove none exist.
     for (const t of NO_DELETE_TABLES) {
       const out = execSync(
         `grep -rn 'from("${t}")' app lib --include='*.ts' --include='*.tsx' | grep -v test || true`,
@@ -72,21 +65,11 @@ describe("app compatibility", () => {
     }
   });
 
-  // L18 Phase 2 STRENGTHENED this case. The block-creation cleanup used to be a
-  // compensating soft delete, run by the application after the entry write
-  // failed but the block had already committed. `create_block_with_entry`
-  // (migration 0166) now owns both writes in one transaction, so there is
-  // nothing left to compensate for and the cleanup is gone entirely. What 0087
-  // actually protects — no hard DELETE of a clinical block, ever — is asserted
-  // more strongly than before: not "the cleanup uses update", but "no runtime
-  // code issues row DML against session_blocks at all".
   it("the block-creation cleanup is gone: the write is atomic, and nothing hard-deletes a block", () => {
     const src = read(
       "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts",
     );
     expect(src).not.toMatch(/from\("session_blocks"\)\s*\n?\s*\.delete\(\)/);
-    // No compensating cleanup remains, because the failure it compensated for
-    // can no longer produce a committed block.
     expect(src).not.toMatch(/Cleanup: retire the just-created block/);
     expect(src).toMatch(/create_block_with_entry/);
   });

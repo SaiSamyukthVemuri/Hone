@@ -13,7 +13,7 @@ import { scrubBreadcrumb, scrubErrorEvent, scrubTransactionEvent } from "@/lib/o
 
 const MEMBER = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
 const QUERY = `practitioner=${MEMBER}&period=custom&from=2026-01-05&to=2026-02-17&compare=last_year&series=visits`;
-const ROUTES = ["/financials/analytics", "/financials/analytics/print", "/financials/analytics/export.csv"] as const;
+const ROUTES = ["/financials/analytics", "/financials/analytics/print", "/financials/analytics/export.csv", "/financials/analytics/sources", "/financials/analytics/sources/export.csv"] as const;
 const ORIGIN = "https://app.example.test";
 const URLS = ROUTES.map((r) => `${ORIGIN}${r}?${QUERY}`);
 

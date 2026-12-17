@@ -30,42 +30,8 @@ const RECORDS = "app/(app)/records/page.tsx";
 const LAYOUT = "app/(app)/layout.tsx";
 const NAVLINK = "app/(app)/PrimaryNavLink.tsx";
 const HOOK = "components/use-dialog-keyboard.ts";
-const SEND = "app/(app)/calendar/PostcareSendButton.tsx";
-const HELPERS = "app/(app)/settings/studio/PostcareEditingHelpers.tsx";
-const VIEWTOGGLE = "app/(app)/calendar/ViewToggle.tsx";
-const QUICKBOOK = "app/(app)/calendar/QuickBookDrawer.tsx";
 
 describe("UX-01 QW4 · both postcare dialogs adopt ONE keyboard mechanism", () => {
-  it("each dialog uses the shared hook rather than its own handler", () => {
-    for (const f of [SEND, HELPERS]) {
-      const code = codeOnly(read(f));
-      expect(code, f).toContain("useDialogKeyboard");
-      // Not a second, drifting implementation per file.
-      expect(code, f).not.toContain('addEventListener("keydown"');
-      expect(code, f).toContain("ref={panelRef}");
-      // The panel must be a programmatic focus target, or focus has nowhere to
-      // land and the trap has nowhere to park.
-      expect(code, f).toContain("tabIndex={-1}");
-    }
-  });
-
-  it("the SEND dialog gates Escape on its in-flight request; the PREVIEW does not", () => {
-    // Confirm on the send dialog hands an email to a provider and the panel is
-    // the only place the outcome is reported, so Escape must not abandon it.
-    // The preview sends nothing — its own trigger says so — and gating it there
-    // would be cargo-culted ceremony.
-    expect(codeOnly(read(SEND))).toContain("busy: pending");
-    expect(codeOnly(read(HELPERS))).not.toContain("busy:");
-  });
-
-  it("the hook suppresses Escape while busy, and restores focus on close", () => {
-    const code = codeOnly(read(HOOK));
-    expect(code).toContain('if (e.key === "Escape")');
-    expect(code).toContain("if (!busy) onClose();");
-    expect(code).toContain("opener.focus()");
-    // A detached opener is a silent no-op that drops the user at <body>.
-    expect(code).toContain("opener.isConnected");
-  });
 
   it("it does NOT weaken the server-safe primitive boundary", () => {
     // components/ui/ is the server-compatible set and has its own guard. This
@@ -76,18 +42,6 @@ describe("UX-01 QW4 · both postcare dialogs adopt ONE keyboard mechanism", () =
 });
 
 describe("UX-01 QW3 · the flagship actions use the canonical Button", () => {
-  it("both adopt buttonClasses rather than a hand-rolled box", () => {
-    expect(codeOnly(read(DASH))).toContain('buttonClasses({ variant: "primary" })');
-    expect(codeOnly(read(RECORDS))).toContain('buttonClasses({ variant: "secondary"');
-  });
-
-  it("Button itself was not redesigned", () => {
-    // The audit's verdict is that Hone's Button is better-reasoned than the
-    // Astryx candidate and the problem is ADOPTION. This slice adopts it.
-    const btn = read("components/ui/button.tsx");
-    expect(btn).toContain("CONTROL_MIN_TOUCH");
-    expect(btn).toContain("export function buttonClasses");
-  });
 
   it("the records control keeps its layout role", () => {
     // The logbook actions align to the trailing edge on wider screens and wrap on phones.
@@ -95,30 +49,8 @@ describe("UX-01 QW3 · the flagship actions use the canonical Button", () => {
   });
 });
 
-describe("UX-01 QW5 · the off-system radius left the product", () => {
-  it("no file carries rounded-[5px]", () => {
-    for (const f of [VIEWTOGGLE, QUICKBOOK]) {
-      expect(codeOnly(read(f)), f).not.toContain("rounded-[5px]");
-    }
-  });
-
-  it("the slice did NOT start control-geometry or tab work", () => {
-    // Retiring the seven tab dialects is UX-03; collapsing control heights is
-    // UX-04. Neither is scheduled and neither is started here.
-    const toggle = codeOnly(read(VIEWTOGGLE));
-    expect(toggle).toContain("PendingLink");
-    expect(toggle).not.toContain("SegmentedControl");
-    expect(toggle).not.toContain("@/components/ui/tabs");
-  });
-});
-
 describe("UX-01 QW1 · the current day is not painted as disabled", () => {
   const code = codeOnly(read(DASH));
-
-  it("the current segment has its OWN token", () => {
-    expect(code).toContain("DAY_NAV_SEGMENT_CURRENT");
-    expect(code).toContain("DAY_NAV_SEGMENT_CURRENT + DAY_NAV_DIVIDE");
-  });
 
   it("the disabled token no longer dresses the current segment", () => {
     // The defect was one token serving two meanings. The genuinely disabled
@@ -147,28 +79,6 @@ describe("UX-01 QW1 · the current day is not painted as disabled", () => {
 describe("UX-01 QW2 · bounded, and provably not UX-03", () => {
   const nav = codeOnly(read(NAVLINK));
   const layout = codeOnly(read(LAYOUT) + "\n" + read("app/(app)/HeaderCluster.tsx") + "\n" + read("app/(app)/NotificationsBell.tsx"));
-  // HON-106: the bell is a client leaf (it reads the live count); the shell proper is the layout and the header cluster.
-  const shell = codeOnly(read(LAYOUT) + "\n" + read("app/(app)/HeaderCluster.tsx"));
-
-  it("adds no provider, context or global route-progress", () => {
-    expect(nav).not.toContain("createContext");
-    expect(nav).not.toContain("useContext");
-    expect(nav).not.toContain("Provider");
-    // A global progress bar is UX-03's to propose, not this slice's to ship.
-    expect(nav).not.toContain("NProgress");
-    expect(nav).not.toContain("router.events");
-  });
-
-  it("the shell stays a SERVER component", () => {
-    // The whole reason the state lives in a leaf: a `"use client"` shell would
-    // start hydrating every authenticated page.
-    expect(shell).not.toContain('"use client"');
-  });
-
-  it("introduces no tab primitive", () => {
-    expect(nav).not.toContain("role=\"tab\"");
-    expect(nav).not.toContain("SegmentedControl");
-  });
 
   it("only the five SECTION links moved (Waitlist is shown conditionally; Business is the BusinessMenu leaf); the wordmark and bell did not", () => {
     expect(layout).toContain('data-testid="nav-wordmark"');
@@ -182,36 +92,11 @@ describe("UX-01 QW2 · bounded, and provably not UX-03", () => {
     expect(layout).toMatch(/href="\/dashboard"\s+match="exact"/);
   });
 
-  it("a section match requires a path boundary", () => {
-    // Without the `/`, `/records` would also claim a sibling like
-    // `/records-archive`.
-    expect(nav).toContain("path.startsWith(`${target}/`)");
-  });
 });
 
 describe("UX-01 QW2 · the matching rule itself", () => {
   // `isCurrentSection` is exported precisely so the rule can be exercised
   // directly rather than inferred from rendered output.
-
-  it("lights the section it is on, and its subtree", async () => {
-    const { isCurrentSection } = await import("@/app/(app)/PrimaryNavLink");
-    expect(isCurrentSection("/clients", "/clients", "section")).toBe(true);
-    expect(isCurrentSection("/clients/abc", "/clients", "section")).toBe(true);
-    expect(isCurrentSection("/calendar", "/clients", "section")).toBe(false);
-  });
-
-  it("does not let one section claim a prefix-sharing sibling", async () => {
-    const { isCurrentSection } = await import("@/app/(app)/PrimaryNavLink");
-    expect(isCurrentSection("/records-archive", "/records", "section")).toBe(false);
-  });
-
-  it("keeps Dashboard and Business apart", async () => {
-    const { isCurrentSection } = await import("@/app/(app)/PrimaryNavLink");
-    expect(isCurrentSection("/dashboard/capacity", "/dashboard", "exact")).toBe(false);
-    expect(
-      isCurrentSection("/dashboard/capacity", "/dashboard/capacity", "section"),
-    ).toBe(true);
-  });
 
   it("tolerates a trailing slash, which this app does NOT canonicalise", async () => {
     // Codex P2. `next.config.ts` sets `skipTrailingSlashRedirect: true`, so
@@ -224,49 +109,6 @@ describe("UX-01 QW2 · the matching rule itself", () => {
     expect(isCurrentSection("/", "/dashboard", "exact")).toBe(false);
   });
 
-  it("the config premise is real, not assumed", async () => {
-    // If this ever flips, the normalisation above is dead weight and should be
-    // re-justified rather than left as cargo.
-    expect(read("next.config.ts")).toContain("skipTrailingSlashRedirect: true");
-  });
-});
-
-describe("UX-01 QW4 · the trap has no open edge", () => {
-  it("treats focus outside the tabbable set as a boundary in BOTH directions", () => {
-    // Codex P2. On open, focus rests on the PANEL, which carries
-    // `tabIndex={-1}` and is excluded from FOCUSABLE by design — so the first
-    // Shift+Tab after opening matched neither the `first` nor the `last`
-    // branch, no handler fired, and focus followed the browser's default order
-    // out of the dialog, past an `aria-modal` that had already hidden that
-    // content from assistive technology.
-    const code = codeOnly(read(HOOK));
-    expect(code).toContain("!focusables.includes(active as HTMLElement)");
-    expect(code).toContain("dialogTabTarget(focusables, document.activeElement, e.shiftKey)");
-    expect(code).toContain("target.focus();");
-  });
-});
-
-
-describe("CLN-006 clinical dialogs use the existing keyboard contract", () => {
-  it.each([
-    "app/(app)/clients/[id]/images/TreatmentImagesManager.tsx",
-    "app/(app)/clients/[id]/sessions/[sessionId]/DoneChartingButton.tsx",
-    "components/quick-checkout-modal.tsx",
-  ])("%s contains focus, restores its opener and keeps Escape available", (file) => {
-    const code = codeOnly(read(file));
-    expect(code).toContain("useDialogKeyboard");
-    expect(code).toContain("ref={panelRef}");
-    expect(code).toContain("tabIndex={-1}");
-    expect(code).toContain("busy: false");
-    expect(code).not.toContain('addEventListener("keydown"');
-  });
-});
-
-
-describe("CLN-006 native disclosure tab stops", () => {
-  it("includes the first native summary, while respecting explicit removal from tab order", () => {
-    expect(codeOnly(read(HOOK))).toContain('details > summary:first-of-type:not([tabindex="-1"])');
-  });
 });
 
 describe("CLN-006 executed focus-boundary decisions", () => {

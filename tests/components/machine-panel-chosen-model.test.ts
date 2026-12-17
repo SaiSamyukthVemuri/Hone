@@ -2,13 +2,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { StudioDevice } from "@/lib/machines/selection";
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { MachineFirstSetupPanel } = await import("@/components/machines/machine-first-setup-panel");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
 const RETIRED: StudioDevice = {
   deviceId: "unit-9", studioId: "studio-synthetic", profileId: "dectro-apilus:xcell-pur", profileVersion: 1,
@@ -17,7 +15,6 @@ const RETIRED: StudioDevice = {
 let host: HTMLElement | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); host = root = null; });
-
 function report(extra: Record<string, unknown>) {
   const spy = vi.fn();
   host = document.createElement("div");
@@ -28,7 +25,6 @@ function report(extra: Record<string, unknown>) {
   } as never)));
   return spy.mock.calls.map((c) => c[0] as string | null);
 }
-
 describe("the panel's reported machine for a retired unit", () => {
   it("a SAVED block (blockId present) reports the retired unit by name, as no longer available", () => {
     const calls = report({ blockId: "b1", savedDeviceId: "unit-9", savedModeKey: "multiplex" });

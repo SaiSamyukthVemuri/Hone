@@ -1,14 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { revalidatePath } from "next/cache";
-
-// A rollout command can fail two different ways. If it was REFUSED the database rolled back and "nothing changed" is true. If the call threw, timed out
-// or its answer never came back it may have COMMITTED, so the rollout may already be in the new state (possibly On for every studio), and the operator
-// must be told the result is UNKNOWN and to reload, never that nothing changed.
 const S = vi.hoisted(() => ({ next: { kind: "ok", value: "changed" } as { kind: string; value?: string } }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "11111111-1111-4111-8111-111111111111", email: "op@example.invalid" } } }) } }) }));
-vi.mock("@/lib/admin", () => ({ isAdmin: (e: string | null | undefined) => e === "op@example.invalid" }));
+vi.mock("@/lib/admin", () => ({ isAdmin: (u: { email?: string | null } | null | undefined) => u?.email === "op@example.invalid" }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("no real client"); } }));
 vi.mock("@/lib/rollouts/admin-commands", async (orig) => {
   const real = await orig<typeof import("@/lib/rollouts/admin-commands")>();
@@ -20,10 +16,8 @@ vi.mock("@/lib/rollouts/admin-commands", async (orig) => {
     logBlockedAttempt: vi.fn(async () => undefined),
   };
 });
-
 import { addPilotStudioAction, removePilotStudioAction, setRolloutModeAction } from "@/app/admin/rollouts/actions";
 import { addPilotStudio, removePilotStudio, setRolloutMode, type RolloutRpc } from "@/lib/rollouts/admin-commands";
-
 const realCommands = await vi.importActual<typeof import("@/lib/rollouts/admin-commands")>("@/lib/rollouts/admin-commands");
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 const STUDIO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -34,7 +28,6 @@ const ACTIONS: Array<[string, () => Promise<{ ok: boolean; message: string }>]> 
   ["remove pilot studio", () => removePilotStudioAction(form({ studioId: STUDIO }))],
 ];
 beforeEach(() => { S.next = { kind: "ok", value: "changed" }; vi.mocked(revalidatePath).mockClear(); });
-
 describe("the three actions tell UNKNOWN from REFUSED", () => {
   for (const [name, run] of ACTIONS) {
     it(`${name}: an UNKNOWN outcome says the result is unknown, to reload and check, and never 'Nothing changed'`, async () => {
@@ -64,7 +57,6 @@ describe("the three actions tell UNKNOWN from REFUSED", () => {
     });
   }
 });
-
 describe("the commands classify what came back", () => {
   const real = realCommands;
   const rpcOf = (r: () => Promise<{ data: unknown; error: { message?: string; code?: string } | null }>): RolloutRpc => () => r();
@@ -83,11 +75,29 @@ describe("the commands classify what came back", () => {
   ];
   for (const [label, rpc, kind] of cases) {
     it(`${label} is ${kind} for set, add and remove alike`, async () => {
-      for (const out of [await real.setRolloutMode("pilot", ACTOR, rpc), await real.addPilotStudio(STUDIO, ACTOR, rpc), await real.removePilotStudio(STUDIO, ACTOR, rpc)]) {
+      for (const out of [await real.setRolloutMode("charting_new_view_xcell", "pilot", ACTOR, rpc), await real.addPilotStudio("charting_new_view_xcell", STUDIO, ACTOR, rpc), await real.removePilotStudio("charting_new_view_xcell", STUDIO, ACTOR, rpc)]) {
         expect(out.kind).toBe(kind);
       }
     });
   }
+  it("each command sends the key it was given, with the same arguments the charting rollout always sent", async () => {
+    const seen: Array<[string, Record<string, unknown>]> = [];
+    const rpc: RolloutRpc = async (fn, args) => { seen.push([fn, args]); return { data: "changed", error: null }; };
+    for (const key of ["charting_new_view_xcell", "machine_switches"] as const) {
+      await real.setRolloutMode(key, "pilot", ACTOR, rpc);
+      await real.addPilotStudio(key, STUDIO, ACTOR, rpc);
+      await real.removePilotStudio(key, STUDIO, ACTOR, rpc);
+    }
+    const actor = { p_actor_user_id: ACTOR.userId, p_actor_email: ACTOR.email };
+    expect(seen).toEqual([
+      ["set_platform_rollout_mode", { p_key: "charting_new_view_xcell", p_mode: "pilot", ...actor }],
+      ["add_platform_rollout_studio", { p_key: "charting_new_view_xcell", p_studio: STUDIO, ...actor }],
+      ["remove_platform_rollout_studio", { p_key: "charting_new_view_xcell", p_studio: STUDIO, ...actor }],
+      ["set_platform_rollout_mode", { p_key: "machine_switches", p_mode: "pilot", ...actor }],
+      ["add_platform_rollout_studio", { p_key: "machine_switches", p_studio: STUDIO, ...actor }],
+      ["remove_platform_rollout_studio", { p_key: "machine_switches", p_studio: STUDIO, ...actor }],
+    ]);
+  });
   it("the mocked module is not the one under test (guard against testing the mock)", () => {
     expect(setRolloutMode).not.toBe(real.setRolloutMode);
     expect(addPilotStudio).not.toBe(real.addPilotStudio);

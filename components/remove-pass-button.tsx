@@ -2,12 +2,6 @@
 
 import { useState } from "react";
 
-// Migration 0114: "Remove pass" replaces the old bare ✕ hard-delete on a
-// treatment pass (electrolysis / laser entry). It asks for confirmation, lets
-// the practitioner record an optional reason, and posts to the server action,
-// which performs an AUDITED SOFT-DELETE (deleted_at/deleted_by/delete_reason).
-// Only the selected pass is voided; other passes, the area, the session, the
-// appointment, the client, and photos are untouched. The record is preserved.
 export function RemovePassButton({
   action,
   entryId,

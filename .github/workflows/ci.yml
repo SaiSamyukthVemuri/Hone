@@ -127,6 +127,18 @@ jobs:
       # step output that is not surfaced on the job resolves to an empty string
       # downstream, which would make the flag `--shard=N/` and fail the lane.
       browser_shard_total: ${{ steps.browser.outputs.browser_shard_total }}
+      # HON-73 post-merge proof: the most shards each mode can schedule, from
+      # browserShardTotal itself, so the proof's candidate list cannot drift from
+      # the shard matrix (Codex P2 on #1967: a hand-written list missed the 4th
+      # targeted shard a selection past 75 specs gets).
+      browser_extended_shards: ${{ steps.browser.outputs.browser_extended_shards }}
+      browser_targeted_shard_max: ${{ steps.browser.outputs.browser_targeted_shard_max }}
+      # Saturate-then-shard: the Playwright worker count every shard runs, and the
+      # runner size it was derived for (scripts/browser-groups.mjs). Surfaced here
+      # for the same reason as browser_shard_total: an unsurfaced step output
+      # resolves empty downstream, which would make the flag `--workers=`.
+      browser_workers: ${{ steps.browser.outputs.browser_workers }}
+      browser_runner_vcpus: ${{ steps.browser.outputs.browser_runner_vcpus }}
       browser_reason: ${{ steps.browser.outputs.browser_reason }}
     steps:
       - name: Checkout repository
@@ -225,7 +237,7 @@ jobs:
               // This job is gated on `browser_run || full_matrix_required`, so
               // reaching it with NO groups can only mean the second: the whole
               // suite, unselected. That is extended coverage by definition, and
-              // it must be treated as such -- 4 shards and the 35 min ceiling.
+              // it must be treated as such -- EXTENDED_SHARDS and the 35 min ceiling.
               // Before this line it fell through the targeted branch and ran the
               // entire suite split across the TARGETED shard count under the
               // TARGETED 19 min cap, which is strictly less time and fewer
@@ -234,34 +246,34 @@ jobs:
               const extended = r.extended || fullSuite;
               // Extended runs the whole suite, which is never fewer files than
               // shards. Targeted is capped at what it actually selected.
-              // A targeted selection past 75 specs gets a 4th shard (#1563,
-              // run 47455959776: 111 specs on three cut shard 1 at 19 min with
-              // zero failures). See browserShardTotal.
+              // Targeted is never more shards than extended. With two workers
+              // per runner both lanes run on EXTENDED_SHARDS (3) shards; the
+              // #1563 fourth targeted shard (run 47455959776: 111 specs on three
+              // cut shard 1 at 19 min at ONE worker) is replaced by the second
+              // worker and a targeted ceiling sized to the per-shard budget.
+              // See browserShardTotal.
               const shardTotal = m.browserShardTotal({ extended, specCount: specs ? specs.length : 0 });
               const out = [
                 `browser_run=${r.groups.length > 0}`,
                 `browser_extended=${extended}`,
                 `browser_specs=${specs ? specs.map(s => "e2e/" + s).join(" ") : ""}`,
-                // Extended coverage is split across two SEPARATE JOBS, so each
-                // shard gets its own runner and its own Supabase stack. That
-                // preserves the isolation the single-worker config protects.
+                // Extended coverage is split across SEPARATE JOBS, so each shard
+                // gets its own runner and its own Supabase stack. Inside a shard,
+                // BROWSER_WORKERS Playwright workers share that one stack: the
+                // specs scope every seeded row and mail read to their own run,
+                // and the few that change stack-global state are tagged
+                // @exclusive and run alone, in a single-worker pass on shard 1.
                 //
-                // TARGETED IS SPLIT TOO, AND IT WAS THE LANE THAT NEEDED IT.
-                // It ran every selected spec in ONE shard while extended - the
-                // lane with FEWER specs per shard - already had four. On a diff
-                // touching `booking` + `owner_admin` that is 36 specs in one
-                // job: measured at 680s, 745s and 761s of tests on identical
-                // work, against a 15 min budget that ~180s of setup eats into.
-                // One of those four runs passed. The workload was never the
-                // variable; the runner was.
-                //
-                // THREE, NOT TWO, AND THE SETUP COST IS WHY.
-                // Each shard pays the fixed cost again, and this file records
-                // that cost swinging 266s -> 508s between runners. Two shards
-                // put the worst case at 380s of tests plus 508s of setup =
-                // ~14m48s against a 15 min cap, which is not a margin. Three
-                // brings the test phase to ~254s and the worst case to ~12m42s.
-                // Still no ceiling moves: no OTHER lane pays for this one.
+                // SATURATE A RUNNER BEFORE ADDING ANOTHER ONE.
+                // Each shard pays the whole setup again (266s-508s measured per
+                // runner), so a second runner only pays for itself once the
+                // first is saturated. At one worker the 4 vCPU runner sat 47%
+                // busy. Targeted coverage therefore takes
+                // ceil(specs / TARGETED_SPECS_PER_SHARD) shards, where that
+                // constant is 25 specs per worker, capped at EXTENDED_SHARDS. Its
+                // worst case is a full 50-spec shard: ~15 min of tests at two
+                // workers plus ~8.5 min of setup, ~23.5 min, under the
+                // targeted hard timeout.
                 //
                 // ...BUT NEVER MORE SHARDS THAN THERE ARE SPEC FILES.
                 // `playwright.config.ts` sets `fullyParallel: false`, so
@@ -281,6 +293,14 @@ jobs:
                 // also silence a genuinely empty SELECTION, which is a real bug
                 // this lane should keep failing on.
                 `browser_shard_total=${shardTotal}`,
+                // HON-73: every shard count a selection could be given, whatever
+                // this diff selected. Read by the post-merge proof (shadow).
+                `browser_extended_shards=${m.browserShardTotal({ extended: true, specCount: 0 })}`,
+                `browser_targeted_shard_max=${Math.max(...Array.from({ length: 2001 }, (_, n) => m.browserShardTotal({ extended: false, specCount: n })))}`,
+                // Saturate-then-shard: workers per shard and the runner size they
+                // assume. The shard job checks nproc against the second one.
+                `browser_workers=${m.BROWSER_WORKERS}`,
+                `browser_runner_vcpus=${m.BROWSER_RUNNER_VCPUS}`,
                 `browser_shards=[${Array.from({ length: shardTotal }, (_, i) => i + 1).join(",")}]`,
                 `browser_reason=${r.reason.replace(/\n/g," ").slice(0,300)}`,
               ].join("\n");
@@ -291,6 +311,28 @@ jobs:
 
       - name: Plan summary
         run: node scripts/ci-plan.mjs --files "$(paste -sd, changed.txt)" || true
+
+      # HON-73 post-merge proof: say what this PR run ACTUALLY tested, in a step
+      # name the jobs API returns. A pull_request run tests GitHub's merge of the
+      # head into the base tip of that moment (HEAD here, parents base then head),
+      # so this binds the run's results to one PR, one base branch, one base sha
+      # and one tree. The push-side proof counts a run only when that line names
+      # the merged PR, the production branch, its head and the pushed tree (Codex
+      # P2 on #1967: two PRs can share a head sha while targeting other bases).
+      - name: Record the tested merge (HON-73 post-merge proof)
+        id: tested
+        if: ${{ github.event_name == 'pull_request' }}
+        run: |
+          set -euo pipefail
+          {
+            echo "base_sha=$(git rev-parse HEAD^1)"
+            echo "head=$(git rev-parse HEAD^2)"
+            echo "tree=$(git rev-parse 'HEAD^{tree}')"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: PR tested merge pr=${{ github.event.pull_request.number }} base=${{ github.event.pull_request.base.ref }} base_sha=${{ steps.tested.outputs.base_sha }} head=${{ steps.tested.outputs.head }} tree=${{ steps.tested.outputs.tree }}
+        if: ${{ github.event_name == 'pull_request' }}
+        run: "true"
 
 
   validate:
@@ -457,7 +499,7 @@ jobs:
   #
   # validate runs these same two files inside `npm test`, but only after install,
   # typecheck, lint and build: p50 10.5 min after the run starts. By then every
-  # heavy lane (four browser shards, db, payment, mobile, google, storage, webkit)
+  # heavy lane (the browser shards, db, payment, mobile, google, storage, webkit)
   # is already running and runs to the end. Measured 3-17 Nov: the unit step failed
   # in 352 PR runs, and the heavy lanes in those runs held 28,647 runner-minutes,
   # 39% of all PR CI. In a 40-run sample of those failures, 36 included one of
@@ -474,8 +516,7 @@ jobs:
   # still runs both files in `npm test` on every non-docs run, so whenever these
   # assertions fail here they fail there too. The required checks, the aggregator and its inputs are
   # unchanged. A skipped heavy lane that its diff needs still fails closed: the
-  # aggregator on skipped shards, ENG-LOOP's REQUIRED_JOB_TABLE on skipped
-  # db/payment/mobile/google.
+  # aggregator on skipped shards.
   #
   # PRs only. On a production push CANONICAL_FRESHNESS is `enforce`, and a stale
   # record there must not cost the merge commit its browser and DB proof. So on
@@ -502,7 +543,7 @@ jobs:
   # for validate to finish and then run WHATEVER its result, for the reason given
   # above: a stale record or a red unit lane there must not cost the merge commit
   # its browser and DB proof. A skipped heavy lane that its diff needs fails
-  # closed as before (the aggregator, ENG-LOOP's REQUIRED_JOB_TABLE), and validate
+  # closed as before (the aggregator), and validate
   # itself is red on that head.
   #
   # Cost: the heavy lanes of a PR run start after validate (p50 9 min, p90 11 min
@@ -565,11 +606,10 @@ jobs:
     #
     # G4 widens WHEN it runs, not what the record step does. A docs-only change
     # to a document a unit test reads (the ledger wording 0179 pins, the
-    # AGENTS.md text the OpenWiki guards read) ran no test at all and broke
+    # AGENTS.md text pstack-hook reads) ran no test at all and broke
     # first on the production push. The classifier names exactly those readers
     # and the second step runs them: unit-only, no build, no DB, no browser.
-    # The job id and name are unchanged because required checks and ENG-LOOP
-    # tables pin them.
+    # The job id and name are unchanged because required checks pin them.
     name: canonical production record (docs-only)
     needs: changes
     if: ${{ needs.changes.outputs.docs_only == 'true' && (needs.changes.outputs.production_record == 'true' || needs.changes.outputs.docs_consistency == 'true') }}
@@ -626,6 +666,229 @@ jobs:
             exit 1
           fi
           npx vitest run "${files[@]}"
+
+  # HON-73 POST-MERGE PROOF, SHADOW MODE (Sam, 5 Dec 2026). LOGS ONLY: it skips nothing.
+  #
+  # On a push to the production branch, ask read-only whether each heavy job this
+  # push may run already concluded `success` on the SAME TREE at the merged PR's
+  # head, and write the answer to the job summary and an artifact. No job needs
+  # this one and no condition reads its outputs, so every lane still runs; a week
+  # of records prices the skip before anything is skipped.
+  #
+  # The proof (all links, or RUN_ALL with the reason):
+  #   * the pushed commit has ONE parent, and it is `github.event.before`;
+  #   * exactly one PR was merged as this commit, into this branch, from this repo;
+  #   * the pushed tree equals the PR head's tree (the workflow and scripts/ci
+  #     subtrees are logged both sides, but full-tree equality is what it rests on);
+  #   * `before` is an ancestor of the PR head. A PR run tests merge(head, base tip
+  #     at the time); production refuses force-pushes, so every earlier base tip is
+  #     an ancestor of `before`, hence of the head, and that merge's tree IS the
+  #     head's tree;
+  #   * only completed `pull_request` runs of THIS workflow at that head, from this
+  #     repo, whose changed-path detection job states it tested THIS PR into THIS
+  #     branch on the pushed tree (step "PR tested merge ..."), count; and each candidate
+  #     job's latest attempt concluded `success` (a skip is not a pass). A targeted
+  #     shard is proven only by all extended shards: selections can differ.
+  # Never candidates: changed-path detection, validate (it carries the push-only
+  # enforced record freshness), records pre-flight, canonical record, the browser
+  # aggregator, and every lane on a push whose tree differs from the PR head.
+  #
+  # CREDENTIAL. The workflow's own GITHUB_TOKEN, scoped at JOB level to three READ
+  # permissions; the GitHub App permission table places every endpoint used here
+  # under one of them (commits/{sha}/pulls: pull-requests;
+  # git/commits, git/trees, compare: contents; actions/runs, runs/{id}/jobs:
+  # actions). It reaches ONE step through one env entry. No checkout, no
+  # repository code: the script is inline, GET-only, always exits 0, and logs
+  # every request with its status and GitHub's accepted-permissions header, so a
+  # refused scope names itself. tests/ci/postmerge-proof.test.ts and the
+  # sanctioned-shape exemption in tests/ci/ci-config.test.ts pin all of this.
+  postmerge-proof:
+    name: post-merge proof (shadow, skips nothing)
+    needs: changes
+    if: ${{ github.event_name == 'push' && needs.changes.result == 'success' && needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - name: Prove heavy jobs at the merged PR head (read-only, shadow)
+        id: proof
+        continue-on-error: true
+        env:
+          PROOF_READ_TOKEN: ${{ github.token }}
+          PROOF_REPO: ${{ github.repository }}
+          PROOF_SHA: ${{ github.sha }}
+          PROOF_BEFORE: ${{ github.event.before }}
+          PROOF_REF: ${{ github.ref_name }}
+          PROOF_API: ${{ github.api_url }}
+          PROOF_OUT: postmerge-proof.json
+          PROOF_EXTENDED_SHARDS: ${{ needs.changes.outputs.browser_extended_shards }}
+          PROOF_TARGETED_SHARD_MAX: ${{ needs.changes.outputs.browser_targeted_shard_max }}
+        run: |
+          node --input-type=module <<'PROOF_JS'
+          import { appendFileSync, writeFileSync } from "node:fs";
+          const E = process.env;
+          const API = (E.PROOF_API || "https://api.github.com").replace(/\/+$/, "");
+          const REPO = E.PROOF_REPO || "";
+          const SHA = E.PROOF_SHA || "";
+          const BEFORE = E.PROOF_BEFORE || "";
+          const REF = E.PROOF_REF || "";
+          const WORKFLOW = ".github/workflows/ci.yml";
+          const NEVER = ["changed-path detection", "typecheck / lint / build / test / safety gates", "records pre-flight (ledger + receipt)", "canonical production record (docs-only)", "browser e2e (local stack)"];
+          const LANES = ["db integration (local supabase)", "payment browser e2e (fake stripe)", "mobile completion e2e (chromium iphone-profile)", "google browser e2e (fake google)", "storage photos (not required)", "webkit time inputs (HON-62, not required)"];
+          // Shard bounds come from the changed-path job (browserShardTotal), never
+          // a hand-written list: a missing or implausible bound proves nothing.
+          const bound = (v) => (/^[1-9][0-9]?$/.test(v || "") && Number(v) <= 16 ? Number(v) : 0);
+          const N_EXTENDED = bound(E.PROOF_EXTENDED_SHARDS);
+          const N_TARGETED = bound(E.PROOF_TARGETED_SHARD_MAX);
+          const shards = (n, mode) => Array.from({ length: n }, (_, i) => `browser shard ${i + 1} (${mode})`);
+          const EXTENDED = shards(N_EXTENDED, "extended");
+          const TARGETED = shards(N_TARGETED, "targeted");
+          const TESTED = /^PR tested merge pr=(\d+) base=(\S+) base_sha=([0-9a-f]{40}) head=([0-9a-f]{40}) tree=([0-9a-f]{40})$/;
+          const record = { mode: "shadow", repo: REPO, sha: SHA, before: BEFORE, ref: REF, decision: "RUN_ALL", reason: "", pr: null, head: null, tree: {}, inputs: {}, runs: [], candidates: [], never: NEVER, requests: [] };
+          class Unproven extends Error {}
+          const isSha = (s) => /^[0-9a-f]{40}$/.test(s);
+          async function get(path) {
+            let status = -1;
+            let accepted = null;
+            let body = null;
+            try {
+              const r = await fetch(`${API}/repos/${REPO}${path}`, { headers: { authorization: `Bearer ${E.PROOF_READ_TOKEN || ""}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" } });
+              status = r.status;
+              accepted = r.headers.get("x-accepted-github-permissions");
+              if (r.ok) body = await r.json();
+            } catch {
+              body = null;
+            }
+            record.requests.push({ get: path, status, accepted });
+            if (body === null) throw new Unproven(`GET ${path} -> ${status}${accepted ? ` (accepted permissions: ${accepted})` : ""}`);
+            return body;
+          }
+          const listings = new Map();
+          async function subtree(root, parts) {
+            let sha = root;
+            for (const part of parts) {
+              if (!listings.has(sha)) listings.set(sha, await get(`/git/trees/${sha}`));
+              const entry = (listings.get(sha).tree || []).find((t) => t.path === part && t.type === "tree");
+              if (!entry) return null;
+              sha = entry.sha;
+            }
+            return sha;
+          }
+          async function prove() {
+            if (!isSha(SHA) || !isSha(BEFORE) || !REPO || !REF) throw new Unproven("push payload incomplete (sha, before, repository or ref)");
+            if (!N_EXTENDED || !N_TARGETED) throw new Unproven(`shard count unknown (extended=${JSON.stringify(E.PROOF_EXTENDED_SHARDS ?? null)}, targeted max=${JSON.stringify(E.PROOF_TARGETED_SHARD_MAX ?? null)})`);
+            const commit = await get(`/git/commits/${SHA}`);
+            const parents = (commit.parents || []).map((p) => p.sha);
+            if (parents.length !== 1 || parents[0] !== BEFORE) throw new Unproven(`pushed commit is not one commit on top of before (parents: ${parents.join(",") || "none"})`);
+            const merged = (await get(`/commits/${SHA}/pulls`)).filter((p) => p && p.merged_at && p.merge_commit_sha === SHA);
+            if (merged.length !== 1) throw new Unproven(`expected exactly one PR merged as ${SHA}, found ${merged.length}`);
+            const pr = merged[0];
+            record.pr = pr.number;
+            if (pr.base?.ref !== REF) throw new Unproven(`PR #${pr.number} base is ${pr.base?.ref}, not ${REF}`);
+            if (pr.head?.repo?.full_name !== REPO) throw new Unproven(`PR #${pr.number} head is not in ${REPO}`);
+            const H = pr.head?.sha || "";
+            if (!isSha(H)) throw new Unproven(`PR #${pr.number} head sha missing`);
+            record.head = H;
+            const head = await get(`/git/commits/${H}`);
+            record.tree = { push: commit.tree?.sha ?? null, head: head.tree?.sha ?? null };
+            if (!record.tree.push || record.tree.push !== record.tree.head) throw new Unproven(`tree differs: push ${record.tree.push} vs PR head ${record.tree.head}`);
+            for (const [key, parts] of [["workflows", [".github", "workflows"]], ["scripts_ci", ["scripts", "ci"]]]) {
+              record.inputs[key] = { push: await subtree(record.tree.push, parts), head: await subtree(record.tree.head, parts) };
+              if (record.inputs[key].push !== record.inputs[key].head) throw new Unproven(`${parts.join("/")} differs`);
+            }
+            const cmp = await get(`/compare/${BEFORE}...${H}`);
+            if (cmp.status !== "ahead" && cmp.status !== "identical") throw new Unproven(`before is not an ancestor of the PR head (compare: ${cmp.status})`);
+            const runs = (await get(`/actions/runs?head_sha=${H}&event=pull_request&per_page=100`)).workflow_runs || [];
+            const passed = new Map();
+            for (const r of runs) {
+              const entry = { id: r.id, attempt: r.run_attempt, created_at: r.created_at, used: false, tested_base: null };
+              record.runs.push(entry);
+              if (!(r.event === "pull_request" && r.path === WORKFLOW && r.head_sha === H && r.status === "completed" && r.head_repository?.full_name === REPO)) continue;
+              // filter=all: a partial rerun lists only the rerun jobs under the default
+              // filter=latest, dropping the changed-path detection job that carries the
+              // tested-merge line (Codex P2 on #1967). Evidence is bound to the RUN, from
+              // any attempt; a job is proven only by its LATEST attempt.
+              const page = await get(`/actions/runs/${r.id}/jobs?filter=all&per_page=100`);
+              const listed = page.jobs || [];
+              if ((page.total_count ?? 0) > listed.length) throw new Unproven(`run ${r.id} has more jobs than one page`);
+              // Bind the run to what it tested: this PR, into this branch, at this head, on the pushed tree.
+              const lines = listed
+                .filter((j) => j.name === "changed-path detection")
+                .flatMap((j) => (j.steps || []).map((st) => TESTED.exec(st.name || "")).filter(Boolean));
+              const bound = lines.length > 0 && lines.every((l) => Number(l[1]) === pr.number && l[2] === REF && l[4] === H && l[5] === record.tree.push && l[3] === lines[0][3]);
+              if (!bound) continue;
+              entry.used = true;
+              entry.tested_base = lines[0][3];
+              const latest = new Map();
+              for (const j of listed) {
+                const prev = latest.get(j.name);
+                if (!prev || (j.run_attempt ?? 1) > (prev.run_attempt ?? 1)) latest.set(j.name, j);
+              }
+              for (const j of latest.values()) {
+                if (j.conclusion !== "success" || !j.started_at || !j.completed_at) continue;
+                passed.set(j.name, { run: r.id, seconds: Math.round((Date.parse(j.completed_at) - Date.parse(j.started_at)) / 1000) });
+              }
+            }
+            if (!record.runs.some((x) => x.used)) throw new Unproven(`no PR run at the head is bound to PR #${pr.number} into ${REF} on the pushed tree`);
+            const allExtended = EXTENDED.every((n) => passed.has(n));
+            for (const job of [...EXTENDED, ...TARGETED, ...LANES]) {
+              const targeted = TARGETED.includes(job);
+              const proven = targeted ? allExtended : passed.has(job);
+              const reason = proven
+                ? (targeted ? `all ${EXTENDED.length} extended shards passed at the PR head` : `success at the PR head (run ${passed.get(job).run})`)
+                : (targeted ? `a targeted shard is proven only by all ${EXTENDED.length} extended shards` : "no success for this exact job at the PR head");
+              record.candidates.push({ job, proven, reason, pr_head_seconds: targeted ? null : (passed.get(job)?.seconds ?? null) });
+            }
+            if (!record.candidates.some((c) => c.proven)) throw new Unproven("no heavy job passed at the PR head");
+            record.decision = "SHADOW_WOULD_SKIP";
+            record.reason = `proof complete at PR head ${H}`;
+          }
+          try {
+            await prove();
+          } catch (e) {
+            record.decision = "RUN_ALL";
+            record.reason = e instanceof Unproven ? e.message : `proof error: ${e && e.message ? e.message : String(e)}`;
+          }
+          const proven = record.decision === "RUN_ALL" ? [] : record.candidates.filter((c) => c.proven).map((c) => c.job);
+          if (record.decision === "RUN_ALL") for (const c of record.candidates) c.proven = false;
+          const out = E.PROOF_OUT || "postmerge-proof.json";
+          writeFileSync(out, JSON.stringify(record, null, 1) + "\n");
+          if (E.GITHUB_OUTPUT) appendFileSync(E.GITHUB_OUTPUT, `decision=${record.decision}\nproof_head=${record.head || ""}\nproven_jobs=${JSON.stringify(proven)}\n`);
+          const short = (s) => (s ? String(s).slice(0, 12) : "-");
+          const lines = [
+            "## Post-merge proof (HON-73 shadow mode: every job still runs)",
+            "",
+            `**Decision:** ${record.decision}: ${record.reason}`,
+            "",
+            `PR: ${record.pr ? `#${record.pr}` : "-"} · PR head ${short(record.head)} · tree push ${short(record.tree.push)} / head ${short(record.tree.head)} · .github/workflows ${short(record.inputs.workflows?.push)} / ${short(record.inputs.workflows?.head)} · scripts/ci ${short(record.inputs.scripts_ci?.push)} / ${short(record.inputs.scripts_ci?.head)}`,
+            "",
+            "| Job | Would skip | Why | PR-head duration |",
+            "|---|---|---|---|",
+            ...record.candidates.map((c) => `| ${c.job} | ${c.proven ? `yes, proven at PR head ${short(record.head)}` : "no"} | ${c.reason} | ${c.pr_head_seconds === null ? "-" : `${Math.floor(c.pr_head_seconds / 60)}m${String(c.pr_head_seconds % 60).padStart(2, "0")}s`} |`),
+            "",
+            `Never skipped: ${NEVER.join("; ")}.`,
+            "",
+            "| Request | Status | Accepted permissions |",
+            "|---|---|---|",
+            ...record.requests.map((q) => `| GET ${q.get} | ${q.status} | ${q.accepted || "-"} |`),
+            "",
+          ];
+          if (E.GITHUB_STEP_SUMMARY) appendFileSync(E.GITHUB_STEP_SUMMARY, lines.join("\n"));
+          console.log(`post-merge proof: ${record.decision}: ${record.reason}`);
+          console.log(`would skip (shadow, nothing skipped): ${proven.length ? proven.join("; ") : "none"}`);
+          PROOF_JS
+
+      - name: Upload post-merge proof record
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: postmerge-proof
+          path: postmerge-proof.json
+          retention-days: 30
+          if-no-files-found: warn
 
   db-integration:
     name: db integration (local supabase)
@@ -990,8 +1253,24 @@ jobs:
     # minutes is still too slow and still worth investigating; it now reports
     # its own result instead of being cut mid-run and misread as a test failure.
     #
-    #   targeted  : target <10 min per shard, hard timeout 19 min  (3 shards, 4 past 75 specs; see browserShardTotal)
-    #   extended  : target <10 min per shard, hard timeout 35 min  (4 shards; they also run the native 3G proof, see AUGMENTED 35 below)
+    #   targeted  : target <15 min per shard, hard timeout 30 min  (3 shards at BROWSER_WORKERS workers; see TARGETED 19 -> 30 below)
+    #   extended  : target <25 min per shard, hard timeout 35 min  (EXTENDED_SHARDS = 3 at BROWSER_WORKERS workers; they also run the native 3G proof, see AUGMENTED 35 below)
+    #
+    # SATURATE THEN SHARD (2 workers, 3 shards). Every runner used to run ONE
+    # Playwright worker and sat ~47% CPU-busy, so the suite was spread over four
+    # runners that each paid 5-8.5 min of setup. Each worker chain (chromium +
+    # next-server + postgres) needs ~2 cores, so the 4-vCPU runner saturates at
+    # 2 workers; the whole suite at 2 workers took 40.8-56.9 min of test time on
+    # one runner. Extended worst case: 56.9 / 3 = 19.0 min + 8.5 min setup + the
+    # native 3G share (~3 min) = ~30.5 min, under 35. The targets above moved
+    # because the shards now carry a third of the suite each, not a quarter.
+    # TARGETED 19 -> 30. The targeted shard count now equals the extended one
+    # (3), so the fourth targeted shard #1563 added for big selections is gone
+    # and the per-shard load is bounded by the ceiling instead. At the worst
+    # measured rate (56.9 min / 191 specs = 0.30 min per spec at 2 workers): a
+    # shard at its budget of TARGETED_SPECS_PER_SHARD = 50 specs is 14.9 min +
+    # 8.5 min setup = ~23.4 min; the heaviest selection possible (every group,
+    # 191 specs, 64 per shard) is 19.0 + 8.5 = ~27.5 min. Both are over 19.
     #
     # NEITHER CEILING MOVED WHEN TARGETED WAS SPLIT. The targeted lane was the
     # one breaching its budget, and the repair was to give it the sharding
@@ -1005,10 +1284,10 @@ jobs:
     # TARGETED 15 -> 19 (2026-10-23, Codex P2 4362256407 on #1059): the Playwright system-package install is now BOUNDED at a 6 min step
     # ceiling (scripts/ci/playwright-system-deps.sh, worst case 325 s) and every job must clear it on top of its own time.
     # AUGMENTED 35 (HON-18, finite35m): an extended shard, or a shard that selects machine-create-mode-journey.spec.ts, also runs the guarded
-    # native 3G proof (a second build and six cases per runner); run 39620772010 took 15m59s before native20 (9.1m unsharded) was added.
+    # native 3G proof (a reused build and eight of its 24 cases per runner); run 39620772010 took 15m59s before native20 (9.1m unsharded) was added.
     # MERGE NOTE (hon8-slice, local): this combines production df33a762's 19-minute targeted ceiling with the stack's 35-minute augmented
     # ceiling. It RAISES extended from production's 25 to 35 because extended shards run the native proof; General must confirm at push.
-    timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || 19 }}
+    timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || 30 }}
     strategy:
       fail-fast: false
       matrix:
@@ -1167,6 +1446,28 @@ jobs:
         if: steps.sb_start.outcome == 'failure'
         run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector,storage-api
 
+      # SATURATE THEN SHARD: BROWSER_WORKERS is derived from the DECLARED runner
+      # size, so a smaller runner would oversubscribe its CPUs and turn into
+      # timeouts that read like test failures. Fail loudly instead, with the fix.
+      # Placed after the ghcr.io credential window (the D7b rule bars repo-naming
+      # commands before the login) and before `npm ci`, so it costs no install.
+      - name: Runner size guard (Playwright workers need the declared vCPUs)
+        env:
+          WANT_VCPUS: ${{ needs.changes.outputs.browser_runner_vcpus }}
+          WORKERS: ${{ needs.changes.outputs.browser_workers }}
+        run: |
+          set -euo pipefail
+          HAVE_VCPUS="$(nproc)"
+          if ! [[ "$WANT_VCPUS" =~ ^[1-9][0-9]*$ ]] || ! [[ "$WORKERS" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::browser_runner_vcpus ('$WANT_VCPUS') or browser_workers ('$WORKERS') is missing or malformed; the changes job must publish both"
+            exit 1
+          fi
+          if [ "$HAVE_VCPUS" -lt "$WANT_VCPUS" ]; then
+            echo "::error::this runner has $HAVE_VCPUS vCPUs but BROWSER_RUNNER_VCPUS declares $WANT_VCPUS (and $WORKERS Playwright workers). Change BROWSER_RUNNER_VCPUS in scripts/browser-groups.mjs to this runner size (a private repo standard runner has 2 vCPUs), then RE-MEASURE EXTENDED_SHARDS and the shard ceilings at the new worker count: 3 shards is valid only at 2 workers (2-vCPU evidence: PR 2019)."
+            exit 1
+          fi
+          echo "runner vCPUs $HAVE_VCPUS >= declared $WANT_VCPUS: $WORKERS Playwright workers"
+
       - name: Install dependencies
         run: npm ci
 
@@ -1235,23 +1536,50 @@ jobs:
         run: |
           set -euo pipefail
           echo "reason: ${{ needs.changes.outputs.browser_reason }}"
+          # THE DENOMINATOR AND THE WORKER COUNT ARE DERIVED, NEVER LITERAL. Both
+          # come from scripts/browser-groups.mjs via the changes job, so the
+          # matrix width, the --shard divisor and the aggregator cannot disagree.
+          SHARD_TOTAL="${{ needs.changes.outputs.browser_shard_total }}"
+          WORKERS="${{ needs.changes.outputs.browser_workers }}"
           if [ "${{ needs.changes.outputs.browser_extended }}" = "true" ]; then
-            echo "extended coverage: native Playwright shard ${{ matrix.shard }} of 4"
-            npx playwright test --shard=${{ matrix.shard }}/4
+            SPECS=""
+            NO_TESTS_OK=""
+            echo "extended coverage: native Playwright shard ${{ matrix.shard }} of ${SHARD_TOTAL}, ${WORKERS} workers"
           else
             # SHARDED OVER THE SELECTED SET, not over the whole suite. Playwright
             # partitions exactly the specs it is handed, so the group selection
             # above still decides WHAT runs and this only decides who runs which
-            # half. Disjoint and exhaustive by construction - proved, not
+            # part. Disjoint and exhaustive by construction - proved, not
             # assumed, by tests/ci/browser-shard-coverage.test.ts.
-            # THE DENOMINATOR IS DERIVED, NEVER LITERAL. It is capped at the
-            # selected file count upstream, so a two-file selection runs 1/2 and
-            # 2/2 rather than launching an empty 3/3 that fails "No tests found"
-            # and blocks the required aggregator.
-            SHARD_TOTAL="${{ needs.changes.outputs.browser_shard_total }}"
-            echo "targeted coverage: native Playwright shard ${{ matrix.shard }} of ${SHARD_TOTAL}"
-            echo "targeted specs: ${{ needs.changes.outputs.browser_specs }}"
-            npx playwright test ${{ needs.changes.outputs.browser_specs }} --shard=${{ matrix.shard }}/${SHARD_TOTAL}
+            # The total is capped at the selected file count upstream, so a
+            # two-file selection runs 1/2 and 2/2 rather than launching an empty
+            # 3/3 that fails "No tests found" and blocks the required aggregator.
+            SPECS="${{ needs.changes.outputs.browser_specs }}"
+            # A targeted selection need not contain an @exclusive spec.
+            NO_TESTS_OK="--pass-with-no-tests"
+            echo "targeted coverage: native Playwright shard ${{ matrix.shard }} of ${SHARD_TOTAL}, ${WORKERS} workers"
+            echo "targeted specs: ${SPECS}"
+          fi
+          # PASS A: everything except @exclusive, on BROWSER_WORKERS workers that
+          # share this runner's one Supabase stack. The specs scope what they
+          # seed and read to their own run, so parallel workers do not collide.
+          PARALLEL_RC=0
+          npx playwright test ${SPECS} --shard=${{ matrix.shard }}/${SHARD_TOTAL} --workers=${WORKERS} --grep-invert @exclusive || PARALLEL_RC=$?
+          # PASS B: the @exclusive specs change stack-global state (DAT-002
+          # revokes a grant from every signed-in read), so they run ALONE, one
+          # worker, after pass A has finished. Exactly once across the matrix:
+          # only shard 1 runs it, and pass A excludes it everywhere, so the union
+          # of the shards still equals the unsharded run. It reuses pass A
+          # build (as the native 3G step does) and writes its own output and
+          # report dirs, so a red pass A keeps its traces. ALWAYS runs: a failed
+          # pass A must not hide an exclusive failure, nor the reverse.
+          EXCLUSIVE_RC=0
+          if [ "${{ matrix.shard }}" = "1" ]; then
+            HONE_E2E_REUSE_BUILD=1 PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report-exclusive npx playwright test ${SPECS} --workers=1 --grep @exclusive ${NO_TESTS_OK} --output=test-results/exclusive-shard-1 || EXCLUSIVE_RC=$?
+          fi
+          echo "parallel pass exit: ${PARALLEL_RC}; exclusive pass exit: ${EXCLUSIVE_RC}"
+          if [ "$PARALLEL_RC" -ne 0 ] || [ "$EXCLUSIVE_RC" -ne 0 ]; then
+            exit 1
           fi
         env:
           # Enables the guarded fake-Resend transport (success /
@@ -1277,11 +1605,7 @@ jobs:
         if: needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')
         run: |
           set -euo pipefail
-          if [ "${{ needs.changes.outputs.browser_extended }}" = "true" ]; then
-            SHARD_TOTAL=4
-          else
-            SHARD_TOTAL="${{ needs.changes.outputs.browser_shard_total }}"
-          fi
+          SHARD_TOTAL="${{ needs.changes.outputs.browser_shard_total }}"
           npx playwright test e2e/machine-create-mode-journey.spec.ts --project=chromium --grep='native 3G (durability|text durability|uncommitted recovery)' --fully-parallel --workers=1 --shard=${{ matrix.shard }}/${SHARD_TOTAL} --retries=0 --max-failures=1 --reporter=list,json,junit --output=test-results/native-3g-shard-${{ matrix.shard }}
           node --input-type=module <<'NODE'
           import { readFileSync } from 'node:fs';
@@ -1511,7 +1835,7 @@ jobs:
           if [ "${IS_DRAFT:-}" = "true" ]; then
             SPEC_PHOTO="false"; SPEC_WEBKIT="false"
             case "${BROWSER_SPECS:-}" in
-              *e2e/fett-photos-thumbnail-recovery.spec.ts*|*e2e/treatment-image-upload-formats.spec.ts*|*e2e/fett-client-portrait.spec.ts*|*e2e/fett-photo-labels.spec.ts*|*e2e/fett-photo-privacy.spec.ts*) SPEC_PHOTO="true" ;;
+              *e2e/fett-photos-thumbnail-recovery.spec.ts*|*e2e/treatment-image-upload-formats.spec.ts*|*e2e/fett-client-portrait.spec.ts*|*e2e/fett-photo-labels.spec.ts*|*e2e/fett-photo-privacy.spec.ts*|*e2e/fett-photo-upload-retry.spec.ts*) SPEC_PHOTO="true" ;;
             esac
             case "${BROWSER_SPECS:-}" in
               *e2e/availability-hours-editor.spec.ts*|*e2e/finish-appointment-mobile.spec.ts*|*e2e/fett-photos-touch-floor.spec.ts*) SPEC_WEBKIT="true" ;;
@@ -1582,8 +1906,10 @@ jobs:
             exit 0
           fi
 
-          if [ "$EXTENDED" = "true" ] && [ "$EXPECTED" -ne 4 ]; then
-            echo "::error::extended coverage must run exactly 4 shards, got $EXPECTED"
+          # A literal on purpose: this job has no checkout. tests/ci pins it to
+          # EXTENDED_SHARDS in scripts/browser-groups.mjs.
+          if [ "$EXTENDED" = "true" ] && [ "$EXPECTED" -ne 3 ]; then
+            echo "::error::extended coverage must run exactly 3 shards, got $EXPECTED"
             exit 1
           fi
 
@@ -2461,7 +2787,7 @@ jobs:
   storage-photos:
     name: storage photos (not required)
     needs: [changes, records-preflight, validate]
-    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success') && github.event.pull_request.draft != true && ( needs.changes.outputs.full_matrix_required == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.browser_run == 'true' && needs.changes.outputs.browser_extended == 'true') || needs.changes.outputs.storage_photos == 'true' || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photos-thumbnail-recovery.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/treatment-image-upload-formats.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-client-portrait.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-labels.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-privacy.spec.ts') ) }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success') && github.event.pull_request.draft != true && ( needs.changes.outputs.full_matrix_required == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.browser_run == 'true' && needs.changes.outputs.browser_extended == 'true') || needs.changes.outputs.storage_photos == 'true' || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photos-thumbnail-recovery.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/treatment-image-upload-formats.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-client-portrait.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-labels.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-privacy.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-upload-retry.spec.ts') ) }}
     runs-on: ubuntu-24.04
     # D7b: read-only package scope for the authenticated ghcr.io image pull only.
     permissions:
@@ -2678,7 +3004,7 @@ jobs:
 
       - name: Storage photo E2E (CLN-005 + ENG-002)
         if: ${{ !cancelled() && steps.storage_up.outcome == 'success' && steps.pw_sys.outcome == 'success' }}
-        run: npx playwright test e2e/fett-photos-thumbnail-recovery.spec.ts e2e/treatment-image-upload-formats.spec.ts e2e/fett-client-portrait.spec.ts e2e/fett-photo-labels.spec.ts e2e/fett-photo-privacy.spec.ts --project=chromium
+        run: npx playwright test e2e/fett-photos-thumbnail-recovery.spec.ts e2e/treatment-image-upload-formats.spec.ts e2e/fett-client-portrait.spec.ts e2e/fett-photo-labels.spec.ts e2e/fett-photo-privacy.spec.ts e2e/fett-photo-upload-retry.spec.ts --project=chromium
         env:
           HONE_E2E_FAKE_RESEND: "1"
 

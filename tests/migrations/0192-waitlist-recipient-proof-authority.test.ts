@@ -20,21 +20,8 @@ const CODE = SQL.split("\n")
   .join("\n");
 
 describe("0192 — every table it creates has an EXPORT DISPOSITION on the record", () => {
-  // WHY THIS LIVES HERE AND NOT ONLY IN tests/db.
-  //
-  // The export registry guard is real and it works — it is what caught this
-  // omission. But it can only run in the db-integration lane, because it
-  // introspects information_schema on a fully migrated stack. That lane is the
-  // slowest one in CI, so a migration that adds a table and forgets its
-  // disposition stays green through typecheck, lint, unit and the whole
-  // migrations suite, and only goes red minutes later in db-integration.
-  //
-  // That is exactly how e038d1e8 was pushed red: the local run covered the
-  // waitlist DB files and the full unit suite, and neither could see this.
-  //
-  // This assertion closes the loop in the FAST lane. It derives the table list
-  // from the migration TEXT rather than hard-coding it, so a future table added
-  // to this file is covered without anyone remembering to extend the test.
+  // Constraint: the export-registry guard runs only in the slow db-integration lane. This fast-lane check derives the
+  // table list from the migration text, so a table added without a disposition fails here first.
   const created = [
     ...CODE.matchAll(/create table if not exists\s+public\.(\w+)/g),
   ].map((m) => m[1]);

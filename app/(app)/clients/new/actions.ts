@@ -24,19 +24,6 @@ function nullableInt(value: FormDataEntryValue | null): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-// Result type for the new-client save action. Validation errors,
-// duplicate-email collisions, and unexpected DB failures all return
-// { ok: false, error } so the practitioner form can render a clean
-// banner instead of crashing on the production server-action error
-// redaction. Successful saves call redirect() and never return; the
-// `void` half of the union covers that path for TypeScript. See the
-// matching update action in app/(app)/clients/[id]/actions.ts for
-// the explanation of why this isn't a throw.
-//
-// HON-58: `possibleDuplicates` lists EVERY client in the studio with the same
-// phone, or the same name and date of birth. Nothing was inserted; the form
-// offers "Save as a new client anyway", which resubmits with one
-// confirm_possible_duplicate value per listed client.
 export type ClientSaveResult = {
   ok: false;
   error: string;
@@ -92,11 +79,6 @@ export async function createClientAction(
 
   const supabase = await createClient();
 
-  // Pre-flight duplicate-email check. Same studio-scoped lookup
-  // pattern as the update action; no client id to exclude here
-  // because the row is being created. Surfaces "active" vs
-  // "archived" copy separately so the practitioner can act on the
-  // right client (the unique index does not distinguish).
   if (email) {
     const normalized = email.trim().toLowerCase();
     if (normalized.length > 0) {
@@ -128,11 +110,6 @@ export async function createClientAction(
     }
   }
 
-  // HON-58: probable-duplicate warning (same phone, or same name + date of
-  // birth). Advisory, so the create proceeds only when EVERY current match
-  // was confirmed by id (Team L1: confirming one must not pass another);
-  // a confirmation never covers a client it does not name.
-  // A failed read refuses the create rather than implying "no duplicate".
   const phone = nullableString(formData.get("phone"));
   const dateOfBirth = nullableString(formData.get("date_of_birth"));
   const duplicateCheck = await findPossibleDuplicateClient(supabase, studio.id, {
@@ -167,7 +144,6 @@ export async function createClientAction(
     .insert({
       studio_id: studio.id,
       name,
-      // HON-58: the name the client goes by, on the SAME client record (null when blank).
       preferred_name: preferred.value,
       pronouns: nullableString(formData.get("pronouns")),
       phone,
@@ -175,12 +151,6 @@ export async function createClientAction(
       address: nullableString(formData.get("address")),
       date_of_birth: dateOfBirth,
       fitzpatrick_type: nullableInt(formData.get("fitzpatrick_type")),
-      // Chloe Session 1A: `clients.skin_notes` is RETIRED as a practitioner
-      // editor. It is no longer submitted by the client form and is no longer
-      // written here, so an ordinary client edit can never overwrite historical
-      // clinical text that carries no author, date or revision lineage. The
-      // column and its data are untouched; new skin/hair observations are
-      // recorded as append-only client_clinical_notes (kind=skin_hair_analysis).
       allergies: nullableString(formData.get("allergies")),
       emergency_contact_name: nullableString(
         formData.get("emergency_contact_name"),
@@ -195,12 +165,6 @@ export async function createClientAction(
 
   if (error || !data) {
     if (isClientDuplicateEmailDbError(error)) {
-      // Race fallback: a concurrent insert tripped the unique index
-      // between the pre-flight check and our insert. Re-look up the
-      // winner without the archived filter to surface the correct
-      // copy; if the row vanished mid-flight (extremely unlikely)
-      // fall back to the active-duplicate message which is the
-      // safer assumption.
       if (email) {
         const normalized = email.trim().toLowerCase();
         const { data: winner } = await supabase
@@ -225,7 +189,6 @@ export async function createClientAction(
     return { ok: false, error: GENERIC_SAVE_ERROR };
   }
 
-  // Post-response, bounded, never blocks or fails the committed create.
   captureServerEvent({
     actor: { kind: "user", id: practitioner.id },
     event: "client_created",

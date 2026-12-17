@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 type Rows = Record<string, unknown[]>;
-const db = vi.hoisted(() => ({ rows: {} as Rows, errors: new Set<string>(), queried: [] as string[], ins: [] as Array<{ table: string; col: string; n: number; chars: number }> }));
+const db = vi.hoisted(() => ({ rows: {} as Rows, errors: new Set<string>(), queried: [] as string[], eqs: [] as string[], ins: [] as Array<{ table: string; col: string; n: number; chars: number }> }));
 // The studio-live probe runs on the service role: serve it the same fixture client the user client uses.
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => (globalThis as { __uaClient?: unknown }).__uaClient }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -13,6 +13,10 @@ vi.mock("@/lib/supabase/server", () => ({
       const b: Record<string, unknown> = {};
       const done = () => ({ data: db.errors.has(table) ? null : (db.rows[table] ?? []), error: db.errors.has(table) ? { code: "XX000" } : null });
       for (const m of ["select", "eq", "is", "not", "lte", "gte", "order", "limit"]) b[m] = () => b;
+      b.eq = (col: string, val: unknown) => {
+        db.eqs.push(`${table}.${col}=${String(val)}`);
+        return b;
+      };
       // Records every id list a request carries, to prove no request URL grows past the gateway budget.
       b.in = (col: string, vals: unknown[]) => {
         db.ins.push({ table, col, n: vals.length, chars: vals.map((v) => encodeURIComponent(String(v))).join("%2C").length });
@@ -39,6 +43,7 @@ const appt = (id: string, over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   db.errors.clear();
   db.queried = [];
+  db.eqs = [];
   db.ins = [];
   juris.value = { ok: true, jurisdiction: { country: "CA", currency: "cad" } };
   db.rows = {
@@ -50,6 +55,46 @@ beforeEach(() => {
     services: [{ id: "svc", name: "Facial", price_cents: 10000 }],
     client_pricing: [],
   };
+});
+
+describe("0446: a taxed settlement is short of the quote plus its tax", () => {
+  it("$75.00 cash on an $80.00 visit at 10% lists $13.00 owed, read through the settlement's tax line", async () => {
+    db.rows.services = [{ id: "svc", name: "Facial", price_cents: 8000 }];
+    db.rows.appointment_settlements = [{ id: "st1", appointment_id: "a1", method: "paid_cash", amount_cents: 7500, quoted_amount_cents: 8000, tax_settings_id: "ts1", tax_cents: 682 }];
+    db.rows.sale_tax_lines = [{ sale_id: "st1", rate_milli_pct: 10000 }];
+    const r = await loadUnpaidAttention(base);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.items[0].balance).toEqual({ kind: "owed", outstandingCents: 1300, currency: "cad" });
+    expect(db.eqs).toContain("sale_tax_lines.sale_kind=settlement");
+  });
+  it("exactly $88.00 collected is not listed", async () => {
+    db.rows.services = [{ id: "svc", name: "Facial", price_cents: 8000 }];
+    db.rows.appointment_settlements = [{ id: "st1", appointment_id: "a1", method: "paid_cash", amount_cents: 8800, quoted_amount_cents: 8000, tax_settings_id: "ts1", tax_cents: 800 }];
+    db.rows.sale_tax_lines = [{ sale_id: "st1", rate_milli_pct: 10000 }];
+    expect(await loadUnpaidAttention(base)).toMatchObject({ ok: true, items: [] });
+  });
+  it("a taxed settlement whose own tax rounds to $0 (4 cents collected) still owes the quote's tax: $87.96", async () => {
+    db.rows.services = [{ id: "svc", name: "Facial", price_cents: 8000 }];
+    db.rows.appointment_settlements = [{ id: "st1", appointment_id: "a1", method: "paid_cash", amount_cents: 4, quoted_amount_cents: 8000, tax_settings_id: "ts1", tax_cents: 0 }];
+    db.rows.sale_tax_lines = [{ sale_id: "st1", rate_milli_pct: 10000 }];
+    const r = await loadUnpaidAttention(base);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.items[0].balance).toEqual({ kind: "owed", outstandingCents: 8796, currency: "cad" });
+  });
+  it("before 0446 (tax columns empty) sale_tax_lines is never read, and the balance is the pre-tax quote as today", async () => {
+    db.rows.services = [{ id: "svc", name: "Facial", price_cents: 8000 }];
+    db.rows.appointment_settlements = [{ id: "st1", appointment_id: "a1", method: "paid_cash", amount_cents: 7500, quoted_amount_cents: 8000, tax_settings_id: null, tax_cents: null }];
+    db.errors.add("sale_tax_lines");
+    const r = await loadUnpaidAttention(base);
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.items[0].balance).toEqual({ kind: "owed", outstandingCents: 500, currency: "cad" });
+    expect(db.queried).not.toContain("sale_tax_lines");
+  });
+  it("a failed tax line read makes the list unavailable rather than guessing", async () => {
+    db.rows.appointment_settlements = [{ id: "st1", appointment_id: "a1", method: "paid_cash", amount_cents: 4, quoted_amount_cents: 8000, tax_settings_id: "ts1", tax_cents: 0 }];
+    db.errors.add("sale_tax_lines");
+    expect(await loadUnpaidAttention(base)).toEqual({ ok: false });
+  });
 });
 
 describe("a settled visit keeps the price it was settled against", () => {
@@ -290,11 +335,6 @@ describe("AO2 / U2: every other money form either counts or forces 'Amount unava
     db.rows.sessions = [{ id: "ss1", appointment_id: "a1", deleted_at: null, price_paid_cents: 0 }];
     expect(await balanceOf()).toEqual([{ kind: "owed", outstandingCents: 10000, currency: "cad" }]);
   });
-  it("the extra money-form reads happen only for visits that would show an amount", async () => {
-    db.rows.payment_charge_attempts = [card({ amount_cents: 10000 })]; // fully paid by card: nothing to show
-    await loadUnpaidAttention(base);
-    expect(db.queried).not.toContain("manual_fee_charge_attempts");
-  });
   it("a failed read of a money-form table is an unavailable check, never an empty answer", async () => {
     db.errors.add("manual_fee_charge_attempts");
     expect(await loadUnpaidAttention(base)).toEqual({ ok: false });
@@ -342,7 +382,7 @@ const pageWord = () => {
   const attempts = (db.rows.payment_charge_attempts as Array<Record<string, unknown>>)
     .filter((a) => a.session_id === "ss1")
     .sort((x, y) => String(x.created_at ?? "").localeCompare(String(y.created_at ?? "")) || String(x.id ?? "").localeCompare(String(y.id ?? "")));
-  return deriveAppointmentPaymentState(true, attempts.map((a) => ({ status: a.status as string, refund_status: a.refund_status as string | null, amount_cents: a.amount_cents as number, refund_amount_cents: a.refund_amount_cents as number | null })));
+  return deriveAppointmentPaymentState(true, attempts.map((a) => ({ status: a.status as string, refund_status: a.refund_status as string | null, amount_cents: a.amount_cents as number, refund_amount_cents: a.refund_amount_cents as number | null, stripe_refund_status: (a.stripe_refund_status as string | null) ?? null, stripe_refund_id: (a.stripe_refund_id as string | null) ?? null, cumulative_full_refund_verified: typeof a.stripe_charge_refund_event_id === "string" && a.stripe_charge_refund_event_id.length > 0 })));
 };
 const listed = async () => {
   const r = await loadUnpaidAttention(base);
@@ -374,9 +414,9 @@ describe("HON-65: the page's 'Paid' and Needs attention never contradict each ot
     expect(pageWord()).toBe("paid");
     expect(await listed()).toBe(0);
   });
-  it("4. card = quote plus a refund still pending: page Paid, not listed", async () => {
+  it("4. card = quote plus a refund still pending: page Refund pending (HON-159), not listed", async () => {
     db.rows.payment_charge_attempts = [card({ amount_cents: 10000, refund_status: "pending_stripe" })];
-    expect(pageWord()).toBe("paid");
+    expect(pageWord()).toBe("refund_pending");
     expect(await listed()).toBe(0);
   });
   it("5. card below the settled quote: page Paid, so not listed", async () => {
@@ -416,5 +456,16 @@ describe("HON-65: the page's 'Paid' and Needs attention never contradict each ot
     db.rows.payment_charge_attempts = [];
     const r = await loadUnpaidAttention(base);
     expect(r.ok && r.items.map((i) => i.balance)).toEqual([{ kind: "owed", outstandingCents: 10000, currency: "cad" }]);
+  });
+});
+
+describe("HON-48 B1: Mine narrows the unpaid read to the owner's own appointments", () => {
+  it("with a practitioner id the appointments read is narrowed to it; without one it is the studio's, as before", async () => {
+    await loadUnpaidAttention({ ...base, practitionerId: "p-me" });
+    expect(db.eqs).toContain("appointments.practitioner_id=p-me");
+    expect(db.eqs).toContain("appointments.studio_id=s1");
+    db.eqs = [];
+    await loadUnpaidAttention(base);
+    expect(db.eqs.some((e) => e.startsWith("appointments.practitioner_id="))).toBe(false);
   });
 });

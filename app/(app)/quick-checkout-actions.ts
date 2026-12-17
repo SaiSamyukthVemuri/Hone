@@ -5,32 +5,27 @@ import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction
 import { getAppointmentPaymentStates, type AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import { loadCardOnFileForStudio, resolveCardOnFileStatus, type CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 import { createClient } from "@/lib/supabase/server";
+import { revalidatePath } from "next/cache";
+import { ensureCheckoutChart, type CheckoutChartResult } from "@/lib/billing/checkout-chart";
+import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
+import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
+import { inferStripeLivemode } from "@/lib/stripe/server";
 import {
   resolveQuickCheckoutContext,
   type QuickCheckoutContext,
 } from "@/lib/billing/quick-checkout";
 
-// Server action that resolves quick-checkout context for an appointment. The
-// authenticated practitioner + studio are derived SERVER-SIDE
-// (getCurrentPractitionerWithStudio redirects unauthenticated / inactive
-// callers), so no client-supplied studio/role/amount/status is trusted and a
-// cross-studio appointment id resolves to "not found in this studio". This
-// action only READS (via resolveQuickCheckoutContext). It never charges,
-// writes, or touches clinical state; the charge itself still runs through the
-// existing hardened prepare/execute/receipt/refund actions.
-
 export type QuickCheckoutContextResult = QuickCheckoutContext & {
   isOwner: boolean;
+  cardChartOpenable?: boolean;
 };
 
 export async function getQuickCheckoutContextAction(
   appointmentId: string,
 ): Promise<QuickCheckoutContextResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  // HON-44 (Sam decision 12): checkout money context (service price, settled and
-  // quoted amounts, card state) is owner-only. A non-owner gets a closed refusal
-  // and no resolver call is made, so no money is read for them at all.
   if (practitioner.role !== "owner") {
     return {
       ok: false,
@@ -46,11 +41,44 @@ export async function getQuickCheckoutContextAction(
     viewerIsOwner: practitioner.role === "owner",
     appointmentId: typeof appointmentId === "string" ? appointmentId : "",
   });
+  if (!ctx.ok && ctx.noChart) {
+    const live = await getDashboardCheckoutStateAction(appointmentId);
+    const cardChartOpenable = !!live && live.chartOpenable && live.cardOnFile === "card_on_file"
+      && (live.paymentState === "no_session" || live.paymentState === "chargeable" || live.paymentState === "settled_owing");
+    return { ...ctx, isOwner: true, cardChartOpenable };
+  }
   return { ...ctx, isOwner: practitioner.role === "owner" };
 }
 
-/** A draft fee can be reviewed before completion. Only the signed-in owner
- * sees the client-specific price, and payment confirmation rechecks it. */
+export async function openCheckoutChartAction(appointmentId: string): Promise<CheckoutChartResult> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  if (practitioner.role !== "owner") return { ok: false, reason: "Only the studio owner can take payment." };
+  if (typeof appointmentId !== "string" || !appointmentId) return { ok: false, reason: "Appointment not found in this studio." };
+  const { data: appt, error } = await (await createClient())
+    .from("appointments").select("client_id").eq("studio_id", studio.id).eq("id", appointmentId).maybeSingle();
+  if (error) return { ok: false, reason: "Card status could not be verified." };
+  const clientId = (appt as { client_id?: string | null } | null)?.client_id ?? null;
+  // Constraint: a chart is opened from checkout only for a client whose saved card is on file.
+  const card = clientId ? resolveCardOnFileStatus(await loadCardOnFileForStudio(studio.id, [clientId]), clientId) : null;
+  if (card !== "card_on_file") return { ok: false, reason: card === "no_card" ? "This client has no saved card." : "Card status could not be verified." };
+  const viewerIsOwner = practitioner.role === "owner";
+  const state = (await getAppointmentPaymentStates(studio.id, [appointmentId], studio.timezone, viewerIsOwner)).get(appointmentId);
+  // Constraint: only a priced visit that still owes payment gets a chart from checkout.
+  if (state !== "no_session" && state !== "chargeable" && state !== "settled_owing") {
+    return { ok: false, reason: "This visit has no card payment left to take." };
+  }
+  const cardGuard = await checkAppointmentCardMoney({
+    studioId: studio.id, appointmentId, sessionId: "", livemode: inferStripeLivemode(), countPrepared: true,
+  });
+  if (cardGuard !== "clear") return { ok: false, reason: cardGuard === "unavailable" ? CARD_GUARD_UNAVAILABLE_ERROR : CARD_MONEY_ELSEWHERE_ERROR };
+  const result = await ensureCheckoutChart({ studioId: studio.id, practitionerId: practitioner.id, appointmentId });
+  if (result.ok && result.created) {
+    revalidatePath("/dashboard");
+    revalidatePath(`/calendar/${appointmentId}`);
+  }
+  return result;
+}
+
 export async function getDashboardCheckoutQuoteAction(appointmentId: string) {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return null;
@@ -62,17 +90,16 @@ export async function getDashboardCheckoutQuoteAction(appointmentId: string) {
   return referenceCents === null ? null : {
     referenceCents,
     currency: jurisdiction.ok ? jurisdiction.jurisdiction.currency : null,
+    saleTax: await getAppointmentSaleTax(studio.id, appointmentId),
   };
 }
 
 export type DashboardCheckoutState = {
   paymentState: AppointmentPaymentState;
   cardOnFile: CardOnFileStatus | null;
+  chartOpenable: boolean;
 };
 
-/** HON-11: the roster's payment state and card status are a snapshot from page load. A chart started or a card added
- * afterwards leaves a valid card greyed out, so the dialog re-reads both facts when it opens. READ ONLY and owner-only,
- * through the same two loaders the Dashboard uses; the charge gates are untouched and still re-check on the server. */
 export async function getDashboardCheckoutStateAction(appointmentId: string): Promise<DashboardCheckoutState | null> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return null;
@@ -81,12 +108,18 @@ export async function getDashboardCheckoutStateAction(appointmentId: string): Pr
   const supabase = await createClient();
   const { data: appt, error } = await supabase
     .from("appointments")
-    .select("id, client_id")
+    .select("id, client_id, practitioner_id, service:services(modality)")
     .eq("studio_id", studio.id)
     .eq("id", appointmentId)
     .maybeSingle();
   if (error || !appt) return null;
-  const clientId = (appt as { client_id: string | null }).client_id;
+  const row = appt as {
+    client_id: string | null;
+    practitioner_id?: string | null;
+    service?: { modality?: string | null } | Array<{ modality?: string | null }> | null;
+  };
+  const clientId = row.client_id;
+  const svc = Array.isArray(row.service) ? row.service[0] : row.service;
   const [states, cardLoad] = await Promise.all([
     getAppointmentPaymentStates(studio.id, [appointmentId], studio.timezone, viewerIsOwner),
     clientId ? loadCardOnFileForStudio(studio.id, [clientId]) : Promise.resolve(null),
@@ -94,5 +127,6 @@ export async function getDashboardCheckoutStateAction(appointmentId: string): Pr
   return {
     paymentState: states.get(appointmentId) ?? "unavailable",
     cardOnFile: clientId ? resolveCardOnFileStatus(cardLoad, clientId) : null,
+    chartOpenable: checkoutChartOpenable({ clientId, practitionerId: row.practitioner_id, modality: svc?.modality }, practitioner.id),
   };
 }

@@ -2,31 +2,17 @@ import { randomUUID } from "node:crypto";
 import { createServerClient } from "@supabase/ssr";
 import JSZip from "jszip";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL, E2E_WEB_SERVER_ENV } from "@/e2e/helpers/local-env";
 import { exportSpec } from "@/lib/export/resource-registry";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { planContractPublication } from "@/lib/machines/contract-publication";
 import { adminQuery, adminTx, asUser, closePool, RECORD_GROUP_SQL, seedSession, seedStudio, type SeededStudio } from "@/tests/db/helpers/harness";
-
-// The owner's data export carries machine-native (MultiPlex) readings, with real rows, real RLS, real GoTrue, and the real export action:
-//
-//   * the readings file holds the studio's own rows and no other studio's;
-//   * a native area's pulse count (3) and an intensity (1.85) come out as the machine showed them, and a recorded 1.8 at two decimals is "1.80";
-//   * a field left blank is a reasoned absence, never a 0;
-//   * the source-count check is real: one row lost on the way (here: from the wire, after the database answered) is reported as "mismatched" and the
-//     export is REFUSED, while an untouched run reports "matched" and writes the file.
-//
-// The negative control tampers with the REST response for exactly that table, so the production code path, count query and all, is what notices.
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
-
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const jar = vi.hoisted(() => new Map<string, string>());
 const tamper = vi.hoisted(() => ({ dropLastReadingRow: false }));
-
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
@@ -35,8 +21,6 @@ vi.mock("next/headers", () => ({
   }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
-
-// The one client the export reads through, with a fetch that can lose the last row of the readings page (a GET on that table; the HEAD count is untouched).
 vi.mock("@/lib/supabase/server", async () => {
   const { createServerClient: make } = await import("@supabase/ssr");
   const tamperingFetch: typeof fetch = async (input, init) => {
@@ -62,10 +46,8 @@ vi.mock("@/lib/supabase/server", async () => {
       }),
   };
 });
-
 const PROFILE = `synthetic:hon118-${randomUUID().slice(0, 8)}`;
 const MODE = "multiplex";
-
 function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -93,7 +75,6 @@ function asTable(csv: string) {
   const headers = parsed[0] ?? [];
   return { headers, rows: parsed.slice(1).map((cells) => Object.fromEntries(headers.map((h, i) => [h, cells[i] ?? ""]))) as Array<Record<string, string>> };
 }
-
 async function recordNativeArea(studio: SeededStudio, items: unknown[]): Promise<string> {
   const { sessionId, blockId } = await seedSession(studio);
   await asUser(studio.userId, async (q) => {
@@ -103,10 +84,6 @@ async function recordNativeArea(studio: SeededStudio, items: unknown[]): Promise
   });
   return blockId;
 }
-
-// A native area recorded on the studio's per-studio "Machine not specified" placeholder (the unspecified-machine placeholder, migration 0385). The placeholder is made by the real
-// command, ensure_unspecified_machine, which is fixed to the real xCell Pur MultiPlex profile, so the real shipped contract is published first (and removed
-// again in afterAll: this file shares the stack with the 0385 test, which expects no published contract before it publishes one itself).
 const PUR = "dectro-apilus:xcell-pur";
 let purPublished = false;
 async function publishRealPurContract(): Promise<void> {
@@ -139,7 +116,6 @@ async function recordOnUnspecifiedMachine(studio: SeededStudio): Promise<{ block
   );
   return { blockId, machineId };
 }
-
 let studioA: SeededStudio;
 let blockA = "";
 let blockU = "";
@@ -147,7 +123,6 @@ let unspecifiedMachineId = "";
 let blockB = "";
 let loginEmail = "";
 let loginPassword = "";
-
 async function signInAsStudioAOwner() {
   jar.clear();
   const token = await fetch(`${E2E_SUPABASE_URL}/auth/v1/token?grant_type=password`, {
@@ -166,19 +141,14 @@ async function signInAsStudioAOwner() {
   await writer.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
   if (jar.size === 0) throw new Error("no auth cookie was written");
 }
-
 async function runExport() {
   const { exportStudioDataAction } = await import("@/app/(app)/settings/data/actions");
   return exportStudioDataAction();
 }
-
 beforeAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
   process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
-
-  // One contract for a synthetic native profile: an integer count (0 decimals), an intensity at two decimals, a second two-decimal field, and an optional
-  // field that is left blank.
   await adminQuery(`select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)`, [
     PROFILE, 1, MODE, 4, null,
     JSON.stringify([
@@ -190,7 +160,6 @@ beforeAll(async () => {
       { field_key: "big_count", native_unit: "count", decimals: 0, quantity: "count", optional: true },
     ]),
   ]);
-
   studioA = await seedStudio(`hon118-a-${randomUUID().slice(0, 6)}`);
   const studioB = await seedStudio(`hon118-b-${randomUUID().slice(0, 6)}`);
   blockA = await recordNativeArea(studioA, [
@@ -199,18 +168,13 @@ beforeAll(async () => {
     { field_key: "duration", value: "1.8", observation_source: "practitioner-entered" },
     { field_key: "blank_field", absence_reason: "not-recorded", observation_source: "practitioner-entered" },
     { field_key: "fine", value: "0.033", observation_source: "practitioner-entered" },
-    // above 2^53: a JavaScript number would export ...992. The column is an unrestricted numeric and must stay exact.
     { field_key: "big_count", value: "9007199254740993", observation_source: "practitioner-entered" },
   ]);
-  // The SAME studio, a reading on the unspecified-machine placeholder: its machine id must be exported blank.
   ({ blockId: blockU, machineId: unspecifiedMachineId } = await recordOnUnspecifiedMachine(studioA));
-  // ANOTHER studio's native area, with values nobody in studio A may see.
   blockB = await recordNativeArea(studioB, [
     { field_key: "snap_count", value: "77", observation_source: "practitioner-entered" },
     { field_key: "intensity", value: "99.99", observation_source: "practitioner-entered" },
   ]);
-
-  // A real GoTrue login for studio A's owner (the harness practitioner is backed by a bare auth.users row with no password).
   loginEmail = `hon118-${randomUUID().slice(0, 8)}@harness.local`;
   loginPassword = `Pw-${randomUUID()}`;
   const created = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
@@ -225,14 +189,10 @@ beforeAll(async () => {
     [randomUUID(), studioA.studioId, authUser.id, loginEmail],
   );
 }, 120_000);
-
 afterAll(async () => {
   try {
     tamper.dropLastReadingRow = false;
     if (purPublished) {
-      // Contract rows are immutable and referenced, so they go with the table owner and replication triggers off, in the owned throwaway stack only.
-      // A failed removal FAILS this file loudly: swallowing it would leave the contract published for the next file on a shared stack, which
-      // asserts that no contract is published before it publishes one itself.
       await adminTx(async (q) => {
         await q(`set local session_replication_role = replica`);
         await q(`delete from public.machine_profile_field_contract where machine_profile_id=$1`, [PUR]);
@@ -245,7 +205,6 @@ afterAll(async () => {
     await closePool();
   }
 });
-
 describe("the readings file carries this studio's native readings, as the machine showed them", () => {
   it("3 and 1.85 for the native area, 1.8 at two decimals is 1.80, a blank field is an absence not a 0, and no other studio's rows", async () => {
     tamper.dropLastReadingRow = false;
@@ -256,10 +215,8 @@ describe("the readings file carries this studio's native readings, as the machin
     const entry = archive.files[exportSpec("treatment_setup_readings").file];
     expect(entry, "the readings file is in the archive").toBeDefined();
     const t = asTable(await entry.async("string"));
-
     expect(t.headers).toEqual(exportSpec("treatment_setup_readings").csvHeaders);
     expect(t.headers, "the tenant key is not a column").not.toContain("studio_id");
-
     const own = t.rows.filter((r) => r.session_block_id === blockA);
     expect(own).toHaveLength(6);
     const by = (k: string) => own.find((r) => r.field_key === k)!;
@@ -271,15 +228,10 @@ describe("the readings file carries this studio's native readings, as the machin
     expect(by("blank_field").value_numeric, "a blank is never exported as 0").toBe("");
     expect(by("blank_field").absence_reason).toBe("not-recorded");
     expect(by("snap_count").native_unit).toBe("count");
-
-    // another studio's rows are absent: by block and by value
     expect(t.rows.some((r) => r.session_block_id === blockB)).toBe(false);
     expect(t.rows.map((r) => r.value_numeric)).not.toContain("77");
     expect(t.rows.map((r) => r.value_numeric)).not.toContain("99.99");
     expect(t.rows).toHaveLength(6 + UNSPECIFIED_READINGS);
-
-    // studio_machine_id: BLANK for a reading on the unspecified placeholder (which the archive does not carry), and still the real id, unchanged, for a
-    // reading on a registered machine (the control: the blank rule must not be a blanket blanking of the column).
     const realMachineIds = (
       await adminQuery(`select id from public.studio_machines where studio_id=$1 and not is_unspecified`, [studioA.studioId])
     ).rows.map((r) => r.id as string);
@@ -290,14 +242,11 @@ describe("the readings file carries this studio's native readings, as the machin
     expect(unspecifiedRows.find((r) => r.field_key === "snap_count")!.value_numeric).toBe("3");
     expect(JSON.stringify(t.rows)).not.toContain(unspecifiedMachineId);
     for (const r of own) expect(r.studio_machine_id, "a registered machine keeps its id").toBe(realMachineIds[0]);
-
-    // the source-count check ran and matched
     const manifest = JSON.parse(await archive.files["manifest.json"].async("string")) as { source_count_checks: Array<Record<string, unknown>> };
     const check = manifest.source_count_checks.find((c) => c.table === "treatment_setup_readings")!;
     expect(check).toMatchObject({ status: "matched", exported_rows: 6 + UNSPECIFIED_READINGS, studio_row_count: 6 + UNSPECIFIED_READINGS });
   });
 });
-
 describe("the source-count check is real for this file (negative control)", () => {
   it("one reading row lost on the way is caught: the export is REFUSED and names the table, with no archive", async () => {
     tamper.dropLastReadingRow = true;

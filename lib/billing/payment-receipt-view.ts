@@ -8,53 +8,41 @@ import { createClient as createSignedInClient } from "@/lib/supabase/server";
 import { clientCommunicationName, clientLegalName } from "@/lib/clients/identity";
 import { readLegalIdentity } from "@/lib/clients/legal-identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
-
-// ---------------------------------------------------------------------------
-// HON-140. View a card payment's receipt inside Hone, WITHOUT sending it.
-// ---------------------------------------------------------------------------
-//
-// Before this, the only way to see a Hone receipt was Send receipt, which emails
-// the client. This loader builds the SAME canonical document the emailed
-// receipt is built from (lib/billing/receipt-document.ts, via the email
-// template's own toReceiptFacts), so the view cannot say anything the email
-// does not: same approved wording, same detail rows, same mode branch.
-//
-// READ-ONLY BY CONSTRUCTION. It imports no email sender and no alert writer,
-// it never claims or writes receipt_* (or anything else), and it needs no
-// client email address. Sending stays the separate, deliberate Send receipt.
-//
-// WHO MAY VIEW follows the payment card it sits in. HON-44 (Sam decision 12):
-// the payment card, card charges and Send receipt are owner-only. Any other
-// viewer is refused BEFORE a single read, so a refusal reveals nothing about
-// whether the attempt exists. The caller passes the server-derived role.
-//
-// WHICH ROWS HAVE A RECEIPT mirrors the sender's own preconditions in
-// lib/billing/payment-receipt.ts: a succeeded charge with a PaymentIntent and a
-// charged time, whose mode matches the deployment. The view never shows a
-// receipt the sender would refuse to build.
+import { withRecordedCardRefunds, type CardReceiptRefundEvidence, type ReceiptRefundRow } from "@/lib/billing/receipt-refunds";
+import { withRecordedCardTax, type CardReceiptTaxEvidence } from "@/lib/billing/card-receipt-tax";
+import { readInChunks } from "@/lib/dashboard/in-chunks";
+import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
+import { PERIOD_RECEIPT_PDF_MAX_RECEIPTS } from "@/lib/billing/receipt-period";
 
 export type PaymentReceiptViewer = { role: string | null };
 
-export type PaymentReceiptViewResult =
-  | { ok: true; document: ReceiptDocument }
-  | { ok: false; reason: "not_authorized" | "not_found" | "not_viewable" };
+type ReceiptRefusal = { ok: false; reason: "not_authorized" | "not_found" | "not_viewable" };
 
-type AttemptRow = {
+export type PaymentReceiptViewResult = { ok: true; document: ReceiptDocument } | ReceiptRefusal;
+
+type ReceiptScope = { viewer: PaymentReceiptViewer; studioId: string; clientId: string; includeRefunds?: boolean };
+
+type AttemptRow = CardReceiptRefundEvidence & CardReceiptTaxEvidence & {
   id: string;
   client_id: string;
   charge_reason: string | null;
-  amount_cents: number;
-  currency: string;
   status: string;
   stripe_livemode: boolean;
   stripe_payment_intent_id: string | null;
   stripe_charge_id: string | null;
   charged_at: string | null;
   client_payment_method_id: string | null;
+  receipt_refunds?: ReceiptRefundRow[];
+  open_refund_reviews?: { id: string }[];
 };
 
-// HON-58: the legal name for the receipt block, read with the SIGNED-IN session,
-// display-only and fail-closed, exactly as the sender reads it.
+const PAYMENT_FIELDS = "id, client_id, charge_reason, amount_cents, currency, status, stripe_livemode, stripe_payment_intent_id, stripe_charge_id, charged_at, client_payment_method_id";
+const TAX_FIELDS = "tax_settings_id, tax_date, subtotal_cents, tax_cents";
+const TAX_REGISTRATION = "receipt_settings:studio_tax_settings!payment_charge_attempts_tax_settings_fk(id,studio_id,registration_number)";
+const CARD_TAX_FIELDS = `appointment_id, visit_bill_id, ${TAX_FIELDS}, ${TAX_REGISTRATION}, receipt_bill:visit_bills!payment_charge_attempts_visit_bill_id_fkey(id, studio_id, appointment_id, currency, total_cents, ${TAX_FIELDS}, receipt_settings:studio_tax_settings!visit_bills_tax_settings_fk(id,studio_id,registration_number))`;
+const REFUND_FIELDS = "refund_status, refund_amount_cents, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id, receipt_refunds:payment_refunds!payment_refunds_attempt_id_fkey(id,currency,amount_cents,status), open_refund_reviews:payment_refund_reviews!payment_refund_reviews_attempt_id_fkey(id)";
+const REFUND_ROW_LIMIT = 500;
+
 async function readSignedInLegalName(clientId: string): Promise<string | null> {
   try {
     const read = await readLegalIdentity(await createSignedInClient(), clientId);
@@ -65,42 +53,19 @@ async function readSignedInLegalName(clientId: string): Promise<string | null> {
   }
 }
 
-export async function loadPaymentReceiptView(args: {
-  viewer: PaymentReceiptViewer;
-  studioId: string;
-  clientId: string;
-  attemptId: string;
-  legalNameReader?: (clientId: string) => Promise<string | null>;
-}): Promise<PaymentReceiptViewResult> {
-  if (args.viewer.role !== "owner") return { ok: false, reason: "not_authorized" };
+type ViewableAttempt = AttemptRow & { stripe_payment_intent_id: string; charged_at: string };
 
-  const admin = createAdminClient();
-  const { data: attemptRow } = await admin
-    .from("payment_charge_attempts")
-    .select(
-      "id, client_id, charge_reason, amount_cents, currency, status, stripe_livemode, stripe_payment_intent_id, stripe_charge_id, charged_at, client_payment_method_id",
-    )
-    .eq("id", args.attemptId)
-    .eq("studio_id", args.studioId)
-    .eq("client_id", args.clientId)
-    .maybeSingle();
-  if (!attemptRow) return { ok: false, reason: "not_found" };
-  const attempt = attemptRow as AttemptRow;
-  if (
-    attempt.status !== "succeeded" ||
-    !attempt.stripe_payment_intent_id ||
-    !attempt.charged_at ||
-    attempt.stripe_livemode !== inferStripeLivemode()
-  ) {
-    return { ok: false, reason: "not_viewable" };
-  }
+function isViewableAttempt(attempt: AttemptRow, mode: boolean): attempt is ViewableAttempt {
+  return attempt.status === "succeeded" && Boolean(attempt.stripe_payment_intent_id && attempt.charged_at) && attempt.stripe_livemode === mode;
+}
 
+async function readReceiptIdentity(admin: ReturnType<typeof createAdminClient>, args: Pick<ReceiptScope, "studioId" | "clientId">) {
   const [{ data: clientRow }, { data: studioRow }] = await Promise.all([
     readWithPreferredName((withPreferred) =>
       admin
         .from("clients")
         .select(`id, name, ${preferredNameColumn(withPreferred)}studio_id`)
-        .eq("id", attempt.client_id)
+        .eq("id", args.clientId)
         .eq("studio_id", args.studioId)
         .maybeSingle(),
     ),
@@ -110,25 +75,14 @@ export async function loadPaymentReceiptView(args: {
       .eq("id", args.studioId)
       .maybeSingle(),
   ]);
-  if (!clientRow || !studioRow) return { ok: false, reason: "not_found" };
+  if (!clientRow || !studioRow) return null;
   const client = clientRow as unknown as { name: string; preferred_name?: string | null };
   const studio = studioRow as { name: string; owner_email: string | null; postcare_contact_email: string | null };
 
-  // Display-only card last four, scoped exactly as the sender scopes it.
-  let last4: string | null = null;
-  if (attempt.client_payment_method_id) {
-    const { data: cardRow } = await admin
-      .from("client_payment_methods")
-      .select("last4")
-      .eq("id", attempt.client_payment_method_id)
-      .eq("studio_id", args.studioId)
-      .eq("client_id", attempt.client_id)
-      .eq("stripe_livemode", attempt.stripe_livemode)
-      .maybeSingle();
-    const raw = (cardRow?.last4 as string | null | undefined)?.trim();
-    last4 = raw ? raw : null;
-  }
+  return { client, studio };
+}
 
+function buildViewDocument(attempt: ViewableAttempt, { client, studio }: NonNullable<Awaited<ReturnType<typeof readReceiptIdentity>>>, last4: string | null, legalName: string | null, studioId: string): ReceiptDocument | null {
   const facts = toReceiptFacts({
     studioName: studio.name,
     studioContactEmail: studioClientContactEmail(studio),
@@ -142,11 +96,124 @@ export async function loadPaymentReceiptView(args: {
     last4,
     livemode: attempt.stripe_livemode,
   });
-  const legalName = await (args.legalNameReader ?? readSignedInLegalName)(attempt.client_id);
   const document = buildReceiptDocument({
     ...facts,
     clientName: clientCommunicationName({ name: client.name, preferred_name: client.preferred_name }),
     documentClientName: legalName,
   });
-  return { ok: true, document };
+  return withRecordedCardTax(document, attempt, studioId);
+}
+
+function receiptAttempts(db: ReturnType<typeof createAdminClient>, { studioId, clientId, includeRefunds }: ReceiptScope) {
+  const columns = `${PAYMENT_FIELDS}, ${CARD_TAX_FIELDS}`;
+  const query = db
+    .from("payment_charge_attempts")
+    .select<string, AttemptRow>(includeRefunds ? `${columns}, ${REFUND_FIELDS}` : columns)
+    .eq("studio_id", studioId)
+    .eq("client_id", clientId)
+    .eq("receipt_bill.studio_id", studioId);
+  if (!includeRefunds) return query;
+  return query
+    .eq("receipt_refunds.studio_id", studioId)
+    .eq("receipt_refunds.legacy", false)
+    .eq("open_refund_reviews.studio_id", studioId)
+    .is("open_refund_reviews.resolved_at", null)
+    .limit(REFUND_ROW_LIMIT, { referencedTable: "receipt_refunds" })
+    .limit(1, { referencedTable: "open_refund_reviews" });
+}
+
+function addRefunds(document: ReceiptDocument, attempt: AttemptRow): PaymentReceiptViewResult {
+  const refunds = attempt.receipt_refunds;
+  const reviews = attempt.open_refund_reviews;
+  if (!Array.isArray(refunds) || refunds.length >= REFUND_ROW_LIMIT || !Array.isArray(reviews)) {
+    return { ok: false, reason: "not_viewable" };
+  }
+  return { ok: true, document: withRecordedCardRefunds(document, attempt, refunds, reviews.length > 0) };
+}
+
+export async function loadPaymentReceiptView(args: ReceiptScope & {
+  attemptId: string;
+  legalNameReader?: (clientId: string) => Promise<string | null>;
+}): Promise<PaymentReceiptViewResult> {
+  if (args.viewer.role !== "owner") return { ok: false, reason: "not_authorized" };
+
+  const supabase = await createSignedInClient();
+  const { data: attemptRow, error: attemptError } = await receiptAttempts(supabase, args)
+    .eq("id", args.attemptId)
+    .maybeSingle();
+  if (attemptError || !attemptRow) return { ok: false, reason: "not_found" };
+  const attempt = attemptRow;
+  if (!isViewableAttempt(attempt, inferStripeLivemode())) return { ok: false, reason: "not_viewable" };
+  const admin = createAdminClient();
+  const identity = await readReceiptIdentity(admin, args);
+  if (!identity) return { ok: false, reason: "not_found" };
+
+  let last4: string | null = null;
+  if (attempt.client_payment_method_id) {
+    const { data: cardRow } = await admin
+      .from("client_payment_methods")
+      .select("last4")
+      .eq("id", attempt.client_payment_method_id)
+      .eq("studio_id", args.studioId)
+      .eq("client_id", attempt.client_id)
+      .eq("stripe_livemode", attempt.stripe_livemode)
+      .maybeSingle();
+    const raw = (cardRow?.last4 as string | null | undefined)?.trim();
+    last4 = raw ? raw : null;
+  }
+  const legalName = await (args.legalNameReader ?? readSignedInLegalName)(attempt.client_id);
+  const document = buildViewDocument(attempt, identity, last4, legalName, args.studioId);
+  if (!document) return { ok: false, reason: "not_viewable" };
+  return args.includeRefunds ? addRefunds(document, attempt) : { ok: true, document };
+}
+
+export async function loadPaymentReceiptCollectionView(args: ReceiptScope & { attemptIds: readonly string[] }):
+  Promise<{ ok: true; documents: ReceiptDocument[] } | ReceiptRefusal | { ok: false; reason: "read_failed" }> {
+  if (args.viewer.role !== "owner" || !isReceiptRouteId(args.studioId) || !isReceiptRouteId(args.clientId)) {
+    return { ok: false, reason: "not_authorized" };
+  }
+  if (!args.attemptIds.length || args.attemptIds.length > PERIOD_RECEIPT_PDF_MAX_RECEIPTS || !args.attemptIds.every(isReceiptRouteId)) {
+    return { ok: false, reason: "not_viewable" };
+  }
+  const ids = [...new Set(args.attemptIds.map((id) => id.toLowerCase()))];
+  const clientId = args.clientId.toLowerCase();
+  const supabase = await createSignedInClient();
+  const attempts = await readInChunks<AttemptRow>(ids, (chunk) => receiptAttempts(supabase, args).in("id", chunk));
+  if (!attempts.ok) return { ok: false, reason: "read_failed" };
+  const rowsById = new Map(attempts.rows.map((row) => [row.id, row]));
+  const mode = inferStripeLivemode();
+  const ordered: ViewableAttempt[] = [];
+  for (const id of ids) {
+    const attempt = rowsById.get(id);
+    if (!attempt || attempt.client_id !== clientId) return { ok: false, reason: "not_found" };
+    if (!isViewableAttempt(attempt, mode)) return { ok: false, reason: "not_viewable" };
+    ordered.push(attempt);
+  }
+
+  const admin = createAdminClient();
+  const methodIds = [...new Set(ordered.flatMap((row) => row.client_payment_method_id ?? []))];
+  const [identity, cards, legalName] = await Promise.all([
+    readReceiptIdentity(admin, args),
+    readInChunks<{ id: string; last4: string | null }>(methodIds, (chunk) => admin
+      .from("client_payment_methods")
+      .select("id, last4")
+      .eq("studio_id", args.studioId)
+      .eq("client_id", args.clientId)
+      .eq("stripe_livemode", mode)
+      .in("id", chunk)),
+    readSignedInLegalName(args.clientId),
+  ]);
+  if (!identity) return { ok: false, reason: "not_found" };
+  if (!cards.ok) return { ok: false, reason: "read_failed" };
+  const last4ById = new Map(cards.rows.map((row) => [row.id, row.last4?.trim() || null]));
+  const documents: ReceiptDocument[] = [];
+  for (const attempt of ordered) {
+    const last4 = last4ById.get(attempt.client_payment_method_id ?? "") ?? null;
+    const document = buildViewDocument(attempt, identity, last4, legalName, args.studioId);
+    if (!document) return { ok: false, reason: "not_viewable" };
+    const result = args.includeRefunds ? addRefunds(document, attempt) : { ok: true as const, document };
+    if (!result.ok) return result;
+    documents.push(result.document);
+  }
+  return { ok: true, documents };
 }

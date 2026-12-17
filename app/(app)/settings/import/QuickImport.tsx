@@ -1,5 +1,6 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { copyText } from "@/lib/clipboard/copy-text";
 import { useState, useTransition } from "react";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
@@ -10,6 +11,7 @@ import {
   confirmImportAction,
   previewImportAction,
   type ConfirmSummary,
+  type ImportFailure,
   type PreviewSummary,
 } from "./actions";
 
@@ -21,52 +23,47 @@ const SOURCE_OPTIONS: { value: string; label: string }[] = [
   { value: "other", label: "Other" },
 ];
 
-// UI0: the file-local BTN / BTN_PRIMARY / BTN_SECONDARY constants that used to
-// live here are gone. They were one of ~seven such private button systems in
-// the tree; components/ui/button.tsx now owns the shape, the 44px floor and
-// the focus ring for all of them.
-
 export function QuickImport({ template }: { template: string }) {
   const [text, setText] = useState("");
   const [sourceType, setSourceType] = useState("paper_card");
   const [preview, setPreview] = useState<PreviewSummary | null>(null);
   const [summary, setSummary] = useState<ConfirmSummary | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<ImportFailure | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [isPending, startTransition] = useTransition();
-  // Pasted text that has not been imported yet is unsaved work.
   useUnsavedChangesGuard("quick-import", text.trim() !== "" && summary === null);
 
   function reset() {
     setText("");
     setPreview(null);
     setSummary(null);
-    setError(null);
+    setFailure(null);
   }
 
   function onPreview() {
-    setError(null);
+    setFailure(null);
     setSummary(null);
     startTransition(async () => {
       const res = await previewImportAction(text);
       if (res.ok) setPreview(res.preview);
       else {
         setPreview(null);
-        setError(res.error);
+        setFailure(res);
       }
     });
   }
 
   function onConfirm() {
-    setError(null);
+    setFailure(null);
     startTransition(async () => {
       const res = await confirmImportAction(text, sourceType);
       if (res.ok) {
         setSummary(res.summary);
         setPreview(null);
       } else {
-        setError(res.error);
+        if (res.dateErrors) setPreview(null);
+        setFailure(res);
       }
     });
   }
@@ -128,7 +125,12 @@ export function QuickImport({ template }: { template: string }) {
         <textarea
           id="import-text"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setPreview(null);
+            setFailure(null);
+          }}
+          readOnly={isPending}
           rows={10}
           spellCheck={false}
           placeholder="Paste rows from Google Sheets, Excel, or a CSV/TSV file (include the header row)…"
@@ -136,24 +138,24 @@ export function QuickImport({ template }: { template: string }) {
         />
       </div>
 
-      {error ? (
+      {failure ? (
         <div
-          role="alert"
           className="rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
         >
-          {error}
+          <p role="alert">{failure.error}</p>
+          {failure.dateErrors ? (
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              {failure.dateErrors.map(({ rowNumber, field }) => (
+                <li key={`${rowNumber}-${field}`}>
+                  Data row {rowNumber} &middot; {field === "date_of_birth" ? "Date of birth" : "Last visit date"}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
       ) : null}
 
       <div className="flex flex-wrap gap-3">
-        {/* `disabled` carries the FULL lock and does not depend on which busy
-            label is showing. `isPending` is shared by preview and confirm, so
-            gating this button on the preview-shaped pending state alone
-            (`isPending && !preview`) left it live while a CONFIRM import was
-            in flight: overlapping server actions, and a late re-preview
-            response able to land out of order on top of a finished import.
-            `pending` below is PRESENTATION only. Button ORs the two, so the
-            effective disabled state is exactly `isPending || empty`. */}
         <Button
           onClick={onPreview}
           disabled={isPending || text.trim().length === 0}
@@ -174,7 +176,7 @@ export function QuickImport({ template }: { template: string }) {
           </Button>
         ) : null}
         {(preview || text) && (
-          <Button onClick={reset}>Cancel</Button>
+          <Button onClick={reset} disabled={isPending}>Cancel</Button>
         )}
       </div>
 
@@ -229,7 +231,7 @@ function PreviewView({ preview }: { preview: PreviewSummary }) {
 
       {preview.treatmentAreas.length > 0 ? (
         <p className="text-xs text-neutral-500">
-          Treatment areas detected: {preview.treatmentAreas.join(", ")}
+          Treatment areas detected: {preview.treatmentAreas.map(displayArea).join(", ")}
         </p>
       ) : null}
 
@@ -254,7 +256,7 @@ function PreviewView({ preview }: { preview: PreviewSummary }) {
             ) : null}
             {g.treatmentAreas.length > 0 ? (
               <span className="text-xs text-neutral-500">
-                · {g.treatmentAreas.join(", ")}
+                · {g.treatmentAreas.map(displayArea).join(", ")}
               </span>
             ) : null}
             {g.warnings.map((w, wi) => (

@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { NEW_PRODUCTION_BRANCH, OLD_PRODUCTION_BRANCH, resolveProductionBranch, remoteBranchExistsViaLsRemote } from "../../scripts/lib/production-branch.mjs";
-
-// The production branch rename (claude/build-hone-saas-hOex7 -> main) must be survivable in BOTH orders: this tooling merges first, so it has to behave before and after.
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const exists = (names: string[]) => (n: string) => names.includes(n);
 const ROOT = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
-
 describe("resolveProductionBranch", () => {
   it("before the rename (only the old branch exists) it names the old branch", () => {
     expect(resolveProductionBranch({ remoteBranchExists: exists([OLD_PRODUCTION_BRANCH]) })).toBe(OLD_PRODUCTION_BRANCH);
@@ -25,7 +22,6 @@ describe("resolveProductionBranch", () => {
     expect(resolveProductionBranch({ override: null, remoteBranchExists: exists([]) })).toBe(OLD_PRODUCTION_BRANCH);
   });
 });
-
 describe("the CI push trigger lists BOTH names (Actions filters do not follow a rename)", () => {
   it("push.branches has the old name first (draft-gate pin) and main second; pull_request has no branch filter", () => {
     const ci = read(".github/workflows/ci.yml");
@@ -40,10 +36,9 @@ describe("the CI push trigger lists BOTH names (Actions filters do not follow a 
     expect(read("scripts/publish-machine-contracts-hosted.mjs")).toMatch(/resolveProductionBranch/);
   });
 });
-
 describe("the hosted publisher's dry run (and no-argument usage) makes NO network call", () => {
   it("a --dry-run and a bare invocation never run `git ls-remote` or `git fetch` (branch resolution is deferred past the dry-run return)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "prodbranch-"));
+    const dir = makeTmpDir("prodbranch-");
     try {
       const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
       const log = join(dir, "git.log");
@@ -52,17 +47,15 @@ describe("the hosted publisher's dry run (and no-argument usage) makes NO networ
       chmodSync(shim, 0o755);
       const env = { PATH: `${dir}:${process.env.PATH}`, HOME: process.env.HOME ?? "" } as unknown as NodeJS.ProcessEnv;
       execFileSync("node", ["scripts/publish-machine-contracts-hosted.mjs", "--dry-run"], { cwd: ROOT, env, encoding: "utf8" });
-      try { execFileSync("node", ["scripts/publish-machine-contracts-hosted.mjs", "--bogus"], { cwd: ROOT, env, encoding: "utf8", stdio: "pipe" }); } catch { /* usage exit 2 */ }
+      try { execFileSync("node", ["scripts/publish-machine-contracts-hosted.mjs", "--bogus"], { cwd: ROOT, env, encoding: "utf8", stdio: "pipe" }); } catch { }
       const calls = existsSync(log) ? readFileSync(log, "utf8") : "";
       expect(calls).not.toMatch(/\b(ls-remote|fetch|pull|clone)\b/);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }, 120_000);
 });
-
 describe("remoteBranchExistsViaLsRemote: only exit code 2 means the branch is absent", () => {
-  // A real child process, through a `git` shim on PATH that answers `ls-remote` with the given exit code and prints nothing else.
   const withShim = (code: number, fn: (run: (a: string[]) => unknown) => void) => {
-    const dir = mkdtempSync(join(tmpdir(), "lsremote-"));
+    const dir = makeTmpDir("lsremote-");
     try {
       const shim = join(dir, "git");
       writeFileSync(shim, `#!/bin/sh\nexit ${code}\n`);

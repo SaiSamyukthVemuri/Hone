@@ -1,24 +1,5 @@
 import { studioPreheader, withPreheader, withTextPreheader } from "@/lib/email/preheader";
-// Notification email to the studio side when a client posts a reply
-// to a secure portal message.
-//
-// The body is INTENTIONALLY a one-line notification + a link to the
-// practitioner's client profile. The reply subject (there is no
-// subject; replies hang off a parent message) and body are NEVER
-// included here; the spec is explicit that the client-authored text
-// lives only inside Hone so a forwarded or intercepted email leaks
-// nothing clinical.
-//
-// We also deliberately do NOT include client name, parent message
-// subject/body, treatment plan details, appointment details, or
-// anything else from the row. The link drops the practitioner into
-// the existing client profile surface (already auth-gated) where the
-// reply is rendered under its parent message.
-//
-// Visual style. Matches the branded table-based shell used by every
-// other Hone email (booking confirmation, reminders, portal magic-
-// link, portal message notification) so the studio-facing inbox
-// stays visually uniform.
+import { escapeHtml } from "@/lib/email/escape-html";
 
 export type PortalReplyNotificationEmailInput = {
   studioName: string;
@@ -30,15 +11,6 @@ export type PortalReplyNotificationEmail = {
   html: string;
   text: string;
 };
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 export function buildPortalReplyNotificationEmail(
   input: PortalReplyNotificationEmailInput,

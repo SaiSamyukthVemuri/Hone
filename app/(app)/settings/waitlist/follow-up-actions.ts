@@ -13,10 +13,6 @@ import {
 } from "@/lib/waitlist/followups-owner";
 import { noticeFor, type FollowUpNotice } from "@/lib/waitlist/follow-up-notice";
 
-// 0325 — the owner's follow-up commands. STUDIO AND ACTOR COME FROM THE VERIFIED SESSION (getCurrentPractitionerWithStudio reads getUser),
-// never the form; the form carries only ids, each checked as a UUID before it is used. The database re-derives the owner role regardless.
-// Every outcome is redirected back to the anchor with a short closed code, so a failure is SHOWN and the owner is never left thinking a
-// response was handled. No answer text, name or id is put in the redirect.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const BACK = WAITLIST_PATH;
 
@@ -26,7 +22,6 @@ function field(formData: FormData, name: string): string | null {
 }
 
 async function ownerSession() {
-  // The commands exist only once 0325 is applied and the flag is on; with it off nothing is called and no session is read.
   if (!waitlistDeclineAnswersEnabled()) return null;
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner" || !practitioner.user_id) return null;
@@ -59,7 +54,6 @@ export async function eraseAnswersAction(formData: FormData): Promise<void> {
   back(noticeFor(await eraseAnswers(s.studioId, s.actorUserId, id)));
 }
 
-/** Link an EXISTING appointment (booked by hand from here, or elsewhere). The database checks studio, client, status and uniqueness. */
 export async function linkAppointmentAction(formData: FormData): Promise<void> {
   const id = field(formData, "followupId");
   const appointmentId = field(formData, "appointmentId");

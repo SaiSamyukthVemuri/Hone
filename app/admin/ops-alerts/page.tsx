@@ -6,23 +6,6 @@ import {
 } from "./actions";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// PR #193. Operator dashboard for ops_alerts: the human-visible
-// surface the live-payments audit (docs/18 §6) flagged as a P0
-// blocker. Admin-only: app/admin/layout.tsx redirects non-admins
-// before this page renders, and the resolve action re-checks
-// isAdmin server-side.
-//
-// Reads use the service-role client deliberately: ops_alerts rows
-// with studio_id NULL (webhook failures before lineage resolution)
-// are invisible to studio-member RLS by design and the operator is
-// exactly who must see them.
-//
-// What renders is safe by construction: every safe_details payload
-// was passed through the lib/ops/alerts.ts redactor at write time
-// (credential keys + secret/JWT/bearer-shaped values stripped), and
-// alert columns carry ids + sanitized messages only. No card data,
-// clinical content, or raw webhook payloads exist in this table.
-
 export const dynamic = "force-dynamic";
 
 type OpsAlertRow = {
@@ -96,8 +79,6 @@ export default async function OpsAlertsPage() {
     throw new Error(`Failed to load alerts: ${dbErrorCode(unresolvedRes.error)}`);
   }
 
-  // Critical first, then warning, then info; newest first within a
-  // severity. The fetch is newest-first so the JS sort is stable.
   const unresolved = ((unresolvedRes.data ?? []) as OpsAlertRow[]).sort(
     (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity],
   );
@@ -114,10 +95,6 @@ export default async function OpsAlertsPage() {
             OPS_ALERT_EMAILS.
           </p>
         </div>
-        {/* PR #195: deterministic smoke for the REAL alert pipeline
-            (recordOpsAlert -> durable row -> critical email). The new
-            alert appears in Unresolved below; the email lands in
-            OPS_ALERT_EMAILS inboxes. Resolve it like any alert. */}
         <form action={sendTestCriticalAlertAction}>
           <button
             type="submit"

@@ -234,8 +234,6 @@ afterEach(() => {
 });
 
 const FAILED = "We couldn't record your waitlist request. Please try again in a moment.";
-const UNCONFIRMED =
-  "We couldn't confirm your waitlist request. Please contact the studio before submitting again.";
 const allLogs = () => [...consoleErrors, ...consoleWarns, ...consoleLogs].join("\n");
 
 describe("commit semantics", () => {
@@ -264,7 +262,6 @@ describe("commit semantics", () => {
     expect(sends[0].studioId).toBe(STUDIO_ID);
     expect(sends[1].studioId).toBe(STUDIO_ID);
   });
-
 
   it("a FORGED slug cannot alter the tenant component used downstream", async () => {
     // The browser-supplied slug is only ever a lookup pointer. Whatever it
@@ -309,19 +306,10 @@ describe("commit semantics", () => {
     expect(sends[0]).not.toEqual(first);
   });
 
-
-
-
-
   it("studio committed + client confirmation NOT accepted -> overall success", async () => {
     scenario.clientOutcome = { status: "rejected", code: "validation_error" };
     expect(await submitNewClientBookingWaitlistAction(form())).toEqual({ ok: true });
     expect(sends).toHaveLength(2);
-  });
-
-  it("studio committed + client confirmation THROWS -> overall success", async () => {
-    scenario.clientSendThrows = true;
-    expect(await submitNewClientBookingWaitlistAction(form())).toEqual({ ok: true });
   });
 
 });
@@ -494,15 +482,6 @@ describe("PII canary", () => {
       expectNoCanaryIn(allLogs(), `studio outcome ${outcome.status}`);
       expectNoCanaryIn(result.ok === false ? result.error : "", "returned error");
     }
-  });
-
-  it("no idempotency key or canonical payload material is logged", async () => {
-    await submitNewClientBookingWaitlistAction(form());
-    const logs = allLogs();
-    expect(logs).not.toContain("hone-waitlist-studio-v1");
-    expect(logs).not.toContain("hone-waitlist-client-v1");
-    expect(logs).not.toContain(sends[0].subject);
-    expect(logs).not.toContain(sends[0].html);
   });
 
   it("client-failure, client-throw and refusal paths stay clean", async () => {

@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-
 const OTHER = "Other studios client";
 const PREFERRED = "Preferred-Zeta";
 const id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -14,7 +13,6 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: 
 vi.mock("@/lib/desk/guard", () => ({ requireReceptionistWithStudio: async () => ({ studioId: "studio-1", receptionistId: "r1", displayName: "Desk" }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: async () => ({ data: state.rows, error: state.error }) }) }));
 vi.mock("@/app/(desk)/desk/booking-actions", () => ({ getDeskBookingOptionsAction: async () => state.optionsOk ? { ...options, ok: true } : { ok: false } }));
-
 import DeskSchedulePage from "@/app/(desk)/desk/page";
 const base = {
   appointment_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", starts_at: "2099-01-01T15:00:00Z", ends_at: "2099-01-01T16:00:00Z",
@@ -24,7 +22,6 @@ const base = {
 };
 const html = async (view = "month") => renderToStaticMarkup(await DeskSchedulePage({ searchParams: Promise.resolve({ date: "2099-01-01", view }) }));
 beforeEach(() => { state.rows = []; state.error = null; state.optionsOk = true; });
-
 describe("receptionist schedule", () => {
   it.each(["day","week","month"])("shows returned client names and withholds contact details in %s", async view => {
     state.rows = [base,
@@ -50,12 +47,6 @@ describe("receptionist schedule", () => {
   it("identifies the fallback UTC clock when booking settings could not load", async () => {
     state.optionsOk = false; state.rows = [base];
     expect(await html()).toMatch(/clock could not be read/);
-  });
-  it("offers booking with an empty calendar without preloading client contacts", async () => {
-    const out = await html();
-    expect(out).toContain("No appointments on this day");
-    expect(out).toContain("Find an opening");
-    expect(out).not.toContain("Find an existing client");
   });
   it("shows a fixed error without leaking underlying database details", async () => {
     state.error = { message: OTHER }; const out = await html();

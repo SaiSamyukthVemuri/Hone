@@ -2,19 +2,14 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// HON-109, Codex P2 x2: the form must show what is APPLIED after every navigation, and a cancelled native navigation must not lock it.
 const nav = { path: "/financials/analytics/clients", search: "" };
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
-
 import { PendingGetForm, PendingSubmit } from "@/components/pending-get-form";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => { host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host); });
 afterEach(() => { act(() => root.unmount()); host.remove(); vi.useRealTimers(); });
-
 const form = (native: boolean) =>
   createElement(PendingGetForm, { action: "/x", native } as never, createElement("select", { name: "period", defaultValue: "month_to_date" }, createElement("option", { value: "month_to_date" }, "Month to date"), createElement("option", { value: "previous_month" }, "Previous month")), createElement(PendingSubmit, { children: "Show" }));
 const tree = (native = false) =>
@@ -22,9 +17,7 @@ const tree = (native = false) =>
 const select = () => host.querySelector("select") as HTMLSelectElement;
 const button = () => host.querySelector("button") as HTMLButtonElement;
 const choose = (v: string) => { select().value = v; };
-
 describe("every navigation resets unsubmitted filter edits", () => {
-  // The kinds of navigation Clients offers: sort header, chip, page link, series/tab, back/forward (all change the applied address).
   const kinds: [string, string][] = [
     ["sort header", "sort=visits"],
     ["chip", "chip=no_next_booking"],
@@ -52,7 +45,6 @@ describe("every navigation resets unsubmitted filter edits", () => {
     expect(select().value).toBe("previous_month");
   });
 });
-
 describe("a cancelled native navigation does not lock the form", () => {
   const submit = () => act(() => { host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
   it("Escape clears the pending state", () => {

@@ -1,7 +1,5 @@
 import { MARKETING_PALETTE } from "./marketingNav";
 
-// Uppercase, letter-spaced caption label. CSS uppercases the text, so pass
-// title-case strings.
 export function EyebrowCaption({ children }: { children: React.ReactNode }) {
   return (
     <p
@@ -10,17 +8,6 @@ export function EyebrowCaption({ children }: { children: React.ReactNode }) {
     >
       {children}
     </p>
-  );
-}
-
-export function MutedCaption({ children }: { children: React.ReactNode }) {
-  return (
-    <span
-      className="text-[10px] font-medium uppercase"
-      style={{ letterSpacing: "0.2em", color: MARKETING_PALETTE.muted }}
-    >
-      {children}
-    </span>
   );
 }
 

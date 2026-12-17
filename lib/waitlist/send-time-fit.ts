@@ -3,22 +3,7 @@ import { fetchPublicSlotsForDates } from "@/lib/booking/public-slot-range";
 import { addDays, localDateString } from "@/lib/booking/tz";
 import { consultationsThatFit } from "@/lib/waitlist/consultation-capacity";
 
-// ===========================================================================
-// HOW MANY CONSULTATIONS FIT THE WINDOW BEING OFFERED — computed on the SERVER
-// ===========================================================================
-//
-// One implementation, two callers: the owner's estimate (display) and the send
-// (enforcement). The SEND calls this itself, at send time, from the slot engine
-// and the exact selections being sent. A fit that arrives from the browser is
-// never read: 0324's guard enforces whatever fit this module returns, so this is
-// the only place that number may come from.
-//
-// RESIDUAL, NAMED: availability can change between this computation and the
-// database's studio lock. A slot taken in that gap is not seen by the guard.
-// Invitations do not reserve appointments.
-
 export type FitInput = {
-  /** The caller's own admin client (this module imports none, so it widens no service-role surface). */
   admin: Pick<SupabaseClient, "from">;
   studioId: string;
   serviceId: string;
@@ -37,9 +22,6 @@ export async function computeConsultationFit(input: FitInput): Promise<FitResult
       .maybeSingle();
     if (error || !row) return { ok: false };
 
-    // The days an invitation's scope would permit: the SAME inclusive studio-local calendar-date range
-    // the invitation is issued over (today through today + windowDays - 1). Stepping calendar dates,
-    // not epoch milliseconds, keeps a DST change from skipping or repeating a day.
     const weekdays = input.allowedWeekdays;
     const first = localDateString(new Date(), row.timezone as string);
     const dates: string[] = [];
@@ -55,8 +37,6 @@ export async function computeConsultationFit(input: FitInput): Promise<FitResult
       serviceId: input.serviceId,
       dates,
     });
-    // A studio with no open weekday has NO appointments to offer: that is a real zero, and the owner may still choose to invite (the invitation
-    // page asks for an acknowledgement at zero). Any other failure to read availability stays a failure, with the honest "could not check" copy.
     if (!range.ok) return range.reason === "no_open_days" ? { ok: true, fit: 0, firstDate: first } : { ok: false };
     return { ok: true, fit: consultationsThatFit(range.slots, Number(row.buffer_minutes ?? 0)), firstDate: first };
   } catch {

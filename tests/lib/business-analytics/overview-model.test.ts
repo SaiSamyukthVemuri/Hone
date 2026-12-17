@@ -468,10 +468,6 @@ describe("the collected difference, visit frequency buckets and one bucket unit 
     expect(must(v.series).unit).toBe("day");
     expect(must(v.previousSeries).unit).toBe("day");
   });
-  it("the scope of beyond-usual under a filter is documented on the type (every client that team member has ever seen)", async () => {
-    const { readFileSync } = await import("node:fs");
-    expect(readFileSync("lib/business-analytics/overview-model.ts", "utf8")).toContain("has EVER seen, not only those seen in the period");
-  });
 });
 
 // Codex P2 on #1827: retained spend (lifetime and period spend, average paid, Top spenders) must subtract succeeded SPLIT refunds. A $100 visit with $40 given back is $60 kept.

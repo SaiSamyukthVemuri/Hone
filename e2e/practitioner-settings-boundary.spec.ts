@@ -10,6 +10,9 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 
+// Declares nothing: no test entry, no skipped row and no fixture setup (TEST AUDIT batch 1, see `narrowOnly`).
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
+
 // HON-44 slice 1b: the practitioner Settings boundary, on desktop and iPad
 // portrait, with synthetic owner and practitioner accounts.
 //
@@ -52,6 +55,7 @@ const RESTRICTED_SETTINGS = [
   "/settings/studio/details",
   "/settings/payments/setup",
   "/settings/payments/fees",
+  "/settings/payments/taxes",
 ];
 
 const RESTRICTED_BUSINESS = [
@@ -109,6 +113,10 @@ async function intakeCount(clientId: string): Promise<number> {
 for (const { name, viewport, touch } of VIEWPORTS) {
   test.describe(`practitioner settings boundary (${name})`, () => {
     test.use({ viewport, hasTouch: touch, isMobile: touch });
+    // TEST AUDIT batch 1 (Dec 2026): a test declared with `narrowOnly` runs at iPad portrait only. For each one, a planted
+    // regression failed this copy and the wider copy at the same assertion, so the wider copy only repeated it.
+    // Every test still declared with `test` runs at every width. The proof table is in the PR that added this.
+    const narrowOnly: typeof test = name === "ipad-portrait" ? test : DECLARE_NOTHING;
     let seed: E2eSeed;
     let member: { email: string; practitionerId: string };
 
@@ -126,11 +134,11 @@ for (const { name, viewport, touch } of VIEWPORTS) {
       expect(await businessNavCount(page, touch)).toBe(0);
     });
 
-    test("each restricted URL is refused in place for the practitioner", async ({ page }) => {
+    narrowOnly("each restricted URL is refused in place for the practitioner", async ({ page }) => {
       await loginByMagicLink(page, member.email);
       for (const url of RESTRICTED_SETTINGS) {
         await page.goto(url);
-        await expect(page, url).toHaveURL(new RegExp(`${url.replace(/\//g, "\\/")}$`));
+        await expect(page, url).toHaveURL(new RegExp(`${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
         await expect(page.getByTestId("owner-only-denied"), url).toBeVisible();
         await expect(page.getByRole("heading", { name: "This page is for the studio owner" }), url).toBeVisible();
       }
@@ -138,12 +146,12 @@ for (const { name, viewport, touch } of VIEWPORTS) {
       await shot(page, `${name}-practitioner-intake-preview-refused`);
       for (const url of RESTRICTED_BUSINESS) {
         await page.goto(url);
-        await expect(page, url).toHaveURL(new RegExp(`${url.replace(/\//g, "\\/")}$`));
+        await expect(page, url).toHaveURL(new RegExp(`${url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
         await expect(page.getByText(/Only (the )?studio owners? can see/), url).toBeVisible();
       }
     });
 
-    test("the practitioner reviews a submitted intake and consent from an assigned visit", async ({ page }) => {
+    narrowOnly("the practitioner reviews a submitted intake and consent from an assigned visit", async ({ page }) => {
       const { clientId } = await seedE2eClient(seed);
       const intakeId = await seedE2eIntake(seed.studioId, clientId, "submitted");
       const start = new Date(Date.now() + 24 * 3600_000);
@@ -175,7 +183,7 @@ for (const { name, viewport, touch } of VIEWPORTS) {
       }).toEqual({ status: "reviewed", reviewed_by: member.practitionerId });
     });
 
-    test("the practitioner requests a missing intake from an assigned visit", async ({ page }) => {
+    narrowOnly("the practitioner requests a missing intake from an assigned visit", async ({ page }) => {
       const { clientId } = await seedE2eClient(seed);
       // The client opened the form and never sent it: the form is missing.
       await seedE2eIntake(seed.studioId, clientId, "in_progress");

@@ -12,15 +12,8 @@ import {
   CALENDAR_EVENTS_OWNED_SCOPE,
   CALENDAR_DESTINATION_MODES,
 } from "@/lib/google-calendar/destination-scopes";
-
-// Phase B2.4 — the destination-aware event-scope contract. The ONE trap this
-// whole module exists to avoid: broad `calendar.events` is a literal PREFIX of
-// `calendar.events.owned`, so membership MUST be exact, normalized Set equality —
-// never substring / prefix / startsWith / one-string includes. Unknown/unset
-// modes fail closed (required scopes are NULL, never an empty array).
 const EVENTS_BROAD = "https://www.googleapis.com/auth/calendar.events";
 const DISCOVERY = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
-
 describe("isCalendarDestinationMode — narrows to the two modes only", () => {
   it("accepts exactly the two destination modes", () => {
     expect(isCalendarDestinationMode("dedicated_app_created")).toBe(true);
@@ -46,7 +39,6 @@ describe("isCalendarDestinationMode — narrows to the two modes only", () => {
     }
   });
 });
-
 describe("requiredEventScopesForDestination — exact mapping + fail-closed NULL", () => {
   it("dedicated -> [app.created] only", () => {
     expect(requiredEventScopesForDestination("dedicated_app_created")).toEqual([
@@ -62,8 +54,6 @@ describe("requiredEventScopesForDestination — exact mapping + fail-closed NULL
     for (const bad of [null, undefined, "", "  ", "unknown", "existing", "dedicated", "EXISTING_OWNED"]) {
       const r = requiredEventScopesForDestination(bad as unknown as string);
       expect(r).toBeNull();
-      // The fail-closed sentinel is null, not an empty array (empty [] would make
-      // `.every()` vacuously true and mis-report readiness).
       expect(r).not.toEqual([]);
     }
   });
@@ -72,7 +62,6 @@ describe("requiredEventScopesForDestination — exact mapping + fail-closed NULL
     expect(requiredEventScopesForDestination("dedicated_app_created")).not.toContain(EVENTS_BROAD);
   });
 });
-
 describe("requiredEventScopeFor — the SINGLE bound scope string, else null", () => {
   it("returns the one exact scope for each mode", () => {
     expect(requiredEventScopeFor("dedicated_app_created")).toBe(CALENDAR_APP_CREATED_SCOPE);
@@ -84,7 +73,6 @@ describe("requiredEventScopeFor — the SINGLE bound scope string, else null", (
     }
   });
 });
-
 describe("normalizeGrantedScopes — split/trim/dedupe/drop-empty, no prefix transforms", () => {
   it("splits a whitespace-delimited provider string", () => {
     expect(normalizeGrantedScopes(`openid ${CALENDAR_EVENTS_OWNED_SCOPE}`)).toEqual([
@@ -116,7 +104,6 @@ describe("normalizeGrantedScopes — split/trim/dedupe/drop-empty, no prefix tra
     expect(normalizeGrantedScopes(undefined)).toEqual([]);
   });
 });
-
 describe("hasRequiredEventScopes — EXACT set membership + prefix rejection + fail-closed", () => {
   it("exact app.created satisfies dedicated", () => {
     expect(hasRequiredEventScopes("dedicated_app_created", [CALENDAR_APP_CREATED_SCOPE])).toBe(true);
@@ -126,7 +113,6 @@ describe("hasRequiredEventScopes — EXACT set membership + prefix rejection + f
   });
   it("broad calendar.events does NOT satisfy existing_owned (the critical PREFIX trap)", () => {
     expect(hasRequiredEventScopes("existing_owned", [EVENTS_BROAD])).toBe(false);
-    // Even bundled with discovery, the broad prefix must not count.
     expect(hasRequiredEventScopes("existing_owned", [DISCOVERY, EVENTS_BROAD])).toBe(false);
   });
   it("calendar.events.owned does NOT satisfy dedicated (wrong-mode grant)", () => {
@@ -169,7 +155,6 @@ describe("hasRequiredEventScopes — EXACT set membership + prefix rejection + f
     expect(hasRequiredEventScopes("existing_owned", null)).toBe(false);
   });
 });
-
 describe("missingRequiredEventScopes", () => {
   it("reports the missing exact scope for a partial (broad-prefix) grant", () => {
     expect(missingRequiredEventScopes("existing_owned", [EVENTS_BROAD])).toEqual([
@@ -183,7 +168,6 @@ describe("missingRequiredEventScopes", () => {
     expect(missingRequiredEventScopes("unknown", [CALENDAR_EVENTS_OWNED_SCOPE])).toEqual([]);
   });
 });
-
 describe("app<->DB parity (generated contract — a one-sided change fails CI)", () => {
   const MIG = readFileSync(
     join(process.cwd(), "supabase/migrations/0131_google_calendar_dual_destination.sql"),

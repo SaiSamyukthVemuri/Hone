@@ -162,7 +162,6 @@ describe("buildBookingConfirmationCopy — disabled", () => {
   });
 });
 
-
 // Codex P2 4370339942. The copy follows what the studio offers online: no line
 // promises a link in the email, or a "Manage booking" button, that is not there.
 describe("buildBookingConfirmationCopy — studio self-service (HON-47)", () => {
@@ -170,12 +169,6 @@ describe("buildBookingConfirmationCopy — studio self-service (HON-47)", () => 
   const BOOL = [true, false] as const;
   const EMAIL = "client@example.test";
   const text = (steps: string[]) => steps.join("\n");
-
-  it("everything on is the studio-agnostic copy it always was", () => {
-    expect(text(buildBookingConfirmationCopy({ emailStatus: "sent", email: EMAIL, selfService: ALL_ON }).steps)).toContain(
-      "The email includes links to cancel or reschedule if your plans change.",
-    );
-  });
 
   it("selfService is REQUIRED: no optional parameter, no permissive default, and every caller passes it", () => {
     const lib = readFileSync(join(process.cwd(), "lib/booking/confirmation-presentation.ts"), "utf8");
@@ -222,17 +215,6 @@ describe("buildBookingConfirmationCopy — studio self-service (HON-47)", () => 
         }
       }
     }
-  });
-
-  it("only one action on: the email line is singular and names that action", () => {
-    const c = buildBookingConfirmationCopy({
-      emailStatus: "sent", email: EMAIL, selfService: { cancellation: true, reschedule: false, manageLink: true },
-    });
-    expect(c.steps).toContain("The email includes a link to cancel if your plans change.");
-    const r = buildBookingConfirmationCopy({
-      emailStatus: "sent", email: EMAIL, selfService: { cancellation: false, reschedule: true, manageLink: true },
-    });
-    expect(r.steps).toContain("The email includes a link to reschedule if your plans change.");
   });
 
   it("everything off: the copy says nothing about links, buttons or saving", () => {

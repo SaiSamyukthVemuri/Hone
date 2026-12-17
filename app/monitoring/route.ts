@@ -1,10 +1,3 @@
-// #828 G-07/G-26: Sentry's same-origin tunnel (Sentry.init({ tunnel:
-// "/monitoring" }) in instrumentation-client.ts). Replaces withSentryConfig's
-// tunnelRoute, a bare rewrite that forwarded every browser header (the page URL
-// as Referer, the Supabase auth Cookie, the client IP) to Sentry. As in
-// Sentry's documented tunnel, only the envelope body is forwarded, and only for
-// Hone's own DSN; see lib/observability/egress-proxy.ts.
-
 import {
   forwardUpstream,
   readCappedBody,

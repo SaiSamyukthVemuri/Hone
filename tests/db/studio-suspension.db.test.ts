@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// HON-83 / 0412. Reversible studio suspension, proved against the database.
+// HON-83 / 0554. Reversible studio suspension, proved against the database.
 //
 // Two synthetic studios and a SHARED staff account (A's owner is also a practitioner in B),
 // plus a practitioner and a receptionist of A. The "already-open session" is the same JWT

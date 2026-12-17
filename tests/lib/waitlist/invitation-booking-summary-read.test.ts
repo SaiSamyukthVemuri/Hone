@@ -1,11 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadCommandCounts, loadOutcomeCounts } from "@/lib/waitlist/invitation-booking-summary-read";
-
 const ROW = { invitations_total: 20, people_invited: 17, booked_linked_live: 5, booked_then_cancelled: 1, converted_unlinked: 1 };
 const rpcClient = (result: unknown, calls: unknown[] = []) =>
   ({ rpc: async (name: string, args: unknown) => { calls.push([name, args]); if (result instanceof Error) throw result; return result; } }) as unknown as SupabaseClient;
-
 describe("loadCommandCounts", () => {
   it("calls the command for this studio and period, and returns its five counts", async () => {
     const calls: unknown[] = [];
@@ -42,8 +40,6 @@ describe("loadCommandCounts", () => {
     expect(logged).not.toContain("private words");
   });
 });
-
-/** A fake builder that records every filter applied and answers with the count the test gives for that exact filter set. */
 function headClient(answer: (filters: string[]) => { count: number | null; error: unknown } | Error) {
   const seen: Array<{ table: string; select: unknown; filters: string[] }> = [];
   const client = {
@@ -69,7 +65,6 @@ function headClient(answer: (filters: string[]) => { count: number | null; error
   } as unknown as SupabaseClient;
   return { client, seen };
 }
-
 describe("loadOutcomeCounts", () => {
   const START = "2026-10-23T00:00:00.000Z";
   const NOW = "2026-11-22T00:00:00.000Z";

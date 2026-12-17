@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// HON-83. Where suspension is enforced in the APPLICATION, beside the database gates in 0412
+// HON-83. Where suspension is enforced in the APPLICATION, beside the database gates in 0554
 // (proved in tests/db/studio-suspension.db.test.ts). Each surface that reads a studio row with
 // the service-role client bypasses row security, so it must ask studioIsSuspended itself. The
 // list is the contract; a new service-role surface that serves a studio's clients or staff

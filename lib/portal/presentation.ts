@@ -47,7 +47,6 @@ function boundedText(value: unknown, max: number, required = false): value is st
   return typeof value === "string" && value.length <= max && (!required || Boolean(value.trim()));
 }
 
-/** Validate at both entry points. The stored document can outlive the app that wrote it. */
 export function parsePortalPresentation(raw: unknown): PortalPresentation | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const value = raw as Record<string, unknown>;
@@ -69,20 +68,11 @@ export function parsePortalPresentation(raw: unknown): PortalPresentation | null
   };
 }
 
-/** What the portal read of one studio's presentation row returned. */
 export type PortalPresentationRead =
   | { kind: "missing" }
   | { kind: "row"; published: unknown; classic: boolean }
   | { kind: "failed"; code: string };
 
-/**
- * The single rule for which portal a studio's clients see. null is the classic portal.
- * - The owner chose classic -> classic.
- * - The read succeeded and nothing is saved (no row, or never published) -> the new portal, default copy.
- * - A valid published copy -> the new portal with that copy.
- * - The read failed, or the stored copy is unusable -> classic (operator decision, 4 Dec 2026): a studio
- *   whose preference cannot be read never has its choice overridden by the new default.
- */
 export function resolvePortalPresentation(read: PortalPresentationRead): PortalPresentation | null {
   if (read.kind === "failed") {
     console.warn("portal_presentation_read_failed", read.code);

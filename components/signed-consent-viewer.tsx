@@ -5,13 +5,6 @@ import type { PractitionerSignatureSummary } from "@/lib/consent/queries";
 import { reviewSignedRecord } from "@/lib/consent/signed-record";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 
-// P1-A: the practitioner "View signed form" record. Renders the COMPLETE
-// immutable signed consent: the exact form copy the client agreed to, the
-// photo-consent choice, the typed signature, and the signed timestamp, never
-// reducing it to a "Signed" badge and never exposing raw JSON. If the stored
-// record is malformed/incomplete, it shows a visible review warning instead of
-// implying the consent is valid.
-
 type Props = {
   record: PractitionerSignatureSummary;
   formType: string;
@@ -24,8 +17,6 @@ export function SignedConsentViewer({ record, formType, currentVersion }: Props)
   const review = reviewSignedRecord(record, formType);
   const outdated = record.template_version < currentVersion;
 
-  // Human photo-consent line: prefer the label snapshotted at sign time; fall
-  // back to a plain phrasing of the stored response.
   const photoLine =
     record.response_label_snapshot ??
     (record.response === "denied"

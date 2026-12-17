@@ -1,41 +1,4 @@
 #!/usr/bin/env node
-// ===========================================================================
-// Generated database types drift check (PR #221)
-// ===========================================================================
-//
-// Compares the LOCAL migrated database schema (via
-// `supabase gen types typescript --local`) against the hand-rolled
-// app types in lib/types/database.ts, so CI fails when the two
-// drift apart.
-//
-// Why curated, not a full-file diff: lib/types/database.ts is
-// deliberately hand-rolled (flat named types like `Session`, with
-// narrowed unions such as `modality: "electrolysis" | "laser"` that
-// carry MORE information than the generated `string`). A byte diff
-// against generated output is structurally impossible, so this
-// check compares COLUMN SETS exactly, both directions, for every
-// curated table: a column in the database but missing from the app
-// type fails, and a phantom column in the app type that the
-// database does not have fails.
-//
-// Safety (same posture as tests/db/, PR #220):
-//   * Generation runs with the hardcoded `--local` flag only; it
-//     talks to the supabase CLI's local Docker stack and nothing
-//     else. No project ref, no --linked, no access token.
-//   * The script refuses to run if SUPABASE_DB_URL or
-//     HONE_LOCAL_DB_URL is set to a non-localhost or hosted-looking
-//     URL (defense in depth; generation does not read them, but a
-//     misconfigured shell should fail loudly, not silently).
-//   * It never reads NEXT_PUBLIC_SUPABASE_URL,
-//     SUPABASE_SERVICE_ROLE_KEY, or any production credential, and
-//     it never writes anywhere except stdout.
-//
-// Usage:
-//   npm run check:db-types            # runs supabase gen types --local
-//   node scripts/check-db-types.mjs <pre-generated-file>   # debug path
-//
-// Prereq: supabase db start && supabase db reset --local (the same
-// local stack the tests/db/ lane uses).
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -68,8 +31,6 @@ function fail(message) {
   process.exit(1);
 }
 
-// DB table -> hand-rolled type name in lib/types/database.ts.
-// Every entry is compared EXACTLY, both directions.
 const CURATED_TABLES = {
   studios: "Studio",
   practitioners: "Practitioner",
@@ -77,7 +38,6 @@ const CURATED_TABLES = {
   appointments: "Appointment",
   sessions: "Session",
   session_blocks: "SessionBlock",
-  // Migration 0128 (Willow charting): per-block treated areas + laterality.
   session_block_areas: "SessionBlockArea",
   electrolysis_entries: "ElectrolysisEntry",
   laser_entries: "LaserEntry",
@@ -88,36 +48,22 @@ const CURATED_TABLES = {
   record_keeping_disinfectants: "RecordKeepingDisinfectant",
   record_keeping_exposure_incidents: "RecordKeepingExposureIncident",
   record_keeping_audit_events: "RecordKeepingAuditEvent",
-  // Migration 0089 (PR #252): Imported Treatment Memory.
   import_batches: "ImportBatch",
   imported_treatment_memories: "ImportedTreatmentMemory",
   imported_treatment_memory_audit_events: "ImportedTreatmentMemoryAuditEvent",
-  // Migration 0092 (PR #271): secure treatment image storage.
   treatment_images: "TreatmentImage",
-  // Migration 0126 (Willow PR A): dedicated consultation + skin/hair clinical notes.
   client_clinical_notes: "ClientClinicalNote",
-  // Migration 0140 (first-time onboarding): per-studio resumable wizard state.
   studio_onboarding: "StudioOnboarding",
 };
 
-// Recently added columns that MUST exist in both the database and
-// the app types (regression pin for the hand-maintained file).
 const CRITICAL_COLUMNS = [
   ["practitioners", "default_machine_frequency"],
   ["practitioners", "calendar_feed_token_hash"],
-  // PR #264: appointment tokens are hash-only at rest (raw column dropped
-  // in migration 0091); the hash column is the canonical lookup credential.
   ["appointments", "cancellation_token_hash"],
   ["session_blocks", "probe_lot_number"],
-  // Migration 0155: durable inventory-backed probe-lot linkage.
   ["session_blocks", "probe_inventory_item_id"],
   ["record_keeping_sterile_items", "probe_key"],
-  // Migration 0182: the structured discard lifecycle. Pinned because the whole
-  // current-vs-historical split reads this one column — if the hand-maintained
-  // type ever drifts from the database, discarded stock silently returns to
-  // current inventory.
   ["record_keeping_sterile_items", "date_discarded"],
-  // Migration 0156: conditional numbing notes.
   ["session_blocks", "numbing_notes"],
   ["session_blocks", "tolerance_rating"],
   ["session_blocks", "reaction_type"],
@@ -129,11 +75,6 @@ const CRITICAL_COLUMNS = [
   ["sessions", "next_session_note"],
 ];
 
-// Payment/webhook tables have NO central hand-rolled type (each
-// billing module types its own rows inline), so for them the check
-// asserts the DATABASE side: the columns the executors, receipt/
-// refund senders, and webhook reconciliation rely on must exist in
-// the migrated schema.
 const DB_ONLY_TABLES = {
   payment_charge_attempts: [
     "status",

@@ -8,18 +8,6 @@ import type {
   ProvisioningStore,
 } from "./provisioning";
 
-// The Supabase-backed ProvisioningStore (COMMS-01B).
-//
-// Thin by design. Every decision -- who may claim, whether a second request
-// gets a second claim, whether a row may reach `active` -- belongs to migration
-// 0191's commands, which run as SECURITY DEFINER and are granted to
-// service_role alone. This file translates and validates; it never decides.
-//
-// FAIL-CLOSED. An RPC error, or a result word this file does not recognise,
-// becomes a refusal rather than an optimistic assumption. The one thing that
-// must never happen is treating an unrecognised response as "no claim exists",
-// which is how a caller would talk itself into a second purchase.
-
 export const CLAIM_RESULTS: readonly ClaimResult[] = [
   "claimed",
   "claim_held",
@@ -62,10 +50,6 @@ function asNullableString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-/**
- * `claim_studio_sms_provisioning` RETURNS TABLE, so PostgREST hands back an
- * array of one row.
- */
 function firstRow(data: unknown): Record<string, unknown> | null {
   if (Array.isArray(data)) return data.length > 0 ? asRecord(data[0]) : null;
   return asRecord(data);
@@ -91,9 +75,6 @@ export function createProvisioningStore(
         senderStatus: null,
         leaseGeneration: null,
       };
-      // A failed claim RPC means NO claim was taken, so nothing billable may
-      // follow. The error is not logged here: it can carry SQL text, and the
-      // orchestration above has the safe taxonomy for what to record.
       if (error) return refused;
 
       const row = firstRow(data);
@@ -164,9 +145,6 @@ export function createProvisioningStore(
         p_lease_generation: input.leaseGeneration,
         p_phone_number: input.phoneNumber,
       });
-      // FAIL CLOSED, and this is the one place it matters most: an error or an
-      // unrecognised answer must read as "you do not hold this lease", never as
-      // "carry on and buy a phone number". Only an explicit true spends money.
       if (error) return false;
       return data === true;
     },

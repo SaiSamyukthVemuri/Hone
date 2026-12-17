@@ -1,5 +1,6 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { useState, useTransition } from "react";
 import type {
   AreaBreakdownRow,
@@ -7,6 +8,7 @@ import type {
 } from "@/lib/treatment-time/format";
 import { formatMinutes, relativeLastSession } from "@/lib/treatment-time/format";
 import type { TreatmentGoal } from "@/lib/types/database";
+import { PROFILE_PANEL } from "@/components/profile-panel";
 
 type Props = {
   clientId: string;
@@ -29,8 +31,6 @@ export function TreatmentTimeCard({
 }: Props) {
   const lastSession = relativeLastSession(totals.lastSessionAt);
 
-  // Skip the per-area block when there's only one bucket and it's the
-  // generic "Other" because rendering it would just repeat the total.
   const showAreaBreakdown =
     breakdown.length > 1 ||
     (breakdown.length === 1 && breakdown[0].area !== "Other");
@@ -38,22 +38,22 @@ export function TreatmentTimeCard({
   const hasAny = totals.sessionCount > 0;
 
   return (
-    <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-      <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
+    <section data-testid="treatment-time-card" className={`${PROFILE_PANEL} flex flex-col`}>
+      <h2 className="text-lg font-semibold tracking-tight text-fg">
         Total electrolysis treatment time
       </h2>
-      <p className="mt-0.5 text-xs text-neutral-500">
+      <p className="mt-0.5 text-xs leading-snug text-fg-muted">
         Time tracked from charted sessions. Treatment goals live in
         Treatment Plans.
       </p>
 
       {hasAny ? (
-        <div className="mt-3">
-          <p className="text-2xl font-medium tabular-nums">
+        <div className="mt-4">
+          <p className="mb-0.5 text-[25px] font-semibold tabular-nums tracking-[-0.7px] text-fg">
             {formatMinutes(totals.totalMinutes)}
           </p>
-          <p className="mt-1 text-sm text-neutral-500">
-            across {totals.sessionCount}{" "}
+          <p className="text-xs text-fg-muted">
+            Across {totals.sessionCount}{" "}
             {totals.sessionCount === 1 ? "session" : "sessions"}
             {lastSession ? ` · Last session ${lastSession}` : ""}
           </p>
@@ -68,19 +68,13 @@ export function TreatmentTimeCard({
       )}
 
       {showAreaBreakdown && (
-        <div className="mt-5 flex flex-col gap-2">
+        <div data-testid="treatment-time-bars" className="mt-[18px] grid gap-2.5">
           {breakdown.map((row) => (
             <AreaRow key={row.area} row={row} />
           ))}
         </div>
       )}
 
-      {/* PR #194 (Chloe retest): the goal-setting UI is hidden. "Set
-          treatment goal" here read as a competing treatment-plan
-          surface; this card is a TRACKER. Goal data is preserved in
-          the DB and the GoalSection code stays for a future move
-          into Treatment Plans; only when a goal already exists do we
-          keep showing its progress so prior setups lose nothing. */}
       {goal && (
         <GoalSection
           clientId={clientId}
@@ -95,29 +89,22 @@ export function TreatmentTimeCard({
 }
 
 function AreaRow({ row }: { row: AreaBreakdownRow }) {
+  const label = displayArea(row.area);
   return (
-    <div className="flex items-center gap-3 text-sm">
-      {/* A multi-area block buckets under a COMBINED label ("Cheek · Sideburn",
-          lib/treatment-time/area-bucket.ts). `truncate` would cut that at the
-          column edge and hide the very secondary area this breakdown exists to
-          stop losing, so the label wraps instead and carries a title for the
-          full string. */}
-      <span
-        title={row.area}
-        className="w-32 shrink-0 break-words text-neutral-700 dark:text-neutral-300"
-      >
-        {row.area}
+    <div className="grid grid-cols-[minmax(70px,1fr)_44px_minmax(60px,1fr)_29px] items-center gap-2 text-xs md:grid-cols-[minmax(90px,1.1fr)_52px_minmax(80px,2fr)_35px]">
+      <span title={label} className="min-w-0 break-words text-fg">
+        {label}
       </span>
-      <span className="w-20 shrink-0 tabular-nums text-neutral-700 dark:text-neutral-300">
+      <span className="whitespace-nowrap tabular-nums text-fg">
         {formatMinutes(row.minutes)}
       </span>
-      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-100 dark:bg-neutral-800">
+      <div className="h-[5px] overflow-hidden rounded-[5px] bg-surface-sunken">
         <div
           className="h-full bg-neutral-700 dark:bg-neutral-300"
           style={{ width: `${Math.min(100, row.percentage)}%` }}
         />
       </div>
-      <span className="w-10 shrink-0 text-right text-xs text-neutral-500 tabular-nums">
+      <span className="text-right text-[11px] tabular-nums text-fg-muted">
         {row.percentage}%
       </span>
     </div>
@@ -167,9 +154,6 @@ function GoalSection({
 
   if (editing || (!goal && !hasAny)) {
     if (!editing) {
-      // Inline prompt when there's no goal yet and the client has no
-      // sessions either: don't expand the form unless the practitioner
-      // explicitly opens it.
       return (
         <div className="mt-5 border-t border-neutral-200 pt-4 dark:border-neutral-800">
           <button

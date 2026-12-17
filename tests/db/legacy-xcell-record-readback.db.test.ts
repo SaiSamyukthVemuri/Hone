@@ -1,26 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-
 import { adminQuery, closePool, seedSession, seedStudio } from "./helpers/harness";
-
-// ===========================================================================
-// GOLDEN READ-BACK OF EXISTING xCell Pur (LEGACY) CHARTING RECORDS.
-//
-// A legacy record carries NO machine identity: no machine id, no catalogue id,
-// no model column on session_blocks or electrolysis_entries. These rows are
-// written the way production rows are shaped (synthetic values, real columns)
-// and read back column for column. The machine-selector change must leave every
-// one of these reads unchanged, so this file is committed on the unchanged base
-// and has to keep passing afterwards.
-//
-// Only the LEGACY columns are compared. Any column a later change adds is
-// outside the golden, and a separate test asserts it is NULL on these rows.
-// ===========================================================================
-
 afterAll(async () => {
   await closePool();
 });
-
 const BLOCK_COLS = [
   "mode",
   "apilus_modality",
@@ -39,7 +22,6 @@ const BLOCK_COLS = [
   "caution_note",
   "block_notes",
 ] as const;
-
 const ENTRY_COLS = [
   "area",
   "mode",
@@ -55,13 +37,11 @@ const ENTRY_COLS = [
   "observation_chips",
   "comments",
 ] as const;
-
 type Shape = {
   name: string;
   block: Record<(typeof BLOCK_COLS)[number], unknown>;
   entry: Record<(typeof ENTRY_COLS)[number], unknown>;
 };
-
 const NULL_BLOCK = {
   mode: null,
   apilus_modality: null,
@@ -80,7 +60,6 @@ const NULL_BLOCK = {
   caution_note: null,
   block_notes: null,
 };
-
 const NULL_ENTRY = {
   area: "Upper lip",
   mode: null,
@@ -96,7 +75,6 @@ const NULL_ENTRY = {
   observation_chips: [],
   comments: null,
 };
-
 const SHAPES: Shape[] = [
   {
     name: "thermo",
@@ -173,7 +151,6 @@ const SHAPES: Shape[] = [
     },
   },
 ];
-
 describe("existing xCell Pur (legacy) charting records read back unchanged", () => {
   for (const shape of SHAPES) {
     it(`${shape.name}: block and entry columns round-trip, and no setup readings exist`, async () => {
@@ -200,7 +177,6 @@ describe("existing xCell Pur (legacy) charting records read back unchanged", () 
           ),
         ],
       );
-
       const b = await adminQuery(
         `select ${BLOCK_COLS.join(", ")} from public.session_blocks where id = $1`,
         [blockId],
@@ -217,7 +193,6 @@ describe("existing xCell Pur (legacy) charting records read back unchanged", () 
       expect(norm(b.rows[0])).toEqual(want(shape.block));
       expect(e.rows).toHaveLength(1);
       expect(norm(e.rows[0])).toEqual(want(shape.entry));
-
       const readings = await adminQuery(
         `select count(*)::int as n from public.treatment_setup_readings where session_block_id = $1`,
         [blockId],

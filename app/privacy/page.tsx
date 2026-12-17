@@ -13,40 +13,8 @@ export const metadata: Metadata = {
     "How Hone collects, uses, stores, shares, and protects personal information.",
 };
 
-// ===========================================================================
-// POLICY DATES
-// ===========================================================================
-//
-// EFFECTIVE_DATE is the date this policy took effect. It is DELIBERATELY
-// UNCHANGED by the WAIT-02B Stage B1 revision below, and no new one is invented
-// here, because section 13 makes the date a decision this repository cannot
-// make on its own: a MATERIAL change is communicated by email to ACCOUNT
-// HOLDERS at least 30 days before it takes effect.
-//
-// Two inputs to that rule are operator/legal calls:
-//
-//   1. whether adding prospective-client coverage is "material" FOR AN ACCOUNT
-//      HOLDER. It changes nothing about how an account holder's own data, or an
-//      existing client's data, is collected, used, shared or retained; it
-//      describes a category of person the notice previously failed to name at
-//      all. Whether that clears section 13's bar is a legal reading.
-//   2. the date the section 13 notice email is actually sent, which fixes
-//      "notice + 30 days" and cannot be known from the repository.
-//
-// If the operator determines the revision IS material, EFFECTIVE_DATE becomes
-// that notice date + 30 days and THIS CONSTANT IS THE ONE PLACE THAT CHANGES.
-//
-// This is not a blocker on publishing the text. A prospective client is
-// governed by the notice as published when they submit, and the durable
-// waitlist is activated per studio by a separate operator action against the
-// server-only allowlist in lib/booking/new-client-waitlist.ts, which ships
-// naming no studio. (The variable is named there and in the deploy-time guard,
-// not here: a closed list of files may name it, so that a config-capable file
-// acquiring it is always a visible diff.)
 const EFFECTIVE_DATE = "May 22, 2026";
 
-// When the text below was last revised. A fact about this file, not a legal
-// determination.
 const LAST_UPDATED = "November 22, 2026";
 
 export default function PrivacyPolicyPage() {
@@ -96,8 +64,7 @@ export default function PrivacyPolicyPage() {
         </li>
         <li>
           <strong>Prospective clients</strong> who give a studio their details
-          through its public Hone booking page before becoming a client at all
-          &mdash; in particular by joining a studio&rsquo;s new-client waitlist.
+          through its public Hone booking page before becoming a client at all, in particular by joining a studio&rsquo;s new-client waitlist.
           You are covered by this policy from the moment you submit that form,
           whether or not you ever book, and whether or not a practitioner has
           ever entered anything about you
@@ -141,7 +108,7 @@ export default function PrivacyPolicyPage() {
       <P>
         When a studio is taking new clients by waitlist, its public booking page
         offers a short form instead of the booking flow. If you fill that form
-        in, <strong>you</strong> give us the information &mdash; no practitioner
+        in, <strong>you</strong> give us the information. No practitioner
         enters it, and you do not need an account. We collect:
       </P>
       <UL>
@@ -383,8 +350,7 @@ export default function PrivacyPolicyPage() {
         studio, not on you, and it can change. Ask the studio, or write to{" "}
         <strong>privacy@hone.care</strong>, and we can tell you how that
         studio&rsquo;s waitlist is handled <strong>now</strong>. We do not
-        record, for each request, which handling was in force when it was made
-        &mdash; so for an earlier request we may not be able to establish
+        record, for each request, which handling was in force when it was made, so for an earlier request we may not be able to establish
         afterwards which of the two applied.
       </P>
       <P>
@@ -406,13 +372,12 @@ export default function PrivacyPolicyPage() {
         confirm is that our email service accepted the message for sending; that
         is not the same as the studio receiving it, and we cannot promise it
         arrives. Where it does arrive, the studio may keep it under its own
-        practices &mdash; but we cannot tell you that such a copy exists.
+        practices, but we cannot tell you that such a copy exists.
       </P>
       <P>
         <strong>What we tell you when that attempt does not clearly succeed</strong>{" "}
-        depends on what we actually know. If we know the request was not sent
-        &mdash; for example because there is no studio email address available,
-        or because the send cannot be started or is refused &mdash; we tell you
+        depends on what we actually know. If we know the request was not sent, for example because there is no studio email address available,
+        or because the send cannot be started or is refused, we tell you
         the request did not go through. If the outcome is uncertain instead,
         meaning we tried and could not establish what happened, we tell you we
         could not confirm your request, and ask you to contact the studio
@@ -539,7 +504,7 @@ export default function PrivacyPolicyPage() {
       <P>
         <strong>If you joined a studio&rsquo;s new-client waitlist</strong> and
         no longer want to be on it, or want to know what that studio holds about
-        you, contact the studio &mdash; it is the controller of your request and
+        you, contact the studio. It is the controller of your request and
         can remove you. You may also write to{" "}
         <strong>privacy@hone.care</strong>, and we will assist. Where we hold a
         waitlist entry for you we can find it and act on it. Where we kept none,
@@ -584,12 +549,11 @@ export default function PrivacyPolicyPage() {
         controller of the record.
       </P>
       <P>
-        A <strong>stored new-client waitlist entry</strong> &mdash; one held for
-        a studio whose waitlist is kept with us, as section 6 describes &mdash;
+        A <strong>stored new-client waitlist entry</strong>, one held for
+        a studio whose waitlist is kept with us, as section 6 describes,
         is kept for as long as the studio keeps it. When a studio removes
         someone from its waitlist, the entry is marked as removed and retained
-        as a record that the request was made and acted on, rather than erased
-        &mdash; the same archiving distinction described above. We do not
+        as a record that the request was made and acted on, rather than erased (the same archiving distinction described above). We do not
         currently run an automatic timed purge of waitlist entries, and we do
         not claim any fixed retention period for them. Permanent deletion is
         handled case by case through the process above.
@@ -602,7 +566,7 @@ export default function PrivacyPolicyPage() {
         the studio&rsquo;s systems and in the email systems that carried it,
         under their retention practices rather than ours. We cannot promise it
         arrived, and we cannot tell you that any such copy exists. Ask the
-        studio to remove you &mdash; and we will not claim to delete a record we
+        studio to remove you, and we will not claim to delete a record we
         never held.
       </P>
       <P>

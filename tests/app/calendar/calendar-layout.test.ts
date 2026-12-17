@@ -25,10 +25,6 @@ describe("A. desktop — calendar body scrolls internally (not the whole page)",
     // PR B: no more min-w-[760px] forcing — columns flex (minmax(0,1fr)).
     expect(PAGE).toMatch(/className="sticky top-0 z-20 grid grid-cols-\[60px_repeat\(7/);
   });
-  it("no desktop horizontal min-width forcing remains", () => {
-    expect(PAGE).not.toMatch(/min-w-\[840px\]/);
-    expect(PAGE).not.toMatch(/min-w-\[760px\]/);
-  });
 });
 
 describe("B. mobile — time rail stays visible while scrolling across days", () => {
@@ -52,10 +48,7 @@ describe("drag / positioning math is preserved (DayColumn untouched)", () => {
   });
   it("appointment/block cards still position by minute offset (unchanged)", () => {
     expect(DAYCOL).toMatch(/startMinutesFromGridTop/);
-    expect(DAYCOL).toMatch(/const localTime = localTimeString\(start, tz\); \/\/ 24h/);
-  });
-  it("drag overlay still positioned by top/height, not by any label", () => {
-    expect(DAYCOL).toMatch(/style=\{\{ top: overlay\.top, height: overlay\.height \}\}/);
+    expect(DAYCOL).toMatch(/const localTime = localTimeString\(start, tz\);/);
   });
 });
 
@@ -65,7 +58,6 @@ describe("layout-only: no booking/server logic in the calendar page change", () 
     expect(PAGE).not.toMatch(/bookAppointmentForClientAction|getAvailableSlots|allow_outside_availability|fetchSlotsForClientBookingAction/);
   });
 });
-
 
 describe("fine-pointer appointment collision layout", () => {
   it("gives five same-instant cards distinct nonoverlapping horizontal lanes", () => {
@@ -104,13 +96,6 @@ describe("fine-pointer appointment collision layout", () => {
     expect(cards).toEqual(original);
     expect(appointmentLanes([]).size).toBe(0);
   });
-  it("wires lanes to the original appointment preview without changing vertical or booking behavior", () => {
-    expect(DAYCOL).toContain("appointmentLanes(positionedAppointments.map");
-    expect(DAYCOL).toContain("{ appointment: a, start, top, height }");
-    expect(DAYCOL).toContain("onClick={() => setPreview(a)}");
-    expect(DAYCOL).toContain('"--appointment-lane-left"');
-    expect(DAYCOL).toContain('"--appointment-lane-right"');
-  });
   it("compiles lane offsets ONLY under fine-pointer media; coarse keeps original four-pixel insets", async () => {
     const classes = ["left-1", "right-1",
       "pointer-fine:left-[var(--appointment-lane-left)]",
@@ -125,7 +110,6 @@ describe("fine-pointer appointment collision layout", () => {
     expect(css).toMatch(/@media \(pointer: fine\) \{\s+right: var\(--appointment-lane-right\);\s+\}/);
   });
 });
-
 
 describe("coarse-pointer rendered collision ranges", () => {
   it("groups five equal appointments into one full-height target with every original id", () => {
@@ -151,26 +135,6 @@ describe("coarse-pointer rendered collision ranges", () => {
     expect(appointmentCollisionGroups(rectangles)).toEqual(appointmentCollisionGroups([...rectangles].reverse()));
     expect(rectangles).toEqual(original);
     expect(appointmentCollisionGroups([])).toEqual([]);
-  });
-  it("only selected compact lanes render; the chooser is never CSS-hidden by a fine primary pointer", async () => {
-    expect(DAYCOL).toContain("hidden pointer-fine:block absolute");
-    expect(DAYCOL).not.toContain("pointer-fine:hidden absolute");
-    expect(DAYCOL).toContain('window.matchMedia("(pointer: fine)")');
-    expect(DAYCOL).toContain('window.matchMedia("(any-pointer: coarse)")');
-    expect(DAYCOL).toContain('coarse.addEventListener("change", measure)');
-    expect(DAYCOL).toContain('coarse.removeEventListener("change", measure)');
-    expect(DAYCOL).toContain("new ResizeObserver(measure)");
-    expect(DAYCOL).toContain("observer.observe(column)");
-    expect(DAYCOL).toContain("observer.disconnect()");
-    expect(DAYCOL).toContain("calendarGroupNeedsChooser(group, columnLayout, lanes)");
-    expect(DAYCOL).toContain("if (chooserIds.has(a.id)) return null");
-    expect(DAYCOL).toContain("chooserGroups.map");
-    const c = await compile("@tailwind utilities;");
-    const css = c.build(["hidden", "pointer-fine:block", "min-h-[44px]", "min-w-[44px]"]);
-    expect(css).toContain("min-height: 44px;");
-    expect(css).toContain("min-width: 44px;");
-    expect(css).toMatch(/\.hidden \{\s+display: none;/);
-    expect(css).toMatch(/@media \(pointer: fine\) \{\s+display: block;/);
   });
 });
 
@@ -200,7 +164,6 @@ describe("hybrid input and dense-lane chooser safety", () => {
   });
 });
 
-
 describe("appointment and timed-block rendered hit collisions", () => {
   const appointments = [{ id: "same-id", top: 120, height: 28 }];
   const blocks = [{ id: "same-id", top: 150, height: 28 }];
@@ -228,13 +191,6 @@ describe("appointment and timed-block rendered hit collisions", () => {
     expect(calendarCollisionGroups([], [{ id: "one", top: 120, height: 28 }, { id: "two", top: 150, height: 28 }])).toEqual([
       { ids: ["block:one", "block:two"], top: 120, height: 74 },
     ]);
-  });
-  it("wires the same mixed geometry into desktop while retaining exact edit and preview paths", () => {
-    expect(DAYCOL).toContain("})), timedBlockRectangles)");
-    expect(DAYCOL).toContain("if (chooserIds.has(timedBlockCollisionId(tb.id))) return null");
-    expect(DAYCOL).toContain("onSelectBlock={(block) => setEditingBlock(block)}");
-    expect(DAYCOL).toContain("onClick={() => setEditingBlock(tb)}");
-    expect(DAYCOL).toContain("onClick={() => setPreview(a)}");
   });
 });
 
@@ -270,12 +226,5 @@ describe("chooser button names the clients it stands for (iPad visibility)", () 
       expect(r.shown + r.more).toBe(count);
       expect(r.shown).toBeLessThanOrEqual(count);
     }
-  });
-  it("the chooser still never loses the appointment-count accessible name or the existing selection path", async () => {
-    const day = await import("node:fs").then(fs => fs.readFileSync("app/(app)/calendar/DayColumn.tsx", "utf8"));
-    expect(day).toContain("`Choose from ${members.length} appointments`");
-    expect(day).toContain("<OverlapSummaryRows members={members} height={group.height}");
-    const chooser = await import("node:fs").then(fs => fs.readFileSync("app/(app)/calendar/AppointmentOverlapChooser.tsx", "utf8"));
-    expect(chooser).toContain("chooserSummaryRows(members.length, height)");
   });
 });

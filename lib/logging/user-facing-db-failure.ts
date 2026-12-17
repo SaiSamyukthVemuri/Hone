@@ -1,22 +1,9 @@
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// MSG-LOG-RAW-ERROR (F3). A server action that RETURNS a failure to the page
-// must not put a database error's text in the result: a Postgres message can
-// quote the value it rejected ("invalid input syntax for type uuid: \"<text>\""),
-// names constraints, and is shown to the person and may be kept by the browser.
-//
-// This returns a fixed sentence for the CLASS of failure, chosen from the
-// SQLSTATE alone, and logs only the closed code. `what` is a fixed phrase
-// written at the call site ("add the stage"), never data.
-
 export type DbFailureClass = "permission" | "busy" | "conflict" | "invalid" | "generic";
 
 const BUSY = new Set(["40001", "40P01", "55P03", "57014"]);
-// The change collides with something that already exists (a duplicate, a
-// referenced or referencing row, an exclusion overlap).
 const CONFLICT = new Set(["23503", "23505", "23P01"]);
-// The values themselves were refused (a missing required value, a failed CHECK):
-// not a collision with other records, so the sentence says to check the values.
 const INVALID = new Set(["23502", "23514"]);
 
 export function classifyDbFailure(code: string): DbFailureClass {

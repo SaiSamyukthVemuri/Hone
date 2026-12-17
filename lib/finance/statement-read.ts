@@ -12,22 +12,6 @@ import type { Studio } from "@/lib/types/database";
 import { isYearMonth, monthRange, STATEMENT_MAX_SANE_MONTH, STATEMENT_MIN_MONTH, type YearMonth } from "./statement-period";
 import { buildStatement, type Statement } from "./statement";
 
-// ===========================================================================
-// HON-64 Slice A: the read behind /financials/statement. READ-ONLY.
-// ===========================================================================
-//
-// No INSERT, UPDATE, DELETE, RPC, Stripe call or migration. Every money read runs as the SIGNED-IN OWNER through the invoker client, under
-// RLS: payment_charge_attempts, manual_fee_charge_attempts and appointment_settlements are owner-readable only (0254), and for anyone else
-// they return zero rows WITH NO ERROR, which would read as "no money". So the owner gate is the FIRST statement and no client is built
-// for a non-owner. No service-role client is used here. (The studio's currency comes from the existing jurisdiction helper, passed in by
-// the caller, which is not money data.)
-//
-// FAILS CLOSED. Any failed or row-capped read (PostgREST truncates at max_rows without an error) makes the whole statement
-// `unavailable`: a partial month is never shown as a complete one.
-//
-// IT STARTS FROM THE MONTH'S APPOINTMENTS (by the appointment's start, in the studio's timezone) and finds the money on them. Money not
-// linked to such an appointment is therefore outside this statement, and the page says so.
-
 const APPT_CAP = 1000;
 
 export type StatementView =
@@ -43,24 +27,11 @@ export type StatementView =
       endLocalExclusive: string;
       statement: Statement;
       visitInfo: Record<string, { clientName: string; clientId: string | null; serviceName: string | null; minutes: number | null }>;
-      /**
-       * COMPLETED visits in the period with NO money line of any kind, listed so the Studio table can say "No payment recorded". It is a LISTING only: these
-       * visits carry no amount, are not in `statement` (so in no total, method figure or count of money), and nothing about them implies an amount owed.
-       * Which appointments qualify is the statement's existing visit rule (a completed treatment is a visit; cancelled, no-show and not-yet-completed
-       * bookings are not), the same period window and the same owner gate as the rest of this read.
-       */
       noPaymentVisits: { appointmentId: string; startsAt: string; practitionerId: string | null }[];
-      /** Practitioner id -> display name, for the owner. A name that could not be read is simply absent (the page then says so); it never changes a figure. */
       practitionerNames: Record<string, string>;
-      /**
-       * Appointment id -> the price the visit was SETTLED against (the settlement's own recorded quote), for the visits that have exactly one live
-       * settlement carrying one. Used ONLY to word a row's status pill honestly (money collected below the quote is not "Paid"); it feeds no total.
-       * A visit with no settlement, no quote, or two disagreeing live quotes is simply absent.
-       */
       settlementQuotes: Record<string, number>;
     };
 
-/** Whole minutes between a visit's start and end, or null when either is missing, unreadable, or the end is not after the start. */
 export function visitMinutes(startsAt: string, endsAt: string | null): number | null {
   if (!endsAt) return null;
   const ms = Date.parse(endsAt) - Date.parse(startsAt);
@@ -86,14 +57,12 @@ export async function loadStatementView(
   studioCurrency: string | null,
   supabaseClient: SupabaseClient | undefined = undefined,
 ): Promise<StatementView> {
-  // FIRST STATEMENT. Nothing below runs for a non-owner: no client, no query.
   if (practitioner.role !== "owner") return { access: "refused" };
   if (!isYearMonth(month) || month < STATEMENT_MIN_MONTH || month > STATEMENT_MAX_SANE_MONTH) return { access: "granted", ok: false, reason: "month_out_of_range" };
   if (!studioCurrency) return { access: "granted", ok: false, reason: "currency_unknown" };
 
   const supabase = supabaseClient ?? (await createClient());
   const range = monthRange(month);
-  // Two separate local-midnight instants, never start + 30 days (a DST day is 23 or 25 hours).
   const startUtc = utcInstantFromLocal(range.startLocal, "00:00", studio.timezone).toISOString();
   const endUtc = utcInstantFromLocal(range.endLocalExclusive, "00:00", studio.timezone).toISOString();
 
@@ -115,9 +84,6 @@ export async function loadStatementView(
     return { access: "granted", ok: true, month, label: range.label, timezone: studio.timezone, startLocal: range.startLocal, endLocalExclusive: range.endLocalExclusive, statement: empty, visitInfo: {}, practitionerNames: {}, settlementQuotes: {}, noPaymentVisits: [] };
   }
 
-  // The money rows for these appointments come from the ONE shared reader (the same one the client statement and analytics use), so the studio statement cannot
-  // omit what they show: card attempts, owner-recorded settlements, legacy fee rows AND the split-payments ledger (bill, cash/transfers, refunds, open reviews).
-  // A failed read of any of them fails the whole statement closed (HON-123, Codex P1 on #1827: split-ledger visits were silently omitted here).
   const money = await readMoneyForAppointments(supabase, studio.id, ids);
   if (!money.ok) return { access: "granted", ok: false, reason: "read_failed" };
   const { cardRows, settlementRows, legacyFeeRows } = money;
@@ -130,7 +96,6 @@ export async function loadStatementView(
     legacyFeeRows,
   });
 
-  // Service names for the visit lines. A failed read only drops the name; it never changes a figure.
   const serviceIds = [...new Set(appts.map((a) => a.service_id).filter(Boolean))] as string[];
   const svc = serviceIds.length
     ? await readInChunks<{ id: string; name: string }>(serviceIds, (chunk) => supabase.from("services").select("id, name").eq("studio_id", studio.id).in("id", chunk))
@@ -151,7 +116,6 @@ export async function loadStatementView(
       clientName: c ? clientDisplayName({ name: c.name ?? "", preferred_name: c.preferred_name }) : "Client",
       clientId: a.client_id,
       serviceName: a.service_id ? svcName.get(a.service_id) ?? null : null,
-      // The booked length, from the appointment's own start and end; absent (never zero) when either is missing or the end is not after the start.
       minutes: visitMinutes(a.starts_at, a.ends_at),
     };
   }
@@ -167,9 +131,6 @@ export async function loadStatementView(
   }
   for (const id of disagreeing) delete settlementQuotes[id];
 
-  // Completed visits with no money line at all. The ONE visit rule is "a completed treatment is a visit" (statement-document's eligibility): a cancelled,
-  // no-show or not-yet-completed booking is not promoted to a visit here either. A visit that has ANY money line (even one counted in no total) is already in
-  // statement.visits and is not repeated.
   const withMoney = new Set(statement.visits.map((v) => v.appointmentId));
   const noPaymentVisits = appts
     .filter((a) => a.status === "completed" && !withMoney.has(a.id))

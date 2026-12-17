@@ -160,35 +160,6 @@ describe("CARD_AUTHORIZATION_DRAFT_V1_BODY: risk avoidance", () => {
   });
 });
 
-describe("CARD_AUTHORIZATION_DRAFT_V1_BODY: source-of-truth boundary", () => {
-  // The "not legally approved" posture must live SOMEWHERE in the
-  // repo so a reviewer / operator who reads the constant or the
-  // docs sees the boundary clearly. PR #170's patch strips the
-  // disclaimer out of the client-facing body string but keeps it
-  // in the file header comment + the docs. These tests pin that
-  // the boundary is documented in the file header at minimum so
-  // a future engineer cannot lose the disclaimer entirely by
-  // accident.
-
-  it("the file header comment block carries the no-legal-approval boundary", () => {
-    // Read the raw source (not just the body export) so the
-    // comment block is in scope. The header comment is a
-    // belt-and-braces backstop in case docs drift.
-    const src = readFileSync(
-      path.resolve(
-        __dirname,
-        "../../../lib/consent/card-authorization-draft.ts",
-      ),
-      "utf8",
-    );
-    expect(src).toMatch(/NOT legally approved/);
-    // The phrase "legal counsel must review" is wrapped across
-    // two comment lines in the file header ("legal\n// counsel
-    // must review"), so the regex tolerates a small amount of
-    // whitespace + comment-prefix punctuation between the words.
-    expect(src).toMatch(/legal[\s\S]{0,10}counsel must review/i);
-  });
-});
 
 describe("CARD_AUTHORIZATION_DRAFT_V1_BODY: length + format", () => {
   it("satisfies the consent_form_templates.body CHECK (1 to 20000 chars)", () => {

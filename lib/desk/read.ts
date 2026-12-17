@@ -1,8 +1,6 @@
 import { CLIENT_NAME_MAX, clientDisplayName } from "@/lib/clients/identity";
 import { isPractitionerColor, type PractitionerColor } from "@/lib/practitioner-colors";
 
-// Project only the fields displayed by the studio calendar. Contacts are fetched separately
-// when a receptionist opens an appointment.
 export const DESK_NAME_ON_FILE = "Name on file";
 export const DESK_FIELD_MAX = 120;
 
@@ -17,7 +15,6 @@ export type DeskScheduleRow = {
   endsAt: string;
   status: DeskStatus;
   durationMinutes: number | null;
-  /** The studio's IANA zone from the database; empty when unreadable (the page says so). */
   studioTimezone: string;
   practitionerName: string;
   serviceName: string;
@@ -66,11 +63,6 @@ export function mapDeskScheduleRow(raw: unknown): DeskScheduleRow | null {
   };
 }
 
-// PostgREST applies its own max_rows (1000 on this stack) to a function response and truncates WITH HTTP 200 and no
-// error (see SESSION_BLOCK_AREA_ROW_LIMIT in lib/supabase/queries.ts, where the same cap is treated as a failed read).
-// A schedule cut at the cap would look complete and silently omit the later appointments, so a response that reaches the
-// cap is retried in smaller windows. If a one-day window is still saturated, report it as incomplete. The count is of the rows the database returned, before
-// any row is dropped as unreadable.
 export const DESK_SCHEDULE_ROW_CAP = 1000;
 
 export class DeskScheduleIncompleteError extends Error {
@@ -90,8 +82,6 @@ export async function readDeskSchedule(db: DeskRpc, studioId: string, fromIso: s
     const middle = new Date(from + Math.floor((to - from) / 2)).toISOString();
     const first = await readDeskSchedule(db, studioId, fromIso, middle);
     const second = await readDeskSchedule(db, studioId, middle, toIso);
-    // Overlap queries include the same appointment on either side of the split
-    // if it spans the boundary. Preserve the database's chronological order.
     const unique = new Map(first.map(row => [row.appointmentId, row]));
     for (const row of second) unique.set(row.appointmentId, row);
     return Array.from(unique.values()).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || a.appointmentId.localeCompare(b.appointmentId));

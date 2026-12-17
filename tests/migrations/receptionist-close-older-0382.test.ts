@@ -67,7 +67,7 @@ describe("the down file restores exactly the 0380 ACL and comments", () => {
     for (const f of FNS) {
       expect(DOWN).toContain(`grant execute on function ${f} to authenticated;`);
       for (const role of ["public", "anon", "service_role"]) expect(DOWN, `${f} ${role}`).toContain(`revoke execute on function ${f} from ${role};`);
-      expect(DOWN).not.toMatch(new RegExp(`grant[^;]*${f.replace(/[()]/g, "\\$&")}[^;]*(anon|service_role|public|grant option)`, "i"));
+      expect(DOWN).not.toMatch(new RegExp(`grant[^;]*${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^;]*(anon|service_role|public|grant option)`, "i"));
     }
     for (const key of ["receptionist_client_directory", "receptionist_client_contacts_v2"]) {
       const m = S0380.match(new RegExp(`comment on function public\\.${key}\\([^)]*\\) is\\n  '((?:[^']|'')*)';`));

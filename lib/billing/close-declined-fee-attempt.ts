@@ -11,23 +11,9 @@ function logInternal(event: string, detail: unknown) {
   try {
     console.error(JSON.stringify({ event, detail, timestamp: new Date().toISOString() }));
   } catch {
-    // logging must never throw into the money path
   }
 }
 
-// ---------------------------------------------------------------------------
-// closeDeclinedFeeAttempt (E1, Sam 13 Nov): the owner-only "Close declined attempt" action.
-// ---------------------------------------------------------------------------
-//
-// A FAILED manual-fee attempt blocks its appointment unless the stored provider facts prove nothing
-// can collect (feeAttemptState). When the PaymentIntent still exists on Stripe in a state that could
-// in principle be completed (requires_payment_method / requires_confirmation / requires_action), the
-// owner can ask us to cancel THAT SAME PaymentIntent. This never creates a PaymentIntent: it retrieves
-// the one stored on the attempt, verifies it is really this attempt's (id, amount, currency, mode,
-// metadata attempt id), cancels it through cancelPaymentIntentConfirmed (the single cancel call site),
-// and records stripe_status='canceled' ONLY from Stripe's own confirmed response. Anything unknown,
-// uncertain or in a money-bearing state (processing, requires_capture, succeeded) writes nothing and
-// the appointment stays blocked ("status unclear").
 export const CLOSE_DECLINED_UNCLEAR_MESSAGE =
   "Charge status is unclear. Do not charge again until this is checked.";
 export const CLOSE_DECLINED_NOT_ELIGIBLE_MESSAGE =
@@ -95,7 +81,6 @@ export async function closeDeclinedFeeAttempt(args: {
     pi.livemode === livemode &&
     pi.metadata?.hone_session_payment_charge_attempt_id === row.id;
   if (!sameIntent) return unclear("payment_intent_identity_mismatch", "critical", { stripe_payment_intent_id: piId });
-  // Money-bearing or in-flight states, or anything captured: never cancel, never free.
   if (typeof pi.amount_received !== "number" || pi.amount_received !== 0) {
     return unclear("amount_received_not_zero", "critical", { stripe_payment_intent_id: piId, stripe_status: pi.status });
   }

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // HON-83. A receptionist's own studio_receptionists row stays readable to them while their
 // studio is suspended (the self-select policy does not go through is_studio_member), so the
-// desk guard drops suspended studios itself, from the 0412 my_suspended_studios() answer.
+// desk guard drops suspended studios itself, from the 0554 my_suspended_studios() answer.
 // The database refuses every desk projection for that studio as well (receptionist_actor_id).
 
 class Redirected extends Error {}
@@ -60,7 +60,7 @@ describe("desk guard and suspension", () => {
     expect(await where()).toBe("s2");
   });
 
-  it("before 0412 applies (the function does not exist) nothing is suspended", async () => {
+  it("before 0554 applies (the function does not exist) nothing is suspended", async () => {
     state.rows = [{ id: "r1", studio_id: "s1", display_name: "Desk" }];
     state.suspended = { data: null, error: { code: "PGRST202" } };
     expect(await where()).toBe("s1");

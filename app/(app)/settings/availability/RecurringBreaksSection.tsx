@@ -22,21 +22,13 @@ import { actionFailureMessage } from "@/lib/actions/action-result";
 
 type Props = {
   rules: ReadonlyArray<StudioRecurringBreakRule>;
-  // Migration 0109: 12h/24h preference for the DISPLAYED break times. The form
-  // <input type="time"> fields stay 24h HH:MM machine values.
   timeFormat: TimeFormat;
-  // Scope wiring (PR B 3E-6). Absent = Legacy studio: no scope selector, and
-  // the parent has already filtered to studio-wide rules only.
   capacityOn?: boolean;
   viewScope?: ViewScope;
   selectable?: ReadonlyArray<ScopeSelectable>;
   directory?: ScopeDirectory;
 };
 
-// Migration 0037: the recurring-break label column accepts free text
-// now (1..60 chars). These preset suggestions are a UX nicety,
-// clicking a pill fills the text input, but the practitioner can type
-// any label they want ("Dinner", "School pickup", "Yoga", …).
 const LABEL_PRESETS: ReadonlyArray<string> = [
   "Lunch",
   "Dinner",
@@ -56,10 +48,6 @@ const WEEKDAY_LABELS = [
   { value: 6, short: "Sat" },
 ];
 
-// Display helper: known legacy values keep their old display
-// capitalization; everything else renders with the practitioner's
-// supplied casing (with a tidy first-letter uppercase if it was typed
-// all-lowercase). Mirrors displayRecurringBreakLabel in DayColumn.tsx.
 const LEGACY_LABEL_DISPLAY: Record<string, string> = {
   lunch: "Lunch",
   break: "Break",
@@ -79,9 +67,6 @@ function formatDays(days: number[]): string {
   return sorted.map((d) => WEEKDAY_LABELS[d]?.short ?? "").join(", ");
 }
 
-// Postgres TIME may come back as "HH:MM:SS"; the form input expects HH:MM and
-// the shared formatClockLabel expects a bare "HH:MM" (it applies no timezone,
-// break times are naive local wall-clock, not UTC instants).
 function trimSeconds(time: string): string {
   return time.slice(0, 5);
 }
@@ -99,8 +84,6 @@ export function RecurringBreaksSection({
   selectable = [],
   directory = {},
 }: Props) {
-  // Default target for a NEW rule: the practitioner the view is anchored to, or
-  // studio-wide under the Studio-default view.
   const defaultScope =
     viewScope.kind === "practitioner" ? viewScope.practitionerId : "";
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -112,10 +95,6 @@ export function RecurringBreaksSection({
   const [scope, setScope] = useState<string>(defaultScope);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  // A rule being edited, or a create form changed from its defaults, is unsaved
-  // work; resetForm() after a successful save puts every field back.
-  // Editing an existing rule is dirty only once a field differs from the rule as
-  // opened; a create form is dirty once it differs from its defaults.
   const [openedKey, setOpenedKey] = useState<string | null>(null);
   const fieldsKey = [label, days.join(","), startLocal, endLocal, String(active), scope].join("\u0000");
   useUnsavedChangesGuard(
@@ -170,8 +149,6 @@ export function RecurringBreaksSection({
     fd.set("start_local", startLocal);
     fd.set("end_local", endLocal);
     fd.set("active", active ? "true" : "false");
-    // Only send an explicit scope when capacity is on. In Legacy the action
-    // never sees the field and preserves studio-wide (see resolveSubmittedScope).
     if (capacityOn) fd.set("practitioner_id", scope);
     if (editingId) fd.set("id", editingId);
 
@@ -343,10 +320,6 @@ export function RecurringBreaksSection({
                   type="button"
                   onClick={() => toggleDay(d.value)}
                   aria-pressed={checked}
-                  // Selected uses a distinct emerald accent (not the
-                  // neutral black/white pair, which was visually
-                  // ambiguous in dark mode), plus a checkmark glyph so
-                  // selection state is unambiguous even without color.
                   className={`flex min-w-[60px] items-center justify-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
                     checked
                       ? "border-emerald-600 bg-emerald-600 text-white shadow-sm dark:border-emerald-500 dark:bg-emerald-600 dark:text-white"

@@ -12,7 +12,6 @@ function fmt(iso: string): string {
   }).format(new Date(`${iso}T00:00:00Z`));
 }
 
-/** Byline: real organizational author (linked), published + last-reviewed dates. */
 export function ArticleByline({ article }: { article: ResourceArticle }) {
   return (
     <div className="mt-6 flex flex-wrap items-center gap-x-5 text-[0.875rem] text-muted">
@@ -39,7 +38,6 @@ export function ArticleByline({ article }: { article: ResourceArticle }) {
   );
 }
 
-/** Operational-information disclaimer (not medical/legal advice). */
 export function ArticleDisclaimer() {
   return (
     <aside
@@ -52,7 +50,6 @@ export function ArticleDisclaimer() {
   );
 }
 
-/** Corrections / contact mechanism. */
 export function ArticleCorrections() {
   return (
     <p className="mt-6 text-[0.875rem] leading-[1.6] text-muted">

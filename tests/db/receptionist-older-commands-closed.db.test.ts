@@ -1,15 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
-
-// 0382: the two older receptionist commands that return a client's FULL phone and email are closed to every role. The ACCEPTANCE test, on a
-// real migrated database by DIRECT calls (what a signed-in person can do outside the app): (1) the ACL is closed and the bodies are untouched,
-// (2) every kind of caller is refused with 42501, (3) the SUPPORTED desk workflow still works: search the displayed name, phone digits or
-// email through the masked finder, a masked hint in the results, full contact only through the visit-contact command for a visit of the
-// receptionist's OWN studio, the name rule (preferred, then regular, then 'Name on file' only when both are blank), and the legal
-// identity never returned or searchable. Synthetic fixtures only; every assertion on a name is a boolean.
-// FILE ORDER: this file runs on a database where the files that reopen the privilege for their own purposes have already closed it again.
-
 const DIRECTORY = "public.receptionist_client_directory(uuid, text, text[], text, integer, integer)";
 const CONTACTS_V2 = "public.receptionist_client_contacts_v2(uuid, text, integer)";
 const BODY_MD5: Record<string, string> = {
@@ -21,11 +12,9 @@ const CON = "select * from public.receptionist_client_contacts_v2($1::uuid, null
 const FIND = "select * from public.receptionist_booking_clients_v3($1::uuid, $2::text, 11)";
 const CAL3 = "select * from public.receptionist_calendar_v3($1::uuid, now() - interval '1 day', now() + interval '40 days')";
 const VISIT = "select * from public.receptionist_appointment_contact($1::uuid, $2::uuid)";
-
 const LEGAL = ["Zzlegalpref", "Zzlegalreg"];
 const HIDDEN = "Hiddenreg";
 const MARK = "Name on file";
-
 let A: SeededStudio;
 let B: SeededStudio;
 const who = {} as Record<"receptionist" | "otherDesk" | "inactive" | "practitioner" | "stranger", string>;
@@ -33,7 +22,6 @@ const c = {} as Record<"pref" | "reg" | "blank", string>;
 const appt = {} as Record<"pref" | "reg" | "blank" | "foreign", string>;
 const PHONE = { pref: "+14165550111", reg: "+14165550222", blank: "+14165550333" };
 const EMAIL = { pref: "pref-fixture@example.test", reg: "reg-fixture@example.test", blank: "blank-fixture@example.test" };
-
 async function authUser(label: string): Promise<string> {
   const id = randomUUID();
   await adminQuery("insert into auth.users (id, email) values ($1, $2)", [id, `${label}-${id.slice(0, 8)}@harness.local`]);
@@ -57,7 +45,6 @@ const call = async (uid: string | "anon" | "service_role", sql: string, params: 
   );
 };
 const rowsOf = (o: Outcome) => ("rows" in o ? o.rows : []);
-
 beforeAll(async () => {
   A = await seedStudio("older-closed-a");
   B = await seedStudio("older-closed-b");
@@ -69,7 +56,6 @@ beforeAll(async () => {
   await adminQuery("insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1,$2,'Synthetic Front Desk',true)", [A.studioId, who.receptionist]);
   await adminQuery("insert into public.studio_receptionists (studio_id, user_id, display_name, active, deactivated_at) values ($1,$2,'Synthetic Front Desk',false, now())", [A.studioId, who.inactive]);
   await adminQuery("insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1,$2,'Synthetic Front Desk',true)", [B.studioId, who.otherDesk]);
-  // pref: a preferred name AND a different regular name; reg: a regular name only; blank: both blank (a legacy row the guard now refuses).
   c.pref = A.clientId;
   await adminQuery("update public.clients set name = $2, preferred_name = 'Bean', phone = $3, email = $4 where id = $1", [c.pref, `${HIDDEN} Surnamea`, PHONE.pref, EMAIL.pref]);
   c.reg = randomUUID();
@@ -89,7 +75,6 @@ beforeAll(async () => {
   appt.foreign = await seedVisit(B, B.clientId, 3);
 });
 afterAll(closePool);
-
 describe("the two older commands are closed to every role, and nothing else about them changed", () => {
   it.each([DIRECTORY, CONTACTS_V2])("%s: no role can execute it, no grantee but its owner, no grant option", async (fn) => {
     const { rows } = await adminQuery(
@@ -106,14 +91,12 @@ describe("the two older commands are closed to every role, and nothing else abou
     );
     expect(rows[0]).toMatchObject({ pub: false, anon: false, auth: false, svc: false, other_grantees: 0, grantable: 0, body_md5: BODY_MD5[fn] });
   });
-
   it("the comment on each says CLOSED", async () => {
     for (const fn of [DIRECTORY, CONTACTS_V2]) {
       const { rows } = await adminQuery("select obj_description($1::regprocedure, 'pg_proc') as d", [fn]);
       expect(String(rows[0].d)).toMatch(/^0382 CLOSED\./);
     }
   });
-
   it("receptionist_calendar_v2 is NOT closed (v3 reads it) and still executes for authenticated only", async () => {
     const { rows } = await adminQuery(
       `select has_function_privilege('authenticated', 'public.receptionist_calendar_v2(uuid, timestamptz, timestamptz)'::regprocedure, 'execute') as auth,
@@ -122,7 +105,6 @@ describe("the two older commands are closed to every role, and nothing else abou
     expect(rows[0]).toMatchObject({ auth: true, anon: false });
   });
 });
-
 describe("every caller is refused with 42501, including an active receptionist of the same studio", () => {
   it.each([
     ["this studio's ACTIVE receptionist", () => who.receptionist],
@@ -139,7 +121,6 @@ describe("every caller is refused with 42501, including an active receptionist o
     expect("code" in con && con.code, "contacts_v2").toBe("42501");
   });
 });
-
 describe("the supported desk workflow still works with 0374, 0380, 0382 and 0376-0379", () => {
   it("the schedule shows preferred, then regular, then Name on file only when both are blank; no phone or email column", async () => {
     const o = await call(who.receptionist, CAL3, [A.studioId]);
@@ -154,7 +135,6 @@ describe("the supported desk workflow still works with 0374, 0380, 0382 and 0376
     expect(text.includes(HIDDEN), "the regular name behind a preferred name").toBe(false);
     expect(LEGAL.some((l) => text.includes(l)), "legal identity").toBe(false);
   });
-
   it("the finder searches the displayed name (first name or surname), the email and the phone digits", async () => {
     for (const [term, id] of [
       ["bean", c.pref], ["Regonly", c.reg], ["cardwell", c.reg],
@@ -165,14 +145,12 @@ describe("the supported desk workflow still works with 0374, 0380, 0382 and 0376
       expect(rowsOf(o).map((r) => r.client_id), term).toEqual([id]);
     }
   });
-
   it("the finder never finds a hidden regular name, a legal name or the fixed words", async () => {
     for (const term of [HIDDEN, "Surnamea", `${HIDDEN} Surnamea`, ...LEGAL, "Zzlegal", MARK, "on file"]) {
       const o = await call(who.receptionist, FIND, [A.studioId, term]);
       expect(rowsOf(o).length, term.length + " chars").toBe(0);
     }
   });
-
   it("finder results carry a MASKED hint only: never the full email or phone, and the legal identity never appears", async () => {
     const all = [] as Record<string, unknown>[];
     for (const term of ["bean", "regonly", "blank-fixture"]) all.push(...rowsOf(await call(who.receptionist, FIND, [A.studioId, term])));
@@ -185,13 +163,11 @@ describe("the supported desk workflow still works with 0374, 0380, 0382 and 0376
     expect(all.find((r) => r.client_id === c.blank)).toMatchObject({ display_name: MARK });
     expect(all.every((r) => typeof r.contact_hint === "string" && String(r.contact_hint).includes("•••"))).toBe(true);
   });
-
   it("full contact comes ONLY from the visit-contact command, for a visit of the receptionist's own studio", async () => {
     const own = await call(who.receptionist, VISIT, [A.studioId, appt.pref]);
     expect("fields" in own && own.fields).toEqual(["phone", "email"]);
     expect(rowsOf(own)).toEqual([{ phone: PHONE.pref, email: EMAIL.pref }]);
     expect(rowsOf(await call(who.receptionist, VISIT, [A.studioId, appt.blank]))).toEqual([{ phone: PHONE.blank, email: EMAIL.blank }]);
-    // another studio's visit id, asked through this studio, returns nothing; another studio's id is refused
     expect(rowsOf(await call(who.receptionist, VISIT, [A.studioId, appt.foreign]))).toEqual([]);
     const refused = await call(who.receptionist, VISIT, [B.studioId, appt.foreign]);
     expect("code" in refused && refused.code).toBe("42501");
@@ -199,7 +175,6 @@ describe("the supported desk workflow still works with 0374, 0380, 0382 and 0376
     expect("code" in otherAsksA && otherAsksA.code).toBe("42501");
     expect(JSON.stringify(own).includes(HIDDEN) || LEGAL.some((l) => JSON.stringify(own).includes(l))).toBe(false);
   });
-
   it("another studio's receptionist gets nothing from the finder or the schedule of this studio", async () => {
     for (const o of [await call(who.otherDesk, FIND, [A.studioId, "bean"]), await call(who.otherDesk, CAL3, [A.studioId])]) {
       expect("code" in o && o.code).toBe("42501");

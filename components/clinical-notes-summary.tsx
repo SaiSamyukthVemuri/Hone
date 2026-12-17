@@ -1,12 +1,6 @@
-// Read-only at-a-glance summary of the latest CONSULTATION note + latest
-// SKIN/HAIR ANALYSIS note (migration 0126) for the appointment-prep briefing on
-// the client profile overview. No forms: it links to the Consultation tab for
-// the full dated history + add/revise. Server component; renders nothing
-// interactive, so it is safe to include in the prep view.
-//
-// Practitioner-only. Must NOT be imported by any portal, public-booking,
-// email, or SMS surface.
-
+import { displayArea } from "@/lib/sessions/display-area";
+import type { ReactNode } from "react";
+import { PROFILE_SIDE_PANEL, PROFILE_TEXT_ACTION, ProfilePanelHeading } from "@/components/profile-panel";
 import Link from "next/link";
 import type {
   ClinicalNoteKind,
@@ -35,10 +29,12 @@ export function ClinicalNotesSummary({
   clientId,
   consultation,
   skinHair,
+  footer,
 }: {
   clientId: string;
   consultation: KindSummary;
   skinHair: KindSummary;
+  footer?: ReactNode;
 }) {
   const rows: Array<{ kind: ClinicalNoteKind; data: KindSummary }> = [
     { kind: "consultation", data: consultation },
@@ -46,21 +42,19 @@ export function ClinicalNotesSummary({
   ];
 
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800 md:p-5">
-      <header className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-700 dark:text-neutral-300">
-          Consultation &amp; skin/hair
-        </h2>
-        <Link
-          href={`/clients/${clientId}?tab=treatment`}
-          className="inline-flex items-center min-h-[44px] min-w-[44px] text-xs font-medium text-neutral-600 underline dark:text-neutral-300"
-        >
-          View / edit
-        </Link>
-      </header>
-      <div className="flex flex-col gap-3">
+    <section data-testid="profile-consultation-summary" className={`${PROFILE_SIDE_PANEL} flex flex-col`}>
+      <ProfilePanelHeading
+        side
+        title="Consultation & skin/hair"
+        action={
+          <Link href={`/clients/${clientId}?tab=notes`} className={PROFILE_TEXT_ACTION}>
+            View / edit
+          </Link>
+        }
+      />
+      <div className="flex flex-col divide-y divide-line">
         {rows.map(({ kind, data }) => (
-          <div key={kind} className="flex flex-col gap-1">
+          <div key={kind} className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
               <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
                 {KIND_LABEL[kind]}
@@ -88,7 +82,7 @@ export function ClinicalNotesSummary({
                       key={area}
                       className="rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
                     >
-                      {area}
+                      {displayArea(area)}
                     </span>
                   ))}
                 </div>
@@ -101,6 +95,7 @@ export function ClinicalNotesSummary({
           </div>
         ))}
       </div>
+      {footer && <div className="mt-3 border-t border-line pt-3">{footer}</div>}
     </section>
   );
 }

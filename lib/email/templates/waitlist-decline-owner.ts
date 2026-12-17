@@ -1,19 +1,8 @@
-// The owner email on a waitlist decline (HON-7 item 4). Wording is Sam's, verbatim.
-//
-// WHAT THIS EMAIL DELIBERATELY OMITS: the invitee's name, contact details, answers, the studio's client list, the time that was
-// offered, and any count. It names nothing about the person, because a mailbox preview, a forwarded message and the provider's
-// own records all outlive the page the owner signs in to. The link carries no identifier either: the owner lands on the follow-up
-// section and sees the response after signing in.
-//
-// The payload is a PURE FUNCTION of the app origin. Two attempts for one outbox row must render identical bytes, because the
-// provider idempotency key depends on the row and the provider answers a changed body under one key with an error, not a replay.
-
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 export const WAITLIST_DECLINE_OWNER_SUBJECT = "A waitlist response needs your attention";
 export const WAITLIST_DECLINE_OWNER_BODY =
   "Someone responded to your consultation invitation. Sign in to review their response and follow up.";
 export const WAITLIST_DECLINE_OWNER_BUTTON = "Review response";
-// The query lets #1406's sign-in return work for a signed-out owner (a fragment never reaches the server); the fragment scrolls a signed-in owner.
 export const WAITLIST_DECLINE_OWNER_PATH = `${WAITLIST_PATH}?followup=1#follow-up`;
 
 export function buildWaitlistDeclineOwnerEmail(input: { appOrigin: string }): { subject: string; html: string; text: string } {

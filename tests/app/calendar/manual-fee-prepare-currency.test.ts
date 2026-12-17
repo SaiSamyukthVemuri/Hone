@@ -1,17 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// #1035 Codex P1 #4369182087. Preparing a no-show / late-cancellation fee: the
-// card printed the studio's verified currency and posts it back; the action
-// refuses (no attempt row is inserted) when it differs from the currency the
-// server's eligibility holds now.
-
 const practitioner = { id: "prac-1", role: "owner", active: true };
 const studio = { id: "studio-1", timezone: "America/Toronto" };
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner, studio }) }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: async () => {} }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
-
 const inserted: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
@@ -24,15 +17,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 let eligibility: unknown;
 vi.mock("@/lib/billing/manual-fee-eligibility", async (importOriginal) => ({
   ...((await importOriginal()) as Record<string, unknown>),
   getManualFeeChargeEligibility: async () => eligibility,
 }));
-
 import { prepareManualFeeChargeAction } from "@/app/(app)/calendar/[id]/manual-fee-actions";
-
 const eligible = (currency: string) => ({
   eligible: true, cardPaymentMethodId: "cpm-1", cardAuthorizationSignatureId: "sig-1", policyAcknowledgementId: "ack-1",
   policySnapshotHash: "h", amountCents: 5000, feeBasis: { calcMode: "fixed", basisCents: null, percentBp: null }, currency, timingClassification: "practitioner_asserted",
@@ -47,7 +37,6 @@ function form(shown: string | null) {
   return fd;
 }
 beforeEach(() => { inserted.length = 0; });
-
 describe("fee prepare: displayed currency must equal the eligibility currency", () => {
   it.each([["usd", "usd"], ["cad", "cad"]])("%s studio, %s shown: reaches the insert in its own currency (control)", async (cur, shown) => {
     eligibility = eligible(cur);

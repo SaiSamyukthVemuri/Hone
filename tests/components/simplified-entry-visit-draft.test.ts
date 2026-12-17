@@ -1,25 +1,20 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 const add = vi.hoisted(() => ({ fn: vi.fn(), load: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({ loadMachineSetupContext: add.load }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ addElectrolysisEntryAction: add.fn }));
-
 import { createElement, act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { SimplifiedEntryForm } from "@/app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form";
 import { ChartingVisitDraftProvider, useVisitDraftSummary } from "@/components/charting-visit-draft";
 import { ChartingViewContext } from "@/components/charting-view-context";
 import type { StudioDevice } from "@/lib/machines/selection";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 function Reader() {
   const s = useVisitDraftSummary();
   return createElement("output", { "data-u": String(s.unsaved), "data-a": String(s.attention), "data-m": s.machine ?? "" });
 }
 const BLOCK = { id: "b1", mode: null, apilus_modality: null, energy_level: null, minutes_performed: null, probe_type: null, probe_size: null, machine_frequency: null };
-
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -53,7 +48,6 @@ const type = async (el: HTMLTextAreaElement, v: string) => {
 };
 const chip = () => Array.from(form().querySelectorAll<HTMLButtonElement>("button[type=button]")).find((b) => /upper lip|chin|lip/i.test(b.textContent ?? ""))!;
 const submit = () => act(async () => void form().dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-
 describe('"Add another pass" reports to This visit', () => {
   it("a pass with typed readings that is not saved shows as unsaved; an empty pass does not", async () => {
     await mount();
@@ -64,7 +58,7 @@ describe('"Add another pass" reports to This visit', () => {
   it("a failed submission shows as needing attention and stays unsaved", async () => {
     await mount();
     await type(textarea(), "a note");
-    await submit(); // no area picked: refused client-side
+    await submit();
     expect(add.fn).not.toHaveBeenCalled();
     expect(out().dataset.a).toBe("true");
     expect(out().dataset.u).toBe("true");
@@ -93,11 +87,9 @@ describe('"Add another pass" reports to This visit', () => {
     expect(out().dataset.a).toBe("false");
   });
 });
-
 const PROFILE = { profileId: "fixture:mounted", version: 1, manufacturer: "Fixture", model: "Mounted", availability: "active" };
 const DEVICE: StudioDevice = { deviceId: "room-9", studioId: "st", profileId: "fixture:mounted", profileVersion: 1, displayName: "Room 9 unit", installedOptions: [], retiredAt: null };
 const ctx = (over: Record<string, unknown> = {}) => ({ scope: { studioId: "st", practitionerId: "p" }, devices: [DEVICE], catalogue: [PROFILE], legacyMachine: { label: "Dectro xCell" }, unitNames: { "room-9": "Room 9 unit" }, ...over });
-
 describe("the add-pass form reports the machine it inherits from the saved block (New view)", () => {
   it("a live saved unit: the model's display label, with the block's frequency as stored", async () => {
     add.load.mockResolvedValue(ctx());
@@ -192,7 +184,7 @@ describe("the add-pass form reports the machine it inherits from the saved block
         ),
       ),
     );
-    await act(async () => void (await new Promise((r) => setTimeout(r, 30)))); // let any second read land before counting
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
     expect(add.load).toHaveBeenCalledTimes(1);
     expect(out().dataset.m).toBe("Fixture Mounted");
   });

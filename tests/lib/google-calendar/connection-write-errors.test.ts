@@ -1,20 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// Supabase returns { data: null, error } instead of throwing, so a failed WRITE looked like success. These pin the real error
-// shape ({ error }) for each connection-store write: it must surface (throw ConnectionWriteError, or a closed result) and never be
-// reported as success, and a failed read must not lead to a "connected" row without a verified token.
-
 type Res = { data: unknown; error: unknown };
 const h = vi.hoisted(() => ({
   ops: [] as Array<{ table: string; op: string; payload?: unknown }>,
   script: {} as Record<string, Res[]>,
 }));
-
 function next(key: string): Res {
   const q = h.script[key];
   return q && q.length > 0 ? (q.length > 1 ? q.shift()! : q[0]) : { data: null, error: null };
 }
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -37,7 +30,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 import {
   designateStudioCalendarOwner,
   disconnectConnection,
@@ -47,7 +39,6 @@ import {
   storeRotatedRefreshToken,
 } from "@/lib/google-calendar/connection";
 import { ConnectionWriteError } from "@/lib/google-calendar/store-write-error";
-
 const DB_ERR = { message: "boom", code: "XX000" };
 const INPUT = {
   studioId: "s1",
@@ -62,14 +53,12 @@ const INPUT = {
   encryptionKeyVersion: 1,
 };
 const writes = (table?: string) => h.ops.filter((o) => o.op !== "select" && (!table || o.table === table));
-
 beforeEach(() => {
   h.ops = [];
   h.script = {};
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.mocked(console.error).mockClear();
 });
-
 describe("storeRotatedRefreshToken", () => {
   const args = { connectionId: "c1", studioId: "s1", encryptedRefreshToken: "e", refreshTokenLast4: "1234", encryptionKeyVersion: 1 };
   it("throws store_rotated_token on a returned error", async () => {
@@ -85,7 +74,6 @@ describe("storeRotatedRefreshToken", () => {
     await expect(storeRotatedRefreshToken(args)).resolves.toBeUndefined();
   });
 });
-
 describe("markReconnectRequired / setWriteCalendar", () => {
   it("markReconnectRequired throws mark_reconnect_required on a returned error", async () => {
     h.script["calendar_connections.update"] = [{ data: null, error: DB_ERR }];
@@ -100,7 +88,6 @@ describe("markReconnectRequired / setWriteCalendar", () => {
     await expect(setWriteCalendar("s1", "p1", "cal")).resolves.toBeUndefined();
   });
 });
-
 describe("designateStudioCalendarOwner (N-2)", () => {
   it("a failed clear-others stops BEFORE setting the new owner, returns false, logs a fixed string", async () => {
     h.script["calendar_connections.update"] = [{ data: null, error: DB_ERR }];
@@ -118,7 +105,6 @@ describe("designateStudioCalendarOwner (N-2)", () => {
     expect(writes("calendar_connections")).toHaveLength(2);
   });
 });
-
 describe("persistConnectedFromCallback (P-1): no token returned", () => {
   it("a failed secret READ writes nothing and reports secret_read_failed (no 'connected' row)", async () => {
     h.script["calendar_connections.select"] = [{ data: { id: "c1" }, error: null }];
@@ -160,7 +146,6 @@ describe("persistConnectedFromCallback (P-1): no token returned", () => {
     expect(statuses).toEqual(["connected", "reconnect_required"]);
     const demote = writes("calendar_connections").find((w) => w.op === "update")!.payload as { last_error_code: string };
     expect(demote.last_error_code).toBe("secret_store_failed");
-    // O-2: the log argument is a fixed string, never an id, message or error object.
     const calls = (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls;
     expect(calls.map((c) => c.length)).toEqual(calls.map(() => 1));
     expect(calls.map((c) => c[0])).toEqual(["google_calendar_error:oauth_persist:store_secret"]);

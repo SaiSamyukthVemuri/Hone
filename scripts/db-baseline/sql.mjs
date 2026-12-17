@@ -1,10 +1,3 @@
-// SQL the baseline scripts run inside a stack's database container. Everything a
-// restore has to reproduce is generated from the CHAIN stack, never typed by hand.
-// This file is itself a cache-key input (key.mjs hashes it), so changing any
-// statement here invalidates every cached baseline automatically.
-
-// One raw line per fact, prefixed with its category. The scripts compute count and
-// md5 per category themselves, so a mismatch can be shown line by line.
 export const FINGERPRINT_SQL = String.raw`
 select 'migrations:' || regexp_replace(version, E'\\s+', ' ', 'g') from supabase_migrations.schema_migrations;
 select 'catalog:' || regexp_replace(x, E'\\s+', ' ', 'g') from (
@@ -60,17 +53,12 @@ select 'data:' || regexp_replace(t, E'\\s+', ' ', 'g') || '=' || n from (
 select 'authusers:' || count(*) from auth.users;
 `;
 
-// Extensions the migrations create. A -n public dump does not carry them, and without
-// btree_gist the exclusion constraints cannot be rebuilt.
 export const EXTENSIONS_SQL = String.raw`
 select format('create extension if not exists %I schema %I;', e.extname, n.nspname)
   from pg_extension e join pg_namespace n on n.oid = e.extnamespace
  where e.extname <> 'plpgsql' order by e.extname;
 `;
 
-// Triggers on tables OUTSIDE the dumped schemas: the one a migration puts on auth.users, plus the platform's own on
-// realtime and storage. CREATE OR REPLACE, because a stack already has the platform's (a plain CREATE failed on
-// realtime.subscription's tr_check_filters on the first seal): replacing an identical one changes nothing.
 export const TRIGGERS_SQL = String.raw`
 select regexp_replace(pg_get_triggerdef(t.oid), '^CREATE TRIGGER', 'CREATE OR REPLACE TRIGGER') || ';'
   from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
@@ -78,11 +66,6 @@ select regexp_replace(pg_get_triggerdef(t.oid), '^CREATE TRIGGER', 'CREATE OR RE
  order by n.nspname, c.relname, t.tgname;
 `;
 
-// EXPLICIT grants, regenerated from the chain stack with aclexplode and replayed after a
-// --no-acl restore. pg_dump emits no GRANT for an ACL equal to the built-in default, so a
-// plain restore lets the TARGET's default privileges (anon, authenticated, service_role)
-// apply on top and can give a restored object MORE access than the chain gave it. Every
-// object is revoked from every role first, then granted exactly what the chain has.
 export const ACL_SQL = String.raw`
 with allroles as (
   select string_agg(quote_ident(rolname), ', ') l from pg_roles where rolname !~ '^pg_'
@@ -138,6 +121,4 @@ select format('alter default privileges for role %I in schema public grant %s on
  where d.defaclnamespace = 'public'::regnamespace;
 `;
 
-// What a restore clears before it loads the dump (all of it is rebuilt from the dump or
-// from the replays above).
 export const RESET_SQL = `drop schema if exists supabase_migrations cascade; drop schema if exists public cascade; create schema public authorization pg_database_owner;`;

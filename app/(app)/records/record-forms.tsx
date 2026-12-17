@@ -6,18 +6,12 @@ import { PendingLink } from "@/components/pending-link";
 import type { RecordActionResult } from "./actions";
 import { PROBE_OPTIONS } from "@/lib/probes";
 
-// Migration 0155: optional structured probe classification for a sterile item.
-// Storing a probe_key links this inventory record to a probe catalog option so
-// it appears in charting for that EXACT probe. "Not a probe" clears it to NULL.
-// Legacy rows are never auto-classified; the practitioner sets this deliberately.
 function ProbeClassificationField({
   defaultValue,
 }: {
   defaultValue?: string | null;
 }) {
   return (
-    // min-w-0 lets this grid item shrink below the <select>'s intrinsic
-    // (widest-option) width instead of expanding the track past 390px.
     <label className="flex min-w-0 flex-col gap-1 text-sm">
       <span className="font-medium text-neutral-700 dark:text-neutral-300">
         Probe (optional)
@@ -26,8 +20,6 @@ function ProbeClassificationField({
         name="probe_key"
         defaultValue={defaultValue ?? ""}
         data-testid="sterile-probe-key"
-        // w-full + min-w-0 stop the long option labels from dictating the
-        // control's intrinsic width and overflowing the 390px mobile viewport.
         className="w-full min-w-0 max-w-full min-h-[2.75rem] truncate rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
       >
         <option value="">Not a probe / not classified</option>
@@ -45,10 +37,6 @@ function ProbeClassificationField({
   );
 }
 
-// PR #280 (Chloe record-keeping feedback): shared option shapes for the
-// same-studio operator dropdown + exposed-person selector. All lists are fed
-// from server-side same-studio queries (getPractitionersForStudio /
-// getClientsForStudio), so no cross-studio person can ever appear as an option.
 export type OperatorOption = { id: string; name: string };
 export type ClientContactOption = {
   id: string;
@@ -57,20 +45,10 @@ export type ClientContactOption = {
   address: string;
 };
 
-// Sentinel select value for "Other (type a name)", a non-staff operator.
 const OTHER_OPERATOR = "__other__";
-
-// PR #205: add-record forms for the Record Keeping logbook. Plain
-// uncontrolled forms posting to the server actions; explicit saved /
-// error feedback; iPad-friendly tap targets. No payment, public, or
-// portal surface.
 
 type Action = (formData: FormData) => Promise<RecordActionResult>;
 
-// PR #316 (Chloe feedback): probe/sterile manufacturer is a dropdown of the
-// three brands the studio buys, plus a free-text "Other". The DB column stays
-// free text (no migration), so existing/legacy values are preserved: on edit,
-// a stored value that isn't one of these preselects "Other" with the value.
 export const MANUFACTURER_OPTIONS = ["Protec", "Ballet", "Sterex", "Velona"] as const;
 const OTHER_MANUFACTURER = "__other__";
 
@@ -98,8 +76,6 @@ function AddRecordForm({
   action: Action;
   submitLabel: string;
   children: React.ReactNode;
-  // PR #316: optional hook so a form can clear its own copy-last prefill after
-  // a successful add (the generic reset only clears uncontrolled DOM inputs).
   onAfterSuccess?: () => void;
   backHref?: string;
 }) {
@@ -107,10 +83,6 @@ function AddRecordForm({
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, startTransition] = useTransition();
-  // PR #280: bump on a successful submit to REMOUNT the fields. form.reset()
-  // clears uncontrolled DOM inputs but NOT child React state (the OperatorPicker
-  // select, the ExposedPersonPicker person-type), without this, a second add
-  // would keep the previous operator/person selection. Remounting resets both.
   const [resetKey, setResetKey] = useState(0);
 
   return (
@@ -182,9 +154,6 @@ function Field({
   placeholder?: string;
   wide?: boolean;
   defaultValue?: string;
-  // Optional explanatory copy under the input, for a field whose CONSEQUENCE is
-  // not obvious from its label (0182's date_discarded). Omitted = renders
-  // nothing, so every existing Field is byte-identical.
   hint?: string;
 }) {
   return (
@@ -231,11 +200,6 @@ const PILL_ON =
 const PILL_OFF =
   "rounded-full border border-neutral-300 bg-white px-4 py-2 text-sm text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300";
 
-// PR #280: operator dropdown: current user + active same-studio staff, with a
-// free-text "Other" fallback (for an operator without an account, or legacy
-// records). When a staff member is picked, only operator_practitioner_id is
-// submitted and the server resolves the display name; "Other" submits a typed
-// operator_name. The staff list is same-studio only (server-fed).
 function OperatorPicker({
   staff,
   currentPractitionerId,
@@ -249,9 +213,6 @@ function OperatorPicker({
 }) {
   const savedIsStaff =
     !!defaultPractitionerId && staff.some((s) => s.id === defaultPractitionerId);
-  // Edit with a current-staff operator -> preselect them. Edit with a
-  // legacy/free-text operator -> "Other" + prefill the name. New record ->
-  // default to the current user.
   const initial = savedIsStaff
     ? (defaultPractitionerId as string)
     : defaultName
@@ -294,11 +255,6 @@ function OperatorPicker({
   );
 }
 
-// PR #316: manufacturer dropdown with a free-text Other option. Fully
-// controlled so it works with copy-last (a new key/defaultValue prefills it) and
-// preserves free-text/legacy values on edit. Submits exactly ONE
-// `manufacturer_name` value via a hidden input: the selected brand, or the typed
-// "Other" text. The column stays free text, no schema change.
 function ManufacturerPicker({ defaultValue }: { defaultValue?: string }) {
   const known = (MANUFACTURER_OPTIONS as readonly string[]).includes(
     (defaultValue ?? "").trim(),
@@ -345,18 +301,11 @@ function ManufacturerPicker({ defaultValue }: { defaultValue?: string }) {
           />
         </label>
       )}
-      {/* Exactly one submitted value; no name collision with the select. */}
       <input type="hidden" name="manufacturer_name" value={resolved} />
     </>
   );
 }
 
-// PR #280: exposed-person selector for exposure incidents. The three stored
-// fields (full name / phone / address) stay free text and editable; picking a
-// same-studio Client or Staff/self just autofills them (imperatively, so the
-// form still resets cleanly). "Other" is the manual path. No client/staff FK is
-// stored. This only pre-fills text the member could type anyway, so the
-// owner-only read posture of exposure incidents is unchanged.
 function ExposedPersonPicker({
   clients,
   staff,
@@ -427,8 +376,6 @@ function ExposedPersonPicker({
             defaultValue=""
             onChange={(e) => {
               const s = staff.find((x) => x.id === e.target.value);
-              // Practitioners carry a name (no phone/address here); leave
-              // contact fields for manual entry.
               if (s) fill(s.name, "", "");
             }}
           >
@@ -444,8 +391,6 @@ function ExposedPersonPicker({
         </label>
       )}
 
-      {/* The actual stored fields, always shown + editable; the pickers above
-          autofill them, and the practitioner can correct anything after. */}
       <label className="flex flex-col gap-1">
         <span className={LABEL_CLS}>Exposed person&apos;s full name</span>
         <input
@@ -481,14 +426,6 @@ function ExposedPersonPicker({
   );
 }
 
-// PR #316: the shape copy-last prefills from (the studio's most recent sterile
-// record). lot_number is intentionally absent. It must NEVER be copied.
-//
-// Migration 0182: date_discarded is absent for the SAME reason and it is just
-// as load-bearing. Each purchase has its own lifecycle; copying a discard date
-// onto a brand-new box would assert that freshly-bought stock had already been
-// thrown away — a false compliance record, and one that would immediately hide
-// the new stock from current inventory.
 export type SterileCopyLast = {
   date_purchased: string;
   item_description: string;
@@ -504,12 +441,8 @@ export function AddSterileItemForm({
   lastRecord,
 }: {
   action: Action;
-  // PR #316: the latest already-loaded sterile record (studio-scoped) for the
-  // client-side "Copy last entry" button. null when there are no records.
   lastRecord?: SterileCopyLast | null;
 }) {
-  // Prefill from a copy (never includes lot_number); bump copyKey to REMOUNT the
-  // fields so uncontrolled inputs + the ManufacturerPicker pick up the values.
   const [prefill, setPrefill] = useState<SterileCopyLast | null>(null);
   const [copyKey, setCopyKey] = useState(0);
   const clear = () => {
@@ -528,8 +461,6 @@ export function AddSterileItemForm({
           <button
             type="button"
             onClick={() => {
-              // Copy everything EXCEPT the lot number (each purchase has its own
-              // lot; copying it would be a false traceability record).
               setPrefill({ ...lastRecord });
               setCopyKey((k) => k + 1);
             }}
@@ -568,7 +499,6 @@ export function AddSterileItemForm({
             placeholder="e.g. 50"
             defaultValue={prefill?.amount_purchased}
           />
-          {/* Lot # is NEVER prefilled from copy-last, always starts blank. */}
           <Field label="Lot #" name="lot_number" placeholder="e.g. 460941" />
           <Field
             label="Expiry date"
@@ -576,7 +506,6 @@ export function AddSterileItemForm({
             type="date"
             defaultValue={prefill?.expiry_date?.slice(0, 10)}
           />
-          {/* 0182: never prefilled from copy-last, always starts blank. */}
           <Field
             label="Date discarded"
             name="date_discarded"
@@ -613,8 +542,6 @@ export function AddDisinfectantForm({
         <OperatorPicker staff={staff} currentPractitionerId={currentPractitionerId} />
       </RecordFields>
       <RecordFields title="Replacement and disposal">
-        {/* PR #280: three distinct dates: prepared (made), discard/replace-by
-            (drives the read-time due alert), and actual date discarded. */}
         <Field label="Discard / replace by" name="discard_due_date" type="date" />
         <Field label="Actual date discarded" name="date_discarded" type="date" />
         <NotesField />
@@ -654,9 +581,6 @@ export function AddExposureIncidentForm({
   );
 }
 
-// Explicit "Procedure risks explained and aftercare information
-// provided" mark on a client procedure record. Never auto-set;
-// reversible in case of a mis-tap.
 export function AftercareExplainedToggle({
   sessionId,
   explainedAt,
@@ -668,8 +592,6 @@ export function AftercareExplainedToggle({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  // HON-124 item 20: the write is unchanged. The result used to be ignored, so a refused or failed mark showed nothing and the button just
-  // stayed as it was. Now a failure is said, and the confirmation is shown only after the server returned ok (never before).
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const explained = !!explainedAt;
   return (
@@ -714,11 +636,6 @@ export function AftercareExplainedToggle({
   );
 }
 
-// PR #206: edit forms for the three logbooks. Same shared wrapper as
-// the add forms (audit events are written by the 0086 DB triggers, so
-// these forms carry no audit code and cannot skip it). No delete or
-// archive affordance exists anywhere in this module, by design.
-
 type SterileItemRecord = {
   id: string;
   date_purchased: string;
@@ -729,7 +646,6 @@ type SterileItemRecord = {
   expiry_date: string | null;
   notes: string | null;
   probe_key: string | null;
-  // Migration 0182: null = not discarded.
   date_discarded: string | null;
 };
 
@@ -771,10 +687,6 @@ export function EditSterileItemForm({
           type="date"
           defaultValue={record.expiry_date?.slice(0, 10)}
         />
-        {/* Migration 0182: THE structured way to discard a sterile item, and
-            the reason this branch exists. Setting it retires the stock from
-            current inventory; clearing it again undoes an accidental discard.
-            Both directions are recorded by the 0086 audit trigger. */}
         <Field
           label="Date discarded"
           name="date_discarded"

@@ -6,15 +6,6 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { useDialogKeyboard } from "@/components/use-dialog-keyboard";
 
-// Non-blocking aftercare prompt at the "Done charting" boundary (Charting
-// Validation PR 1). If the session has no aftercare_and_risks_explained_at stamp,
-// clicking "Done charting" opens a warning with two choices: mark it, or
-// continue anyway. It NEVER blocks (emergency-safe): "Continue without marking"
-// always proceeds, and marking is only ever done by an explicit click (never
-// auto). If the stamp is already present, this behaves exactly like the old
-// plain link. It only navigates + calls the existing aftercare toggle action;
-// it changes no scheduling, completion, or send behaviour, and adds no schema.
-
 type MarkResult = { ok: boolean; error?: string };
 
 type Props = {
@@ -22,32 +13,8 @@ type Props = {
   doneHref: string;
   aftercareExplained: boolean;
   markAction: (formData: FormData) => Promise<MarkResult>;
-  // The exit now sits at the foot of the Finish appointment workflow, so it
-  // reads "Done, back to client" there. The safe-exit semantics are unchanged:
-  // an unmarked aftercare stamp still raises the explicit warning, and
-  // "Continue without marking" still proceeds without writing anything.
   label?: string;
 };
-
-// UI-R02. `DONE_CLASS` used to live here: a hand-rolled reimplementation of
-// Button variant="primary" — `bg-neutral-900 ... hover:bg-neutral-800` with its
-// own dark: pair, no `active:` and no `focus-visible:`. Four raw <button>s in
-// this file shared that shape, so the most consequential control in the charting
-// flow did not acknowledge a press at all.
-//
-// The pending state was the worse half. `markThenProceed` writes a CLINICAL
-// stamp through a server action, and the only in-flight signal was
-// `disabled:opacity-50` — a slightly faded button. Button's `pending` gives the
-// disable (which is the duplicate-submit guard, not advisory), `aria-busy`, and
-// a geometry-stable spinner that cannot resize the control mid-write.
-//
-// BEHAVIOUR IS UNCHANGED. In particular Escape still closes while the write is
-// in flight, and that is deliberate: both dialog buttons are disabled during
-// pending, so Escape and the backdrop are the only two exits. confirm-dialog.tsx
-// closes only while idle, which is right for ITS consumers; applying that rule
-// here would remove one of two exits from a control documented as never
-// blocking (emergency-safe). The stop law of this component outranks the
-// house style of another one.
 
 export function DoneChartingButton({
   sessionId,
@@ -63,7 +30,7 @@ export function DoneChartingButton({
 
   const { panelRef } = useDialogKeyboard<HTMLDivElement>({
     open,
-    busy: false, // Preserve the never-blocking Escape exit even while marking.
+    busy: false,
     onClose: () => setOpen(false),
   });
 
@@ -72,7 +39,6 @@ export function DoneChartingButton({
   }
 
   function onDoneClick() {
-    // Already stamped → behave like the old plain link.
     if (aftercareExplained) {
       proceed();
       return;
@@ -85,7 +51,7 @@ export function DoneChartingButton({
     setError(null);
     const fd = new FormData();
     fd.set("session_id", sessionId);
-    fd.set("explained", "true"); // explicit intent; never auto/ambiguous
+    fd.set("explained", "true");
     startTransition(async () => {
       const res = await markAction(fd);
       if (res.ok) {

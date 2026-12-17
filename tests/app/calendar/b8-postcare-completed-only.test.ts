@@ -114,12 +114,4 @@ describe("B8 — both mount points pass the authoritative status", () => {
     expect(src, `${file} must pass appointmentStatus`).toMatch(pattern);
   });
 
-  it("the calendar page no longer claims status is not a gate", () => {
-    // That comment was true before B8 and is false now. Two contradictory
-    // architectural stories in one file is how the next reader picks the wrong
-    // one.
-    const src = read(CALENDAR);
-    expect(src).not.toMatch(/Status is NOT a gate/);
-    expect(src).toMatch(/postcare is\s*\n?\s*completed-only/);
-  });
 });

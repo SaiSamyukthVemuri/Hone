@@ -9,8 +9,6 @@ function ReadingList({ readings }: { readings: Readings }) {
   ))}</dl>;
 }
 
-/** The appointment summary already identifies the previous visit. On opening it,
- * the settings, outcome and narrative for each area share one heading. */
 export function DashboardPriorTreatment({ memory }: { memory: AppointmentPrepMemory }) {
   const { notes } = memory;
   const areaNotes = [...notes.cautions, ...notes.responses, ...notes.additional];

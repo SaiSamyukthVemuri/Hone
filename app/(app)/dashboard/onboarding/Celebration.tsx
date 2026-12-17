@@ -1,8 +1,5 @@
 "use client";
 
-// Tasteful, dependency-free celebration for the onboarding success step.
-// Deterministic layout (no Math.random -> no hydration mismatch); the fall
-// animation + reduced-motion fallback live in globals.css (.hone-confetti).
 const PIECE_COUNT = 28;
 const COLORS = ["#0A0A0A", "#059669", "#D97706", "#2563EB", "#DB2777"];
 

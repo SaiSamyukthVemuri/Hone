@@ -517,47 +517,9 @@ test.describe("UX-01 QW3 · the row shares one baseline", () => {
   });
 });
 
-// NON-VACUITY: swapping this control back to a plain `Link` reds the test on
-// the missing `[data-link-pending]`, so it observes the acknowledgement rather
-// than the anchor.
-test.describe("UX-01 · #739 acknowledgement is intact", () => {
-  test("the client-profile Log session control still acknowledges", async ({
-    page,
-  }) => {
-    // #739 adopted the shipped primitive on eleven clinical navigation
-    // controls. UX-01 touched the shell and the dashboard, not those — but
-    // "did not touch" is a claim about a diff, and this is the behaviour.
-    const seed = await seedE2eStudio();
-    const { clientId } = await seedE2eClient(seed);
-    await loginAsOwner(page, seed);
-
-    let open!: () => void;
-    const gate = new Promise<void>((r) => (open = r));
-    let held = 0;
-    await page.route(
-      (u) => u.pathname === `/clients/${clientId}/sessions/new`,
-      async (route) => {
-        const h = route.request().headers();
-        if (h["rsc"] === "1" || h["next-router-prefetch"] === "1") {
-          held += 1;
-          await gate;
-        }
-        await route.continue();
-      },
-    );
-    await page.goto(`/clients/${clientId}`);
-
-    const log = page.getByRole("link", { name: "+ Log session" });
-    await expect(log).toBeVisible({ timeout: T });
-    await log.click();
-    await expect(log.locator("[data-link-pending]")).toBeVisible({
-      timeout: 10_000,
-    });
-    expect(held, "the gate never held a request").toBeGreaterThan(0);
-    open();
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-  });
-});
+// #739's Log session acknowledgement: e2e/resp-client-intake-01-nav-ack.spec.ts "Client Profile → Log session
+// acknowledges before the session page exists" holds the same request and asserts the same `[data-link-pending]`
+// cue plus the order around it; swapping the control back to a plain `Link` reds it (TEST AUDIT batch 1).
 
 test.describe("UX-01 QW5 · the off-system radius is gone", () => {
   test("the calendar view toggle paints a system radius", async ({ page }) => {

@@ -1,17 +1,10 @@
-// The canonical booking-request-key vectors, shared by every implementation of the rule (the TypeScript module now, the database check in the key change,
-// and the other canonical retry-key rule when it lands, so equality with it is a single import and one loop). Each vector is one input and whether the
-// rule accepts it. The rule: exactly 32 characters of 0-9 or a-f, an anchored match, REJECT never repair.
-
 export type RequestKeyVector = { name: string; input: unknown; valid: boolean };
-
 const HEX32 = "0123456789abcdef0123456789abcdef";
-
 export const REQUEST_KEY_VECTORS: readonly RequestKeyVector[] = [
   { name: "32 lower-case hex characters", input: HEX32, valid: true },
   { name: "all zeros", input: "0".repeat(32), valid: true },
   { name: "all f", input: "f".repeat(32), valid: true },
   { name: "a real 128-bit value", input: "9f86d081884c7d659a2feaa0c55ad015", valid: true },
-
   { name: "upper case is rejected, not folded", input: HEX32.toUpperCase(), valid: false },
   { name: "one upper-case character", input: "A" + HEX32.slice(1), valid: false },
   { name: "31 characters", input: HEX32.slice(0, 31), valid: false },

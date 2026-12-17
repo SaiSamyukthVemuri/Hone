@@ -12,15 +12,6 @@ import {
   readOwnStudioSmsSender,
 } from "@/lib/sms/sender-status";
 
-// Integrations > Text-message setup. Owner-only, REPORT ONLY. Hone ships a
-// complete per-studio sender lifecycle (0191/0194, provision, adopt) that no
-// product path can currently reach, so a studio owner has never been able to see
-// whether their studio has a sender at all. This view is that status and nothing
-// more: it starts no provisioning, constructs no provider, offers no control and
-// activates nothing. The read goes through the CALLER'S OWN session client,
-// deliberately: 0191's owner policy and column grant decide whether a row comes
-// back and which columns it carries. Which messages the studio sends is a
-// separate page (Studio > Text-message preferences), linked both ways.
 export default async function TextMessagingSetupPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") {

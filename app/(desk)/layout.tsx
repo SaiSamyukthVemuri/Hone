@@ -2,16 +2,9 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { requireReceptionistWithStudio } from "@/lib/desk/guard";
 import { signOutFromGate } from "@/app/(auth)/no-access/actions";
-
-// The receptionist desk shell. It is NOT the practitioner shell: it never renders app/(app)/layout.tsx, so no
-// practitioner navigation, notification count, dashboard read or financial link can appear, and it runs none of that
-// layout's user-identification or analytics hooks. It mounts no analytics and sends no client data to any analytics
-// call. Every link stays under /desk and none is prefetched.
-//
-// Dynamic, private and never stored: nothing here is statically generated or shared-cached.
-//
-// A layout's redirect does not stop its page from rendering, so the guard is ALSO called by every page. The flag
-// (default off) is checked inside the guard: flag off is a 404.
+import { PageStudioGuard } from "@/components/page-studio-guard";
+import { chooseDeskStudioAction } from "@/lib/desk/choose-actions";
+import { deskPageStudioStatusAction } from "./desk/page-studio-actions";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Front desk", robots: { index: false, follow: false } };
@@ -20,6 +13,13 @@ export default async function DeskLayout({ children }: { children: ReactNode }) 
   const identity = await requireReceptionistWithStudio();
   return (
     <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+      <PageStudioGuard
+        key={identity.studioId}
+        studioId={identity.studioId}
+        studioName={null}
+        checkAction={deskPageStudioStatusAction}
+        switchBackAction={chooseDeskStudioAction}
+      />
       <header className="border-b border-neutral-200 dark:border-neutral-800">
         <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-5">

@@ -2,21 +2,13 @@ import Link from "next/link";
 import { breadcrumbLd } from "@/lib/marketing/jsonld";
 import { Container } from "./primitives";
 
-/** Renders a JSON-LD <script>. `<` is escaped so it can't break out of the tag. */
 export function JsonLd({ data }: { data: object }) {
   const json = JSON.stringify(data).replace(/</g, "\\u003c");
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: json }} />;
 }
 
-/**
- * Visible breadcrumb trail + matching BreadcrumbList JSON-LD (built from the
- * same items, so the two never diverge). The last item is the current page.
- */
 export function Breadcrumbs({ items }: { items: { name: string; path: string }[] }) {
   return (
-    // Links are 44px rows on touch and compact for a fine pointer (DESIGN LAWS 3
-    // and 5); the row's own padding is trimmed to match, so the trail sits where
-    // it did.
     <Container className="pt-2 pointer-fine:pt-4">
       <nav aria-label="Breadcrumb">
         <ol className="flex flex-wrap items-center gap-x-2 text-[0.8125rem] text-muted">

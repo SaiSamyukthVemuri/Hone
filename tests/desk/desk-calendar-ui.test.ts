@@ -4,7 +4,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeskCalendar } from "@/app/(desk)/desk/DeskCalendar";
 import type { DeskScheduleRow } from "@/lib/desk/read";
-
 const { contact, push } = vi.hoisted(() => ({ contact: vi.fn(), push: vi.fn() }));
 vi.mock("@/app/(desk)/desk/contact-actions", () => ({ getDeskAppointmentContactAction: contact }));
 vi.mock("@/app/(desk)/desk/booking-actions", () => ({
@@ -36,7 +35,6 @@ function render(view: "day" | "week" | "month", rows = [visit, adjacent]) {
   act(() => root.render(createElement(DeskCalendar, { studioId:"studio", today:date, date, view, timezone:booking.timezone, booking, rows })));
 }
 function buttons() { return Array.from(el.querySelectorAll("button")); }
-
 describe("receptionist calendar interactions", () => {
   it("shows names and per-practitioner counts, filters the agenda, and retrieves only the opened visit's contacts", async () => {
     contact.mockResolvedValue({ ok:true, phone:"555-0100", email:"sam@example.com" });

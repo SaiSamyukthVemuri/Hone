@@ -1,6 +1,5 @@
-// HON-140. Where a payment's in-app receipt lives. One spelling for the link and
-// the page, so they cannot drift. `session` only builds the page's Back link; it
-// grants nothing and the page validates it before use.
+import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
+import type { RecordedPaymentReference } from "@/lib/billing/recorded-payment-receipt";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -11,4 +10,19 @@ export function isReceiptRouteId(value: unknown): value is string {
 export function receiptViewHref(clientId: string, attemptId: string, sessionId?: string | null): string {
   const base = `/clients/${encodeURIComponent(clientId)}/receipts/${encodeURIComponent(attemptId)}`;
   return sessionId && isReceiptRouteId(sessionId) ? `${base}?session=${sessionId}` : base;
+}
+
+export function receiptDownloadHref(clientId: string, attemptId: string, studioId: string): string {
+  const query = new URLSearchParams({ [PAGE_STUDIO_PARAM]: studioId });
+  return `${receiptViewHref(clientId, attemptId)}/download?${query}`;
+}
+
+export function selectedReceiptDownloadHref(clientId: string, studioId: string): string {
+  const query = new URLSearchParams({ [PAGE_STUDIO_PARAM]: studioId });
+  return `/clients/${encodeURIComponent(clientId)}/receipts/download?${query}`;
+}
+
+export function recordedPaymentReceiptDownloadHref(clientId: string, reference: RecordedPaymentReference, studioId: string): string {
+  const query = new URLSearchParams({ [PAGE_STUDIO_PARAM]: studioId });
+  return `/clients/${encodeURIComponent(clientId)}/receipts/recorded/${encodeURIComponent(reference.source)}/${encodeURIComponent(reference.id)}/download?${query}`;
 }

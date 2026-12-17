@@ -2,7 +2,6 @@ import { renderToReadableStream } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import AdminIndexPage from "@/app/admin/page";
 import { loadStudioListSignIns } from "@/lib/admin/studio-list-sign-in";
-
 vi.mock("@/lib/auth/require-platform-admin", () => ({ requirePlatformAdmin: vi.fn() }));
 vi.mock("@/lib/admin/studio-list-sign-in", () => ({ loadStudioListSignIns: vi.fn() }));
 vi.mock("@/lib/payments/admin-payment-status", () => ({ loadPlatformPaymentSummary: async () => ({ loadError: true }) }));
@@ -26,14 +25,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
-
 it("streams the studio list and the rest of the admin page before the last sign-in resolves", async () => {
   const at = "2026-11-26T15:00:00Z";
   let finish!: () => void;
   vi.mocked(loadStudioListSignIns).mockImplementationOnce(() => new Promise((resolve) => {
     finish = () => resolve(new Map([["studio-1", { state: "signed_in", at }]]));
   }));
-  const stream = await renderToReadableStream(await AdminIndexPage());
+  const stream = await renderToReadableStream(await AdminIndexPage({}));
   const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
   let shell = "";
   while (!shell.includes("Operator references")) {
@@ -51,10 +49,9 @@ it("streams the studio list and the rest of the admin page before the last sign-
   expect(tail).toContain(at);
   expect(vi.mocked(loadStudioListSignIns)).toHaveBeenCalledTimes(1);
 });
-
 it("shows Unknown, and still renders the page, when the sign-in loader throws", async () => {
   vi.mocked(loadStudioListSignIns).mockImplementationOnce(() => Promise.reject(new Error("boom")));
-  const stream = await renderToReadableStream(await AdminIndexPage());
+  const stream = await renderToReadableStream(await AdminIndexPage({}));
   let html = "";
   for (const reader = stream.pipeThrough(new TextDecoderStream()).getReader(); ;) {
     const chunk = await reader.read();

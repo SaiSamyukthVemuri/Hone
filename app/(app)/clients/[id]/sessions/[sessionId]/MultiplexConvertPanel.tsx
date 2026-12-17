@@ -14,8 +14,6 @@ import {
   MULTIPLEX_CONVERT_TITLE,
 } from "@/lib/machines/multiplex-convert";
 
-// HON-8: the explicit step that switches a SAVED legacy area to MultiPlex. It lists, read-only, the readings that will be replaced, and changes NOTHING until
-// the button is pressed. Cancel only closes it. The work is done by convertAreaToMultiplexAction (see lib/machines/multiplex-convert.ts).
 export function MultiplexConvertPanel({
   carried,
   groups,
@@ -28,16 +26,11 @@ export function MultiplexConvertPanel({
   onConfirm,
   onCancel,
 }: {
-  /** What the switch copies to the new area. */
   carried: readonly { label: string; value: string }[];
-  /** EVERY reading the switch retires: the area's setup, then each live pass. */
   groups: readonly LegacyReadingGroup[];
-  /** How many live passes the switch voids. */
   passCount: number;
-  /** Something to read before moving on (a late pass was set aside). While set, the only button continues to the new area. */
   notice?: string | null;
   onContinue?: () => void;
-  /** null = still counting, -1 = could not be read, else the live photos on this area. */
   photoCount: number | null;
   pending: boolean;
   error: string | null;

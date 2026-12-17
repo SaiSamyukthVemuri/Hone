@@ -10,18 +10,6 @@ import {
   type SeededStudio,
   type UserQuery,
 } from "./helpers/harness";
-
-// LINT-TRIAGE: the Supabase security advisor's SECURITY DEFINER rows, proved
-// against the REAL migrated chain. Two synthetic studios; an anonymous caller
-// carries exactly what the anon key carries (role anon, no sub), so auth.uid()
-// is NULL. Synthetic data only.
-
-// The anon-executable SECURITY DEFINER set the migration chain produces (hosted
-// max 0212). The 2026-10-25 advisor export lists seven of these plus
-// rls_auto_enable (a platform event-trigger function with no migration) and
-// omits snapshot_appointment_buffer (production carries out-of-band changes to
-// it; see LINT-TRIAGE-END). A new entry here is a new unauthenticated surface:
-// revoke it from anon, or add it with its own proof below.
 const ANON_EXECUTABLE_DEFINERS = [
   "enforce_appointment_buffer()",
   "guard_scoped_recurring_rule_capacity()",
@@ -33,13 +21,11 @@ const ANON_EXECUTABLE_DEFINERS = [
   "studios_admission_mode_guard()",
 ];
 const ANON_TRIGGERS = ANON_EXECUTABLE_DEFINERS.filter((f) => f.endsWith("()"));
-
 let a: SeededStudio;
 let b: SeededStudio;
 let aSession: string;
 let bSession: string;
 let aMember: { userId: string };
-
 beforeAll(async () => {
   a = await seedStudio("lint-a");
   b = await seedStudio("lint-b");
@@ -47,14 +33,10 @@ beforeAll(async () => {
   bSession = (await seedSession(b)).sessionId;
   aMember = await seedMember(a, "lint-a-member");
 });
-
 afterAll(async () => {
   await closePool();
 });
-
-/** One rolled-back transaction as the anon key: role anon, no JWT claims, so auth.uid() is NULL. */
 const asAnon = <T,>(fn: (q: UserQuery) => Promise<T>): Promise<T> => asRole("anon", fn);
-
 async function sqlState(run: () => Promise<unknown>): Promise<string | null> {
   try {
     await run();
@@ -63,7 +45,6 @@ async function sqlState(run: () => Promise<unknown>): Promise<string | null> {
     return (error as { code?: string }).code ?? "no-code";
   }
 }
-
 describe("catalog: anon-executable SECURITY DEFINER functions in public", () => {
   it("is exactly the chain's eight (platform functions excluded)", async () => {
     const { rows } = await adminQuery(
@@ -79,7 +60,6 @@ describe("catalog: anon-executable SECURITY DEFINER functions in public", () => 
     );
     expect(rows.map((r) => r.sig as string).sort()).toEqual([...ANON_EXECUTABLE_DEFINERS].sort());
   });
-
   it("five are trigger functions; three are boolean SQL helpers keyed on auth.uid()", async () => {
     const { rows } = await adminQuery(
       `select p.proname || '(' || oidvectortypes(p.proargtypes) || ')' as sig,
@@ -99,7 +79,6 @@ describe("catalog: anon-executable SECURITY DEFINER functions in public", () => 
     }
   });
 });
-
 describe("anon: what an unauthenticated caller can learn or change", () => {
   it("the three helpers answer false for every studio and session, including real ones", async () => {
     const answers = await asAnon(async (q) => {
@@ -115,7 +94,6 @@ describe("anon: what an unauthenticated caller can learn or change", () => {
     });
     expect(answers).toEqual([false, false, false, false, false, false]);
   });
-
   it("positive control: the same helpers answer true for A's owner on A only (non-vacuous)", async () => {
     const answers = await asUser(a.userId, async (q) => [
       (await q(`select public.is_studio_member($1) as v`, [a.studioId])).rows[0].v,
@@ -126,14 +104,10 @@ describe("anon: what an unauthenticated caller can learn or change", () => {
     ]);
     expect(answers).toEqual([true, true, true, false, false]);
   });
-
   it.each(ANON_TRIGGERS)("%s cannot be invoked directly (0A000), so it reads and writes nothing", async (f) => {
     expect(await sqlState(() => asAnon((q) => q(`select public.${f}`)))).toBe("0A000");
   });
 });
-
-// Financial: the owner-gated payment readers. The four 0032 readers had no
-// DB test before this file; none is called by the application today.
 const appointmentId = "00000000-0000-4000-8000-0000000000a1";
 const PAYMENT_READERS: Array<[string, (studio: string) => [string, unknown[]]]> = [
   ["get_appointment_payment_display", (s) => [`select * from public.get_appointment_payment_display($1, $2)`, [appointmentId, s]]],
@@ -142,23 +116,19 @@ const PAYMENT_READERS: Array<[string, (studio: string) => [string, unknown[]]]> 
   ["get_payment_audit_for_appointment", (s) => [`select * from public.get_payment_audit_for_appointment($1, $2)`, [appointmentId, s]]],
   ["get_studio_payment_settings_display", (s) => [`select * from public.get_studio_payment_settings_display($1, false)`, [s]]],
 ];
-
 describe("financial readers: owner of the named studio only", () => {
   it.each(PAYMENT_READERS)("%s: anon holds no EXECUTE", async (_n, call) => {
     const [text, params] = call(a.studioId);
     expect(await sqlState(() => asAnon((q) => q(text, params)))).toBe("42501");
   });
-
   it.each(PAYMENT_READERS)("%s: A's owner naming studio B is refused (42501)", async (_n, call) => {
     const [text, params] = call(b.studioId);
     expect(await sqlState(() => asUser(a.userId, (q) => q(text, params)))).toBe("42501");
   });
-
   it.each(PAYMENT_READERS)("%s: a non-owner member of A naming A is refused (42501)", async (_n, call) => {
     const [text, params] = call(a.studioId);
     expect(await sqlState(() => asUser(aMember.userId, (q) => q(text, params)))).toBe("42501");
   });
-
   it.each(PAYMENT_READERS)("%s: positive control, A's owner naming A is answered", async (_n, call) => {
     const [text, params] = call(a.studioId);
     expect(await sqlState(() => asUser(a.userId, (q) => q(text, params)))).toBeNull();

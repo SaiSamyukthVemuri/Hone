@@ -3,32 +3,10 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { OwnerOnlyNotice, SettingsViewHeading } from "@/components/settings/view-heading";
 import { SectionLabel } from "@/components/ui/section-label";
 
-// Forms & postcare > Intake form preview (R2: its own route). A read-only
-// preview of the current health intake form (the same INTAKE_STEPS the public
-// wizard and the practitioner intake review consume). No `<form>`, no server
-// action, no DB read. Inputs are disabled as a secondary defense; the primary
-// guarantee is the absence of mutation primitives. Postcare and the
-// cancellation policy are their own routes now (forms/postcare,
-// forms/cancellation-policy).
-//
-// Conditional questions are shown in line with their step, annotated
-// with a "Shown when ..." caption resolved from the parent question's
-// label + the value-set the conditional fires on. This keeps the
-// preview faithful to what a real intake feels like while making the
-// branching legible at a glance.
-//
-// Render mode: dynamic (default). The route lives inside the
-// authenticated (app)/settings layout, which loads the current
-// practitioner via cookies on every request. The prior `force-static`
-// directive was removed in PR #90 because it caused Next.js to
-// pre-render the route at build time and bake a redirect to /login
-// into the static output.
 export const metadata = { title: "Intake form preview" };
 
 export default async function IntakePreviewPage() {
   const { practitioner } = await requirePractitionerWithStudio();
-  // HON-44: the studio-wide form is owner-managed. A practitioner reviews a
-  // client's own submitted intake from that client (Clients > client > Intake).
   if (practitioner.role !== "owner") {
     return (
       <OwnerOnlyNotice>
@@ -45,13 +23,6 @@ export default async function IntakePreviewPage() {
         without creating a test client.
       </SettingsViewHeading>
 
-      {/* Standing banner. Makes it unambiguous that this page is read
-          only: tapping any input does nothing, the form has no submit
-          action, no client record is created, and no real intake row
-          is written. The banner also tells the practitioner what they
-          would do to actually send an intake (open a client and use
-          "Request intake update" there), so the absence of a primary
-          action does not feel broken. */}
       <div
         role="status"
         className="flex flex-col gap-1 rounded-md border border-blue-300 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-700/50 dark:bg-blue-950/30 dark:text-blue-100"
@@ -66,21 +37,6 @@ export default async function IntakePreviewPage() {
           on their profile.
         </p>
       </div>
-      {/* Collapsible by intake step via native <details>/<summary>.
-          Step 1 (Personal information) is open by default because it
-          carries the fields a practitioner spot-checks most often
-          (DOB, contact, address). Steps 2-5 collapse so the page
-          stays short on mobile; the practitioner clicks a header to
-          inspect a clinical / skin / Fitzpatrick section.
-          Native <details> is keyboard-accessible (Space/Enter) and
-          announced as a disclosure region by screen readers without
-          any client-side JS. We deliberately do NOT wire expand-all
-          / collapse-all controls in v1: those would require a small
-          client component holding refs to every <details> element,
-          and one native disclosure click per step is the same cost
-          as one button + state update.
-          Submit / form action / DB write / token generation surfaces
-          remain absent from this page (same guarantees as before). */}
       <ol className="flex flex-col gap-4">
         {INTAKE_STEPS.map((step, idx) => {
           const requiredCount = step.questions.filter(
@@ -183,9 +139,6 @@ function QuestionPreview({
   );
 }
 
-// Renders a static, non-interactive version of each question type.
-// No <form>, no onChange handlers, all native inputs disabled. The
-// component is a Server Component; no React state is created.
 function Control({ q }: { q: Question }) {
   const baseDisabled =
     "cursor-not-allowed rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900";
@@ -283,10 +236,6 @@ function Control({ q }: { q: Question }) {
   return null;
 }
 
-// Build a human-readable "Shown when ..." caption from a conditional
-// rule by looking up the parent question's label and translating each
-// allowed value to its option label (or "Yes"/"No" for yes_no). Pure
-// function over the step's question list; no I/O.
 function formatConditional(
   rule: { whenKey: string; whenEquals: ReadonlyArray<string> },
   stepQuestions: ReadonlyArray<Question>,

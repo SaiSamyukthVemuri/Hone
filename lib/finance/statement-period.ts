@@ -1,9 +1,4 @@
-// HON-64 Slice A period: ONE calendar month in the STUDIO's timezone (the default until Sam decides otherwise).
-// PURE. No clock, no timezone lookup: the caller supplies today's studio-local date. The half-open window is
-// [startLocal, endLocalExclusive); converting each to an instant is `utcInstantFromLocal(date, "00:00", tz)` at the call site, TWICE,
-// never "start + 30 days", because a DST day is 23 or 25 hours.
-
-export type YearMonth = string; // "YYYY-MM"
+export type YearMonth = string;
 
 const YM = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
@@ -11,20 +6,13 @@ export function isYearMonth(v: string | undefined): v is YearMonth {
   return typeof v === "string" && YM.test(v);
 }
 
-/** The statement's calendar: from this month to the studio's current month. Wider values are never read. */
 export const STATEMENT_MIN_MONTH: YearMonth = "2000-01";
-/** A sanity ceiling for the loader only (the page's ceiling is the studio's current month). Keeps every date arithmetic call in range. */
 export const STATEMENT_MAX_SANE_MONTH: YearMonth = "2999-12";
 
-/** True for a well-formed month from January 2000 to `currentMonth` (the studio's current month, supplied by the caller). */
 export function isStatementMonth(v: string | undefined, currentMonth: YearMonth): v is YearMonth {
   return isYearMonth(v) && v >= STATEMENT_MIN_MONTH && v <= currentMonth;
 }
 
-/**
- * The month the page shows for a requested one: the request when it is a valid month in range, otherwise the current month, with `fellBack`
- * true when something WAS requested but could not be honoured (so the page says so). An absent request is not a fallback.
- */
 export function resolveStatementMonth(requested: string | string[] | undefined, currentMonth: YearMonth): { month: YearMonth; fellBack: boolean } {
   const value = Array.isArray(requested) ? requested[0] : requested;
   if (isStatementMonth(value, currentMonth)) return { month: value, fellBack: false };

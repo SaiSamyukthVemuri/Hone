@@ -1,6 +1,6 @@
 {
   "pr": 1963,
   "runtime": true,
-  "migrations": ["supabase/migrations/0412_studio_suspension.sql"],
+  "migrations": ["supabase/migrations/0554_studio_suspension.sql"],
   "release_receipt": "01-ops/1963-release-receipt.json"
 }

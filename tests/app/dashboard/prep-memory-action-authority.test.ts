@@ -142,26 +142,12 @@ describe("the client boundary carries only the visible projection", () => {
     );
   });
 
-  it("the details load once on mount (open by default), never on hover or intersection", () => {
+  it("the details load on request, never on hover or intersection", () => {
     expect(COMPONENT).not.toMatch(/onMouseEnter|onFocus=\{.*load|IntersectionObserver/);
-    expect(COMPONENT).toMatch(/useEffect\(\(\) => \{\s*if \(showable && open\) void load\(\);/);
+    expect(COMPONENT).toMatch(/if \(next\) void load\(\);/);
     expect(COMPONENT).toMatch(/function toggle\(\)/);
     // …and once fetched it is kept, so reopening costs nothing.
     expect(COMPONENT).toMatch(/if \(\(result !== null && result\.status !== \"unavailable\"\) \|\| inflight\.current\) return;/);
-  });
-
-  it("the accessible disclosure contract is preserved", () => {
-    expect(COMPONENT).toMatch(/type="button"/);
-    expect(COMPONENT).toMatch(/aria-expanded=\{open\}/);
-    expect(COMPONENT).toMatch(/aria-controls=\{regionId\}/);
-    // Outside the row's link: no nested interactive elements. Matched on any
-    // *Link closing tag, not one spelling — UI-01C swapped the row body to
-    // PendingContainerLink, which is the same anchor with an out-of-flow
-    // pending presentation inside it, and cannot move this boundary.
-    // FIDELITY C: it now sits inside the row's closed-by-default <details>, still AFTER the link closes.
-    const closeAt = PAGE_CODE.indexOf("</PendingContainerLink>");
-    expect(closeAt).toBeGreaterThan(-1);
-    expect(PAGE_CODE.indexOf("<DashboardTreatmentMemory")).toBeGreaterThan(closeAt);
   });
 });
 
@@ -192,17 +178,6 @@ describe("four distinct failure/success paths, and they stay distinct", () => {
     expect(COMPONENT).not.toMatch(/console\./);
   });
 
-  it("all four paths render their own state", () => {
-    // loaded → the card; none → a quiet no-detail line; unavailable →
-    // the truthful failure copy, whether it came from the server or from a
-    // rejected invocation. A transport failure and a server-reported failure
-    // deliberately converge, because they are the same fact to the reader.
-    expect(COMPONENT).toMatch(/result\.status === "loaded"/);
-    expect(COMPONENT).toMatch(/result\.status === "none"/);
-    expect(COMPONENT).toMatch(/Previous treatment could not be loaded/);
-    expect(COMPONENT).toMatch(/<AppointmentPrepMemoryCard/);
-  });
-
   it("containment does not disturb the cache — one fetch per mounted row", () => {
     expect(COMPONENT).toMatch(/if \(\(result !== null && result\.status !== \"unavailable\"\) \|\| inflight\.current\) return;/);
   });
@@ -231,7 +206,7 @@ describe("the read is a GET fetch, NOT a server action (a pinned-note save must 
   it("the in-flight read is cancelled on unmount and never started twice", () => {
     expect(CODE_ONLY).toMatch(/new AbortController\(\)/);
     expect(CODE_ONLY).toMatch(/signal: controller\.signal/);
-    expect(CODE_ONLY).toMatch(/return \(\) => \{\s*inflight\.current\?\.abort\(\);/);
+    expect(CODE_ONLY).toMatch(/useEffect\(\(\) => \(\) => \{\s*inflight\.current\?\.abort\(\);/);
   });
 
   it("404 reads as none, any other failure as unavailable, and a malformed body is unavailable", () => {

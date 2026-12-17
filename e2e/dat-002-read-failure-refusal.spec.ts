@@ -15,8 +15,8 @@ import { loginAsOwner } from "./helpers/flows";
 // empty-but-healthy studio shows exactly the empty copy the refusal must never
 // be confused with.
 //
-// THE GRANT IS ALWAYS RESTORED. The lane runs one worker, serially, against one
-// stack, so a leaked revoke would break every later spec in the shard. Each
+// THE GRANT IS ALWAYS RESTORED. This file runs alone (@exclusive) against one
+// stack, so a leaked revoke would break every later spec on that stack. Each
 // revoke is inside try/finally, the restore re-reads the privilege and fails
 // loudly if it did not come back, and afterAll restores again. GRANT/REVOKE
 // change neither the migration history nor pg_class, so the global-teardown
@@ -77,7 +77,10 @@ test.afterAll(async () => {
   for (const t of TABLES) if (!(await selectHeld(t))) await restore(t);
 });
 
-test.describe("DAT-002: a failed read is refused, never shown as 0 or empty", () => {
+// @exclusive: the revoke is platform-wide (every signed-in read on the stack runs as `authenticated`), so while it
+// is held ANY other worker's page fails. The lane runs @exclusive specs in their own single-worker pass after the
+// parallel one (tests/ci pins that); never run this file beside other specs on a shared stack.
+test.describe("DAT-002: a failed read is refused, never shown as 0 or empty", { tag: "@exclusive" }, () => {
   test("dashboard: a failed practice-metrics read shows the refusal, not a zero snapshot", async ({ page }) => {
     await loginAsOwner(page, seed);
 

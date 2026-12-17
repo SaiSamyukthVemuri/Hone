@@ -6,20 +6,6 @@ import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// ===========================================================================
-// WAITLIST TEXTS — the studio switch (0206 send_waitlist_invitation_sms)
-// ===========================================================================
-//
-// Owner-only. Writes the one boolean on the CALLER'S studio; the studio id is
-// resolved from the session, never from the form. The value must be the literal
-// "true" or "false". RLS "studios: owners update" is the second wall.
-//
-// WHAT THE SWITCH DOES NOT DO. Turning it on sends nothing by itself (0210).
-// The database claim still refuses unless the person recorded SMS consent, the
-// studio has an active approved sender, and the per-invitation / per-number-
-// per-day rules hold. Turning it off makes the claim answer studio_disabled and
-// write nothing. This action never touches reminders, postcare or consent.
-
 export type WaitlistTextsResult = { ok: true } | { ok: false; error: string };
 
 export async function setWaitlistTextsAction(formData: FormData): Promise<WaitlistTextsResult> {

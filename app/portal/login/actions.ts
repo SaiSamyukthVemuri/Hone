@@ -24,43 +24,8 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { studioPortalAccess } from "@/lib/portal/portal-access-gate";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// PR #166. Magic-link TTL was 30 minutes in PR #129 and survived
-// every refactor since. Chloe's bug report: "Secure link stopped
-// working under 30 mins." The most common real-world cause is the
-// gap between issue time and click time. Email delivery via Resend
-// has a hard floor of 3-15 seconds on a good day and a soft floor
-// of one to several minutes when the receiving MTA queues the
-// message (Gmail in particular delays new senders and bulk-flagged
-// messages by 1-10 minutes before delivery). On top of that the
-// client typically takes a few minutes to notice the email arrived,
-// open it, and tap the link from a phone. The combined wall-clock
-// gap routinely exceeds 30 minutes for older clients, clients who
-// step away from their phone, or clients whose mail provider
-// applied a transient block; for them the link is dead on arrival
-// and the only remediation is "request a new one."
-//
-// 60 minutes is the new floor. The token is still single-use and
-// still consumed by an atomic UPDATE on POST, so the security
-// guarantees are unchanged; only the legitimate-use window grows.
-// Two-factor and bank login emails are typically 10-15 minutes,
-// but those have a recovery path (resend in one tap); ours is
-// "request another email from the studio login page" so the
-// failure cost is higher and the safe TTL is longer.
-//
-// Implementation: this constant is the SINGLE SOURCE OF TRUTH for
-// the magic-link expiry. The expires_at column on
-// client_portal_magic_links is set from this value at insert time
-// (see line 192 below) and the email body's TTL copy is pinned in
-// lib/email/templates/portal-magic-link.ts; a regression in either
-// is caught by tests/app/portal/login/magic-link-ttl.test.ts and
-// tests/lib/email/portal-magic-link.test.ts.
 const MAGIC_LINK_TTL_MS = 60 * 60 * 1000;
 
-// Generic success message returned for every valid login request,
-// regardless of whether an active client matched. This is the no-
-// enumeration guarantee: a visitor who tries an email cannot learn
-// whether that email belongs to an active client, an archived
-// client, or no client at all.
 const GENERIC_SUCCESS =
   "If that email is on file, we sent a secure link.";
 
@@ -70,11 +35,6 @@ export type RequestPortalLinkResult =
   | { ok: true; message: string }
   | { ok: false; error: string };
 
-// Public action invoked by the /portal/login form. Always returns
-// ok:true with the same generic message on the happy path; the
-// caller never learns whether an email actually triggered a send.
-// Returns ok:false only for visitor-input errors (malformed email)
-// and rate-limit refusals; neither leaks client-record state.
 export async function requestPortalMagicLinkAction(
   formData: FormData,
 ): Promise<RequestPortalLinkResult> {
@@ -85,20 +45,12 @@ export async function requestPortalMagicLinkAction(
   }
   const emailNormalized = trimmed.toLowerCase();
 
-  // Optional studio scoping. Bare /portal/login keeps the existing
   // global behaviour; /portal/login?studio=<slug> resolves the
-  // studio and uses the scoped lookup so a client whose email
-  // exists in multiple studios can still log into THIS studio's
-  // portal. We never trust the client-supplied slug as a row id;
-  // it's resolved server-side via getStudioBySlug.
   const studioSlugRaw = (formData.get("studio_slug") ?? "").toString().trim();
   const studioSlug = studioSlugRaw.length > 0 ? studioSlugRaw : null;
 
   const hdrs = await headers();
 
-  // Rate limit by IP and email. Sliding windows; fails open. Runs
-  // BEFORE any DB read so the limiter result is independent of
-  // whether a client matched.
   const gate = await limitPortalMagicLink({
     headers: hdrs,
     email: emailNormalized,
@@ -107,25 +59,11 @@ export async function requestPortalMagicLinkAction(
     return { ok: false, error: RATE_LIMIT_MESSAGE };
   }
 
-  // Timing-oracle floor anchor. Captured AFTER the email-syntax
-  // check and AFTER the rate-limit check so those two rejection
-  // paths return immediately. Every well-formed branch below
-  // awaits waitUntilMinimumElapsed(startedAt) right before
-  // returning the generic success so the visible response time is
-  // uniform across no-match, single-match, multi-match, insert
-  // failure, email-send failure, AND the invalid-slug branch.
   const startedAt = Date.now();
 
-  // Hashed fingerprints recorded on every issued magic-link row for
-  // audit. Hashing prevents the DB from ever holding raw IP/UA.
   const ipHash = hashFingerprint(clientIpFromHeaders(hdrs));
   const uaHash = hashFingerprint(hdrs.get("user-agent"));
 
-  // Resolve the studio (if a slug was supplied) before picking the
-  // matches list. An invalid/unknown slug falls through to the
-  // generic-success-no-email branch (same as a no-match) so the
-  // visitor cannot probe whether a slug exists, and a typo from a
-  // forwarded link does not crash.
   let matches: Array<{ studioId: string; clientId: string }>;
   if (studioSlug != null) {
     const studio = await getStudioBySlug(studioSlug);
@@ -145,14 +83,6 @@ export async function requestPortalMagicLinkAction(
   }
 
   if (matches.length === 0) {
-    // No active client. Return the same generic message; we
-    // deliberately do NOT log the email or signal that nothing
-    // happened from the caller's perspective. The hashed email is
-    // safe to log (salted SHA-256 via hashFingerprint) and helps an
-    // operator triage a brute-force attempt without storing the
-    // raw address. studioSlug (when present) is safe to log because
-    // it's already in the URL the visitor used and reveals nothing
-    // about a specific client.
     logSanitized("portal_login_request_no_match", {
       emailHash: hashFingerprint(emailNormalized),
       studioSlug,
@@ -161,19 +91,6 @@ export async function requestPortalMagicLinkAction(
     return { ok: true, message: GENERIC_SUCCESS };
   }
 
-  // Pilot safety: when the same normalized email matches multiple
-  // active clients (e.g. test data collisions inside a single
-  // studio, or a duplicate row that needs merging) we must NOT fan
-  // out a magic link per match. Sending several emails to one
-  // address is confusing and the visitor cannot tell which link
-  // belongs to which (studio, client) pair from the email body,
-  // which is intentionally generic for no-enumeration reasons.
-  //
-  // With studio scoping (PR #126) the most common cross-studio
-  // collision is gone: a client who is active in studio A AND
-  // studio B reaches A through ?studio=a and B through ?studio=b.
-  // This branch now usually fires only for in-studio duplicates
-  // which want a proper merge/dedupe flow (deferred).
   if (matches.length > 1) {
     logSanitized("portal_login_multiple_matches_needs_review", {
       emailHash: hashFingerprint(emailNormalized),
@@ -186,15 +103,8 @@ export async function requestPortalMagicLinkAction(
 
   const admin = createAdminClient();
 
-  // Single-match branch. The matches.length === 1 invariant is
-  // guaranteed by the early returns above; the for-loop shape is
-  // retained for diff cleanliness but executes exactly once.
   let successfulSends = 0;
   for (const match of matches) {
-    // HON-47. A studio that turned client portal access off (or whose policy
-    // cannot be read) issues no link and sends no email. The visitor still gets
-    // the same generic success, so this reveals nothing about the studio or the
-    // address.
     const access = await studioPortalAccess(admin, match.studioId);
     if (!access.allowed) {
       logSanitized("portal_login_portal_off", {});
@@ -222,8 +132,6 @@ export async function requestPortalMagicLinkAction(
       continue;
     }
 
-    // Resolve the studio name for the email subject + body. Cheap
-    // single-row select; never selects sensitive columns.
     const { data: studioRow } = await admin
       .from("studios")
       .select("name")
@@ -238,8 +146,6 @@ export async function requestPortalMagicLinkAction(
     });
 
     const sendResult = await sendEmailSafely({
-      // Display-only. The studio select above deliberately reads `name` and
-      // nothing else; widening it for a Reply-To is a separate decision.
       studioIdentity: { displayName: studioName, replyTo: null },
       to: trimmed,
       subject: email.subject,
@@ -260,21 +166,10 @@ export async function requestPortalMagicLinkAction(
     matchCount: matches.length,
     successfulSends,
   });
-  // Same timing floor as the no-match branch. The match branch
-  // already does at least one DB insert + studio select + Resend
-  // POST, so the floor is usually a no-op here; we still call it
-  // unconditionally so a fast-path (e.g. cache hit, env-disabled
-  // Resend) cannot collapse the wall-clock delta. Insert-failure
-  // and email-failure cases hit this same return via the loop
-  // above, so they get the floor as well.
   await waitUntilMinimumElapsed(startedAt);
   return { ok: true, message: GENERIC_SUCCESS };
 }
 
-// Pull a best-effort client IP from the proxy headers in the same
-// way lib/rate-limit/public.ts does. We re-implement the small
-// helper rather than import it because that file's helper is
-// non-exported and we want one stable owner of the IP-shape.
 function clientIpFromHeaders(h: Headers): string {
   const forwarded = h.get("x-forwarded-for");
   if (forwarded) {

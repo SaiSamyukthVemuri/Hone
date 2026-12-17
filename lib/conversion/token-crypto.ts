@@ -1,21 +1,9 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
-// Server-only authenticated encryption for studio-owned provider tokens.
-//
-// Studios add their own CAPI/server token in Hone settings; it is encrypted
-// with AES-256-GCM under ONE server-side master key (TRACKING_TOKEN_ENCRYPTION_KEY)
-// and only the ciphertext + last4 are persisted. Raw tokens never touch the DB,
-// the client bundle, or logs. A future KMS/vault can replace this module without
-// changing the stored shape (still an opaque `encrypted` string).
-//
-// Ciphertext format: base64(iv):base64(authTag):base64(ciphertext), the GCM
-// auth tag makes tampering detectable (decrypt fails safely).
-
 const ALGO = "aes-256-gcm";
 const IV_BYTES = 12;
 
-// Accepts a 64-char hex or a base64 key that decodes to exactly 32 bytes.
 function loadKey(): Buffer | null {
   const raw = process.env.TRACKING_TOKEN_ENCRYPTION_KEY;
   if (!raw) return null;
@@ -44,7 +32,6 @@ export function encryptTrackingProviderToken(rawToken: string): EncryptResult {
     const enc = Buffer.concat([cipher.update(token, "utf8"), cipher.final()]);
     const tag = cipher.getAuthTag();
     const encrypted = `${iv.toString("base64")}:${tag.toString("base64")}:${enc.toString("base64")}`;
-    // last4 is a non-sensitive tail used only for owner UI recognition.
     return { ok: true, encrypted, last4: token.slice(-4) };
   } catch {
     return { ok: false, reason: "encrypt_failed" };
@@ -73,7 +60,6 @@ export function decryptTrackingProviderToken(
     ]);
     return { ok: true, token: dec.toString("utf8") };
   } catch {
-    // Wrong key / tampered / corrupt, never surface the raw error or token.
     return { ok: false, reason: "decrypt_failed" };
   }
 }

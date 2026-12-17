@@ -11,16 +11,9 @@ import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
 function logBookingSlotError(stage: string, code: string | undefined): void {
-  // Bounded PHI-free marker only, never the raw DB/PostgREST message.
   safeLog.error(`booking_slot_db_error:${stage}:${code ?? "unknown"}`);
 }
 
-// Part 4 Item 6: target-aware internal slot loader. An OWNER of a capacity-ON
-// studio may request another practitioner's slots (params.practitionerId); every
-// other caller (member, or capacity OFF) gets their OWN timeline. A forged or
-// non-owner practitionerId is IGNORED here (resolved to self), exactly the rule
-// bookAppointmentForClientAction enforces, and the DB command remains the final
-// authority at booking time.
 export type SlotResult =
   | { ok: true; slots: Slot[] }
   | { ok: false; error: string; code?: string };
@@ -49,10 +42,6 @@ export async function fetchSlotsForClientBookingAction(params: {
   }
   if (!service) return { ok: false, error: "Service not found.", code: "service_not_found" };
 
-  // Item 6 (1A): resolve + VALIDATE the target BEFORE generating slots. Only an
-  // owner of a capacity-ON studio may target another practitioner; the target must
-  // be same-studio + active + eligible for the service. A member's (or any
-  // non-owner's) supplied id is ignored → self. Legacy ignores the dimension.
   const capacityOn = studio.practitioner_capacity_enabled === true;
   let target = practitioner.id;
   if (practitioner.role === "owner" && params.practitionerId) {
@@ -67,10 +56,8 @@ export async function fetchSlotsForClientBookingAction(params: {
       logBookingSlotError("target_lookup", dbErrorCode(tErr));
       return { ok: false, error: "Could not load times. Please try again.", code: "could_not_load_times" };
     }
-    // Fixed copy, never reveals whether a FOREIGN id exists.
     if (!t) return { ok: false, error: "That practitioner isn't available.", code: "invalid_practitioner" };
 
-    // Service eligibility is a capacity-ON rule (the command applies it only then).
     if (capacityOn) {
       const { data: elig, error: eligErr } = await supabase
         .from("service_practitioners")
@@ -90,7 +77,6 @@ export async function fetchSlotsForClientBookingAction(params: {
     target = params.practitionerId;
   }
 
-  // A failed read is a retryable refusal, never empty/free availability.
   try {
     const slots = await getAvailableSlots(
       supabase,
@@ -105,7 +91,6 @@ export async function fetchSlotsForClientBookingAction(params: {
       params.date,
       service.default_duration_minutes,
       undefined,
-      // Legacy (flag off) ignores the id → studio-wide, exactly as today.
       capacityOn ? target : null,
       INTERNAL_SLOT_PACKING,
     );
@@ -119,12 +104,6 @@ export async function fetchSlotsForClientBookingAction(params: {
 
 export type EligiblePractitioner = { id: string; displayName: string };
 
-// Part 4 Item 6: the owner-only practitioner selector's option list: the ACTIVE,
-// same-studio practitioners ELIGIBLE for the chosen service. Returns an EMPTY list
-// for a member or a capacity-OFF studio (no selector is shown there). Display
-// names only, never email/ids/metadata. RLS-scoped reads (service_practitioners
-// member_select + studio-scoped practitioners); the target is revalidated in the
-// DB command regardless.
 export async function fetchEligiblePractitionersAction(
   serviceId: string,
 ): Promise<{ ok: true; practitioners: EligiblePractitioner[] } | { ok: false; error: string }> {
@@ -135,8 +114,6 @@ export async function fetchEligiblePractitionersAction(
   if (!serviceId) return { ok: true, practitioners: [] };
 
   const supabase = await createClient();
-  // Capacity OFF: every active same-studio practitioner can be the ASSIGNEE (assignment only; the
-  // slot search stays studio-wide). Service eligibility is a capacity-ON rule.
   if (studio.practitioner_capacity_enabled !== true) {
     const { data: all, error: allErr } = await supabase
       .from("practitioners")

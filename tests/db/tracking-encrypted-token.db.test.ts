@@ -7,22 +7,14 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
-// Migration 0107 (schema only): encrypted-token columns + OWNER-only management.
-// This PR (350A) does not include the crypto helper or the sender; it inserts an
-// opaque ciphertext-shaped value to prove: the schema stores an opaque token
-// blob (no raw-token column), and only OWNERS can manage provider config (RLS
-// via is_studio_owner). No raw token is ever placed in a row.
-
-const OPAQUE = "iv64==:tag64==:ciphertext64=="; // stand-in for AES-GCM ciphertext
+const OPAQUE = "iv64==:tag64==:ciphertext64==";
 let a: SeededStudio;
 let b: SeededStudio;
 let memberOfA: { userId: string };
-
 beforeAll(async () => {
-  a = await seedStudio("trk107-a"); // a.userId is the OWNER
+  a = await seedStudio("trk107-a");
   b = await seedStudio("trk107-b");
-  memberOfA = await seedMember(a, "trk107-a-member"); // non-owner practitioner
+  memberOfA = await seedMember(a, "trk107-a-member");
   await adminQuery(
     `insert into public.studio_tracking_providers
        (studio_id, provider, enabled, browser_tag_id, encrypted_server_token, server_token_last4, token_status, server_token_added_at)
@@ -30,11 +22,9 @@ beforeAll(async () => {
     [a.studioId, OPAQUE],
   );
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("0107 — schema stores an opaque token (no raw-token column)", () => {
   it("persists the ciphertext blob + last4 + status", async () => {
     const { rows } = await adminQuery(
@@ -46,7 +36,6 @@ describe("0107 — schema stores an opaque token (no raw-token column)", () => {
     expect(rows[0].server_token_last4).toBe("9876");
     expect(rows[0].token_status).toBe("active");
   });
-
   it("has no raw-token value column", async () => {
     const { rows } = await adminQuery(
       `select column_name from information_schema.columns
@@ -58,7 +47,6 @@ describe("0107 — schema stores an opaque token (no raw-token column)", () => {
     }
   });
 });
-
 describe("0107 — only OWNERS manage provider config (RLS)", () => {
   it("the studio owner can update their own config", async () => {
     const res = await asUser(a.userId, (q) =>
@@ -66,21 +54,18 @@ describe("0107 — only OWNERS manage provider config (RLS)", () => {
     );
     expect(res.rowCount).toBe(1);
   });
-
   it("a non-owner member CANNOT update the config (0 rows, RLS)", async () => {
     const res = await asUser(memberOfA.userId, (q) =>
       q(`update public.studio_tracking_providers set enabled = false where studio_id = $1 and provider = 'meta'`, [a.studioId]),
     );
     expect(res.rowCount).toBe(0);
   });
-
   it("another studio's owner CANNOT update studio A's config (cross-studio)", async () => {
     const res = await asUser(b.userId, (q) =>
       q(`update public.studio_tracking_providers set enabled = false where studio_id = $1 and provider = 'meta'`, [a.studioId]),
     );
     expect(res.rowCount).toBe(0);
   });
-
   it("a non-owner member cannot INSERT a provider config", async () => {
     await expect(
       asUser(memberOfA.userId, (q) =>

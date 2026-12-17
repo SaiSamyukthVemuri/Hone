@@ -16,7 +16,6 @@ export function DeskTimeGrid({ today, timezone, columns, bookableIds, onVisit, o
       const start = new Date(row.startsAt), end = new Date(row.endsAt);
       const top = localDateString(start, timezone) < column.date ? 0 : localMinutesSinceMidnight(localTimeString(start, timezone));
       const bottom = localDateString(end, timezone) > column.date ? 1440 : localMinutesSinceMidnight(localTimeString(end, timezone));
-      // Across the repeated fall-back hour an end clock can precede its start.
       const minutes = bottom > top ? bottom - top : Math.max(1, (end.getTime() - start.getTime()) / 60_000);
       return { row, id: row.appointmentId, top, height: Math.min(1440 - top, minutes) };
     });

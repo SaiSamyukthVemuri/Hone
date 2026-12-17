@@ -9,20 +9,11 @@ type Props = {
   clientId: string;
   practitioners: PerformerOption[];
   initialPerformerId: string | null;
-  // Server-resolved from the attribution roster, so a deactivated performer
-  // (absent from the active picker list) is still named (HON-44 (a)).
   performerName?: string | null;
-  // The session's original author, when someone else performed it.
   recordedByName?: string | null;
   updatePerformerAction: (formData: FormData) => Promise<ActionResult>;
 };
 
-// PR #199 (Chloe iPad retest): the session page showed the performer
-// twice; a static "Performed by X" line under the title AND a separate
-// "Performed by" card with a dropdown. This inline line is now the
-// single performer surface. It reads as plain text with a small Edit
-// affordance; Edit swaps in the same practitioner select, saving
-// through the unchanged updateSessionPerformerAction.
 export function SessionPerformerLine({
   sessionId,
   clientId,
@@ -62,7 +53,7 @@ export function SessionPerformerLine({
         const result = await updatePerformerAction(fd);
         if (isActionFailure(result)) {
           setState("error");
-          setError(result.error); // the editor stays open on the typed choice
+          setError(result.error);
           return;
         }
         setState("saved");

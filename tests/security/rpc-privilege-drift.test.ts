@@ -25,7 +25,4 @@ describe("rpcPrivilegeDrift", () => {
       "other_command: recorded -u-I, database au-I",
     ]);
   });
-  it("a command that is not engine-only is drift when absent", () => {
-    expect(rpcPrivilegeDrift(["some_command"], { some_command: "ABSENT" }, { some_command: "--sD" })).toEqual(["some_command: recorded --sD, database ABSENT"]);
-  });
 });

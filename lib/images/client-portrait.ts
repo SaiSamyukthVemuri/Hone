@@ -8,22 +8,6 @@ import {
   validateTreatmentImagePath,
 } from "@/lib/images/treatment-images";
 
-// FETT photos (HON-43), 0231: short-lived signed URLs for a client's
-// identification portrait, or null.
-//
-// The SAME trust boundary as the Photos tab (PR #273/#276):
-//   1. the row is read through the RLS client, scoped to this studio + client,
-//      and must still be a current CLIENT-SCOPED photo (the database already
-//      guarantees this for the pointer; re-checking costs nothing);
-//   2. the path must bind to this studio + client (validateTreatmentImagePath);
-//   3. only then does the admin client sign it, with the same 60 s TTL.
-// Any failure is null: the header simply shows no portrait.
-//
-// The header renders a 56 px avatar, so it requests the bounded 1024 px
-// derivative first (Codex P2 4302682032) and falls back to the original only
-// if the derivative will not load (legacy photo, missing thumb). The
-// derivative is signed only AFTER the original passed the same checks, from a
-// path derived from that validated original (PERF-IMG-03, as on the Photos tab).
 export type ClientPortraitUrls = { url: string; thumbUrl: string | null };
 
 export async function signedClientPortraitUrl(input: {

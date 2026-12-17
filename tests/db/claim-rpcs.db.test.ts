@@ -7,23 +7,13 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-
-// PR #220 suite F: the at-most-once claim RPCs, exercised for real.
-// Both RPCs are called the way the app calls them (through the
-// service-role/admin path); the properties proven here are the ones
-// the payment and email senders rely on: a claim can be won exactly
-// once, and a non-ready row can never be claimed.
-
 let s: SeededStudio;
-
 beforeAll(async () => {
   s = await seedStudio("claims");
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 async function seedAppointment(): Promise<string> {
   const id = randomUUID();
   await adminQuery(
@@ -36,11 +26,7 @@ async function seedAppointment(): Promise<string> {
   );
   return id;
 }
-
 async function seedChargeAttempt(status: string): Promise<string> {
-  // One ACTIVE session_payment attempt is allowed per session
-  // (payment_charge_attempts_active_session_payment_uniq), so every
-  // attempt gets its own freshly seeded session.
   const { sessionId: ownSessionId } = await seedSession(s);
   const id = randomUUID();
   await adminQuery(
@@ -52,7 +38,6 @@ async function seedChargeAttempt(status: string): Promise<string> {
   );
   return id;
 }
-
 describe("F: claim_email_send wins exactly once", () => {
   it("first confirmation claim succeeds, immediate second claim fails", async () => {
     const appointmentId = await seedAppointment();
@@ -68,7 +53,6 @@ describe("F: claim_email_send wins exactly once", () => {
     expect(second.rows[0].claimed).toBe(false);
   });
 });
-
 describe("F: claim_session_payment_charge_attempt", () => {
   it("refuses a non-ready (blocked) row with result not_ready", async () => {
     const attemptId = await seedChargeAttempt("blocked");
@@ -83,7 +67,6 @@ describe("F: claim_session_payment_charge_attempt", () => {
     );
     expect(row.rows[0].status).toBe("blocked");
   });
-
   it("claims a ready row exactly once; the second call sees already_pending", async () => {
     const attemptId = await seedChargeAttempt("ready");
     const key = `hone:session_payment:${attemptId}:v1`;
@@ -99,14 +82,12 @@ describe("F: claim_session_payment_charge_attempt", () => {
     );
     expect(row.rows[0].status).toBe("pending_stripe");
     expect(row.rows[0].stripe_idempotency_key).toBe(key);
-
     const second = await adminQuery(
       `select result from public.claim_session_payment_charge_attempt($1, $2, $3)`,
       [attemptId, s.practitionerId, key],
     );
     expect(second.rows[0].result).toBe("already_pending");
   });
-
   it("refuses a practitioner from another studio with result not_authorized", async () => {
     const stranger = await seedStudio("claims-stranger");
     const attemptId = await seedChargeAttempt("ready");

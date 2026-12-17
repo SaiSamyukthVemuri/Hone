@@ -1,10 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const read = (p: string) => readFileSync(p, "utf8");
 const PAGE = read("app/(app)/clients/[id]/page.tsx");
-
-/** The JSX of one tab block, from its opening condition to the next tab block. */
 function tabBlock(open: string): string {
   const i = PAGE.indexOf(open);
   expect(i, open).toBeGreaterThan(-1);
@@ -12,13 +9,20 @@ function tabBlock(open: string): string {
   const next = rest.search(/\n      \{activeTab === "/);
   return PAGE.slice(i, next === -1 ? undefined : i + open.length + next);
 }
-
 describe("Billing is owner-only on the server (card, authorization, pricing)", () => {
   it("every card-on-file / authorization / pricing control sits inside the owner Billing block", () => {
+    // The controls moved into BillingTab, which the page mounts only inside the owner Billing block.
     const billing = tabBlock('{activeTab === "billing" && isOwner && (');
+    expect(PAGE.split("<BillingTab").length - 1).toBe(1);
+    expect(billing).toContain("<BillingTab");
+    const tab = read("app/(app)/clients/[id]/_profile/tabs/BillingTab.tsx");
+    const otherTabs = ["PhotosTab", "HealthTab", "MessagesTab", "SessionsTab"]
+      .map((f) => read(`app/(app)/clients/[id]/_profile/tabs/${f}.tsx`))
+      .join("\n");
     for (const needle of ["<PaymentMethodCard", "<AddPricingForm", "cardAuthTemplate"]) {
-      expect(PAGE.split(needle).length - 1, needle).toBe(billing.split(needle).length - 1);
-      expect(billing, needle).toContain(needle);
+      expect(tab, needle).toContain(needle);
+      expect(PAGE, needle).not.toContain(needle);
+      expect(otherTabs, needle).not.toContain(needle);
     }
   });
   it("the card read runs only for an owner on the Billing tab", () => {
@@ -31,36 +35,32 @@ describe("Billing is owner-only on the server (card, authorization, pricing)", (
     const at = PAGE.indexOf("resolveProfileTab(sp.tab");
     expect(at).toBeGreaterThan(-1);
     expect(PAGE).toMatch(/if \(resolved\.denied \|\| isLegacyProfileTab\(sp\.tab\)\) \{/);
-    // the redirect precedes the data window and every read wave
     expect(PAGE.indexOf("redirect(`/clients/")).toBeLessThan(PAGE.indexOf('startPerfSpan("client-profile.domain")'));
     expect(PAGE.indexOf("redirect(`/clients/")).toBeLessThan(PAGE.indexOf("getClientById("));
   });
-  it("the one session price on Sessions renders only from a price the loader returned (null for a non-owner)", () => {
-    expect(tabBlock('{activeTab === "sessions" && (')).toMatch(
-      /lastTreatment\.price_paid_cents != null &&\s*` · Session price/,
+  it("recorded session prices and payment lookup both require the owner role", () => {
+    expect(tabBlock('{sessionTimeline && (')).toMatch(/^\{sessionTimeline && \(\s*<SessionsTab[\s\S]*?isOwner=\{isOwner\}/);
+    expect(readFileSync("app/(app)/clients/[id]/_profile/tabs/SessionsTab.tsx", "utf8")).toMatch(
+      /isOwner && session\?\.price_paid_cents != null/,
     );
+    expect(read("app/(app)/clients/[id]/_profile/tabs/session-timeline-data.ts")).toMatch(/owner \? loadCardPayments/);
+    expect(read("app/(app)/clients/[id]/_profile/tabs/session-timeline-data.ts")).toMatch(/owner \? loadVisitPayments/);
   });
   it("no billing control is rendered on any other tab", () => {
-    for (const open of ['{activeTab === "overview" && (', '{activeTab === "messages" && (', '{activeTab === "sessions" && (']) {
+    for (const open of ['{activeTab === "overview" && (', '{activeTab === "messages" && (', '{sessionTimeline && (']) {
       const b = tabBlock(open);
       expect(b, open).not.toMatch(/<PaymentMethodCard|<AddPricingForm|lifetimeCents/);
     }
+    for (const f of ["MessagesTab", "SessionsTab", "HealthTab", "PhotosTab"]) {
+      expect(read(`app/(app)/clients/[id]/_profile/tabs/${f}.tsx`), f).not.toMatch(/<PaymentMethodCard|<AddPricingForm|lifetimeCents/);
+    }
   });
 });
-
 describe("old links redirect, and nothing scrolls", () => {
-  it("the redirect target has no fragment and keeps create_plan/returnTo only for Treatment", () => {
-    const i = PAGE.indexOf("if (resolved.denied || isLegacyProfileTab(sp.tab)) {");
-    const block = PAGE.slice(i, PAGE.indexOf("const activeTab: ProfileTab = resolved.tab;"));
-    expect(block).not.toContain("#");
-    expect(block).toMatch(/resolved\.tab === "treatment" && sp\.create_plan === "1"/);
-    expect(block).toMatch(/resolved\.tab === "treatment" && sp\.returnTo/);
-  });
   it("create_plan is honoured on Treatment only", () => {
-    expect(PAGE).toMatch(/const autoOpenCreatePlan = sp\.create_plan === "1" && activeTab === "treatment";/);
+    expect(PAGE).toMatch(/const autoOpenCreatePlan = sp\.create_plan === "1" && activeTab === "notes";/);
   });
 });
-
 describe("opening a profile writes nothing", () => {
   it("the page issues no insert, update, delete, upsert or rpc", () => {
     expect(PAGE).not.toMatch(/\.(insert|update|delete|upsert|rpc)\(/);
@@ -72,26 +72,18 @@ describe("opening a profile writes nothing", () => {
     }
   });
 });
-
 describe("per-tab loading (PERF2) covers every tab that reads", () => {
-  it("the deferred-read contract names each reading tab, and Photos reads nothing", () => {
+  it("the deferred-read contract names each reading tab, Photos included now that it reads its photos", () => {
     const i = PAGE.indexOf("requireLoadedForTab(activeTab, {");
     const block = PAGE.slice(i, PAGE.indexOf("\n  });", i));
-    for (const tab of ["overview", "sessions", "treatment", "messages", "health", "notes", "billing"]) {
+    for (const tab of ["overview", "sessions", "photos", "messages", "health", "notes", "billing"]) {
       expect(block, tab).toMatch(new RegExp(`\\n    ${tab}: \\{`));
     }
-    expect(block).not.toMatch(/\n    photos: \{/);
+    expect(block).toMatch(/\n    photos: \{ photos: photosData !== null \}/);
   });
   it("portal access, consent and pending tasks are not read for Overview", () => {
     expect(PAGE).toMatch(/const needsPortalMessages = isMessages;/);
     expect(PAGE).toMatch(/isMessages\s*\?\s*getPortalAccessSummary\(/);
     expect(PAGE).toMatch(/isMessages\s*\?\s*getRecentPortalAccessEvents\(/);
-  });
-});
-
-describe("the header is initials only (independent of the held identification photo)", () => {
-  it("no portrait read or component remains in the page", () => {
-    expect(PAGE).not.toMatch(/ClientPortrait|signedClientPortraitUrl|clientPortraitEnabled|portrait_image_id|0275/);
-    expect(PAGE).toContain("clientAvatarInitials(clientDisplay)");
   });
 });

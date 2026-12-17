@@ -4,13 +4,6 @@ import { isOpenDay, type NewClientReadiness } from "@/lib/booking/new-client-rea
 import { onboardingBookingReadiness } from "./booking-readiness";
 import type { OnboardingSignals } from "./steps";
 
-// PURE. The one place the wizard's booking-side signals are computed, so the page and the tests call the SAME function and a
-// change to the open-day filter or to the readiness call cannot slip past a test that mirrored it.
-//
-// Inputs are what signals.ts has already read. `readiness` is the canonical new-client readiness verdict, or `null` when that
-// read threw: null becomes `unknown`, never ready. The open-day predicate is the canonical `isOpenDay`, the same one the
-// canonical readiness applies, so the wizard's "an open day exists" and the authority's cannot disagree.
-
 export type BookingSignalStudio = Pick<
   Studio,
   | "name"

@@ -1,16 +1,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
+import type { DueStartRange } from "@/lib/sms/reminder-quiet-hours";
+import { applySmsClientPrefilter } from "@/lib/cron/sms-reminder-eligibility";
 
-// The appointment-reminders cron's candidate query, extracted so a database
-// test can run the EXACT builder the route runs against the real chain
-// (MSG-ARCH-01: an embedded-filter typo would silently select nothing, and a
-// fake client cannot show that). The route owns everything after the read.
+export type SmsDueScope = { studioIds: string[]; ranges: DueStartRange[] };
+export const SMS_DUE_FILTER_MAX_CHARS = 6_000;
+
 export const PER_RUN_LIMIT = 50;
 export const MAX_ATTEMPTS = 3;
 
-// Widened to accept SMS column names too. The same join shape works
-// for both email and SMS passes; the difference is purely which
-// _sent_at / _send_attempts columns we filter on.
 export type SentColumn =
   | "reminder_24h_sent_at"
   | "reminder_2h_sent_at"
@@ -32,6 +30,7 @@ export function buildReminderCandidateQuery(
     after: ReminderScanCursor | null;
     limit: number;
     signal: AbortSignal;
+    dueScopes?: SmsDueScope[];
   },
 ) {
   let query = admin
@@ -40,10 +39,6 @@ export function buildReminderCandidateQuery(
       "*, service:services(name, default_duration_minutes, pre_care_instructions), studio:studios(*), client:clients!inner(name, email, phone, sms_consent_at, sms_opted_out_at, archived_at), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name, email)",
     )
     .eq("status", "confirmed")
-    // MSG-ARCH-01: archived clients are filtered in the query (inner join), so
-    // their visits never consume the per-run candidate and query budget or get
-    // re-scanned every fire. The send-time re-reads below still cover a client
-    // archived AFTER discovery.
     .is("client.archived_at", null)
     .is(opts.notSentColumn, null)
     .lt(opts.attemptsColumn, MAX_ATTEMPTS)
@@ -53,12 +48,38 @@ export function buildReminderCandidateQuery(
     .order("id", { ascending: true })
     .limit(Math.min(PER_RUN_LIMIT, opts.limit))
     .abortSignal(opts.signal);
-  if (opts.after) {
-    // A total keyset order survives rows leaving the candidate set as this
-    // pass records results. OFFSET would skip unsent work after those writes.
+  if (opts.dueScopes) {
+    query = applySmsClientPrefilter(query);
+    query = query.or(scopedDueFilter(opts.dueScopes, opts.after) ?? "id.is.null");
+  } else if (opts.after) {
     const time = JSON.stringify(opts.after.startsAt);
     const id = JSON.stringify(opts.after.id);
     query = query.or(`starts_at.gt.${time},and(starts_at.eq.${time},id.gt.${id})`);
   }
   return query;
+}
+
+export function scopedDueFilter(scopes: SmsDueScope[], after: ReminderScanCursor | null): string | null {
+  const parts: string[] = [];
+  for (const scope of scopes) {
+    const ranges = dueRangeFilter(scope.ranges, after);
+    if (ranges && scope.studioIds.length) parts.push(`and(studio_id.in.(${scope.studioIds.map((id) => JSON.stringify(id)).join(",")}),or(${ranges}))`);
+  }
+  return parts.length ? parts.join(",") : null;
+}
+
+export function dueRangeFilter(ranges: DueStartRange[], after: ReminderScanCursor | null): string | null {
+  const iso = (ms: number) => JSON.stringify(new Date(ms).toISOString());
+  const afterMs = after ? Date.parse(after.startsAt) : null;
+  const parts: string[] = [];
+  for (const r of ranges) {
+    if (afterMs === null || afterMs < r.fromMs) {
+      parts.push(`and(starts_at.gte.${iso(r.fromMs)},starts_at.lt.${iso(r.untilMs)})`);
+    } else if (afterMs < r.untilMs) {
+      const time = JSON.stringify(after!.startsAt);
+      parts.push(`and(starts_at.eq.${time},id.gt.${JSON.stringify(after!.id)})`);
+      parts.push(`and(starts_at.gt.${time},starts_at.lt.${iso(r.untilMs)})`);
+    }
+  }
+  return parts.length ? parts.join(",") : null;
 }

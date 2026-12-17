@@ -6,8 +6,7 @@ import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import type { CheckoutMethod } from "@/components/checkout-method-picker";
 import { NO_CARD_ON_FILE_REASON, type SessionPaymentEligibility } from "@/lib/billing/session-payment-types";
-
-const { record, waive, refresh, getContext } = vi.hoisted(() => ({ record: vi.fn(), waive: vi.fn(), refresh: vi.fn(), getContext: vi.fn() }));
+const { record, waive, finishWaive, refresh, getContext } = vi.hoisted(() => ({ record: vi.fn(), waive: vi.fn(), finishWaive: vi.fn(), refresh: vi.fn(), getContext: vi.fn() }));
 vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getQuickCheckoutContextAction: getContext }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => ({
   prepareSessionPaymentChargeAction: vi.fn(), executeSessionPaymentChargeAction: vi.fn(),
@@ -17,9 +16,9 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
   recordAppointmentSettlementAction: record,
   waiveAppointmentFeeAction: waive,
+  finishVisitAndWaiveFeeAction: finishWaive,
   supersedeAppointmentSettlementAction: vi.fn(),
 }));
-
 const prepare = vi.fn(async () => { throw new Error("Unexpected Stripe call"); });
 const common = {
   session: { id: "visit", modality: "electrolysis", startedAt: "2026-01-01T10:00:00Z", endedAt: null, pricePaidCents: null },
@@ -42,7 +41,6 @@ beforeEach(() => {
   root = createRoot(host);
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
-
 async function show(eligibility: SessionPaymentEligibility, initialMethod?: CheckoutMethod, overrides?: Partial<ComponentProps<typeof SessionPaymentPrepareCard>>) {
   await act(async () => root.render(createElement(SessionPaymentPrepareCard, {
     sessionId: "visit", appointmentId: "appointment", clientId: "client", isOwner: true, eligibility, initialMethod,
@@ -64,12 +62,24 @@ async function enter(id: string, value: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-
 describe("checkout method selection in the actual session payment card", () => {
+  it("shows the pre-tax fee and updated Stripe total before preparing a charge", async () => {
+    await show(eligible, "stripe", { saleTax: { kind: "taxed", label: "HST", rateMilliPct: 13000 } });
+    expect(control("final-charge-input").getAttribute("aria-label")).toBe("Fee before tax in Canadian dollars");
+    expect(control("checkout-tax-breakdown").textContent).toContain("Card total$101.70 CAD");
+    await enter("final-charge-input", "80.00");
+    const summary = control("checkout-tax-breakdown").textContent;
+    expect(summary).toContain("Subtotal$80.00 CAD");
+    expect(summary).toContain("HST$10.40 CAD");
+    expect(summary).toContain("Card total$90.40 CAD");
+    await enter("final-charge-input", "");
+    expect(host.querySelector('[data-testid="checkout-tax-breakdown"]')).toBeNull();
+    expect(prepare).not.toHaveBeenCalled();
+  });
   it.each(["paid_e_transfer", "paid_cash", "paid_other_external"] as const)("records the confirmed %s amount without a card or Stripe call", async method => {
     await show(cardless, method);
     const choices = [...host.querySelectorAll<HTMLButtonElement>("fieldset button")];
-    expect(choices.map(button => button.textContent)).toEqual(["Stripe", "E-transfer", "Cash", "Other external", "Still owes", "Fee waived"]);
+    expect(choices.map(button => button.textContent)).toEqual(["Stripe", "E-transfer", "Cash", "Other external", "Still owes", "Waive fee"]);
     expect(choices.filter(button => button.disabled).map(button => button.textContent)).toEqual(["Stripe"]);
     expect(host.querySelector('a[href*="tab=messages"]')).toBeNull();
     expect(control(`settlement-open-${method}`).getAttribute("aria-pressed")).toBe("true");
@@ -83,7 +93,6 @@ describe("checkout method selection in the actual session payment card", () => {
     expect(waive).not.toHaveBeenCalled();
     expect(prepare).not.toHaveBeenCalled();
   });
-
   it("choosing and leaving an external method preserves the edited Stripe final charge", async () => {
     await show(eligible);
     expect(control("settlement-open-stripe").getAttribute("aria-pressed")).toBe("true");
@@ -98,7 +107,6 @@ describe("checkout method selection in the actual session payment card", () => {
     expect(record).not.toHaveBeenCalled();
     expect(prepare).not.toHaveBeenCalled();
   });
-
   it("applies one adjusted fee across tenders and submits only the cash actually received", async () => {
     await show(eligible);
     await enter("final-charge-input", "75.50");
@@ -119,13 +127,12 @@ describe("checkout method selection in the actual session payment card", () => {
     });
     expect(prepare).not.toHaveBeenCalled();
   });
-
   it.each(["paid_cash", "stripe"] as const)("confirms a reduced-to-zero fee as a waiver through %s", async method => {
     waive.mockResolvedValueOnce({ok: true});
     await show(eligible, method, {initialFeeDraft: {
       referenceCents: 9000, finalFee: "0", received: null, reason: "Studio waived this visit",
     }});
-    const confirm = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(el => el.textContent === "Confirm fee waiver");
+    const confirm = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(el => el.textContent === "Record waiver");
     expect(confirm).toBeTruthy();
     await act(async () => confirm!.click());
     expect(waive).toHaveBeenCalledTimes(1);
@@ -136,7 +143,68 @@ describe("checkout method selection in the actual session payment card", () => {
     expect(record).not.toHaveBeenCalled();
     expect(prepare).not.toHaveBeenCalled();
   });
-
+  it.each([cardless, eligible])("waives an entire booked fee in the session checkout without a second confirmation", async eligibility => {
+    waive.mockResolvedValue({ ok: true, code: "recorded" });
+    await show(eligibility);
+    await click("settlement-open-waived");
+    expect(host.textContent).toContain("Amount due$0.00 CAD");
+    expect(host.querySelector('[data-testid="settlement-note"]')).toBeNull();
+    expect(host.querySelector('[data-testid="settlement-amount"]')).toBeNull();
+    expect(control("settlement-confirm-waived").textContent).toBe("Record waiver");
+    await click("settlement-confirm-waived");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Enter a reason");
+    expect(waive).not.toHaveBeenCalled();
+    await enter("checkout-fee-reason", "Courtesy");
+    await click("settlement-confirm-waived");
+    expect(Object.fromEntries(waive.mock.calls[0][0])).toEqual({
+      appointment_id: "appointment", amount_cents: "9000", reference_fee_cents: "9000",
+      final_fee_cents: "0", fee_adjustment_reason: "Courtesy",
+    });
+    expect(record).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+  });
+  it("leaving the waiver method restores the prior fee without carrying a courtesy reason into card checkout", async () => {
+    await show(eligible);
+    await enter("final-charge-input", "75.50");
+    await enter("adjustment-reason-input", "Agreed rate");
+    await click("settlement-open-waived");
+    await enter("checkout-fee-reason", "Courtesy only");
+    await click("settlement-open-stripe");
+    expect(control<HTMLInputElement>("final-charge-input").value).toBe("75.50");
+    expect(control<HTMLInputElement>("adjustment-reason-input").value).toBe("Agreed rate");
+    expect(waive).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+  });
+  it("finishes and waives directly in a session for a started, uncompleted visit", async () => {
+    finishWaive.mockResolvedValue({ ok: true, message: "Visit completed and fee waived." });
+    await show(cardless, undefined, { canFinishAndWaive: true, canRecordSettlement: false });
+    await click("settlement-open-waived");
+    expect(control("settlement-confirm-waived").textContent).toBe("Finish & waive fee");
+    await enter("checkout-fee-reason", "Courtesy");
+    await click("settlement-confirm-waived");
+    expect(finishWaive).toHaveBeenCalledTimes(1);
+    expect(waive).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+  });
+  it("quick checkout records a full waiver without a chart or Stripe", async () => {
+    getContext.mockResolvedValue({
+      ok: false, isOwner: true, clientId: "client", reason: "No treatment session",
+      settlement: { appointmentId: "appointment", canRecord: true, settledMethod: null,
+        settledId: null, settledAmountCents: null, settledQuotedCents: null, quotedAmountCents: 9000, currency: "usd" },
+    });
+    waive.mockResolvedValue({ ok: true, code: "recorded" });
+    await act(async () => root.render(createElement(QuickCheckoutModal, { appointmentId: "appointment", open: true, onClose: vi.fn() })));
+    expect(host.querySelector('a[href*="/sessions/new"]')).not.toBeNull();
+    await click("settlement-open-waived");
+    expect(host.querySelector('a[href*="/sessions/new"]')).toBeNull();
+    expect(host.textContent).toContain("Amount due$0.00 USD");
+    await enter("checkout-fee-reason", "Courtesy");
+    await click("settlement-confirm-waived");
+    expect(waive).toHaveBeenCalledTimes(1);
+    expect(Object.fromEntries(waive.mock.calls[0][0])).toMatchObject({ final_fee_cents: "0", fee_adjustment_reason: "Courtesy" });
+    expect(record).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+  });
   it("discards a completed visit draft when the booked price has changed", async () => {
     getContext.mockResolvedValue({
       ok: false, isOwner: true, clientId: "client", reason: "No treatment session",
@@ -151,7 +219,6 @@ describe("checkout method selection in the actual session payment card", () => {
     expect(control("settlement-confirm-paid_cash").textContent).toBe("Confirm payment · $100.00 CAD");
     expect(record).not.toHaveBeenCalled();
   });
-
   it("opens a saved card for the recorded outstanding fee and retains the original pricing authority", async () => {
     await show(eligible, "stripe", {
       settledMethod: "still_owes", settledId: "outcome", settledAmountCents: 7550, settledQuotedCents: 7550,
@@ -161,7 +228,28 @@ describe("checkout method selection in the actual session payment card", () => {
     expect(control<HTMLInputElement>("adjustment-reason-input").value).toBe("Collect recorded outstanding balance");
     expect(prepare).not.toHaveBeenCalled();
   });
-
+  it("opens a saved card for a taxed outstanding balance at its pre-tax subtotal, so the charge taxes it once", async () => {
+    await show(eligible, "stripe", {
+      amountResult: { kind: "resolved", amountCents: 8000, source: "service_price", serviceName: "Treatment", durationMinutes: 30, customPricingNote: null },
+      settlementQuotedAmountCents: 8000, saleTax: { kind: "taxed", label: "HST", rateMilliPct: 10000 },
+      settledMethod: "still_owes", settledId: "outcome", settledAmountCents: 8800, settledQuotedCents: 8000, settledSubtotalCents: 8000,
+    });
+    expect(control<HTMLInputElement>("final-charge-input").value).toBe("80.00");
+    expect(host.querySelector('[data-testid="adjustment-reason-input"]')).toBeNull();
+    expect(control("checkout-tax-breakdown").textContent).toBe("Subtotal$80.00 CADHST$8.00 CADCard total$88.00 CAD");
+    expect(prepare).not.toHaveBeenCalled();
+    const prepareOnce = vi.fn<(fd: FormData) => Promise<{ ok: true; attemptId: string }>>(async () => ({ ok: true, attemptId: "attempt" }));
+    await show(eligible, "stripe", {
+      amountResult: { kind: "resolved", amountCents: 8000, source: "service_price", serviceName: "Treatment", durationMinutes: 30, customPricingNote: null },
+      settlementQuotedAmountCents: 8000, saleTax: { kind: "taxed", label: "HST", rateMilliPct: 10000 }, prepareAction: prepareOnce,
+      settledMethod: "still_owes", settledId: "outcome", settledAmountCents: 8800, settledQuotedCents: 8000, settledSubtotalCents: 8000,
+    });
+    const formEl = control<HTMLInputElement>("final-charge-input").form!;
+    await act(async () => { formEl.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(prepareOnce).toHaveBeenCalledTimes(1);
+    expect(prepareOnce.mock.calls[0][0].get("final_amount_dollars")).toBe("80.00");
+    expect(prepareOnce.mock.calls[0][0].get("adjustment_reason") ?? "").toBe("");
+  });
   it("defaults cardless owners to e-transfer and keeps a completed $0 visit out of collection", async () => {
     await show(cardless);
     expect(control("settlement-open-paid_e_transfer").getAttribute("aria-pressed")).toBe("true");
@@ -173,7 +261,6 @@ describe("checkout method selection in the actual session payment card", () => {
     expect(host.querySelector("fieldset button")).toBeNull();
     expect(host.querySelector('[data-testid="settlement-confirm-paid_e_transfer"]')).toBeNull();
   });
-
   it.each(["paid_cash", "waived"] as const)("does not offer another Stripe charge after %s is recorded", async method => {
     await show(eligible, "stripe", { settledMethod: method, settledAmountCents: 9000 });
     expect(control("appointment-settlement-recorded")).toBeTruthy();
@@ -181,7 +268,6 @@ describe("checkout method selection in the actual session payment card", () => {
     expect(host.querySelector("fieldset button")).toBeNull();
     expect(prepare).not.toHaveBeenCalled();
   });
-
   it("quick checkout keeps the selected external method for a completed appointment without a session", async () => {
     getContext.mockResolvedValue({
       ok: false, isOwner: true, clientId: "client", reason: "No treatment session for this appointment yet.",
@@ -195,7 +281,6 @@ describe("checkout method selection in the actual session payment card", () => {
     expect(host.querySelector("a")?.getAttribute("href")).toBe("/clients/client/sessions/new?appointment_id=appointment");
     expect(record).not.toHaveBeenCalled();
   });
-
   it("can recheck a failed chart lookup without creating a chart or recording payment", async () => {
     getContext.mockResolvedValueOnce({ ok: false, isOwner: true, clientId: "client", reason: "Could not verify chart", settlement: null, retryable: true });
     getContext.mockResolvedValueOnce({ ok: false, isOwner: true, clientId: "client", reason: "No treatment session",
@@ -209,7 +294,6 @@ describe("checkout method selection in the actual session payment card", () => {
     expect(host.querySelector("a")?.getAttribute("href")).toBe("/clients/client/sessions/new?appointment_id=appointment");
     expect(record).not.toHaveBeenCalled();
   });
-
   it.each([
     { quotedAmountCents: 0, canRecord: true, settledMethod: null },
     { quotedAmountCents: 9000, canRecord: false, settledMethod: null },

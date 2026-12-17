@@ -27,36 +27,6 @@ import {
 import { WALKTHROUGH, ANALYTICS_EVENTS } from "@/lib/marketing/content";
 import { marketingMetadata } from "@/lib/marketing/metadata";
 
-// Feature: /features/booking-calendar. Intent: electrolysis booking / calendar
-// software. All capabilities are LIVE. SMS is opt-in (qualifier). Google
-// Calendar is NEVER mentioned (dormant).
-//
-// MKT-02E. Structure and copy follow marketing copy deck v2.2 section 6, which
-// opens by stating what this page is for: "Intentionally a supporting page.
-// Nothing on it claims better scheduling than anything else." Nothing here
-// compares Hone's scheduling to anything, names another product, or calls this
-// booking better — the page earns its place by what booking is CONNECTED to.
-//
-// TWO [VERIFY] MARKERS IN THE DECK WERE RESOLVED AGAINST THE TRUTH REGISTER,
-// AND THEY DID NOT RESOLVE THE SAME WAY.
-//
-//   Reminders — VERIFIED, with a correction. The deck's marker asks whether the
-//   scheduler is "live for all onboarded studios". It is not: the register
-//   classes automatic 24h/2h email reminders LIVE_WITH_GUIDED_SETUP (external
-//   scheduler) and still decides MARKET, giving the exact public phrasing used
-//   below. So the capability is marketable and the deck's stated precondition is
-//   simply the wrong test. No SMS line, per the deck and because both SMS rows
-//   are DEPLOYED_DEFAULT_OFF / QUALIFIER.
-//
-//   Client portal — PARTLY REFUSED. The deck line is "Clients see their upcoming
-//   appointments in a portal connected to the same record", marked
-//   [VERIFY scope]. The register has NO row granting that: its portal rows are
-//   magic-link sign-in, an append-only access log, an outstanding-items summary,
-//   two-way messaging, and photos explicitly NEVER shown in the portal. Cancel
-//   and reschedule are both "from their email", not from the portal. So the
-//   upcoming-appointments claim is not written, and this page says only what the
-//   register grants.
-
 export const metadata: Metadata = marketingMetadata("/features/booking-calendar");
 
 const CAPABILITIES: { title: string; body: string }[] = [
@@ -102,9 +72,6 @@ export default function BookingCalendarPage() {
         <Container className="grid items-start gap-x-[clamp(2.5rem,5vw,5rem)] gap-y-10 pb-[var(--mk-section-pad)] pt-[clamp(1rem,0.5rem+1.25vw,1.75rem)] lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
           <div>
             <Display className="max-w-[18ch]">Booking connected to the treatment record</Display>
-            {/* The sub was the deck's calendar-versus-treatment slogan, shared
-                with the homepage. MKT-03 revision 3 replaced it there and here
-                with what the page shows: where a booking goes once it is made. */}
             <Lede className="mt-5 max-w-[38rem]">
               Clients book online, and each appointment links to the client&rsquo;s record and to
               the session you chart for it.
@@ -131,9 +98,6 @@ export default function BookingCalendarPage() {
           </Container>
         </Section>
 
-        {/* ONE SPEC SHEET, NOT FOUR BANDS (see sections.tsx SpecRows). Two
-            bodies used to restate their own heading word for word; the repeat
-            is trimmed and nothing is added. */}
         <Section tone="paper">
           <Container>
             <Title className="max-w-2xl">Around the appointment</Title>

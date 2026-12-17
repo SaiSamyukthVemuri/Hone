@@ -9,18 +9,6 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { getIntakeById, getLatestIntakeForClient } from "@/lib/intake/queries";
 import { AssistedIntakeEditor } from "./AssistedIntakeEditor";
 
-// "Complete intake with client", the practitioner-assisted questionnaire
-// editor.
-//
-// Scope: the health questionnaire only (every step except the client's own
-// acknowledgements). The acknowledgements and the submission itself stay with
-// the client, on their own link, through the existing public route.
-//
-// This page resolves and authorises; the editor is a pure client component
-// that talks to saveAssistedIntakeStepAction / handOffAssistedIntakeAction,
-// both of which re-derive the studio and practitioner from the session and
-// re-apply every predicate in their own UPDATE. Nothing here is a substitute
-// for that.
 export default async function AssistedIntakePage({
   params,
   searchParams,
@@ -44,15 +32,9 @@ export default async function AssistedIntakePage({
     .eq("id", id)
     .maybeSingle<{ id: string; name: string; preferred_name?: string | null }>(),
   );
-  // A cross-studio or absent client is a 404, identical to the review page,
-  // it does not disclose that the row exists somewhere else.
   if (clientErr) notFound();
   if (!client) notFound();
 
-  // Resolve the intake: an explicit ?intake=<id> when the practitioner came
-  // from a specific history row, otherwise this client's latest. A requested
-  // id belonging to another client falls through to null rather than being
-  // honoured.
   let intake = null;
   if (requestedIntakeId) {
     const looked = await getIntakeById(studio.id, requestedIntakeId);
@@ -61,9 +43,6 @@ export default async function AssistedIntakePage({
     intake = await getLatestIntakeForClient(studio.id, id);
   }
 
-  // Assisted entry only ever applies to an intake still being filled in.
-  // A submitted or reviewed intake is terminal: the correction model is a
-  // NEW intake (Request intake update), never a rewrite of history.
   if (!intake || intake.status !== "in_progress") {
     redirect(`/clients/${id}/intake`);
   }
@@ -77,10 +56,6 @@ export default async function AssistedIntakePage({
   const lastEnterableId =
     issuedEnterable[issuedEnterable.length - 1]?.id ??
     firstStepId;
-  // Resume where the intake left off, clamped into the practitioner-enterable
-  // range. A client who already reached the acknowledgements step leaves
-  // current_step at the last step; the practitioner still opens on the last
-  // step they may edit.
   const initialStep = Math.min(
     Math.max(Number(intake.current_step) || firstStepId, firstStepId),
     lastEnterableId,

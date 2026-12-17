@@ -15,18 +15,39 @@ per-rollout closeouts: [0155](../runbooks/0155-probe-inventory-linkage-rollout.m
 [0157](../runbooks/0157-whole-session-copy-rollout.md)
 
 
-## Current state (repository facts derived 2026-11-08, carrier #1396; `0313` is recorded as applied and `0319` is MIGRATION-FIRST PENDING and NOT applied; the record of hosted below is current through `0354` for the migrations it names, apart from `0319` and the unhosted gaps)
+## Current state (2026-12-16, after the verified 0442, 0446, 0460, 0461, 0498 and 0499 applies)
 
-> **CURRENT RELATIONSHIP: repo > hosted with pending `0319` and `0375`; `0398` is applied (see *The 0398 apply*); `0393` and `0394` are applied out of order (see *The 0393 apply* and *The 0394 apply*); `0399`, `0400`, `0401`, `0402`, `0403` and `0404` are applied (see *The 0399 apply*, *The 0400 apply*, *The 0401 apply*, *The 0402 apply*, *The 0403 apply* and *The 0404 apply*); `0408` is applied, with `0405`, `0406` and `0407` unhosted below it (see *The 0408 apply*); `0380`, `0381`, `0382`, `0385` and `0386` are applied (see *The 0380 and 0382 apply*, *The 0381 apply*, *The 0385 apply* and *The 0386 apply*).** The hosted max is the value in the table below, as declared in `docs/production/migration-state.json`. The pending waitlist file is sealed and unapplied: `0319_waitlist_times_unsuitable.sql` (sha256 `3aa52473bb55677b0ea629f44a4f21d3350fbf755a839044d7c7217e1fca2d2f`). `0313` is recorded as applied below. Applying `0319` is a separate approval of the exact bytes; this record applies nothing. `0375` (`0375_client_identification_photo_store.sql`, sha256 `3f5a55b02c74178d410c8c0bf4c83dcbf905eac37155ca43da083e185dd25936`) is a HELD, prepare-only proposal for a separate private client identification photo store: off by default in the database, no apply, no activation, no application code; it is above this tree's declared hosted max and also revokes the old `0231` setter from every API role.
+> **CURRENT RELATIONSHIP** Repository and hosted maxima are at parity at `0499`. The pending row below lists files still absent from production. The unhosted numbers below the maximum are declared in `hosted_out_of_order`: `0455` to `0459`, `0462` to `0476` (including `0475`, verified absent on 2026-12-16) and `0478` to `0497` stay unhosted. Any later application below the maximum requires its own approved out-of-order package.
 
 | Field | Value |
 |---|---|
-| **Hosted (production) migration max** | **0408**, as declared in `docs/production/migration-state.json` on this tree. Advanced from `0404` to `0408` by the record-only update of 2026-12-04 carried by batched record refresh #107 (see *The 0408 apply*); `0405`, `0406` and `0407` stay unhosted below it, their reservation markers removed. Before that, advanced from `0402` to `0404` by the record-only update of 2026-11-30 that merges the `0401` file (see *The 0404 apply*). `0401`, `0402`, `0403` and `0404` have their files in this tree (the `0403` file arrives with #1924, which removes it from `hosted_without_repo_file` and adds its `hosted_out_of_order` row). Before that, advanced from `0400` to `0402` by the record-only update of 2026-11-30 (see *The 0402 apply*), which left `0403` undeclared because the record cannot sit above the repository maximum. Before that, advanced from `0398` to `0400` by the record-only update of 2026-11-29 (see *The 0399 apply* and *The 0400 apply*), which declares `0399` (hosted; its file is carried by #1879, which is why that update declared it without a file until that merge) and `0400`; before that from `0391` to `0398` by the record-only update of 2026-11-28 (see *The 0398 apply*), and before that from `0386` to `0391` by the record-only update of 2026-11-28 (see *The 0390 and 0391 apply*), which declares `0390` (no file in this tree) and `0391`; `0387`, `0388` and `0389` stay unhosted below it. Before that, advanced from `0300` by the record-only updates of 2026-11-14, 2026-11-15 and 2026-11-16, which declare the applies `0298`, `0301`-`0303`, `0287`, `0313`, `0323`-`0327`, `0338`, `0339`, `0340`, `0341`, `0350`, `0351`, `0352`, `0353`, `0354`, `0357`, `0363`, `0364`, `0376`, `0377`, `0378`, `0379`, `0381`, `0385`, `0386` and, below the maximum, `0380`, `0382` and `0362` from their operator records; no apply is performed or re-verified by them. `0328` to `0337` are not hosted **by the row count** (the 0338, 0339, 0340, 0341, 0350, 0351, 0352, 0353, 0354 and 0357 read-backs were each one row above the read before them). `0355` and `0356` (reserved for Roles) and `0358` to `0361` (reserved, no file) stay below the hosted maximum and unhosted. `0362` was applied below the maximum (see *The 0362 apply*). `0365` to `0373` (claimed numbers, no file) and `0374`, `0375` are now BELOW the hosted maximum and unhosted; they are declared in the `0376` row of `hosted_out_of_order`, and their reserved markers were removed because a marker must sit strictly above the hosted maximum (see *The 0376 apply*). |
-| **Repo migration max** | **0412** (`0412_studio_suspension.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
-| **Remote-only migrations** | Not restated on this tree; this tree's record of hosted lags the real hosted state. |
-| **Pending migrations** | **`0319`** (`0319_waitlist_times_unsuitable.sql`, sealed, NOT applied) and **`0375`** (`0375_client_identification_photo_store.sql`, HELD, prepare-only, NOT applied). `0365` to `0373` are claimed numbers with no file in this tree and no marker (declared unhosted below the hosted maximum). `0298`, `0313`, `0323`, `0324`, `0325`, `0326`, `0310`, `0327`, `0338`, `0339`, `0340`, `0341`, `0350`, `0351`, `0352`, `0353`, `0354`, `0357`, `0363`, `0364`, `0376`, `0377`, `0378`, `0379`, `0380`, `0381`, `0382`, `0385`, `0386`, `0374` (below the maximum) and `0362` (below the maximum) were applied (the four receptionist migrations `0376` to `0379` of #1764: see *The 0376 apply* to *The 0379 apply*; `0381`: see *The 0381 apply*; `0380` and `0382`: see *The 0380 and 0382 apply*; `0385`: see *The 0385 apply*; and `0386`: see *The 0386 apply*) to production (see the apply entries below and the `hosted_note` in `migration-state.json`), and are no longer pending. `0358` to `0361` are reserved numbers with no file in this tree; the file of the applied `0362` is also not on this tree yet. The files for `0351` to `0354`, `0357` and `0363` are all on this tree. `0393` (`0393_visit_payment_ledger.sql`, the visit payment ledger tables) is applied, out of order below the maximum (see *The 0393 apply*). `0394` (`0394_visit_payment_commands.sql`, the split-payment and partial-refund commands) is applied too, out of order below the maximum (see *The 0394 apply*). |
-| **Next free number** | Next free number is **0413** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
+| **Hosted (production) migration max** | **0499**, as declared in `docs/production/migration-state.json`. See *The 2026-12-16 tax applies* below. |
+| **Repo migration max** | **0499** (`0499_atomic_tax_availability.sql`), derived from the source files on this tree. <!-- ledger-derived --> |
+| **Remote-only migrations** | See `hosted_without_repo_file` in the canonical migration state for their apply records. |
+| **Pending migrations** | Files in this tree and NOT applied: `0319`, `0375`, `0384`, `0443`, `0447`, `0451` and `0453`, all below the hosted maximum `0499`, so each apply needs `--include-all`. `0442`, `0446`, `0460`, `0461`, `0498` and `0499` were applied on 2026-12-16 (see *The 2026-12-16 tax applies*) and are no longer pending. The reservation markers `0478` to `0497` are removed because those numbers now sit below the hosted maximum; they are declared unhosted in the `0498` and `0499` rows of `hosted_out_of_order`. `0492`'s claim was renumbered to `0501` on #2274. **`0319`** (`0319_waitlist_times_unsuitable.sql`, sealed, NOT applied) and **`0375`** (`0375_client_identification_photo_store.sql`, HELD, prepare-only, NOT applied). `0443` (`0443_payment_refund_failure_reviews.sql`, an owner marks a failed refund reviewed) and `0447` (`0447_pending_invitations_per_studio_expiry.sql`, one pending invitation per studio and email, expiring after 14 days, and the invitations pending for more than 14 days revoked at apply) have their files in this tree and are NOT applied; both sit below the hosted maximum, so each apply needs `--include-all`. `0442` (`0442_studio_named_taxes.sql`) and `0446` (`0446_sale_tax.sql`) are applied (see *The 2026-12-16 tax applies*). `0438` (`0438_charge_attempt_status_transitions.sql`, a charge attempt's status only moves forward, HON-167) and `0437`, `0444` and `0445` (no file in this tree; `0437` for #2112, `0444` for #2147 and `0445` for #2153, all merging into #1878's branch, not main) were applied in the Stripe batch on 2026-12-13 (see *The Stripe batch PKG-STRIPE*) and are no longer pending; `0437`, `0444` and `0445` are declared in `hosted_without_repo_file`. `0451` (`0451_ops_alerts_operator_only.sql`, ops alerts readable by Hone operators only, HON-126; first built as the never-applied `0397` of #1853) has its file in this tree and is NOT applied; `0448` to `0450` are claimed numbers with no file in this tree (`0448` for #2184, `0449` for #2187 and `0450` for #2192), declared unhosted below the hosted maximum in the `0454` row of `hosted_out_of_order`; their reservation markers are removed. `0453` (`0453_refund_review_per_failure.sql`, a refund review mark counts for one failure only, HON-199) has its file in this tree and is NOT applied; `0452` is a claimed number with no file in this tree (for #2200), declared unhosted below the hosted maximum in the `0454` row of `hosted_out_of_order`; its reservation marker is removed. `0451` and `0453` sit below the hosted maximum `0454`, so their applies need `--include-all`. `0454` (`0454_export_client_intake_forms.sql`, the studio export audit command's file map gains `client_intake_forms.csv`, HON-224) was applied alone on 2026-12-11 (see *The 0454 apply*) and is no longer pending. `0433` (`0433_signup_invite_only_hook.sql`), `0435` (`0435_machine_switches.sql`), `0436` (`0436_studio_identity_guard.sql`), `0440` (`0440_consent_signatures_immutable.sql`) and `0441` (`0441_team_invitations_final.sql`) were applied in batch 2 on 2026-12-10 (see *The 0433 apply* to *The 0435 apply*) and are no longer pending. `0434` and `0439` have no file in this tree and are declared unhosted below the hosted maximum. They are still held by open PRs: `0434` by #2089 and `0439` by #2120. Their files sit below the hosted maximum `0454`, so either that ships needs an out-of-order (`--include-all`) apply. `0437` (#2112 and #2147) has no file in this tree either; it was applied in the Stripe batch on 2026-12-13 (see *The 0437 apply*) and is declared in `hosted_without_repo_file`. `0409` to `0412`, `0414`, `0415`, `0417` to `0423`, `0425` to `0429` and `0431` have no file in this tree and are declared unhosted below the hosted maximum. `0416` (`0416_public_practitioner_choice.sql`) and `0432` (`0432_studio_taxes.sql`, the studio taxes foundation) were applied in batch 1 on 2026-12-09 (see *The 0416 apply* and *The 0432 apply*) and are no longer pending. `0365` to `0373` are claimed numbers with no file in this tree and no marker (declared unhosted below the hosted maximum). `0298`, `0313`, `0323`, `0324`, `0325`, `0326`, `0310`, `0327`, `0338`, `0339`, `0340`, `0341`, `0350`, `0351`, `0352`, `0353`, `0354`, `0357`, `0363`, `0364`, `0376`, `0377`, `0378`, `0379`, `0380`, `0381`, `0382`, `0385`, `0386`, `0374` (below the maximum) and `0362` (below the maximum) were applied (the four receptionist migrations `0376` to `0379` of #1764: see *The 0376 apply* to *The 0379 apply*; `0381`: see *The 0381 apply*; `0380` and `0382`: see *The 0380 and 0382 apply*; `0385`: see *The 0385 apply*; and `0386`: see *The 0386 apply*) to production (see the apply entries below and the `hosted_note` in `migration-state.json`), and are no longer pending. `0358` to `0361` are reserved numbers with no file in this tree; the file of the applied `0362` is also not on this tree yet. The files for `0351` to `0354`, `0357` and `0363` are all on this tree. `0393` (`0393_visit_payment_ledger.sql`, the visit payment ledger tables) is applied, out of order below the maximum (see *The 0393 apply*). `0394` (`0394_visit_payment_commands.sql`, the split-payment and partial-refund commands) is applied too, out of order below the maximum (see *The 0394 apply*). |
+| **Next free number** | Next free number is **0500** by this tree's derived filenames, **not claimed** or reallocated here. Numbers are allocated by reservation, not by this file. <!-- ledger-derived --> |
 | **Project ref** | Canonical Hone production project. |
+
+
+### The 2026-12-16 tax applies
+
+On 2026-12-16 the owner applied six migrations through the sealed Mac runner, each as its own stage. Every stage reported APPLIED+VERIFIED and RECONCILED ALL, with no settings write and no tax collection activated.
+
+| Order | Migration | Verified end state | Reads (UTC, client side) |
+|---|---|---|---|
+| 1-4 | `0442_studio_named_taxes.sql`, `0446_sale_tax.sql`, `0460_card_payment_tax.sql`, `0461_tax_reversal.sql` (HON-137, HON-236) | 325 -> 328 rows, maximum 0477 throughout, under seal `e87856578e03b8e68e8c5ee62e0fd9bcc19d0df41e3547a7e05566373fa2d129` | Final 0461 read 03:31:52Z-03:31:54Z. Cumulative follow-up PASS 09:11:49Z-09:13:57Z. |
+| 5 | `0498_owner_tax_confirmation.sql` (HON-137) | 329 rows, maximum 0498, manifest `a4c4bd0b3ed82de232f8ad4b70bf9601655474b03e163d9184e92f25aea4364b` | Initial 13:51:42Z-13:51:45Z, independent 13:51:54Z-13:52:36Z. Follow-up PASS 15:32:52Z-15:33:12Z. |
+| 6 | `0499_atomic_tax_availability.sql` (HON-137) | 330 rows, maximum 0499 | Initial 15:44:14Z-15:44:16Z, independent 15:44:48Z-15:45:07Z. |
+
+Evidence stays on the authorized Mac under `~/hone-s1`. The 0499 24-hour follow-up read is due before 2026-12-17T15:44:14Z.
+
+An OPS read-only history read at 2026-12-16T23:14:39Z confirmed 330 rows, maximum 0499 and version-list md5 `cf46c673d8f16a3eebabafde63c108a1`. Above 0454 only `0460`, `0461`, `0477`, `0498` and `0499` are present. The same read found `0475` (welcome-email queue backoff, #2256) NOT applied: its history row is absent, and so are the `studio_welcome_emails.next_attempt_at` and `hone_subscription_notices.due_at` columns, the `studio_welcome_emails_due` index and the `hone_stuck_email_counts()` function its file creates. The status check still lacks `exhausted`.
+
+### The 0477 apply
+
+On 2026-12-14 the owner applied only `0477_visit_charge_claim_once.sql` (HON-255) through the sealed Mac runner. All four preflight reads passed at 323 rows, maximum 0454. The dry run listed 0477 alone. The push exited 0 without settings changes. Migration SHA-256 `a3cd75e5e9b08d273b7be8c5e9f6fcc9310783bb33474f86dee9f2e0b1e61d35`. Seal SHA-256 `a4a76eb61f3c8468bcc658229529ee6f3adb3f02c93ca14794f07bc5438f4556`.
+
+The S1 read-back ran from 23:19:26Z to 23:19:42Z. All four claim and helper checks passed. The independent read-back at 23:20:14Z–23:20:27Z confirmed 324 rows, maximum 0477, 0477 exactly once and matching catalog and permissions. The owner recorded RECONCILED ALL at 23:20:36Z. Evidence on the authorized Mac is in `s1apply.8QVdyJ`, `online.Hz4xHa`, `s1read.NPqtWU`, `s1read.LAq7gC` and `s1-apply/RECONCILE-2026-12-14T23:20:36Z` under `~/hone-s1`. The timed follow-up is separate.
 
 ### Adjusted external checkout fees (0381, applied)
 
@@ -311,6 +332,243 @@ The settlement command stores the original service fee, the agreed visit fee, th
 - **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
 - **24-hour read.** PENDING: due at or after 2026-11-29T01:41Z, a separate record.
 - **Not done by this record.** Enrolling any studio in the redesign, or applying anything else.
+
+### The Stripe batch PKG-STRIPE (0437, 0444, 0445, then 0438), applied 2026-12-13
+
+The owner signed the batch approval at 2026-12-13T00:00:06Z for batch seal `c9a1002c820cd9923350936e800bacdf06d0999bb20dadcdae56f5f967e72279` and ran PKG-STRIPE stages 45 to 48 through hone-migrate (runner batch-2-r2, SHA256SUMS `cb758b91…`, stages file `e344fc84…`; batch summary 20261213T001022Z UTC), in the order `0437`, `0444`, `0445`, `0438`. All four sit below the hosted maximum `0454`, so each was pushed with `--include-all`, each stage in its own bundle. Every stage APPLIED+VERIFIED with its pins equal to the sealed values. The runner's final reconcile at 2026-12-13T00:25:37Z (client side) gave 323 history rows, maximum `0454`, version-list md5 `7a4ec06f64f54c91757c82b59a0bdc1d` and public catalog `ALL|5407|4b067332e43ab5806829555ce7e15463`. An independent read-only check by OPS at 00:26:44Z gave 323 history rows, maximum `0454`, the same version-list md5 (comma-joined), rows `0437`, `0438`, `0444` and `0445` present, the table `studio_booking_page_reviews` present, the charge-attempt status trigger present, `self_serve_open` false, 0 welcome rows and 0 signup attempts. The hosted maximum stays `0454`. Nothing was switched on: the application code of `0437`, `0444` and `0445` is not on main, paid signup stays disabled (its flag is unset), and no application merge, live charge or activation happened. The 24-hour read is due at 2026-12-14T00:25:37Z, a separate record. The per-stage records follow, newest first.
+
+### The 0438 apply (facts as recorded by the operator, 2026-12-13; operator record `01-ops/RECORD-0438-APPLIED-20261213.md`)
+
+- **What it is.** `0438_charge_attempt_status_transitions.sql` (from main, #2128, HON-167): a charge attempt's status only moves forward. Stage 48 of PKG-STRIPE, the last stage of the batch.
+- **Approval.** The owner's signed batch approval naming seal `c9a1002c…`.
+- **Apply.** One `db push --include-all` of exactly that file from its own bundle, because it sits below `0454`. APPLIED+VERIFIED, pins equal to the sealed values.
+- **Read-back.** The batch read-back above; the independent check found row `0438` and the charge-attempt status trigger present.
+- **Declared.** Its file is in this tree, so it gains a `0438` row of `hosted_out_of_order` for the numbers still unhosted below it, and is removed from every `unhosted_below` list.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-14T00:25:37Z, a separate record.
+- **Not done by this record.** Activating anything, or any live charge.
+
+### The 0445 apply (facts as recorded by the operator, 2026-12-13; operator record `01-ops/RECORD-0445-APPLIED-20261213.md`)
+
+- **What it is.** `0445_owner_subscription_notice_claim.sql` (from #2153, which merges into #1878's branch, not main): subscription notices go to each studio owner. Stage 47 of PKG-STRIPE.
+- **Approval.** The owner's signed batch approval naming seal `c9a1002c…`.
+- **Apply.** One `db push --include-all` of exactly that file from its own bundle, because it sits below `0454`. APPLIED+VERIFIED, pins equal to the sealed values.
+- **Read-back.** The batch read-back above; the independent check found row `0445` present.
+- **Declared.** Its file is not in this tree, so it is declared in `hosted_without_repo_file` and removed from every `unhosted_below` list. The change that brings its file to main moves it to `hosted_out_of_order`, as #1924 did for `0403`.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-14T00:25:37Z, a separate record.
+- **Not done by this record.** Merging its application code, or activating anything.
+
+### The 0444 apply (facts as recorded by the operator, 2026-12-13; operator record `01-ops/RECORD-0444-APPLIED-20261213.md`)
+
+- **What it is.** `0444_paid_signup_studio_country.sql` (from #2147, which merges into #1878's branch, not main): paid signup asks for Canada or the United States. Stage 46 of PKG-STRIPE.
+- **Approval.** The owner's signed batch approval naming seal `c9a1002c…`.
+- **Apply.** One `db push --include-all` of exactly that file from its own bundle, because it sits below `0454`. APPLIED+VERIFIED, pins equal to the sealed values.
+- **Read-back.** The batch read-back above; the independent check found row `0444` present.
+- **Declared.** Its file is not in this tree, so it is declared in `hosted_without_repo_file` and removed from every `unhosted_below` list. The change that brings its file to main moves it to `hosted_out_of_order`, as #1924 did for `0403`.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-14T00:25:37Z, a separate record.
+- **Not done by this record.** Merging its application code, or activating anything; paid signup stays disabled.
+
+### The 0437 apply (facts as recorded by the operator, 2026-12-13; operator record `01-ops/RECORD-0437-APPLIED-20261213.md`)
+
+- **What it is.** `0437_paid_signup_team_invitations_and_page_review.sql` (from #2112, which merges into #1878's branch, not main): team invitations no longer block a purchase, and the table `studio_booking_page_reviews` for reviewing self-serve booking pages. Stage 45 of PKG-STRIPE, the first stage of the batch.
+- **Approval.** The owner's signed batch approval naming seal `c9a1002c…`.
+- **Apply.** One `db push --include-all` of exactly that file from its own bundle, because it sits below `0454`. APPLIED+VERIFIED, pins equal to the sealed values.
+- **Read-back.** The batch read-back above; the independent check found row `0437` and the table `studio_booking_page_reviews` present.
+- **Declared.** Its file is not in this tree, so it is declared in `hosted_without_repo_file` and removed from every `unhosted_below` list. The change that brings its file to main moves it to `hosted_out_of_order`, as #1924 did for `0403`.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-14T00:25:37Z, a separate record.
+- **Not done by this record.** Merging its application code, or activating anything; paid signup stays disabled.
+
+### The 0454 apply (facts as recorded by the operator, 2026-12-11; operator receipt `01-ops/day-20261207/migrations/0454-APPLY-RECEIPT-20261211.md`)
+
+- **What it is.** `0454_export_client_intake_forms.sql` (sealed sha256 `ea45b197…`, seal `d2e5ae98…`; equal to this tree's file): the studio export audit command's file map gains `client_intake_forms.csv` (HON-224, #2206). It replaces one function body (the `0386` body plus one map entry) and restates its grants, service_role only. No table, column, index or data change. Package stage 42, an emergency stage on its own.
+- **Why.** #2206 merged and deployed before `0454` was applied. The deployed application writes `client_intake_forms.csv` into the studio data export, and the hosted `0386` map refused that file, so every studio data export failed at the audit step until this apply.
+- **Approval.** The owner ran the sealed PKG-0454-EMERGENCY stage 42 through hone-migrate with the one-stage phrase naming seal `d2e5ae98…`, released by OPS. The permissions check before the stage equalled the pinned value (1585 entries, `f8e18099…`).
+- **Apply.** One plain `db push` of exactly that file (run 20261211T204702Z UTC). APPLIED+VERIFIED; the runner reconciled the record (20:49:45Z, client side).
+- **Read-back.** Sealed read-back OVERALL PASS (20:49:39Z to 20:49:44Z, client side). Independent read-only check just after: 319 history rows, max `0454`, `0454` exactly once, version-list md5 `bf03af02409482a31eb587ec04d84e93`, the audit command's body md5 `7caf62f71ef0d2072f9896494fdb11ff` (the file's own after-check value), EXECUTE for service_role only, public catalog `ALL|5384|547e257b3f482cb89e45cbadcdde103d`, permissions 1585 entries / `f8e18099d278329c45da159532f8c1fa` (unchanged). `0384`, `0438`, `0442`, `0443`, `0447`, `0451` and `0453` are not applied.
+- **Declared.** Its file is in this tree; it is the new hosted maximum. `0442` to `0453` are declared unhosted below it in the `0454` row of `hosted_out_of_order`.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **Live together.** #2206's application change and `0454` are now both live.
+- **Owner check and fallback.** The owner's export acceptance passed on a synthetic test studio: the export completed, the archive passed its integrity check, and `client_intake_forms.csv` is in it and listed in its manifest. #2216, the draft fallback revert of #2206, was closed without merging. Remaining export completeness work is tracked separately.
+- **24-hour read.** PENDING: due at or after 24 hours after the push, a separate record.
+- **Not done by this record.** Applying anything else: `0447` stays HELD.
+
+### Batch 2 of the 7 Dec order (0433, 0436, 0440, 0441, then 0435), applied 2026-12-10
+
+The owner ran PKG-0433-TAIL stages 12, 19, 23, 24 and 40 as one batch through hone-migrate (run apply-20261210T010231Z UTC), in the order `0433`, `0436`, `0440`, `0441`, `0435`, from 313 rows / `0432` to 318 rows / `0441`. Every stage APPLIED+VERIFIED with the sealed pins and was reconciled by the runner; the last push (`0435`) was at 01:15:44Z (client side). The runner's final read gave 318 history rows, maximum `0441`, `0435` exactly once, version-list md5 `979f21590c9cdcbbe304060e03cace4f` and public catalog `ALL|5384|672556058f57f923b2614c7bfa07fd22`. An independent read-only check afterwards gave the same history (318 rows, maximum `0441`, the same md5, `0435` once), the same catalog (the sealed post-`0435` pin) and the permissions fingerprint the runner pins for that state (1585 entries, `f8e18099d278329c45da159532f8c1fa`). Nothing was switched on. `0442` and `0447` are in this tree and NOT applied. Operator receipt `01-ops/day-20261207/migrations/BATCH-2-APPLY-RECEIPT-20261210.md`. The per-stage records follow, newest first.
+
+### The 0435 apply (facts as recorded by the operator, 2026-12-10; operator receipt `01-ops/day-20261207/migrations/BATCH-2-APPLY-RECEIPT-20261210.md`)
+
+- **What it is.** `0435_machine_switches.sql` (sealed sha256 `e6206541…`, seal `ca305706…`; equal to this tree's file): the studio machine switches of #1780, renumbered from the unapplied `0419` so it runs after `0432`. Package stage 40 (row 18 of the 7 Dec order), part of batch 2.
+- **Approval.** The owner ran batch 2 (the sealed PKG-0433-TAIL stages 12, 19, 23, 24 and 40) through hone-migrate with one batch phrase naming batch seal `a7ae0a45…`, released by OPS after batch 1's 24-hour read passed. The permissions check before `0433` equalled the pinned value (1557 entries, `f77a5987…`).
+- **Apply.** One `db push --include-all` (below `0436`) of exactly that file at 2026-12-10T01:15:44Z (client side), the last stage of the batch. APPLIED+VERIFIED; its apply-time checks passed (3 of 3); the runner reconciled the record (RECONCILE-2026-12-10T01:15:51Z).
+- **Read-back.** Sealed read-back passed with the sealed pins; the batch's final state is recorded above.
+- **Declared.** Its file is in this tree. It sits below the hosted maximum `0441` and is declared in a `0435` row of `hosted_out_of_order`; history holds it exactly once.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-11T01:15:44Z (24 hours after the `0435` push), a separate record.
+- **Not done by this record.** Activating anything: the `0433` invite-only Auth hook stays OFF in hosted Auth, and the `0435` machine rollout mode is `off`.
+
+### The 0441 apply (facts as recorded by the operator, 2026-12-10; operator receipt `01-ops/day-20261207/migrations/BATCH-2-APPLY-RECEIPT-20261210.md`)
+
+- **What it is.** `0441_team_invitations_final.sql` (sealed sha256 `d5329dc5…`, seal `a687c2bc…`; equal to this tree's file): a team invitation is final once accepted or revoked. Stage 24 of the 7 Dec order, part of batch 2.
+- **Approval.** The owner ran batch 2 (the sealed PKG-0433-TAIL stages 12, 19, 23, 24 and 40) through hone-migrate with one batch phrase naming batch seal `a7ae0a45…`, released by OPS after batch 1's 24-hour read passed. The permissions check before `0433` equalled the pinned value (1557 entries, `f77a5987…`).
+- **Apply.** One plain `db push` of exactly that file. APPLIED+VERIFIED; the runner reconciled the record. The receipt carries no separate push time for this stage.
+- **Read-back.** Sealed read-back passed with the sealed pins; the batch's final state is recorded above.
+- **Declared.** Its file is in this tree; it is the new hosted maximum.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-11T01:15:44Z (24 hours after the `0435` push), a separate record.
+- **Not done by this record.** Activating anything: the `0433` invite-only Auth hook stays OFF in hosted Auth, and the `0435` machine rollout mode is `off`.
+
+### The 0440 apply (facts as recorded by the operator, 2026-12-10; operator receipt `01-ops/day-20261207/migrations/BATCH-2-APPLY-RECEIPT-20261210.md`)
+
+- **What it is.** `0440_consent_signatures_immutable.sql` (sealed sha256 `6b6a7ffe…`, seal `b0f171f0…`; equal to this tree's file): a consent signature cannot change once written. Stage 23 of the 7 Dec order, part of batch 2.
+- **Approval.** The owner ran batch 2 (the sealed PKG-0433-TAIL stages 12, 19, 23, 24 and 40) through hone-migrate with one batch phrase naming batch seal `a7ae0a45…`, released by OPS after batch 1's 24-hour read passed. The permissions check before `0433` equalled the pinned value (1557 entries, `f77a5987…`).
+- **Apply.** One plain `db push` of exactly that file. APPLIED+VERIFIED; the runner reconciled the record. The receipt carries no separate push time for this stage.
+- **Read-back.** Sealed read-back passed with the sealed pins; the batch's final state is recorded above.
+- **Declared.** Its file is in this tree.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-11T01:15:44Z (24 hours after the `0435` push), a separate record.
+- **Not done by this record.** Activating anything: the `0433` invite-only Auth hook stays OFF in hosted Auth, and the `0435` machine rollout mode is `off`.
+
+### The 0436 apply (facts as recorded by the operator, 2026-12-10; operator receipt `01-ops/day-20261207/migrations/BATCH-2-APPLY-RECEIPT-20261210.md`)
+
+- **What it is.** `0436_studio_identity_guard.sql` (sealed sha256 `28acb4a8…`, seal `ece82e85…`; equal to this tree's file): studio booking links and names that belong to Hone. Stage 19 of the 7 Dec order, part of batch 2.
+- **Approval.** The owner ran batch 2 (the sealed PKG-0433-TAIL stages 12, 19, 23, 24 and 40) through hone-migrate with one batch phrase naming batch seal `a7ae0a45…`, released by OPS after batch 1's 24-hour read passed. The permissions check before `0433` equalled the pinned value (1557 entries, `f77a5987…`).
+- **Apply.** One plain `db push` of exactly that file. APPLIED+VERIFIED; the runner reconciled the record. The receipt carries no separate push time for this stage.
+- **Read-back.** Sealed read-back passed with the sealed pins; the batch's final state is recorded above.
+- **Declared.** Its file is in this tree.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-11T01:15:44Z (24 hours after the `0435` push), a separate record.
+- **Not done by this record.** Activating anything: the `0433` invite-only Auth hook stays OFF in hosted Auth, and the `0435` machine rollout mode is `off`.
+
+### The 0433 apply (facts as recorded by the operator, 2026-12-10; operator receipt `01-ops/day-20261207/migrations/BATCH-2-APPLY-RECEIPT-20261210.md`)
+
+- **What it is.** `0433_signup_invite_only_hook.sql` (sealed sha256 `18c34596…`, seal `99ddf29c…`; equal to this tree's file): the before-user-created hook function that keeps account creation invite-only at the auth service; the hook is not enabled. Stage 12 of the 7 Dec order, part of batch 2.
+- **Approval.** The owner ran batch 2 (the sealed PKG-0433-TAIL stages 12, 19, 23, 24 and 40) through hone-migrate with one batch phrase naming batch seal `a7ae0a45…`, released by OPS after batch 1's 24-hour read passed. The permissions check before `0433` equalled the pinned value (1557 entries, `f77a5987…`).
+- **Apply.** One plain `db push` of exactly that file. APPLIED+VERIFIED; its apply-time check passed (1 of 1); the runner reconciled the record. The receipt carries no separate push time for this stage.
+- **Read-back.** Sealed read-back passed with the sealed pins; the batch's final state is recorded above.
+- **Declared.** Its file is in this tree.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-11T01:15:44Z (24 hours after the `0435` push), a separate record.
+- **Not done by this record.** Activating anything: the `0433` invite-only Auth hook stays OFF in hosted Auth, and the `0435` machine rollout mode is `off`.
+
+### Batch 1 of the 7 Dec order (0389 to 0432), applied 2026-12-09
+
+The owner ran stages 3 to 10 as one batch through hone-migrate (run 20261209T000715Z UTC), from 305 rows / `0408` to 313 rows / `0432`. Every stage APPLIED+VERIFIED with the sealed pins; the batch finished at 00:27:18Z (client side). An independent read-only check afterwards gave 313 history rows, maximum `0432`, version-list md5 `49f64920267e37de7ea05e91823a5f07` (the sealed post-`0432` pin) and the permissions fingerprint the runner pins for that state (1557 entries, `f77a5987…`). The per-stage records follow, newest first.
+
+### The 0432 apply (facts as recorded by the operator, 2026-12-09; operator record `01-ops/RECORD-0432-APPLIED-20261209.md`)
+
+- **What it is.** `0432_studio_taxes.sql` (sealed sha256 `c4c15869…`, from main (#2035); equal to this tree's file): the studio taxes foundation. Global stage 10 of the 7 Dec order, part of batch 1 (stages 3 to 10).
+- **Approval.** The owner approved batch 1 (seals of stages 3 to 10) and ran it through hone-migrate (#2159) with one batch phrase. The permissions check before stage 3 equalled the pinned value.
+- **Apply.** One `db push` plain of exactly that file at 2026-12-09T00:27:13Z (client side); the dry run listed exactly that file. APPLIED+VERIFIED; the runner reconciled the record.
+- **Read-back.** Sealed read-back OVERALL PASS, 58 derived checks ok; 313 history rows, maximum `0432`, version-list md5 `49f64920267e37de7ea05e91823a5f07`, public catalog `ALL|5308|933c6fd86a7a77851aa7ce9af9f0639a`, all equal to the sealed pins.
+- **Declared.** Its file is in this tree; it is the new hosted maximum.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-10T00:27Z (24 hours after the `0432` push), a separate record.
+- **Not done by this record.** Activating anything; paid signup stays off and no studio tax is configured.
+
+### The 0430 apply (facts as recorded by the operator, 2026-12-09; operator record `01-ops/RECORD-0430-APPLIED-20261209.md`)
+
+- **What it is.** `0430_paid_signup_another_studio_and_period_end_cancel.sql` (sealed sha256 `bba3e989…`, from #1878): paid signup for another studio, and cancelling at the period end. Global stage 9 of the 7 Dec order, part of batch 1 (stages 3 to 10).
+- **Approval.** The owner approved batch 1 (seals of stages 3 to 10) and ran it through hone-migrate (#2159) with one batch phrase. The permissions check before stage 3 equalled the pinned value.
+- **Apply.** One `db push` plain of exactly that file at 2026-12-09T00:25:45Z (client side); the dry run listed exactly that file. APPLIED+VERIFIED; the runner reconciled the record.
+- **Read-back.** Sealed read-back OVERALL PASS, 48 derived checks ok; 312 history rows, maximum `0430`, version-list md5 `686eca6aa3a35378acb0e98f8fa9dcb7`, public catalog `ALL|5213|662ae2be3a27b344297fdcf8f98eaf4c`, all equal to the sealed pins.
+- **Declared.** Its file is not in this tree (#1878 is not merged), so it is declared in `hosted_without_repo_file` and removed from every `unhosted_below` list.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-10T00:27Z (24 hours after the `0432` push), a separate record.
+- **Not done by this record.** Activating anything; paid signup stays off and no studio tax is configured.
+
+### The 0424 apply (facts as recorded by the operator, 2026-12-09; operator record `01-ops/RECORD-0424-APPLIED-20261209.md`)
+
+- **What it is.** `0424_paid_signup_one_studio_rules.sql` (sealed sha256 `de20a27a…`, from #1878): the one-studio rules for paid signup. Global stage 8 of the 7 Dec order, part of batch 1 (stages 3 to 10).
+- **Approval.** The owner approved batch 1 (seals of stages 3 to 10) and ran it through hone-migrate (#2159) with one batch phrase. The permissions check before stage 3 equalled the pinned value.
+- **Apply.** One `db push` plain of exactly that file at 2026-12-09T00:24:13Z (client side); the dry run listed exactly that file. APPLIED+VERIFIED; the runner reconciled the record.
+- **Read-back.** Sealed read-back OVERALL PASS, 19 derived checks ok; 311 history rows, maximum `0424`, version-list md5 `69aacf3de84f06d70787e54346826ab0`, public catalog `ALL|5166|c25095e1611d487f305588232e5cf513`, all equal to the sealed pins.
+- **Declared.** Its file is not in this tree (#1878 is not merged), so it is declared in `hosted_without_repo_file` and removed from every `unhosted_below` list.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-10T00:27Z (24 hours after the `0432` push), a separate record.
+- **Not done by this record.** Activating anything; paid signup stays off and no studio tax is configured.
+
+### The 0416 apply (facts as recorded by the operator, 2026-12-09; operator record `01-ops/RECORD-0416-APPLIED-20261209.md`)
+
+- **What it is.** `0416_public_practitioner_choice.sql` (sealed sha256 `4830e4ec…`, from main (#1966); equal to this tree's file): the public practitioner choice. Global stage 7 of the 7 Dec order, part of batch 1 (stages 3 to 10).
+- **Approval.** The owner approved batch 1 (seals of stages 3 to 10) and ran it through hone-migrate (#2159) with one batch phrase. The permissions check before stage 3 equalled the pinned value.
+- **Apply.** One `db push` plain of exactly that file at 2026-12-09T00:22:46Z (client side); the dry run listed exactly that file. APPLIED+VERIFIED; the runner reconciled the record.
+- **Read-back.** Sealed read-back OVERALL PASS, 7 derived checks ok; 310 history rows, maximum `0416`, version-list md5 `5c17ca6d25b8cb7661059915aa3378d9`, public catalog `ALL|5151|642d9042a936a141efaf99d0edcea263`, all equal to the sealed pins.
+- **Declared.** Its file is in this tree.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-10T00:27Z (24 hours after the `0432` push), a separate record.
+- **Not done by this record.** Activating anything; paid signup stays off and no studio tax is configured.
+
+### The 0413 apply (facts as recorded by the operator, 2026-12-09; operator record `01-ops/RECORD-0413-APPLIED-20261209.md`)
+
+- **What it is.** `0413_studio_signup_alerts.sql` (sealed sha256 `f09d95a2…`, from #1878): studio signup alerts. Global stage 6 of the 7 Dec order, part of batch 1 (stages 3 to 10).
+- **Approval.** The owner approved batch 1 (seals of stages 3 to 10) and ran it through hone-migrate (#2159) with one batch phrase. The permissions check before stage 3 equalled the pinned value.
+- **Apply.** One `db push` plain of exactly that file at 2026-12-09T00:21:17Z (client side); the dry run listed exactly that file. APPLIED+VERIFIED; the runner reconciled the record.
+- **Read-back.** Sealed read-back OVERALL PASS, 18 derived checks ok; 309 history rows, maximum `0413`, version-list md5 `b78ca30283e78e2639527cfc7468530f`, public catalog `ALL|5149|8516d3fc079cb07eaec6696a110ba82f`, all equal to the sealed pins.
+- **Declared.** Its file is not in this tree (#1878 is not merged), so it is declared in `hosted_without_repo_file` and removed from every `unhosted_below` list.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-10T00:27Z (24 hours after the `0432` push), a separate record.
+- **Not done by this record.** Activating anything; paid signup stays off and no studio tax is configured.
+
+### The 0407 apply (facts as recorded by the operator, 2026-12-09; operator record `01-ops/RECORD-0407-APPLIED-20261209.md`)
+
+- **What it is.** `0407_release_hone_checkout_generation.sql` (sealed sha256 `9936d036…`, from #1878): releasing a Hone checkout generation. Global stage 5 of the 7 Dec order, part of batch 1 (stages 3 to 10).
+- **Approval.** The owner approved batch 1 (seals of stages 3 to 10) and ran it through hone-migrate (#2159) with one batch phrase. The permissions check before stage 3 equalled the pinned value.
+- **Apply.** One `db push` --include-all (below `0408`) of exactly that file at 2026-12-09T00:19:50Z (client side); the dry run listed exactly that file. APPLIED+VERIFIED; the runner reconciled the record.
+- **Read-back.** Sealed read-back OVERALL PASS, 2 derived checks ok; 308 history rows, maximum `0408`, version-list md5 `c705f41e50c2c670d5758b2890257e1f`, public catalog `ALL|5128|d69fd31d733c4b1f52872b8cf3029e0c`, all equal to the sealed pins.
+- **Declared.** Its file is not in this tree (#1878 is not merged), so it is declared in `hosted_without_repo_file` and removed from every `unhosted_below` list.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-10T00:27Z (24 hours after the `0432` push), a separate record.
+- **Not done by this record.** Activating anything; paid signup stays off and no studio tax is configured.
+
+### The 0406 apply (facts as recorded by the operator, 2026-12-09; operator record `01-ops/RECORD-0406-APPLIED-20261209.md`)
+
+- **What it is.** `0406_subscription_cancel_keeps_pending_change.sql` (sealed sha256 `fd064aac…`, from #1878): a subscription cancel keeps the pending change. Global stage 4 of the 7 Dec order, part of batch 1 (stages 3 to 10).
+- **Approval.** The owner approved batch 1 (seals of stages 3 to 10) and ran it through hone-migrate (#2159) with one batch phrase. The permissions check before stage 3 equalled the pinned value.
+- **Apply.** One `db push` --include-all (below `0408`) of exactly that file at 2026-12-09T00:18:20Z (client side); the dry run listed exactly that file. APPLIED+VERIFIED; the runner reconciled the record.
+- **Read-back.** Sealed read-back OVERALL PASS, 2 derived checks ok; 307 history rows, maximum `0408`, version-list md5 `a94d6860c8dd32c1ced04b5756941059`, public catalog `ALL|5127|9ce3f986266a4d633a587ba00ca39324`, all equal to the sealed pins.
+- **Declared.** Its file is not in this tree (#1878 is not merged), so it is declared in `hosted_without_repo_file` and removed from every `unhosted_below` list.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-10T00:27Z (24 hours after the `0432` push), a separate record.
+- **Not done by this record.** Activating anything; paid signup stays off and no studio tax is configured.
+
+### The 0389 apply (facts as recorded by the operator, 2026-12-09; operator record `01-ops/RECORD-0389-APPLIED-20261209.md`)
+
+- **What it is.** `0389_subscription_self_service.sql` (sealed sha256 `0f1ea19b…`, from #1878): subscription self service. Global stage 3 of the 7 Dec order, part of batch 1 (stages 3 to 10).
+- **Approval.** The owner approved batch 1 (seals of stages 3 to 10) and ran it through hone-migrate (#2159) with one batch phrase. The permissions check before stage 3 equalled the pinned value.
+- **Apply.** One `db push` --include-all (below `0408`) of exactly that file at 2026-12-09T00:16:49Z (client side); the dry run listed exactly that file. APPLIED+VERIFIED; the runner reconciled the record.
+- **Read-back.** Sealed read-back OVERALL PASS, 36 derived checks ok; 306 history rows, maximum `0408`, version-list md5 `b533ec0468ae6b03b99fa6609e1472be`, public catalog `ALL|5127|6ff4439808e4b2cde8c78c7e70ef5ffa`, all equal to the sealed pins.
+- **Declared.** Its file is not in this tree (#1878 is not merged), so it is declared in `hosted_without_repo_file` and removed from every `unhosted_below` list.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING for the batch: due at or after 2026-12-10T00:27Z (24 hours after the `0432` push), a separate record.
+- **Not done by this record.** Activating anything; paid signup stays off and no studio tax is configured.
+
+### The 0388 apply (facts as recorded by the operator, 2026-12-07; operator record `01-ops/RECORD-0388-APPLIED-20261207.md`)
+
+- **What it is.** `0388_subscription_team_seats.sql` (sealed sha256 `aaad9ef4…`, the bytes of #1878 at its frozen head `1649836608c`): team seat limits for paid plans. It adds the column `hone_signup_attempts.seat_revision` (default 0), the seat-count function, the owner's seat read `my_hone_team_seats` (executable by `authenticated` only), and six deferred seat checks on `practitioners`, `pending_invitations` and `hone_signup_attempts`. Each check acts only for a studio that has a paid signup; production has none, so nothing is refused. It writes no row and switches nothing on. It is stage 2 of the ten-stage order of 2026-12-07.
+- **Approval.** The owner approved this exact sealed package (seal `ba126055…`) for `0388` only, run through the operator one-shot runner that ran the sealed blocks unchanged. The read-only parity check passed before the release (304 rows, maximum `0408`, `0387` present).
+- **Apply.** One `db push --include-all` of exactly that file at 2026-12-07T21:26:58Z (client side), from a stage bundle of 305 files, never from the repository tree, because `0388` sits below the hosted maximum `0408`. APPLIED+VERIFIED; the runner reconciled the record.
+- **Read-back.** The runner read-backs (21:26:58Z to 21:27:00Z and 21:27:00Z to 21:27:11Z) both passed. The operator's independent read-only check (21:28:12Z to 21:28:27Z) gave 305 history rows, maximum `0408`, `0388` present once, version-list md5 `717ac599fa7071b426ca7f9705f953fa`, public catalog `ALL|5103|634eaf9696bcbf26e7541ced0a0c2f8f`, and all 7 derived read-back checks ok.
+- **Declared hosted maximum.** Stays `0408`. The `0388` file is not in this tree, so `0388` is declared in `hosted_without_repo_file`, as `0387` is, and no longer appears in any `unhosted_below` list.
+- **Not applied.** `0389`, `0392`, `0395` to `0397`, `0405` to `0407`, `0319`, `0375`, `0384` and every later stage of the 2026-12-07 order.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING: due at or after 2026-12-08T21:27Z, a separate record.
+- **Not done by this record.** Merging or deploying #1878, or activating anything.
+
+### The 0387 apply (facts as recorded by the operator, 2026-12-07; operator record `01-ops/RECORD-0387-APPLIED-20261207.md`)
+
+- **What it is.** `0387_sandbox_subscription_signup.sql` (sealed sha256 `57f71e56…`, the bytes of #1878 at its frozen head `1649836608c`): the database side of paid signup. It adds four tables (signup attempts, billing events, renewal invoices, subscription notices), the service-role commands #1878's application will call, the owner's billing-status read, and two checks before a new booking and a new chart session that refuse only when a studio has a renewal invoice unpaid for more than 7 days. The tables start empty, so nothing is refused. It writes no row and switches nothing on: paid self-serve signup stays off. It is stage 1 of the ten-stage order of 2026-12-07.
+- **Approval.** The owner approved this exact sealed package (seal `30701515…`) for `0387` only, run through the operator one-shot runner that ran the sealed blocks unchanged. The read-only parity check passed before the release; Part A was all true at 303 rows and maximum `0408`; the dry run listed exactly `0387`.
+- **Apply.** One `db push --include-all` of exactly that file at 2026-12-07T21:08:09Z (client side), from a stage bundle of 304 files, never from the repository tree, because `0387` sits below the hosted maximum `0408`. APPLIED+VERIFIED; the runner reconciled the record.
+- **Read-back.** The runner read-backs at 21:08:10Z and 21:08:12Z both passed. The operator's independent read-only check (21:09:47Z to 21:10:01Z) gave 304 history rows, maximum `0408`, `0387` present once, version-list md5 `af289787b500fef9d86e7ac58ec57cad`, public catalog `ALL|5087|97cc272c9ca67e2b444f6613b6500990`, and all 61 derived read-back checks ok.
+- **Declared hosted maximum.** Stays `0408`. The `0387` file is not in this tree (#1878 is not merged), and a `hosted_out_of_order` row requires a repository file, so `0387` is declared in `hosted_without_repo_file`, as `0390` was. It no longer appears in any `unhosted_below` list. When #1878 merges with byte-identical `0387`, a later record moves it to a `hosted_out_of_order` row.
+- **Not applied.** `0388`, `0389`, `0392`, `0395` to `0397`, `0405` to `0407`, `0319`, `0375`, `0384` and every later stage of the 2026-12-07 order.
+- **Not captured.** Any server-side apply instant; `hosted_applied_at` stays null.
+- **24-hour read.** PENDING: due at or after 2026-12-08T21:08Z, a separate record.
+- **Not done by this record.** Merging or deploying #1878, or activating anything (self-service checkout, billing, SMS and every other switch stay off).
 
 ### The 0408 apply (facts as recorded by the operator, 2026-12-04)
 

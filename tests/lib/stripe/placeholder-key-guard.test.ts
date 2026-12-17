@@ -1,12 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// A local or test run whose STRIPE_SECRET_KEY is the harness placeholder (sk_test_dummy) and whose fake processor is OFF would
-// build a real Stripe client and send real, always-refused requests to api.stripe.com (a run that forgot to export the fake
-// flag did exactly that, twelve times). getStripe() now refuses to build that client. With the fake ON, or with a real-shaped
-// test key, nothing changes.
-
 vi.mock("server-only", () => ({}));
-
 const KEYS = ["AWS_REGION", "AWS_EXECUTION_ENV", "KUBERNETES_SERVICE_HOST", "STRIPE_SECRET_KEY", "HONE_E2E_FAKE_STRIPE", "HONE_E2E_RUN_ID", "VERCEL", "VERCEL_ENV", "STRIPE_ALLOW_LIVE_MODE"] as const;
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
@@ -20,9 +13,7 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
 });
-
 const REAL_SHAPED = "sk_test_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v2W3x4Y5z6";
-
 describe("isPlaceholderStripeKey", () => {
   it("recognises the harness and documentation placeholders and short bodies", async () => {
     const { isPlaceholderStripeKey } = await import("@/lib/stripe/server");
@@ -35,7 +26,6 @@ describe("isPlaceholderStripeKey", () => {
     expect(isPlaceholderStripeKey(REAL_SHAPED)).toBe(false);
   });
 });
-
 describe("getStripe with a placeholder key", () => {
   it("fake OFF: refuses, so no client that can reach api.stripe.com is built", async () => {
     process.env.STRIPE_SECRET_KEY = "sk_test_dummy";
@@ -74,7 +64,6 @@ describe("getStripe with a placeholder key", () => {
   });
   it("a production key whose random body starts with a placeholder word does not throw on Vercel production", async () => {
     process.env.VERCEL_ENV = "production";
-    // Built at run time so no key-shaped literal sits in the source (secret scanning); the body starts with a placeholder word.
     process.env.STRIPE_SECRET_KEY = ["sk", "live", "dummyQ7rT2xL9aB4cD6eF8gH0jK1mN3pR5sU7vW9yZ"].join("_");
     process.env.STRIPE_ALLOW_LIVE_MODE = "true";
     const { getStripe } = await import("@/lib/stripe/server");

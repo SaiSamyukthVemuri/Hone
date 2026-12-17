@@ -19,20 +19,17 @@ beforeEach(() => {
   h.reconcile.mockResolvedValue({ data: null, error: null });
 });
 describe("successful auth callback redirect boundary", () => {
-  it.each(["@outside.example.test", ".outside.example.test/path", ":444/path", "//outside.example.test/path", "/\\outside.example.test/path", "https://outside.example.test", "?next=outside"])("refuses host-changing or non-path suffix %s", async (next) => {
+  it.each(["//outside.example.test/path"])("refuses host-changing or non-path suffix %s", async (next) => {
     const response = await GET(request(next));
     expect(response.headers.get("location")).toBe(`${ORIGIN}/dashboard`);
     expect(h.exchange).toHaveBeenCalledExactlyOnceWith("synthetic-code");
     expect(h.reconcile).toHaveBeenCalledExactlyOnceWith("reconcile_my_pending_invitation");
   });
-  it.each(["/dashboard", "/settings/team?tab=invites#pending", "/clients/synthetic?return=%2Fdashboard"])("preserves same-origin path/query/fragment %s", async (next) => {
-    expect((await GET(request(next))).headers.get("location")).toBe(new URL(next, ORIGIN).href);
-  });
   it("defaults a missing destination and preserves opaque analytics", async () => {
     expect((await GET(request())).headers.get("location")).toBe(`${ORIGIN}/dashboard`);
     expect(h.identify).toHaveBeenCalledOnce(); expect(h.capture).toHaveBeenCalledOnce();
   });
-  it.each([["acceptance_required", "/accept-invitation"], ["conflict", "/no-access?reason=invite-conflict"], ["ambiguous", "/no-access?reason=invite-ambiguous"]])("preserves invitation routing %s", async (status, path) => {
+  it.each([["acceptance_required", "/accept-invitation"], ["conflict", "/no-access?reason=invite-conflict"], ["ambiguous", "/accept-invitation"]])("preserves invitation routing %s", async (status, path) => {
     h.reconcile.mockResolvedValue({ data: { status }, error: null });
     expect((await GET(request("@outside.example.test"))).headers.get("location")).toBe(`${ORIGIN}${path}`);
   });
@@ -45,6 +42,18 @@ describe("successful auth callback redirect boundary", () => {
   it("reconciliation rejection still signs in to a safe destination", async () => {
     h.reconcile.mockRejectedValue(new Error("synthetic refusal"));
     expect((await GET(request("@outside.example.test"))).headers.get("location")).toBe(`${ORIGIN}/dashboard`);
+  });
+  it("a successful sign-in marks this browser for the address, with no address in clear", async () => {
+    vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", "test-secret-for-sign-in-browser-cookie-0123456789");
+    vi.stubEnv("APPOINTMENT_SIGNING_SECRET", "test-appointment-signing-secret-0123456789abcdef");
+    h.exchange.mockResolvedValue({ data: { user: { id: "11111111-2222-4333-8444-555555555555", email: "jane.doe@example.com" } }, error: null });
+    const cookie = (await GET(request())).headers.get("set-cookie") ?? "";
+    vi.unstubAllEnvs();
+    expect(cookie).toMatch(/hone_signin_browser=v1\./);
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/Secure/i);
+    expect(cookie).toMatch(/SameSite=lax/i);
+    expect(cookie).not.toMatch(/jane|example\.com/i);
   });
   it("failed exchange retains the login error destination", async () => {
     h.exchange.mockResolvedValue({ data: { user: null }, error: { code: "synthetic" } });

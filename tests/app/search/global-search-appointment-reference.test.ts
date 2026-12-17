@@ -1,16 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseOrFilter } from "./helpers/postgrest-or";
 import { emailBookingReference } from "@/lib/email/booking-reference";
-
-// Global search by APPOINTMENT REFERENCE (the six characters in booking and
-// cancellation email subjects). The real server action runs against an in-memory
-// fake of the PostgREST reads it uses, over real rows, so "studio B is absent"
-// means the query genuinely filtered it. The reference is derived from the id and
-// recomputed over ids the viewer can read; these tests pin scope, normalisation,
-// cancelled rows, ambiguity, honest failure and the scan bound.
-
 type Row = Record<string, unknown>;
-
 type QueryRecord = {
   table: string;
   select: string;
@@ -23,32 +14,18 @@ type QueryRecord = {
   order: Array<[string, boolean]>;
   limit: number | null;
 };
-
 const tables: Record<string, Row[]> = {};
 const queries: QueryRecord[] = [];
-// When set, a read whose record it accepts answers with an error instead of
-// rows; `failed` counts the reads it actually failed.
 const fault: { when: ((q: QueryRecord) => boolean) | null; failed: number } = {
   when: null,
   failed: 0,
 };
-
 const RE_METACHARS = /[.*+?^${}()|[\]\\]/g;
-
-// PostgREST ILIKE semantics: `%` matches any run, `_` matches one character, and
-// a backslash escapes either into a literal. The action runs the practitioner's
-// query through `escapeIlike` BEFORE interpolating it, so both wildcard and
-// escaped forms genuinely reach this fake and both must be honoured.
-//
-// Translated with a single left-to-right scan rather than chained .replace()
-// calls with placeholder sentinels: a sentinel must be a string that cannot occur
-// in real input, and choosing one wrong silently corrupts the pattern.
 function likeToRegExp(pattern: string): RegExp {
   let out = "";
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i];
     if (ch === "\\" && i + 1 < pattern.length) {
-      // Escaped: the next character is a literal, whatever it is.
       out += pattern[++i].replace(RE_METACHARS, "\\$&");
       continue;
     }
@@ -58,20 +35,9 @@ function likeToRegExp(pattern: string): RegExp {
   }
   return new RegExp(`^${out}$`, "i");
 }
-
 function matchesIlike(value: unknown, pattern: string): boolean {
   return typeof value === "string" && likeToRegExp(pattern).test(value);
 }
-
-// PostgREST filters an EMBEDDED resource with a dotted key — `session.deleted_at`
-// — where `session` is the embed ALIAS. Resolving that path is not optional
-// nicety: a fake that looked up the literal key `"session.deleted_at"` would find
-// `undefined`, treat it as NULL, and pass EVERY row. The inactive-session tests
-// would then be green against code that filters nothing at all.
-//
-// `{ found: false }` is distinct from `{ value: undefined }` so the caller can
-// apply `!inner` semantics: a row whose embed is missing is DROPPED, exactly as
-// an inner join drops it — never silently kept.
 function resolvePath(row: Row, path: string): { found: boolean; value: unknown } {
   const segments = path.split(".");
   let current: unknown = row;
@@ -85,7 +51,6 @@ function resolvePath(row: Row, path: string): { found: boolean; value: unknown }
   }
   return { found: true, value: current };
 }
-
 function builder(table: string, select: string) {
   const record: QueryRecord = {
     table,
@@ -102,7 +67,6 @@ function builder(table: string, select: string) {
   queries.push(record);
   const predicates: Array<(r: Row) => boolean> = [];
   let rangeWindow: [number, number] | null = null;
-
   const chain = {
     eq(col: string, val: unknown) {
       record.eq.push([col, val]);
@@ -111,9 +75,6 @@ function builder(table: string, select: string) {
     },
     is(col: string, val: unknown) {
       record.is.push([col, val]);
-      // PostgREST .is(col, null) => col IS NULL. A dotted key targets the
-      // embedded resource; with `!inner`, a row whose embed is absent is
-      // dropped rather than treated as NULL-and-therefore-matching.
       predicates.push((r) => {
         const { found, value } = resolvePath(r, col);
         if (!found) return false;
@@ -137,8 +98,6 @@ function builder(table: string, select: string) {
     },
     or(expr: string) {
       record.or.push(expr);
-      // "col.ilike.\"%x%\",…" — the only .or shape the action builds, parsed
-      // the way PostgREST parses it (quoted values, backslash escapes).
       const clauses = parseOrFilter(expr).map((c) => {
         if (c.op !== "ilike") {
           throw new Error(`fake supabase: unsupported .or operator ${c.op}`);
@@ -161,7 +120,6 @@ function builder(table: string, select: string) {
       record.limit = n;
       return chain;
     },
-    // The client-name candidate reads (non-ASCII names; paged).
     filter(col: string, op: string, value: string) {
       if (op !== "match") throw new Error(`fake supabase: unsupported filter ${op}`);
       const re = new RegExp(value, "u");
@@ -195,26 +153,18 @@ function builder(table: string, select: string) {
   };
   return chain;
 }
-
 const fakeSupabase = {
   from(table: string) {
     return { select: (cols: string) => builder(table, cols) };
   },
 };
-
-// ---------------------------------------------------------------------------
-// Module mocks
-// ---------------------------------------------------------------------------
-
 const STUDIO_A = "studio-a";
 const STUDIO_B = "studio-b";
-
 const { createClientSpy, getCurrentPractitionerWithStudio, getSessionBlockAreasByBlockIds } = vi.hoisted(() => ({
   createClientSpy: vi.fn(),
   getCurrentPractitionerWithStudio: vi.fn(),
   getSessionBlockAreasByBlockIds: vi.fn(),
 }));
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: createClientSpy }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: vi.fn(() => {
@@ -222,20 +172,16 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio, getSessionBlockAreasByBlockIds }));
-// A tiny scan bound so the "stopped at the bound" case needs a handful of rows, not twenty thousand.
 vi.mock("@/lib/search/appointment-reference", async (orig) => ({
   ...(await orig<typeof import("@/lib/search/appointment-reference")>()),
   REFERENCE_SCAN_PAGE: 2,
   REFERENCE_SCAN_CAP: 4,
 }));
-// Two appointments whose ids start "dup-" share one reference, so ambiguity is testable without a brute-force search.
 vi.mock("@/lib/email/booking-reference", async (orig) => {
   const actual = await orig<typeof import("@/lib/email/booking-reference")>();
   return { ...actual, emailBookingReference: (id: string) => (id.startsWith("dup-") ? "DUPDUP" : actual.emailBookingReference(id)) };
 });
-
 import { globalSearchAction } from "@/app/(app)/global-search-actions";
-
 function appt(id: string, studio: string, over: Record<string, unknown> = {}) {
   return {
     id, studio_id: studio, status: "confirmed", starts_at: "2026-11-25T18:00:00Z",
@@ -244,7 +190,6 @@ function appt(id: string, studio: string, over: Record<string, unknown> = {}) {
 }
 const idsOf = (r: Awaited<ReturnType<typeof globalSearchAction>>) =>
   r.ok ? r.results.filter((x) => x.type === "appointment").map((x) => x.id) : [];
-
 beforeEach(() => {
   vi.clearAllMocks();
   for (const key of Object.keys(tables)) delete tables[key];
@@ -256,7 +201,6 @@ beforeEach(() => {
   getCurrentPractitionerWithStudio.mockResolvedValue({ practitioner: { role: "practitioner" }, studio: { id: STUDIO_A } });
   getSessionBlockAreasByBlockIds.mockResolvedValue(new Map());
 });
-
 describe("appointment reference search", () => {
   it("finds the appointment from the reference as pasted (case, spaces, label), cancelled included, and lists it first", async () => {
     tables.appointments = [appt("a-1", STUDIO_A), appt("a-2", STUDIO_A, { status: "cancelled" }), appt("a-3", STUDIO_A)];
@@ -272,7 +216,6 @@ describe("appointment reference search", () => {
       }
     }
   });
-
   it("never returns another studio's appointment, and every appointment read is scoped to the caller's studio", async () => {
     tables.appointments = [appt("b-1", STUDIO_B), appt("a-1", STUDIO_A)];
     const r = await globalSearchAction(emailBookingReference("b-1"));
@@ -281,33 +224,28 @@ describe("appointment reference search", () => {
     expect(reads.length).toBeGreaterThan(0);
     for (const q of reads) expect(q.eq).toContainEqual(["studio_id", STUDIO_A]);
   });
-
   it("an unknown reference is an empty, successful answer, not an error and not another appointment", async () => {
     tables.appointments = [appt("a-1", STUDIO_A)];
     const r = await globalSearchAction("ZZZZZZ");
     expect(r.ok).toBe(true);
     expect(idsOf(r)).toEqual([]);
   });
-
   it("ordinary text does not start a reference scan", async () => {
     tables.appointments = [appt("a-1", STUDIO_A)];
     for (const q of ["Ada", "Lovelace", "5 minutes", "a1b2c3d4"]) await globalSearchAction(q);
     expect(queries.filter((x) => x.table === "appointments" && x.select === "id")).toEqual([]);
   });
-
   it("an ambiguous reference lists every match and opens none by itself", async () => {
     tables.appointments = [appt("dup-1", STUDIO_A), appt("dup-2", STUDIO_A, { starts_at: "2026-11-26T18:00:00Z" }), appt("a-1", STUDIO_A)];
     const r = await globalSearchAction("dupdup");
     expect(idsOf(r).sort()).toEqual(["appointment:dup-1", "appointment:dup-2"]);
   });
-
   it("a failed read is a failed search, never 'no match'", async () => {
     tables.appointments = [appt("a-1", STUDIO_A)];
     fault.when = (q) => q.table === "appointments" && q.select === "id";
     expect(await globalSearchAction(emailBookingReference("a-1"))).toEqual({ ok: false });
     expect(fault.failed).toBeGreaterThan(0);
   });
-
   it("stopping at the scan bound without a match says so; a match inside the bound does not", async () => {
     tables.appointments = ["a-1", "a-2", "a-3", "a-4", "a-5", "a-6"].map((id) => appt(id, STUDIO_A));
     const beyond = await globalSearchAction(emailBookingReference("a-6"));
@@ -320,8 +258,6 @@ describe("appointment reference search", () => {
     expect(exact.ok && exact.referenceTruncated).toBeFalsy();
   });
 });
-
-// Hardening: the defences the first set did not pin.
 describe("appointment reference search: pinned defences", () => {
   it("the detail read is scoped to the caller's studio too, not only the id scan", async () => {
     tables.appointments = [appt("a-1", STUDIO_A)];
@@ -329,19 +265,15 @@ describe("appointment reference search: pinned defences", () => {
     const detail = queries.filter((q) => q.table === "appointments" && q.select !== "id");
     expect(detail.length, "the detail read ran").toBeGreaterThan(0);
     for (const q of detail) expect(q.eq).toContainEqual(["studio_id", STUDIO_A]);
-    // And it asks for exactly the ids the scan matched, never a wider set.
     expect(detail.some((q) => q.in.some(([col, ids]) => col === "id" && ids.length === 1 && ids[0] === "a-1"))).toBe(true);
   });
-
   it("a read error on the probe at the scan bound fails the search instead of reading as 'not truncated'", async () => {
     tables.appointments = ["a-1", "a-2", "a-3", "a-4", "a-5", "a-6"].map((id) => appt(id, STUDIO_A));
     let idReads = 0;
-    // Bound 4, page 2: reads 1 and 2 are the pages, read 3 is the probe one row past the bound.
     fault.when = (q) => q.table === "appointments" && q.select === "id" && ++idReads === 3;
     expect(await globalSearchAction("ZZZZZZ")).toEqual({ ok: false });
     expect(fault.failed).toBe(1);
   });
-
   it("an appointment found by its reference AND by an ordinary match appears once, reference first", async () => {
     tables.clients = [{ id: "c-1", studio_id: STUDIO_A, name: "DUPDUP Doe", email: null, phone: null, archived_at: null }];
     tables.appointments = [
@@ -355,7 +287,6 @@ describe("appointment reference search: pinned defences", () => {
     expect(ids[0]).toBe("appointment:dup-9");
     expect(new Set(ids).size, "no appointment is listed twice").toBe(ids.length);
   });
-
   it("an appointment result has exactly one shape, from the reference path and from the ordinary path", async () => {
     tables.clients = [{ id: "c-1", studio_id: STUDIO_A, name: "Zed Ordinary", email: null, phone: null, archived_at: null }];
     tables.appointments = [appt("a-1", STUDIO_A, { client_id: "c-1", client: { name: "Zed Ordinary" }, status: "confirmed", starts_at: "2026-11-25T18:00:00Z" })];
@@ -370,7 +301,6 @@ describe("appointment reference search: pinned defences", () => {
     const viaReference = byRef.ok ? byRef.results.find((x) => x.id === "appointment:a-1") : undefined;
     expect(viaReference).toStrictEqual(want);
   });
-
   it("guard: the search action builds an appointment result in one place", async () => {
     const src = await import("node:fs").then((fs) => fs.readFileSync("app/(app)/global-search-actions.ts", "utf8"));
     expect(src.match(/type: "appointment"/g) ?? []).toHaveLength(1);

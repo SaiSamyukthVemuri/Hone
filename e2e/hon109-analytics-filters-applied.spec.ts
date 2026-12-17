@@ -1,16 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
-
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
-// HON-109 (Codex P2 x2 on #1832): the Period and Team member selects must always show what the figures use. They are uncontrolled, and the same bug
-// came back once per control (series toggle, then sort / chip / page), so the fix is the mechanism: PendingGetForm remounts on EVERY change of the
-// applied address. This loops over every kind of navigation Clients offers and proves each one resets an unsubmitted edit.
 const T = 30_000;
-const CLIENTS = 30; // one more page than CLIENTS_PAGE_SIZE (25), so the page links exist
-
+const CLIENTS = 30;
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
-
 async function seedClientsSeen(seed: E2eSeed) {
   await sql(
     `with p as (select id from public.practitioners where studio_id = $1 and role = 'owner' limit 1),
@@ -27,10 +20,8 @@ async function seedClientsSeen(seed: E2eSeed) {
     [seed.studioId, seed.runId, CLIENTS],
   );
 }
-
 const period = (page: Page) => page.locator('main select[name="period"]');
 const member = (page: Page) => page.locator('main select[name="practitioner"]');
-
 test.describe("HON-109 filters always show what is applied", () => {
   test("every navigation kind on Clients resets an unsubmitted Period / Team member edit", async ({ page }) => {
     test.setTimeout(240_000);
@@ -41,7 +32,6 @@ test.describe("HON-109 filters always show what is applied", () => {
     await page.goto(base);
     await expect(period(page)).toHaveValue("custom", { timeout: T });
     await expect(member(page)).toHaveValue("all");
-
     async function editThen(kind: string, navigate: () => Promise<void>, expectUrl: (u: URL) => boolean) {
       await period(page).selectOption("previous_month");
       await member(page).selectOption("unattributed");
@@ -51,7 +41,6 @@ test.describe("HON-109 filters always show what is applied", () => {
       await expect(period(page), `${kind}: Period shows the APPLIED value again`).toHaveValue("custom", { timeout: T });
       await expect(member(page), `${kind}: Team member shows the APPLIED value again`).toHaveValue("all", { timeout: T });
     }
-
     await editThen("sort header", () => page.locator('main thead a[href*="sort="]').first().click(), (u) => u.searchParams.has("sort"));
     await editThen("chip", () => page.locator('nav[aria-label="Filter clients"] a[href*="chip="]').first().click(), (u) => u.searchParams.has("chip"));
     await editThen("next page", () => page.locator('nav[aria-label="Pages"] a[rel="next"]').click(), (u) => u.searchParams.get("page") === "2");

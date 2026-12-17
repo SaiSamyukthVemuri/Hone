@@ -1,5 +1,3 @@
-// Shown to the owner when the "someone responded" email could not be delivered, so a failed send is visible in Hone and never silent.
-// A count only: it names no person and no address, and it states nothing that depends on the response itself.
 export function DeclineEmailFailedNotice({ failed, atLeast = false }: { failed: number; atLeast?: boolean }) {
   if (!Number.isFinite(failed) || failed <= 0) return null;
   return (

@@ -3,16 +3,11 @@ import { buildClientsNeedingAttention, type AttentionBlockInput, type AttentionS
 import { buildMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
 import { attentionIdentity } from "@/lib/dashboard/attention-identity";
 import { buildNeedsAttention } from "@/lib/dashboard/needs-attention-model";
-
-// Codex P2 (#1356): the clinical reminder's dismissal token came from the session's started_at, so a NEW reaction or caution on the
-// same session stayed dismissed. The token now fingerprints the clinical state being reported.
-
 const session: AttentionSessionInput = { id: "s1", client_id: "c1", client_name: "Client One", started_at: "2026-11-01T15:00:00Z", next_session_note: null };
 const block = (over: Partial<AttentionBlockInput> = {}): AttentionBlockInput => ({
   session_id: "s1", caution_for_next_session: false, caution_note: null, reaction_type: null, tolerance_rating: null, observation_chips_list: [], ...over,
 });
 const stamp = (blocks: AttentionBlockInput[], sessions = [session]) => buildClientsNeedingAttention(sessions, blocks).clients[0]?.stateStamp;
-
 describe("clinical reminder dismissal state", () => {
   it("is stable while nothing changed, and carries no readable clinical text", () => {
     const a = stamp([block({ caution_for_next_session: true, caution_note: "Avoid left cheek" })]);
@@ -55,7 +50,6 @@ describe("clinical reminder dismissal state", () => {
     expect(a.stamp).toBe("aaaa1111bbbb2222");
     expect(b.stamp).toBe("cccc3333dddd4444");
     expect(attentionIdentity(a, a.stamp).instanceToken).not.toBe(attentionIdentity(b, b.stamp).instanceToken);
-    // No state supplied: the date is the fallback, as before.
     expect(itemFor(undefined).stamp).toBe("2026-11-01T15:00:00Z");
   });
 });

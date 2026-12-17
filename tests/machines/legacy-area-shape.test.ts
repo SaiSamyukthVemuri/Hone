@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LEGACY_KEPT_TITLE, buildLegacyCarry, legacyCarriedRows, normalizeLegacyArea, legacyPassRows } from "@/lib/machines/legacy-area-shape";
-
-// HON-8: ONE reader of a legacy area, as the chart displays it, feeds the preview AND the carry-forward. One fixture per legacy shape.
 const flat = (g: { rows: { label: string; value: string }[] }[]) => g.flatMap((x) => x.rows.map((r) => `${r.label}=${r.value}`));
-
 describe("legacy area shapes", () => {
   it("areas only in primary_area + side (no area rows) are carried, exactly as areaTitle shows them", () => {
     const s = normalizeLegacyArea({ primary_area: "Chin", side: "left", structured_areas: [] }, []);
@@ -52,7 +49,7 @@ describe("legacy area shapes", () => {
     const { payload } = buildLegacyCarry(block, entries);
     const text = JSON.stringify(legacyCarriedRows(block, entries));
     const expected: Record<string, string> = { minutesPerformed: "14", probeOptionKey: "Sterex", probeLotNumber: "LOT-9", areas: "Chin", readings: "FirstNote", toleranceRating: "4", reactionType: "redness", reactionNotes: "RxNote", cautionForNextSession: "CautionNote", cautionNote: "CautionNote", numbingStatus: "used", numbingNotes: "NumbNote" };
-    const skipped = ["probeInventoryItemId", "probeLotConfirmed"]; // shown inside the lot / probe lines
+    const skipped = ["probeInventoryItemId", "probeLotConfirmed"];
     for (const k of Object.keys(payload)) {
       if (skipped.includes(k)) continue;
       expect(expected[k], `new carried field ${k}: add it to legacyCarriedRows and here`).toBeDefined();
@@ -60,11 +57,9 @@ describe("legacy area shapes", () => {
     }
   });
 });
-
 describe("finish panel: carried list is the TWIN's actual values; legacy-only values go to history (HON-8)", () => {
   const legacy = { primary_area: "Chin", side: "left", probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "L1", minutes_performed: 12, tolerance_rating: 3, reaction_type: "redness", reaction_notes: "mild" } as never;
   const legacyPass = [{ id: "p1", deleted_at: null, hairs_treated: 40, comments: "legacy note" }] as never;
-  // The twin an interrupted switch left: same area/probe/lot, but nothing else was copied.
   const twin = { primary_area: "Chin", side: "left", probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "L1" } as never;
   it("lists only what the twin holds as carried, and the rest as kept in history", async () => {
     const { finishCarriedSplit } = await import("@/lib/machines/legacy-area-shape");

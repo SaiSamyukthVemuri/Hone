@@ -47,8 +47,6 @@ export type Census = {
   unmodelled: { file: string; reason: string; excerpt: string }[];
 };
 
-// ---- the scanner -------------------------------------------------------------------------------------------------------------------------------------
-
 type Scan = { statements: string[]; unterminated: boolean };
 
 const isWord = (c: string | undefined) => c !== undefined && /[A-Za-z0-9_$\u0080-￿]/.test(c);
@@ -194,8 +192,6 @@ export function stripComments(sql: string): string {
   const { statements } = scan(sql.replace(/;/g, "\u0001"));
   return statements.join("").replace(/\u0001/g, ";");
 }
-
-// ---- parsing the statements ----------------------------------------------------------------------------------------------------------------------------
 
 /** The text inside the balanced parentheses starting at `open` (the index of "("), or null. Quotes are respected. */
 function balanced(text: string, open: number): { inner: string; end: number } | null {
@@ -416,8 +412,6 @@ export function buildCensus(files: readonly MigrationFile[]): Census {
   }
   return census;
 }
-
-// ---- the question this census exists for -----------------------------------------------------------------------------------------------------------
 
 /** `insert into [only] [public.]appointments` (any quoting), a `merge into` it, or the same words inside a string (dynamic SQL). */
 const APPOINTMENT_INSERT = new RegExp(

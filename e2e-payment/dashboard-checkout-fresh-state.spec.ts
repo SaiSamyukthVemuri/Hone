@@ -14,11 +14,13 @@ import {
 
 // HON-11. The Dashboard row is a snapshot from page load. A visit charted AFTER the page loaded, or a card added after it,
 // used to leave Stripe greyed out ("A treatment chart is needed for card checkout.") with e-transfer preselected, even
-// though the visit was now eligible. Opening the dialog re-reads both facts. The chart requirement and its copy stay:
-// the visit that is still uncharted keeps Stripe disabled. Nothing here confirms a payment; the run stops at the review.
+// though the visit was now eligible. Opening the dialog re-reads both facts. The chart requirement and its copy stay for a
+// visit the owner cannot chart (another practitioner's, or unassigned). The owner's own uncharted visit is charged before
+// charting (see charge-before-chart.spec.ts). Nothing here confirms a payment; the run stops at the review.
 // Fake Stripe lane only (e2e-payment): nothing can charge a card or send a message.
 
 const NEEDS_CHART = "A treatment chart is needed for card checkout.";
+const NO_CARD = "This client has no saved card.";
 
 async function seedVisit(opts: { card: boolean }) {
   const studio = await seedE2eStudio();
@@ -78,6 +80,8 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     const { appointmentId, sessionId } = studio;
     // The fixture's session is set aside (soft-deleted) so the visit starts uncharted; "charting elsewhere" restores it.
     await sql("update public.sessions set deleted_at = now() where id = $1", [sessionId]);
+    // Unassigned: checkout cannot open this visit's chart, so the chart requirement holds until it is charted.
+    await sql("update public.appointments set practitioner_id = null where id = $1", [appointmentId]);
     await loginAsOwner(page, studio);
     await page.goto("/dashboard");
     await expect(page.locator(`#appointment-${appointmentId}`)).toBeVisible();
@@ -97,7 +101,7 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     await expect(stripe(page)).toBeEnabled();
     await expect(stripe(page)).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("alertdialog")).not.toContainText(NEEDS_CHART);
-    await page.getByRole("alertdialog").getByRole("button", { name: "Finish visit and review card charge", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: /^Finish visit and review card charge · \$\d+\.\d{2} [A-Z]{3}$/ }).click();
 
     // The payment review keeps Stripe enabled and preselected. We stop here: no charge is confirmed.
     const modal = page.getByRole("dialog");
@@ -136,6 +140,8 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     expect(platforms.length).toBeGreaterThan(0);
     for (const row of platforms) expect(row.stripe_platform).toBeNull();
     await sql("update public.sessions set deleted_at = now() where id = $1", [sessionId]);
+    // Unassigned: checkout cannot open this visit's chart, so the chart requirement holds until it is charted.
+    await sql("update public.appointments set practitioner_id = null where id = $1", [appointmentId]);
     await loginAsOwner(page, studio);
     await page.goto("/dashboard");
     await expect(page.locator(`#appointment-${appointmentId}`)).toBeVisible();
@@ -151,13 +157,56 @@ test.describe("the dashboard checkout dialog re-reads eligibility when it opens"
     await expect(stripe(page)).toBeEnabled({ timeout: 15_000 });
     await expect(stripe(page)).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("alertdialog")).not.toContainText(NEEDS_CHART);
-    await page.getByRole("alertdialog").getByRole("button", { name: "Finish visit and review card charge", exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: /^Finish visit and review card charge · \$\d+\.\d{2} [A-Z]{3}$/ }).click();
 
     const modal = page.getByRole("dialog");
     await expect(modal).toBeVisible();
     await expect(modal.locator('[data-testid="settlement-open-stripe"]')).toBeEnabled();
     await expect(modal.locator('[data-testid="settlement-open-stripe"]')).toHaveAttribute("aria-pressed", "true");
     await expect(modal).not.toContainText("Stripe is unavailable for this visit.");
+    expect(await attempts(studio.studioId)).toEqual([]);
+  });
+
+  test("HON-11: the owner's own uncharted visit with a saved card offers Stripe, preselected, and the review offers the card charge", async ({ page }) => {
+    const studio = await seedEligiblePaymentWithLogin({ appointmentStatus: "confirmed", bookedService: { name: "Fresh state service", priceCents: 12000 } });
+    const { appointmentId, sessionId } = studio;
+    await sql("update public.sessions set deleted_at = now() where id = $1", [sessionId]);
+    await loginAsOwner(page, studio);
+    await page.goto("/dashboard");
+    await expect(page.locator(`#appointment-${appointmentId}`)).toBeVisible();
+
+    await openCheckout(page, appointmentId);
+    await expect(stripe(page)).toBeEnabled();
+    await expect(stripe(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("alertdialog")).not.toContainText("treatment chart");
+    await page.getByRole("alertdialog").getByRole("button", { name: /^Finish visit and review card charge · \$\d+\.\d{2} [A-Z]{3}$/ }).click();
+
+    const modal = page.getByRole("dialog");
+    await expect(modal).toBeVisible();
+    await expect(modal.getByRole("button", { name: /checkout with stripe/i })).toBeVisible({ timeout: 30_000 });
+    await expect(modal).not.toContainText("Stripe is unavailable for this visit.");
+    expect(await attempts(studio.studioId)).toEqual([]);
+  });
+
+  // HON-11, the card case. The dialog is already open and the client has no saved card; the client saves one from their
+  // portal while the practitioner waits. This page is neither reloaded nor is the dialog reopened.
+  test("a card saved while the dialog stays open enables and preselects Stripe", async ({ page }) => {
+    const { studio, clientId, appointmentId } = await seedVisit({ card: false });
+    await chartElsewhere(studio.studioId, clientId, appointmentId);
+    await loginAsOwner(page, studio);
+    await page.goto("/dashboard");
+    await expect(page.locator(`#appointment-${appointmentId}`)).toBeVisible();
+
+    await openCheckoutSettled(page, appointmentId);
+    await expect(stripe(page)).toBeDisabled();
+    await expect(stripe(page)).toHaveAttribute("title", NO_CARD);
+    await expect(page.locator('[data-testid="settlement-open-paid_e_transfer"]')).toHaveAttribute("aria-pressed", "true");
+
+    await seedE2eActiveCardOnFile(studio, clientId);
+
+    await expect(stripe(page)).toBeEnabled({ timeout: 15_000 });
+    await expect(stripe(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("alertdialog")).not.toContainText(NO_CARD);
     expect(await attempts(studio.studioId)).toEqual([]);
   });
 });

@@ -648,8 +648,14 @@ test.describe("the studio's waitlist queue", () => {
     const personDetails = page.getByTestId("waitlist-entry-details").filter({ has: page.getByText("Queue Person", { exact: true }) });
     await expect(personDetails).not.toHaveAttribute("open", "");
     await personDetails.locator("> summary").click();
-    await expect(page.getByText(email, { exact: true })).toBeVisible();
-    await expect(page.getByText("416 555 0142")).toBeVisible();
+    // SCOPED TO THE ROW, NOT THE PAGE (HON-73). React can stream a row body as a
+    // hidden out-of-order segment (`<div hidden id="S:0">`) that is still in the
+    // DOM when the owner opens the row and the lazily hydrated body renders in
+    // place. A page-wide getByText then counts both copies -- the visible one and
+    // the hidden one -- and strict mode fails although the owner sees one email.
+    // Traces of push runs 46689735143 and 47458594328 show exactly that.
+    await expect(personDetails.getByText(email, { exact: true })).toBeVisible();
+    await expect(personDetails.getByText("416 555 0142")).toBeVisible();
 
     // The owner's invitation-to-booking summary: counts only, with its period stated, and what is not tracked said plainly. No invitation has
     // been sent in this studio, so the invitations are zero, whichever way the booked figures read (the database command may not be applied).
@@ -672,9 +678,10 @@ test.describe("the studio's waitlist queue", () => {
     // Removal is two-step: the confirm button is inside a closed <details>, so
     // it is present but NOT operable until the owner opens the disclosure. A
     // mis-tap on a phone cannot remove someone.
-    const confirm = page.getByRole("button", { name: /confirm removal/i });
+    // Scoped to the row for the same reason as the email above.
+    const confirm = personDetails.getByRole("button", { name: /confirm removal/i });
     await expect(confirm).toBeHidden();
-    await page.getByText("Remove", { exact: true }).click();
+    await personDetails.getByText("Remove", { exact: true }).click();
     await expect(confirm).toBeVisible();
     await confirm.click();
 

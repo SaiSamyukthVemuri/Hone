@@ -1,16 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { buildVisitSummary } from "@/lib/charting/visit-summary";
-
 const block = (area: string, deleted: string | null = null) => ({ deleted_at: deleted, primary_area: area, side: "center" });
 const pass = (zone: string, deleted: string | null = null) => ({ deleted_at: deleted, zone });
-
 const multi = (areas: Array<[string, string]>, deleted: string | null = null) => ({
   deleted_at: deleted,
-  primary_area: areas[0]?.[0] ?? null, // the legacy projection keeps ONLY the first area
+  primary_area: areas[0]?.[0] ?? null,
   side: null,
   structured_areas: areas.map(([area, laterality]) => ({ area, laterality })),
 });
-
 describe("electrolysis areas come from the saved child rows (structured_areas), not the legacy first-area field", () => {
   const sum = (blocks: unknown[]) =>
     buildVisitSummary({ modality: "electrolysis", blocks: blocks as never, laserEntries: [], nextSessionNote: null });
@@ -27,12 +24,12 @@ describe("electrolysis areas come from the saved child rows (structured_areas), 
     expect(s.areas.join("|")).toMatch(/Chin/);
     expect(s.areas.join("|")).toMatch(/Jawline/);
     expect(s.areas.filter((a) => /Jawline/.test(a))).toHaveLength(2);
-    expect(new Set(s.areas).size).toBe(4); // mixed laterality stays distinguishable
+    expect(new Set(s.areas).size).toBe(4);
   });
   it("a mix: a multi-area block, a legacy-only block and a deleted block", () => {
     const s = sum([
       multi([["Upper lip", "center"], ["Chin", "center"]]),
-      { deleted_at: null, primary_area: "Neck", side: "left" }, // no child rows: the legacy fallback
+      { deleted_at: null, primary_area: "Neck", side: "left" },
       multi([["Cheek", "left"]], "2026-11-18T10:00:00Z"),
     ]);
     expect(s.count).toBe(2);
@@ -47,7 +44,6 @@ describe("electrolysis areas come from the saved child rows (structured_areas), 
     expect(s).toMatchObject({ count: 0, areas: [] });
   });
 });
-
 describe("the This-visit summary follows the session's modality", () => {
   it("electrolysis: areas and settings blocks from the live blocks only", () => {
     const s = buildVisitSummary({
@@ -66,7 +62,7 @@ describe("the This-visit summary follows the session's modality", () => {
   it("laser: zones and passes from the live laser entries, NOT 'nothing saved' because no blocks load", () => {
     const s = buildVisitSummary({
       modality: "laser",
-      blocks: undefined, // blocks are loaded only for electrolysis
+      blocks: undefined,
       laserEntries: [pass("Legs"), pass("Legs"), pass("Underarms"), pass("Back", "2026-11-18T10:00:00Z")],
       nextSessionNote: "Come back in 6 weeks",
     });

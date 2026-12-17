@@ -10,11 +10,9 @@ import {
   type ModeBags,
   type PulseTouched,
 } from "@/lib/sessions/mode-bags";
-
 const NONE: PulseTouched = { count: false, delay: false };
 const BOTH: PulseTouched = { count: true, delay: true };
 const base = () => ({ mode: "thermo", areas: ["upper lip"], hairsTreated: "40", comments: "note", ...emptyReadings() });
-
 describe("switchMode: shared entries survive, each mode keeps its own readings", () => {
   it("keeps shared entries and parks the shown mode's readings", () => {
     const d = { ...base(), thermolysisIntensityPercent: "55", energyLevel: "12" };
@@ -63,7 +61,6 @@ describe("switchMode: shared entries survive, each mode keeps its own readings",
     expect(switchMode(st, "thermo")).toBe(st);
   });
 });
-
 describe("hidden bags", () => {
   const bags: ModeBags = {
     thermo: { readings: { ...emptyReadings(), energyLevel: "5" }, pulseTouched: NONE },
@@ -86,7 +83,6 @@ describe("hidden bags", () => {
     expect(hiddenBagsNotice(["thermo"])).not.toMatch(/\d/);
   });
 });
-
 describe("each pulse control is recorded only once ITS OWN control was touched, and only with a thermolysis group", () => {
   it("untouched: neither is recorded", () => {
     expect(pulseRecordable("thermo", NONE)).toEqual({ count: false, delay: false });
@@ -104,7 +100,6 @@ describe("each pulse control is recorded only once ITS OWN control was touched, 
     expect(bagHoldsValue({ readings: emptyReadings(), pulseTouched: { count: false, delay: true } })).toBe(true);
   });
 });
-
 describe("memory-only drafts (source guard)", () => {
   const strip = (t: string) => t.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
   const BAD = /localStorage|sessionStorage|indexedDB|document\.cookie|history\.(push|replace)State|beforeunload|console\.|sendBeacon|navigator\.|URLSearchParams|searchParams/;

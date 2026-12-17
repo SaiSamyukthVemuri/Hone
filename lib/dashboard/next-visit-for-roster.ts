@@ -13,7 +13,6 @@ export type NextRosterVisit = {
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 type ClientVisits = { id: string; visits: NextRosterVisit[] };
 
-// Compare instants even when two Postgres timestamps use different offsets or differ by less than a millisecond.
 function instant(value: string): string {
   const subMilliseconds = /\.\d{3}(\d{1,3})/.exec(value)?.[1] ?? "";
   return new Date(value).toISOString().slice(0, 23) + subMilliseconds.padEnd(3, "0") + "Z";
@@ -21,7 +20,6 @@ function instant(value: string): string {
 
 const PER_CLIENT = 8;
 
-/** First confirmed visit strictly after both the clock and the source appointment. Absence means no booking. */
 export async function getNextVisitsForRoster(
   supabase: Supabase,
   studioId: string,
@@ -63,8 +61,6 @@ export async function getNextVisitsForRoster(
         client.id,
         client.visits.map(visit => ({ visit, time: instant(visit.starts_at) })),
       ]));
-      // An exhausted list proves there is no next visit. A full list can hide a later source’s match.
-      // Retry those sources from their own earliest threshold, skipping intervening bookings in the database.
       pending = pending.filter(source => {
         const visits = candidates.get(source.clientId) ?? [];
         const match = visits.find(({ visit, time }) => visit.id !== source.id && time > source.after);

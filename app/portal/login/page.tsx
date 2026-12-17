@@ -10,23 +10,6 @@ import {
 } from "@/lib/booking/client-self-service-policy";
 import { PortalLoginForm } from "./LoginForm";
 
-// Public client portal login page. Renders the email form that
-// requests a magic link. If the visitor already has a live portal
-// session we send them straight to /portal so a stale login URL
-// does not interrupt them.
-//
-// Studio scoping (PR #126). When the URL carries ?studio=<slug>:
-//   * the page resolves the slug server-side via getStudioBySlug
-//   * the heading + body copy name that studio
-//   * a hidden `studio_slug` form field is included so the action
-//     runs the scoped client-lookup, not the global one
-// When the slug is missing or unknown, the page falls back to the
-// generic copy and the unscoped action path. We deliberately do
-// NOT render a different "this portal is not set up" surface for
-// an unknown slug here; that would reveal whether a particular
-// slug exists. The login action's invalid-slug branch returns the
-// same generic success the no-match branch returns, preserving
-// the no-enumeration stance.
 export default async function PortalLoginPage({
   searchParams,
 }: {
@@ -41,18 +24,9 @@ export default async function PortalLoginPage({
     redirect("/portal");
   }
   const studioName = studio?.name ?? null;
-  // HON-47. A resolved studio with client portal access off gets the explanation
-  // instead of a form that could only promise an email that will not come.
   const portalOff = studio != null && !clientSelfServicePolicyFromStudio(studio).portal;
-  // The hidden form value passes the slug through to the action even
-  // when the studio lookup did not resolve (the action does its own
-  // resolve + no-enumeration generic-success fallback). We only pass
-  // a slug when one was actually in the URL so the unscoped login
-  // path (no slug in URL) keeps using the global lookup.
   const studioSlugForForm = slug.length > 0 ? slug : null;
 
-  // A portal-off studio gets neither the sign-in heading nor the sign-in
-  // instructions (Codex P2 4407884608): the explanation below is the whole page.
   const heading = portalOff
     ? "Online access isn\u2019t available"
     : studioName

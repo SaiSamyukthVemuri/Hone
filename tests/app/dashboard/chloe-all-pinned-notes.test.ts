@@ -50,7 +50,7 @@ describe("A — every pinned note reaches the roster", () => {
   });
 
   it("keeps the amber Pinned semantic", () => {
-    expect(DASH).toMatch(/text-amber-800/);
+    expect(DASH).toMatch(/text-amber-900/);
     expect(DASH).toMatch(/Pinned/);
   });
 

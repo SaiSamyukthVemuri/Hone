@@ -112,46 +112,6 @@ describe("no attested outcome may present itself as verified money", () => {
     }
   });
 
-  it("EMERALD IS RESERVED. The settled branch of the cell renders neutral", () => {
-    void 0;
-    // The emerald branch is the paid/refunded one, which is Hone-verified.
-    const settledBranch = CELL.slice(CELL.indexOf("const settled = SETTLED_LABEL"));
-    expect(settledBranch).not.toMatch(/emerald/);
-    expect(settledBranch).toMatch(/bg-neutral-100/);
-    // And the verified branch still owns emerald.
-    expect(CELL).toMatch(/paymentState === "paid" \|\|/);
-    expect(CELL.slice(0, CELL.indexOf("const settled"))).toMatch(/emerald/);
-  });
-
-  it("the cell offers no Checkout once a visit is COLLECTED or WAIVED", () => {
-    // RESTATED, NOT RELAXED. This was "once a visit is settled", which held
-    // only while all five methods shared one branch. `still_owes` attests the
-    // visit is UNPAID: it is the one method absent from the SQL blocking set,
-    // the one prepareSessionPaymentChargeAction lets through, and the reason
-    // settlementIsOutranked exists. Withholding Checkout from it contradicted
-    // every layer beneath the view and left the debt collectable only from the
-    // session detail page.
-    //
-    // The invariant that actually matters is the one about MONEY ALREADY
-    // ACCOUNTED FOR: a visit paid in cash, by e-transfer, another way, or
-    // waived must never be asked to be charged again.
-    const settledBranch = CELL.slice(
-      CELL.indexOf("const settled = SETTLED_LABEL"),
-      CELL.indexOf('if (paymentState === "processing")'),
-    );
-    // The four collected/waived states return the bare badge...
-    expect(settledBranch).toMatch(
-      /if \(paymentState !== "settled_owing"\) return badge;/,
-    );
-    // ...and the ONLY entry point below that guard is the still-owing one.
-    const afterGuard = settledBranch.slice(
-      settledBranch.indexOf('if (paymentState !== "settled_owing") return badge;'),
-    );
-    expect([...afterGuard.matchAll(/<CheckoutButton/g)]).toHaveLength(1);
-    // Behavioural coverage of every state lives in
-    // tests/components/appointment-checkout-cell-render.test.ts.
-  });
-
   it("the controls say out loud that Hone did not verify this", () => {
     expect(CONTROLS).toContain("Hone does not collect or verify them.");
     expect(CONTROLS).toMatch(/not verified by Hone/);
@@ -287,12 +247,6 @@ describe("a missing treatment session blocks CARD charging, never settlement", (
 // P2 — a full refund releases the block; a partial one must not
 // ---------------------------------------------------------------------------
 describe("retained card money is measured in cents, not inferred from a status", () => {
-  it("the SQL requires refund_amount_cents to cover the whole charge", () => {
-    expect(MIGRATION).toMatch(
-      /a\.refund_status = 'succeeded'\s*\n\s*and coalesce\(a\.refund_amount_cents, 0\) >= a\.amount_cents/,
-    );
-  });
-
   it("the card gates on FULL refund, not on the presence of an attempt", () => {
     expect(CARD).toMatch(/const fullyRefunded =/);
     // R1 (Insurance F3): FULL is read through refundDisplayState (both refund columns agree AND nothing remains), which
@@ -322,17 +276,12 @@ describe("retained card money is measured in cents, not inferred from a status",
     expect(branch).not.toMatch(/refund_amount_cents|refundAmountCents|amount_cents/);
   });
 
-  it("full and partial refunds are DERIVED apart before the row renders", () => {
+  it("full and partial refunds are DERIVED apart before the row renders, through the payment card's refund rule", () => {
     const state = read("lib/billing/appointment-payment-state.ts");
-    expect(state).toMatch(/function isFullyRefunded/);
-    // The same law as the SQL and the payment card: status AND cents.
-    expect(state).toMatch(/if \(a\.refund_status !== "succeeded"\) return false;/);
-    expect(state).toMatch(/return refunded >= amount;/);
-    // An unknown amount is not full.
-    expect(state).toMatch(
-      /typeof amount !== "number" \|\| typeof refunded !== "number"/,
-    );
-    expect(state).toMatch(/isFullyRefunded\(a\) \? "refunded_full" : "refunded"/);
+    expect(state).toMatch(/import \{ refundDisplayState \} from "@\/lib\/billing\/refund-display-state";/);
+    expect(state).toMatch(/if \(a\.status === "succeeded"\) return appointmentRefundState\(a\);/);
+    expect(state).toMatch(/refund\.remainingRefundableCents === 0 \? "refunded_full" : "refunded"/);
+    expect(state).not.toMatch(/function isFullyRefunded/);
   });
 });
 
@@ -394,11 +343,6 @@ describe("recording a settlement advances the quick-checkout modal in place", ()
     expect(settledBranch).not.toMatch(/settlement-open-|settlement-confirm-/);
     expect(settledBranch).toMatch(/return \(/);
   });
-
-  it("the session detail page needs no hook and is left alone", () => {
-    const page = read("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx");
-    expect(page).not.toMatch(/onSettlementRecorded/);
-  });
 });
 
 
@@ -430,13 +374,13 @@ describe("full and partial refunds are different row states", () => {
     ).toBe("refunded");
   });
 
-  it("C · succeeded + refund with NULL amount -> refunded, failing closed", () => {
+  it("C · succeeded + refund with NULL amount -> Refund needs review, as on the payment card (never pending, never refunded)", () => {
     // Cannot prove the money went back, so it is not treated as if it had.
     expect(
       deriveAppointmentPaymentState(true, [
         attempt({ refund_status: "succeeded", refund_amount_cents: null }),
       ]),
-    ).toBe("refunded");
+    ).toBe("refund_needs_review");
   });
 
   it("D · succeeded + FULL refund -> refunded_full (replacement route)", () => {
@@ -447,12 +391,12 @@ describe("full and partial refunds are different row states", () => {
     ).toBe("refunded_full");
   });
 
-  it("an over-refund still counts as full", () => {
+  it("an over-refund is not a confirmed full refund (the database CHECK forbids it; the card asks for review)", () => {
     expect(
       deriveAppointmentPaymentState(true, [
         attempt({ refund_status: "succeeded", refund_amount_cents: 12500 }),
       ]),
-    ).toBe("refunded_full");
+    ).toBe("refund_needs_review");
   });
 
   it("a caller that omits the cents gets the closed answer, never the open one", () => {
@@ -462,7 +406,7 @@ describe("full and partial refunds are different row states", () => {
       deriveAppointmentPaymentState(true, [
         { status: "succeeded", refund_status: "succeeded" },
       ]),
-    ).toBe("refunded");
+    ).toBe("refund_needs_review");
   });
 
   it("both refund states still rank above pricing, so neither becomes 'free'", () => {

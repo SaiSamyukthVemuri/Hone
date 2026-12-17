@@ -1,17 +1,3 @@
-// SERVER. Reads the rows the calendar draws for one view, in the CALLER'S OWN session, and returns only their fingerprint.
-//
-// Studio and role RLS apply exactly as they do to the page, because this uses the same session client (never the admin
-// client) and the same predicates as the page's loaders in lib/booking/queries.ts:
-//   appointments        studio_id, starts_at in [start, end), paged by id (the page pages at 1000)
-//   timed blocks        studio_id, starts_at < end and ends_at > start
-//   break occurrences   studio_id, starts_at < end and ends_at > start, with the rule it belongs to
-//   blockouts           studio_id only (the page loads every blockout of the studio, not a range)
-// tests/lib/calendar/change-probe-read-parity.test.ts runs this and the page's loaders against a recording client and
-// requires the same filters, so the two cannot drift apart silently. Narrow columns only: no names, notes or contents.
-//
-// Cost per probe: 4 selects (the appointment select repeats only past 1000 rows). The caller pays the session and
-// membership reads on top of that, which the route's comments count.
-
 import { createClient } from "@/lib/supabase/server";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { calendarFingerprint } from "./change-fingerprint";
@@ -34,8 +20,6 @@ export async function readCalendarFingerprint(input: {
   const readAppointments = async () => {
     const rows: Array<{ id: string; updated_at: string | null }> = [];
     let afterId: string | null = null;
-    // Same semantics as the page loader (getAppointmentsForRange): keyset by id, continue until an EMPTY page (a lower
-    // server row cap can return a short page that is not the last), a repeated id refuses the whole read.
     const seen = new Set<string>();
     for (;;) {
       let query = supabase

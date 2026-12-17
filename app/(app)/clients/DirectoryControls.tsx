@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { spinnerClasses } from "@/components/ui/spinner";
@@ -17,8 +17,6 @@ import {
   type LastVisitFilter,
 } from "@/lib/clients/last-visit-filter";
 
-// The URL owns the displayed result set. Hydrated controls navigate without scrolling;
-// without JavaScript, Search submits the same named fields as a GET form.
 type View = "active" | "archived";
 
 export type DirectoryControlsState = {
@@ -32,6 +30,11 @@ export type DirectoryControlsState = {
 const FILTER_LABEL: Record<DirectoryFilter, string> = {
   intake_review: "Intake needs review",
   no_upcoming: "No upcoming appointment",
+};
+
+const FILTER_ICON: Record<DirectoryFilter, ReactNode> = {
+  intake_review: <path d="M13 3H5v18h14V9zM13 3v6h6M8 13h8M8 17h6" />,
+  no_upcoming: <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></>,
 };
 
 const SORT_LABEL: Record<DirectorySort, string> = {
@@ -58,15 +61,12 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
   const [sort, setSort] = useState<DirectorySort>(state.sort);
   const [lastVisit, setLastVisit] = useState<LastVisitFilter>(state.lastVisit);
 
-  // The URL is the source of truth: Back, Forward, Clear and a link that opens the
-  // directory with a state all arrive as new props, and the controls follow them.
   useEffect(() => setQ(state.q), [state.q, state.view]);
   const filtersKey = state.filters.join(",");
   useEffect(() => {
     setFilters(state.filters);
     setSort(state.sort);
     setLastVisit(state.lastVisit);
-    // filtersKey stands in for the array identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtersKey, state.sort, state.lastVisit, state.view]);
 
@@ -77,7 +77,6 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
   };
 
   const activeParts: string[] = [];
-  // The term itself is never repeated in text (Privacy S8): the input shows it.
   if (state.q) activeParts.push("search");
   for (const f of state.filters) activeParts.push(FILTER_LABEL[f]);
   if (state.lastVisit !== "any") activeParts.push(LAST_VISIT_FILTER_LABEL[state.lastVisit]);
@@ -123,9 +122,6 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
             autoComplete="off"
             className="min-h-11 min-w-0 flex-1 bg-transparent pr-3 text-base outline-hidden placeholder:text-neutral-500 pointer-fine:text-sm"
           />
-          {/* The visible half of the form's pending state (HON-109): any control in this form (search, sort, filter, last visit) starts the
-              same navigation, so one mark in the field says "working" for all of them. The live region is mounted always and only its text
-              changes, so it is announced. Out of flow: the field never changes size. */}
           {pending ? <span data-pending-mark="true" aria-hidden="true" className={cx("pointer-events-none absolute right-3 top-1/2 -translate-y-1/2", spinnerClasses("sm"))} /> : null}
           <span role="status" className="sr-only">{pending ? "Updating clients…" : ""}</span>
         </div>
@@ -167,6 +163,9 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
                 className="peer sr-only"
               />
               <span className={`${CONTROL} inline-flex items-center px-3 text-sm peer-checked:border-neutral-700 peer-checked:bg-neutral-100 peer-checked:font-semibold peer-checked:before:mr-1.5 peer-checked:before:content-['✓'] peer-focus-visible:ring-2 peer-focus-visible:ring-focus-ring peer-focus-visible:ring-offset-2 dark:peer-checked:border-neutral-300 dark:peer-checked:bg-neutral-800`}>
+                <svg aria-hidden="true" data-testid="directory-filter-icon" viewBox="0 0 24 24" className="mr-1.5 size-3.5 shrink-0 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]">
+                  {FILTER_ICON[value]}
+                </svg>
                 {FILTER_LABEL[value]}
               </span>
             </label>

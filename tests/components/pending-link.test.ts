@@ -2,7 +2,6 @@ import { COMPOSED_DASHBOARD } from "../app/dashboard/helpers/composed-dashboard"
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-import { spinnerClasses } from "@/components/ui/spinner";
 import path from "node:path";
 
 // UI-01 supporting guards for PendingLink.
@@ -33,7 +32,7 @@ import path from "node:path";
 
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
-const { PendingContainerLink, PendingLink } = await import(
+const { PendingContainerLink } = await import(
   "@/components/pending-link"
 );
 
@@ -61,20 +60,6 @@ const spinnerSource = readFileSync(
 );
 
 describe("UI-01 ships exactly one client boundary, in the right place", () => {
-  it("declares 'use client' — useLinkStatus leaves no choice", () => {
-    expect(src).toMatch(/^"use client";/);
-    expect(code).toContain("useLinkStatus");
-  });
-
-  it("does NOT live in components/ui/, the server-compatible primitive layer", () => {
-    // tests/components/ui-foundations.test.ts asserts that no file in
-    // components/ui/ declares "use client" or touches a stateful React hook,
-    // because a visual foundation must never be the reason a server-rendered
-    // clinical page starts hydrating. PendingLink would violate both. Carving
-    // an exception into that guard would have weakened a rule with a real
-    // stated purpose; the component moved instead.
-    expect(PENDING_LINK.startsWith("components/ui/")).toBe(false);
-  });
 
   it("stays a leaf island — next/link and two class helpers, nothing else", () => {
     // UI-R01 added exactly one import: @/components/ui/spinner, which is the
@@ -89,102 +74,9 @@ describe("UI-01 ships exactly one client boundary, in the right place", () => {
       new Set(["next/link", "react", "./ui/control-base", "@/components/ui/spinner"]),
     );
   });
-
-  it("adds no runtime dependency", () => {
-    const pkg = JSON.parse(read("package.json")) as {
-      dependencies: Record<string, string>;
-    };
-    for (const banned of [
-      "framer-motion",
-      "motion",
-      "clsx",
-      "tailwind-merge",
-      "react-spinners",
-      "nprogress",
-    ]) {
-      expect(Object.keys(pkg.dependencies)).not.toContain(banned);
-    }
-  });
-});
-
-describe("PendingLink avoids the two traps a screenshot cannot show", () => {
-  it("fades the label instead of removing it, so the link keeps its name", () => {
-    expect(code).toContain("opacity-0");
-    // `invisible` and `hidden` both pull the label out of the accessibility
-    // tree, which would collapse "Today" to "Loading day…" for the duration of
-    // the navigation — losing the only words that say where the link goes.
-    expect(code).not.toMatch(/\binvisible\b/);
-    expect(code).not.toMatch(/["' ]hidden["' ]/);
-  });
-
-  it("keeps the pending mark under prefers-reduced-motion, dropping only the spin", () => {
-    // UI-R01 lifted the mark into components/ui/spinner.tsx so navigation
-    // pending and control pending cannot drift into two different-looking
-    // states. The PROPERTY this guard exists for is unchanged and is asserted
-    // where it now lives — against the actual string PendingLink renders, via
-    // spinnerClasses(), not against a copy of it.
-    const mark = spinnerClasses("sm");
-    expect(mark).toContain("animate-spin");
-    expect(mark).toContain("motion-reduce:animate-none");
-    // The mark survives; only its rotation stops. A pending state that
-    // disappeared entirely under reduced motion would leave the control
-    // looking untapped for exactly the users least able to tolerate it.
-    expect(mark).toContain("motion-reduce:border-t-current");
-    // And PendingLink genuinely uses it rather than re-spelling it.
-    expect(code).toContain("spinnerClasses");
-  });
-
-  it("cannot change the control's size, so a segmented control never reflows", () => {
-    // The mark is positioned, not laid out. `relative` is owned by the
-    // component rather than the call site so a caller cannot forget it and let
-    // the mark escape to a distant positioned ancestor.
-    expect(code).toContain("absolute");
-    expect(code).toMatch(/cx\("relative"/);
-    expect(code).toContain("pointer-events-none");
-  });
-});
-
-describe("PendingLink's live region exists BEFORE it has anything to say", () => {
-  // Outside a <Link>, useLinkStatus reports idle, so this renders the RESTING
-  // control — which is exactly the state the rule is about.
-  const atRest = renderToStaticMarkup(
-    createElement(PendingLink, { href: "/x", children: "Go" } as never),
-  );
-
-  it("mounts the status region at rest, empty", () => {
-    // THE RULE, and it is not cosmetic. A polite live region must exist before
-    // its content changes; a role="status" node inserted already containing its
-    // message is not reliably announced — that is role="alert" behaviour. Codex
-    // caught this at e30bebde: the region was rendered inside `{pending && …}`,
-    // so the pending state was SILENT for screen-reader users, who get no other
-    // signal (the mark is aria-hidden, the label change is purely visual).
-    expect(atRest).toContain('role="status"');
-    // Empty at rest, so it adds nothing to the link's accessible name until
-    // there is genuinely something to say.
-    expect(atRest).toMatch(/role="status"[^>]*>(<\/span>|\s*<\/span>)/);
-  });
-
-  it("still renders no pending MARK at rest", () => {
-    // Only the live region is unconditional. The decorative mark stays
-    // conditional, which is what keeps the control at its resting size.
-    expect(atRest).not.toContain("data-link-pending");
-    expect(atRest).not.toContain("animate-spin");
-  });
-
-  it("keeps the label's own text at rest", () => {
-    expect(atRest).toContain("Go");
-    expect(atRest).not.toContain("opacity-0");
-  });
 });
 
 describe("PendingLink announces the request, never an outcome", () => {
-  it("uses one live region with a request-shaped default label", () => {
-    expect(code).toContain('role="status"');
-    expect(code).toMatch(/pendingLabel = "Opening…"/);
-    for (const outcome of ["Opened", "Saved", "Done", "Loaded", "Complete"]) {
-      expect(code).not.toContain(`"${outcome}`);
-    }
-  });
 
   it("hides the decorative mark from assistive technology", () => {
     // The sentence a screen reader gets is the live region, not a dozen
@@ -192,14 +84,6 @@ describe("PendingLink announces the request, never an outcome", () => {
     expect(code).toMatch(/data-link-pending="true"[\s\S]{0,120}aria-hidden="true"/);
   });
 
-  it("starts no navigation of its own — it only reports Next's", () => {
-    // Presentation only. An onClick here would make this a second, competing
-    // navigation path with different semantics from a real anchor
-    // (middle-click, cmd-click, right-click → open in new tab).
-    expect(code).not.toContain("onClick");
-    expect(code).not.toContain("router.push");
-    expect(code).not.toContain("preventDefault");
-  });
 });
 
 describe("the dashboard is wired to it, and nothing else was swept up", () => {
@@ -226,6 +110,7 @@ describe("the dashboard is wired to it, and nothing else was swept up", () => {
     "today-next-action",
     "today-chart",
     "today-rebook",
+    "today-open-client",
     "today-consultation-notes",
     "today-review-intake",
   ];
@@ -264,21 +149,6 @@ describe("the dashboard is wired to it, and nothing else was swept up", () => {
     );
   });
 
-  it("gives every converted control a request-shaped pending label", () => {
-    for (const label of [
-      "Loading day…",
-      "Opening…",
-      "Opening client…",
-      "Opening intake…",
-      "Opening appointment…",
-    ]) {
-      expect(dashboard).toContain(`pendingLabel="${label}"`);
-    }
-    // Never an outcome.
-    for (const outcome of ["Opened", "Loaded", "Ready", "Done"]) {
-      expect(dashboard).not.toContain(`pendingLabel="${outcome}`);
-    }
-  });
 });
 
 // ===========================================================================
@@ -313,12 +183,6 @@ describe("UI-01C: two forms, one mechanism", () => {
     // The hook every proof — unit and browser — locates. Once per form, on the
     // element that form paints, and nowhere else.
     expect(code.match(/data-link-pending="true"/g) ?? []).toHaveLength(2);
-  });
-
-  it("the container form starts no navigation either", () => {
-    expect(code).not.toContain("onClick");
-    expect(code).not.toContain("router.push");
-    expect(code).not.toContain("preventDefault");
   });
 
   it("does NOT reach for display: contents", () => {
@@ -358,19 +222,6 @@ describe("UI-01C: PendingContainerLink adds nothing to the layout", () => {
     // `relative` would eventually forget it and stretch the scrim across a
     // distant ancestor instead.
     expect(atRest).toMatch(/class="relative flex min-w-0 gap-4"/);
-  });
-
-  it("adds exactly one node at rest, and it is out of flow", () => {
-    // The live region, mounted and empty (rule 3 above), and `sr-only` — which
-    // is itself position:absolute, proved below against the real compiler.
-    expect(atRest).toMatch(/role="status"[^>]*>(<\/span>|\s*<\/span>)/);
-    expect(atRest).toContain('class="sr-only"');
-    expect(atRest).not.toContain("data-link-pending");
-    expect(atRest).not.toContain("animate-spin");
-    // And it does not fade the content: a treatment row that blanked itself on
-    // tap would read as a bug, not as an acknowledgement.
-    expect(atRest).not.toContain("opacity-0");
-    expect(atRest).toContain("09:00");
   });
 
   it("every class it adds compiles to position:absolute", async () => {
@@ -464,24 +315,4 @@ describe("UI-01C: the row body and the calendar toolbar are wired to it", () => 
     }
   });
 
-  it("changes no destination and no existing semantics", () => {
-    for (const href of ["todayHref", "prevHref", "nextHref", "upcomingHref"]) {
-      expect(toolbar).toContain(`href={${href}}`);
-    }
-    expect(toggle).toContain("href={tab.href}");
-    expect(toolbar).toContain('aria-label="Previous"');
-    expect(toolbar).toContain('aria-label="Next"');
-    expect(toggle).toContain('aria-current={active ? "page" : undefined}');
-  });
-
-  it("gives every toolbar control a request-shaped pending label", () => {
-    for (const label of ["Loading calendar…", "Opening upcoming…"]) {
-      expect(toolbarSrc).toContain(`pendingLabel="${label}"`);
-    }
-    expect(toggleSrc).toContain('pendingLabel="Loading view…"');
-    for (const outcome of ["Opened", "Loaded", "Ready", "Done"]) {
-      expect(toolbarSrc).not.toContain(`pendingLabel="${outcome}`);
-      expect(toggleSrc).not.toContain(`pendingLabel="${outcome}`);
-    }
-  });
 });

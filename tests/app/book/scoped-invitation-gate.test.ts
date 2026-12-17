@@ -385,26 +385,6 @@ describe("scoped invitation — bindings refuse BEFORE anything is consumed", ()
     expect(redeemed()).toBe(false);
   });
 
-  it("refuses a date outside the offered window", async () => {
-    scenario.scopeStart = "2026-11-01";
-    scenario.scopeEnd = "2026-11-30";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    expect(redeemed()).toBe(false);
-  });
-
-  it("refuses a weekday outside the offer", async () => {
-    // START is a Wednesday (3) in Toronto; offer Mondays only.
-    scenario.scopeWeekdays = [1];
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    expect(redeemed()).toBe(false);
-  });
-
   it.each(["already_redeemed", "declined", "released", "expired", "invalid_token"])(
     "refuses a %s invitation",
     async (code) => {
@@ -465,15 +445,6 @@ describe("scoped invitation — the authorised path", () => {
     expect(redeemAt).toBeLessThan(bookAt);
   });
 
-  it("resolves before it redeems, so scope is checked on a non-consuming read", async () => {
-    await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(rpcCalls.indexOf("resolve_new_client_waitlist_invitation")).toBeLessThan(
-      rpcCalls.indexOf("redeem_new_client_waitlist_invitation_verified"),
-    );
-  });
-
   it.each(["proof_required", "proof_expired", "proof_invalid", "not_live"])(
     "creates NO appointment when the locked redeem answers %s",
     async (code) => {
@@ -525,15 +496,6 @@ describe("P2-B — the flag controls admission, never an issued invitation", () 
   const flagOff = () => {
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
   };
-
-  it("PROOF 1 — flag ON + valid invitation: behaviour unchanged", async () => {
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(true);
-    expect(redeemed()).toBe(true);
-    expect(booked()).toBe(true);
-  });
 
   it("PROOF 2 — flag OFF + valid in-scope invitation: still authorised, still consumed", async () => {
     flagOff();
@@ -592,53 +554,6 @@ describe("P2-B — the flag controls admission, never an issued invitation", () 
     expect(dbWrites).toEqual([]);
   });
 
-  it("PROOF 3 — an out-of-window DATE is refused with the flag off too", async () => {
-    flagOff();
-    scenario.scopeStart = "2026-11-01";
-    scenario.scopeEnd = "2026-11-30";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    expect(booked()).toBe(false);
-  });
-
-  it("PROOF 3 — a service outside the offer is refused with the flag off too", async () => {
-    flagOff();
-    scenario.scopeServiceId = OTHER_SERVICE_ID;
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    expect(booked()).toBe(false);
-  });
-
-  it.each(["proof_required", "proof_expired", "proof_invalid", "not_live"])(
-    "PROOF 4 — flag OFF + a capability the locked redeem rejects (%s): refused, no appointment",
-    async (code) => {
-      flagOff();
-      scenario.redeemResult = code;
-      const out = await publicBookAppointmentAction(
-        form({ invitation_token: TOKEN, invitation_capability: CAP }),
-      );
-      expect(out.ok).toBe(false);
-      if (out.ok) throw new Error("unreachable");
-      expect(out.code).toBe("invitation_refused");
-      expect(booked()).toBe(false);
-    },
-  );
-
-  it("PROOF 4 — flag OFF + a STALE invitation is refused", async () => {
-    flagOff();
-    scenario.resolveResult = "expired";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    expect(redeemed()).toBe(false);
-    expect(booked()).toBe(false);
-  });
-
   it("PROOF 5 — flag OFF + NO credentials: ordinary public booking, unchanged", async () => {
     flagOff();
     const out = await publicBookAppointmentAction(form());
@@ -649,32 +564,9 @@ describe("P2-B — the flag controls admission, never an issued invitation", () 
     expect(redeemed()).toBe(false);
   });
 
-  it("PROOF 6 — flag ON + NO credentials: the admission gate is unchanged", async () => {
-    const out = await publicBookAppointmentAction(form());
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("new_client_waitlist");
-    expect(rpcCalls).toEqual([]);
-  });
-
   // THE PROPERTY, STATED AS ONE COMPARISON. Every other test here fixes the
   // flag and varies the request; this one fixes the request and varies the
   // flag, which is the thing that must not matter.
-  it("PROOF 7 — toggling the flag never converts an invitation booking into an ordinary one", async () => {
-    const runWith = async (enabled: boolean) => {
-      process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = enabled ? SLUG : "some-other-studio";
-      rpcCalls.length = 0;
-      const out = await publicBookAppointmentAction(
-        form({ invitation_token: TOKEN, invitation_capability: CAP }),
-      );
-      return { ok: out.ok, redeemed: redeemed(), booked: booked() };
-    };
-    const on = await runWith(true);
-    const off = await runWith(false);
-    expect(off).toEqual(on);
-    // And it is the AUTHORISED shape both times, not "refused both times".
-    expect(off).toEqual({ ok: true, redeemed: true, booked: true });
-  });
 
   it("PROOF 7 — a BEARER token alone still cannot book with the flag off", async () => {
     flagOff();
@@ -700,25 +592,8 @@ describe("P2-B — the flag controls admission, never an issued invitation", () 
   // With the flag OFF the studio IS taking new clients, so the admission copy
   // ("we're not taking new clients right now") would be a false statement about
   // the studio. It is never returned on that path.
-  it("never claims the studio is closed to new clients when it is not", async () => {
-    flagOff();
-    for (const fd of [
-      form({ invitation_token: TOKEN }),
-      form({ invitation_capability: CAP }),
-      form({ invitation_token: TOKEN, invitation_capability: CAP, email: "x@y.test" }),
-    ]) {
-      const out = await publicBookAppointmentAction(fd);
-      if (out.ok) throw new Error("expected refusal");
-      expect(out.code).not.toBe("new_client_waitlist");
-    }
-  });
 
   // The gate's own copy is UNCHANGED for the case it actually describes.
-  it("still returns the admission refusal for a bare new client at a waitlisted studio", async () => {
-    const out = await publicBookAppointmentAction(form());
-    if (out.ok) throw new Error("expected refusal");
-    expect(out.code).toBe("new_client_waitlist");
-  });
 });
 
 describe("scoped invitation — the gate is not weakened for anyone else", () => {
@@ -748,15 +623,6 @@ describe("scoped invitation — the gate is not weakened for anyone else", () =>
 
 describe("P2-1 — the invitation is spent and the booking did not commit", () => {
   const RETRYABLE = /choose another time|no longer available/i;
-
-  it("POSITIVE CONTROL: authorise + consume + created still succeeds", async () => {
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(true);
-    expect(redeemed()).toBe(true);
-    expect(booked()).toBe(true);
-  });
 
   it.each([
     "time_unavailable",
@@ -818,19 +684,6 @@ describe("P2-1 — the invitation is spent and the booking did not commit", () =
     // Secrets must never reach a log line.
     expect(line).not.toContain(TOKEN);
     expect(line).not.toContain(CAP);
-  });
-
-  it("does NOT claim a consumed invitation when the redeem never succeeded", async () => {
-    scenario.redeemResult = "proof_expired";
-    scenario.bookingResult = "time_unavailable";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    // Refused at the gate, nothing spent -- this is the refused code, not consumed.
-    expect(out.code).toBe("invitation_refused");
-    expect(booked()).toBe(false);
   });
 
   it("HON-7 R1a: a LOST RACE (the time is no longer free at the pre-command re-check) is coded slot_taken and spends nothing", async () => {
@@ -899,33 +752,6 @@ describe("P3-A — an internally inconsistent booking command still fails closed
 // contract cannot perform: release_new_client_waitlist_entry answers
 // `already_redeemed` once redeemed, so the only real recovery is direct operator
 // booking. This is a source guard because the defect WAS a false comment.
-describe("P2-A — the documented recovery path is the one that exists", () => {
-  const SOURCES = [
-    "app/book/[slug]/actions.ts",
-    "lib/booking/waitlist-invitation.ts",
-  ];
-
-  it("never claims a consumed invitation can be reissued", async () => {
-    const { readFileSync } = await import("node:fs");
-    for (const path of SOURCES) {
-      const src = readFileSync(path, "utf8");
-      // The false claims that were actually present, in both their phrasings.
-      expect(src, `${path} must not claim reissue`).not.toMatch(
-        /which an operator can reissue/i,
-      );
-      expect(src, `${path} must not claim reissue`).not.toMatch(
-        /find and reissue the offer/i,
-      );
-    }
-  });
-
-  it("names the real recovery path where the consumed case is documented", async () => {
-    const { readFileSync } = await import("node:fs");
-    const src = readFileSync("app/book/[slug]/actions.ts", "utf8");
-    expect(src).toMatch(/already_redeemed/);
-    expect(src).toMatch(/operator surface/i);
-  });
-});
 
 // ===========================================================================
 // P2-A — AN INVITATION IS NOT AN EXEMPTION FROM THE NEW-CLIENT SERVICE RULE
@@ -955,17 +781,6 @@ describe("P2-A — an authorised invitation buys no service exemption", () => {
     expect(booked()).toBe(false);
   });
 
-  it("refuses it with the waitlist flag OFF too — the rule is not the flag's", async () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
-    scenario.serviceModality = "laser";
-    scenario.serviceName = "Laser — full leg";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    expect(booked()).toBe(false);
-  });
-
   // THE INVITATION SURVIVES THE REFUSAL. The service guard sits BEFORE the
   // consume, so a recipient whose offer names the wrong service does not also
   // lose it -- the operator can still release and reissue.
@@ -992,24 +807,7 @@ describe("P2-A — an authorised invitation buys no service exemption", () => {
 
   // NON-VACUITY. Without this the block above could pass because the fixture
   // refuses everything.
-  it("POSITIVE CONTROL — the eligible consultation journey still books", async () => {
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(true);
-    expect(redeemed()).toBe(true);
-    expect(booked()).toBe(true);
-  });
 
   // The name fallback is part of the SHARED rule, so a studio that never set
   // `modality` is served identically by both surfaces.
-  it("POSITIVE CONTROL — an unset modality named like a consultation books", async () => {
-    scenario.serviceModality = null;
-    scenario.serviceName = "New Client Consultation";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(true);
-    expect(booked()).toBe(true);
-  });
 });

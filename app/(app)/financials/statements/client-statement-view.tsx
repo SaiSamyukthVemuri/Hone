@@ -20,7 +20,7 @@ import {
   FEE_ITEM_STATE_LABEL,
   FINDER_TOO_MANY,
   STATEMENT_READ_UNAVAILABLE,
-  VISIT_STATE_LABEL,
+  visitStateLabel,
   balanceText,
   clientStatementHref,
   clientsListHref,
@@ -52,28 +52,22 @@ export type ClientStatementViewProps = {
   notice: string | null;
   offDocumentWithMoney: number;
   format: (cents: number) => string;
-  /** The Studio / Clients tabs, drawn above the statement as on the other statements screens. */
   tabs?: ReactNode;
-  /** The data behind "Find a client"; absent draws no box. */
   finder?: ClientsViewProps["finder"];
-  /** The studio's name, shown under the total beside the visit count (as the approved design). Absent draws only the count. */
   studioName?: string | null;
+  receipts?: ReactNode;
 };
 
-// The pill's words come from VISIT_STATE_LABEL, unchanged; only the paid state is drawn green, the others in the Studio tab's neutral tan.
 const TAG = "inline-block rounded-[20px] px-[9px] py-0.5 text-xs max-[540px]:px-[5px] max-[540px]:text-[11px]";
-// date | visit | payment | collected | toggle: the Studio tab's row shape, narrower because the client is already known.
 const LINE_GRID = "grid grid-cols-[58px_minmax(0,1fr)_minmax(0,92px)_60px_24px] items-center gap-1.5 px-2 py-3 text-xs min-[781px]:grid-cols-[110px_minmax(145px,1.4fr)_minmax(140px,1.1fr)_105px_26px] min-[781px]:gap-3 min-[781px]:px-[18px] min-[781px]:py-[14px] min-[781px]:text-sm";
 const PRIMARY = cx("inline-flex items-center rounded-lg border border-accent bg-accent px-3 text-sm font-medium text-on-accent hover:border-accent-hover hover:bg-accent-hover", CONTROL_MIN_TOUCH, FOCUS_RING);
 const ACTION = cx("inline-flex items-center rounded-lg border border-line-strong bg-surface px-3 text-sm font-medium text-fg hover:bg-surface-sunken", CONTROL_MIN_TOUCH, FOCUS_RING);
 
-/** "Nov 19" within one month; "Nov 19, 2026" across the full history (the year is needed there). */
 function dateText(localDate: string, view: ClientView): string {
   const full = formatLocalDate(localDate);
   return view === "month" ? full.replace(/,\s*\d{4}$/, "") : full;
 }
 
-/** One visit: the Studio tab's row (date over time, service and minutes, the unchanged status words with the method beneath, collected, "+"), with everything else in the expander. */
 function VisitRow({ v, view, format }: { v: DocumentVisit; view: ClientView; format: (c: number) => string }) {
   const lines = moneyLineTexts(v, format);
   const collected = visitCollectedCents(v.lines);
@@ -90,11 +84,11 @@ function VisitRow({ v, view, format }: { v: DocumentVisit; view: ClientView; for
           {v.serviceName && v.scheduledMinutes ? <small className="ml-1 text-xs text-fg-muted">· {v.scheduledMinutes} min</small> : null}
         </span>
         <span>
-          <span className={cx(TAG, PILL_TONE[documentVisitTone(v.state)])}>{VISIT_STATE_LABEL[v.state]}</span>
+          <span className={cx(TAG, PILL_TONE[documentVisitTone(v.state)])}>{visitStateLabel(v.state, collected)}</span>
           {methods.map((l, i) => <span key={i} className="block text-xs text-fg-muted">{(SHORT_METHOD_LABEL as Record<string, string | undefined>)[l.kind] ?? l.kind}</span>)}
         </span>
         <span className="text-right font-medium tabular-nums text-fg max-[780px]:text-[13px]">
-          {collected === null ? <><span aria-hidden="true">—</span><span className="sr-only">No amount</span></> : splitCurrency(format(collected)).amount}
+          {collected === null ? <><span aria-hidden="true">N/A</span><span className="sr-only">No amount</span></> : splitCurrency(format(collected)).amount}
         </span>
         <span aria-hidden="true" className="inline-flex size-[26px] items-center justify-center rounded-lg border border-line-strong bg-white text-fg group-open:bg-surface-sunken">
           <span className="group-open:hidden">+</span>
@@ -114,17 +108,15 @@ function VisitRow({ v, view, format }: { v: DocumentVisit; view: ClientView; for
   );
 }
 
-export function ClientStatementView({ document: doc, month, monthLabel, maxMonth, view, notice, offDocumentWithMoney, format, tabs, finder, studioName }: ClientStatementViewProps) {
+export function ClientStatementView({ document: doc, month, monthLabel, maxMonth, view, notice, offDocumentWithMoney, format, tabs, finder, studioName, receipts }: ClientStatementViewProps) {
   const balance = balanceText(doc.balanceDue, format);
   const off = offDocumentMoneyNotice(offDocumentWithMoney);
   const byId = new Map(doc.visits.map((v) => [v.appointmentId, v]));
   const awaitingLines = doc.awaiting.map((a) => byId.get(a.appointmentId)).filter((v): v is DocumentVisit => v !== undefined).map((v) => ({ id: v.appointmentId, text: awaitingVisitLine(v, format) }));
   const clientId = doc.client.id;
-  const { name: clientName } = doc.client; // the document model's resolved display name, read once
+  const { name: clientName } = doc.client;
   const methods = methodBreakdown(doc);
-  // Latest first, as the approved design draws it. A DISPLAY order only: the document, its totals, the CSV and the print page keep their own order.
   const visits = [...doc.visits].sort(latestFirst);
-  // Collected / Refunded / Net come from the ONE helper checkout and the visit page use (lib/billing/visit-money.ts).
   const money = statementMoneySummary(doc.totals, partialRefundedCents(doc), doc.awaiting.length, refundPendingCents(doc));
   const total = splitCurrency(format(money.collectedCents));
   const scope = scopeHeading(doc, monthLabel);
@@ -168,7 +160,6 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
         <div>
           <p className="font-semibold text-fg">{clientName}</p>
           <p className="text-fg-muted">{scope} · {MONEY_LABELS.collected}</p>
-          {/* The figure is shown large for scanning; the verified sentence below carries the same number and is what a screen reader reads. */}
           <p aria-hidden="true" data-testid="statement-money-collected" className="mt-1 text-[clamp(34px,5vw,54px)] font-semibold leading-[1.15] tracking-[-2.8px] tabular-nums text-fg max-[540px]:text-[38px]">
             {total.amount}
             {total.unit ? <small className="ml-2 text-base font-normal tracking-normal text-fg-muted">{total.unit}</small> : null}
@@ -225,6 +216,8 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
         </div>
       </details>
 
+      {receipts}
+
       <section aria-labelledby="cs-visits" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -232,7 +225,6 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
             <p className="text-sm text-fg-muted">{scope} · Latest first</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {/* Plain links: the CSV is a file download, the print page is a printable view. Neither writes, charges or messages anyone. */}
             <a href={statementExportHref(clientId, month, view)} className={ACTION}>Export CSV</a>
             <PendingLink href={statementPrintHref(clientId, month, view)} className={PRIMARY}>Print / Save as PDF</PendingLink>
           </div>

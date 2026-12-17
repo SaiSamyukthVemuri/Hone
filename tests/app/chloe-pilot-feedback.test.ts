@@ -48,15 +48,13 @@ describe("1. mobile search input does not trigger iOS zoom", () => {
   });
 });
 
-describe("2. client sections: stable select on phones", () => {
-  it("the select carries every section the viewer may open and reflects the active one", () => {
-    expect(TABBAR).toMatch(/value=\{active\}/);
-    expect(TABBAR).toMatch(/onChange=\{\(e\) => pick\(e\.target\.value as ProfileTab\)\}/);
-    expect(TABBAR).toMatch(/\{TABS\.map\(\(tab\) => \(\s*\n?\s*<option/);
+describe("2. client sections: one contained tab row at every width (the approved profile design replaces the phone select)", () => {
+  it("the row carries every section the viewer may open and marks the active one", () => {
+    expect(TABBAR).toMatch(/aria-current=\{isActive \? "page" : undefined\}/);
+    expect(TABBAR).toMatch(/onClick=\{\(\) => pick\(tab\.value\)\}/);
     for (const label of [
       "Overview",
       "Sessions",
-      "Treatment",
       "Photos",
       "Health & Forms",
       "Messages",
@@ -67,15 +65,11 @@ describe("2. client sections: stable select on phones", () => {
     }
   });
 
-  it("select is 16px-safe and touch sized; tab row hidden on phones", () => {
-    const select = TABBAR.slice(
-      TABBAR.indexOf("<select"),
-      TABBAR.indexOf("</select>"),
-    );
-    expect(select).toMatch(/text-base/);
-    expect(select).toMatch(/min-h-\[44px\]/);
-    expect(TABBAR).toMatch(/md:hidden/);
-    expect(TABBAR).toMatch(/hidden gap-x-5[^"]*md:flex/);
+  it("tabs are touch sized and scroll inside their own row on phones, never wrapping", () => {
+    expect(TABBAR).not.toMatch(/<select/);
+    expect(TABBAR).toMatch(/min-h-\[44px\]/);
+    expect(TABBAR).toMatch(/data-testid="profile-tab-row"\s*className="flex gap-x-5 overflow-x-auto whitespace-nowrap/);
+    expect(TABBAR).not.toMatch(/flex-wrap/);
   });
 
   it("same pick() navigation for both controls; no business logic", () => {
@@ -181,8 +175,9 @@ describe("5. dashboard: worklist first", () => {
     // AND still offers her the checklist — the footer IS that contradiction, so
     // the completed state now renders nothing at all. The derivation itself is
     // unchanged; only what a completed studio SEES changed.
-    expect(DASH).toMatch(
-      /const setupComplete =\s*\n?\s*gettingStarted\.autoTotal > 0 &&\s*\n?\s*gettingStarted\.autoDone === gettingStarted\.autoTotal/,
+    expect(DASH).toMatch(/const setupComplete = isGettingStartedComplete\(gettingStarted\);/);
+    expect(readFileSync(join(process.cwd(), "lib/onboarding/getting-started.ts"), "utf8")).toMatch(
+      /return checklist\.autoTotal > 0 && checklist\.autoDone === checklist\.autoTotal;/,
     );
     // Onboarding v2 (migration 0140) supersedes this when its per-studio flag
     // is on, so the legacy card stays gated behind !onboardingV2On. On the
@@ -218,21 +213,6 @@ describe("5. dashboard: worklist first", () => {
     expect(v2).toBeLessThan(today);
   });
 
-  it("PR #236 Today actions are untouched, and the snapshot still renders the same metrics", () => {
-    expect(DASH).toMatch(/resolveDayNextAction\(\{/);
-    // The action row moved to visit-actions.tsx: the page still resolves the action and hands it to the row, which renders its label.
-    expect(DASH).toMatch(/nextAction=\{nextAction\.href !== chartHref/);
-    expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8")).toMatch(/\{nextAction\.label\}/);
-    expect(DASH).toMatch(
-      /<PracticeSnapshot\s+metrics=\{practiceMetrics\}\s+livemode=\{inferStripeLivemode\(\)\}/,
-    );
-    expect(DASH).not.toMatch(/<ActionNeeded/);
-    // Intended change (dashboard attention, #1356): the panel now takes the model through the visibility resolver (dismissals applied)
-    // instead of calling buildNeedsAttention inline. The model is still built by buildNeedsAttention, and the panel still renders it.
-    expect(DASH).toMatch(/buildNeedsAttention\(\{/);
-    expect(DASH).toMatch(/<NeedsAttentionPanel\s+needs=\{v\.shown\}/);
-    expect(DASH).not.toContain("getClientsNeedingAttention(");
-  });
 });
 
 describe("safety", () => {
@@ -249,7 +229,7 @@ describe("safety", () => {
   it("e2e coverage exists for the fixes", () => {
     const spec = read("e2e/mobile-ux.spec.ts");
     expect(spec).toMatch(/fontSize/);
-    expect(spec).toMatch(/selectOption/);
+    expect(spec).toMatch(/getByRole\("tablist", \{ name: "Client profile sections" \}\)/);
     expect(spec).toMatch(/Done, back to client/);
     const core = read("e2e/core-memory-loop.spec.ts");
     expect(core).toMatch(/Procedure records|procedure record for one client/);

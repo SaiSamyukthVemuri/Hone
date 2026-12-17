@@ -24,15 +24,9 @@ import {
 } from "@/lib/sms/templates";
 import { SMS_JOIN_CONSENT_TEXT_VERSION, SMS_OPERATIONAL_CONSENT_TEXT_VERSION } from "@/lib/waitlist/prospect-sms-consent";
 
-// PUBLIC, no login. The evidence of how a person opts in to Hone appointment texts, for carriers and reviewers.
-// EVERYTHING HERE COMES FROM THE SAME CODE THE PRODUCT RUNS: the checkbox is the real component (disabled, with a synthetic studio
-// name), the disclosure and the HELP reply is the constant the inbound route sends (STOP gets no Hone reply: the carrier's is the only one), and the sample messages are built by the
-// real template functions from synthetic inputs. No real studio, client, phone number or link appears.
-
 export const metadata: Metadata = marketingMetadata("/sms-consent");
 
 const SYNTHETIC_STUDIO = "Example Studio";
-// 2030-06-04 is a Tuesday; the moment is synthetic.
 const SYNTHETIC_START = new Date("2030-06-04T18:30:00Z");
 const TZ = "America/Toronto";
 const EXAMPLE_LINK = "https://hone.care/example";

@@ -27,106 +27,8 @@ import {
 import { WALKTHROUGH, ANALYTICS_EVENTS } from "@/lib/marketing/content";
 import { marketingMetadata } from "@/lib/marketing/metadata";
 
-// Feature: /features/charting-records. Intent: electrolysis charting / treatment
-// records. All LIVE. "Print/export" = print-friendly views + the CSV data export
-// (there is no PDF file export of charting, do not imply one).
-//
-// TRUTH-01A: this comment used to say "full studio data export" and the page
-// body said "full studio history". Both overstated a named-subset export whose
-// contents are declared in lib/export/resource-registry.ts. Charting reaches the
-// export as electrolysis_entries.csv and laser_entries.csv; the session BLOCK
-// that groups them has no file of its own yet, so do not imply the charting
-// record leaves whole.
-//
-// MKT-02E. Structure and copy follow marketing copy deck v2.2 section 5.
-//
-// THE EDIT-HISTORY SECTION IS NEITHER THE DECK'S NOR THE REGISTER'S SENTENCE,
-// AND THE SECOND HALF OF THAT IS A REGISTER DEFECT WORTH REPORTING.
-//
-// The deck heads it "Corrections are recorded, not written over". Truth-register
-// standing rule 7 (clinical-record rule, 2026-07-29) forbids marketing a
-// *correction / amendment workflow* — signed / finalized clinical records are
-// RETIRED and permanently rejected — and offers its own replacement wording:
-// "treatment records stay editable, and every change is attributed and
-// time-stamped."
-//
-// THAT REPLACEMENT DOES NOT HOLD FOR THE FIELDS THIS PAGE IS ABOUT. Checked in
-// the schema, not taken from the register. `update_session_block_with_areas` is
-// last defined in 0156_conditional_numbing_notes.sql:102-169 (0155 and 0129
-// before it; 0166 only calls it) and it UPDATEs the block in place, then DELETEs
-// and reinserts its areas, writing no `session_audit` row at all. Exactly two
-// live writers put rows in that table: `edit_session_started_at` (0167:425,
-// field `started_at`) and `soft_delete_session_area` (0123:116, field
-// `area_removed`). A third, in retired `finalize_session` (0119:603), is dead —
-// 0159 revoked EXECUTE from every runtime role. So changing mode, energy,
-// frequency, probe, lot, tolerance, reaction or the treated-area set retains
-// nothing of the previous value, and a general "every change is attributed and
-// time-stamped" on a page that lists exactly those fields would be read as an
-// audit trail that does not exist.
-//
-// The register row is the sharper defect, and it is not this page's to fix.
-// §2 (Charting & Records) line 113, "Correcting a charting mistake", is classed
-// LIVE_FOR_ALL_ONBOARDED / MARKET with the phrasing "records stay editable, and
-// every change is captured in the session edit history". Correcting a mis-charted
-// session means changing those same fields, which is precisely what
-// `session_audit` does not capture. (Its neighbour at line 105, "Session edit
-// history — see who changed a session and when", stays true for the two events
-// above; it is the generalisation to *every* change that is not.) No other
-// marketing surface carries either sentence today — the homepage does not — so
-// this page is the only copy affected, and the register row should be corrected
-// at source before the next page inherits it.
-//
-// What IS true is what this section now says, and rule 7 preserves all of it:
-// `client_clinical_notes` (0126) is append-only with in-place UPDATE blocked by
-// trigger, so a correction is a new revision via `supersedes_note_id`; and
-// migration 0086 keeps the sterile-item and disinfectant record-keeping trail.
-// (Named by migration rather than by table: tests/app/records/audit-trail.test.ts
-// allowlists which files under app/, lib/ and components/ may mention that
-// table's name, and a marketing comment is not one of them.)
-//
-// WHAT IS PER-AREA AND WHAT IS PER-BLOCK, BECAUSE THE COPY GOT THIS WRONG ONCE.
-//
-// This page said "Four areas, four records" and "every field is attached to the
-// area it describes". Both were false, and Codex was right to call it. The write
-// path is one command: `create_block_with_entry` (0166:390) makes ONE
-// `session_blocks` row plus its complete area set, then at most ONE
-// `electrolysis_entries` row. So a four-area block is one record, not four.
-//
-// `session_block_areas` (0128:26) carries only `area`, `laterality` and
-// `display_order` — and nothing was ever added to it. Every treatment field
-// lives on the parent block, which 0019 labels in as many words: "Treatment-level
-// params that apply to every entry in this block" — mode, apilus_modality,
-// energy_level, minutes_performed, probe_type, probe_size, machine_frequency.
-// That is why the capability line above no longer says "minutes performed per
-// area": `minutes_performed` is a block column.
-//
-// WHAT IS TRUE, AND IS WHAT THE SECTION NOW CLAIMS. Per-area history is real:
-// `lib/sessions/treatment-intelligence.ts:41-45` states that when structured
-// areas are present "the block contributes to EVERY area's intelligence (not just
-// primary_area)", so a "Cheeks + Sideburns" block appears under both areas. And a
-// secondary area is independently findable — `lib/search/treatment-memory-merge.ts`
-// exists to close exactly that recall gap, while merging so one treatment still
-// shows up as one result. So each area does keep its own history; what it does
-// not get is its own settings inside a shared block.
-//
-// THREE KINDS OF NOTE, AND ONLY ONE OF THEM IS APPEND-ONLY. The eyebrow read
-// "Notes are append-only" over a field list that includes "Next-treatment note",
-// which made a true statement about one table read as a promise about the chart.
-// `set_next_session_note` (0167:315-334) is a plain `update public.sessions set
-// next_session_note = ...` — in place, no revision, nothing retained. `block_notes`
-// is a `session_blocks` column (0019) replaced by the block update. Only
-// `client_clinical_notes` (0126) is append-only: in-place UPDATE is blocked by
-// trigger and a correction inserts a new row via `supersedes_note_id`. The
-// distinction is now named in the eyebrow, the title and the body, and pinned by
-// tests/app/marketing-feature-pages.test.ts so the qualifier cannot be dropped.
-//
-// The deck's two [DECIDE] items are left as they already ship: Apilus is named
-// in the capability list exactly as production names it today, and no laser line
-// is added. Neither is an MKT-02E decision to take.
-
 export const metadata: Metadata = marketingMetadata("/features/charting-records");
 
-/** Deck section 5, "The fields", verbatim. A list for layout, not an ordering claim. */
 const FIELDS: readonly string[] = [
   "Area and side",
   "Mode and modality",
@@ -203,8 +105,6 @@ export default function ChartingRecordsPage() {
         <Section tone="warm">
           <Container>
             <Title className="max-w-2xl">What one treatment record holds</Title>
-            {/* A ruled list, not a wall of pills: these are the record's fields,
-                and a spec sheet is how a record's fields are read. */}
             <ul className="mt-6 grid grid-cols-2 gap-x-8 border-t border-[color:var(--color-hairline-strong)] sm:grid-cols-3 lg:grid-cols-4">
               {FIELDS.map((field) => (
                 <li
@@ -219,12 +119,6 @@ export default function ChartingRecordsPage() {
           </Container>
         </Section>
 
-        {/* ONE SPEC SHEET, NOT FIVE BANDS. Each of these was its own section
-            with its own background: a label, a heading and two lines, then a
-            64px gap. As rows they read in one pass. The words are unchanged,
-            and each heading and sentence is still its own element, which the
-            append-only guard in tests/app/marketing-feature-pages.test.ts
-            depends on. */}
         <Section tone="paper">
           <Container>
             <Title className="max-w-2xl">How the record is kept</Title>

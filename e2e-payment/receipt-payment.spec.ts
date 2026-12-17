@@ -222,13 +222,13 @@ test("retrying a confirmed Canadian dashboard charge keeps one payment, one char
   const sampled: string[][] = [];
   const settleUntil = Date.now() + 3_000;
   do {
-    sampled.push(readResendLedger(mailStart).filter(message => message.to === email).map(message => message.mode));
+    sampled.push(readResendLedger(mailStart, { to: email }).map(message => message.mode));
     await page.waitForTimeout(250);
   } while (Date.now() < settleUntil);
   expect(sampled.length, "the ledger was sampled across the window").toBeGreaterThan(5);
   for (const modes of sampled) expect(modes).toEqual(["success"]);
   expect((await receiptRow(success.sessionId))[0].receipt_status).toBe("sent");
-  const receipts = readResendLedger(mailStart).filter(message => message.to === email);
+  const receipts = readResendLedger(mailStart, { to: email });
   expect(receipts.map(message => message.mode)).toEqual(["success"]);
 });
 

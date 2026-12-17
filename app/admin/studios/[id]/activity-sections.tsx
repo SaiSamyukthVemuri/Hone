@@ -3,10 +3,6 @@ import type { StudioActivity } from "@/lib/admin/studio-activity";
 import { STUDIO_ACTIVITY_WINDOW_MS } from "@/lib/admin/studio-activity";
 import type { StaffSignInReport, StaffSignInState } from "@/lib/admin/staff-sign-in";
 
-// HON-82. Two separate read-only sections on the operator's studio page. Neither is billing or subscription status, and neither claims
-// anyone is online: studio activity is "was the studio's own work recorded lately", and a sign-in is "when this account last signed in".
-// Every state is a TEXT label first (never colour alone).
-
 const HOURS = Math.round(STUDIO_ACTIVITY_WINDOW_MS / 3_600_000);
 
 export function StudioActivitySection({ activity }: { activity: StudioActivity }) {

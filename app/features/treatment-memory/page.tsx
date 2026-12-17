@@ -19,10 +19,6 @@ import { WalkthroughCTA, RelatedLinks, FeatureMatrix } from "../../_components/m
 import { WALKTHROUGH, ANALYTICS_EVENTS } from "@/lib/marketing/content";
 import { marketingMetadata } from "@/lib/marketing/metadata";
 
-// Feature: /features/treatment-memory. Intent: treatment memory / returning-
-// client context for electrologists. The category-defining differentiator.
-// Every capability here is LIVE (imported memory is guided-setup, labelled).
-
 export const metadata: Metadata = marketingMetadata("/features/treatment-memory");
 
 const CAPABILITIES: { title: string; body: string }[] = [

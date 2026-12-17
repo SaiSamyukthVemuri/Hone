@@ -41,7 +41,7 @@ export function StudioSuspensionSection({
 
       {view.kind === "unavailable" && (
         <p className="text-neutral-500">
-          Suspension is not available on this database yet (migration 0412 is not applied). The studio is active.
+          Suspension is not available on this database yet (migration 0554 is not applied). The studio is active.
         </p>
       )}
       {view.kind === "error" && (

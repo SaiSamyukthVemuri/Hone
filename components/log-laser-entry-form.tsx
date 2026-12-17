@@ -73,7 +73,6 @@ export function LogLaserEntryForm({
   action,
 }: Props) {
   const [state, setState] = useState<FormState>(emptyState);
-  // Once the practitioner touches the treatment number we stop auto-suggesting from zone changes.
   const [treatmentTouched, setTreatmentTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSaved, setShowSaved] = useState(false);
@@ -121,7 +120,7 @@ export function LogLaserEntryForm({
       try {
         const result = await action(fd);
         if (isActionFailure(result)) {
-          setError(result.error); // everything typed stays; nothing was saved
+          setError(result.error);
           return;
         }
         setState(emptyState());

@@ -4,12 +4,6 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { recordOpsAlertDurably } from "@/lib/ops/alerts";
 import { webhookStripe } from "@/lib/stripe/webhook-platform";
 
-// Refunds Stripe reports on a BILLED card payment that Hone did not make (v1 refund truth). The webhook passes RAW closed values; flag_payment_refund_review
-// (0394) decides, under the visit lock, whether each refund is known, and opens a review for an unknown one. Nothing is decided here before that lock.
-// WHAT THE OPERATOR SEES. A flagged, known or covered refund emits NOTHING studio-attributed from here (the owner sees the review banner). The two
-// fail-closed cases (an incomplete refund list, a refusal the database could not place) write ONE durable operator alert with NO studio, client or visit,
-// a fixed route, a fixed message and a closed reason.
-
 export const REFUND_REVIEW_ALERT_ROUTE = "app/api/stripe/webhook";
 export const FLAG_NO_ROW_REASONS = ["list_incomplete", "refund_evidence_refused"] as const;
 export type RefundReviewFailClosedReason = (typeof FLAG_NO_ROW_REASONS)[number] | "unplaceable_refund";
@@ -40,7 +34,6 @@ async function callFlag(a: FlagArgs): Promise<string> {
     p_event_id: a.eventId, p_event_created: a.eventCreated, p_reason_code: a.reason, p_hone_refund_id: a.honeRefundId,
   });
   const r = (Array.isArray(data) ? data[0] : data) as { result?: string } | null;
-  // A database that cannot answer is retryable (the route releases the claim and Stripe redelivers); it is never read as "not billed".
   if (error || !r?.result) throw new RefundReviewUnrecordedError();
   return r.result;
 }
@@ -50,14 +43,8 @@ const refundArgs = (attemptId: string, event: Stripe.Event, r: Stripe.Refund): F
   reason: "partial_dashboard_refund", honeRefundId: r.metadata?.hone_payment_refund_id ?? null,
 });
 
-// Stripe API versions from 2022-11-15 OMIT a charge's refund list from charge.refunded (the field is absent, not an empty or partial list), so
-// every split-visit refund used to fail closed as "list_incomplete" and raise a false critical alert. When the list is OMITTED, the complete list
-// is read from Stripe itself (the delivering platform's client, on the event's connected account, which the caller has already bound to this
-// payment). A list the EVENT carries but marks incomplete (has_more) or malformed still fails closed, and so does a fetched list that is not
-// complete, is too long, or names another charge. A failed read is retryable: the route releases the claim and Stripe redelivers.
 export const FETCHED_REFUNDS_CAP = 100;
 export type ChargeRefundsFetcher = (chargeId: string, accountId: string) => Promise<Stripe.ApiList<Stripe.Refund>>;
-// A READ (refunds.list), never a write; bound as `const stripe` so the Stripe gate's inventory sees it.
 async function fetchChargeRefunds(chargeId: string, accountId: string): Promise<Stripe.ApiList<Stripe.Refund>> {
   const stripe = webhookStripe();
   return stripe.refunds.list({ charge: chargeId, limit: FETCHED_REFUNDS_CAP }, { stripeAccount: accountId });
@@ -82,7 +69,6 @@ async function completeRefundList(event: Stripe.Event, charge: Stripe.Charge, fe
   return fetched;
 }
 
-/** charge.refunded: every refund in the list is passed on its own; an incomplete or unreadable list fails closed (no row, no freeze). */
 export async function flagChargeRefunds(attemptId: string, event: Stripe.Event, charge: Stripe.Charge, fetcher: ChargeRefundsFetcher = fetchChargeRefunds): Promise<BilledRefundFlagOutcome> {
   const list = await completeRefundList(event, charge, fetcher);
   if (!list || list.object !== "list" || list.has_more !== false || !Array.isArray(list.data)) {
@@ -97,30 +83,23 @@ export async function flagChargeRefunds(attemptId: string, event: Stripe.Event, 
   return { kind: "billed", failClosed };
 }
 
-/** refund.created / refund.updated that the locked payment command refused. */
 export async function flagStandaloneRefund(attemptId: string, event: Stripe.Event, refund: Stripe.Refund): Promise<BilledRefundFlagOutcome> {
   const result = await callFlag(refundArgs(attemptId, event, refund));
   if (result === "not_billed") return { kind: "not_billed" };
   return { kind: "billed", failClosed: PLACED.has(result) ? null : "unplaceable_refund" };
 }
 
-/** A refusal or an incomplete list: learn whether the payment is billed. Writes nothing. */
 export async function noRow(attemptId: string, event: Stripe.Event, reason: (typeof FLAG_NO_ROW_REASONS)[number]): Promise<BilledRefundFlagOutcome> {
   const result = await callFlag({ attemptId, refundId: null, status: null, amountCents: null, currency: null, eventId: event.id, eventCreated: event.created, reason, honeRefundId: null });
   if (result === "not_billed") return { kind: "not_billed" };
   return { kind: "billed", failClosed: result === "billed" ? reason : "unplaceable_refund" };
 }
 
-/**
- * A locked-command refusal that is NOT the refund-evidence one (identity_mismatch, invalid_input, terminal_refund_mismatch): learn only whether the payment is billed.
- * Writes nothing and never flags: the caller keeps its durable alert, with no studio or client for a billed payment.
- */
 export async function billedForRefusal(attemptId: string, event: Stripe.Event): Promise<"billed" | "not_billed"> {
   const r = await noRow(attemptId, event, "refund_evidence_refused");
   return r.kind === "billed" ? "billed" : "not_billed";
 }
 
-/** The one operator-only alert of a billed fail-closed case. Throws when it cannot be kept, so the route answers 500 and Stripe redelivers. */
 export async function recordBilledRefundOperatorAlert(attemptId: string, event: Stripe.Event, reason: RefundReviewFailClosedReason): Promise<void> {
   const kept = await recordOpsAlertDurably({
     severity: "critical", event: ALERT_EVENT[reason],

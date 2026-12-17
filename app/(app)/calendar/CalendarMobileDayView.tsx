@@ -24,8 +24,6 @@ import { MobileDayTimeline } from "./MobileDayTimeline";
 import { quickBlockScopeFor, type BlockScopeNames } from "@/lib/calendar/block-scope";
 import type { DayAvailability } from "./DayColumn";
 
-// Per-day slice of the week's data the calendar page already loaded. Passed as
-// plain JSON to this client component, NO new/divergent query is introduced.
 export type MobileDayData = {
   date: string;
   weekdayShort: string;
@@ -47,22 +45,17 @@ type Props = {
   tz: string;
   timeFormat: TimeFormat;
   isOwner: boolean;
-  // Part 4 Item 6: forwarded to QuickBookDrawer's owner practitioner selector.
   practitionerCapacityEnabled: boolean;
   currentPractitionerId: string;
   currentPractitionerName: string;
   clients: QuickBookClient[];
   services: Service[];
   returnTo: string;
-  // BLOCK-SCOPE F3: forwarded to the timeline and the block drawer.
   blockScopeNames?: BlockScopeNames;
-  // The sidebar's practitioner selection (`people` param value, undefined = everyone). Carried on
-  // every URL this component pushes so stepping past the loaded week never resets the filter.
   selectionParam?: string;
   timeGrid?: boolean;
 };
 
-// Current minute-of-day in the studio timezone (same technique as NowLine).
 function minuteOfDayInTz(tz: string): number {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: tz,
@@ -96,15 +89,11 @@ export function CalendarMobileDayView({
   const appHeaderHeight = useAppHeaderHeight();
   const rebook = useDashboardRebook();
   const [selectedDate, setSelectedDate] = useState(initialDate);
-  // The server's date changed (a mini-calendar pick, a toolbar step or a link keeps this component
-  // mounted): follow it. Local strip taps do not change `initialDate`, so they are never overridden.
   const [seenInitialDate, setSeenInitialDate] = useState(initialDate);
   if (seenInitialDate !== initialDate) {
     setSeenInitialDate(initialDate);
     setSelectedDate(initialDate);
   }
-  // A mini-calendar pick of the date the server already has changes no prop; the pick is announced
-  // instead, so a strip tap made since is reset too.
   useEffect(() => {
     const onPick = (e: Event) => {
       const date = (e as CustomEvent<string>).detail;
@@ -120,21 +109,12 @@ export function CalendarMobileDayView({
   const [editingBlock, setEditingBlock] = useState<StudioTimedBlock | null>(
     null,
   );
-  // HON-48: a refresh that brings in a colleague's change to the open block
-  // replaces the drawer's copy (or closes it if the block is gone).
   useEffect(() => {
     const all = days.flatMap((d) => d.timedBlocks);
     setEditingBlock((cur) => reconcileEditingBlock(cur, all));
   }, [days]);
-  // "+" opens a chooser (Book appointment / Block time); the chosen action then
-  // opens the existing QuickBook / QuickBlock drawers: same model as desktop
-  // DayColumn (no mobile-only model). Block-time create mirrors the desktop
-  // calendar block-create authorization (available to active practitioners);
-  // edit/delete stays owner-gated via TimedBlockEditDrawer below.
   const [chooserDraft, setChooserDraft] = useState<DragRangeDraft | null>(null);
   const [blockDraft, setBlockDraft] = useState<QuickBlockDraft | null>(null);
-  // Keep the selected day pill scrolled into view within the horizontally
-  // scrollable date strip (narrow screens).
   const stripRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = stripRef.current?.querySelector<HTMLElement>(
@@ -165,10 +145,6 @@ export function CalendarMobileDayView({
     else router.push(withDashboardRebook(withSelection(`/calendar?view=week${gridParam}`, selectionParam), rebook));
   }
 
-  // Floating "+" default time: on today within working hours, the next rounded
-  // 30-min mark; otherwise the first visible working time (HOUR_START). Never
-  // Willow-specific, derived purely from the visible-hours constants. Opens the
-  // Book/Block chooser prefilled with a 60-min default range for the selected day.
   function openPlusChooser() {
     let minutes = HOUR_START * 60;
     if (day.date === today) {
@@ -188,11 +164,6 @@ export function CalendarMobileDayView({
 
   return (
     <div className="md:hidden">
-      {/* Sticky mobile header: date + Today + prev/next + week strip. Kept
-          within the app's page padding (no negative margin) so it never causes
-          horizontal page overflow. HON-124 item 5: it sticks at the MEASURED
-          app-header height (~69px at 390), not the 56px `top-14` fallback,
-          which left its top 13px under the header. */}
       <div
         data-testid="calendar-mobile-day-header"
         style={appHeaderHeight > 0 ? { top: appHeaderHeight } : undefined}
@@ -231,11 +202,6 @@ export function CalendarMobileDayView({
           </div>
         </div>
 
-        {/* Weekday/date strip: tap a day to switch within the loaded week (no
-            fetch). Horizontally scrollable on narrow screens (min-width per pill;
-            flex-1 fills on wider ones), the container scrolls, never the page.
-            The selected pill is scrolled into view (see effect above). Today keeps
-            a high-contrast ring so it stays identifiable even when selected. */}
         <div ref={stripRef} className="mt-2 flex gap-1 overflow-x-auto pb-1">
           {days.map((d) => {
             const selected = d.date === selectedDate;
@@ -263,8 +229,6 @@ export function CalendarMobileDayView({
               >
                 <span className="font-medium uppercase">{d.weekdayShort}</span>
                 <span className="tabular-nums">{dateNum}</span>
-                {/* Appointment indicator dot: visible with contrast in both the
-                    selected (black) and normal pill states. */}
                 <span
                   aria-hidden
                   className={
@@ -288,8 +252,6 @@ export function CalendarMobileDayView({
         )}
       </div>
 
-      {/* Single vertical scroll for the one selected day. No horizontal scroll:
-          the timeline is full-width and days change via buttons/strip only. */}
       <div className="mt-2 max-h-[calc(100dvh-16rem)] overflow-y-auto overscroll-contain rounded-xl border border-neutral-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
         <MobileDayTimeline
           key={day.date}
@@ -312,7 +274,6 @@ export function CalendarMobileDayView({
         />
       </div>
 
-      {/* Floating "+" (kept per Chloe). Opens the Book/Block chooser. */}
       <button
         type="button"
         aria-label="Add appointment or block time"
@@ -322,7 +283,6 @@ export function CalendarMobileDayView({
         +
       </button>
 
-      {/* "+" chooser: reuses the desktop drag-action chooser (Book / Block). */}
       <DragActionChooser
         open={chooserDraft !== null}
         draft={chooserDraft}
@@ -349,7 +309,6 @@ export function CalendarMobileDayView({
         }}
       />
 
-      {/* Reused drawers: identical props/behaviour to the desktop DayColumn. */}
       <QuickBookDrawer
         open={draft !== null}
         draft={draft}
@@ -363,8 +322,6 @@ export function CalendarMobileDayView({
         currentPractitionerName={currentPractitionerName}
         onClose={() => setDraft(null)}
       />
-      {/* Block-time create: the same block-create drawer the desktop DayColumn
-          uses (available to active practitioners). */}
       <QuickBlockDrawer
         open={blockDraft !== null}
         draft={blockDraft}

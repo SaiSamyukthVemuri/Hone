@@ -2,8 +2,6 @@ import { redirect } from "next/navigation";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 
-// /settings/booking is only a doorway to the Booking link view. A saved/error
-// banner addressed to the old URL is carried across.
 export default async function BookingSettingsIndex({
   searchParams,
 }: {

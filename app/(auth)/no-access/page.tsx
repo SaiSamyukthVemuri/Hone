@@ -7,19 +7,6 @@ import { signOutFromGate, switchStudioAction } from "./actions";
 import { loadMySuspendedStudios } from "@/lib/admin/studio-suspension";
 import { studioSuspendedStaffMessage } from "@/lib/studios/suspension";
 
-// Invite-only "no studio access yet" gate (PR #253). Hone is invite-only
-// for supervised studios. A signed-in user with NO active practitioner
-// row (e.g. an uninvited Google sign-in, auth.users exists but
-// handle_new_user created no studio/practitioner) is sent here by the app
-// shell guard (requirePractitionerWithStudio) instead of seeing a raw
-// error or any studio data.
-//
-// This page does its OWN lightweight check (never calls
-// requirePractitionerWithStudio, which would loop): no auth user ->
-// /login; an active practitioner DOES exist -> /dashboard (they have
-// access and should not be here); otherwise show the safe gate. It
-// renders NO app navigation and reads NO studio data.
-
 export const metadata = {
   title: "No studio access yet",
   robots: { index: false, follow: false },
@@ -46,26 +33,13 @@ export default async function NoAccessPage({
     redirect("/login");
   }
 
-  // Load active memberships (RLS-scoped, no .maybeSingle()). Exactly one active
-  // studio -> they have access, send to /dashboard. Zero -> invite-only gate.
-  // Two or more -> the studio chooser below.
   const memberships = await listActiveStudioMemberships();
   if (memberships.length === 1) {
-    // They have studio access; the gate is not for them.
     redirect("/dashboard");
   }
   const multiple = memberships.length > 1;
-  // The front desk, when it is switched on and this person is an active receptionist (no read at all while it is off).
   const deskOpen = memberships.length === 0 && (await deskEntryAvailable(supabase as unknown as EntrySupabase, user.id));
-  // Safe, self-scoped copy for the reconciliation edge cases (no DB/Auth text,
-  // no cross-tenant information). These only apply to a 0-membership user.
-  // HON-83. A suspended studio's staff are refused by row security, so they land here with no
-  // usable membership. Say why, instead of the invite-only copy. Informative only: a failed read
-  // falls back to the generic copy (access is already refused either way).
-  const suspended =
-    memberships.length === 0
-      ? await loadMySuspendedStudios(supabase).catch(() => [])
-      : [];
+  const suspended = memberships.length === 0 ? await loadMySuspendedStudios(supabase).catch(() => []) : [];
   const isSuspended = suspended.length > 0;
   const inviteIssue =
     !isSuspended &&
