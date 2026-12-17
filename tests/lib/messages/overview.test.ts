@@ -89,3 +89,22 @@ describe("reminderOutcome", () => {
     for (const s of all) expect(s).not.toContain("—");
   });
 });
+
+describe("Codex findings on #2328", () => {
+  it("does not promise an always-sent moved email when the confirmation switch is off", () => {
+    const moved = (s: OverviewStudio) => [...buildMessagesOverview(s).required, ...buildMessagesOverview(s).optional].find((r) => r.id === "appointment_rescheduled")!;
+    expect(moved(defaults).email?.status).toBe("always");
+    const off = moved({ ...defaults, send_confirmation_emails: false });
+    expect(off.email?.status).not.toBe("always");
+    expect(off.note).toBe("Sent when your team moves an appointment. A client who moves their own appointment gets no email while the booking confirmation is off.");
+  });
+
+  it("says the intake reminder still goes when appointment reminders are off", () => {
+    const o = buildMessagesOverview({ ...defaults, send_2h_reminders: false, send_intake_reminders: true });
+    expect(o.timings[1]!.outcome).toBe("No appointment reminder is sent at this time. Clients with an unfinished intake form still get the intake reminder email.");
+    const textOnly = buildMessagesOverview({ ...defaults, send_2h_reminders: false, send_2h_sms_reminders: true, send_intake_reminders: true });
+    expect(textOnly.timings[1]!.outcome).toBe("Only clients who agreed to texts are reminded, by text. Clients with an unfinished intake form still get the intake reminder email.");
+    const quiet = buildMessagesOverview({ ...defaults, send_2h_reminders: false, send_intake_reminders: false });
+    expect(quiet.timings[1]!.outcome).toBe("No reminder is sent at this time.");
+  });
+});
