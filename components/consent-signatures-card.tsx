@@ -10,6 +10,7 @@ import { formatStudioDateTime } from "@/lib/clients/last-visit";
 import { SignedConsentViewer } from "@/components/signed-consent-viewer";
 import { PROFILE_PANEL } from "@/components/profile-panel";
 import { cx } from "@/components/ui/control-base";
+import { AskToSignButton } from "@/components/ask-to-sign-button";
 
 export function ConsentSignaturesCard({
   clientName,
@@ -17,7 +18,9 @@ export function ConsentSignaturesCard({
   latestSignatures,
   unavailable = false,
   timeZone,
+  askToSignClientId = null,
 }: {
+  askToSignClientId?: string | null;
   timeZone: string;
   clientName: string;
   activeTemplates: Pick<
@@ -81,6 +84,10 @@ export function ConsentSignaturesCard({
             .
           </p>
         ))}
+
+      {askToSignClientId && !unavailable && summary.needsAttention > 0 && (
+        <AskToSignButton clientId={askToSignClientId} />
+      )}
 
       {unavailable ? (
         <p role="status" data-testid="consent-forms-unavailable" className="rounded-md bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200">

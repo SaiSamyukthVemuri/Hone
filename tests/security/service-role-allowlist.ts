@@ -32,6 +32,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "[\"studio_id\", studioId]",
   },
   {
+    path: "app/(app)/clients/[id]/consent-request-actions.ts",
+    purpose: "HON-286: the studio owner's \"Ask to sign\" button emails a client one link to sign the consent forms that need attention, off unless HONE_CONSENT_REQUEST_EMAIL_ENABLED is true.",
+    why: "Runs only after the env gate, the signed-in practitioner and studio are resolved server-side and the actor is an active owner. lib/consent/consent-request-email.ts reads that studio, the client, the active non-card consent templates, the client's latest signatures, intake and next visit, every query scoped by the server-derived studio id, and calls only the two service-role claim commands of 0514 (claim_client_email_send, record_client_email_result) because those have no authenticated grant. The only write outside the claim store is the open intake's link-issued stamp, the same one the intake resend makes. It never writes a consent signature.",
+    scopeGuard: "studioId: studio.id",
+  },
+  {
     path: "lib/portal/presentation-server.ts",
     purpose: "Render only published client portal copy, or the owner's classic-portal choice, for one studio.",
     why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only that studio's published copy and classic flag; service_role cannot select the draft column.",

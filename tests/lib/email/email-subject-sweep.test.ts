@@ -16,6 +16,7 @@ import { buildIntakeReminderEmail } from "@/lib/email/templates/intake-reminder"
 import { buildIntakeRequestEmail } from "@/lib/email/templates/intake-request";
 import { buildPortalMagicLinkEmail } from "@/lib/email/templates/portal-magic-link";
 import { buildCardDeclinedEmail } from "@/lib/email/templates/card-declined";
+import { buildConsentRequestEmail } from "@/lib/email/templates/consent-request";
 import { buildPortalMessageNotificationEmail } from "@/lib/email/templates/portal-message-notification";
 import { buildPortalReplyNotificationEmail } from "@/lib/email/templates/portal-reply-notification";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
@@ -236,6 +237,10 @@ const DECISIONS: Record<string, Decision[]> = {
   buildCardDeclinedEmail: [{
     kind: "PER_EVENT", event: "each declined late-cancellation or no-show fee charge (the visit's booking reference)",
     build: (s, ref) => buildCardDeclinedEmail({ studioName: s, clientName: CLIENT, chargeLabel: "Late cancellation fee", appointmentDateLabel: "Tuesday, March 4", amountLabel: "$25.00 CAD", cardLabel: "Visa ending in 4242", updateCardUrl: "https://hone.care/portal/login?studio=synthetic", studioContactEmail: "studio@example.test", reference: ref }),
+  }],
+  buildConsentRequestEmail: [{
+    kind: "PER_EVENT", event: "each distinct set of consent form versions a client is asked to sign (a reference derived from the send's dedupe key)",
+    build: (s, ref) => buildConsentRequestEmail({ studioName: s, forms: [{ title: "Treatment consent", updated: true }], appointmentDateLabel: "Tuesday, March 4", actionUrl: "https://hone.care/intake/tok_SYNTH", action: "intake", studioContactEmail: "studio@example.test", reference: ref }),
   }],
   buildPaymentReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Lawyer-approved receipt strings (lib/billing/receipt-document.ts 'DO NOT PARAPHRASE'); proposal in privacy/PRIV-EMAIL-REST-END.json R1." }],
   renderReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Same document as buildPaymentReceiptEmail." }],

@@ -141,6 +141,8 @@ import type { MachineDb } from "@/lib/machines/machine-queries";
 import { loadPhotosTabData } from "./_profile/tabs/photos-data";
 import { ProfileKeyValue, ProfilePanel, PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import { summarizeConsent } from "@/lib/consent/signature-status";
+import { canAskClientToSign } from "@/lib/consent/consent-request-email";
+import { consentRequestEmailEnabled } from "@/lib/consent/consent-request-gate";
 import { NeedsAttention } from "./_profile/NeedsAttention";
 import { buttonClasses } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
@@ -1049,6 +1051,7 @@ export default async function ClientCheatSheetPage({
             }))}
           latestSignatures={consentLatestSignatures}
           consentUnavailable={consentTemplatesUnavailable}
+          canAskToSign={consentRequestEmailEnabled() && canAskClientToSign({ role: practitioner.role, active: practitioner.active })}
           nowMs={visitNowMs}
         />
       )}

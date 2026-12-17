@@ -14,7 +14,7 @@ export type CardAuthorizationScope = { includeCardAuthorization: boolean };
 
 const CARD_AUTHORIZATION_FORM_TYPE = "card_authorization";
 
-const NON_FINANCE_FORM_TYPES = [
+export const NON_FINANCE_FORM_TYPES = [
   "general",
   "treatment_consent",
   "policy_acknowledgement",

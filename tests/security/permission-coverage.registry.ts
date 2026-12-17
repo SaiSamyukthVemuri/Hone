@@ -142,6 +142,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     editClientPinnedNoteAction: "staff+admin",
     removeClientPinnedNoteAction: "owner(self)",
   },
+  "app/(app)/clients/[id]/consent-request-actions.ts": {
+    askClientToSignAction: "owner(self)+admin",
+  },
   "app/(app)/clients/[id]/portal-link-actions.ts": {
     sendPortalLinkAction: "staff+admin",
   },
