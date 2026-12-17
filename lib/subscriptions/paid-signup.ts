@@ -105,7 +105,8 @@ export async function acceptBillingInvoice(
     : invoice.total !== PLANS[plan].unitAmount ? "unrecognized_amount" : null;
   if (unrecognized) {
     // Constraint: collected money Hone cannot apply leaves no row, so the stored alert is its only record.
-    if (invoice.status !== "paid" || !(invoice.collected > 0) || !reportUnrecognized) return 200;
+    if (invoice.status !== "paid" || !(invoice.collected > 0) || !reportUnrecognized ||
+        (invoice.reason !== "subscription_create" && invoice.reason !== "subscription_cycle")) return 200;
     const stored = await reportUnrecognized({
       event: "paid_invoice_unrecognized_for_operator",
       stripeEventId: event.id,
