@@ -46,6 +46,20 @@ it("sends the existing one-time portal link to the booked address without asking
   expect(host.querySelector('[role="status"]')?.textContent).toContain("client@example.test");
 });
 
+it("keeps a way to resend or sign in after the generic sent response, which does not prove delivery", async () => {
+  login.request.mockResolvedValue({ ok: true, message: "If that email is on file, we sent a secure link." });
+  await act(async () => root.render(createElement(BookingConfirmed, {
+    ...base, portal: { kind: "email", email: "client@example.test", studioSlug: "synthetic-studio" },
+  })));
+  const button = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+  await act(async () => button("Go to client portal")!.click());
+  expect(button("Send the link again")).toBeTruthy();
+  const signIn = [...host.querySelectorAll("a")].find((a) => a.textContent?.trim() === "Sign in to the client portal");
+  expect(signIn?.getAttribute("href")).toBe("/portal/login?studio=synthetic-studio");
+  await act(async () => button("Send the link again")!.click());
+  expect(login.request).toHaveBeenCalledTimes(2);
+});
+
 it("says why the link was not sent instead of leaving a dead button", async () => {
   login.request.mockResolvedValue({ ok: false, error: "Too many requests. Try again shortly." });
   await act(async () => root.render(createElement(BookingConfirmed, {
