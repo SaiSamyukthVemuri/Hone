@@ -74,9 +74,9 @@ export async function GET(req: Request) {
     const rules = (data ?? []) as RuleRow[];
     const failures: Failure[] = [];
     let succeeded = 0;
-    let shortened = 0;
+    let clipped = 0;
     let covered = 0;
-    const skipped: { rule_id: string; studio_id: string; date: string; outcome: string }[] = [];
+    const reopened: { rule_id: string; studio_id: string; date: string; outcome: string }[] = [];
 
     for (const r of rules) {
       const studio = Array.isArray(r.studio) ? (r.studio[0] ?? null) : r.studio;
@@ -111,30 +111,30 @@ export async function GET(req: Request) {
         continue;
       }
       for (const day of (Array.isArray(days) ? days : []) as ExtensionDay[]) {
-        if (day.outcome === "shortened") shortened += 1;
+        if (day.outcome === "clipped") clipped += 1;
         else if (day.outcome === "covered") covered += 1;
-        else if (day.outcome === "skipped" || day.outcome === "shortened_shared") {
-          skipped.push({ rule_id: r.id, studio_id: r.studio_id, date: day.skipped_on, outcome: day.outcome });
+        else if (day.outcome === "interior" || day.outcome === "contended") {
+          reopened.push({ rule_id: r.id, studio_id: r.studio_id, date: day.skipped_on, outcome: day.outcome });
         }
       }
       succeeded += 1;
     }
 
-    if (skipped.length > 0) {
+    if (reopened.length > 0) {
       console.warn(
         JSON.stringify({
-          event: "recurring_break_occurrences_skipped",
-          skipped_occurrences: skipped.length,
-          skipped: skipped.slice(0, 50),
+          event: "recurring_break_time_reopened",
+          reopened_occurrences: reopened.length,
+          reopened: reopened.slice(0, 50),
           timestamp: new Date().toISOString(),
         }),
       );
       await recordOpsAlert({
         severity: "warning",
-        event: "recurring_break_occurrences_skipped",
-        message: `${skipped.length} recurring-break day(s) opened break time around a booking.`,
+        event: "recurring_break_time_reopened",
+        message: `${reopened.length} recurring-break day(s) left part of a break open around a booking.`,
         route: "/api/cron/materialize-recurring-breaks",
-        safeDetails: { skipped_occurrences: skipped.length, skipped: skipped.slice(0, 50) },
+        safeDetails: { reopened_occurrences: reopened.length, reopened: reopened.slice(0, 50) },
       });
     }
 
@@ -157,9 +157,9 @@ export async function GET(req: Request) {
       ok: failures.length === 0,
       rules_processed: rules.length,
       succeeded,
-      shortened_occurrences: shortened,
+      clipped_occurrences: clipped,
       covered_occurrences: covered,
-      skipped_occurrences: skipped.length,
+      reopened_occurrences: reopened.length,
       failures,
     });
   } catch (err) {

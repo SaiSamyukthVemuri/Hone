@@ -1,7 +1,10 @@
--- Rollback for 0524. Refuses while any timed block overlaps a break occurrence on the same resource: the
--- previous exclusion constraint cannot hold then, and this file deletes no calendar row to make it fit.
--- Break occurrences that 0524 shortened stay as they are (they satisfy the previous constraint). Roll the
--- application back first or not at all: the cron falls back to materialize_recurring_break_rule.
+-- Rollback for 0524. Refuses, deleting nothing, while
+--   * a timed block overlaps a recurring break copy on the same resource (the previous exclusion constraint
+--     cannot hold then), or
+--   * any break copy differs from its occurrence's range or is missing (the previous writers re-copy every
+--     occurrence at full range and would fail on the next practitioner or calendar change).
+-- Otherwise it restores the previous constraint and the seven previous function bodies. The application needs
+-- no rollback: the cron falls back to materialize_recurring_break_rule.
 begin;
 set local lock_timeout = '5s';
 
@@ -17,6 +20,32 @@ begin
     where t.source_kind = 'timed_block'
   ) then
     raise exception '0524 rollback refused: a timed block overlaps a recurring break; resolve it first' using errcode = 'check_violation';
+  end if;
+  if exists (
+    with occ as (
+      select o.id, o.studio_id, o.practitioner_id, o.starts_at, o.ends_at,
+             public.studio_capacity_enabled(o.studio_id) as cap_on
+      from public.studio_recurring_break_occurrences o
+    ),
+    expected as (
+      select occ.id, occ.starts_at, occ.ends_at, occ.practitioner_id as rk
+        from occ where occ.practitioner_id is not null and occ.cap_on
+      union all
+      select occ.id, occ.starts_at, occ.ends_at, occ.studio_id
+        from occ where occ.practitioner_id is null and not occ.cap_on
+      union all
+      select occ.id, occ.starts_at, occ.ends_at, pr.id
+        from occ join public.practitioners pr on pr.studio_id = occ.studio_id
+       where occ.practitioner_id is null and occ.cap_on
+    )
+    select 1 from expected e
+    where not exists (
+      select 1 from public.studio_calendar_reservations r
+      where r.source_kind = 'recurring_break_occurrence' and r.source_id = e.id and r.resource_key = e.rk
+        and r.starts_at = e.starts_at and r.ends_at = e.ends_at
+    )
+  ) then
+    raise exception '0524 rollback refused: a recurring break copy is trimmed around a booking; resolve it first' using errcode = 'check_violation';
   end if;
 end;
 $$;
@@ -82,7 +111,6 @@ begin
   end loop;
 end;
 $$;
-
 revoke execute on function public.materialize_recurring_break_rule(uuid, date) from public;
 revoke execute on function public.materialize_recurring_break_rule(uuid, date) from anon;
 revoke execute on function public.materialize_recurring_break_rule(uuid, date) from authenticated;
@@ -160,7 +188,6 @@ as $$
   order by starts_at, source_kind, source_id
   limit 1;
 $$;
-
 revoke execute on function public.find_recurring_break_conflict(uuid, uuid, integer[], time, time, date, uuid) from public;
 revoke execute on function public.find_recurring_break_conflict(uuid, uuid, integer[], time, time, date, uuid) from anon;
 revoke execute on function public.find_recurring_break_conflict(uuid, uuid, integer[], time, time, date, uuid) from authenticated;
@@ -213,15 +240,132 @@ begin
 end;
 $$;
 
-revoke execute on function public.sync_blockout_to_calendar_reservation() from public;
-revoke execute on function public.sync_blockout_to_calendar_reservation() from anon;
-revoke execute on function public.sync_blockout_to_calendar_reservation() from authenticated;
-revoke execute on function public.sync_timed_block_to_calendar_reservation() from public;
-revoke execute on function public.sync_timed_block_to_calendar_reservation() from anon;
-revoke execute on function public.sync_timed_block_to_calendar_reservation() from authenticated;
+create or replace function public.sync_recurring_break_occurrence_to_calendar_reservation()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if tg_op = 'DELETE' then
+    delete from public.studio_calendar_reservations
+      where source_kind = 'recurring_break_occurrence' and source_id = old.id;
+    return null;
+  end if;
+  perform public.sync_scoped_calendar_reservation(
+    new.studio_id, new.practitioner_id, 'recurring_break_occurrence', new.id, new.starts_at, new.ends_at);
+  return null;
+end;
+$$;
+
+create or replace function public.rematerialize_studio_reservations(p_studio_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_enabled boolean := public.studio_capacity_enabled(p_studio_id);
+  v_tz text;
+  r record;
+begin
+  -- Serialize the full rebuild with scoped-source mutations, so a capacity flip
+  -- (this runs inside the flag-flip trigger AND the retirement RPC) cannot race
+  -- a concurrent block/occurrence write.
+  perform public.acquire_studio_capacity_lock(p_studio_id);
+
+  select coalesce(s.timezone, 'America/Toronto') into v_tz
+  from public.studios s where s.id = p_studio_id;
+
+  update public.appointments
+    set capacity_enabled = v_enabled
+    where studio_id = p_studio_id and capacity_enabled is distinct from v_enabled;
+
+  delete from public.studio_calendar_reservations where studio_id = p_studio_id;
+
+  insert into public.studio_calendar_reservations
+    (studio_id, practitioner_id, resource_key, source_kind, source_id, starts_at, ends_at)
+  select a.studio_id, a.practitioner_id,
+         case when v_enabled then a.practitioner_id else a.studio_id end,
+         'appointment', a.id, a.starts_at, a.ends_at
+  from public.appointments a
+  where a.studio_id = p_studio_id
+    and public.appointment_participates_in_capacity(a.status, a.blocked_ends_at);
+
+  for r in
+    select id, practitioner_id, starts_at, ends_at
+    from public.studio_timed_blocks where studio_id = p_studio_id
+  loop
+    perform public.sync_scoped_calendar_reservation(
+      p_studio_id, r.practitioner_id, 'timed_block', r.id, r.starts_at, r.ends_at);
+  end loop;
+  for r in
+    select id,
+           (starts_on::timestamp) at time zone v_tz as s_at,
+           ((ends_on + 1)::timestamp) at time zone v_tz as e_at
+    from public.studio_blockouts where studio_id = p_studio_id
+  loop
+    perform public.sync_scoped_calendar_reservation(
+      p_studio_id, null, 'full_day_blockout', r.id, r.s_at, r.e_at);
+  end loop;
+  for r in
+    select id, practitioner_id, starts_at, ends_at
+    from public.studio_recurring_break_occurrences where studio_id = p_studio_id
+  loop
+    perform public.sync_scoped_calendar_reservation(
+      p_studio_id, r.practitioner_id, 'recurring_break_occurrence', r.id, r.starts_at, r.ends_at);
+  end loop;
+end;
+$$;
+
+create or replace function public.sync_appointment_to_calendar_reservation()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_rk uuid;
+begin
+  if tg_op = 'DELETE' then
+    delete from public.studio_calendar_reservations
+      where source_kind = 'appointment' and source_id = old.id;
+    return null;
+  end if;
+
+  if new.status in ('confirmed', 'completed') then
+    if public.studio_capacity_enabled(new.studio_id) then
+      v_rk := new.practitioner_id;
+    else
+      v_rk := new.studio_id;
+    end if;
+
+    insert into public.studio_calendar_reservations
+      (studio_id, practitioner_id, resource_key, source_kind, source_id, starts_at, ends_at)
+    values
+      (new.studio_id, new.practitioner_id, v_rk, 'appointment', new.id,
+       new.starts_at, new.ends_at)   -- ACTUAL interval (0152): no buffer expansion.
+    on conflict on constraint studio_calendar_reservations_source_unique
+    do update set
+      studio_id       = excluded.studio_id,
+      practitioner_id = excluded.practitioner_id,
+      starts_at       = excluded.starts_at,
+      ends_at         = excluded.ends_at;
+
+    delete from public.studio_calendar_reservations
+      where source_kind = 'appointment' and source_id = new.id and resource_key <> v_rk;
+  else
+    delete from public.studio_calendar_reservations
+      where source_kind = 'appointment' and source_id = new.id;
+  end if;
+
+  return null;
+end;
+$$;
 
 drop function public.extend_recurring_break_rule(uuid, date);
 drop function public.materialize_recurring_break_rule_core(uuid, date, date, boolean);
-drop function public.recurring_break_scope_overlaps_reservation(uuid, uuid, timestamptz, timestamptz, text);
+drop function public.write_break_reservations(uuid, uuid);
+drop function public.recurring_break_scope_overlaps_reservation(uuid, uuid, timestamptz, timestamptz, text[]);
 
 commit;
