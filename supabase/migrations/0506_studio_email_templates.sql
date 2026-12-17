@@ -169,7 +169,8 @@ begin
 end;
 $$;
 
--- p_expected_draft_version is 0 when the caller saw no draft.
+-- p_expected_draft_version is 0 when the caller saw no draft. Every save takes a new version,
+-- so a stale tab's expected version never matches a draft saved since it loaded.
 create function public.save_email_template_draft(p_studio_id uuid, p_template_key text, p_expected_draft_version integer, p_content jsonb, p_branding_override jsonb)
 returns public.studio_email_template_versions
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
@@ -182,13 +183,13 @@ begin
   if p_expected_draft_version is distinct from coalesce(v_draft.version, 0) then
     raise exception 'This template changed. Refresh and try again' using errcode = '40001';
   end if;
+  select coalesce(max(version), 0) + 1 into v_next from public.studio_email_template_versions
+    where studio_id = p_studio_id and template_key = p_template_key;
   if v_draft.id is not null then
     update public.studio_email_template_versions
-       set content = p_content, branding_override = p_branding_override, created_at = now(), created_by = auth.uid()
+       set version = v_next, content = p_content, branding_override = p_branding_override, created_at = now(), created_by = auth.uid()
      where id = v_draft.id returning * into v_row;
   else
-    select coalesce(max(version), 0) + 1 into v_next from public.studio_email_template_versions
-      where studio_id = p_studio_id and template_key = p_template_key;
     insert into public.studio_email_template_versions (studio_id, template_key, version, state, source, content, branding_override, created_by)
     values (p_studio_id, p_template_key, v_next, 'draft', 'edit', p_content, p_branding_override, auth.uid())
     returning * into v_row;

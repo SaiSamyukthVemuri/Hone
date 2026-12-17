@@ -3,7 +3,7 @@
   "migrations": {
     "count": 324,
     "last": "0511_aftercare_per_service_and_visit.sql",
-    "sha256": "3910549a1fbacd5c707b06f22e99a503ea92459bb6bc82199fd20a59c6b116fe"
+    "sha256": "50ba524d00a121cad55aea2081f54aeb84c2cdecae28cb2dc073bcd638be8aaf"
   },
   "public": {
     "tables": [
