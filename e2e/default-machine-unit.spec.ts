@@ -10,6 +10,12 @@ const SEN = "dectro-apilus:senior-3g";
 const SENIOR = MACHINE_CATALOGUE.find((p) => p.profileId === SEN && p.availability === "active")!;
 const WIDTHS = [1440, 810, 390] as const;
 
+// Without the machine_switches rollout the panel waits for "Choose machine"; the default is what that opens on.
+async function openMachine(page: Page) {
+  await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+  await page.getByTestId("machine-first-open").click({ timeout: T });
+}
+
 async function shots(page: Page, name: string) {
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
@@ -43,7 +49,7 @@ test("the owner's default Senior unit, not the lower id, opens for a new area; a
   await shots(page, "1-settings-default-machine");
 
   await page.goto(`/clients/${first.clientId}/sessions/${first.sessionId}`);
-  await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+  await openMachine(page);
   await expect(page.getByTestId("machine-chosen")).toContainText("Room 2 Senior", { timeout: T });
   await shots(page, "2-new-area-opens-on-default");
 
@@ -53,6 +59,6 @@ test("the owner's default Senior unit, not the lower id, opens for a new area; a
 
   const next = await seedE2eDraftElectrolysisSession(seed);
   await page.goto(`/clients/${next.clientId}/sessions/${next.sessionId}`);
-  await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+  await openMachine(page);
   await expect(page.getByTestId("machine-chosen"), "the next visit returns to the studio default").toContainText("Room 2 Senior", { timeout: T });
 });
