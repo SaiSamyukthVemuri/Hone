@@ -8,12 +8,15 @@ let serviceId: string;
 
 const hash = () => createHash("sha256").update(randomUUID()).digest("hex");
 
+let slot = 0;
 async function appointment(status = "completed"): Promise<string> {
+  const startsAt = new Date(Date.UTC(2026, 7, 10, 0, 0) + slot++ * 3_600_000);
+  const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
   const r = await adminQuery(
     `insert into public.appointments
        (id, studio_id, practitioner_id, client_id, service_id, starts_at, ends_at, duration_minutes, status, cancellation_token_hash)
-     values (gen_random_uuid(),$1,$2,$3,$4,'2026-08-10T12:00:00Z','2026-08-10T12:30:00Z',30,$5,$6) returning id`,
-    [studio.studioId, studio.practitionerId, studio.clientId, serviceId, status, hash()],
+     values (gen_random_uuid(),$1,$2,$3,$4,$5::timestamptz,$6::timestamptz,30,$7,$8) returning id`,
+    [studio.studioId, studio.practitionerId, studio.clientId, serviceId, startsAt.toISOString(), endsAt.toISOString(), status, hash()],
   );
   return r.rows[0].id as string;
 }
