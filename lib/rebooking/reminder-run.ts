@@ -2,7 +2,9 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   claimEmailSendOutcome,
+  logEmailFailure,
   recordEmailResult,
+  recordEmailResultSettled,
   sendEmailSafely,
   type EmailSendResult,
 } from "@/lib/email/send-appointment";
@@ -50,6 +52,9 @@ type StudioRow = {
 
 type Candidate = { appointment_id: string; client_id: string };
 
+// Constraint: a timeout or unknown outcome may have been delivered, so it is never retried.
+const UNCERTAIN_FAILURES: ReadonlySet<EmailSendResult extends infer R ? R extends { ok: false; error: infer E } ? E : never : never> = new Set(["timeout", "unknown"]);
+
 export async function runRebookingReminders(deps: RebookingReminderDeps): Promise<RebookingReminderSummary> {
   const { admin } = deps;
   const send = deps.send ?? ((input: SendInput) => sendEmailSafely(input));
@@ -85,6 +90,12 @@ export async function runRebookingReminders(deps: RebookingReminderDeps): Promis
 
     for (const c of (due ?? []) as Candidate[]) {
       if (clock() >= deadline) break;
+      const token = generateOptionalEmailOptOutToken(studio.id, c.client_id);
+      if (!token) {
+        summary.ok = false;
+        summary.skipped += 1;
+        continue;
+      }
       const claim = await claimEmailSendOutcome(admin, c.appointment_id, "rebooking_reminder");
       if (claim !== "claimed") {
         if (claim === "unavailable") summary.ok = false;
@@ -105,8 +116,7 @@ export async function runRebookingReminders(deps: RebookingReminderDeps): Promis
         continue;
       }
       const to = (client as { email: string | null } | null)?.email?.trim() ?? "";
-      const token = generateOptionalEmailOptOutToken(studio.id, c.client_id);
-      if (!to || !token) {
+      if (!to) {
         await recordEmailResult(admin, c.appointment_id, "rebooking_reminder", false);
         summary.failed += 1;
         continue;
@@ -123,9 +133,19 @@ export async function runRebookingReminders(deps: RebookingReminderDeps): Promis
       } catch {
         result = { ok: false, error: "unknown", retryable: true };
       }
-      await recordEmailResult(admin, c.appointment_id, "rebooking_reminder", result.ok);
-      if (result.ok) summary.sent += 1;
-      else summary.failed += 1;
+      const mayHaveBeenDelivered = result.ok || UNCERTAIN_FAILURES.has(result.error);
+      let recorded = await recordEmailResultSettled(admin, c.appointment_id, "rebooking_reminder", mayHaveBeenDelivered);
+      if (!recorded && mayHaveBeenDelivered) {
+        recorded = await recordEmailResultSettled(admin, c.appointment_id, "rebooking_reminder", true);
+      }
+      if (!recorded) summary.ok = false;
+      if (result.ok) {
+        summary.sent += 1;
+        continue;
+      }
+      summary.ok = false;
+      summary.failed += 1;
+      logEmailFailure({ appointmentId: c.appointment_id, emailType: "rebooking_reminder", error: result.error, retryable: !mayHaveBeenDelivered && result.retryable, studioId: studio.id });
     }
   }
   return summary;

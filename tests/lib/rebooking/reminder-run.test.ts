@@ -128,13 +128,21 @@ describe("runRebookingReminders", () => {
     expect(out.ok).toBe(false);
   });
 
-  it("a sent reminder whose result cannot be written is written again, and the run reports it", async () => {
+  it("a sent reminder whose result cannot be written is written again", async () => {
     const send = vi.fn().mockResolvedValue({ ok: true, messageId: "m" });
     const f = fakeAdmin({ studios: [studioRow], due: [{ appointment_id: APPT, client_id: CLIENT }], recordFailures: 1 });
     const out = await runRebookingReminders({ admin: f.admin, send, appOrigin: () => "https://app.test" });
     const records = f.calls.filter((c) => c.op === "record_email_result");
     expect(records).toHaveLength(2);
     expect(records.every((c) => (c.args as { p_success: boolean }).p_success)).toBe(true);
+    expect(out).toMatchObject({ ok: true, sent: 1 });
+  });
+
+  it("a sent reminder that still cannot be written marks the run unhealthy", async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true, messageId: "m" });
+    const f = fakeAdmin({ studios: [studioRow], due: [{ appointment_id: APPT, client_id: CLIENT }], recordFailures: 2 });
+    const out = await runRebookingReminders({ admin: f.admin, send, appOrigin: () => "https://app.test" });
+    expect(f.calls.filter((c) => c.op === "record_email_result")).toHaveLength(2);
     expect(out).toMatchObject({ ok: false, sent: 1 });
   });
 

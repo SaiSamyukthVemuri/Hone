@@ -294,6 +294,15 @@ export async function recordEmailResult(
   emailType: ClaimableEmailType,
   success: boolean,
 ): Promise<void> {
+  await recordEmailResultSettled(admin, appointmentId, emailType, success);
+}
+
+export async function recordEmailResultSettled(
+  admin: SupabaseClient,
+  appointmentId: string,
+  emailType: ClaimableEmailType,
+  success: boolean,
+): Promise<boolean> {
   const { error } = await admin.rpc("record_email_result", {
     p_appointment_id: appointmentId,
     p_email_type: emailType,
@@ -308,7 +317,9 @@ export async function recordEmailResult(
         timestamp: new Date().toISOString(),
       }),
     );
+    return false;
   }
+  return true;
 }
 
 const EMAIL_GIVE_UP_ATTEMPT_THRESHOLD = 3;
