@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import type { InvitationRole } from "@/lib/types/database";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
@@ -67,7 +68,7 @@ async function sendInvitationEmail(params: {
     return;
   }
 
-  const { subject, html, text } = buildInvitationEmail(params);
+  const { subject, html, text } = buildInvitationEmail({ ...params, signInUrl: `${getRequiredAppOrigin()}/login` });
   try {
     const { error } = await transport.emails.send({
       from: FROM_ADDRESS,
