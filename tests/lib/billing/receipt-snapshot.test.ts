@@ -66,6 +66,7 @@ describe("a receipt is drawn from its frozen snapshot, with every field Sam list
       issued({ amount_paid_cents: 9040, subtotal_cents: 9040, tax_cents: 0, tax_lines: [] }), null, null)!;
     expect(doc.taxDisclaimer).not.toContain("unavailable");
     expect(Object.keys(rows(doc)).join(" ")).toMatch(/Subtotal/);
+    expect(Object.values(rows(doc)).join(" ")).not.toContain("123456789RT0001");
   });
 
   it("a payment on a taxed visit bill that was later reduced keeps the revised bill's scalar tax, which has no itemized lines", () => {
