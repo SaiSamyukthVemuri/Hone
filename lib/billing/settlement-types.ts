@@ -57,7 +57,8 @@ export type SettlementResultCode =
   | "owner_only"
   | "invalid_input"
   | "tax_timezone_missing"
-  | "tax_unavailable";
+  | "tax_unavailable"
+  | "exceeds_taxed_total";
 
 export type AppointmentSettlement = {
   id: string;
@@ -104,4 +105,6 @@ export const SETTLEMENT_RESULT_MESSAGE: Record<SettlementResultCode, string> = {
     "That outcome could not be recorded. Check the amount, or ask the studio owner to review this service's price.",
   tax_timezone_missing: TAX_TIMEZONE_MISSING_MESSAGE,
   tax_unavailable: TAX_UNAVAILABLE_MESSAGE,
+  exceeds_taxed_total:
+    "That is more than the price plus tax, so nothing was recorded. Record the price plus tax, then refund the extra, or change the price first if the visit cost more.",
 };
