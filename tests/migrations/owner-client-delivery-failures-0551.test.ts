@@ -32,6 +32,10 @@ describe("0551 owner client delivery failures", () => {
     expect(body).toMatch(/p_appointment_id is null or a\.id = p_appointment_id/);
   });
 
+  it("keeps the latest failure per incident (channel, purpose, failure class), as 0236 does, so a US carrier block is not hidden by a later failure of another purpose", () => {
+    expect(body).toMatch(/select distinct on \(t\.appointment_id, t\.channel, t\.purpose, t\.failure_class\) t\.\*/);
+  });
+
   it("is callable by authenticated only, revoked by name from every other role", () => {
     expect(up).toMatch(/revoke all on function public\.owner_client_delivery_failures\(uuid, uuid, uuid\)\s+from public, anon, authenticated, service_role;/);
     expect(up).toMatch(/grant execute on function public\.owner_client_delivery_failures\(uuid, uuid, uuid\) to authenticated;/);

@@ -30,10 +30,11 @@ async function seedAppointment(s: SeededStudio, clientId: string, hoursOut: numb
   return r[0]!.id;
 }
 
-async function undelivered(s: SeededStudio, appt: string, code: number): Promise<void> {
-  const [row] = await q<{ id: string }>(`select public.begin_appointment_sms_message($1,$2,'appointment_reminder_24h') as id`, [
+async function undelivered(s: SeededStudio, appt: string, code: number, purpose = "appointment_reminder_24h"): Promise<void> {
+  const [row] = await q<{ id: string }>(`select public.begin_appointment_sms_message($1,$2,$3) as id`, [
     s.studioId,
     appt,
+    purpose,
   ]);
   const sid = `SM${randomUUID().replace(/-/g, "")}`;
   await q(`select public.settle_sms_message($1,'accepted',$2,null,null)`, [row!.id, sid]);
@@ -74,6 +75,12 @@ describe("0551 owner_client_delivery_failures", () => {
     ]);
     expect(await scoped(A.userId, A.studioId, A.clientId, target)).toHaveLength(1);
     expect(await scoped(A.userId, A.studioId, A.clientId, randomUUID())).toHaveLength(0);
+  });
+
+  it("a later failure of another purpose on the same appointment does not hide the US carrier block", async () => {
+    await undelivered(A, target, 30003, "appointment_reminder_2h");
+    const rows = await scoped(A.userId, A.studioId, A.clientId, target);
+    expect(rows.map((r) => r.last_reason)).toContain("twilio_30034");
   });
 
   it("another studio's client and another studio's owner get nothing", async () => {
