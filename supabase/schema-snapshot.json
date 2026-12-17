@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0506_studio_email_templates.sql",
-    "sha256": "ec03968b79eff1cc333503c81c0caa8bdd70e82fcbf96d07a48b803527b08783"
+    "sha256": "5f0a6b96b3dbe3d6e62a326e7ee9ef69768b8e1866dfd8ff3d965ddeea59da17"
   },
   "public": {
     "tables": [
