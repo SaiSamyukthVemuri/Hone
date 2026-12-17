@@ -58,16 +58,23 @@ function fake(answer: { data: unknown; error: unknown } | "throw", clientAppoint
     if (answer === "throw") throw new Error("boom");
     return answer;
   });
+  const asked: string[][] = [];
   const from = vi.fn(() => {
+    let only: string[] | null = null;
     const query = {
       select: () => query,
       eq: () => query,
+      in: (_column: string, ids: string[]) => {
+        only = ids;
+        asked.push(ids);
+        return query;
+      },
       then: (resolve: (v: { data: Array<{ id: string }>; error: null }) => unknown) =>
-        resolve({ data: clientAppointments.map((id) => ({ id })), error: null }),
+        resolve({ data: clientAppointments.filter((id) => only === null || only.includes(id)).map((id) => ({ id })), error: null }),
     };
     return query;
   });
-  return { client: { rpc, from } as unknown as SupabaseClient, rpc, from };
+  return { client: { rpc, from } as unknown as SupabaseClient, rpc, from, asked };
 }
 
 describe("owner read of SMS delivery failures", () => {
@@ -105,10 +112,26 @@ describe("owner read of SMS delivery failures", () => {
     expect(await readClientDeliveryNotice({ studioId: STUDIO, clientId: "c", isOwner: true })).toEqual({ sms: "us_carrier_blocked", emailFailing: true });
     expect(both.rpc).toHaveBeenCalledTimes(1);
     expect(both.from).toHaveBeenCalledTimes(1);
+    expect(both.asked.map((ids) => [...ids].sort())).toEqual([[BLOCKED, OTHER].sort()]);
     server.client = fake({ data: incidents, error: null }, []).client;
     expect(await readClientDeliveryNotice({ studioId: STUDIO, clientId: "c", isOwner: true })).toEqual({ sms: null, emailFailing: false });
     server.client = fake({ data: incidents, error: null }, [OTHER, BLOCKED]).client;
     expect(await readClientDeliveryNotice({ studioId: STUDIO, clientId: "c", isOwner: true, warningEnabled: false })).toEqual({ sms: "us_carrier_blocked", emailFailing: false });
+  });
+});
+
+describe("Codex P2: the appointment lookup asks only for the failed appointments", () => {
+  it("a client with more appointments than one API page still finds the failed one, because the lookup is filtered to failure ids", async () => {
+    const many = Array.from({ length: 1500 }, (_, i) => `appt-${i}`);
+    const f = fake({ data: incidents, error: null }, [...many, BLOCKED]);
+    server.client = f.client;
+    expect((await readClientDeliveryNotice({ studioId: STUDIO, clientId: "c", isOwner: true })).sms).toBe("us_carrier_blocked");
+    expect(f.asked.flat()).not.toContain("appt-0");
+    const email = [{ channel: "email", resolved_at: null, retained_failed_appointments: [{ appointment_id: "appt-1499" }] }];
+    const g = fake({ data: email, error: null }, many);
+    server.client = g.client;
+    expect(await readClientEmailFailing({ studioId: STUDIO, clientId: "c", isOwner: true })).toBe(true);
+    expect(g.asked).toEqual([["appt-1499"]]);
   });
 });
 

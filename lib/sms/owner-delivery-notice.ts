@@ -104,6 +104,7 @@ export async function readClientEmailFailing(input: {
     const appts = await supabase
       .from("appointments")
       .select("id")
+      .in("id", [...failed])
       .eq("studio_id", input.studioId)
       .eq("client_id", input.clientId);
     if (appts.error || !Array.isArray(appts.data)) {
@@ -155,6 +156,7 @@ export async function readClientDeliveryNotice(input: {
     const appts = await supabase
       .from("appointments")
       .select("id")
+      .in("id", [...new Set([...sms.keys(), ...email])])
       .eq("studio_id", input.studioId)
       .eq("client_id", input.clientId);
     if (appts.error || !Array.isArray(appts.data)) {
