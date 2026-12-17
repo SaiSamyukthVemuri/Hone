@@ -82,6 +82,8 @@ export type Studio = {
   send_24h_sms_reminders: boolean;
   send_2h_sms_reminders: boolean;
   send_waitlist_invitation_sms?: boolean;
+  send_waitlist_invitation_reminder_email?: boolean;
+  send_waitlist_withdrawn_email?: boolean;
 
   client_cancellation_enabled: boolean;
   client_reschedule_enabled: boolean;

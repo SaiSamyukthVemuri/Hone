@@ -122,6 +122,7 @@ const RULES: Record<string, Rule> = {
   "portal-reply-notification.ts": { kind: "no-name", mentions: 0, note: "" },
   "postcare.ts": { kind: "type-only", mentions: 1, note: "clientName is a type field; the template renders no client name (pinned by the preview-name test)" },
   "reminders.ts": { kind: "type-only", mentions: 2, note: "clientName is a type field in two builders; neither renders it" },
+  "waitlist-client-notices.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },
   "waitlist-decline-owner.ts": { kind: "no-name", mentions: 0, note: "" },
   "waitlist-invitation.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },
   "waitlist-recipient-proof.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },

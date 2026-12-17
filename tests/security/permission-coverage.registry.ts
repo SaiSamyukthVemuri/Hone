@@ -458,6 +458,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/settings/waitlist/texts-actions.ts": {
     setWaitlistTextsAction: "owner(self)",
   },
+  "app/(app)/settings/waitlist/client-emails-actions.ts": {
+    setWaitlistClientEmailAction: "owner(self)",
+  },
   "app/(app)/settings/waitlist/window-capacity-actions.ts": {
     estimateWindowCapacityAction: "owner(self)+admin",
   },
@@ -536,6 +539,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/api/cron/waitlist-decline-owner-email/route.ts": {
     GET: "not_staff(cron)+admin",
+  },
+  "app/api/cron/waitlist-invitation-reminders/route.ts": {
+    GET: "not_staff(cron)",
   },
   "app/api/cron/waitlist-invitation-batches/route.ts": {
     GET: "not_staff(cron)",

@@ -22,6 +22,7 @@ import { buildInvitationEmail } from "@/lib/email/templates/invitation";
 import { buildWelcomeEmail } from "@/lib/email/templates/welcome";
 import { buildWaitlistRecipientProofEmail } from "@/lib/email/templates/waitlist-recipient-proof";
 import { buildWaitlistInvitationEmail } from "@/lib/email/templates/waitlist-invitation";
+import { buildWaitlistInvitationReminderEmail, buildWaitlistWithdrawnEmail } from "@/lib/email/templates/waitlist-client-notices";
 import { buildWaitlistDeclineOwnerEmail } from "@/lib/email/templates/waitlist-decline-owner";
 import {
   buildNewClientWaitlistClientEmail,
@@ -221,6 +222,17 @@ const DECISIONS: Record<string, Decision[]> = {
     kind: "PER_EVENT", event: "each invitation (an entry can be invited, expire, requeue and be invited again)",
     build: (s, ref) => buildWaitlistInvitationEmail({ studioName: s, invitationUrl: "https://hone.care/invitation/tokSYNTH", expiresAtLabel: "on Thursday, March 6, 2031 at 3:45 PM UTC", invitationReference: ref }),
   }],
+  buildWaitlistInvitationReminderEmail: [{
+    kind: "PER_EVENT", event: "one reminder per invitation, threaded with that invitation's email by sharing its reference",
+    build: (s, ref) => buildWaitlistInvitationReminderEmail({ studioName: s, expiresAtLabel: "on Thursday, March 6, 2031 at 3:45 PM UTC", sentOnLabel: "Monday, March 3", studioContactEmail: "studio@example.test", invitationReference: ref }),
+  }],
+  buildWaitlistWithdrawnEmail: [{
+    kind: "PER_EVENT", event: "each owner withdrawal of an invitation (its reference) or removal from the waitlist (the entry's reference)",
+    build: (s, ref) => buildWaitlistWithdrawnEmail({ studioName: s, kind: "invitation_withdrawn", studioContactEmail: "studio@example.test", reference: ref }),
+  }, {
+    kind: "PER_EVENT", event: "removal from the waitlist",
+    build: (s, ref) => buildWaitlistWithdrawnEmail({ studioName: s, kind: "removed_from_waitlist", studioContactEmail: null, reference: ref }),
+  }],
   buildNewClientWaitlistClientEmail: [{
     kind: "PER_EVENT", event: "each waitlist join (a removed person may rejoin)",
     build: (s, ref) => buildNewClientWaitlistClientEmail({ studioName: s, name: CLIENT, joinReference: ref }),
@@ -253,6 +265,7 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "lib/email/new-client-waitlist-send.ts": { inline: "transport wrapper: sends what its callers built" },
   "lib/waitlist/delivery/send.ts": ["buildWaitlistInvitationEmail", "buildWaitlistRecipientProofEmail"],
   "lib/waitlist/decline-owner-email.ts": ["buildWaitlistDeclineOwnerEmail"],
+  "lib/waitlist/client-notices.ts": ["buildWaitlistInvitationReminderEmail", "buildWaitlistWithdrawnEmail"],
   "app/book/[slug]/waitlist-actions.ts": ["buildNewClientWaitlistClientEmail", "buildNewClientWaitlistStudioEmail"],
   "lib/portal/magic-link.ts": ["buildPortalMagicLinkEmail"],
   "app/portal/login/actions.ts": ["buildPortalMagicLinkEmail"],

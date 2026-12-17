@@ -126,6 +126,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "p_actor_user_id",
   },
   {
+    path: "lib/waitlist/client-notices.ts",
+    purpose: "HON-311: the waitlist invitation reminder and the withdrawn/removed notice to a prospect, off unless HONE_WAITLIST_CLIENT_EMAILS_ENABLED is exactly true and the studio's own 0522 switch is on.",
+    why: "Runs from the unscheduled cron sweep (no user session) and after the owner's own release or remove succeeded (studio resolved server-side). Reads the studio, the invitation, its entry and that entry's withdrawal followups, every query scoped by the studio id, and calls only the two service-role claim commands of 0514. Writes no business row; a failure never changes the release or removal.",
+    scopeGuard: "[\"studio_id\", studioId]",
+  },
+  {
     path: "lib/waitlist/decline-owner-email.ts",
     purpose: "HON-7 item 4: send, retry and report the owner email on a waitlist decline.",
     why:

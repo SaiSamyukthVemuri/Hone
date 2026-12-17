@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 323,
-    "last": "0514_client_email_sends.sql",
-    "sha256": "6c4332bee80c0cdf94e1319e3cc14cbe2ca2599701a0b9934fb1b68c6beeb15b"
+    "count": 324,
+    "last": "0522_waitlist_client_email_switches.sql",
+    "sha256": "0e55dc2cb3abcd0dc924d2a55bc2ee9c4817a1a0bf39e8a82e69e3a8d34c3b03"
   },
   "public": {
     "tables": [
