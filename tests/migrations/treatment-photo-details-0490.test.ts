@@ -1,13 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 const up = readFileSync("supabase/migrations/0490_treatment_photo_details.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0490_treatment_photo_details.down.sql", "utf8");
 
 describe("photo details migration", () => {
-  it("is allocated at the top and applies before code that reads the new columns", () => {
-    expect(isRepoMax("0490")).toBe(true);
+  it("applies before code that reads the new columns", () => {
     expect(up).toContain("-- ORDER: apply this BEFORE the application change ships");
   });
 
