@@ -2,10 +2,9 @@
   "pr": 2153,
   "runtime": true,
   "migrations": [
-    "supabase/migrations/0444_paid_signup_studio_country.sql",
     "supabase/migrations/0445_owner_subscription_notice_claim.sql"
   ],
   "release_receipt": "01-ops/2153-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The notice cron route calls the owner claim command from 0445. The carried 0444 checkout uses the country-aware commands. Both exact migrations already applied in the sealed Stripe batch."
+  "deploy_before_apply_reason": "The notice cron route calls the owner claim command from 0445. 0445 is already applied in the sealed Stripe batch. 0444 now arrives through #1878."
 }
