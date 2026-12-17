@@ -6,6 +6,7 @@ import {
   adminTx,
   asRole,
   closePool,
+  retireOpenIntakes,
   seedStudio,
   userQuery,
   type SeededStudio,
@@ -151,6 +152,7 @@ describe("0163 — authenticated INSERT on client_intake_forms is denied", () =>
 
 describe("0163 — the service-role writers are preserved", () => {
   it("5. service-role INSERT of a normal in_progress row SUCCEEDS", async () => {
+    await retireOpenIntakes(A.studioId, A.clientId);
     const res = await adminQuery(
       `insert into public.client_intake_forms (studio_id, client_id)
        values ($1, $2) returning id, status, submitted_at`,
@@ -167,6 +169,7 @@ describe("0163 — the service-role writers are preserved", () => {
   it("6. the ensureIntakeForClient shape still creates a row", async () => {
     // ensureIntakeForClient inserts exactly (studio_id, client_id) and lets the
     // column defaults supply status/current_step/responses.
+    await retireOpenIntakes(A.studioId, A.clientId);
     const res = await adminQuery(
       `insert into public.client_intake_forms (studio_id, client_id)
        values ($1, $2) returning id, status, current_step`,
@@ -182,6 +185,7 @@ describe("0163 — the service-role writers are preserved", () => {
   it("7. the createIntakeRequestForClient reissue shape still creates a row", async () => {
     // The reissue writer additionally stamps requested_at / requested_by and
     // ALWAYS inserts a new row, leaving existing rows untouched.
+    await retireOpenIntakes(A.studioId, A.clientId);
     const existing = await countFor(A.studioId);
     const res = await adminQuery(
       `insert into public.client_intake_forms
@@ -206,6 +210,7 @@ describe("0163 — the service-role writers are preserved", () => {
 
 describe("0163 — INSERT denial, phased draft writes and the preserved0162 review guard", () => {
   it("8a. authenticated SELECT of an own-studio intake still works", async () => {
+    await retireOpenIntakes(A.studioId, A.clientId);
     const seeded = await adminQuery(
       `insert into public.client_intake_forms (studio_id, client_id)
        values ($1, $2) returning id`,
@@ -231,6 +236,7 @@ describe("0163 — INSERT denial, phased draft writes and the preserved0162 revi
   });
 
   it("8b. additive0243 preserves the legacy authenticated step edit before248 enforcement", async () => {
+    await retireOpenIntakes(A.studioId, A.clientId);
     const seeded = await adminQuery("insert into public.client_intake_forms(studio_id,client_id) values($1,$2) returning id", [A.studioId,A.clientId]);
     const id = seeded.rows[0].id as string;
     await adminTx(async q => {
@@ -259,6 +265,7 @@ describe("0163 — INSERT denial, phased draft writes and the preserved0162 revi
   });
 
   it("8c. final248 refuses the direct step edit but the scoped service CAS save succeeds", async () => {
+    await retireOpenIntakes(A.studioId, A.clientId);
     const seeded = await adminQuery("insert into public.client_intake_forms(studio_id,client_id) values($1,$2) returning id", [A.studioId,A.clientId]);
     const id = seeded.rows[0].id as string;
     const before = (await adminQuery("select responses,current_step,revision::text from public.client_intake_forms where id=$1", [id])).rows[0];
@@ -276,6 +283,7 @@ describe("0163 — INSERT denial, phased draft writes and the preserved0162 revi
   });
 
   it("9. the 0162 review-transition protection is still enforced", async () => {
+    await retireOpenIntakes(A.studioId, A.clientId);
     const seeded = await adminQuery(
       `insert into public.client_intake_forms (studio_id, client_id)
        values ($1, $2) returning id`,
@@ -362,6 +370,7 @@ describe("0163 — no INSERT privilege or INSERT policy remains", () => {
 describe("0246 immutable issue-time questionnaire", () => {
   it("creates known and legacy rows without adopting NULL on ordinary updates", async () => {
     for (const snapshot of [null, ISSUED_QUESTIONNAIRE]) {
+      await retireOpenIntakes(A.studioId, A.clientId);
       const row = await adminQuery(`insert into public.client_intake_forms (studio_id, client_id, questionnaire_snapshot) values ($1,$2,$3::jsonb) returning id, questionnaire_snapshot`, [A.studioId,A.clientId,snapshot === null ? null : JSON.stringify(snapshot)]);
       expect(row.rows[0].questionnaire_snapshot).toEqual(snapshot);
       await userQuery(A.userId, `update public.client_intake_forms set practitioner_notes = 'Synthetic note' where id=$1`, [row.rows[0].id]);
@@ -376,6 +385,7 @@ describe("0246 immutable issue-time questionnaire", () => {
   });
   it.each(["authenticated", "service_role", "postgres"])("%s cannot adopt, erase, or replace a row snapshot", async role => {
     for (const original of [null, ISSUED_QUESTIONNAIRE]) {
+      await retireOpenIntakes(A.studioId, A.clientId);
       const row = await adminQuery(`insert into public.client_intake_forms (studio_id,client_id,questionnaire_snapshot) values ($1,$2,$3::jsonb) returning id`, [A.studioId,A.clientId,original === null ? null : JSON.stringify(original)]);
       const replacements = original === null ? [ISSUED_QUESTIONNAIRE] : [null,{...ISSUED_QUESTIONNAIRE,catalogue:{}}];
       for (const replacement of replacements) {

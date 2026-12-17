@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, closePool, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
+import { adminQuery, closePool, retireOpenIntakes, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
 
 // 0468: an intake issued after the owner saves questions pins them into its own snapshot; earlier
 // and unconfigured intakes keep the base questionnaire (NULL snapshot).
@@ -10,6 +10,7 @@ let configured: SeededStudio;
 let plain: SeededStudio;
 
 async function issue(studio: SeededStudio) {
+  await retireOpenIntakes(studio.studioId, studio.clientId);
   const { rows } = await adminQuery(
     `insert into public.client_intake_forms (studio_id, client_id) values ($1, $2) returning questionnaire_snapshot`,
     [studio.studioId, studio.clientId],
