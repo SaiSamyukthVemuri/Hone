@@ -613,11 +613,16 @@ describe("background runs: overlapping schedules and the send-time opening check
   const openingIo = (slots: Awaited<ReturnType<OpeningIo["slots"]>>): OpeningIo => ({
     now: () => new Date(),
     studio: async (id) => {
-      const r = await q<{ slug: string; timezone: string; buffer_minutes: number | null }>(`select slug, timezone, buffer_minutes from public.studios where id = $1`, [id]);
+      const r = await q<{ slug: string | null; timezone: string; buffer_minutes: number | null }>(`select slug, timezone, buffer_minutes from public.studios where id = $1`, [id]);
       return r[0] ? { slug: r[0].slug, timezone: r[0].timezone, bufferMinutes: Number(r[0].buffer_minutes ?? 0) } : null;
     },
     slots: async () => slots,
   });
+  const seedPublic = async (label: string) => {
+    const f = await seed(label);
+    await q(`update public.studios set slug = $2 where id = $1`, [f.studioId, `ov-${label}-${f.studioId.slice(0, 8)}`]);
+    return f;
+  };
   const checked = (d: WorkerDeps, io: OpeningIo): WorkerDeps => ({ ...d, mayStillSend: (item) => checkOpening(item, "background", io) });
   const oneSlot = { ok: true as const, slots: [{ start: new Date(Date.now() + 2 * 86_400_000).toISOString(), end: new Date(Date.now() + 2 * 86_400_000 + 1_800_000).toISOString() }], scanned: [day(2)], skippedOutsideHorizon: [] };
   const itemStates = (ids: string[]) =>
@@ -626,7 +631,7 @@ describe("background runs: overlapping schedules and the send-time opening check
     Number((await q<{ n: string }>(`select count(*)::text as n from public.new_client_waitlist_invitations where entry_id = any($1::uuid[])`, [ids]))[0].n);
 
   it("two whole background runs at once (the 15-minute job and the daily fallback) admit and mail each recipient exactly once; a third run finds nothing", async () => {
-    const f = await seed("ov2");
+    const f = await seedPublic("ov2");
     const ids = await entries(f, 17);
     await batch(f, ids, { fit: 0 });
     const log: string[] = [];
@@ -644,7 +649,7 @@ describe("background runs: overlapping schedules and the send-time opening check
     expect(log).toHaveLength(17);
   });
   it("a background run sends 10 beyond a zero estimate while one consultation is bookable: the estimate never blocks, only a filled or ended opening does", async () => {
-    const f = await seed("ovz");
+    const f = await seedPublic("ovz");
     const ids = await entries(f, 10);
     expect(await batch(f, ids, { fit: 0 })).toMatchObject({ ok: true, result: "created", quantity: 10 });
     const log: string[] = [];
@@ -654,7 +659,7 @@ describe("background runs: overlapping schedules and the send-time opening check
     expect(await invitations(ids)).toBe(10);
   });
   it("a batch whose window ended before the run is skipped as opening_expired: nobody is admitted or mailed and every entry stays waiting", async () => {
-    const f = await seed("ovx");
+    const f = await seedPublic("ovx");
     const ids = await entries(f, 4);
     const created = await batch(f, ids, { fit: 0 });
     await q(`update public.waitlist_invitation_batches set start_date = $2, end_date = $3 where id = $1`, [(created as { batchId: string }).batchId, day(-10), day(-3)]);
@@ -668,7 +673,7 @@ describe("background runs: overlapping schedules and the send-time opening check
     expect(st.every((e) => e.status === "waiting")).toBe(true);
   });
   it("a batch whose remaining window has no bookable consultation is skipped as opening_filled, and a later run never picks it up again", async () => {
-    const f = await seed("ovf");
+    const f = await seedPublic("ovf");
     const ids = await entries(f, 3);
     await batch(f, ids, { fit: 0 });
     const log: string[] = [];
