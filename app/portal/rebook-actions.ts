@@ -67,6 +67,7 @@ import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
 import { MARKETING_CONSENT_FIELD, parseMarketingConsent } from "@/lib/booking/marketing-consent";
 import { parseReferralSource, type ReferralSourceValue } from "@/lib/booking/referral-source";
+import { checkSameDay, sameDayAckFrom, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
 
 type Refusal = { ok: false; error: string; code: PortalRebookRefusalCode };
 
@@ -96,7 +97,10 @@ export type PortalRebookResult =
       confirmationEmailQueued?: boolean;
       selfService: { cancellation: boolean; reschedule: boolean };
     }
-  | Refusal;
+  | Refusal
+  | SameDayRefusal;
+
+export type SameDayRefusal = { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
 
 export type PortalVisitWeekResult =
   | { ok: true; days: { date: string; slots: Slot[] }[]; dueLine: string }
@@ -577,6 +581,22 @@ export async function bookAnotherAppointmentAction(
   } catch (err) {
     if (!(err instanceof Error) || !err.message.startsWith("availability_read_failed:")) throw err;
     logRebookError("portal_rebook_advisory_read_failed", { studioId: studio.id });
+  }
+
+  // Security: only a signed-in portal client is warned; a first-visit capability is not checked.
+  if (!resolved.ctx.scopedFirstVisit) {
+    const sameDay = await checkSameDay(admin, {
+      studioId: studio.id,
+      clientId,
+      timezone: studio.timezone,
+      proposedStart: start,
+      durationMinutes: service.service.default_duration_minutes,
+      ack: sameDayAckFrom(formData),
+      audience: "client",
+    });
+    if (sameDay.kind === "warn") {
+      return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
+    }
   }
 
   let appOrigin: string;

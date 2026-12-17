@@ -13,6 +13,7 @@ import { verifyIntakeToken } from "@/lib/intake/tokens";
 import { INTAKE_CONFLICT } from "@/lib/intake/revision";
 import { submitBookingIntakeAction } from "@/app/intake/[token]/actions";
 import { bookAnotherAppointmentAction, type PortalRebookResult } from "@/app/portal/rebook-actions";
+import { checkHeldSameDay, sameDayAckFrom, SAME_DAY_ACK_FIELD, SAME_DAY_FALLBACK_ERROR } from "@/lib/booking/same-day";
 
 export type FinishBookingResult = PortalRebookResult | { ok: false; error: string; intakeSaved?: boolean };
 
@@ -49,6 +50,20 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
   const held = await loadOpenHold(admin, { studioId, clientId, holdId });
   if (!held.ok) return { ok: false, error: "We couldn't check your reserved time. Please try again." };
   if (!held.hold) return { ok: false, error: "Your reserved time has ended. Please choose a time again." };
+
+  // Security: only a signed-in portal client is warned, before anything is signed.
+  if (access.session.kind === "portal") {
+    const sameDay = await checkHeldSameDay(admin, {
+      studioId,
+      clientId,
+      startsAt: held.hold.startsAt,
+      endsAt: held.hold.endsAt,
+      ack: sameDayAckFrom(formData),
+    });
+    if (sameDay.kind === "warn") {
+      return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
+    }
+  }
 
   const offered = new Map(
     formData.getAll("template").flatMap((v) => {
@@ -105,7 +120,7 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
         book.set("holdId", holdId);
         const notes = (formData.get("notes") ?? "").toString().trim();
         if (notes) book.set("notes", notes);
-        for (const field of ["sms_phone_fingerprint", MARKETING_CONSENT_FIELD, "referral_source"]) {
+        for (const field of ["sms_phone_fingerprint", MARKETING_CONSENT_FIELD, "referral_source", SAME_DAY_ACK_FIELD]) {
           const value = formData.get(field);
           if (typeof value === "string") book.set(field, value);
         }
