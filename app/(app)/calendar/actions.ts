@@ -1,5 +1,6 @@
 "use server";
 
+import { loadAftercareOverrides, resolveVisitAftercare } from "@/lib/postcare/visit-aftercare";
 import { sendMissedAppointmentEmailOnMark } from "./missed-appointment-send";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
@@ -906,10 +907,15 @@ export async function sendPostcareEmailAction(
   if (!studioRow) {
     return { ok: false, error: "Could not send postcare. Please try again." };
   }
-  if (
-    !studioRow.postcare_aftercare_text ||
-    studioRow.postcare_aftercare_text.trim().length === 0
-  ) {
+  const overrides = await loadAftercareOverrides(admin, appointmentId, studio.id);
+  if (!overrides.ok) {
+    return { ok: false, error: "Could not send postcare. Please try again." };
+  }
+  const aftercareText = resolveVisitAftercare(
+    { aftercareText: studioRow.postcare_aftercare_text, deliveryMode: null },
+    overrides.overrides,
+  ).aftercareText;
+  if (!aftercareText || aftercareText.trim().length === 0) {
     return {
       ok: false,
       error:
@@ -955,7 +961,7 @@ export async function sendPostcareEmailAction(
     practitionerName: clientFacingPractitionerName(performer),
     serviceName: service?.name ?? null,
     startsAt,
-    aftercareText: studioRow.postcare_aftercare_text ?? null,
+    aftercareText: aftercareText ?? null,
     warningSignsText: studioRow.postcare_warning_signs_text ?? null,
     productRecommendationsText:
       studioRow.postcare_product_recommendations_text ?? null,

@@ -3,6 +3,7 @@ import { clientFacingPractitionerName } from "@/lib/email/client-facing-practiti
 import { timed } from "@/lib/observability/perf-timing";
 import type { Studio } from "@/lib/types/database";
 import { thrownErrorClass } from "@/lib/logging/error-class";
+import { loadAftercareOverrides, resolveVisitAftercare } from "@/lib/postcare/visit-aftercare";
 
 export type PostcareAutoOutcome =
   | "sent"
@@ -101,12 +102,22 @@ export async function autoSendPostcareOnComplete(
     const performer = pickOne(appt.practitioner as { display_name: string | null } | null);
     if (!studio) return logOutcome(appointmentId, "load_error");
 
+    const loaded = await loadAftercareOverrides(admin, appointmentId, studioId);
+    if (!loaded.ok) return logOutcome(appointmentId, "load_error");
+    const resolved = resolveVisitAftercare(
+      {
+        aftercareText: studio.postcare_aftercare_text as string | null | undefined,
+        deliveryMode: studio.postcare_delivery_mode as string | null | undefined,
+      },
+      loaded.overrides,
+    );
+
     const gate = shouldAutoSendPostcare({
-      deliveryMode: studio.postcare_delivery_mode as string | null | undefined,
+      deliveryMode: resolved.deliveryMode,
       status: appt.status as string | null | undefined,
       serviceModality: service?.modality,
       clientEmail: client?.email,
-      aftercareText: studio.postcare_aftercare_text as string | null | undefined,
+      aftercareText: resolved.aftercareText,
     });
     if (!gate.ok) return logOutcome(appointmentId, gate.reason);
 
@@ -137,7 +148,7 @@ export async function autoSendPostcareOnComplete(
         practitionerName: clientFacingPractitionerName(performer),
         serviceName: service?.name ?? null,
         startsAt: appt.starts_at ? new Date(appt.starts_at as string) : null,
-        aftercareText: (studio.postcare_aftercare_text as string | null) ?? null,
+        aftercareText: resolved.aftercareText ?? null,
         warningSignsText: (studio.postcare_warning_signs_text as string | null) ?? null,
         productRecommendationsText:
           (studio.postcare_product_recommendations_text as string | null) ?? null,
