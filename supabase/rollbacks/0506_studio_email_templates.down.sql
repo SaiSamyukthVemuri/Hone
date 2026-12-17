@@ -18,7 +18,7 @@ drop function public.restore_email_template_default(uuid, text, integer);
 drop function public.publish_email_template_draft(uuid, text, integer, integer, bigint);
 drop function public.email_template_supersede_published(uuid, text, integer);
 drop function public.discard_email_template_draft(uuid, text, integer, bigint);
-drop function public.save_email_template_draft(uuid, text, integer, jsonb, jsonb);
+drop function public.save_email_template_draft(uuid, text, integer, integer, jsonb, jsonb);
 drop function public.email_branding_apply_draft(uuid, bigint, boolean);
 drop function public.save_studio_email_branding(uuid, bigint, jsonb, text);
 drop function public.email_template_next_version(uuid, text);

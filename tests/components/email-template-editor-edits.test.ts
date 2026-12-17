@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const calls = vi.hoisted(() => ({ template: [] as unknown[], branding: [] as unknown[], refresh: 0, templateResult: { ok: true } as unknown }));
+const calls = vi.hoisted(() => ({ template: [] as unknown[], branding: [] as unknown[], refresh: 0, templateResult: { ok: true } as unknown, hold: null as Promise<void> | null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => { calls.refresh += 1; } }) }));
 vi.mock("@/app/(app)/settings/messages/email-templates/editor-actions", () => ({
   saveBrandingAction: vi.fn(async (input: unknown) => { calls.branding.push(input); return { ok: true }; }),
-  saveTemplateDraftAction: vi.fn(async (input: unknown) => { calls.template.push(input); return calls.templateResult; }),
+  saveTemplateDraftAction: vi.fn(async (input: unknown) => { calls.template.push(input); if (calls.hold) await calls.hold; return calls.templateResult; }),
   discardTemplateDraftAction: vi.fn(),
   publishTemplateDraftAction: vi.fn(),
   restoreTemplateDefaultAction: vi.fn(),
@@ -28,6 +28,7 @@ afterEach(() => {
   calls.branding.length = 0;
   calls.refresh = 0;
   calls.templateResult = { ok: true };
+  calls.hold = null;
 });
 
 function mount(templateKey: keyof typeof TEMPLATES = "appointment_reminder") {
@@ -104,6 +105,29 @@ describe("email template editor", () => {
     await settle();
     expect(calls.branding, "branding is not saved twice").toHaveLength(1);
     expect(calls.refresh).toBe(1);
+  });
+
+  it("sends the published version the tab saw with every wording save", async () => {
+    const host = mount();
+    act(() => type(byLabel(host, "Subject"), "My own subject"));
+    await act(async () => button(host, "Save draft").click());
+    await settle();
+    expect(calls.template[0]).toMatchObject({ expectedDraftVersion: 0, expectedPublishedVersion: 0 });
+  });
+
+  it("locks editing while a save is in flight, so nothing typed then is lost when the page refreshes", async () => {
+    let release!: () => void;
+    calls.hold = new Promise<void>((r) => { release = r; });
+    const host = mount();
+    act(() => type(byLabel(host, "Subject"), "My own subject"));
+    await act(async () => button(host, "Save draft").click());
+    const subject = byLabel(host, "Subject");
+    expect(subject.matches(":disabled"), "the wording cannot change mid-save").toBe(true);
+    expect(subject.closest("[inert]"), "nothing in the edit panel takes input mid-save").not.toBeNull();
+    await act(async () => { release(); });
+    await settle();
+    expect(byLabel(host, "Subject").matches(":disabled")).toBe(false);
+    expect(byLabel(host, "Subject").closest("[inert]")).toBeNull();
   });
 });
 
