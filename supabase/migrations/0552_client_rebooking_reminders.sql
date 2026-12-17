@@ -1,5 +1,5 @@
 -- ===========================================================================
--- 0452 — CLIENT REBOOKING REMINDERS (HON-223)
+-- 0552 — CLIENT REBOOKING REMINDERS (HON-223)
 -- ===========================================================================
 --
 -- One email to a client who has not booked again within the studio's chosen

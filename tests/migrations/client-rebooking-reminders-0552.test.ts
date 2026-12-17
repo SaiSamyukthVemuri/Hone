@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import { isRepoMax } from "./helpers/migration-state";
 import { isActiveBooking } from "@/lib/dashboard/owner-capacity-model";
 
-// 0452 (HON-223): SOURCE contract. Behaviour is proved on a real database by tests/db/rebooking-reminders-0452.db.test.ts.
+// 0552 (HON-223): SOURCE contract. Behaviour is proved on a real database by tests/db/rebooking-reminders-0552.db.test.ts.
 
-const UP = readFileSync("supabase/migrations/0452_client_rebooking_reminders.sql", "utf8");
-const DOWN = readFileSync("supabase/rollbacks/0452_client_rebooking_reminders.down.sql", "utf8");
+const UP = readFileSync("supabase/migrations/0552_client_rebooking_reminders.sql", "utf8");
+const DOWN = readFileSync("supabase/rollbacks/0552_client_rebooking_reminders.down.sql", "utf8");
 const V0098 = readFileSync("supabase/migrations/0098_intake_reminder_columns.sql", "utf8");
 const code = (s: string) => s.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");
 const U = code(UP);
@@ -18,7 +18,7 @@ function fnBody(src: string, name: string): string {
   return src.slice(start, end + 3);
 }
 
-describe("0452 is shaped like a sealed migration", () => {
+describe("0552 is shaped like a sealed migration", () => {
   it("opens its own transaction and arms lock_timeout inside it, up and down", () => {
     for (const f of [UP, DOWN]) {
       expect(f).toMatch(/^begin;$/m);
@@ -27,11 +27,11 @@ describe("0452 is shaped like a sealed migration", () => {
     }
   });
   it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0452")).toBe(true);
+    expect(isRepoMax("0552")).toBe(true);
   });
 });
 
-describe("0452 grants", () => {
+describe("0552 grants", () => {
   const NEW = [
     "guard_rebooking_reminder_activation()",
     "record_client_optional_email_opt_out(uuid, uuid)",
@@ -60,7 +60,7 @@ describe("0452 grants", () => {
   });
 });
 
-describe("0452 keeps the existing claim pair intact", () => {
+describe("0552 keeps the existing claim pair intact", () => {
   for (const name of ["claim_email_send", "record_email_result"]) {
     it(`${name}: every 0098 branch is reproduced verbatim, plus one rebooking_reminder branch`, () => {
       const old = fnBody(V0098, name);
@@ -79,7 +79,7 @@ describe("0452 keeps the existing claim pair intact", () => {
   });
 });
 
-describe("0452 eligibility reuses the owner worklist's active statuses", () => {
+describe("0552 eligibility reuses the owner worklist's active statuses", () => {
   it("a later appointment ends the gap exactly when the capacity model counts it as an active booking", () => {
     const m = fnBody(UP, "rebooking_reminder_is_due").match(/later\.status in \(([^)]*)\)/);
     expect(m).not.toBeNull();
@@ -94,7 +94,7 @@ describe("0452 eligibility reuses the owner worklist's active statuses", () => {
   });
 });
 
-describe("0452 setting", () => {
+describe("0552 setting", () => {
   it("is off by default and operator-only", () => {
     expect(U).toContain("add column if not exists send_rebooking_reminders boolean not null default false;");
     expect(U).toMatch(/before insert or update of send_rebooking_reminders\s+on public\.studios/);
@@ -108,7 +108,7 @@ describe("0452 setting", () => {
   });
 });
 
-describe("0452 guards", () => {
+describe("0552 guards", () => {
   it("an opt-out is terminal for every role, and a browser session's opt-out is stamped by the database clock", () => {
     const g = fnBody(UP, "clients_optional_email_opt_out_guard");
     expect(g).toContain("old.optional_email_opted_out_at is not null");
@@ -123,8 +123,8 @@ describe("0452 guards", () => {
   });
 });
 
-describe("0452 down", () => {
-  it("refuses while any studio has the reminders on, and drops what 0452 added", () => {
+describe("0552 down", () => {
+  it("refuses while any studio has the reminders on, and drops what 0552 added", () => {
     expect(DOWN.indexOf("send_rebooking_reminders)")).toBeGreaterThan(-1);
     expect(DOWN).toContain("switch them off first");
     for (const d of [

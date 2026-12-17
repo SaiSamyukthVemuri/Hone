@@ -1,9 +1,9 @@
--- Rollback of 0452 (HON-223 rebooking reminders). Restores the 0098 bodies of claim_email_send and
+-- Rollback of 0552 (HON-223 rebooking reminders). Restores the 0098 bodies of claim_email_send and
 -- record_email_result, then drops the predicate, the candidate list, the opt-out command, the guard trigger and the
--- columns 0452 added.
+-- columns 0552 added.
 --
 -- DATA LOSS: dropping clients.optional_email_opted_out_at erases every client's recorded opt-out of optional email,
--- and dropping the appointment claim columns erases which gaps were already reminded. Re-applying 0452 afterwards
+-- and dropping the appointment claim columns erases which gaps were already reminded. Re-applying 0552 afterwards
 -- could email those clients again. Refuses while any studio has the reminders switched on: the operator switches
 -- them off first.
 begin;
@@ -12,7 +12,7 @@ set local lock_timeout = '5s';
 do $$
 begin
   if exists (select 1 from public.studios where send_rebooking_reminders) then
-    raise exception '0452 rollback: a studio has rebooking reminders on; switch them off first'
+    raise exception '0552 rollback: a studio has rebooking reminders on; switch them off first'
       using errcode = '55000';
   end if;
 end;

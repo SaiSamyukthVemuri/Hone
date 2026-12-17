@@ -7,7 +7,7 @@ import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "@/e2e/helpers/local-env"
 import { generateAppointmentToken, hashAppointmentToken } from "@/lib/booking/appointment-token";
 import type { EmailSendResult } from "@/lib/email/send-appointment";
 
-// 0452 (HON-223) rebooking reminders on a real database. Every send goes to the fake email provider.
+// 0552 (HON-223) rebooking reminders on a real database. Every send goes to the fake email provider.
 
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
@@ -100,7 +100,7 @@ afterAll(async () => {
   await closePool();
 });
 
-describe("0452 eligibility (rebooking_reminder_is_due)", () => {
+describe("0552 eligibility (rebooking_reminder_is_due)", () => {
   it("is due from the studio-local date exactly `weeks` after the visit, not the UTC date", async () => {
     const s = await studio("tz");
     // 23:30 on Oct 15 in Denver is already Oct 16 in UTC.
@@ -167,7 +167,7 @@ describe("0452 eligibility (rebooking_reminder_is_due)", () => {
   });
 });
 
-describe("0452 sending through the claim pair", () => {
+describe("0552 sending through the claim pair", () => {
   it("a studio with the setting off gets zero sends from a run", async () => {
     const s = await studio("run-off", { on: false });
     await appt(s.studioId, s.clientId, dueNow(), "completed");
@@ -236,7 +236,7 @@ describe("0452 sending through the claim pair", () => {
   });
 });
 
-describe("0452 isolation and authority", () => {
+describe("0552 isolation and authority", () => {
   it("lists only the named studio, and an opt-out names its own studio's client only", async () => {
     const a = await studio("iso-a");
     const b = await studio("iso-b");

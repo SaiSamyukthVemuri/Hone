@@ -136,7 +136,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "HON-223: daily rebooking reminder run, inert until an operator switches a studio on.",
     why:
       "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client. The run reads only " +
-      "studios with send_rebooking_reminders on (operator-only, 0452 guard trigger), lists candidates and claims each one through " +
+      "studios with send_rebooking_reminders on (operator-only, 0552 guard trigger), lists candidates and claims each one through " +
       "service_role-only commands that re-check eligibility per studio, and reads one client email scoped by id AND studio_id. Counts only.",
     scopeGuard: "isAuthorizedCronRequest",
   },

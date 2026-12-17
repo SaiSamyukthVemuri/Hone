@@ -2,8 +2,8 @@
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
     "count": 323,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "5f809f2f47a4c35e77b7278dfbd2c4270882493ab07cf372865d9dcd80e2fe1e"
+    "last": "0552_client_rebooking_reminders.sql",
+    "sha256": "e6171f39b7fc11bfb0f8cf8b2f1ef49b31fca5f00d9105f47e8884db3c5b7e18"
   },
   "public": {
     "tables": [
