@@ -130,6 +130,27 @@ async function releaseAfterPdfFailure(args: {
     });
   }
 
+  if (args.error instanceof ReceiptTaxUnavailableError) {
+    logInternal("payment_receipt_tax_unavailable", { attemptId: args.attempt.id });
+    await recordOpsAlert({
+      severity: "warning",
+      event: "payment_receipt_tax_unavailable",
+      message:
+        "The charge records tax but its frozen receipt tax could not be read, so no receipt email was sent. " +
+        "The charge is unaffected; check the receipt record before sending it again.",
+      studioId: args.studioId,
+      clientId: args.attempt.client_id,
+      route: "lib/billing/payment-receipt:releaseAfterPdfFailure",
+      safeDetails: { attempt_id: args.attempt.id },
+    });
+    return {
+      ok: false,
+      reason: "receipt_pdf_unavailable",
+      message:
+        "Hone could not confirm the tax for this receipt, so no receipt was sent. The payment is unaffected. " +
+        "Try sending the receipt again, or contact support if this continues.",
+    };
+  }
   logInternal("payment_receipt_pdf_failed", {
     attemptId: args.attempt.id,
     errorClass: thrownErrorClass(args.error),
@@ -215,7 +236,16 @@ type AttemptRow = {
   receipt_status: string | null;
   receipt_sent_at: string | null;
   receipt_email_to: string | null;
+  tax_settings_id?: string | null;
+  tax_cents?: number | null;
+  visit_bill_id?: string | null;
 };
+
+class ReceiptTaxUnavailableError extends Error {
+  constructor() {
+    super("The charge records tax, but its frozen receipt tax could not be read.");
+  }
+}
 
 type StudioRow = {
   id: string;
@@ -247,12 +277,17 @@ function resolveStudioContactEmail(studio: StudioRow): string | null {
   return studioClientContactEmail(studio);
 }
 
-// Constraint: F32-04, taxed rows come from the frozen receipt; evidence that does not add up sends untaxed.
+// Constraint: F32-04 and G1, a charge that records tax is emailed only with its frozen tax rows.
 async function frozenCardTax(studioId: string, attempt: AttemptRow): Promise<(document: ReceiptDocument) => ReceiptDocument> {
+  const recordsTax = attempt.tax_settings_id != null || attempt.tax_cents != null || attempt.visit_bill_id != null;
+  const unreadable = (document: ReceiptDocument) => {
+    if (recordsTax) throw new ReceiptTaxUnavailableError();
+    return document;
+  };
   const reference = { source: "charge_attempt", id: attempt.id } as const;
   const snapshot = (await issueClientReceipts(studioId, attempt.client_id, [reference]))?.get(receiptReferenceKey(reference))?.snapshot;
-  if (!snapshot || snapshot.clientId !== attempt.client_id) return (document) => document;
-  return (document) => withFrozenCardTax(document, snapshot) ?? document;
+  if (!snapshot || snapshot.clientId !== attempt.client_id) return unreadable;
+  return (document) => withFrozenCardTax(document, snapshot) ?? unreadable(document);
 }
 
 export type ReceiptClaimPolicy = "automatic" | "manual";
@@ -270,7 +305,7 @@ export async function sendPaymentChargeReceipt(args: {
   const { data: attemptRow } = await admin
     .from("payment_charge_attempts")
     .select(
-      "id, studio_id, client_id, charge_reason, amount_cents, currency, status, stripe_livemode, stripe_payment_intent_id, stripe_charge_id, charged_at, client_payment_method_id, receipt_status, receipt_sent_at, receipt_email_to",
+      "id, studio_id, client_id, charge_reason, amount_cents, currency, status, stripe_livemode, stripe_payment_intent_id, stripe_charge_id, charged_at, client_payment_method_id, receipt_status, receipt_sent_at, receipt_email_to, tax_settings_id, tax_cents, visit_bill_id",
     )
     .eq("id", args.attemptId)
     .eq("studio_id", args.studioId)
