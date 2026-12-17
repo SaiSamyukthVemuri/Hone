@@ -199,10 +199,12 @@ export const E2E_SMS_STUDIO_IDS = [
   "d0d0d0d0-0930-4930-8930-000000000931",
   "d0d0d0d0-0930-4930-8930-000000000932",
 ] as const;
+// HON-250: the one allowlisted studio e2e/us-toll-free-signup.spec.ts sets up a toll-free number for.
+export const E2E_US_TOLL_FREE_STUDIO_ID = "d0d0d0d0-0930-4930-8930-000000000933";
 
 export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   HONE_NOTE_DRAFTS_STUDIO_IDS: E2E_NOTE_DRAFTS_STUDIO_ID,
-  HONE_SMS_STUDIO_ALLOWLIST: E2E_SMS_STUDIO_IDS.join(","),
+  HONE_SMS_STUDIO_ALLOWLIST: [...E2E_SMS_STUDIO_IDS, E2E_US_TOLL_FREE_STUDIO_ID].join(","),
   // Exercise the receptionist route in the disposable local browser stack.
   HONE_RECEPTIONIST_DESK_ENABLED: "true",
   // HELD portrait policy: OFF unless the outer process explicitly enables it

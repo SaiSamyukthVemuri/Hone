@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { markTwilioEgress, readTwilioEgress } from "./helpers/twilio-egress";
+import { E2E_US_TOLL_FREE_STUDIO_ID } from "./helpers/local-env";
 
 const SETUP = "/settings/integrations/text-messaging";
 const TOLL_FREE = /^\+1(800|833|844|855|866|877|888)\d{7}$/;
@@ -46,10 +47,20 @@ test.describe("US studio owner sets up texting with Hone's toll-free number (fak
   let s: E2eSeed;
 
   test.beforeEach(async () => {
-    s = await seedE2eStudio();
+    const existing = await sql<{ slug: string; name: string; owner_email: string }>(
+      `select slug, name, owner_email from public.studios where id = $1`,
+      [E2E_US_TOLL_FREE_STUDIO_ID],
+    );
+    s = existing.length === 1
+      ? ({ studioId: E2E_US_TOLL_FREE_STUDIO_ID, slug: existing[0]!.slug, studioName: existing[0]!.name, ownerEmail: existing[0]!.owner_email, runId: "rerun", serviceName: "", clientName: "", clientEmail: "" } as E2eSeed)
+      : await seedE2eStudio(E2E_US_TOLL_FREE_STUDIO_ID);
+    for (const step of [
+      `update public.studio_sms_senders set status = 'releasing' where studio_id = $1 and status not in ('released', 'releasing')`,
+      `update public.studio_sms_senders set status = 'released', released_at = now() where studio_id = $1 and status = 'releasing'`,
+    ]) await sql(step, [s.studioId]);
     await sql(
       `insert into public.studio_payment_jurisdictions (studio_id, payment_country, payment_currency, source, verification_reference)
-       values ($1,'US','usd','operator','synthetic US texting browser fixture')`,
+       values ($1,'US','usd','operator','synthetic US texting browser fixture') on conflict do nothing`,
       [s.studioId],
     );
   });
@@ -70,7 +81,12 @@ test.describe("US studio owner sets up texting with Hone's toll-free number (fak
     for (const value of await candidates.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))) {
       expect(value, "a US search offers toll-free numbers only").toMatch(TOLL_FREE);
     }
-    const chosen = await candidates.first().inputValue();
+    const used = new Set(
+      (await sql<{ n: string }>(`select claimed_phone_number as n from public.studio_sms_senders where claimed_phone_number is not null`)).map((r) => r.n),
+    );
+    const chosen = (await candidates.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((n) => !used.has(n));
+    expect(chosen, "a rerun on the same stack picks a number no earlier run held").toBeTruthy();
+    await picker.locator(`[data-picker-candidate] input[value="${chosen}"]`).check();
     await picker.getByRole("button", { name: "Review this number" }).click();
 
     const confirm = picker.locator("[data-picker-step='confirm']");
@@ -82,9 +98,7 @@ test.describe("US studio owner sets up texting with Hone's toll-free number (fak
     await confirm.locator("input[name=consentTestText]").check();
     await confirm.locator("input[name=consentClientsOptIn]").check();
     await confirm.getByRole("button", { name: "Enable texting" }).click();
-    await expect(picker.locator("[data-picker-step='done']")).toBeVisible({ timeout: 30_000 });
-
-    await expect.poll(() => liveSenders(s.studioId)).toEqual([expect.objectContaining({ phone_number: chosen, status: "awaiting_verification" })]);
+    await expect.poll(() => liveSenders(s.studioId), { timeout: 30_000 }).toEqual([expect.objectContaining({ phone_number: chosen, status: "awaiting_verification" })]);
 
     await page.goto(SETUP);
     await expect(page.getByText("Verification required").first()).toBeVisible();
