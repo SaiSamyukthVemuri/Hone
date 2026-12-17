@@ -6,7 +6,7 @@ export type OpeningVerdict = "sendable" | "opening_expired" | "opening_filled" |
 
 export type OpeningIo = {
   now: () => Date;
-  studio: (studioId: string) => Promise<{ slug: string; timezone: string; bufferMinutes: number } | null>;
+  studio: (studioId: string) => Promise<{ slug: string | null; timezone: string; bufferMinutes: number } | null>;
   slots: (input: { slug: string; serviceId: string; dates: string[] }) => Promise<SlotRead>;
 };
 
@@ -49,10 +49,11 @@ export async function checkOpening(item: ClaimedItem, mode: "scoped" | "backgrou
 
 async function decide(item: ClaimedItem, io: OpeningIo): Promise<OpeningVerdict> {
   const studio = await io.studio(item.studioId);
-  if (!studio || !studio.slug || !studio.timezone) return "read_failed";
+  if (!studio || !studio.timezone) return "read_failed";
   const today = localDateString(io.now(), studio.timezone);
   const dates = remainingWindowDates(item.startDate, item.endDate, item.allowedWeekdays, today);
   if (dates.length === 0) return "opening_expired";
+  if (!studio.slug) return "sendable";
   const range = await io.slots({ slug: studio.slug, serviceId: item.serviceId, dates });
   if (!range.ok) return range.kind === "no_open_days" ? "opening_filled" : range.kind === "unreadable" ? "read_failed" : "sendable";
   if (range.scanned.length === 0 || range.skippedOutsideHorizon.length > 0) return "sendable";

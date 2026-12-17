@@ -12,8 +12,8 @@ export function liveOpeningIo(): OpeningIo {
       const { data, error } = await createAdminClient().from("studios").select("slug, timezone, buffer_minutes").eq("id", studioId).maybeSingle();
       if (error || !data) return null;
       const row = data as { slug?: unknown; timezone?: unknown; buffer_minutes?: unknown };
-      if (typeof row.slug !== "string" || typeof row.timezone !== "string") return null;
-      return { slug: row.slug, timezone: row.timezone, bufferMinutes: Number(row.buffer_minutes ?? 0) };
+      if (typeof row.timezone !== "string") return null;
+      return { slug: typeof row.slug === "string" && row.slug !== "" ? row.slug : null, timezone: row.timezone, bufferMinutes: Number(row.buffer_minutes ?? 0) };
     },
     slots: async ({ slug, serviceId, dates }) => {
       const range = await fetchPublicSlotsForDates({ slug, serviceId, dates });
