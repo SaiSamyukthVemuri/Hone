@@ -27,6 +27,11 @@ describe("containsBypassValue", () => {
   it("flags a URL-encoded assignment", () => {
     expect(containsBypassValue(`?redirect=%2Fapi%3F${PARAM}%3D${FAKE}`)).toBe(true);
     expect(containsBypassValue(`${PARAM}%3d${FAKE}`)).toBe(true);
+    expect(containsBypassValue(`${PARAM}+%3D+${FAKE}`)).toBe(true);
+  });
+  it("flags HTML-entity equals signs", () => {
+    expect(containsBypassValue(`${PARAM}&#61;${FAKE}`)).toBe(true);
+    expect(containsBypassValue(`${env("BYPASS_TOKEN")}&#x3D;${FAKE}`)).toBe(true);
   });
   it("flags single-quoted keys", () => {
     expect(containsBypassValue(`{ '${PARAM}': '${FAKE}' }`)).toBe(true);
@@ -57,6 +62,7 @@ describe("containsBypassValue", () => {
     expect(containsBypassValue(`${env("BYPASS_TOKEN")}=local_fixture_secret_for_ci`)).toBe(false);
     expect(containsBypassValue(`${PARAM}: placeholderbypasssecretvalue`)).toBe(false);
     expect(containsBypassValue(`${PARAM}:\n  ${env("AUTOMATION_BYPASS_SECRET")}: x`)).toBe(false);
+    expect(containsBypassValue(`"${PARAM}": readAutomationBypassSecretFromEnvironment()`)).toBe(false);
   });
 });
 
@@ -68,7 +74,7 @@ describe("bypass token names", () => {
 });
 
 describe("trackedFilesWithBypassValue", () => {
-  it("reads text files and skips media and NUL-bearing binaries", () => {
+  it("skips media by extension and still reads text that holds a NUL", () => {
     const dir = mkdtempSync(join(tmpdir(), "bypass-scan-"));
     try {
       const leak = `${PARAM}=${FAKE}`;
@@ -77,7 +83,7 @@ describe("trackedFilesWithBypassValue", () => {
       writeFileSync(join(dir, "blob.dat"), Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(leak)]));
       execFileSync("git", ["init", "-q"], { cwd: dir });
       execFileSync("git", ["add", "."], { cwd: dir });
-      expect(trackedFilesWithBypassValue(dir)).toEqual(["leak.txt"]);
+      expect(trackedFilesWithBypassValue(dir)).toEqual(["blob.dat", "leak.txt"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -15,19 +15,15 @@ export function containsBypassValue(text) {
 
 const BINARY =
   /\.(png|jpe?g|webp|avif|gif|ico|bmp|tiff?|pdf|zip|gz|tgz|br|zst|7z|wasm|woff2?|ttf|otf|eot|mp[34]|m4[av]|mov|webm|mkv|avi|ogg|wav|flac|aac)$/i;
-const SNIFF_BYTES = 8192;
 
 export function trackedFilesWithBypassValue(cwd = process.cwd()) {
   const files = execFileSync("git", ["ls-files"], { cwd, encoding: "utf8" }).split("\n").filter(Boolean);
   return files.filter((f) => {
     if (BINARY.test(f)) return false;
-    let bytes;
     try {
-      bytes = readFileSync(`${cwd}/${f}`);
+      return containsBypassValue(readFileSync(`${cwd}/${f}`, "utf8"));
     } catch {
       return false;
     }
-    if (bytes.subarray(0, SNIFF_BYTES).includes(0)) return false;
-    return containsBypassValue(bytes.toString("utf8"));
   });
 }
