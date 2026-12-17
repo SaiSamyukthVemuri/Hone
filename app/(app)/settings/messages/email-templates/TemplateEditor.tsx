@@ -557,12 +557,13 @@ export function TemplateEditor(props: {
                   {!s.hidden && (s.kind === "text" || s.kind === "policy" || s.kind === "formsOutstanding" || s.kind === "portal" || s.kind === "bookAgain") && (
                     <RichField label="Message" value={s.body} allowed={allowed} onChange={(body) => editSection(s.id, { body })} />
                   )}
-                  {!s.hidden && (s.kind === "formsOutstanding" || s.kind === "portal" || s.kind === "bookAgain" || s.kind === "actionButton" || s.kind === "review") && (
+                  {!s.hidden && (s.kind === "formsOutstanding" || s.kind === "portal" || s.kind === "bookAgain" || (s.kind === "actionButton" && s.action !== "claimOpening") || s.kind === "review") && (
                     <InlineField label="Button text" value={s.label} allowed={allowed} onChange={(label) => editSection(s.id, { label })} />
                   )}
                   {s.kind === "policy" && <p className="text-xs text-fg-muted">Your change deadline and any fee are added automatically from your cancellation settings.</p>}
                   {s.kind === "preparation" && <p className="text-xs text-fg-muted">Shows the preparation notes for the booked service, when it has some.</p>}
                   {(s.kind === "notice" || s.kind === "expiry") && <p className="text-xs text-fg-muted">This wording is set by Hone so it stays accurate.</p>}
+                  {s.kind === "actionButton" && s.action === "claimOpening" && <p className="text-xs text-fg-muted">Set by Hone. Each client gets their own link. It works once and stops working when the invitation expires.</p>}
                   {s.kind === "cancellationNotice" && <p className="text-xs text-fg-muted">Says whether the client or your studio cancelled. This wording is set by Hone.</p>}
                   {s.kind === "previousTime" && <p className="text-xs text-fg-muted">Shows the old date and time, crossed out.</p>}
                   {s.kind === "careText" && <p className="text-xs text-fg-muted">{CARE_HELP[s.source]}</p>}

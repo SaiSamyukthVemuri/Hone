@@ -325,6 +325,11 @@ function section(s: Section, ctx: Ctx): Out {
     case "actionButton": {
       const href = actionHref(data, s.action);
       if (!href) return EMPTY;
+      if (s.action === "claimOpening") {
+        const label = BUTTON_DEFAULT.claimOpening;
+        const paste = P(ctx, `Or paste this link into your browser:<br/>${link(ctx, href, href)}`, ` font-size:13px; color:${t.muted}; word-break:break-all;`);
+        return { html: row(button(ctx, href, label) + paste), text: `${label}: ${href}` };
+      }
       const label = plainInlines(s.label, data) ?? BUTTON_DEFAULT[s.action];
       return { html: row(button(ctx, href, label)), text: `${label}: ${href}` };
     }
