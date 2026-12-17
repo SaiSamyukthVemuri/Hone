@@ -528,6 +528,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "outside_availability_authorized_at", reason: "pending_review", note: "Override authorization (migration 0174)." },
       { column: "created_by_receptionist_id", reason: "pending_review", note: "Front-desk booking attribution (migration 0220)." },
       { column: "cancelled_by_receptionist_id", reason: "pending_review", note: "Front-desk cancellation attribution (migration 0220)." },
+      { column: "postcare_override_text", reason: "pending_review", note: "Aftercare wording written for this one visit (migration 0511); the export does not yet carry it, so the studio does not get a visit's custom aftercare text." },
+      { column: "postcare_skipped_at", reason: "pending_review", note: "When the practitioner chose to send no aftercare for this visit (migration 0511); the export does not yet carry it, so the studio does not get which visits skipped aftercare." },
     ],
     sourceCountCheck: { kind: "studio_scoped" },
     derivedHeaders: {
@@ -1083,6 +1085,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     ],
     excludedColumns: [
       { column: "studio_id", reason: "tenant_key" },
+      { column: "postcare_aftercare_text", reason: "pending_review", note: "Aftercare wording written for this service (migration 0511); the export does not yet carry it, so the studio does not get its per-service aftercare text." },
+      { column: "postcare_auto_send", reason: "pending_review", note: "Whether aftercare sends automatically for this service (migration 0511); the export does not yet carry it, so the studio does not get that per-service choice." },
     ],
     sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database - the same posture as the other unverified files. Declaring the gap is what stops the manifest reading as though every file were checked." },
     rowScope: "Every service this studio has defined, active or not.",
