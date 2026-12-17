@@ -15,6 +15,7 @@ import { buildPostcareEmail } from "@/lib/email/templates/postcare";
 import { buildIntakeReminderEmail } from "@/lib/email/templates/intake-reminder";
 import { buildIntakeRequestEmail } from "@/lib/email/templates/intake-request";
 import { buildPortalMagicLinkEmail } from "@/lib/email/templates/portal-magic-link";
+import { buildCardDeclinedEmail } from "@/lib/email/templates/card-declined";
 import { buildPortalMessageNotificationEmail } from "@/lib/email/templates/portal-message-notification";
 import { buildPortalReplyNotificationEmail } from "@/lib/email/templates/portal-reply-notification";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
@@ -231,6 +232,10 @@ const DECISIONS: Record<string, Decision[]> = {
   buildWaitlistDeclineOwnerEmail: [{
     kind: "SUPERSEDES", why: "Sam fixed the subject and body: one generic notice, to studio owners, that names no person and carries no per-event reference. Every copy links to the same follow-up list, which shows every open response, so a later email says nothing an earlier one did not. Studio-facing; takes no client data.",
     build: () => buildWaitlistDeclineOwnerEmail({ appOrigin: "https://hone.care" }),
+  }],
+  buildCardDeclinedEmail: [{
+    kind: "PER_EVENT", event: "each declined late-cancellation or no-show fee charge (the visit's booking reference)",
+    build: (s, ref) => buildCardDeclinedEmail({ studioName: s, clientName: CLIENT, chargeLabel: "Late cancellation fee", appointmentDateLabel: "Tuesday, March 4", amountLabel: "$25.00 CAD", cardLabel: "Visa ending in 4242", updateCardUrl: "https://hone.care/portal/login?studio=synthetic", studioContactEmail: "studio@example.test", reference: ref }),
   }],
   buildPaymentReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Lawyer-approved receipt strings (lib/billing/receipt-document.ts 'DO NOT PARAPHRASE'); proposal in privacy/PRIV-EMAIL-REST-END.json R1." }],
   renderReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Same document as buildPaymentReceiptEmail." }],

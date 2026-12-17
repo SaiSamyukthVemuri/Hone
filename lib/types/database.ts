@@ -41,6 +41,7 @@ export type Studio = {
   send_intake_reminders?: boolean;
   auto_mark_no_shows: boolean;
   send_no_show_followup: boolean;
+  send_card_declined_email: boolean;
   show_treatment_time_to_clients: boolean;
   public_booking_horizon_months:
     | 1
