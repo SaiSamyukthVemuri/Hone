@@ -541,6 +541,23 @@ describe("the one-choice preselect (both views, Sam 17 Dec)", () => {
     expect(host!.querySelector('[data-testid="new-view-hint-machine"]')).not.toBeNull();
     expect(saveCalls()).toBe(0);
   });
+  describe("a practitioner's default FREQUENCY is not a default machine (Sam, 17 Dec)", () => {
+    const other = { ...only, deviceId: "room-10", displayName: "Room 10 unit" };
+    const freq = { defaultMachineFrequency: "13.56 MHz" };
+    it("with a studio default it opens on that physical unit", async () => {
+      await mountCreate("new", { devices: [only, other], defaultMachine: { kind: "native", deviceId: "room-10" } }, freq);
+      expect(machineSelect().value).toBe("room-10");
+    });
+    it("with no studio default it opens on the sole unit", async () => {
+      await mountCreate("new", { devices: [only] }, freq);
+      expect(machineSelect().value).toBe("room-9");
+    });
+    it("with two units and no default it chooses nothing", async () => {
+      await mountCreate("new", { devices: [only, other] }, freq);
+      expect(machineSelect().value).toBe("");
+      expect(saveCalls()).toBe(0);
+    });
+  });
   it("a view switch after mount keeps the chosen machine and saves nothing", async () => {
     await mountCreate("current", { devices: [only] });
     await click(toggle());
