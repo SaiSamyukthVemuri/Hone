@@ -114,11 +114,12 @@ describe("session payment card", () => {
 
 describe("sessionAttemptDisplayStatus (server mapping for the session card)", () => {
   const now = Date.now();
+  const at = (ms: number) => new Date(now - ms).toISOString();
   it.each([
-    [{ status: "ready", created_at: ago(24 * HOUR), cancelled_reason: null }, "expired"],
-    [{ status: "ready", created_at: ago(24 * HOUR - 60_000), cancelled_reason: null }, "ready"],
-    [{ status: "cancelled", created_at: ago(30 * HOUR), cancelled_reason: PREPARED_CHARGE_EXPIRED_REASON }, "expired"],
-    [{ status: "cancelled", created_at: ago(30 * HOUR), cancelled_reason: "Client paid cash" }, "cancelled"],
-    [{ status: "pending_stripe", created_at: ago(400 * HOUR), cancelled_reason: null }, "pending_stripe"],
+    [{ status: "ready", created_at: at(24 * HOUR), cancelled_reason: null }, "expired"],
+    [{ status: "ready", created_at: at(24 * HOUR - 60_000), cancelled_reason: null }, "ready"],
+    [{ status: "cancelled", created_at: at(30 * HOUR), cancelled_reason: PREPARED_CHARGE_EXPIRED_REASON }, "expired"],
+    [{ status: "cancelled", created_at: at(30 * HOUR), cancelled_reason: "Client paid cash" }, "cancelled"],
+    [{ status: "pending_stripe", created_at: at(400 * HOUR), cancelled_reason: null }, "pending_stripe"],
   ])("%j -> %s", (row, expected) => expect(sessionAttemptDisplayStatus(row, now)).toBe(expected));
 });
