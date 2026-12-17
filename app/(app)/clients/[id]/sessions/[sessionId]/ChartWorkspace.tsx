@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useActionState, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DashboardCheckoutEntry } from "@/components/dashboard-checkout-entry";
@@ -10,7 +10,9 @@ import { useVisitSave } from "@/components/charting-visit-save";
 import { markAftercareExplainedAction } from "@/app/(app)/records/actions";
 import { DoneChartingButton } from "./DoneChartingButton";
 import type { PaymentDueSummary, VisitStates } from "./visit-states";
-import { FOCUS_RING } from "@/components/ui/control-base";
+import { cx, FOCUS_RING } from "@/components/ui/control-base";
+import { linkChartToVisitAction } from "./link-visit-actions";
+import type { LinkableVisit } from "@/lib/sessions/link-chart-to-visit";
 import type { ChartCheckoutEntry } from "./chart-checkout-entry";
 import styles from "./workspace.module.css";
 
@@ -101,17 +103,47 @@ export function ChartPaymentDue({ due }: { due: PaymentDueSummary | null }) {
   );
 }
 
-export function ChartUnlinkedCheckout() {
+const PANEL_BUTTON = "inline-flex min-h-11 items-center justify-center rounded-lg px-5 py-2 text-sm font-medium";
+
+function LinkVisitForm({ sessionId, clientId, visit }: { sessionId: string; clientId: string; visit: LinkableVisit }) {
+  const [state, action, pending] = useActionState(linkChartToVisitAction, null);
+  return (
+    <form action={action} className="flex flex-col gap-1">
+      <input type="hidden" name="session_id" value={sessionId} />
+      <input type="hidden" name="client_id" value={clientId} />
+      <input type="hidden" name="appointment_id" value={visit.id} />
+      <button type="submit" disabled={pending} className={cx(PANEL_BUTTON, "bg-neutral-900 text-white hover:bg-neutral-800 disabled:opacity-60 dark:bg-white dark:text-neutral-900", FOCUS_RING)}>
+        {pending ? "Linking…" : `Link to today's ${visit.timeLabel} visit`}
+      </button>
+      {state && !state.ok && <p role="alert" className="text-sm text-danger-fg">{state.error}</p>}
+    </form>
+  );
+}
+
+export function ChartUnlinkedCheckout({ sessionId, clientId, visits }: {
+  sessionId: string;
+  clientId: string;
+  visits: readonly LinkableVisit[];
+}) {
   if (useChartingView() !== "new") return null;
   return (
     <section className={styles.paymentDue} data-testid="chart-checkout-unlinked">
       <div>
-        <h2>Not linked to an appointment</h2>
-        <p>Checkout needs an appointment. Check out from the client&rsquo;s appointment on the Calendar.</p>
+        <h2>Not linked to a visit</h2>
+        <p>
+          {visits.length > 0
+            ? "Checkout runs on a visit. Link this chart to today's visit to check out."
+            : "Checkout runs on a visit, and this client has none today. Book one, then link this chart to it here."}
+        </p>
       </div>
-      <Link href="/calendar" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-neutral-300 px-5 py-2 text-sm font-medium dark:border-neutral-700">
-        Open Calendar
-      </Link>
+      <div className="flex flex-wrap items-start gap-2">
+        {visits.map((visit) => (
+          <LinkVisitForm key={visit.id} sessionId={sessionId} clientId={clientId} visit={visit} />
+        ))}
+        <Link href={`/clients/${clientId}?book=1`} className={cx(PANEL_BUTTON, "border border-neutral-300 dark:border-neutral-700", FOCUS_RING)}>
+          Book a visit
+        </Link>
+      </div>
     </section>
   );
 }
