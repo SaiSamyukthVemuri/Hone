@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
-import { readReleasePayments, resolveHeldSignup } from "../../scripts/billing/resolve-held-signup.mjs";
+import { parseArgs, readReleasePayments, resolveHeldSignup } from "../../scripts/billing/resolve-held-signup.mjs";
 
 // QA-P13-02. Release ends a held, paid purchase in Hone. 0424 and HON-87-SANDBOX say it runs only after the
 // subscription is cancelled and refunded at Stripe, so the script must prove both before it calls the release.
@@ -64,6 +64,11 @@ describe("QA-P13-02: release only after the held subscription is cancelled and r
     const r = await resolveHeldSignup({ ...release, subscription: "sub_second" }, d);
     expect(d.resolve).not.toHaveBeenCalled();
     expect(r.exitCode).toBe(2);
+  });
+
+  it("the command line refuses --subscription for a release", () => {
+    expect(() => parseArgs(["--attempt", ATTEMPT, "--action", "release", "--actor", "ops", "--subscription", "sub_second"]))
+      .toThrow(/refused for release/);
   });
 
   it("with two subscriptions carrying the attempt, release refuses and writes nothing", async () => {

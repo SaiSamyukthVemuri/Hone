@@ -9,7 +9,7 @@ const RESOLVED = new Set(["bound_existing", "provisioned"]);
 const USAGE = [
   "usage: resolve-held-signup.mjs --attempt <uuid> --action bind --studio <uuid> --actor <name> [--subscription sub_...]",
   "       resolve-held-signup.mjs --attempt <uuid> --action new_studio --actor <name> [--subscription sub_...]",
-  "       resolve-held-signup.mjs --attempt <uuid> --action release --actor <name> [--subscription sub_...]",
+  "       resolve-held-signup.mjs --attempt <uuid> --action release --actor <name>",
   "       resolve-held-signup.mjs --attempt <uuid> --reconcile-only [--subscription sub_...]",
   "env: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, HONE_BILLING_STRIPE_SECRET_KEY (sk_test_ for test mode, sk_live_ for live mode)",
   "exit: 0 resolved and replayed or released; 1 refused or replay not recorded (rerun --reconcile-only); 2 bad input or foreign subscription, nothing written",
@@ -31,6 +31,8 @@ export function parseArgs(argv) {
   }
   if (!UUID.test(opts.attempt ?? "")) throw new Error("--attempt must be the attempt uuid");
   if (opts.subscription !== undefined && !/^sub_\w+$/.test(opts.subscription)) throw new Error("--subscription must be a sub_ id");
+  if (opts.action === "release" && opts.subscription !== undefined)
+    throw new Error("--subscription is refused for release: it checks the attempt's only subscription at Stripe");
   if (opts.reconcileOnly) {
     if (opts.action || opts.studio || opts.actor) throw new Error("--reconcile-only takes only --attempt and --subscription");
     return opts;
@@ -80,6 +82,7 @@ async function replay(attempt, subscriptionId, deps) {
 }
 
 export async function resolveHeldSignup(opts, deps) {
+  if (opts.action === "release" && opts.subscription) return { outcome: "subscription_mismatch", reconcile: null, exitCode: 2 };
   const own = await findOwnSubscription(opts, deps);
   if (!own) return { outcome: "subscription_mismatch", reconcile: null, exitCode: 2 };
   if (opts.action === "release") {
