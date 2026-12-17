@@ -138,4 +138,16 @@ describe("QA-P23-01: a changed price needs a reason in words on every checkout p
       ["record_adjusted_appointment_settlement", 0, reason],
     ]);
   });
+
+  it("every path stores the reason with the same whitespace handling as session checkout", async () => {
+    const typed = "  Loyalty \n\t\u00A0 discount  ";
+    expect(splitBillFeeFields({ ...createCheckoutFeeDraft(6000), finalFee: "40.00", reason: typed }, 6000)).toMatchObject({
+      ok: true, fields: { adjustment_reason: "Loyalty discount" },
+    });
+    await startSplitBillAction(split(typed));
+    expect(S.commandCalls[0][1]).toMatchObject({ p_fee_adjustment_reason: "Loyalty discount" });
+    await recordAppointmentSettlementAction(recordCash(typed));
+    await waiveAppointmentFeeAction(waiver(typed));
+    expect(rpc.mock.calls.map(([, args]) => args.p_fee_adjustment_reason)).toEqual(["Loyalty discount", "Loyalty discount"]);
+  });
 });
