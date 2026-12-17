@@ -1,5 +1,6 @@
 {
   "pr": 2373,
   "runtime": true,
-  "migrations": []
+  "migrations": [],
+  "release_receipt": "01-ops/2373-release-receipt.json"
 }
