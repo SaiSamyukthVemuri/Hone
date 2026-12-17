@@ -1,4 +1,5 @@
--- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the app maps both 40001 and HN409 to the same "changed elsewhere" answer, and the receipt names the tests that prove it)
+-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)
+-- The new app maps both 40001 and HN409 to its "changed elsewhere" answer; the old app shows its generic save failure for HN409 and still saves nothing.
 -- HON-308. PostgREST before v16 retries any RPC that fails with SQLSTATE 40001 with no limit, so a stale-save refusal raised as 40001 never returns and the
 -- request hangs until it is cut off. These four commands refuse a stale client precondition (expected position, policy hash, revision) that fails the same
 -- way on every retry. Each body is copied unchanged from its latest definition (0161, 0357, 0357, 0408) with only the stale raise's SQLSTATE changed from

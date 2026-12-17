@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0553_stale_save_hn409.sql",
-    "sha256": "2a119a2cf494c54bef8ff925f90f1b7a964b6718ec14d3793ac9c2c84a1bbc31"
+    "sha256": "4867502d695716241a8772c74719069c1571474229dcf4e167df08e6d91a594d"
   },
   "public": {
     "tables": [
