@@ -1,0 +1,8 @@
+{
+  "pr": 2367,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0523_adjustment_reason_meaningful.sql"],
+  "release_receipt": "01-ops/2367-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Session checkout writes the new reference_amount_cents and adjustment_reason columns and calls the 16-argument create_taxed_session_charge_attempt, which exist only after 0523 is applied."
+}
