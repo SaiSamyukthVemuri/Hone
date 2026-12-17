@@ -12,10 +12,20 @@ const h = vi.hoisted(() => ({
   verify: vi.fn(),
   user: vi.fn(),
   memberships: vi.fn(),
+  limitLink: vi.fn(),
+  limitCode: vi.fn(),
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: h.createClient }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, delete: () => {} }) }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => undefined, delete: () => {}, set: () => {} }),
+  headers: async () => new Headers({ "x-forwarded-for": "203.0.113.7" }),
+}));
+vi.mock("@/lib/rate-limit/public", async (orig) => ({
+  ...(await orig<typeof import("@/lib/rate-limit/public")>()),
+  limitPractitionerSignInLink: h.limitLink,
+  limitPractitionerSignInCode: h.limitCode,
+}));
 vi.mock("@/lib/supabase/invitation-destination", () => ({
   invitationDestination: async (_db: unknown, next: string) => ({ dest: next, clearSelection: false }),
 }));
@@ -29,6 +39,7 @@ vi.mock("next/navigation", () => ({
 import { confirmOwnerCode, startOwnerSignIn } from "@/app/signup/actions";
 import SignupPage from "@/app/signup/page";
 import { INVITE_ONLY_MESSAGE } from "@/lib/auth/invite-only-copy";
+import { RATE_LIMIT_MESSAGE } from "@/lib/rate-limit/public";
 
 const LIST = "HONE_BILLING_ACCEPTANCE_EMAILS";
 const FLAG = "HONE_SELF_SERVE_CHECKOUT_ENABLED";
@@ -44,6 +55,8 @@ beforeEach(() => {
   h.verify.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
   h.user.mockResolvedValue({ data: { user: null } });
   h.memberships.mockResolvedValue([]);
+  h.limitLink.mockResolvedValue({ allowed: true });
+  h.limitCode.mockResolvedValue({ allowed: true });
   h.createClient.mockResolvedValue({
     auth: { signInWithOtp: h.otp, signInWithOAuth: h.oauth, verifyOtp: h.verify, getUser: h.user },
   });
@@ -95,6 +108,53 @@ describe("sign-in actions", () => {
     expect(h.createClient).not.toHaveBeenCalled();
     vi.stubEnv(FLAG, "true");
     expect(await startOwnerSignIn("solo")).toEqual({ ok: true, destination: "https://accounts.example.test/o" });
+  });
+});
+
+describe("sign-in actions: the limiter runs before admission (the list cannot be probed without a limit)", () => {
+  const inviteOnly = { ok: false, error: INVITE_ONLY_MESSAGE };
+
+  it("an unlisted address over the limit gets the rate-limit answer, and no Auth call is made", async () => {
+    h.limitLink.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
+    expect(await startOwnerSignIn("solo", "other@example.test")).toEqual({ ok: false, error: RATE_LIMIT_MESSAGE });
+    expect(h.limitLink).toHaveBeenCalledWith(expect.objectContaining({ email: "other@example.test" }));
+    expect(h.otp).not.toHaveBeenCalled();
+    expect(h.createClient).not.toHaveBeenCalled();
+  });
+
+  it("an unlisted code check over the limit gets the ordinary invalid-code answer, and nothing is verified", async () => {
+    h.limitCode.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
+    expect(await confirmOwnerCode("solo", "other@example.test", "123456")).toEqual({
+      ok: false,
+      error: "That code is invalid or expired. Try again or request a new code.",
+    });
+    expect(h.verify).not.toHaveBeenCalled();
+    expect(h.createClient).not.toHaveBeenCalled();
+  });
+
+  it("a listed address under the limit is sent a code, after one limiter check", async () => {
+    expect(await startOwnerSignIn("solo", buyer)).toEqual({ ok: true });
+    expect(h.limitLink).toHaveBeenCalledTimes(1);
+    expect(h.otp).toHaveBeenCalledWith(expect.objectContaining({ email: buyer }));
+  });
+
+  it("an unlisted address under the limit gets invite-only, and the limiter still counted it", async () => {
+    expect(await startOwnerSignIn("solo", "other@example.test")).toEqual(inviteOnly);
+    expect(h.limitLink).toHaveBeenCalledTimes(1);
+    expect(await confirmOwnerCode("solo", "other@example.test", "123456")).toEqual(inviteOnly);
+    expect(h.limitCode).toHaveBeenCalledTimes(1);
+    expect(h.otp).not.toHaveBeenCalled();
+    expect(h.verify).not.toHaveBeenCalled();
+    expect(h.createClient).not.toHaveBeenCalled();
+  });
+
+  it("Google (no email) and an invalid plan are refused with no limiter call", async () => {
+    expect(await startOwnerSignIn("solo")).toEqual(unavailable);
+    expect(await startOwnerSignIn("nonsense", buyer)).toEqual(unavailable);
+    expect(await confirmOwnerCode("nonsense", buyer, "123456")).toEqual(unavailable);
+    expect(h.limitLink).not.toHaveBeenCalled();
+    expect(h.limitCode).not.toHaveBeenCalled();
+    expect(h.createClient).not.toHaveBeenCalled();
   });
 });
 
