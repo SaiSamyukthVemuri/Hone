@@ -3,7 +3,7 @@
   "migrations": {
     "count": 325,
     "last": "0512_notification_channel_modes.sql",
-    "sha256": "b73f8875c8a0da12b290b04829b4eebcae818a431a7e92606018dd9aed777ca8"
+    "sha256": "493046b430933bcf4114a485c08cc5c99921aa40a2f77772418167e85d763805"
   },
   "public": {
     "tables": [

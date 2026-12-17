@@ -39,7 +39,7 @@ import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
 import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { safeLog } from "@/lib/logging/safe-log";
-import { FALLBACK_DUE_COLUMN, REMINDER_TEXT_REFUSALS, SMS_PRE_PROVIDER_ERRORS, reminderEmailHeldForText, reminderFallbackOn, reminderTextAttempted } from "@/lib/messages/channel-mode";
+import { FALLBACK_DUE_COLUMN, REMINDER_TEXT_REFUSALS, SMS_PRE_PROVIDER_ERRORS, fallbackStampCurrent, reminderEmailHeldForText, reminderFallbackOn, reminderTextAttempted } from "@/lib/messages/channel-mode";
 import { buildReminderCandidateQuery, MAX_ATTEMPTS, PER_RUN_LIMIT, REMINDER_FALLBACK_SELECT, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
 import {
   recoverLeadAlertsOnReminderTrigger,
@@ -512,7 +512,7 @@ async function sendFallbackEmails(
         const appt = { ...(raw as unknown as Appointment), service: pickRel(raw.service as Joined["service"]), studio: pickRel(raw.studio as Studio | null),
           client: pickRel(raw.client as Joined["client"]), practitioner: pickRel(raw.practitioner as Joined["practitioner"]) } as Joined;
         after = { startsAt: appt.starts_at, id: appt.id };
-        if (!reminderFallbackOn(appt.studio, kind)) continue;
+        if (!reminderFallbackOn(appt.studio, kind) || !fallbackStampCurrent(appt, kind)) continue;
         const mode = await emailAuthority();
         const opts = { kind, windowStartIso: nowIso, windowEndIso: appt.starts_at };
         if (mode === "operation") await sendReminderViaOperation(opts, appt, admin, statsFor(kind));
@@ -538,7 +538,7 @@ async function sendSmsReminderPass(opts: {
   }
   if (!appt.client) return;
   if (appt.client.archived_at) return;
-  if (reminderFallbackOn(appt.studio, opts.kind) && appt[FALLBACK_DUE_COLUMN[opts.kind]]) return;
+  if (reminderFallbackOn(appt.studio, opts.kind) && fallbackStampCurrent(appt, opts.kind)) return;
   if (reminderFallbackOn(appt.studio, opts.kind)) {
     const choices = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
     if (!choices) return;

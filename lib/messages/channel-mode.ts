@@ -97,6 +97,20 @@ export const FALLBACK_DUE_COLUMN = {
   "24h": "sms_reminder_24h_fallback_due_at",
   "2h": "sms_reminder_2h_fallback_due_at",
 } as const;
+const FALLBACK_STARTS_COLUMN = {
+  "24h": "sms_reminder_24h_fallback_starts_at",
+  "2h": "sms_reminder_2h_fallback_starts_at",
+} as const;
+
+export type FallbackStamp = Partial<
+  Record<(typeof FALLBACK_DUE_COLUMN)[ReminderKind] | (typeof FALLBACK_STARTS_COLUMN)[ReminderKind], string | null>
+> & { starts_at: string };
+
+// Constraint: a stamp counts only for the start it was made for; a moved appointment is tried by text again.
+export function fallbackStampCurrent(appt: FallbackStamp, kind: ReminderKind): boolean {
+  const stampedFor = appt[FALLBACK_STARTS_COLUMN[kind]];
+  return Boolean(appt[FALLBACK_DUE_COLUMN[kind]] && stampedFor && Date.parse(stampedFor) === Date.parse(appt.starts_at));
+}
 
 export function reminderFallbackOn(studio: ModeRow | null | undefined, kind: ReminderKind): boolean {
   return Boolean(studio && channelMode(studio, kind === "24h" ? "reminder_24h" : "reminder_2h") === "sms_email_fallback");
@@ -120,12 +134,12 @@ export function reminderTextAttempted(appt: ReminderSmsHistory, kind: ReminderKi
 
 export function reminderEmailHeldForText(
   studio: ModeRow | null | undefined,
-  appt: Partial<Record<(typeof FALLBACK_DUE_COLUMN)[ReminderKind] | (typeof SMS_SENT_COLUMN)[ReminderKind], string | null>> &
+  appt: FallbackStamp & Partial<Record<(typeof SMS_SENT_COLUMN)[ReminderKind], string | null>> &
     ReminderSmsHistory & { client: SmsClientFields | null },
   kind: ReminderKind,
   clientWantsText = true,
 ): boolean {
-  if (!reminderFallbackOn(studio, kind) || appt[FALLBACK_DUE_COLUMN[kind]]) return false;
+  if (!reminderFallbackOn(studio, kind) || fallbackStampCurrent(appt, kind)) return false;
   if (appt[SMS_SENT_COLUMN[kind]] || reminderTextAttempted(appt, kind)) return true;
   if (!clientWantsText) return false;
   const client = appt.client;

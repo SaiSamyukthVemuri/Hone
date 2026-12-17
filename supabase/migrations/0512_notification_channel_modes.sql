@@ -3,8 +3,10 @@
 -- Additive. Every new column defaults to false or NULL, so every studio keeps today's behaviour:
 -- the existing send_* booleans stay the only truth for each channel, and the mode is derived.
 -- A fallback flag is legal only while both of its channels are on.
--- The appointment columns record that a reminder text was refused before handoff, so the email
--- pass can send the fallback email after its normal window, until the appointment starts.
+-- The appointment columns record that a reminder text was refused before handoff, and the start
+-- time that refusal was for, so the email pass can send the fallback email after its normal window,
+-- until the appointment starts. A stamp counts only while its start matches the appointment's, so a
+-- move makes it stale and the new time is tried by text again.
 -- They are written only by mark_reminder_email_fallback_due, a service-role command.
 begin;
 set local lock_timeout = '5s';
@@ -24,7 +26,9 @@ alter table public.studios
 
 alter table public.appointments
   add column sms_reminder_24h_fallback_due_at timestamptz,
-  add column sms_reminder_2h_fallback_due_at timestamptz;
+  add column sms_reminder_24h_fallback_starts_at timestamptz,
+  add column sms_reminder_2h_fallback_due_at timestamptz,
+  add column sms_reminder_2h_fallback_starts_at timestamptz;
 
 create function public.mark_reminder_email_fallback_due(
   p_appointment_id uuid,
@@ -43,22 +47,24 @@ begin
 
   if p_kind = '24h' then
     update public.appointments a
-       set sms_reminder_24h_fallback_due_at = now()
+       set sms_reminder_24h_fallback_due_at = now(),
+           sms_reminder_24h_fallback_starts_at = a.starts_at
       from public.studios s
      where a.id = p_appointment_id
        and s.id = a.studio_id
        and s.reminder_24h_email_fallback
        and a.status = 'confirmed'
-       and a.sms_reminder_24h_fallback_due_at is null;
+       and a.sms_reminder_24h_fallback_starts_at is distinct from a.starts_at;
   else
     update public.appointments a
-       set sms_reminder_2h_fallback_due_at = now()
+       set sms_reminder_2h_fallback_due_at = now(),
+           sms_reminder_2h_fallback_starts_at = a.starts_at
       from public.studios s
      where a.id = p_appointment_id
        and s.id = a.studio_id
        and s.reminder_2h_email_fallback
        and a.status = 'confirmed'
-       and a.sms_reminder_2h_fallback_due_at is null;
+       and a.sms_reminder_2h_fallback_starts_at is distinct from a.starts_at;
   end if;
   get diagnostics v_marked = row_count;
   return v_marked = 1;

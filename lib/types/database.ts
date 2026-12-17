@@ -324,6 +324,8 @@ export type Appointment = {
   sms_reminder_2h_claimed_at: string | null;
   sms_reminder_24h_fallback_due_at?: string | null;
   sms_reminder_2h_fallback_due_at?: string | null;
+  sms_reminder_24h_fallback_starts_at?: string | null;
+  sms_reminder_2h_fallback_starts_at?: string | null;
   confirmation_claimed_at: string | null;
   reminder_24h_claimed_at: string | null;
   reminder_2h_claimed_at: string | null;

@@ -17,6 +17,8 @@ import { STUDIO_SETTINGS } from "@/lib/studio/settings";
 const consenting = { phone: "+15555550123", sms_consent_at: "2026-01-01T00:00:00Z", sms_opted_out_at: null, archived_at: null };
 const fallbackStudio = { send_24h_reminders: true, send_24h_sms_reminders: true, reminder_24h_email_fallback: true };
 
+const START = "2026-12-18T17:00:00Z";
+
 describe("channel modes", () => {
   it("derive today's defaults as they are: email only for confirmation and both reminders", () => {
     const defaults = Object.fromEntries(Object.entries(STUDIO_SETTINGS).map(([k, v]) => [k, (v as { default: unknown }).default]));
@@ -95,17 +97,22 @@ describe("deliverConfirmation", () => {
 
 describe("reminderEmailHeldForText", () => {
   it("never holds an email when the fallback is off", () => {
-    expect(reminderEmailHeldForText({ ...fallbackStudio, reminder_24h_email_fallback: false }, { client: consenting }, "24h")).toBe(false);
+    expect(reminderEmailHeldForText({ ...fallbackStudio, reminder_24h_email_fallback: false }, { starts_at: START, client: consenting }, "24h")).toBe(false);
   });
   it("holds the email for a client the text pass will try", () => {
-    expect(reminderEmailHeldForText(fallbackStudio, { client: consenting }, "24h")).toBe(true);
+    expect(reminderEmailHeldForText(fallbackStudio, { starts_at: START, client: consenting }, "24h")).toBe(true);
   });
   it("lets the email go at once for a client who cannot get texts", () => {
-    expect(reminderEmailHeldForText(fallbackStudio, { client: { ...consenting, sms_consent_at: null } }, "24h")).toBe(false);
-    expect(reminderEmailHeldForText(fallbackStudio, { client: { ...consenting, phone: "123" } }, "24h")).toBe(false);
+    expect(reminderEmailHeldForText(fallbackStudio, { starts_at: START, client: { ...consenting, sms_consent_at: null } }, "24h")).toBe(false);
+    expect(reminderEmailHeldForText(fallbackStudio, { starts_at: START, client: { ...consenting, phone: "123" } }, "24h")).toBe(false);
   });
   it("releases the email once the text was refused", () => {
-    expect(reminderEmailHeldForText(fallbackStudio, { client: consenting, sms_reminder_24h_fallback_due_at: "2026-12-17T10:00:00Z" }, "24h")).toBe(false);
+    const stamped = { starts_at: START, client: consenting, sms_reminder_24h_fallback_due_at: "2026-12-17T10:00:00Z" };
+    expect(reminderEmailHeldForText(fallbackStudio, { ...stamped, sms_reminder_24h_fallback_starts_at: "2026-12-18T17:00:00.000+00:00" }, "24h")).toBe(false);
+  });
+  it("holds the email again once the appointment moved off the start its stamp was for", () => {
+    const stale = { starts_at: START, client: consenting, sms_reminder_24h_fallback_due_at: "2026-12-17T10:00:00Z", sms_reminder_24h_fallback_starts_at: "2026-12-19T17:00:00Z" };
+    expect(reminderEmailHeldForText(fallbackStudio, stale, "24h")).toBe(true);
   });
   it("hands over only on refusals, never on a claim conflict or a deferral", () => {
     expect(REMINDER_TEXT_REFUSALS.has("not_claimed")).toBe(false);

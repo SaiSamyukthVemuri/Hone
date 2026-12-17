@@ -13,7 +13,9 @@ end $$;
 drop function public.mark_reminder_email_fallback_due(uuid, text);
 
 alter table public.appointments
+  drop column sms_reminder_2h_fallback_starts_at,
   drop column sms_reminder_2h_fallback_due_at,
+  drop column sms_reminder_24h_fallback_starts_at,
   drop column sms_reminder_24h_fallback_due_at;
 
 alter table public.studios
