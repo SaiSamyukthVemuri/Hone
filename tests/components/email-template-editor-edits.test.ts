@@ -30,16 +30,16 @@ afterEach(() => {
   calls.templateResult = { ok: true };
 });
 
-function mount() {
+function mount(templateKey: keyof typeof TEMPLATES = "appointment_reminder") {
   const host = document.createElement("div");
   document.body.appendChild(host);
   mounts.push(host);
   act(() =>
     createRoot(host).render(
       createElement(TemplateEditor, {
-        templateKey: "appointment_reminder",
+        templateKey,
         path: "/settings/messages/email-templates",
-        initialContent: TEMPLATES.appointment_reminder.defaultContent(),
+        initialContent: TEMPLATES[templateKey].defaultContent(),
         draftVersion: 0,
         publishedVersion: 0,
         publishedIsDefault: true,
@@ -112,5 +112,14 @@ describe("the branding save", () => {
     const src = (await import("node:fs")).readFileSync("app/(app)/settings/messages/email-templates/editor-actions.ts", "utf8");
     const body = src.slice(src.indexOf("export async function saveBrandingAction"), src.indexOf("\nexport async function", src.indexOf("export async function saveBrandingAction") + 10));
     expect(body.trimEnd()).toMatch(/\}, false\);\n\}$/);
+  });
+
+  it("shows the waitlist invitation's button and link as set by Hone, with no field to change them", () => {
+    const host = mount("waitlist_invitation");
+    const buttonRow = [...host.querySelectorAll("li")].find((li) => li.textContent?.includes("Main button"))!;
+    expect(buttonRow.querySelector("input, textarea, [contenteditable]")).toBeNull();
+    expect(buttonRow.textContent).toContain("Set by Hone. Each client gets their own link.");
+    const frame = host.querySelector("iframe") as HTMLIFrameElement | null;
+    expect(frame?.getAttribute("srcdoc") ?? host.innerHTML).toContain("This invitation expires");
   });
 });
