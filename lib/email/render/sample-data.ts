@@ -1,8 +1,12 @@
+import { invitationExpiryLabel } from "@/lib/waitlist/invitation-deadline";
+import { WAIT_INVITATION_TTL_HOURS } from "@/lib/waitlist/invitation-window";
 import { googleCalendarUrl } from "./calendar-links";
-import type { BrandingOverrides, EmailData, StudioFacts } from "./types";
+import type { ActionKey, BrandingOverrides, EmailData, StudioFacts } from "./types";
 
 export const SAMPLE_SCENARIO_KEYS = ["default", "botanical", "multi", "us", "canada", "missing"] as const;
 export type SampleScenarioKey = (typeof SAMPLE_SCENARIO_KEYS)[number];
+
+export type SampleKind = "booking" | "waitlist" | "forms" | "portal";
 
 export type SampleScenario = { label: string; branding: BrandingOverrides; data: EmailData };
 
@@ -142,4 +146,22 @@ export function sampleScenario(key: SampleScenarioKey, now: Date = new Date()): 
         },
       };
   }
+}
+
+export function sampleForTemplate(template: { sample: SampleKind; actions: ReadonlyArray<ActionKey> }, data: EmailData, now: Date): EmailData {
+  const actions: EmailData["actions"] = {};
+  for (const key of template.actions) if (data.actions[key]) actions[key] = data.actions[key];
+  if (template.sample === "booking") return { ...data, actions };
+  const expiresAt = new Date(now.getTime() + WAIT_INVITATION_TTL_HOURS * 3_600_000);
+  return {
+    ...data,
+    actions,
+    appointment: null,
+    policy: null,
+    preparation: null,
+    intakeOutstanding: false,
+    bookingReference: null,
+    change: null,
+    expiresLabel: template.sample === "waitlist" ? invitationExpiryLabel(expiresAt, data.appointment?.timeZone) : null,
+  };
 }
