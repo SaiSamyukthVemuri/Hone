@@ -154,6 +154,10 @@ describe("checkout method selection in the actual session payment card", () => {
     await click("settlement-confirm-waived");
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Enter a reason");
     expect(waive).not.toHaveBeenCalled();
+    await enter("checkout-fee-reason", "\u200B");
+    await click("settlement-confirm-waived");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Enter a reason");
+    expect(waive).not.toHaveBeenCalled();
     await enter("checkout-fee-reason", "Courtesy");
     await click("settlement-confirm-waived");
     expect(Object.fromEntries(waive.mock.calls[0][0])).toEqual({
