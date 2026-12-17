@@ -288,6 +288,18 @@ begin
     return;
   end if;
 
+  -- Lock the payment's own row so a correction or void either commits first (and is seen below) or waits for this issue.
+  if p_source = 'settlement' then
+    perform 1 from public.appointment_settlements t where t.id = p_payment_id and t.studio_id = p_studio_id for update;
+  elsif p_source = 'visit_external_payment' then
+    perform 1 from public.visit_external_payments e where e.id = p_payment_id and e.studio_id = p_studio_id for update;
+  else
+    perform 1 from public.payment_charge_attempts a where a.id = p_payment_id and a.studio_id = p_studio_id for update;
+  end if;
+  if not public.payment_receipt_eligible(p_studio_id, p_source, p_payment_id) then
+    return query select 'not_eligible'::text, null::integer, null::timestamptz, null::jsonb, null::text, null::jsonb; return;
+  end if;
+
   v_snapshot := public.payment_receipt_snapshot(p_studio_id, p_source, p_payment_id);
   if v_snapshot is null then
     return query select 'not_eligible'::text, null::integer, null::timestamptz, null::jsonb, null::text, null::jsonb; return;
@@ -297,7 +309,8 @@ begin
   insert into public.payment_receipts (studio_id, source, payment_id, receipt_number, snapshot)
   values (p_studio_id, p_source, p_payment_id, v_number, v_snapshot)
   returning payment_receipts.issued_at into v_issued;
-  return query select 'issued'::text, v_number, v_issued, v_snapshot, 'current'::text,
+  return query select 'issued'::text, v_number, v_issued, v_snapshot,
+    public.payment_receipt_current_state(p_studio_id, p_source, p_payment_id),
     public.payment_receipt_refunds(p_studio_id, p_source, p_payment_id);
 end;
 $$;

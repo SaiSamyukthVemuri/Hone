@@ -132,7 +132,7 @@ export function frozenRecordedPayment(
     recordedAt: snapshot.paidAt,
     confirmedAt: null,
     serviceName: snapshot.serviceName,
-    tax: snapshot.taxCents && snapshot.taxCents > 0 && snapshot.subtotalCents !== null && snapshot.taxDate
+    tax: snapshot.taxCents !== null && snapshot.subtotalCents !== null && snapshot.taxDate
       ? { registration: snapshot.taxRegistration, subtotalCents: snapshot.subtotalCents, taxCents: snapshot.taxCents,
           taxDate: snapshot.taxDate, lines: snapshot.taxLines }
       : null,

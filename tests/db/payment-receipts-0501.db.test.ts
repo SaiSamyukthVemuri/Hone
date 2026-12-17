@@ -262,6 +262,25 @@ describe("0501 frozen snapshot: an issued receipt never changes", () => {
     expect(after).toMatchObject({ result: "existing", receipt_number: issued.receipt_number, current_state: "superseded" });
     expect(after.snapshot).toEqual(issued.snapshot);
   });
+
+  it("a first issue racing a correction waits for it and never receipts the corrected payment as current", async () => {
+    const s = await studio();
+    const payment = await settle(s, s.appointmentId);
+    let racing: Promise<Row> | null = null;
+    let settledEarly = false;
+    await owner(s, async (q) => {
+      const r = await q(`select * from public.supersede_appointment_settlement($1,$2,'paid_e_transfer',22500,'Synthetic correction',null,false)`,
+        [s.studioId, payment]);
+      expect(r.rows[0].result).toBe("corrected");
+      racing = issue(s, "settlement", payment);
+      racing.then(() => { settledEarly = true; }, () => { settledEarly = true; });
+      await new Promise((done) => setTimeout(done, 800));
+    });
+    expect(settledEarly, "issue waits for the uncommitted correction").toBe(false);
+    const result = await racing!;
+    expect(result.result).toBe("not_eligible");
+    expect((await adminQuery(`select count(*)::int n from public.payment_receipts where payment_id = $1`, [payment])).rows[0].n).toBe(0);
+  });
 });
 
 describe("0501 portal issue: service_role only, and only the payment's own client", () => {

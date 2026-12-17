@@ -61,6 +61,13 @@ describe("a receipt is drawn from its frozen snapshot, with every field Sam list
     expect(Object.values(rows(doc))).toContain("$90.40 CAD");
   });
 
+  it("an assessed zero tax keeps its subtotal and tax rows, as the live read does", () => {
+    const doc = buildIssuedRecordedReceipt({ source: "settlement", id: id(3) },
+      issued({ amount_paid_cents: 9040, subtotal_cents: 9040, tax_cents: 0, tax_lines: [] }), null, null)!;
+    expect(doc.taxDisclaimer).not.toContain("unavailable");
+    expect(Object.keys(rows(doc)).join(" ")).toMatch(/Subtotal/);
+  });
+
   it("a later correction adds an adjustment row and changes nothing else", () => {
     const current = buildIssuedRecordedReceipt({ source: "settlement", id: id(3) }, issued(), null, null)!;
     const corrected = buildIssuedRecordedReceipt({ source: "settlement", id: id(3) }, issued({}, "superseded"), null, null)!;
