@@ -18,8 +18,7 @@ import {
 import { isFreeConsultWaitlistOnlyReschedule } from "@/lib/booking/free-consult-reschedule-policy";
 import { clientCancellationDisabledMessage } from "@/lib/booking/client-self-service-policy";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
-import { portalReturnFor } from "@/lib/portal/session";
-import { portalReturnHref } from "@/lib/portal/return-link";
+import { portalLinkForAppointment } from "@/lib/portal/return-link";
 import { loadAppointmentSelfServiceGate } from "@/lib/booking/client-self-service-gate";
 
 const POLICY_ACK_REQUIRED_ERROR =
@@ -323,7 +322,7 @@ export async function fetchAppointmentForCancelAction(
   const { data, error } = await admin
     .from("appointments")
     .select(
-      "id, status, starts_at, client_id, studio:studios(id, name, slug, timezone, cancellation_policy_text, no_show_policy_text), service:services(name, modality, price_cents)",
+      "id, status, starts_at, studio:studios(id, name, slug, timezone, cancellation_policy_text, no_show_policy_text), service:services(name, modality, price_cents)",
     )
     .eq("id", resolved.appointment_id)
     .maybeSingle();
@@ -348,7 +347,6 @@ export async function fetchAppointmentForCancelAction(
   };
   type Joined = {
     id: string;
-    client_id: string;
     status: string;
     starts_at: string;
     studio: JoinedStudio | JoinedStudio[] | null;
@@ -387,10 +385,6 @@ export async function fetchAppointmentForCancelAction(
     service,
   });
 
-  const portal = studio
-    ? await portalReturnFor({ studioId: studio.id, clientId: row.client_id, studioSlug: studio.slug, portalEnabled: policyRead.policy.portal })
-    : null;
-
   return {
     ok: true,
     summary: {
@@ -405,7 +399,7 @@ export async function fetchAppointmentForCancelAction(
         ? (studio?.slug ?? null)
         : null,
       rescheduleEnabled: policyRead.policy.reschedule,
-      portalHref: portal ? portalReturnHref(portal) : null,
+      portalHref: portalLinkForAppointment(token, policyRead.policy.portal),
     },
   };
 }

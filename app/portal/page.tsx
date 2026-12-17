@@ -60,7 +60,7 @@ import { PortalCardOnFileCard } from "./PortalCardOnFileCard";
 
 export const metadata: Metadata = { title: "Client portal", robots: { index: false, follow: false } };
 
-type PortalSearchParams = { view?: string | string[]; studio?: string | string[]; switch?: string | string[] };
+type PortalSearchParams = { view?: string | string[]; studio?: string | string[] };
 
 export default async function PortalHomePage({ searchParams }: { searchParams?: Promise<PortalSearchParams> }) {
   const params = (await searchParams) ?? {};
@@ -72,10 +72,10 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   }
 
   const { session } = access;
-  // Security: a link made for one studio's client never renders a session that belongs to anyone else.
+  // Security: a studio-scoped link never renders a session from another studio.
   if (studioSlug) {
     const studio = await getStudioBySlug(studioSlug).catch(() => null);
-    if (!studio || studio.id !== session.studioId || params.switch === "1") {
+    if (!studio || studio.id !== session.studioId) {
       return <PortalSwitchAccount studio={studio?.slug ? { slug: studio.slug, name: studio.name } : null} />;
     }
   }

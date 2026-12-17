@@ -12,8 +12,8 @@ import {
 } from "@/lib/booking/client-self-service-policy";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
 import { dbErrorCode } from "@/lib/logging/error-class";
-import { portalReturnFor } from "@/lib/portal/session";
-import { portalReturnHref } from "@/lib/portal/return-link";
+import { decidePortalAccess, portalLinkForAppointment } from "@/lib/portal/return-link";
+import { getCurrentPortalSessionState } from "@/lib/portal/session";
 
 const PUBLIC_MANAGE_GENERIC_ERROR =
   "This manage link can't be used right now.";
@@ -91,7 +91,7 @@ export async function fetchAppointmentForManageAction(
   const { data, error } = await admin
     .from("appointments")
     .select(
-      "id, status, starts_at, client_id, studio:studios(id, name, slug, timezone, cancellation_policy_text, no_show_policy_text), service:services(name, modality, price_cents)",
+      "id, status, starts_at, studio:studios(id, name, slug, timezone, cancellation_policy_text, no_show_policy_text), service:services(name, modality, price_cents)",
     )
     .eq("id", resolved.appointment_id)
     .maybeSingle();
@@ -118,7 +118,6 @@ export async function fetchAppointmentForManageAction(
   };
   type Joined = {
     id: string;
-    client_id: string;
     status: string;
     starts_at: string;
     studio: JoinedStudio | JoinedStudio[] | null;
@@ -153,10 +152,6 @@ export async function fetchAppointmentForManageAction(
     };
   }
 
-  const portal = studio
-    ? await portalReturnFor({ studioId: studio.id, clientId: row.client_id, studioSlug: studio.slug, portalEnabled: policy.portal })
-    : null;
-
   return {
     ok: true,
     summary: {
@@ -172,7 +167,54 @@ export async function fetchAppointmentForManageAction(
       }),
       cancellationEnabled: policy.cancellation,
       rescheduleEnabled: policy.reschedule,
-      portalHref: portal ? portalReturnHref(portal) : null,
+      portalHref: portalLinkForAppointment(token, policy.portal),
     },
   };
+}
+
+export type ManagePortalEntry =
+  | { kind: "render" | "sign_in" | "switch"; studio: { slug: string; name: string } }
+  | { kind: "unavailable" };
+
+// Security: decided against the session at the moment the link is opened; returns no client or studio id.
+export async function portalEntryForManageToken(token: string): Promise<ManagePortalEntry> {
+  const gate = await limitTokenRoute({
+    routeClass: "cancel_view",
+    token,
+    headers: await headers(),
+  });
+  if (!gate.allowed) return { kind: "unavailable" };
+
+  const resolved = await resolveAppointmentIdFromToken(token);
+  if (!resolved.ok) return { kind: "unavailable" };
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("appointments")
+    .select("studio_id, client_id, studio:studios(id, slug, name)")
+    .eq("id", resolved.appointment_id)
+    .maybeSingle();
+  if (error) {
+    logInternal("public_manage_portal_entry_error", { code: dbErrorCode(error) });
+    return { kind: "unavailable" };
+  }
+  if (!data) return { kind: "unavailable" };
+
+  type JoinedStudio = { id: string; slug: string | null; name: string };
+  const row = data as unknown as {
+    studio_id: string;
+    client_id: string;
+    studio: JoinedStudio | JoinedStudio[] | null;
+  };
+  const studio = Array.isArray(row.studio) ? (row.studio[0] ?? null) : row.studio;
+  if (!studio?.slug) return { kind: "unavailable" };
+
+  const policyRead = await loadClientSelfServicePolicy(admin, studio.id);
+  if (!policyRead.ok || !policyRead.policy.portal) return { kind: "unavailable" };
+
+  const decision = decidePortalAccess(
+    await getCurrentPortalSessionState({ recordVisit: false }),
+    { studioId: row.studio_id, clientId: row.client_id, studioSlug: studio.slug },
+  );
+  return { kind: decision.kind, studio: { slug: studio.slug, name: studio.name } };
 }

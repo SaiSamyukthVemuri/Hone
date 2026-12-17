@@ -638,6 +638,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/manage/[token]/actions.ts": {
     fetchAppointmentForManageAction: "not_staff(token_link)+admin",
+    portalEntryForManageToken: "not_staff(token_link)+admin",
   },
   "app/monitoring/route.ts": {
     POST: "not_staff(telemetry)",
