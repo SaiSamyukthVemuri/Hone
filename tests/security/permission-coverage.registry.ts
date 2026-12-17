@@ -67,6 +67,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     createClientForCalendarBookingAction: "staff",
     fetchLastServiceForClientAction: "staff",
     sendPostcareEmailAction: "staff+admin",
+    setVisitAftercareAction: "staff+admin",
   },
   "app/(app)/calendar/appointment-repair-actions.ts": {
     loadAppointmentRepairStateAction: "staff+admin",
@@ -686,6 +687,7 @@ export const RPC_NAMES: readonly string[] = [
   "revert_email_template",
   "appointment_sale_tax_rate",
   "create_taxed_session_charge_attempt",
+  "set_postcare_visit_override",
   "studio_tax_active",
   "confirm_studio_tax_collection",
   "set_studio_tax_collection",
@@ -924,6 +926,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   revert_email_template: "-u-D",
   appointment_sale_tax_rate: "--sD",
   create_taxed_session_charge_attempt: "--sD",
+  set_postcare_visit_override: "--sD",
   studio_tax_active: "--sD",
   confirm_studio_tax_collection: "-u-D",
   set_studio_tax_collection: "-u-D",

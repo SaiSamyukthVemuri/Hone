@@ -1,3 +1,4 @@
+import { clientCommunicationName } from "@/lib/clients/identity";
 import { recordEmailAttempt, sendNoShowFollowupToClient } from "@/lib/email/send-appointment";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { noShowEmailFlagOn } from "@/lib/email/no-show-email-flag";
@@ -17,6 +18,7 @@ export type MissedEmailOutcome =
   | "threw";
 
 // Constraint: at most one missed-appointment email per appointment, ever; a re-mark after undo never resends.
+// Security: the caller passes the service-role client it already holds; this module never creates one.
 export function shouldSendMissedEmail(a: {
   flagOn: boolean;
   studioSetting: boolean | null | undefined;
@@ -42,11 +44,11 @@ function logOutcome(appointmentId: string, outcome: MissedEmailOutcome): MissedE
 }
 
 export async function sendMissedAppointmentEmailOnMark(
+  admin: SupabaseClient,
   appointmentId: string,
   studioId: string,
   deps?: {
     env?: Record<string, string | undefined>;
-    admin?: SupabaseClient;
     send?: typeof sendNoShowFollowupToClient;
     record?: typeof recordEmailAttempt;
     origin?: string;
@@ -55,19 +57,14 @@ export async function sendMissedAppointmentEmailOnMark(
   const env = deps?.env ?? process.env;
   if (!noShowEmailFlagOn(env)) return logOutcome(appointmentId, "skipped_flag");
   try {
-    let admin = deps?.admin;
-    if (!admin) {
-      const { createAdminClient } = await import("@/lib/supabase/admin-server");
-      admin = createAdminClient();
-    }
     const { data: appt, error } = await admin
       .from("appointments")
-      .select("id, status, no_show_email_sent_at, client:clients(name, email), studio:studios(id, name, slug, owner_email, postcare_contact_email, send_no_show_followup, studio_managed_appointments, client_cancellation_enabled, client_reschedule_enabled, client_portal_enabled)")
+      .select("id, status, no_show_email_sent_at, client:clients(name, preferred_name, email), studio:studios(id, name, slug, owner_email, postcare_contact_email, send_no_show_followup, studio_managed_appointments, client_cancellation_enabled, client_reschedule_enabled, client_portal_enabled)")
       .eq("id", appointmentId)
       .eq("studio_id", studioId)
       .maybeSingle();
     if (error || !appt) return logOutcome(appointmentId, "load_error");
-    const client = pickOne(appt.client as unknown as { name: string | null; email: string | null } | null);
+    const client = pickOne(appt.client as unknown as { name: string | null; preferred_name: string | null; email: string | null } | null);
     const studio = pickOne(appt.studio as unknown as Studio | null);
     if (!studio) return logOutcome(appointmentId, "load_error");
 
@@ -82,7 +79,7 @@ export async function sendMissedAppointmentEmailOnMark(
 
     const result = await (deps?.send ?? sendNoShowFollowupToClient)({
       appointmentId,
-      clientName: client?.name ?? "",
+      clientName: client ? clientCommunicationName(client) : "",
       clientEmail: client!.email as string,
       studio,
       rebookUrl: `${deps?.origin ?? getRequiredAppOrigin()}/book/${studio.slug}`,
