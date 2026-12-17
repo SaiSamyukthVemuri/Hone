@@ -110,3 +110,22 @@ describe("restoring an appointment whose practitioner has left (Sam, 17 Dec)", (
     expect(await run()).toEqual({ ok: false, error: "This appointment changed while you were looking at it. Refresh and try again." });
   });
 });
+
+describe("the restore panel says why a replacement is needed", () => {
+  it("shows the former practitioner's name and the plain reason, with no em dash", async () => {
+    vi.doMock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const { AppointmentOutcomeRepair } = await import("@/app/(app)/calendar/AppointmentOutcomeRepair");
+    const html = renderToStaticMarkup(
+      createElement(AppointmentOutcomeRepair, {
+        appointmentId: APPT,
+        status: "cancelled",
+        repairState: { repairable: true, replacement: { formerName: "Gil", options: [{ id: ANN, displayName: "Ann" }] } },
+      }),
+    );
+    expect(html).toContain('data-testid="outcome-repair-replacement-note"');
+    expect(html).toContain("Gil is no longer on the team. Choose who will see this client when you restore it.");
+    expect(html).not.toContain("—");
+  });
+});

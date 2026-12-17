@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0527_practitioner_removal_future_appointments.sql",
-    "sha256": "ef928196c7194d39750a394472c45f2210f5716df1df5b3f02b6a5852ee6d163"
+    "sha256": "3faa163668e02b1f39368bf51c85a091f4e96c6395122ed4856de28d51c8dbbe"
   },
   "public": {
     "tables": [
