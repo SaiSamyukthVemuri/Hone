@@ -28,6 +28,7 @@ import { rankClientsTable, reconcileClientsMoney, type ClientChip, type ClientSo
 import { rankNamedClients, type ClientFigure, type NameLookup, type NamedClients } from "./named-clients";
 import { bucketUnit, bucketsOf, statementsClaim, type PeriodWindow, type ResolvedPeriod, type StatementsClaim, type BucketUnit } from "./period";
 import { reconcileWithStatement } from "./reconcile";
+import { buildSourcesTable, type SourcesTable } from "./sources-model";
 import { serviceValueToCollected, type CompletedVisitMoney, type ReconciliationLine } from "./reconciliation-line";
 import { PRICE_EVIDENCE_CLASSES, resolveVisits, serviceValue, type PriceCandidate, type PriceEvidenceClass } from "./service-value";
 import {
@@ -77,6 +78,7 @@ export type OverviewInput = {
   classesRead: readonly PriceEvidenceClass[];
   names?: NameLookup;
   clients?: { sort: ClientSort; chip: ClientChip; page: number; lifetimeHistory: FigureRead<WindowData> };
+  sources?: FigureRead<ReadonlyMap<string, string | null>>;
 };
 
 export type ClassView = { read: true; visits: number; cents: number } | { read: false };
@@ -125,6 +127,7 @@ export type OverviewView = {
   clientsTable?: Figure<ClientsTable>;
   clientsReconciliation?: Figure<{ clientsPaidCents: number; noClientPaidCents: number; completedVisitsCents: number; differenceCents: number }>;
   beyondUsual: Figure<{ count: number; notEnoughHistory: number }>;
+  sources?: Figure<SourcesTable>;
 };
 
 type Window = {
@@ -140,6 +143,7 @@ type Window = {
   reconciliation: Figure<ReconciliationLine>;
   clientPaid?: Map<string, number | null>;
   noClientPaidCents?: number;
+  collectedByAppointment?: Map<string, number>;
 };
 
 const unavailable = (reason: ReadFailure): { available: false; reason: ReadFailure } => ({ available: false, reason });
@@ -292,6 +296,11 @@ function computeWindow(data: WindowData, w: PeriodWindow, o: Pick<OverviewInput,
     return { appointmentId: v.appointmentId, priceCents: r && r.state === "evidence" ? r.cents : null, collectedCents: lines.reduce((n, l) => n + (l.cents as number), 0), collectedRows: lines.length };
   });
   const line = serviceValueToCollected(money7, split.split);
+  const collectedByAppointment = new Map<string, number>();
+  for (const v of f.statement.visits) {
+    const cents = collectedLines(v.lines).reduce((n, l) => n + (l.cents as number), 0);
+    if (cents !== 0) collectedByAppointment.set(v.appointmentId, (collectedByAppointment.get(v.appointmentId) ?? 0) + cents);
+  }
   const noEvidence = readClasses.length === 0;
 
   return {
@@ -299,6 +308,7 @@ function computeWindow(data: WindowData, w: PeriodWindow, o: Pick<OverviewInput,
     collected: { available: true, value: { headlineCents: headlineCollected(split.split), split: split.split, caveats: collectedCaveats(f.statement) } },
     clientPaid,
     noClientPaidCents,
+    collectedByAppointment,
     averagePaid: { available: true, value: averagePaidPerVisit(paid) },
     series: series.ok ? { available: true, value: { unit, points: series.points } } : unavailable("not_reconciled"),
     byPractitioner,
@@ -444,6 +454,25 @@ function clientsTableFigure(input: OverviewInput, cur: Window): { table: Figure<
   return { table, reconciliation };
 }
 
+function sourcesFigure(input: OverviewInput, cur: Window): Figure<SourcesTable> {
+  const read = input.sources as NonNullable<OverviewInput["sources"]>;
+  if (!input.current.ok) return unavailable(input.current.reason);
+  if (!read.ok) return unavailable(read.reason);
+  const tz = input.timezone;
+  const facts = factsOf(input.current.value.appointments, tz);
+  const startsAt = new Map(input.current.value.appointments.map((a) => [a.id, a.startsAt] as const));
+  return buildSourcesTable({
+    window: input.period.current,
+    filter: input.filter,
+    current: facts.map((f) => ({ ...f, startsAt: startsAt.get(f.appointmentId) as string })),
+    history: input.history.ok ? { ok: true, facts: factsOf(input.history.value.appointments, tz) } : { ok: false, reason: input.history.reason },
+    sourceOf: read.value,
+    money: cur.collected.available && cur.collectedByAppointment
+      ? { ok: true, byAppointment: cur.collectedByAppointment, totalCents: cur.collected.value.headlineCents }
+      : { ok: false, reason: cur.collected.available ? "read_failed" : cur.collected.reason },
+  });
+}
+
 const numberOf = <T,>(f: Figure<T>, pick: (v: T) => number): number | null => (f.available ? pick(f.value) : null);
 
 export function buildOverview(input: OverviewInput): OverviewView {
@@ -475,6 +504,7 @@ export function buildOverview(input: OverviewInput): OverviewView {
       view.clientsTable = curFail;
       view.clientsReconciliation = curFail;
     }
+    if (input.sources) view.sources = curFail;
     return view;
   }
   const cmp = prev !== null;
@@ -504,5 +534,6 @@ export function buildOverview(input: OverviewInput): OverviewView {
     view.clientsTable = c.table;
     view.clientsReconciliation = c.reconciliation;
   }
+  if (input.sources) view.sources = sourcesFigure(input, cur);
   return view;
 }

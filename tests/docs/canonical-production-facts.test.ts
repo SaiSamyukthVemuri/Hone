@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -8,6 +7,8 @@ import { currentProse, ignoreMarkers, matchAll } from "./helpers/canonical-facts
 import { aggregatorSteps, runAggregatorSteps } from "../ci/helpers/aggregator-steps";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { NEW_PRODUCTION_BRANCH, OLD_PRODUCTION_BRANCH } from "../../scripts/lib/production-branch.mjs";
+import { PRODUCTION_BUILD_SCRIPTS, nonShippingReason } from "../../scripts/production-record/deployed.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // ---------------------------------------------------------------------------
 // CANONICAL PRODUCTION FACTS — the anti-drift guard.
@@ -305,47 +306,18 @@ function freshnessVerdict(rule: string, fresh: boolean, detail: string): void {
 // scripts/classify-changes.mjs, so `instrumentation.ts`, the Sentry configs,
 // `public/`, `hooks/` and `types/` are covered without being listed.
 // ---------------------------------------------------------------------------
-const NON_SHIPPING_ROOTS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/^tests\//, "unit, DB and migration tests: run in CI, absent from the bundle"],
-  [/^e2e[a-z-]*\//, "Playwright specs and their fixtures: run against a build, never part of one"],
-  [/^\.github\//, "workflows and templates: they decide what CI does, not what production serves"],
-  // NOTE: scripts/ is NOT blanket-exempt. See PRODUCTION_BUILD_SCRIPTS below -
-  // a script the production `build` command executes can change what the
-  // deployment does, and is subtracted from this exemption.
-  [/^scripts\//, "operator and CI tooling — except those the production build runs"],
-  [/^playwright(\.[\w.-]+)?\.config\./, "test-runner configuration"],
-  [/^vitest(\.[\w.-]+)?\.config\./, "test-runner configuration"],
-  [/^eslint\.config\./, "linter configuration: gates the build, never served by it"],
-];
-
-/**
- * Scripts the PRODUCTION BUILD executes, derived from package.json.
- *
- * Exempting all of `scripts/` was too broad. `package.json` runs
- * `node scripts/check-production-env-gates.mjs && next build`, so that file
- * decides whether a production build proceeds at all - and these very documents
- * treat its fail-versus-report-only behaviour as a deployed capability fact
- * (known-limitations L25). A change to it after the pinned SHA must invalidate
- * the pin; a change to an operator utility beside it must not.
- *
- * Derived from the repository rather than listed here, so adding a gate to the
- * build brings it under this rule automatically. Scope is deliberately the
- * DIRECT build command: what it shells out to in turn is not traced, and that
- * limit is stated rather than hidden.
- */
-function productionBuildScripts(): string[] {
-  const pkg = JSON.parse(read("package.json")) as { scripts?: Record<string, string> };
-  const build = pkg.scripts?.build ?? "";
-  return [...build.matchAll(/\bscripts\/[\w./-]+\.(?:mjs|cjs|js|ts)\b/g)].map((m) => m[0]);
-}
-const PRODUCTION_BUILD_SCRIPTS = productionBuildScripts();
-
-function nonShippingReason(file: string): string | null {
-  if (PRODUCTION_BUILD_SCRIPTS.includes(file)) return null; // the build runs it: it ships
-  for (const [re, why] of NON_SHIPPING_ROOTS) if (re.test(file)) return why;
-  return null;
-}
-
+// The roots and the build-script rule live in scripts/production-record/deployed.mjs,
+// so the record refresh applies this same decision before it absorbs a receipt
+// (Codex P2 4906324224) and there is still only one map. The reasons stay beside
+// each root there; the build-script derivation below is unchanged.
+//
+// Scripts the PRODUCTION BUILD executes are derived from package.json. Exempting
+// all of `scripts/` was too broad: `package.json` runs
+// `node scripts/check-production-env-gates.mjs && next build`, so that file
+// decides whether a production build proceeds at all, and these documents treat
+// its fail-versus-report-only behaviour as a deployed capability fact
+// (known-limitations L25). Scope is deliberately the DIRECT build command: what it
+// shells out to in turn is not traced, and that limit is stated rather than hidden.
 async function loadClassifier(): Promise<(files: string[]) => { docs_only: boolean }> {
   const mod = await import(path.join(ROOT, "scripts/classify-changes.mjs"));
   return (mod as { classify: (f: string[]) => { docs_only: boolean } }).classify;
@@ -396,9 +368,12 @@ export type PendingReceipt = {
   runtime: boolean;
   migrations: string[];
   release_receipt: string;
+  deploy_before_apply?: "safe" | "requires_apply_first" | "deploy_first_compatible";
+  deploy_before_apply_reason?: string;
+  deploy_first_compatible_proofs?: Record<string, string[]>;
 };
 
-const RECEIPT_KEYS = new Set(["pr", "merge", "runtime", "migrations", "release_receipt"]);
+const RECEIPT_KEYS = new Set(["pr", "merge", "runtime", "migrations", "release_receipt", "deploy_before_apply", "deploy_before_apply_reason", "deploy_first_compatible_proofs"]);
 const MERGE_SUBJECT = /^Merge pull request #(\d+) from /;
 /**
  * A squash merge has ONE parent, GitHub's default subject "<title> (#N)" and
@@ -435,6 +410,21 @@ export function parseReceipt(text: string): { ok: true; receipt: PendingReceipt 
   }
   if (o.release_receipt !== `01-ops/${o.pr}-release-receipt.json`) {
     return { ok: false, reason: `release_receipt must be 01-ops/${o.pr}-release-receipt.json` };
+  }
+  // Optional here, because a merged receipt is re-read from its own merge tree and older ones predate the key.
+  // tests/ci/pr-release-receipt.test.ts requires it on a PR that changes migrations and enforces what it says.
+  if ((o.deploy_before_apply === undefined) !== (o.deploy_before_apply_reason === undefined)) {
+    return { ok: false, reason: "deploy_before_apply and deploy_before_apply_reason go together" };
+  }
+  if (o.deploy_before_apply !== undefined && o.deploy_before_apply !== "safe" && o.deploy_before_apply !== "requires_apply_first" && o.deploy_before_apply !== "deploy_first_compatible") {
+    return { ok: false, reason: 'deploy_before_apply must be "safe", "requires_apply_first" or "deploy_first_compatible"' };
+  }
+  const proofs = o.deploy_first_compatible_proofs;
+  if (proofs !== undefined && (o.deploy_before_apply !== "deploy_first_compatible" || typeof proofs !== "object" || proofs === null || Array.isArray(proofs) || !Object.values(proofs).every((l) => Array.isArray(l) && l.every((p) => typeof p === "string")))) {
+    return { ok: false, reason: 'deploy_first_compatible_proofs, when present, is an object of test-file lists on a "deploy_first_compatible" receipt' };
+  }
+  if (o.deploy_before_apply_reason !== undefined && (typeof o.deploy_before_apply_reason !== "string" || !o.deploy_before_apply_reason.trim())) {
+    return { ok: false, reason: "deploy_before_apply_reason must be a non-empty sentence" };
   }
   return { ok: true, receipt: o as unknown as PendingReceipt };
 }
@@ -1966,9 +1956,9 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
   });
 });
 
-const APPLY_HISTORY_ENTRIES = 60;
+const APPLY_HISTORY_ENTRIES = 64;
 const APPLY_HISTORY_DIGEST =
-  "06b651e2d3217943206255a2e8be56a7433a6c55e50649a4d6b93f15dad85b44";
+  "855ffbfbdf08b85466030156524aed65c1442134d09fca46b5c42962a5e5c3e1";
 
 describe("canonical production docs: the apply history is append-only", () => {
   /**
@@ -4141,7 +4131,7 @@ describe("NEGATIVE CONTROLS — rules A, F and G go red on the shapes they targe
 // ===========================================================================
 describe("freshness policy controls (#825 6215529089)", () => {
   function throwaway() {
-    const dir = mkdtempSync(path.join(tmpdir(), "canon-fresh-"));
+    const dir = makeTmpDir("canon-fresh-");
     const g: Git = (...args) => {
       try {
         return execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -4278,7 +4268,7 @@ describe("freshness policy controls (#825 6215529089)", () => {
     // A shallow clone cannot inspect the ancestry: not record-only, never a pass.
     const recorded = r.head();
     const prod = r.land({ "docs/production/current-state.md": "r2\n" });
-    const shallowDir = mkdtempSync(path.join(tmpdir(), "canon-shallow-"));
+    const shallowDir = makeTmpDir("canon-shallow-");
     execFileSync("git", ["clone", "-q", "--depth", "1", "--branch", "prod", `file://${r.dir}`, shallowDir], { stdio: "ignore" });
     const sg: Git = (...args) => {
       try {
@@ -4487,7 +4477,7 @@ describe("freshness policy controls (#825 6215529089)", () => {
 // ===========================================================================
 describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
   function receiptRepo() {
-    const dir = mkdtempSync(path.join(tmpdir(), "canon-receipt-"));
+    const dir = makeTmpDir("canon-receipt-");
     const g: Git = (...args) => {
       try {
         return execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -4863,6 +4853,9 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
   it("a malformed receipt is refused, never ignored", () => {
     const good = JSON.parse(receipt(7, false));
     expect(parseReceipt(JSON.stringify(good)).ok).toBe(true);
+    expect(parseReceipt(JSON.stringify({ ...good, deploy_before_apply: "requires_apply_first", deploy_before_apply_reason: "Needs the column." })).ok).toBe(true);
+    const proofs = { old_app_new_schema: ["tests/migrations/a-0460.test.ts"] };
+    expect(parseReceipt(JSON.stringify({ ...good, deploy_before_apply: "deploy_first_compatible", deploy_before_apply_reason: "Absent-safe.", deploy_first_compatible_proofs: proofs })).ok).toBe(true);
     for (const bad of [
       "not json",
       "[]",
@@ -4872,6 +4865,12 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
       JSON.stringify({ ...good, migrations: "none" }),
       JSON.stringify({ ...good, release_receipt: "01-ops/8-release-receipt.json" }),
       JSON.stringify({ ...good, merge: "a1164b9b" }),
+      JSON.stringify({ ...good, deploy_before_apply: "safe" }),
+      JSON.stringify({ ...good, deploy_before_apply_reason: "Additive." }),
+      JSON.stringify({ ...good, deploy_before_apply: "later", deploy_before_apply_reason: "Additive." }),
+      JSON.stringify({ ...good, deploy_before_apply: "safe", deploy_before_apply_reason: "" }),
+      JSON.stringify({ ...good, deploy_before_apply: "safe", deploy_before_apply_reason: "Additive.", deploy_first_compatible_proofs: proofs }),
+      JSON.stringify({ ...good, deploy_before_apply: "deploy_first_compatible", deploy_before_apply_reason: "Absent-safe.", deploy_first_compatible_proofs: [] }),
     ]) {
       expect(parseReceipt(bad).ok, bad).toBe(false);
     }

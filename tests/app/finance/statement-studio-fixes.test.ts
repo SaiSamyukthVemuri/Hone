@@ -139,9 +139,9 @@ describe("the visit row", () => {
     expect(out).toMatch(/<a [^>]*href="\/financials\/statements\/client-1\?month=2026-11[^"]*"[^>]*>Client v1<\/a>/);
     expect(out).not.toMatch(/Invoice/);
   });
-  it("a still-owing visit shows an em dash (read aloud as 'no amount') in the Collected column, never visible 'no amount' text", async () => {
+  it("a still-owing visit shows N/A (read aloud as 'no amount') in the Collected column, never visible 'no amount' text", async () => {
     const out = await renderFix({ view: withInfo, settle: [{ appointmentId: "v1", method: "still_owes", amountCents: 0, currency: "cad" }] });
-    expect(out).toMatch(/<span aria-hidden="true">—<\/span><span class="sr-only">no amount<\/span>/);
+    expect(out).toMatch(/<span aria-hidden="true">N\/A<\/span><span class="sr-only">no amount<\/span>/);
     const table = out.slice(out.indexOf('aria-labelledby="stmt-visits"'));
     expect(table.slice(0, table.indexOf("</summary>")).match(/no amount/g)?.length).toBe(1);
   });

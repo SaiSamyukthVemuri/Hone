@@ -68,7 +68,7 @@ const ACTION_HELP: Partial<Record<string, string>> = {
   "release:claimed":
     "Move this person out of Ready to invite. You can return them to the waitlist later.",
   "close:invited":
-    "They opened this invitation and never booked. This ends it and moves them to Released, where you can remove them — they cannot be put back on the waitlist, though they can join again themselves. If they have already booked, record that booking instead of closing this.",
+    "They opened this invitation and never booked. This ends it and moves them to Released, where you can remove them. They cannot be put back on the waitlist, though they can join again themselves. If they have already booked, record that booking instead of closing this.",
 };
 
 export function actionHelp(
@@ -122,7 +122,7 @@ export function actionAvailability(
       if (status === "waiting") return { available: true };
       return {
         available: false,
-        reason: `Only a waiting entry can be claimed — this one is ${label}.`,
+        reason: `Only a waiting entry can be claimed. This one is ${label}.`,
       };
 
     case "release":
@@ -142,7 +142,7 @@ export function actionAvailability(
       if (status === "claimed" || status === "invited") return { available: true };
       return {
         available: false,
-        reason: `There is nothing to release — this entry is ${label}.`,
+        reason: `There is nothing to release. This entry is ${label}.`,
       };
 
     case "expire":
@@ -178,7 +178,7 @@ export function actionAvailability(
         return {
           available: false,
           reason:
-            "They already used an invitation, so this entry cannot go back on the waitlist. Remove it — they can join again themselves.",
+            "They already used an invitation, so this entry cannot go back on the waitlist. Remove it. They can join again themselves.",
         };
       }
       if (status === "released" || status === "expired") return { available: true };
@@ -194,7 +194,7 @@ export function actionAvailability(
       if (status !== "invited") {
         return {
           available: false,
-          reason: `There is no used invitation to close — this entry is ${label}.`,
+          reason: `There is no used invitation to close. This entry is ${label}.`,
         };
       }
       if (context.invitationFactsUnknown) {
@@ -244,7 +244,7 @@ export function statusMeaning(
       return "Off the waitlist for now. Whether their invitation was used could not be checked just now.";
     }
     if (context.invitationRedeemed) {
-      return "They used their invitation without booking. This entry cannot go back on the waitlist — remove it, and they can join again themselves.";
+      return "They used their invitation without booking. This entry cannot go back on the waitlist. Remove it, and they can join again themselves.";
     }
     if (context.declinedByRecipient) {
       return "They said the offered times didn’t work. Return them to the waitlist to restore their original place. The same window can’t be offered again, so send a different one.";

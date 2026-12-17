@@ -15,6 +15,8 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 const FAILURE_CODE_MAX = 100;
 const MODE_MISMATCH_MESSAGE =
   "This payment's mode does not match the current deployment mode.";
+const VISIT_BILLED_MESSAGE =
+  "This visit is paid through the visit bill. Refund a payment from Payments for this visit (open Quick checkout from the calendar or dashboard).";
 const ROUTE = "lib/billing/payment-refund:refundPaymentChargeAttempt";
 
 function buildRefundIdempotencyKey(attemptId: string): string {
@@ -63,6 +65,7 @@ export type PaymentRefundResult =
         | "live_mode_blocked"
         | "not_found"
         | "not_authorized"
+        | "visit_billed"
         | "not_succeeded"
         | "missing_charge_id"
         | "missing_payment_intent_id"
@@ -99,6 +102,7 @@ type AttemptRow = {
   stripe_refund_status: string | null;
   stripe_refund_event_created: number | null;
   stripe_refund_event_id: string | null;
+  visit_bill_id: string | null;
 };
 
 export async function refundPaymentChargeAttempt(args: {
@@ -114,7 +118,7 @@ export async function refundPaymentChargeAttempt(args: {
   const { data: rawRow, error: loadErr } = await admin
     .from("payment_charge_attempts")
     .select(
-      "id, studio_id, client_id, charge_reason, status, stripe_livemode, stripe_account_id, stripe_customer_id, stripe_payment_intent_id, stripe_charge_id, amount_cents, currency, charged_at, refund_status, refund_amount_cents, refunded_at, stripe_refund_id, stripe_refund_status, stripe_refund_event_created, stripe_refund_event_id",
+      "id, studio_id, client_id, charge_reason, status, stripe_livemode, stripe_account_id, stripe_customer_id, stripe_payment_intent_id, stripe_charge_id, amount_cents, currency, charged_at, refund_status, refund_amount_cents, refunded_at, stripe_refund_id, stripe_refund_status, stripe_refund_event_created, stripe_refund_event_id, visit_bill_id",
     )
     .eq("id", args.attemptId)
     .maybeSingle();
@@ -163,6 +167,14 @@ export async function refundPaymentChargeAttempt(args: {
       ok: false,
       outcome: "not_authorized",
       message: "Only the studio owner can issue a refund.",
+    };
+  }
+
+  if (attempt.visit_bill_id != null) {
+    return {
+      ok: false,
+      outcome: "visit_billed",
+      message: VISIT_BILLED_MESSAGE,
     };
   }
 

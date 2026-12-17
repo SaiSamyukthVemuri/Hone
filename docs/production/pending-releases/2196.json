@@ -1,6 +1,0 @@
-{
-  "pr": 2196,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0451_ops_alerts_operator_only.sql"],
-  "release_receipt": "01-ops/2196-release-receipt.json"
-}

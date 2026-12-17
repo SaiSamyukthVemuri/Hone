@@ -138,7 +138,7 @@ describe("the Overview print page", () => {
     expect(html).not.toContain("<form");
     expect(html).not.toMatch(/<option/);
     expect(html).toContain("data-print-footer");
-    expect(html).toContain("Only the studio owner is shown this page");
+    expect(html).toContain("Only owners see Analytics and payment records");
     expect(html).toContain("<details open");
     for (const secret of ["client-a1", "a1,", "pr-2", ID]) expect(html, secret).not.toContain(secret);
     expect(html.replace(/href="[^"]*"/g, "")).not.toContain("pr-1");

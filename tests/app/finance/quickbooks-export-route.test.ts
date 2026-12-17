@@ -1,0 +1,89 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+const h = vi.hoisted(() => ({ who: vi.fn(), jurisdiction: vi.fn(), read: vi.fn() }));
+vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: h.who }));
+vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: h.jurisdiction }));
+vi.mock("@/lib/finance/quickbooks-read", () => ({ loadQuickbooksExport: h.read }));
+import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
+import { GET } from "@/app/(app)/financials/statement/export.csv/route";
+
+const studio = { id: "22222222-2222-4222-8222-222222222222", name: "Studio One", timezone: "America/Denver" };
+const owner = { practitioner: { id: "p1", role: "owner" }, studio };
+const range = { startLocal: "2026-03-01", endLocalInclusive: "2026-03-31", endLocalExclusive: "2026-04-01" };
+const row = { localDate: "2026-03-05", type: "Payment", cents: 4500, clientName: "Ada", serviceName: "Electrolysis", method: "cash", reference: "set-1" };
+const call = (qs = "?from=2026-03-01&to=2026-03-31") => GET(new NextRequest(`http://localhost/financials/statement/export.csv${qs}`));
+beforeEach(() => {
+  h.who.mockReset().mockResolvedValue(owner);
+  h.jurisdiction.mockReset().mockResolvedValue({ ok: true, jurisdiction: { country: "US", currency: "usd" } });
+  h.read.mockReset().mockResolvedValue({ access: "granted", ok: true, range, currency: "usd", rows: [row] });
+});
+
+describe("the QuickBooks CSV route", () => {
+  it("an owner gets a private, non-sniffable CSV attachment named for the range", async () => {
+    const r = await call();
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+    expect(r.headers.get("content-disposition")).toBe('attachment; filename="quickbooks-payments-2026-03-01-to-2026-03-31.csv"');
+    expect(r.headers.get("cache-control")).toBe("no-store, private");
+    expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(await r.text()).toBe("Date,Description,Amount,Client,Service,Method,Stripe fee,Reference,Currency\r\n03/05/2026,Payment - Ada - Electrolysis,45.00,Ada,Electrolysis,Cash,,set-1,USD\r\n");
+    expect(h.read).toHaveBeenCalledWith(owner.practitioner, studio, "usd", "2026-03-01", "2026-03-31");
+  });
+  it("a US studio's file is MM/DD/YYYY and a Canadian studio's is DD/MM/YYYY", async () => {
+    h.read.mockResolvedValue({ access: "granted", ok: true, range, currency: "usd", rows: [{ ...row, localDate: "2026-04-03" }] });
+    expect((await (await call()).text()).split("\r\n")[1]).toMatch(/^04\/03\/2026,/);
+    h.jurisdiction.mockResolvedValue({ ok: true, jurisdiction: { country: "CA", currency: "cad" } });
+    h.read.mockResolvedValue({ access: "granted", ok: true, range, currency: "cad", rows: [{ ...row, localDate: "2026-04-03" }] });
+    expect((await (await call()).text()).split("\r\n")[1]).toMatch(/^03\/04\/2026,/);
+  });
+  it("the form names the exact date format the file uses", async () => {
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement } = await import("react");
+    const { QuickbooksExportForm } = await import("@/app/(app)/financials/statement/quickbooks-export-form");
+    const html = (dateFormat: "MM/DD/YYYY" | "DD/MM/YYYY") => renderToStaticMarkup(createElement(QuickbooksExportForm, { studioId: studio.id, startLocal: "2026-04-01", endLocalExclusive: "2026-05-01", dateFormat }));
+    expect(html("MM/DD/YYYY")).toContain("Dates are written MM/DD/YYYY. When QuickBooks asks for the date format, choose MM/DD/YYYY.");
+    expect(html("DD/MM/YYYY")).toContain("Dates are written DD/MM/YYYY. When QuickBooks asks for the date format, choose DD/MM/YYYY.");
+  });
+  it("a non-owner is refused with nothing read", async () => {
+    for (const role of ["practitioner", "assistant", "receptionist"]) {
+      h.who.mockResolvedValue({ practitioner: { id: "p2", role }, studio });
+      const r = await call();
+      expect(r.status, role).toBe(403);
+      expect(r.headers.get("content-type") ?? "").not.toMatch(/csv/);
+    }
+    expect(h.jurisdiction).not.toHaveBeenCalled();
+    expect(h.read).not.toHaveBeenCalled();
+  });
+  it("signed out is 403, a tab opened for another studio is 409, an identity outage is 503", async () => {
+    h.who.mockRejectedValue(new IdentityRefusalError("no-active-practitioner", "none"));
+    expect((await call()).status).toBe(403);
+    h.who.mockRejectedValue(new IdentityRefusalError("studio-switched", "other"));
+    expect((await call()).status).toBe(409);
+    h.who.mockRejectedValue(new Error("connection terminated"));
+    expect((await call()).status).toBe(503);
+    expect(h.read).not.toHaveBeenCalled();
+  });
+  it("a repeated from/to is passed on as missing, so the read refuses it", async () => {
+    await call("?from=2026-03-01&from=2026-03-02&to=2026-03-31");
+    expect(h.read).toHaveBeenCalledWith(owner.practitioner, studio, "usd", undefined, "2026-03-31");
+  });
+  it("a bad range is 400, too many visits is 422, a failed read or a file that does not reconcile is 503; none is a file", async () => {
+    const cases: [unknown, number][] = [
+      [{ access: "granted", ok: false, reason: "bad_request" }, 400],
+      [{ access: "granted", ok: false, reason: "too_many_appointments" }, 422],
+      [{ access: "granted", ok: false, reason: "read_failed" }, 503],
+      [{ access: "granted", ok: false, reason: "currency_unknown" }, 503],
+      [{ access: "refused" }, 403],
+    ];
+    for (const [result, status] of cases) {
+      h.read.mockResolvedValueOnce(result);
+      const r = await call();
+      expect(r.status, JSON.stringify(result)).toBe(status);
+      expect(r.headers.get("content-type") ?? "").not.toMatch(/csv/);
+    }
+    h.read.mockRejectedValueOnce(new Error("export does not reconcile with the statement"));
+    const r = await call();
+    expect(r.status).toBe(503);
+    expect(await r.text()).not.toMatch(/reconcile|Ada/);
+  });
+});
