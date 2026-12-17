@@ -100,6 +100,8 @@ describe("HON-303: Send portal link in the client profile header", () => {
     const link = host.querySelector<HTMLAnchorElement>('[data-testid="profile-portal-link-add-email"]')!;
     expect(link.getAttribute("href")).toBe("/clients/c-1/edit");
     expect(link.textContent).toContain("Add email for portal");
+    const note = host.querySelector(`#${link.getAttribute("aria-describedby")}`);
+    expect(note?.textContent).toBe("No email on file, so no portal link can be sent.");
     expect(host.querySelector('[data-testid="profile-send-portal-link"]')).toBeNull();
     expect(action.fn).not.toHaveBeenCalled();
   });

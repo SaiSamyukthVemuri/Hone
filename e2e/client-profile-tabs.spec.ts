@@ -211,6 +211,7 @@ test("HON-303: Send portal link from the profile header, on any tab, at desktop,
   await expect(header.getByTestId("profile-portal-link-sent")).toHaveText("Portal link sent.", { timeout: PT });
   await expect.poll(() => magicLinks(seed.studioId, clientId), { timeout: PT }).toBe(before + 1);
   await expect(send).toBeEnabled();
+  await page.screenshot({ path: testInfo.outputPath("hon303-header-sent-1440.png"), fullPage: false });
   await page.waitForLoadState("networkidle");
   expect(await magicLinks(seed.studioId, clientId)).toBe(before + 1);
   await expect(header).not.toContainText("/portal/verify/");
@@ -220,12 +221,19 @@ test("HON-303: Send portal link from the profile header, on any tab, at desktop,
   await expect(page.getByTestId("client-profile-header").getByTestId("profile-send-portal-link")).toBeVisible();
 });
 
-test("HON-303: a client with no email is offered Add email instead of a send", async ({ page }) => {
+test("HON-303: a client with no email is offered Add email instead of a send", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);
   await sql(`update public.clients set email = null where id = $1`, [clientId]);
   await loginAsOwner(page, seed);
-  await page.goto(`/clients/${clientId}?tab=photos`);
+  for (const [w, h] of [[1440, 900], [810, 1080], [390, 844]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto(`/clients/${clientId}?tab=photos`);
+    await expect(page.getByTestId("client-profile-header").getByTestId("profile-portal-link-add-email")).toBeVisible({ timeout: PT });
+    await noSideScroll(page);
+    await page.screenshot({ path: testInfo.outputPath(`hon303-no-email-${w}.png`), fullPage: false });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   const header = page.getByTestId("client-profile-header");
   await expect(header.getByTestId("profile-send-portal-link")).toHaveCount(0);
   await header.getByTestId("profile-portal-link-add-email").click();

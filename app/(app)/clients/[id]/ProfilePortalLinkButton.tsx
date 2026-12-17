@@ -32,16 +32,17 @@ export function ProfilePortalLinkButton({
 
   if (!clientHasEmail) {
     return (
-      <div data-testid="profile-portal-link" className="flex flex-col gap-1">
+      <div data-testid="profile-portal-link" className="flex flex-col">
         <PendingLink
           href={`/clients/${clientId}/edit`}
           pendingLabel="Opening the client editor…"
           data-testid="profile-portal-link-add-email"
+          aria-describedby="profile-portal-link-no-email"
           className={buttonClasses({ variant: "secondary" })}
         >
           Add email for portal
         </PendingLink>
-        <p className={`${NOTE} text-fg-muted`}>No email on file, so no portal link can be sent.</p>
+        <span id="profile-portal-link-no-email" className="sr-only">No email on file, so no portal link can be sent.</span>
       </div>
     );
   }
