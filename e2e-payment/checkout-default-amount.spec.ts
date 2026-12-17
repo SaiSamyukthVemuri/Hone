@@ -11,8 +11,7 @@ import {
 import {
   modalOf,
   expectPreparedDurable,
-  sessionPaymentRegion,
-} from "./helpers/checkout-flow";
+  sessionPaymentRegion, openCardCheckout } from "./helpers/checkout-flow";
 import { captureActionPosts, replayAction } from "./helpers/action-replay";
 import { invocationsForAccount } from "./helpers/fake-stripe-ledger-e2e";
 
@@ -172,9 +171,7 @@ test.describe("priced booked service", () => {
   test("quick checkout prefills identically — the two surfaces agree", async ({ page }) => {
     await loginAsOwner(page, seed);
     await page.goto("/dashboard");
-    await page.getByTestId("checkout-button").first().click();
-    const modal = modalOf(page);
-    await expect(modal).toBeVisible({ timeout: 20_000 });
+    const modal = await openCardCheckout(page, page.getByTestId("checkout-button").first());
     await expect(referenceField(modal)).toHaveText("$145.00");
     // Scoped to the payment CARD. The modal's own header also names the booked
     // service, so an unscoped text match resolves to two elements and fails
@@ -193,16 +190,14 @@ test.describe("priced booked service", () => {
   test("reopening quick checkout re-applies the default (no stale edit)", async ({ page }) => {
     await loginAsOwner(page, seed);
     await page.goto("/dashboard");
-    await page.getByTestId("checkout-button").first().click();
-    let modal = modalOf(page);
+    let modal = await openCardCheckout(page, page.getByTestId("checkout-button").first());
     await expect(referenceField(modal)).toHaveText("$145.00");
     // Type an adjustment, then abandon it. Reopening must show the reference
     // again, never a half-finished total from a previous customer.
     await finalChargeField(modal).fill("99.00");
     await modal.getByTestId("quick-checkout-close").click();
     await expect(modal).toHaveCount(0);
-    await page.getByTestId("checkout-button").first().click();
-    modal = modalOf(page);
+    modal = await openCardCheckout(page, page.getByTestId("checkout-button").first());
     await expect(referenceField(modal)).toHaveText("$145.00");
     await expect(finalChargeField(modal)).toHaveValue("145.00");
   });
@@ -413,9 +408,7 @@ test.describe("internal note is optional everywhere", () => {
   test("quick checkout: same optional note", async ({ page }) => {
     await loginAsOwner(page, seed);
     await page.goto("/dashboard");
-    await page.getByTestId("checkout-button").first().click();
-    const modal = modalOf(page);
-    await expect(modal).toBeVisible({ timeout: 20_000 });
+    const modal = await openCardCheckout(page, page.getByTestId("checkout-button").first());
     await expect(modal.getByText("Internal note (optional)")).toBeVisible();
     await expect(noteField(modal)).toHaveJSProperty("required", false);
   });

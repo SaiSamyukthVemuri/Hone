@@ -40,9 +40,22 @@ export function modalOf(page: Page): Locator {
 // Open checkout from the current surface (dashboard or calendar — same testid on
 // both) and wait for the modal.
 export async function openCheckout(page: Page): Promise<Locator> {
-  await page.getByTestId("checkout-button").click();
+  return openCardCheckout(page, page.getByTestId("checkout-button"));
+}
+
+// A completed visit opens the one Checkout dialog first; Card hands over to the
+// card checkout. A visit with an earlier card attempt opens the card checkout directly.
+export async function openCardCheckout(page: Page, opener: Locator): Promise<Locator> {
+  await opener.click();
   const modal = modalOf(page);
-  await expect(modal).toBeVisible();
+  const dialog = page.getByTestId("confirm-dialog");
+  const card = dialog.getByRole("button", { name: "Card", exact: true });
+  await expect(modal.or(card)).toBeVisible({ timeout: 20_000 });
+  if (await card.isVisible()) {
+    await card.click();
+    await dialog.getByRole("button", { name: /^Continue to card/ }).click();
+  }
+  await expect(modal).toBeVisible({ timeout: 20_000 });
   return modal;
 }
 

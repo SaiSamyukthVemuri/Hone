@@ -134,7 +134,7 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
   function confirm() {
     if (pending || submitted.current || !route) return;
     if (method === "stripe") {
-      setCard({ draft });
+      setCard({ draft: draft && (checkoutDraftAmount(draft.finalFee) !== draft.referenceCents || draft.received) ? draft : undefined });
       return;
     }
     const plan = build();

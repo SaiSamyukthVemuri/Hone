@@ -175,8 +175,12 @@ test("iPhone: Checkout completes via accessible dialog → in-place checkout →
   const checkoutButton = page.getByTestId("checkout-button");
   await expect(checkoutButton).toBeVisible();
 
-  // --- Open quick checkout. The internal note is OPTIONAL now — leave it blank.
+  // --- Open quick checkout (Card in the one dialog hands over to the card
+  //     checkout). The internal note is OPTIONAL now — leave it blank.
   await checkoutButton.click();
+  const oneDialog = page.getByTestId("confirm-dialog");
+  await oneDialog.getByRole("button", { name: "Card", exact: true }).click();
+  await oneDialog.getByRole("button", { name: "Continue to card · $225.00 CAD", exact: true }).click();
   const modal = page.getByTestId("quick-checkout-modal");
   await expect(modal).toBeVisible();
   // The booked REFERENCE price is the SERVER's decision, rendered and never

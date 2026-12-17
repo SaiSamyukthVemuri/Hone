@@ -158,7 +158,7 @@ test.describe("what $0 means at the dashboard till", () => {
       await page.goto(entry === "Dashboard" ? "/dashboard" : `/calendar/${appointmentId}`);
       const root = entry === "Dashboard" ? page.locator(`#appointment-${appointmentId}`) : page;
       await root.getByRole("button", { name: "Checkout", exact: true }).click();
-      const checkout = page.getByRole("dialog");
+      const checkout = page.getByRole("alertdialog");
       await checkout.getByRole("button", { name: "Waive fee", exact: true }).click();
       await expect(checkout.getByText("Amount due")).toBeVisible();
       await checkout.getByLabel("Reason for waiver", { exact: true }).fill("Courtesy");

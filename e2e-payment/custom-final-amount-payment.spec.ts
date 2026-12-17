@@ -1,5 +1,6 @@
 import { test, expect, type Request } from "@playwright/test";
 import { loginAsOwner } from "../e2e/helpers/flows";
+import { openCardCheckout } from "./helpers/checkout-flow";
 import {
   seedEligiblePaymentWithLogin,
   getSessionPaymentAttemptRows,
@@ -83,9 +84,7 @@ test("quick checkout: an authored $145 total is prepared, confirmed and charged 
 
   await loginAsOwner(page, seed);
   await page.goto("/dashboard");
-  await page.getByTestId("checkout-button").first().click();
-  const modal = page.getByTestId("quick-checkout-modal");
-  await expect(modal).toBeVisible({ timeout: 20_000 });
+  const modal = await openCardCheckout(page, page.getByTestId("checkout-button").first());
 
   // The booked price is the REMINDER, and it stays visible the whole time.
   await expect(modal.getByTestId("authoritative-amount")).toHaveText("$120.00");
