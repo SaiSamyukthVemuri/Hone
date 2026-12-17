@@ -26,15 +26,13 @@ async function seeded(label: string): Promise<Seeded> {
 }
 
 function insertSignature(s: Seeded, submissionId: string | null, clientId = s.clientId) {
-  return asRole("service_role", (u) =>
-    u(
+  return adminQuery(
       `insert into public.client_consent_signatures
          (studio_id, client_id, template_id, template_title_snapshot, template_body_snapshot,
           template_version, template_hash, signature_name, response, submission_id)
        values ($1, $2, $3, 'Consent', 'Body', 1, repeat('a', 64), 'Synthetic Client', 'accepted', $4)
        returning id`,
       [s.studioId, clientId, s.templateId, submissionId],
-    ),
   );
 }
 
