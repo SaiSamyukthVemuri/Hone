@@ -313,3 +313,20 @@ it("retains billing and invoice history after voluntary cancellation", async () 
   expect(html).toContain("View invoices and receipts");
   for (const text of ["Renews December", "Change tier", "Cancel at end of billing period"]) expect(html).not.toContain(text);
 });
+
+// Controlled live acceptance: a buyer list keeps owner billing working with public signup off; unsetting it turns it off.
+it("works with public signup off and a buyer list set, and the kill switch turns it off again", async () => {
+  vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false");
+  vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "buyer+acceptance@example.test");
+  expect((await nav("owner")).items.map(i => i.label)).toEqual(["Subscription"]);
+  expect(await page()).toContain("Payment overdue");
+  await expect(openOwnerBilling(studio.id)).rejects.toThrow("redirect https://billing.stripe.com/");
+  for (const list of ["", "buyer+acceptance@example.test,*"]) {
+    h.portal.mockClear();
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", list);
+    expect(await nav("owner")).toEqual({ items: [], reachable: [] });
+    await expect(page()).rejects.toThrow("404");
+    await expect(openOwnerBilling(studio.id)).rejects.toThrow("redirect /settings");
+    expect(h.portal).not.toHaveBeenCalled();
+  }
+});

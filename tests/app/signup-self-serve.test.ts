@@ -67,7 +67,7 @@ describe("/signup page and middleware", () => {
   it("the page 404s unless the flag is exactly true", () => {
     const src = strip(read("app/signup/page.tsx"));
     expect(src).toMatch(
-      /if \(!isSelfServeCheckoutEnabled\(process\.env\)\) notFound\(\)/,
+      /if \(!billingRuntimeEnabled\(process\.env\)\) notFound\(\)/,
     );
     expect(src).toMatch(/robots:\s*\{\s*index:\s*false/);
   });

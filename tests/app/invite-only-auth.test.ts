@@ -37,7 +37,7 @@ describe("login page: sign-in only, invite-only, no self-serve signup", () => {
     }
     if (existsSync(join(process.cwd(), "app/signup/page.tsx"))) {
       expect(readFileSync(join(process.cwd(), "app/signup/page.tsx"), "utf8")).toMatch(
-        /if \(!isSelfServeCheckoutEnabled\(process\.env\)\) notFound\(\)/,
+        /if \(!billingRuntimeEnabled\(process\.env\)\) notFound\(\)/,
       );
     }
     expect(existsSync(join(process.cwd(), "app/(auth)/signup"))).toBe(false);

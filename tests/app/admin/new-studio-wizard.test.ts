@@ -104,7 +104,7 @@ describe("PR #253 invite-only gate stays closed for non-operators", () => {
     }
     if (existsSync(path.join(ROOT, "app/signup/page.tsx"))) {
       expect(readFileSync(path.join(ROOT, "app/signup/page.tsx"), "utf8")).toMatch(
-        /if \(!isSelfServeCheckoutEnabled\(process\.env\)\) notFound\(\)/,
+        /if \(!billingRuntimeEnabled\(process\.env\)\) notFound\(\)/,
       );
     }
     expect(existsSync(path.join(ROOT, "app/admin/studios/new/page.tsx"))).toBe(true);
