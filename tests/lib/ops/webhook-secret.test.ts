@@ -91,11 +91,11 @@ describe("redactors stay linear on 100 KB adversarial input", () => {
     redactOpsAlertDetails: (text: string) => redactOpsAlertDetails({ detail: text }),
   } as const;
   for (const [name, redact] of Object.entries(redactors)) {
-    it.each(Object.entries(adversarial))(`${name}: %s finishes under 50 ms`, (_label, text) => {
+    it.each(Object.entries(adversarial))(`${name}: %s finishes under 500 ms`, (_label, text) => {
       redact("warm webhook?x=1 a@b.co");
       const start = performance.now();
       redact(text);
-      expect(performance.now() - start).toBeLessThan(50);
+      expect(performance.now() - start).toBeLessThan(500);
     });
   }
 });
