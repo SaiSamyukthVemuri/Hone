@@ -165,6 +165,9 @@ describe("0501 access: owners only, writes only through the commands", () => {
       `select public.claim_payment_receipt_send($1,'settlement',$2)`,
       `select public.settle_payment_receipt_send($1,'settlement',$2,'sent',null)`,
       `select public.payment_receipt_eligible($1,'settlement',$2)`,
+      `select public.payment_receipt_snapshot($1,'settlement',$2)`,
+      `select * from public.payment_receipt_issue_core($1,'settlement',$2)`,
+      `select public.payment_receipt_refunds($1,'settlement',$2)`,
     ]) {
       await expect(asRole(role, (q) => q(sql, [s.studioId, randomUUID()]))).rejects.toMatchObject({ code: "42501" });
     }
@@ -180,5 +183,123 @@ describe("0501 access: owners only, writes only through the commands", () => {
       .rejects.toMatchObject({ code: "42501" });
     await expect(owner(s, (q) => q(`select * from public.payment_receipt_counters`))).rejects.toMatchObject({ code: "42501" });
     await expect(asRole("anon", (q) => q(`select * from public.payment_receipts`))).rejects.toMatchObject({ code: "42501" });
+  });
+});
+
+async function taxedStudio(): Promise<PaymentScenario> {
+  const s = await seedQuickCheckoutScenario({
+    appointmentStatus: "completed", withSession: true, attempt: "none",
+    bookedService: { name: "Synthetic service", priceCents: 8000 },
+  });
+  created.push(s.studioId);
+  const serviceId = (s as PaymentScenario & { serviceId: string }).serviceId;
+  await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [s.studioId]);
+  await adminQuery(`update public.services set active = false where studio_id = $1 and id <> $2`, [s.studioId, serviceId]);
+  for (const key of ["split_payments", "studio_taxes"]) {
+    await adminQuery(`update public.platform_rollouts set mode = 'pilot' where key = $1 and mode = 'off'`, [key]);
+    await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ($1, $2) on conflict do nothing`, [key, s.studioId]);
+  }
+  await adminQuery(`update public.appointments set starts_at = '2027-01-15T17:00:00Z', ends_at = '2027-01-15T18:00:00Z' where id = $1`, [s.appointmentId]);
+  await owner(s, (q) => q(`select * from public.set_studio_tax_settings($1,0,'123456789RT0001','2020-01-01'::date)`, [s.studioId]));
+  await adminQuery(`select * from public.record_studio_tax_rules($1,1,'visit_date',true,true,'Synthetic accountant','2026-12-01'::date,'REF-1',$2,'support@example.test')`,
+    [s.studioId, randomUUID()]);
+  const tax = await owner(s, (q) => q(`select * from public.create_studio_tax($1,'hst',13000,'2027-01-01'::date,true)`, [s.studioId])).then((r) => r.rows[0].studio_tax_id);
+  await owner(s, (q) => q(`select * from public.set_studio_tax_service_choice($1,$2,'named_tax',$3,'exclusive')`, [s.studioId, serviceId, tax]));
+  await owner(s, (q) => q(`select * from public.set_studio_tax_collection($1,2,true)`, [s.studioId]));
+  return s;
+}
+
+describe("0501 frozen snapshot: an issued receipt never changes", () => {
+  it("captures money, tax lines, registration, dates, service, client and studio at issue, and later edits never reach it", async () => {
+    const s = await taxedStudio();
+    const payment = await settle(s, s.appointmentId, "paid_cash", 9040);
+    const first = await issue(s, "settlement", payment);
+    expect(first.result).toBe("issued");
+    expect(first.snapshot).toMatchObject({
+      v: "1", source: "settlement", method: "paid_cash", currency: "cad", amount_paid_cents: 9040, waived_cents: null,
+      subtotal_cents: 8000, tax_cents: 1040, tax_registration: "123456789RT0001",
+      tax_lines: [{ label: "hst", rate_milli_pct: 13000, tax_cents: 1040 }],
+      appointment_id: s.appointmentId, service_name: "Synthetic service",
+    });
+    expect(Date.parse(first.snapshot.appointment_starts_at)).toBe(Date.parse("2027-01-15T17:00:00Z"));
+    expect(first.snapshot.studio.timezone).toBe("America/Toronto");
+
+    await adminQuery(`update public.studios set name = 'Renamed', address = 'Moved' where id = $1`, [s.studioId]);
+    await adminQuery(`update public.services set name = 'Renamed service' where studio_id = $1`, [s.studioId]);
+    await adminQuery(`update public.clients set name = 'Renamed client' where studio_id = $1`, [s.studioId]);
+    const again = await issue(s, "settlement", payment);
+    expect(again.result).toBe("existing");
+    expect(again.snapshot).toEqual(first.snapshot);
+    await expect(adminQuery(`update public.payment_receipts set snapshot = snapshot || '{"amount_paid_cents":1}' where payment_id = $1`, [payment]))
+      .rejects.toMatchObject({ code: "23514" });
+  });
+
+  it("a waiver is frozen as the amount waived and $0.00 collected, with no tax", async () => {
+    const s = await studio();
+    const waiver = await settle(s, s.appointmentId, "waived", 8000);
+    expect((await issue(s, "settlement", waiver)).snapshot).toMatchObject({
+      method: "waived", amount_paid_cents: 0, waived_cents: 8000, tax_cents: null, subtotal_cents: null, tax_lines: [],
+    });
+  });
+
+  it("a superseded payment keeps its issued receipt, unchanged, and reports the adjustment live", async () => {
+    const s = await studio();
+    const payment = await settle(s, s.appointmentId);
+    const issued = await issue(s, "settlement", payment);
+    const r = await owner(s, (q) => q(`select * from public.supersede_appointment_settlement($1,$2,'paid_e_transfer',22500,'Synthetic correction',null,false)`,
+      [s.studioId, payment]));
+    expect(r.rows[0].result).toBe("corrected");
+    const after = await issue(s, "settlement", payment);
+    expect(after).toMatchObject({ result: "existing", receipt_number: issued.receipt_number, current_state: "superseded" });
+    expect(after.snapshot).toEqual(issued.snapshot);
+  });
+});
+
+describe("0501 portal issue: service_role only, and only the payment's own client", () => {
+  const portal = (studioId: string, clientId: string, payment: string) =>
+    asRole("service_role", (q) => q(`select * from public.issue_client_payment_receipt($1,$2,'settlement',$3)`, [studioId, clientId, payment])).then((r) => r.rows[0]);
+
+  it("issues for the payment's own client, returning the same number the owner sees", async () => {
+    const s = await studio();
+    const payment = await settle(s, s.appointmentId);
+    const mine = await portal(s.studioId, s.clientId, payment);
+    expect(mine).toMatchObject({ receipt_number: 1 });
+    expect(mine.snapshot.client_id).toBe(s.clientId);
+    expect((await issue(s, "settlement", payment)).receipt_number).toBe(1);
+  });
+
+  it("refuses another client of the same studio, and the same client id under another studio", async () => {
+    const s = await studio();
+    const other = await studio();
+    const payment = await settle(s, s.appointmentId);
+    const [stranger] = (await adminQuery(`insert into public.clients (studio_id, name) values ($1, 'Synthetic other client') returning id`, [s.studioId])).rows;
+    expect(await portal(s.studioId, stranger.id, payment)).toMatchObject({ result: "not_eligible", receipt_number: null });
+    expect(await portal(other.studioId, s.clientId, payment)).toMatchObject({ result: "not_eligible" });
+    expect(await portal(other.studioId, other.clientId, payment)).toMatchObject({ result: "not_eligible" });
+    expect((await adminQuery(`select count(*)::int n from public.payment_receipts where payment_id = $1`, [payment])).rows[0].n).toBe(0);
+  });
+
+  it("lists only this client's paid and waived payments, never an outstanding balance or another client's", async () => {
+    const s = await studio();
+    const cash = await settle(s, s.appointmentId);
+    const waiver = await settle(s, await extraVisit(s, 7), "waived", 8000);
+    await settle(s, await extraVisit(s, 14), "still_owes", 6100);
+    const other = await studio();
+    await settle(other, other.appointmentId);
+    const list = (studioId: string, clientId: string) =>
+      asRole("service_role", (q) => q(`select * from public.list_client_payment_receipts($1,$2)`, [studioId, clientId])).then((r) => r.rows);
+    const rows = await list(s.studioId, s.clientId);
+    expect(rows.map((r) => [r.payment_id, r.method, r.amount_cents])).toEqual([[waiver, "waived", 0], [cash, "paid_cash", 22500]]);
+    expect(await list(other.studioId, s.clientId)).toEqual([]);
+    const issued = await portal(s.studioId, s.clientId, cash);
+    expect(issued.refunds).toEqual([]);
+  });
+
+  it.each(["anon", "authenticated"] as const)("%s cannot call the portal command", async (role) => {
+    const s = await studio();
+    await expect(asRole(role, (q) => q(`select * from public.issue_client_payment_receipt($1,$2,'settlement',$3)`, [s.studioId, s.clientId, randomUUID()])))
+      .rejects.toMatchObject({ code: "42501" });
+    await expect(asRole(role, (q) => q(`select * from public.list_client_payment_receipts($1,$2)`, [s.studioId, s.clientId])))
+      .rejects.toMatchObject({ code: "42501" });
   });
 });

@@ -249,6 +249,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/clients/[id]/receipts/download/route.ts": {
     POST: "owner(self)",
   },
+  "app/(app)/clients/[id]/receipts/recorded/[source]/[paymentId]/actions.ts": {
+    emailRecordedPaymentReceipt: "owner?(sendRecordedPaymentReceipt)",
+  },
+  "app/portal/receipts/[source]/[paymentId]/download/route.ts": {
+    GET: "not_staff(portal)",
+  },
   "app/(app)/financials/analytics/clients/export.csv/route.ts": {
     GET: "owner(self)",
   },
@@ -662,7 +668,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
   "appointment_sale_tax_rate",
+  "claim_payment_receipt_send",
   "create_taxed_session_charge_attempt",
+  "issue_client_payment_receipt",
+  "issue_payment_receipt",
+  "settle_payment_receipt_send",
   "studio_tax_active",
   "confirm_studio_tax_collection",
   "set_studio_tax_collection",
@@ -746,6 +756,7 @@ export const RPC_NAMES: readonly string[] = [
   "issue_scoped_new_client_waitlist_invitation",
   "join_new_client_waitlist_with_phone_and_sms_answer",
   "latest_setup_for_client",
+  "list_client_payment_receipts",
   "list_dismissed_attention",
   "list_platform_rollout",
   "list_waitlist_times_feedback",
@@ -893,7 +904,12 @@ export const RPC_NAMES: readonly string[] = [
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   appointment_sale_tax_rate: "--sD",
+  claim_payment_receipt_send: "-u-D",
   create_taxed_session_charge_attempt: "--sD",
+  issue_client_payment_receipt: "--sD",
+  issue_payment_receipt: "-u-D",
+  list_client_payment_receipts: "--sD",
+  settle_payment_receipt_send: "-u-D",
   studio_tax_active: "--sD",
   confirm_studio_tax_collection: "-u-D",
   set_studio_tax_collection: "-u-D",

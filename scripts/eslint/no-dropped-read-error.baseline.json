@@ -121,7 +121,7 @@
     "refundCardPaymentPartial { data: attempt } from(\"payment_charge_attempts\")"
   ],
   "lib/billing/payment-receipt-view.ts": [
-    "loadPaymentReceiptView { data: cardRow } from(\"client_payment_methods\")"
+    "loadCardReceiptView { data: cardRow } from(\"client_payment_methods\")"
   ],
   "lib/billing/payment-receipt.ts": [
     "sendPaymentChargeReceipt { data: attemptRow } from(\"payment_charge_attempts\")",

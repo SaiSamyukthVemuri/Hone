@@ -4,8 +4,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractPdfText } from "./helpers/pdf-text";
 vi.mock("@/lib/billing/receipt-number-issue", () => ({
-  issueReceiptNumbers: async (_studio: string, refs: Array<{ source: string; id: string }>) =>
-    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, String(index + 1).padStart(6, "0")])),
+  issueReceipts: async (_studio: string, refs: Array<{ source: string; id: string }>) =>
+    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: null, state: "current" }])),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => h.deploymentLive }));

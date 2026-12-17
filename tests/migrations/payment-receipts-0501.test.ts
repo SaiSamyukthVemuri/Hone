@@ -24,11 +24,28 @@ describe("0501 payment receipts release contract", () => {
       expect(up).toContain(`revoke all privileges on function public.${fn} from public, anon, service_role;`);
       expect(up).toContain(`grant execute on function public.${fn} to authenticated;`);
     }
-    for (const fn of ["payment_receipts_guard()", "payment_receipt_eligible(uuid, text, uuid)"]) {
+    expect(up).toContain("revoke all privileges on function public.issue_client_payment_receipt(uuid, uuid, text, uuid) from public, anon, authenticated;");
+    expect(up).toContain("grant execute on function public.issue_client_payment_receipt(uuid, uuid, text, uuid) to service_role;");
+    expect(up).toContain("revoke all privileges on function public.list_client_payment_receipts(uuid, uuid) from public, anon, authenticated;");
+    expect(up).toContain("grant execute on function public.list_client_payment_receipts(uuid, uuid) to service_role;");
+    for (const fn of ["payment_receipts_guard()", "payment_receipt_eligible(uuid, text, uuid)", "payment_receipt_snapshot(uuid, text, uuid)",
+      "payment_receipt_current_state(uuid, text, uuid)", "payment_receipt_issue_core(uuid, text, uuid)",
+      "payment_receipt_refunds(uuid, text, uuid)"]) {
       expect(up).toContain(`revoke all privileges on function public.${fn} from public, anon, authenticated, service_role;`);
       expect(up).not.toMatch(new RegExp(`grant execute on function public\\.${fn.replace(/[()]/g, "\\$&")}`));
     }
     expect(up).not.toMatch(/grant (insert|update|delete|all)/i);
+  });
+
+  it("the rollback drops every object the migration creates", () => {
+    for (const name of up.matchAll(/create (?:function|table) public\.(\w+)/g)) {
+      expect(down, name[1]).toMatch(new RegExp(`drop (?:function|table) if exists public\\.${name[1]}\\b`));
+    }
+  });
+
+  it("freezes the snapshot: the guard compares it, and it is built in SQL, never passed in", () => {
+    expect(up).toMatch(/new\.snapshot\)\s+is distinct from/);
+    expect(up).not.toMatch(/p_snapshot/);
   });
 
   it("never touches a payment row: no statement writes a payment or ledger table", () => {

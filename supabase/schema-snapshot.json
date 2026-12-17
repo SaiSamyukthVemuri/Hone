@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0501_payment_receipts.sql",
-    "sha256": "08ba690f8c13951ad2537780083d140cbb303898498bcffb858de6c2c3607bd9"
+    "sha256": "25ebd700fe3d7b1f1d90b873c874ed4b8ac90b8f79e21bd7c27025cf2fcdaef5"
   },
   "public": {
     "tables": [
@@ -430,6 +430,7 @@
       "invalidate_waitlist_invitation_proof",
       "is_studio_member",
       "is_studio_owner",
+      "issue_client_payment_receipt",
       "issue_new_client_waitlist_invitation",
       "issue_payment_receipt",
       "issue_scoped_new_client_waitlist_invitation",
@@ -443,6 +444,7 @@
       "latest_setup_for_client",
       "link_invited_membership",
       "link_waitlist_followup_appointment",
+      "list_client_payment_receipts",
       "list_dismissed_attention",
       "list_platform_rollout",
       "list_waitlist_times_feedback",
@@ -492,7 +494,11 @@
       "payment_charge_attempts_status_transition_guard",
       "payment_charge_attempts_touch_updated_at",
       "payment_charge_attempts_visit_bill_guard",
+      "payment_receipt_current_state",
       "payment_receipt_eligible",
+      "payment_receipt_issue_core",
+      "payment_receipt_refunds",
+      "payment_receipt_snapshot",
       "payment_receipts_guard",
       "payment_refund_failure_reviews_guard",
       "payment_refund_money",

@@ -20,6 +20,18 @@ export type ServiceRoleAllowlistEntry = {
 
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
+    path: "lib/billing/receipt-number-issue.ts",
+    purpose: "Issue or read a client's frozen receipt number and snapshot for the client portal.",
+    why: "Portal sessions have no Supabase identity, so the portal calls issue_client_payment_receipt, granted to service_role only. The studio and client come from the validated portal session, and the SQL command re-checks that the payment's appointment belongs to that client of that studio before issuing. The owner path uses the signed-in client, not service_role.",
+    scopeGuard: "p_client_id: clientId",
+  },
+  {
+    path: "lib/portal/receipts.ts",
+    purpose: "List and render the signed-in portal client's own payment receipts.",
+    why: "Portal sessions have no Supabase identity, and service_role has no SELECT on the payment ledger tables. The studio and client come only from the validated portal session; browser input supplies only the receipt source and payment id. The list comes from list_client_payment_receipts and each receipt from issue_client_payment_receipt, both service_role-only SQL commands that scope to that studio and client. A receipt is rendered only from a snapshot whose client matches the session. Nothing else is read or written.",
+    scopeGuard: "p_client_id: session.clientId",
+  },
+  {
     path: "lib/billing/appointment-card-guard.ts",
     purpose: "HON-255: read a visit's card charge attempts (and its charts, deleted ones included) so a second card charge, or deleting a chart that holds card money, is refused.",
     why: "Read-only. Called only after the owner-gated prepare action, the session-payment executor, or the delete action has resolved the studio server-side and proved the session is visible. A deleted chart's payment must still be seen, and a staff practitioner deleting a chart has no RLS read on payment attempts. Every query is scoped by the server-derived studio id and by the appointment or session id; it writes nothing and returns only a verdict.",
@@ -813,7 +825,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/billing/payment-receipt-view.ts",
     purpose: "Read-only receipt documents for individual card attempts and receipt periods.",
-    why: "Both loaders require an owner before reading. The single view scopes the attempt by id, studio and client. The period view reads attempts under owner RLS in the same scope. Identity and card last-four lookups are scoped to the studio and client, plus Stripe mode for cards. Neither loader writes.",
+    why: "The owner loaders require an owner before reading; the single view scopes the attempt by id, studio and client, and the period view reads attempts under owner RLS in the same scope. The portal card view (loadPortalCardReceiptView) has no Supabase identity: its studio and client come only from the validated portal session, every attempt, identity and card read is filtered by that studio and client, and the receipt number is issued by issue_client_payment_receipt, which re-checks in SQL that the payment belongs to that client. Identity and card last-four lookups are scoped to the studio and client, plus Stripe mode for cards. No loader writes a payment row.",
     scopeGuard: '.eq("studio_id", args.studioId)',
   },
   {

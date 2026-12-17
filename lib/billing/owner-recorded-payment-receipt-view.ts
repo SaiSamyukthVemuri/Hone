@@ -1,9 +1,10 @@
 import "server-only";
 
 import { loadOwnerRecordedPaymentReceipt } from "@/lib/billing/owner-recorded-payment-receipts";
-import { buildRecordedPaymentReceiptDocument, type RecordedPaymentIdentity } from "@/lib/billing/recorded-payment-receipt";
+import type { RecordedPaymentIdentity } from "@/lib/billing/recorded-payment-receipt";
 import { receiptReferenceKey } from "@/lib/billing/receipt-number";
-import { issueReceiptNumbers } from "@/lib/billing/receipt-number-issue";
+import { issueReceipts } from "@/lib/billing/receipt-number-issue";
+import { buildIssuedRecordedReceipt } from "@/lib/billing/receipt-snapshot";
 import { clientCommunicationName, clientLegalName } from "@/lib/clients/identity";
 import { readLegalIdentity } from "@/lib/clients/legal-identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
@@ -49,15 +50,14 @@ export async function readRecordedPaymentReceiptIdentity(studioId: string, clien
 
 export async function loadOwnerRecordedPaymentReceiptView(args: Parameters<typeof loadOwnerRecordedPaymentReceipt>[0]) {
   const result = await loadOwnerRecordedPaymentReceipt(args);
-  if (!result.ok) return result;
-  const identity = await readRecordedPaymentReceiptIdentity(args.studioId, args.clientId);
-  if (!identity.ok) return identity;
-  const numbers = await issueReceiptNumbers(args.studioId, [result.payment]);
-  const receiptNumber = numbers?.get(receiptReferenceKey(result.payment));
-  if (!receiptNumber) return { ok: false, reason: "read_failed" } as const;
-  return {
-    ok: true,
-    payment: result.payment,
-    document: buildRecordedPaymentReceiptDocument(result.payment, identity.identity, receiptNumber),
-  } as const;
+  if (!result.ok && result.reason !== "not_found") return result;
+  const issued = (await issueReceipts(args.studioId, [args.reference]))?.get(receiptReferenceKey(args.reference));
+  if (!issued) return result.ok ? ({ ok: false, reason: "read_failed" } as const) : result;
+  // Security: a corrected or voided payment is shown only from its own client's issued receipt.
+  if (!result.ok && issued.snapshot?.clientId !== args.clientId) return result;
+  const identity = issued.snapshot ? null : await readRecordedPaymentReceiptIdentity(args.studioId, args.clientId);
+  if (identity && !identity.ok) return identity;
+  const document = buildIssuedRecordedReceipt(args.reference, issued, result.ok ? result.payment : null, identity?.identity ?? null);
+  if (!document) return { ok: false, reason: "read_failed" } as const;
+  return { ok: true, document } as const;
 }
