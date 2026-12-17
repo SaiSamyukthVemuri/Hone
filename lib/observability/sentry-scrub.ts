@@ -295,11 +295,20 @@ function stripTraceContext(ctx: Record<string, unknown>): Record<string, unknown
   return out;
 }
 
+const UI_ATTRIBUTE_VALUE = /\[([A-Za-z][\w:-]*)="[\s\S]*?"\](?=\[|\s>\s|$)/g;
+
+// Security: ui.* messages carry aria-label/title/name/alt text, which can hold client names.
+function withoutAttributeValues(target: string): string {
+  const stripped = target.replace(UI_ATTRIBUTE_VALUE, "[$1]");
+  return stripped.includes('="') ? "[element]" : stripped;
+}
+
 export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
   if (breadcrumb.category === "console") return null;
 
   if (typeof breadcrumb.message === "string") {
-    breadcrumb.message = redactString(breadcrumb.message);
+    const message = breadcrumb.category?.startsWith("ui.") ? withoutAttributeValues(breadcrumb.message) : breadcrumb.message;
+    breadcrumb.message = redactString(message);
   }
 
   const data = breadcrumb.data;
