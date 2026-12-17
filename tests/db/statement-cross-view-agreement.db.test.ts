@@ -91,9 +91,10 @@ async function clientDoc(clientId: string) {
   return built.document;
 }
 const csvHeader = (doc: Awaited<ReturnType<typeof clientDoc>>) => {
-  const rows = statementCsvLines(doc, 0);
-  const get = (k: string) => rows.find((r) => r[0] === k)?.[1];
-  return { visits: get("Visits"), paid: get("Paid"), gross: get("Gross collected"), refunded: get("Refunded"), net: get("Net collected") };
+  const legacy = statementCsvLines(doc, 0);
+  const v2 = statementCsvLines(doc, 0, "v2");
+  const get = (rows: string[][], k: string) => rows.find((r) => r[0] === k)?.[1];
+  return { visits: get(legacy, "Visits"), paid: get(legacy, "Paid"), refunded: get(legacy, "Refunded"), v2Paid: get(v2, "Paid"), gross: get(v2, "Gross collected"), v2Refunded: get(v2, "Refunded"), net: get(v2, "Net collected") };
 };
 describe("one synthetic month reads the same on every Statements surface", () => {
   it("the independently known amounts: paid = cash + e-transfer, the card payment is refunded (not paid), the unpaid visit counts as a visit", async () => {
@@ -132,9 +133,11 @@ describe("one synthetic month reads the same on every Statements surface", () =>
       const doc = await clientDoc(id);
       const h = csvHeader(doc);
       expect(h.visits).toBe(String(doc.totals.visitCount));
-      expect(h.paid).toBeUndefined();
-      expect(h.gross).toBe(((doc.totals.paidCents + doc.totals.refundedCents) / 100).toFixed(2));
+      expect(h.paid).toBe((doc.totals.paidCents / 100).toFixed(2));
       expect(h.refunded).toBe((doc.totals.refundedCents / 100).toFixed(2));
+      expect(h.v2Paid).toBeUndefined();
+      expect(h.gross).toBe(((doc.totals.paidCents + doc.totals.refundedCents) / 100).toFixed(2));
+      expect(h.v2Refunded).toBe(h.refunded);
       expect(h.net).toBe((doc.totals.paidCents / 100).toFixed(2));
     }
   });

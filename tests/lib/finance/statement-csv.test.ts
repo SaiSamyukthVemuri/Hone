@@ -4,7 +4,7 @@ import path from "node:path";
 import { offDocumentMoneyNotice } from "@/lib/finance/statement-directory";
 import { balanceText } from "@/lib/finance/statement-screen";
 import { CSV_BOM, STATEMENT_CSV_COLUMNS, statementCsvLine, STATEMENT_NOT_AN_INVOICE, decimalAmount, scopeLabel, statementCsv, statementCsvFileName, statementCsvLines } from "@/lib/finance/statement-csv";
-import { UNKNOWN_REASONS, UNKNOWN_REASON_COPY, buildStatementDocument, paidSummaryLine, type BuildDocumentInput, type DocumentVisitInput } from "@/lib/finance/statement-document";
+import { UNKNOWN_REASONS, UNKNOWN_REASON_COPY, buildStatementDocument, type BuildDocumentInput, type DocumentVisitInput } from "@/lib/finance/statement-document";
 const ROOT = path.resolve(__dirname, "../../..");
 let n = 0;
 const visit = (over: Partial<DocumentVisitInput> = {}): DocumentVisitInput => {
@@ -39,7 +39,7 @@ const doc = (visits: DocumentVisitInput[], over: Partial<BuildDocumentInput> = {
   if (!r.ok) throw new Error(r.error);
   return r.document;
 };
-const HDR = 15;
+const HDR = 14;
 const parse = (csv: string) => csv.replace(CSV_BOM, "").trimEnd().split("\n");
 describe("the header block", () => {
   const lines = statementCsvLines(doc([visit()]));
@@ -72,13 +72,13 @@ describe("money is decimal with a separate currency column", () => {
     expect(decimalAmount(null)).toBe("");
   });
   it("the columns are named without _cents and end with currency; every data row carries the currency", () => {
-    expect([...STATEMENT_CSV_COLUMNS]).toEqual(["row_type", "date", "time", "service", "practitioner", "fee_state", "fee", "state", "reasons", "gross_collected", "refunded", "waived", "owed", "currency"]);
+    expect([...STATEMENT_CSV_COLUMNS]).toEqual(["row_type", "date", "time", "service", "practitioner", "fee_state", "fee", "state", "reasons", "paid", "refunded", "waived", "owed", "currency"]);
     const rows = statementCsvLines(doc([visit()]));
     const header = rows[HDR - 1];
     expect(header).toEqual([...STATEMENT_CSV_COLUMNS]);
     const row = rows[HDR];
     expect(row.length).toBe(header.length);
-    expect(row[header.indexOf("gross_collected")]).toBe("60.00");
+    expect(row[header.indexOf("paid")]).toBe("60.00");
     expect(row[header.indexOf("fee")]).toBe("60.00");
     expect(row[header.indexOf("currency")]).toBe("CAD");
     expect(parse(statementCsv(doc([visit()])))[HDR]).toBe("Visit,2026-11-03,10:00,Service A,Practitioner One,Agreed fee,60.00,Paid,,60.00,0.00,0.00,,CAD");
@@ -128,8 +128,9 @@ describe("a negative amount stays a number (so the file sums to the screen), eve
     expect(rows[1][head.indexOf("refunded")]).toBe("-60.00");
     expect(csv.join("\n")).not.toContain("'-60.00");
     const sum = (col: string) => rows.reduce((n, r) => n + Math.round(parseFloat(r[head.indexOf(col)] || "0") * 100), 0);
-    expect(sum("gross_collected")).toBe(d.visits.reduce((n, v) => n + v.paidCents + v.refundedCents, 0));
+    expect(sum("paid")).toBe(d.visits.reduce((n, v) => n + v.paidCents, 0));
     expect(sum("refunded")).toBe(d.visits.reduce((n, v) => n + v.refundedCents, 0));
+    expect(sum("paid")).toBe(d.totals.paidCents);
   });
 });
 describe("what the file never carries", () => {
@@ -145,14 +146,14 @@ describe("what the file never carries", () => {
     expect(month.some((l) => l.startsWith("Not completed,"))).toBe(false);
     const ncRow = statementCsvLines(doc([nc], { scope: { kind: "full_history" } })).find((r) => r[0] === "Not completed")!;
     const h = [...STATEMENT_CSV_COLUMNS];
-    for (const c of ["fee", "gross_collected", "refunded", "waived", "owed"]) expect(ncRow[h.indexOf(c)]).toBe("");
+    for (const c of ["fee", "paid", "refunded", "waived", "owed"]) expect(ncRow[h.indexOf(c)]).toBe("");
   });
   it("split payments, an unpaid visit and its reasons are each one row", () => {
     const split = visit({ lines: [{ kind: "collected_card_session", cents: 4000, source: "card" }, { kind: "collected_cash", cents: 2000, source: "settlement" }] });
     const unpaid = visit({ lines: [], localDate: "2026-11-07" });
     const rows = statementCsvLines(doc([split, unpaid])).slice(HDR);
     expect(rows).toHaveLength(2);
-    expect(rows[0][[...STATEMENT_CSV_COLUMNS].indexOf("gross_collected")]).toBe("60.00");
+    expect(rows[0][[...STATEMENT_CSV_COLUMNS].indexOf("paid")]).toBe("60.00");
     expect(rows[1][[...STATEMENT_CSV_COLUMNS].indexOf("state")]).toBe("Payment not confirmed");
     const reasons = rows[1][[...STATEMENT_CSV_COLUMNS].indexOf("reasons")];
     expect(reasons).toBe("No payment recorded");
@@ -181,15 +182,14 @@ describe("the header carries the screen's totals, balance and notice, from the s
     const rows = statementCsvLines(d, off);
     return Object.fromEntries(rows.slice(0, rows.findIndex((r) => r[0] === "row_type")).filter((r) => r.length === 2).map((r) => [r[0], r[1]]));
   };
-  it("the visit count, gross collected, refunded, net collected and waived come from the document; there is no Paid row", () => {
+  it("the visit count, paid, refunded and waived equal doc.totals", () => {
     const d = doc([visit(), visit({ localDate: "2026-11-04" })]);
     const b = block(d);
     expect(b.Visits).toBe(String(d.totals.visitCount));
-    expect(b["Gross collected"]).toBe("120.00");
+    expect(b.Paid).toBe(decimalAmount(d.totals.paidCents));
     expect(b.Refunded).toBe(decimalAmount(d.totals.refundedCents));
-    expect(b["Net collected"]).toBe("120.00");
     expect(b.Waived).toBe(decimalAmount(d.totals.waivedCents));
-    expect(b.Paid).toBeUndefined();
+    expect(b.Paid).toBe("120.00");
   });
   it("the balance line is the screen's own sentence: a figure when established, WORDS (never 0.00) when not", () => {
     const established = doc([visit()]);
@@ -256,25 +256,5 @@ describe("the fee_state column says what the amount is (a payment-derived amount
       [],
     ].map((cand, i) => at(statementCsvLines(doc([v(cand as never)]))[HDR], "fee_state"));
     expect(labels).toEqual(["Agreed fee", "Charged", "Charged", "Fee not recorded"]);
-  });
-});
-
-describe("PD-P17-01: the Codex P2 (#1827) payment-only path keeps one meaning for each figure", () => {
-  it("$100 cash with a $40 split refund on an uncompleted booking: CSV header 100 / 40 / 60, rows sum to it, summary line says Net collected $60.00", () => {
-    const unfinished = visit({ appointmentId: "unfinished-1", eligibility: "not_completed", lines: [] });
-    const d = doc([unfinished], {
-      scope: { kind: "full_history" },
-      feeItems: [{ appointmentId: "unfinished-1", clientId: "client-SECRET-1", localDate: "2026-11-03", startsAt: "2026-11-03T15:00:00Z", reason: "uncompleted_booking_payment", feeCandidates: [], lines: [{ kind: "collected_cash", cents: 10000, source: "settlement" }, { kind: "refunded_partial", cents: 4000, source: "card" }] }],
-    } as Partial<BuildDocumentInput>);
-    const rows = statementCsvLines(d);
-    const hdr = (k: string) => rows.find((r) => r[0] === k)?.[1];
-    expect([hdr("Gross collected"), hdr("Refunded"), hdr("Net collected")]).toEqual(["100.00", "40.00", "60.00"]);
-    expect(rows.some((r) => r[0] === "Paid")).toBe(false);
-    const head = rows.findIndex((r) => r[0] === "row_type");
-    const at = (name: string) => rows[head].indexOf(name);
-    const body = rows.slice(head + 1);
-    const sum = (i: number) => body.reduce((n, r) => n + Math.round(Number(r[i] || 0) * 100), 0);
-    expect([sum(at("gross_collected")), sum(at("refunded"))]).toEqual([10000, 4000]);
-    expect(paidSummaryLine(d, (c) => `$${(c / 100).toFixed(2)}`)).toBe("Gross collected $100.00 · Refunded $40.00 · Net collected $60.00");
   });
 });

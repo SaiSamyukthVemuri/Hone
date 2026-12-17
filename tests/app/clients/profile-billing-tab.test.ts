@@ -137,7 +137,8 @@ describe("billing tab data is loaded on the server for owners only", () => {
 describe("statement presentation", () => {
   it("uses the statement's totals, lists visits and fee items newest first", () => {
     const view = billingViewFromStatement(doc, fmt);
-    expect(view.totalPaid).toBe("$205.00");
+    expect([view.netCollected, view.grossCollected, view.refunded]).toEqual(["$205.00", "$205.00", "$0.00"]);
+    expect(view).not.toHaveProperty("totalPaid");
     expect(view.outstanding).toBe("$0.00");
     expect(view.paymentsRecorded).toBe(3);
     expect(view.rows.map((r) => [r.dateLabel, r.title, r.method, r.status, r.amount])).toEqual([
@@ -185,8 +186,17 @@ describe("the Billing tab matches the reference layout", () => {
     const out = render();
     const metrics = out.split('data-testid="billing-metrics"')[1]!.split('data-testid="profile-tab-split"')[0]!;
     const labels = [...metrics.matchAll(/uppercase[^>]*>([^<]+)</g)].map((m) => m[1]);
-    expect(labels).toEqual(["Gross collected", "Outstanding", "Payments recorded"]);
+    expect(labels).toEqual(["Net collected", "Outstanding", "Payments recorded"]);
     expect(metrics).toContain("$205.00");
+  });
+
+  it("PD-P17-01: Net collected is the primary figure, with Gross collected and Refunded beside it", () => {
+    const out = render({ billing: { ...billingViewFromStatement(doc, fmt), netCollected: "$70.00", grossCollected: "$100.00", refunded: "$30.00" } });
+    const net = out.split('data-testid="billing-net-collected"')[1]!.split('data-testid="billing-outstanding"')[0]!;
+    expect(net).toMatch(/<strong[^>]*>\$70\.00<\/strong>/);
+    const breakdown = net.split('data-testid="billing-collected-breakdown"')[1]!;
+    expect(breakdown.replace(/<[^>]+>/g, "")).toMatch(/^Gross collected \$100\.00 · Refunded \$30\.00/);
+    expect(out).not.toContain("billing-total-paid");
     expect(metrics).toContain(">3<");
   });
 
@@ -249,7 +259,7 @@ describe("a partly paid visit reads Part paid, never Not paid", () => {
 });
 
 describe("a fully refunded payment stays a recorded payment (Codex 4901505065)", () => {
-  it("counts the refunded card payment, keeps its method and its amount, and agrees with Gross collected", async () => {
+  it("counts the refunded card payment, keeps its method and its amount, and agrees with Gross collected, Refunded and Net collected", async () => {
     const { buildStatementDocument } = await import("@/lib/finance/statement-document");
     const r = buildStatementDocument({
       studioId: "s", identity: { studioName: "S", legalEntityName: null, address: null, contactEmail: null }, client: { id: "c", name: "C" },
@@ -258,7 +268,7 @@ describe("a fully refunded payment stays a recorded payment (Codex 4901505065)",
     } as never);
     if (!r.ok) throw new Error(r.error);
     const view = billingViewFromStatement(r.document, fmt);
-    expect(view.totalPaid).toBe("$100.00");
+    expect([view.netCollected, view.grossCollected, view.refunded]).toEqual(["$0.00", "$100.00", "$100.00"]);
     expect(view.paymentsRecorded).toBe(1);
     expect(view.rows[0]).toMatchObject({ method: "Card", amount: "$100.00" });
   });

@@ -105,7 +105,7 @@ describe("QA-P17 statement totals against an independent ledger", () => {
     const refAt = head.indexOf("refunded_cents");
     expect(grossAt).toBeGreaterThanOrEqual(0);
     const sum = (at: number) => body.reduce((n, row) => n + (typeof row[at] === "number" ? (row[at] as number) : 0), 0);
-    const lines = statementCsvLines(d);
+    const lines = statementCsvLines(d, 0, "v2");
     const hdr = (k: string) => Math.round(Number(lines.find((l) => l[0] === k)?.[1]) * 100);
     expect(sum(grossAt)).toBe(hdr("Gross collected"));
     expect(sum(refAt)).toBe(hdr("Refunded"));
@@ -119,7 +119,7 @@ describe("QA-P17 one definition: the CSV header and the screen summary give the 
       const r = rng(seed);
       const d = build(Array.from({ length: 12 }, (_, i) => makeVisit(i, r, { collected: 0, refunded: 0 })));
       const m = statementMoneySummary(d.totals, partialRefundedCents(d), d.awaiting.length, refundPendingCents(d));
-      const lines = statementCsvLines(d);
+      const lines = statementCsvLines(d, 0, "v2");
       const hdr = (k: string) => Math.round(Number(lines.find((l) => l[0] === k)?.[1]) * 100);
       expect([hdr("Gross collected"), hdr("Refunded"), hdr("Net collected")]).toEqual([m.collectedCents, m.refundedCents, m.netCents]);
       expect(lines.some((l) => l[0] === "Paid")).toBe(false);

@@ -153,7 +153,8 @@ test.describe("client profile tabs (lane B)", () => {
     await loginAsOwner(page, seed);
     await openTab(page, clientId, "billing");
 
-    await expect(page.getByTestId("billing-metrics")).toContainText("Gross collected", { timeout: T });
+    await expect(page.getByTestId("billing-net-collected")).toContainText("Net collected", { timeout: T });
+    await expect(page.getByTestId("billing-collected-breakdown")).toContainText("Gross collected");
     await expect(page.getByTestId("payment-method-card")).toBeVisible();
 
     const pricing = page.getByTestId("billing-pricing");

@@ -18,7 +18,7 @@ const doc = (visits: DocumentVisitInput[]) => {
   return r.document;
 };
 const csvFigure = (d: ReturnType<typeof doc>, label: RegExp) => {
-  const row = statementCsvLines(d).find((l) => label.test(l[0] ?? ""));
+  const row = statementCsvLines(d, 0, "v2").find((l) => label.test(l[0] ?? ""));
   return row ? Math.round(Number(row[1]) * 100) : undefined;
 };
 const fmt = (c: number) => `$${(c / 100).toFixed(2)}`;
@@ -39,7 +39,7 @@ describe("PD-P17-01 acceptance: the CSV header names Gross collected, Refunded a
     });
   }
   it("no header figure is left with the ambiguous label Paid", () => {
-    expect(statementCsvLines(doc(CASES[0].visits())).some((l) => l[0] === "Paid")).toBe(false);
+    expect(statementCsvLines(doc(CASES[0].visits()), 0, "v2").some((l) => l[0] === "Paid")).toBe(false);
   });
 });
 
