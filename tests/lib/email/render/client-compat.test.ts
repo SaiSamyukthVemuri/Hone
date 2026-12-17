@@ -4,7 +4,7 @@ import { resolveTheme } from "@/lib/email/render/designs";
 import { LOCKED_TEMPLATE_KEYS, renderLockedEmail } from "@/lib/email/render/locked";
 import { PREVIEW_SOURCES, renderPreview } from "@/lib/email/render/preview";
 import { TEMPLATE_KEYS } from "@/lib/email/render/registry";
-import { renderSystemEmail } from "@/lib/email/render/system";
+import { renderSystemEmail, SYSTEM_EMAIL_KEYS } from "@/lib/email/render/system";
 
 const NOW = new Date("2026-12-17T15:00:00Z");
 const studio = { name: "Sample Studio", timezone: "America/Toronto", address: "1 Example St", contactEmail: "hello@sample.example" };
@@ -26,7 +26,6 @@ function all(): { label: string; html: string; text: string; subject: string }[]
     }
   }
   out.push({ label: "team_invitation", ...renderSystemEmail("team_invitation", { inviteeEmail: "avery@example.com", inviteeDisplayName: "Avery", studioName: "Sample Studio", inviterName: "Jordan" }) });
-  out.push({ label: "studio_welcome", ...renderSystemEmail("studio_welcome", { ownerDisplayName: null, ownerEmail: "owner@example.com", studioName: "Sample Studio", bookingUrl: "https://hone.care/book/sample" }) });
   return out;
 }
 
@@ -36,7 +35,7 @@ describe("every email renders safely in common mail clients", () => {
   it("covers every template, design, sample, locked and Hone-owned email", () => {
     expect(EMAILS.filter((e) => /<img\b/.test(e.html)).length).toBeGreaterThan(0);
     expect(EMAILS.filter((e) => /href="https:\/\//.test(e.html)).length).toBeGreaterThan(EMAILS.length / 2);
-    expect(EMAILS.length).toBe(TEMPLATE_KEYS.length * DESIGN_KEYS.length * PREVIEW_SOURCES.length + LOCKED_TEMPLATE_KEYS.length * DESIGN_KEYS.length + 2);
+    expect(EMAILS.length).toBe(TEMPLATE_KEYS.length * DESIGN_KEYS.length * PREVIEW_SOURCES.length + LOCKED_TEMPLATE_KEYS.length * DESIGN_KEYS.length + SYSTEM_EMAIL_KEYS.length);
   });
 
   it.each(EMAILS.map((e) => [e.label, e] as const))("%s", (_label, e) => {

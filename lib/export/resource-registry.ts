@@ -532,6 +532,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "outside_availability_authorized_at", reason: "pending_review", note: "Override authorization (migration 0174)." },
       { column: "created_by_receptionist_id", reason: "pending_review", note: "Front-desk booking attribution (migration 0220)." },
       { column: "cancelled_by_receptionist_id", reason: "pending_review", note: "Front-desk cancellation attribution (migration 0220)." },
+      { column: "postcare_override_text", reason: "pending_review", note: "Aftercare wording written for this one visit (migration 0511); the export does not yet carry it, so the studio does not get a visit's custom aftercare text." },
+      { column: "postcare_skipped_at", reason: "pending_review", note: "When the practitioner chose to send no aftercare for this visit (migration 0511); the export does not yet carry it, so the studio does not get which visits skipped aftercare." },
     ],
     sourceCountCheck: { kind: "studio_scoped" },
     derivedHeaders: {
@@ -1087,6 +1089,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     ],
     excludedColumns: [
       { column: "studio_id", reason: "tenant_key" },
+      { column: "postcare_aftercare_text", reason: "pending_review", note: "Aftercare wording written for this service (migration 0511); the export does not yet carry it, so the studio does not get its per-service aftercare text." },
+      { column: "postcare_auto_send", reason: "pending_review", note: "Whether aftercare sends automatically for this service (migration 0511); the export does not yet carry it, so the studio does not get that per-service choice." },
     ],
     sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database - the same posture as the other unverified files. Declaring the gap is what stops the manifest reading as though every file were checked." },
     rowScope: "Every service this studio has defined, active or not.",
@@ -1791,12 +1795,46 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The expiring, hashed capability that lets a prospect update their own availability without an account, live since migration 0193 (WAIT-ADMIT-01). Same verdict and the same reasoning as new_client_waitlist_invitations, which this table deliberately mirrors: the lifecycle is studio-owned truth about who was asked and when, so PENDING rather than EXCLUDED, but token_hash is security material and MUST NEVER be emitted, raw or otherwise, and the row also carries operational attribution and lifecycle stamps (issued_by_practitioner_id, redeemed_at, revoked_at) whose export shape has not been reviewed. Excluding the whole resource on account of one column would hide legitimate history from the backlog; the field review decides the payload column by column. The schema already withholds token_hash from the studio's own browser session by a positive column-level SELECT grant, and an export must not hand out through one door what the schema closes at another. No export surface ships in WAIT-ADMIT-01.",
   },
+  studio_email_template_versions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    reason:
+      "The wording an owner writes for each client email, live since migration 0506 (email templates): one row per draft, published or superseded version, so it holds the published wording and its history. Practice content the studio authored, the same tier 1 class as studio_waitlist_admission_policy. It holds no client data: the client facts in a sent email are filled in at send time and never stored here. No export surface ships with email templates.",
+  },
+  studio_email_branding: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    reason:
+      "A studio's email branding, live since migration 0506 (email templates): the design, colours, font, button shape and logo path the owner chose, plus an unpublished draft of them. Practice configuration the studio authored; no client data. The logo itself is in storage:studio-email-assets. No export surface ships with email templates.",
+  },
+  studio_email_branding_versions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    reason:
+      "Each published version of a studio's email branding, live since migration 0506 (email templates), so an owner can see and restore earlier branding. Practice configuration history the studio authored; no client data. No export surface ships with email templates.",
+  },
+  studio_email_template_counters: {
+    kind: "excluded",
+    category: "derived",
+    reason:
+      "The last version number handed out per studio and email, live since migration 0506, so a discarded draft's version is never reused. Internal allocation state: it holds no wording, branding or client data, and every version it counts is in studio_email_template_versions.",
+  },
   studio_waitlist_admission_policy: {
     kind: "pending",
     ticket: "TRUTH-01B",
     tier: 1,
     reason:
       "How an owner wants their waitlist ranked and how many people they invite at a time, live since migration 0193 (WAIT-ADMIT-01). STANDING BUSINESS CONFIGURATION THE OWNER AUTHORED, which is the tier 1 class studio_availability_default (\"practice configuration it authored\") and studio_recurring_break_rules (\"the rule, not the derived occurrence, is the studio's fact\") already occupy. It is deliberately NOT grouped with studio_waitlist_admission_rounds despite the adjacent name: that table holds THIS ROUND's transient allowance — per-round workflow state — whereas this one holds the durable policy a studio sets once and keeps. Not provider telemetry, not credential material, not audit telemetry, so no field review is required; ranking_policy is the owner's own configuration document rather than a machine-derived payload, and updated_by_practitioner_id is ordinary attribution. Absence of a row means FIFO, so a studio that has configured nothing has nothing here to export. No export surface ships in WAIT-ADMIT-01.",
+  },
+  "storage:studio-email-assets": {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 1,
+    reason:
+      "The public bucket holding the logo each studio uploads for its client emails (0506, email templates), one small PNG or JPEG under the studio's own folder. A studio-owned asset, not client data. It cannot ship on the current path for the same reason as storage:treatment-images: the exporter returns one string from a server action, which is not a mechanism for binaries.",
   },
   "storage:client-identification-photos": {
     kind: "pending",

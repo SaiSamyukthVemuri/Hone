@@ -106,4 +106,30 @@ describe("0511 aftercare per service and per visit", () => {
     await adminQuery(`update public.appointments set postcare_email_claimed_at=now() - interval '6 minutes' where id=$1`, [inFlight]);
     expect(await setOverride(inFlight, "after a stale claim", false)).toBe("saved");
   });
+
+  it("gives back an automatic claim for a skipped visit without recording a failure", async () => {
+    const appt = await appointment();
+    const claim = await adminQuery(`select * from public.claim_postcare_send($1,$2,$3,false)`, [appt, studio.studioId, studio.practitionerId]);
+    expect(claim.rows[0].result).toBe("claimed");
+    const token = claim.rows[0].claimed_at as Date;
+    const release = (at: Date, studioId = studio.studioId) =>
+      adminQuery(`select public.release_postcare_claim($1,$2,$3) as r`, [appt, studioId, at]).then((q) => q.rows[0].r as string);
+    const row = async () =>
+      (await adminQuery(`select postcare_email_claimed_at, postcare_email_send_attempts, postcare_email_failed_at, postcare_email_last_error, postcare_email_sent_at from public.appointments where id=$1`, [appt])).rows[0];
+    expect(await release(new Date(token.getTime() + 1))).toBe("stale_claim");
+    expect(await release(token, other.studioId)).toBe("not_found");
+    expect((await row()).postcare_email_claimed_at).not.toBeNull();
+    expect(await release(token)).toBe("released");
+    expect(await row()).toEqual({ postcare_email_claimed_at: null, postcare_email_send_attempts: 0, postcare_email_failed_at: null, postcare_email_last_error: null, postcare_email_sent_at: null });
+    expect(await release(token)).toBe("stale_claim");
+    expect(await setOverride(appt, "editable again", false)).toBe("saved");
+  });
+
+  it("only the service role can give back a claim", async () => {
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(
+        asRole(role, (q) => q(`select public.release_postcare_claim($1,$2,now())`, [randomUUID(), studio.studioId])),
+      ).rejects.toMatchObject({ code: "42501" });
+    }
+  });
 });

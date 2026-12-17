@@ -955,6 +955,22 @@ export async function sendPostcareEmailAction(
   }
   const claimToken = claim.claimed_at;
 
+  const current = await loadAftercareOverrides(admin, appointmentId, studio.id);
+  const currentText = current.ok
+    ? resolveVisitAftercare(
+        { aftercareText: studioRow.postcare_aftercare_text, deliveryMode: null },
+        current.overrides,
+      ).aftercareText
+    : null;
+  if (!currentText || currentText.trim().length === 0) {
+    await admin.rpc("release_postcare_claim", {
+      p_appointment_id: appointmentId,
+      p_studio_id: studio.id,
+      p_claimed_at: claimToken,
+    });
+    return { ok: false, error: "Could not send postcare. Please try again." };
+  }
+
   const startsAt = appt.starts_at ? new Date(appt.starts_at) : null;
   const result = await sendPostcareToClient({
     appointmentId,
@@ -964,7 +980,7 @@ export async function sendPostcareEmailAction(
     practitionerName: clientFacingPractitionerName(performer),
     serviceName: service?.name ?? null,
     startsAt,
-    aftercareText: aftercareText ?? null,
+    aftercareText: currentText,
     warningSignsText: studioRow.postcare_warning_signs_text ?? null,
     productRecommendationsText:
       studioRow.postcare_product_recommendations_text ?? null,
