@@ -335,3 +335,33 @@ describe("editAppointmentAction studio-wide availability when capacity mode is o
     expect(tableReads).not.toContain("studio_availability_default");
   });
 });
+
+describe("editAppointmentAction closed working day in capacity mode", () => {
+  const closed = { data: [{ result: "practitioner_closed" }], error: null };
+
+  it("offers the owner the override when the practitioner is not working that day", async () => {
+    state.capacity = true;
+    state.rpcResult = closed;
+    expect(await editAppointmentAction(input)).toMatchObject({ ok: false, code: "outside_availability" });
+  });
+  it("keeps a full-day blockout non-overridable for the owner", async () => {
+    state.capacity = true;
+    state.rpcResult = closed;
+    state.blockouts = [{ starts_on: "2099-01-01", ends_on: "2099-01-01" }];
+    expect(await editAppointmentAction(input)).toMatchObject({ ok: false, code: "conflict" });
+  });
+  it("keeps the refusal when the owner already confirmed the override", async () => {
+    state.capacity = true;
+    state.rpcResult = closed;
+    expect(await editAppointmentAction({ ...input, outsideAvailabilityConfirmed: true })).toMatchObject({ ok: false, code: "conflict" });
+  });
+  it("gives a practitioner the plain closed-day refusal", async () => {
+    state.capacity = true;
+    state.role = "practitioner";
+    state.rpcResult = closed;
+    expect(await editAppointmentAction({ ...input, serviceId: SVC15, durationMinutes: 15, localTime: "14:00" })).toMatchObject({
+      ok: false,
+      code: "conflict",
+    });
+  });
+});
