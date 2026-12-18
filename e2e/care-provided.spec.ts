@@ -79,13 +79,13 @@ for (const w of WIDTHS) {
       await test.step("Remove asks first; Keep changes nothing; confirming and saving removes it and keeps the row", async () => {
         if (w.touch) await expectTouchTarget(page, "care-remove-Aloe applied");
         await page.getByTestId("care-remove-Aloe applied").click();
-        const dialog = page.getByRole("dialog", { name: "Remove from this visit?" });
+        const dialog = page.getByRole("alertdialog", { name: "Remove from this visit?" });
         await expect(dialog).toBeVisible();
         await dialog.getByRole("button", { name: "Keep" }).click();
         await expect(dialog).toBeHidden();
         await expect(page.getByTestId("care-save")).toBeDisabled();
         await page.getByTestId("care-remove-Aloe applied").click();
-        await page.getByRole("dialog", { name: "Remove from this visit?" }).getByRole("button", { name: "Remove" }).click();
+        await page.getByRole("alertdialog", { name: "Remove from this visit?" }).getByRole("button", { name: "Remove" }).click();
         await expect(page.getByTestId("care-not-saved")).toBeVisible();
         expect((await liveActions(sessionId)).length).toBe(1);
         await page.getByTestId("care-save").click();
