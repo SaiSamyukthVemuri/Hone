@@ -94,7 +94,6 @@ describe("owner-written free text on money records stays private", () => {
       SESSION_TIMELINE_DATA,
       "lib/billing/billed-visits.ts",
       "lib/billing/owner-recorded-payment-receipts.ts",
-      "lib/billing/refund-confirmation-email.ts",
       "lib/billing/visit-payments.ts",
       "lib/dashboard/other-money-forms.ts",
       "lib/finance/statement-money-read.ts",

@@ -40,7 +40,8 @@ function readForEmail(args: Record<string, unknown>): Row[] {
   if (!e && !a) return [];
   return [{ id: r.id, studio_id: r.studio_id, appointment_id: r.appointment_id, attempt_id: r.attempt_id, external_payment_id: r.external_payment_id,
     amount_cents: r.amount_cents, currency: r.currency, status: r.status, settled_at: r.settled_at ?? null,
-    external_method: e?.method ?? null, external_appointment_id: e?.appointment_id ?? null }];
+    external_method: e?.method ?? null, external_appointment_id: e?.appointment_id ?? null,
+    external_amount_cents: e?.amount_cents ?? null, external_currency: e?.currency ?? null }];
 }
 
 function fakeAdmin() {

@@ -38,7 +38,6 @@ export type RefundConfirmationOutcome =
 type Row = Record<string, unknown>;
 type Read = { data: Row | null; error: unknown };
 type Query = { select: (c: string) => Query; eq: (c: string, v: unknown) => Query; maybeSingle: () => PromiseLike<Read> };
-type ListQuery = { select: (c: string) => ListQuery; eq: (c: string, v: unknown) => ListQuery; in: (c: string, v: unknown[]) => PromiseLike<{ data: Row[] | null; error: unknown }> };
 type AdminLike = {
   from: (table: string) => Query;
   rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }>;
@@ -88,16 +87,19 @@ export async function notifyClientOfRefund(
   const { admin } = deps;
   const { studioId, refundId } = args;
 
+  // Security: service_role holds nothing on payment_refunds (0393); 0557's studio-scoped read is the only way in.
   let refund: Row;
   try {
-    refund = await readOne(admin, "payment_refunds",
-      "id, studio_id, appointment_id, attempt_id, external_payment_id, amount_cents, currency, status, requested_at, confirmed_at",
-      [["id", refundId], ["studio_id", studioId]]);
+    const { data, error } = await admin.rpc("read_payment_refund_for_email", { p_studio_id: studioId, p_refund_id: refundId });
+    const row = Array.isArray(data) ? (data[0] as Row | undefined) : undefined;
+    if (error || !row) return "read_failed";
+    refund = row;
   } catch {
     return "read_failed";
   }
   if (refund.status !== "succeeded") return "not_settled";
-  const settledAt = Date.parse(String(refund.confirmed_at ?? refund.requested_at ?? ""));
+  // Constraint: settled_at is null for a refund settled before 0557, which therefore never sends.
+  const settledAt = typeof refund.settled_at === "string" ? Date.parse(refund.settled_at) : Number.NaN;
   const now = (deps.now ?? (() => new Date()))().getTime();
   if (!Number.isFinite(settledAt) || now - settledAt > REFUND_CONFIRMATION_MAX_AGE_MS) return "too_old";
 
@@ -111,9 +113,9 @@ export async function notifyClientOfRefund(
       payment = await readOne(admin, "payment_charge_attempts", "id, client_id, appointment_id, amount_cents, currency, status",
         [["id", refund.attempt_id], ["studio_id", studioId]]);
       method = "card";
-    } else if (typeof refund.external_payment_id === "string") {
-      payment = await readOne(admin, "visit_external_payments", "id, appointment_id, method, amount_cents, currency, state",
-        [["id", refund.external_payment_id], ["studio_id", studioId]]);
+    } else if (typeof refund.external_payment_id === "string" && typeof refund.external_method === "string") {
+      payment = { id: refund.external_payment_id, appointment_id: refund.external_appointment_id, method: refund.external_method,
+        amount_cents: refund.external_amount_cents, currency: refund.external_currency };
       method = methodOf(payment.method);
     } else {
       return "payment_unreadable";
@@ -232,11 +234,10 @@ export async function notifyClientsOfStripeRefundIdsSafely(
   if (!studioId || ids.length === 0) return [];
   try {
     const d = deps ?? (await defaultDeps());
-    const list = (d.admin.from("payment_refunds") as unknown as ListQuery).select("id").eq("studio_id", studioId);
-    const { data, error } = await list.in("stripe_refund_id", ids);
+    const { data, error } = await d.admin.rpc("read_payment_refund_ids_for_email", { p_studio_id: studioId, p_stripe_refund_ids: ids });
     if (error || !Array.isArray(data)) return ["read_failed"];
     const out: Array<RefundConfirmationOutcome | "error"> = [];
-    for (const row of data) {
+    for (const row of data as Row[]) {
       if (typeof row.id !== "string") continue;
       try {
         out.push(await notifyClientOfRefund({ studioId, refundId: row.id }, d));

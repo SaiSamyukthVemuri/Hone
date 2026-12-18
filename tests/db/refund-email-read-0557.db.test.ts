@@ -109,9 +109,27 @@ describe("0557 read_payment_refund_for_email is service-role only and studio-sco
     await settle(id);
     const rows = await read(s.studioId, id);
     expect(rows).toEqual([expect.objectContaining({ id, studio_id: s.studioId, attempt_id: a, amount_cents: 4000, currency: "cad", status: "succeeded",
-      settled_at: expect.any(Date), external_payment_id: null, external_method: null })]);
+      settled_at: expect.any(Date), external_payment_id: null, external_method: null, external_amount_cents: null })]);
     expect(Object.keys(rows[0])).not.toContain("reason");
     await expect(asRole("service_role", (q) => q(`select id from public.payment_refunds where id = $1`, [id]))).rejects.toThrow(/permission denied/);
+  });
+  it("an e-transfer refund recorded by the studio is stamped at once and read with its payment's method, amount and currency", async () => {
+    const { s } = await paidVisit();
+    const bill = (await adminQuery(`select id from public.visit_bills where appointment_id = $1 and superseded_at is null`, [s.appointmentId])).rows[0].id;
+    const e = (await adminQuery(
+      `insert into public.visit_external_payments (studio_id, appointment_id, bill_id, method, amount_cents, currency, state, submission_id, recorded_by_practitioner_id)
+       values ($1,$2,$3,'paid_e_transfer',5000,'cad','pending_confirmation',$4,$5) returning id`,
+      [s.studioId, s.appointmentId, bill, randomUUID(), s.practitionerId])).rows[0].id as string;
+    await adminQuery(`update public.visit_external_payments set state = 'confirmed', confirmed_by_practitioner_id = $2, confirmed_at = now() where id = $1`,
+      [e, s.practitionerId]);
+    const id = (await adminQuery(
+      `insert into public.payment_refunds (studio_id, appointment_id, external_payment_id, amount_cents, currency, kind, reason, status, submission_id,
+                                           confirmed_by_practitioner_id)
+       values ($1,$2,$3,1250,'cad','payment_reversal','Synthetic reason','succeeded',$4,$5) returning id`,
+      [s.studioId, s.appointmentId, e, randomUUID(), s.practitionerId])).rows[0].id as string;
+    expect(await read(s.studioId, id)).toEqual([expect.objectContaining({ id, external_payment_id: e, external_method: "paid_e_transfer",
+      external_appointment_id: s.appointmentId, external_amount_cents: 5000, external_currency: "cad", settled_at: expect.any(Date) })]);
+    await expect(asRole("service_role", (q) => q(`select id from public.visit_external_payments where id = $1`, [e]))).rejects.toThrow(/permission denied/);
   });
   it("returns nothing for another studio's refund, or for an unknown id", async () => {
     const { s, a } = await paidVisit();

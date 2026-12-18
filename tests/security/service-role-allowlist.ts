@@ -34,7 +34,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/billing/refund-confirmation-email.ts",
     purpose: "HON-311: email a client once when a refund of their payment settles (card or recorded cash/e-transfer, full or partial), off unless HONE_CLIENT_REFUND_EMAIL_ENABLED is exactly true.",
-    why: "Runs after a refund settles: in the owner's refund actions (studio resolved server-side), the refund runner, and the Stripe refund webhook, which has no user session. Reads one settled payment_refunds row (no reason column), its payment, appointment, studio and client, every query scoped by the server-derived studio id, and calls only the two service-role claim commands of 0514. Writes no business row; a failure never changes the refund.",
+    why: "Runs after a refund settles: in the owner's refund actions (studio resolved server-side), the refund runner, and the Stripe refund webhook, which has no user session. Reads one settled refund (no reason column) and its external payment only through 0557's studio-scoped service-role reads (read_payment_refund_for_email, read_payment_refund_ids_for_email), then its card payment, appointment, studio and client, every query scoped by the server-derived studio id, and calls only the two service-role claim commands of 0514. Writes no business row; a failure never changes the refund.",
     scopeGuard: "[\"studio_id\", studioId]",
   },
   {
