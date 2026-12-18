@@ -22,6 +22,7 @@ import { buildWelcomeEmail } from "@/lib/email/templates/welcome";
 import { buildWaitlistRecipientProofEmail } from "@/lib/email/templates/waitlist-recipient-proof";
 import { buildWaitlistInvitationEmail } from "@/lib/email/templates/waitlist-invitation";
 import { buildWaitlistDeclineOwnerEmail } from "@/lib/email/templates/waitlist-decline-owner";
+import { buildRebookingReminderEmail } from "@/lib/email/templates/rebooking-reminder";
 import {
   buildNewClientWaitlistClientEmail,
   buildNewClientWaitlistStudioEmail,
@@ -232,6 +233,10 @@ const DECISIONS: Record<string, Decision[]> = {
     kind: "SUPERSEDES", why: "Sam fixed the subject and body: one generic notice, to studio owners, that names no person and carries no per-event reference. Every copy links to the same follow-up list, which shows every open response, so a later email says nothing an earlier one did not. Studio-facing; takes no client data.",
     build: () => buildWaitlistDeclineOwnerEmail({ appOrigin: "https://hone.care" }),
   }],
+  buildRebookingReminderEmail: [{
+    kind: "SUPERSEDES", why: "One reminder per gap since the last visit, carrying no visit details: every copy says the same thing and links to the same booking page, so a newer one makes an older one obsolete.",
+    build: (s) => buildRebookingReminderEmail({ studioName: s, bookingUrl: "https://hone.care/book/synthetic", optOutUrl: "https://hone.care/email-opt-out/tokSYNTH" }),
+  }],
   buildPaymentReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Lawyer-approved receipt strings (lib/billing/receipt-document.ts 'DO NOT PARAPHRASE'); proposal in privacy/PRIV-EMAIL-REST-END.json R1." }],
   renderReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Same document as buildPaymentReceiptEmail." }],
 };
@@ -248,6 +253,7 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "lib/email/new-client-waitlist-send.ts": { inline: "transport wrapper: sends what its callers built" },
   "lib/waitlist/delivery/send.ts": ["buildWaitlistInvitationEmail", "buildWaitlistRecipientProofEmail"],
   "lib/waitlist/decline-owner-email.ts": ["buildWaitlistDeclineOwnerEmail"],
+  "lib/rebooking/reminder-run.ts": ["buildRebookingReminderEmail"],
   "app/book/[slug]/waitlist-actions.ts": ["buildNewClientWaitlistClientEmail", "buildNewClientWaitlistStudioEmail"],
   "lib/portal/magic-link.ts": ["buildPortalMagicLinkEmail"],
   "app/portal/login/actions.ts": ["buildPortalMagicLinkEmail"],

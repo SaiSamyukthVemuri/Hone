@@ -42,6 +42,8 @@ export const GATE_EXCEPTIONS: Record<string, string> = {
   "app/(auth)/login/actions.ts": "pre-session: it authenticates, so there is no actor to gate; it asks whether a pending invitation exists for the typed email and returns only ok or a generic retry",
   "app/(auth)/accept-invitation/actions.ts": "the invitee is signed in but not yet a member by definition; the database RPC (not this action) is the gate: it re-derives the verified email and accepts no email, studio or role from the browser",
   "app/calendar-feed/[token]/route.ts": "anonymous token-keyed feed: the presented token is hashed and looked up, and a miss returns 404 (a hashed lookup followed by a miss check; read by Privacy in the #1399 review)",
+  "app/email-opt-out/[token]/actions.ts": "anonymous unsubscribe link by design: the HMAC token names one studio and one client, and the only write is that client's opt-out through a service_role command scoped by both ids",
+  "app/email-opt-out/[token]/page.tsx": "unsubscribe landing page: a valid token shows only its studio's name; an invalid one shows a fixed refusal",
   "app/portal/verify/[token]/actions.ts": "anonymous link verification and recovery: sign-in requires an unexpired token and an atomic claim; recovery can only mail the server-resolved recipient, with a generic reply",
   "app/portal/verify/[token]/page.tsx": "link landing page: an old token can open only its already-authenticated studio/client session; a miss offers the generic recovery screen",
   "app/api/cron/calendar-sync/route.ts": "the cron secret check (isAuthorizedCronRequest) is inside the helper this route calls first, not in the route file (named by Insurance in final451)",

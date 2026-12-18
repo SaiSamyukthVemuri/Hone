@@ -68,6 +68,7 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith("/intake/") ||
     pathname.startsWith("/manage/") ||
     pathname.startsWith("/invitation/") ||
+    pathname.startsWith("/email-opt-out/") ||
     // Security: portal routes are a separate auth realm; their pages check the portal session server-side.
     pathname === "/portal" ||
     pathname === "/portal/login" ||

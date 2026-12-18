@@ -214,7 +214,7 @@ export async function sendEmailSafely(opts: {
 
 const EMAIL_LOG_TYPES = new Set([
   "confirmation", "reminder_24h", "reminder_2h", "no_show",
-  "intake_reminder_7d", "intake_reminder_3d",
+  "intake_reminder_7d", "intake_reminder_3d", "rebooking_reminder",
 ]);
 function emailTypeForLog(value: unknown): string {
   return typeof value === "string" && EMAIL_LOG_TYPES.has(value) ? value : "unknown";
@@ -261,7 +261,8 @@ export type ClaimableEmailType =
   | "reminder_24h"
   | "reminder_2h"
   | "intake_reminder_7d"
-  | "intake_reminder_3d";
+  | "intake_reminder_3d"
+  | "rebooking_reminder";
 
 export async function claimEmailSend(
   admin: SupabaseClient,
@@ -293,6 +294,15 @@ export async function recordEmailResult(
   emailType: ClaimableEmailType,
   success: boolean,
 ): Promise<void> {
+  await recordEmailResultSettled(admin, appointmentId, emailType, success);
+}
+
+export async function recordEmailResultSettled(
+  admin: SupabaseClient,
+  appointmentId: string,
+  emailType: ClaimableEmailType,
+  success: boolean,
+): Promise<boolean> {
   const { error } = await admin.rpc("record_email_result", {
     p_appointment_id: appointmentId,
     p_email_type: emailType,
@@ -307,7 +317,9 @@ export async function recordEmailResult(
         timestamp: new Date().toISOString(),
       }),
     );
+    return false;
   }
+  return true;
 }
 
 const EMAIL_GIVE_UP_ATTEMPT_THRESHOLD = 3;
