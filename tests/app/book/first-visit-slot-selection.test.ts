@@ -64,6 +64,7 @@ beforeEach(async () => {
     minDate: TODAY,
     maxDate: "2027-04-30",
     onChangeClientType: () => {},
+    portalEnabled: true,
   })));
 });
 

@@ -108,11 +108,11 @@ describe("intake finished inside booking honours each consent's booking requirem
     expect(row().status).toBe("submitted");
   });
 
-  it("a treatment consent required before booking still blocks the booking intake", async () => {
+  it("leaves a treatment consent required before booking to the review signature, not an intake click", async () => {
     db.consent_form_templates = [treatment(null)];
-    expect(await getIntakeConsentFormsForRender(STUDIO_ID, CLIENT_ID, "booking")).toHaveLength(1);
-    expect(await submitBookingIntakeAction(payload())).toMatchObject({ ok: false });
-    expect(row().status).toBe("in_progress");
+    expect(await getIntakeConsentFormsForRender(STUDIO_ID, CLIENT_ID, "booking")).toEqual([]);
+    expect(await submitBookingIntakeAction(payload())).toMatchObject({ ok: true });
+    expect(row().responses).not.toHaveProperty("intake_consent_responses");
   });
 
   it("the standalone intake link still requires every live treatment consent", async () => {
