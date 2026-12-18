@@ -18,6 +18,7 @@ function fakeAdmin(opts: {
   let recordFailures = opts.recordFailures ?? 0;
   const calls: Call[] = [];
   const filters: string[] = [];
+  const ranges: Array<(r: Record<string, unknown>) => boolean> = [];
   const admin = {
     from(table: string) {
       const q = {
@@ -26,8 +27,16 @@ function fakeAdmin(opts: {
           filters.push(`${table}.${c}=${String(v)}`);
           return q;
         },
+        gte: (c: string, v: string) => { ranges.push((r) => String(r[c]) >= v); return q; },
+        gt: (c: string, v: string) => { ranges.push((r) => String(r[c]) > v); return q; },
+        lt: (c: string, v: string) => { ranges.push((r) => String(r[c]) < v); return q; },
         order: () => q,
-        limit: async () => ({ data: table === "studios" ? opts.studios : [], error: null }),
+        limit: async (n: number) => {
+          const kept = ranges.splice(0);
+          if (table !== "studios") return { data: [], error: null };
+          const rows = opts.studios.filter((r) => kept.every((k) => k(r))).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+          return { data: rows.slice(0, n), error: null };
+        },
         maybeSingle: async () => ({ data: { email: opts.email === undefined ? "success+c@harness.local" : opts.email }, error: null }),
       };
       return q;
@@ -154,3 +163,36 @@ describe("runRebookingReminders", () => {
     expect(send).not.toHaveBeenCalled();
   });
 });
+
+describe("every studio is served, however many have reminders on", () => {
+  const many = Array.from({ length: 250 }, (_, i) => ({ ...studioRow, id: `s${String(i).padStart(3, "0")}`, slug: `studio-${i}` }));
+  const listed = (calls: Call[]) => calls.filter((c) => c.op === "list_due_rebooking_reminders").map((c) => (c.args as { p_studio_id: string }).p_studio_id);
+
+  it("reaches studios past the first page", async () => {
+    const f = fakeAdmin({ studios: many });
+    await runRebookingReminders({ admin: f.admin, send: vi.fn(), appOrigin: () => "https://app.test", startAt: "s000" });
+    expect(new Set(listed(f.calls)).size).toBe(250);
+  });
+
+  it("starts where it is told and wraps around, so no studio is always last", async () => {
+    const f = fakeAdmin({ studios: many });
+    await runRebookingReminders({ admin: f.admin, send: vi.fn(), appOrigin: () => "https://app.test", startAt: "s230" });
+    const order = listed(f.calls);
+    expect(order[0]).toBe("s230");
+    expect(order.at(-1)).toBe("s229");
+    expect(new Set(order).size).toBe(250);
+  });
+});
+
+describe("a studio that manages its own appointments", () => {
+  it("is sent a reminder with no online booking link, asking the client to contact the studio", async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true, messageId: "m" });
+    const f = fakeAdmin({ studios: [{ ...studioRow, studio_managed_appointments: true }], due: [{ appointment_id: APPT, client_id: CLIENT }] });
+    await runRebookingReminders({ admin: f.admin, send, appOrigin: () => "https://app.test" });
+    const input = send.mock.calls[0][0];
+    expect(input.text).not.toContain("/book/");
+    expect(input.html).not.toContain("/book/");
+    expect(input.text).toContain("contact Maple Electrolysis");
+  });
+});
+
