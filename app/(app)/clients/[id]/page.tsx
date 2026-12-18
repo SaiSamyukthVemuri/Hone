@@ -123,6 +123,8 @@ import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { clientDisplayName } from "@/lib/clients/identity";
+import { loadClientTextConsentState } from "@/lib/sms/client-consent-state";
+import { TextConsentRequestCard } from "./TextConsentRequestCard";
 import { getOverviewVisitAppointments } from "@/lib/clients/profile-appointments";
 import { pickLastVisit, pickNextAppointment } from "@/lib/clients/profile-visits";
 import { VisitSummary } from "./_profile/VisitSummary";
@@ -274,6 +276,7 @@ export default async function ClientCheatSheetPage({
     billingView,
     receipts,
     photosData,
+    textConsent,
   ] = await Promise.all([
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
@@ -347,6 +350,7 @@ export default async function ClientCheatSheetPage({
         })
       : Promise.resolve(null),
     loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone, photoSession: sp.photo_session }),
+    activeTab === "messages" ? loadClientTextConsentState(studio, client) : Promise.resolve({ state: null }),
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -975,6 +979,13 @@ export default async function ClientCheatSheetPage({
           email={client.email}
           phone={client.phone}
           intakeStatus={intake ? intake.status : "none"}
+          textConsentCard={
+            <TextConsentRequestCard
+              clientId={client.id}
+              state={textConsent.state}
+              clientHasEmail={!!client.email && client.email.length > 0}
+            />
+          }
           portalAccess={{
             clientId: client.id,
             portalLoginUrl,

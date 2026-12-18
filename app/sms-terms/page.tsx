@@ -9,6 +9,10 @@ import {
   WAITLIST_SMS_FREQUENCY,
   APPOINTMENT_SMS_AUDIENCE,
   WAITLIST_SMS_AUDIENCE,
+  PUBLIC_SMS_HELP_LINE,
+  PUBLIC_SMS_OPT_OUT_LINES,
+  PUBLIC_SMS_OPT_OUT_REPLY_LINES,
+  PUBLIC_SMS_START_LINES,
 } from "@/lib/sms/appointment-sms-copy";
 
 export const metadata: Metadata = marketingMetadata("/sms-terms");
@@ -16,18 +20,19 @@ export const metadata: Metadata = marketingMetadata("/sms-terms");
 export default function SmsTermsPage() {
   return (
     <PolicyLayout
-      title="Hone SMS Terms"
+      title="SMS Terms for studios that use Hone"
       effectiveDate={`From the release of ${APPOINTMENT_SMS_CONSENT_VERSION}`}
       lastUpdated="November 22, 2026"
     >
       <H2 id="program">The program</H2>
       <P>
-        Hone Care, Inc., a Delaware corporation (&ldquo;Hone&rdquo;), operates the Hone software. The studio decides whether to use text
-        messages and which reminders to turn on; Hone sends them from a Hone phone number.
+        Hone Care, Inc., a Delaware corporation (&ldquo;Hone&rdquo;), operates the Hone software that studios use to manage appointments.
+        The studio is the sender: it decides whether to use text messages and which reminders to turn on, and its texts leave from the
+        studio&rsquo;s own approved number, which Hone operates for it. A studio without an approved number sends no texts.
       </P>
       <P>
-        {APPOINTMENT_SMS_PROGRAM_NAME} are text messages that Hone sends on behalf of a studio that uses Hone, to a person who opted in on
-        that studio&rsquo;s booking or waitlist page. They are not marketing messages.
+        {APPOINTMENT_SMS_PROGRAM_NAME} are text messages that a studio sends, using Hone, from the studio&rsquo;s own approved number, to a
+        person who opted in on that studio&rsquo;s booking or waitlist page. Each text names the studio. They are not marketing messages.
       </P>
       <UL>
         <li>
@@ -59,9 +64,10 @@ export default function SmsTermsPage() {
           </a>
           .
         </li>
-        <li>
-          Reply <strong>STOP</strong> (or STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT) to opt out. STOP opts that number out of every matching client and waitlist record at that time, across studios. Email may still be used.
-        </li>
+        <li>{PUBLIC_SMS_HELP_LINE}</li>
+        {[...PUBLIC_SMS_OPT_OUT_LINES, ...PUBLIC_SMS_OPT_OUT_REPLY_LINES, ...PUBLIC_SMS_START_LINES].map((line) => (
+          <li key={line}>{line}</li>
+        ))}
       </UL>
       <H2 id="carriers">Carriers and delivery</H2>
       <P>

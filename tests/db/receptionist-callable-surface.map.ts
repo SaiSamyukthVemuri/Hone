@@ -239,7 +239,6 @@ export const PINS: Record<string, string> = {
   "public.whole_session_copy_source_descriptor/2": "error:HN001|not authorized",
   "public.withdraw_client_id_photo_consent/1": "error:23514|ID photos are not available for this client."
 };
-// Commands whose real-id call returns the same outcome for the owner as for a receptionist, so the call does not prove which check refused. Each needs a reason; the goal is an empty list.
 export const UNPROVEN: Record<string, string> = {
   "public.add_client_clinical_note/7": "The test's generic arguments (an empty-array literal for the areas) are rejected by argument parsing for the owner too, so this call does not reach the gate. The gate (the caller's own active practitioner row in the client's studio, 42501 otherwise) and the saved note are proven in tests/db/client-note-save-rpc.db.test.ts, for owner, colleague, receptionist and stranger.",
   "public.get_visit_payment_positions/2": "The probe passes an empty id list, so the owner also gets no rows. The owner-positive batch and the receptionist refusal are proved with real visits in tests/db/payment-refund-reviews.db.test.ts.",
@@ -263,7 +262,6 @@ export const UNPROVEN: Record<string, string> = {
   "public.set_client_id_photo/5": "The ID-photo feature switch is off on a fresh stack (it is off by default and needs the owner's explicit approval of the wording first), so an owner is refused with the same outcome as a receptionist. The refusal for a receptionist comes from the same actor check (client_id_photo_actor: an active owner or practitioner), which the owner passes and the receptionist does not; the owner-positive path is covered by the ID-photo round-trip DB suite, not proven apart here.",
   "public.setup_capture_history_for_block/1": "Invoker function over RLS; no setup capture seeded, so an owner also gets an empty result."
 };
-// Tables with no row to template an insert from, where default-values inserts stop at a constraint or trigger before the policy is reached. Each needs a reason.
 export const INSERT_UNPROVEN: Record<string, string> = {
   "client_budget_context": "No row in this table to template an insert from on a fresh stack, so the insert is stopped by a trigger or constraint before the policy is reached. No insert succeeded; the policy itself is not shown by this test.",
   "client_clinical_notes": "No row in this table to template an insert from on a fresh stack, so the insert is stopped by a trigger or constraint before the policy is reached. No insert succeeded; the policy itself is not shown by this test.",
@@ -272,14 +270,10 @@ export const INSERT_UNPROVEN: Record<string, string> = {
   "stripe_account_provisioning_attempts": "No row in this table to template an insert from on a fresh stack, so the insert is stopped by a trigger or constraint before the policy is reached. No insert succeeded; the policy itself is not shown by this test.",
   "treatment_plan_stages": "No row in this table to template an insert from on a fresh stack, so the insert is stopped by a trigger or constraint before the policy is reached. No insert succeeded; the policy itself is not shown by this test.",
 };
-
-// GLOBAL_REFERENCE class. Exact grants (asserted): select for authenticated and service_role, none for anon, no write privilege for anyone. Readable by every signed-in user by design (select policy "true", for authenticated), no studio, client or person column, no write by anyone but the service role. Row counts depend on which other suites ran, so the test asserts the structure, not a count.
 export const GLOBAL_REFERENCE: Record<string, string> = {
   machine_profile_field_contract: "Machine-profile reference catalog (fields, units, choices): the same for every studio, no studio data.",
   machine_profile_mode_contract: "Machine-profile reference catalog (modes, channels): the same for every studio, no studio data.",
 };
-
-// Tables with no row on a fresh stack: their zero-read, update and delete checks are vacuous. Kept as small as possible; each needs a reason. Separate from INSERT_UNPROVEN.
 export const NO_ROW: Record<string, string> = {
   studio_tax_settings: "No row on a fresh stack (no studio has tax settings until its owner saves them); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Owner-only reads are proven with real rows in tests/db/studio-taxes.db.test.ts.",
   sale_tax_lines: "No row on a fresh stack (only a taxed visit bill or settlement writes one); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to any client role). Owner-only reads and refused direct writes are proven with real rows in tests/db/sale-tax-0446.db.test.ts.",
@@ -367,6 +361,17 @@ export const NO_ROW: Record<string, string> = {
   session_block_areas: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   session_copy_operations: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   sms_outbound_messages: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
+  sms_consent_events: "No row on a fresh stack (0409 copies no legacy consent). Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only record_sms_consent.",
+  waitlist_sms_reconsent_attempts: "No row on a fresh stack (0428): no client has asked for a re-consent code. Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only begin_waitlist_sms_reconsent.",
+  waitlist_sms_reconsent_events: "No row on a fresh stack (0428): no client has chosen texts or email only. Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only record_waitlist_sms_reconsent and record_waitlist_sms_email_only.",
+  sms_inbound_receipts: "No row on a fresh stack. Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only record_sms_keyword.",
+  studio_sms_pause_events: "No row on a fresh stack (0427): no studio has been paused. Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only set_studio_sms_pause.",
+  sms_legacy_stop_attribution: "No row on a fresh stack (0427): an operator names the shared number for pre-stack STOPs later. Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only attribute_legacy_sms_stops.",
+  sms_shared_stop_carries: "No row on a fresh stack (0427): no studio has moved to its own number. Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only sms_carry_shared_stops, from the approval triggers.",
+  sms_platform_numbers: "No row on a fresh stack (0427): an operator lists Hone's own sending identity later. Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only register_sms_platform_number.",
+  sms_keyword_backfill_runs: "No row on a fresh stack (0423): it records a one-time operator backfill that has not run. Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only sms_keyword_backfill_hashes.",
+  sms_keyword_events: "No row on a fresh stack (0410's backfill finds no STOP there). Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only record_sms_keyword.",
+  sms_stop_holds: "No row on a fresh stack (0410 adds none; rows exist only after an inbound STOP whose ledger write failed). Closure is shown from the catalog: row-level security forced, no policy, every table privilege revoked from public, anon, authenticated and service_role; written only by the service_role-only record_sms_stop_holds.",
   stripe_account_provisioning_attempts: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   stripe_charge_attempts: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   stripe_customer_provisioning_attempts: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
@@ -394,6 +399,11 @@ export const NO_ROW: Record<string, string> = {
   studio_sms_sender_registrations: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   studio_sms_sender_stop_preflights: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   studio_sms_senders: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
+  studio_sms_campaign_sweep_attempts: "No row on a fresh stack (0429: no campaign sweep has run). Closure is shown from the catalog: row-level security forced, no policy, no table privilege for anon or authenticated.",
+  studio_sms_identities: "No row on a fresh stack (0429: no owner has saved a texting name). Closure is shown from the catalog: row-level security forced, no policy, no table privilege for anon or authenticated.",
+  studio_sms_customer_profiles: "0464 starts empty until an owner initiates business verification. RLS with no browser policy or table grant. The 0464 database suite checks access with a profile present.",
+  studio_sms_sender_owner_consents: "No row on a fresh stack (0429: no owner has consented to the sender picker). Closure is shown from the catalog: row-level security forced, no policy, no table privilege for anon or authenticated.",
+  studio_sms_sender_test_verifications: "No row on a fresh stack (0429: no owner test code has been sent). Closure is shown from the catalog: row-level security forced, no policy, no table privilege for anon or authenticated.",
   studio_timed_blocks: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   studio_tracking_providers: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   studio_waitlist_admission_policy: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",

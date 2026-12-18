@@ -1,5 +1,7 @@
 import "server-only";
 
+
+
 export const PROVIDER_ERROR_CODES = [
   "provider_not_configured",
   "provider_timeout",
@@ -34,6 +36,7 @@ export function providerError(
 ): ProviderError {
   return { ok: false, code, retryable };
 }
+
 
 export type AvailableNumberCandidate = {
   phoneNumber: string;
@@ -75,13 +78,65 @@ export type MessagingServiceConfig = {
   statusCallbackUrl: string | null;
 };
 
+
+export type CampaignReading = { campaignSid: string | null; status: string | null };
+
+export const PROVIDER_REQUEST_TIMEOUT_MS = 15_000;
+
+export type TollfreeVerificationReading = {
+  verificationSid: string | null;
+  status: string | null;
+  editAllowed: boolean;
+  errorCodes: number[];
+  numberOwned: boolean;
+};
+
+export interface CampaignStatusReader {
+  readCampaignStatus(input: { messagingServiceSid: string }): Promise<ProviderResult<{ campaign: CampaignReading }>>;
+  readTollfreeVerification(input: { phoneNumber: string }): Promise<ProviderResult<{ verification: TollfreeVerificationReading }>>;
+}
+
+export type TollfreeBusinessType = "sole_proprietor" | "business";
+
+export type TollfreeInquirySession = { inquiryId: string; sessionToken: string; registrationId: string | null };
+
+export interface TollfreeInquiryStarter {
+  startTollfreeInquiry(input: {
+    phoneNumber: string;
+    notificationEmail: string;
+    businessType: TollfreeBusinessType;
+    customerProfileSid?: string | null;
+  }): Promise<ProviderResult<{ session: TollfreeInquirySession }>>;
+}
+
+export const CUSTOMER_ID = /^[A-Za-z0-9._-]{1,160}\.customer\.BU[0-9a-fA-F]{32}$/;
+export const PROFILE_SID = /^BU[0-9a-fA-F]{32}$/;
+
+export type CustomerProfileStatus = "draft" | "pending_review" | "in_review" | "approved" | "rejected";
+
+export type CustomerProfileSession = { inquiryId: string; sessionToken: string; customerId: string };
+
+export interface CustomerProfileProvider {
+  startCustomerProfileInquiry(input: {
+    primaryProfileSid: string;
+    notificationEmail: string;
+    resumeCustomerId: string | null;
+  }): Promise<ProviderResult<{ session: CustomerProfileSession }>>;
+  readCustomerProfile(input: { customerProfileSid: string }): Promise<ProviderResult<{ status: CustomerProfileStatus | null }>>;
+}
+
+export type SenderNumberType = "local" | "toll_free";
+
 export type SearchNumbersInput = {
   country: string;
   areaCode?: string | null;
   limit: number;
+  numberType?: SenderNumberType;
 };
 
-export const SEARCH_LIMITS = { min: 3, max: 10 } as const;
+export const TOLL_FREE_E164 = /^\+1(800|833|844|855|866|877|888)[2-9][0-9]{6}$/;
+
+export const SEARCH_LIMITS = { min: 3, max: 25 } as const;
 
 export type ProvisionInput = {
   claimKey: string;
@@ -149,6 +204,7 @@ export interface SmsProvisioningProvider {
     sentFrom: string | null;
   }>>;
 }
+
 
 export function asString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;

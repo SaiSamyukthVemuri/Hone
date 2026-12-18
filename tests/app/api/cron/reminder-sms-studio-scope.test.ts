@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 import { matchesPostgrestOr } from "../../../fixtures/postgrest-or-filter";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async (_admin: unknown, phone: string) => ({ ok: true, suppressed: phone.endsWith("5550100") }) }));
 const h = vi.hoisted(() => {
@@ -89,6 +90,8 @@ const h = vi.hoisted(() => {
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args: Record<string, unknown>) => {
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       const a = state.appts.find((x) => x.id === args.p_appointment_id);
       const kind = kindOfType(args.p_sms_type);
       if (fn === "claim_reminder_sms_send") {
