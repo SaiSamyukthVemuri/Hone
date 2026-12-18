@@ -82,9 +82,9 @@ describe("the data export declares care provided", () => {
     if (actions?.kind === "pending") {
       expect(actions.tier).toBe(1);
       expect(actions.reason).toMatch(/session_care_actions\.csv/);
-      expect(actions.reason).toMatch(/record_studio_export_audit_governed/);
+      expect(actions.reason).toMatch(/export audit map/);
     }
     expect(EXPORT_RESOURCE_REGISTRY.studio_care_shortcuts?.kind).toBe("pending");
-    expect(EXPORT_RESOURCE_REGISTRY.session_care_action_requests?.kind).toBe("excluded");
+    expect(EXPORT_RESOURCE_REGISTRY.session_care_action_requests?.kind).toBe("pending");
   });
 });

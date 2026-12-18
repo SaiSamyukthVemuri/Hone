@@ -172,7 +172,7 @@ describe("0561 confirming, removing and retrying", () => {
 
   it("an archived shortcut is refused and nothing is written", async () => {
     const s = await createShortcut(a.userId, a.studioId, "Archived soon");
-    const updated = await adminQuery(`select updated_at from public.studio_care_shortcuts where id = $1`, [s.shortcut_id]);
+    const updated = await adminQuery(`select updated_at::text as updated_at from public.studio_care_shortcuts where id = $1`, [s.shortcut_id]);
     await asUser(a.userId, (q: Q) => q(`select * from public.set_studio_care_shortcut_archived($1, $2, true)`, [s.shortcut_id, updated.rows[0].updated_at]));
     const { sessionId } = await seedSession(a);
     expect((await record(a.userId, a, sessionId, { add: [s.shortcut_id!] })).result).toBe("shortcut_unavailable");
@@ -183,7 +183,7 @@ describe("0561 confirming, removing and retrying", () => {
     const s = await createShortcut(a.userId, a.studioId, "Old wording");
     const { sessionId } = await seedSession(a);
     await record(a.userId, a, sessionId, { add: [s.shortcut_id!] });
-    const updated = await adminQuery(`select updated_at from public.studio_care_shortcuts where id = $1`, [s.shortcut_id]);
+    const updated = await adminQuery(`select updated_at::text as updated_at from public.studio_care_shortcuts where id = $1`, [s.shortcut_id]);
     const r = await asUser(a.userId, (q: Q) => q(`select * from public.rename_studio_care_shortcut($1, $2, $3)`, [s.shortcut_id, updated.rows[0].updated_at, "New wording"]));
     expect(r.rows[0].result).toBe("renamed");
     expect((await liveActions(sessionId))[0].label_snapshot).toBe("Old wording");
@@ -347,10 +347,10 @@ describe("0561 owner list management", () => {
   it("restoring an archived shortcut is refused while an active one has the same label", async () => {
     const studio = await seedStudio("care-restore");
     const s = await createShortcut(studio.userId, studio.studioId, "Twin");
-    const u1 = await adminQuery(`select updated_at from public.studio_care_shortcuts where id = $1`, [s.shortcut_id]);
+    const u1 = await adminQuery(`select updated_at::text as updated_at from public.studio_care_shortcuts where id = $1`, [s.shortcut_id]);
     await asUser(studio.userId, (q: Q) => q(`select * from public.set_studio_care_shortcut_archived($1, $2, true)`, [s.shortcut_id, u1.rows[0].updated_at]));
     expect((await createShortcut(studio.userId, studio.studioId, "Twin")).result).toBe("created");
-    const u2 = await adminQuery(`select updated_at from public.studio_care_shortcuts where id = $1`, [s.shortcut_id]);
+    const u2 = await adminQuery(`select updated_at::text as updated_at from public.studio_care_shortcuts where id = $1`, [s.shortcut_id]);
     const r = await asUser(studio.userId, (q: Q) => q(`select * from public.set_studio_care_shortcut_archived($1, $2, false)`, [s.shortcut_id, u2.rows[0].updated_at]));
     expect(r.rows[0].result).toBe("duplicate");
   });

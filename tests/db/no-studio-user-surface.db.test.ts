@@ -920,6 +920,10 @@ const PINNED: string[] = [
   "insert-resolved public.payment_charge_attempts no-insert-policy(RLS default-deny)",
   "insert-resolved public.service_practitioners no-insert-policy(RLS default-deny)",
   "insert-resolved public.stripe_account_provisioning_attempts no-insert-policy(RLS default-deny)"
+  "fn public.create_studio_care_shortcut(p_studio_id uuid, p_label text)",
+  "fn public.rename_studio_care_shortcut(p_shortcut_id uuid, p_expected_updated_at timestamp with time zone, p_label text)",
+  "fn public.reorder_studio_care_shortcuts(p_studio_id uuid, p_ordered_ids uuid[])",
+  "fn public.set_studio_care_shortcut_archived(p_shortcut_id uuid, p_expected_updated_at timestamp with time zone, p_archived boolean)",
 ];
 
 // S4: three functions returned a VALIDATION result for the census's fixture args,
