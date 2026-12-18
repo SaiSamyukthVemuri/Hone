@@ -38,6 +38,8 @@ const h = vi.hoisted(() => {
     lostClaims: new Set<string>(),
     forceQuietSkip: false,
     phoneSuppressed: false,
+    windowClosesAtDispatch: false,
+    dispatchDenied: false,
     prefs: [] as Array<{ reminder: string; enabled: boolean }>,
     prefsReads: 0,
     freshClient,
@@ -186,6 +188,7 @@ const h = vi.hoisted(() => {
     rpc: (fn: string, args?: Record<string, unknown>) => {
       state.rpcs.push(fn);
       if (fn === "claim_reminder_sms_send") {
+        APPT.sms_reminder_24h_send_attempts += 1;
         return Promise.resolve({ data: [{ result: "claimed", starts_at: START }], error: null });
       }
       // Constraint: once HON-93 and the 0410 ledger reach the send path, a text needs an approved sender and ledger consent.
@@ -230,6 +233,13 @@ vi.mock("@/lib/sms/reminder-quiet-hours", async (importOriginal) => {
     ...actual,
     decideReminderSend: (...args: Parameters<typeof actual.decideReminderSend>) =>
       h.state.forceQuietSkip ? { action: "skip" as const, reason: "no_allowed_time_left" as const, log: false, plan: null } : actual.decideReminderSend(...args),
+    reminderDispatchAllowed: (...args: Parameters<typeof actual.reminderDispatchAllowed>) => {
+      if (h.state.windowClosesAtDispatch) {
+        h.state.forceQuietSkip = true;
+        return false;
+      }
+      return h.state.dispatchDenied ? false : actual.reminderDispatchAllowed(...args);
+    },
   };
 });
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => h.admin }));
@@ -299,6 +309,8 @@ beforeEach(() => {
   s.lostClaims = new Set();
   s.forceQuietSkip = false;
   s.phoneSuppressed = false;
+  s.windowClosesAtDispatch = false;
+  s.dispatchDenied = false;
   s.prefs = [];
   s.prefsReads = 0;
   h.APPT.sms_reminder_24h_send_attempts = 0;
@@ -463,6 +475,35 @@ describe("Codex finding: a later refusal after the provider was already asked", 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.due24).not.toBeNull();
     expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+});
+
+describe("Codex finding: a quiet-hours deferral never reached the provider", () => {
+  it("a claim deferred as the sending window closes hands over to email", async () => {
+    h.state.windowClosesAtDispatch = true;
+    await run();
+    h.state.windowClosesAtDispatch = false;
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.due24).not.toBeNull();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+
+  it("control: a deferral while the window can still send stamps nothing and sends no email", async () => {
+    h.state.dispatchDenied = true;
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.due24).toBeNull();
+    expect(h.state.emailSends).toEqual([]);
+  });
+
+  it("control: a deferral after an earlier provider attempt releases no email", async () => {
+    h.APPT.sms_reminder_24h_send_attempts = 1;
+    h.state.windowClosesAtDispatch = true;
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.due24).toBeNull();
+    expect(h.state.emailSends).toEqual([]);
   });
 });
 
