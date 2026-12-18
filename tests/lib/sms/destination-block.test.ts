@@ -84,7 +84,7 @@ function fakeAdmin(): SupabaseClient {
             data: db.blocks.has(`${String(args.p_studio_id)}|${String(args.p_sender_key)}|${canon(args.p_destination)}`),
             error: null,
           });
-        // Composed onto the per-studio sender chain: the studio's approved own number is what the test sets as the
+        // The studio's approved own number is what the test sets as the
         // sending number; with no number (a Messaging Service only) the studio has no approved sender of its own.
         case "resolve_approved_studio_sms_sender": {
           const from = studioOwnNumber ?? process.env.TWILIO_FROM_NUMBER;
