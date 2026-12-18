@@ -1,0 +1,30 @@
+{
+  "pr": 2408,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0567_deleted_visit_takes_no_write.sql"
+  ],
+  "release_receipt": "01-ops/2408-release-receipt.json",
+  "deploy_before_apply": "deploy_first_compatible",
+  "deploy_before_apply_reason": "0567 only makes the session write gate refuse a deleted visit with its existing, already-mapped message; the new app's deleted-visit filter needs nothing from it, and the old app works on either schema.",
+  "deploy_first_compatible_proofs": {
+    "old_app_new_schema": [
+      "tests/db/deleted-visit-writes-0567.db.test.ts",
+      "tests/migrations/deleted-visit-takes-no-write-0567.test.ts",
+      "tests/app/sessions/deleted-visit-visible.test.ts"
+    ],
+    "new_app_old_schema": [
+      "tests/app/sessions/deleted-visit-visible.test.ts",
+      "tests/migrations/deleted-visit-takes-no-write-0567.test.ts"
+    ],
+    "partial_rollout": [
+      "tests/app/sessions/deleted-visit-visible.test.ts",
+      "tests/db/deleted-visit-writes-0567.db.test.ts",
+      "tests/migrations/deleted-visit-takes-no-write-0567.test.ts"
+    ],
+    "app_rollback_after_apply": [
+      "tests/db/deleted-visit-writes-0567.db.test.ts",
+      "tests/migrations/deleted-visit-takes-no-write-0567.test.ts"
+    ]
+  }
+}
