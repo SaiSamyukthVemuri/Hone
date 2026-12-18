@@ -60,6 +60,11 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.reconcile_my_pending_invitation/0": { cls: "invite", reason: "Identity-only by design (F1): acts on the caller's own verified email and pending invitation; ruled leave-as-is by Privacy." },
   "public.reconcile_my_pending_invitation/1": { cls: "invite", reason: "Identity-only (F1, as reconcile_my_pending_invitation/0): acts only on an invitation whose email is the caller's verified email; any other id answers no_invitation." },
   "public.record_adjusted_appointment_settlement/9": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
+  "public.create_studio_care_shortcut/2": { cls: "gated", reason: "Owner-only (0561, care shortcuts): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or a refusal) and nothing is read or written." },
+  "public.rename_studio_care_shortcut/3": { cls: "gated", reason: "Owner-only (0561, care shortcuts): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or a refusal) and nothing is read or written." },
+  "public.set_studio_care_shortcut_archived/3": { cls: "gated", reason: "Owner-only (0561, care shortcuts): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or a refusal) and nothing is read or written." },
+  "public.reorder_studio_care_shortcuts/2": { cls: "gated", reason: "Owner-only (0561, care shortcuts): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or a refusal) and nothing is read or written." },
+  "public.record_session_care_actions/7": { cls: "gated", reason: "Practitioner-only (0561): assert_session_writable and session_actor_practitioner run before any data access, so a receptionist, an inactive member, a stranger and anon are refused and nothing is read or written." },
   "public.cancel_split_card_attempt/3": { cls: "gated", reason: "Owner-only (0394, HON-123): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or no rows) and nothing is read or written." },
   "public.confirm_visit_external_payment/2": { cls: "gated", reason: "Owner-only (0394, HON-123): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or no rows) and nothing is read or written." },
   "public.ensure_visit_bill/5": { cls: "gated", reason: "Owner-only (0394, HON-123): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or no rows) and nothing is read or written." },
@@ -129,6 +134,11 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.withdraw_client_id_photo_consent/1": { cls: "gated", reason: "Gated on the studio's ACTIVE owner or practitioner (client_id_photo_actor: role owner or practitioner, active), before any data access; refuses a receptionist." },
 };
 export const PINS: Record<string, string> = {
+  "public.create_studio_care_shortcut/2": "status:not_owner",
+  "public.record_session_care_actions/7": "error:23514|Session not found or not writable by this practitioner.",
+  "public.rename_studio_care_shortcut/3": "status:not_found",
+  "public.reorder_studio_care_shortcuts/2": "status:not_owner",
+  "public.set_studio_care_shortcut_archived/3": "status:not_found",
   "public.add_electrolysis_pass/26": "error:23514|Session not found or not writable by this practitioner.",
   "public.archive_treatment_image/2": "null",
   "public.add_client_clinical_note/7": "error:22P02|malformed array literal: \"[]\"",
@@ -241,6 +251,8 @@ export const PINS: Record<string, string> = {
 };
 // Commands whose real-id call returns the same outcome for the owner as for a receptionist, so the call does not prove which check refused. Each needs a reason; the goal is an empty list.
 export const UNPROVEN: Record<string, string> = {
+  "public.rename_studio_care_shortcut/3": "The probe passes a random shortcut id, so the owner gets the same not_found as a receptionist (a missing shortcut and another studio's look identical by design). The owner path and every refusal are proved with real shortcuts in tests/db/care-shortcuts-0561.db.test.ts.",
+  "public.set_studio_care_shortcut_archived/3": "The probe passes a random shortcut id, so the owner gets the same not_found as a receptionist (a missing shortcut and another studio's look identical by design). The owner path and every refusal are proved with real shortcuts in tests/db/care-shortcuts-0561.db.test.ts.",
   "public.add_client_clinical_note/7": "The test's generic arguments (an empty-array literal for the areas) are rejected by argument parsing for the owner too, so this call does not reach the gate. The gate (the caller's own active practitioner row in the client's studio, 42501 otherwise) and the saved note are proven in tests/db/client-note-save-rpc.db.test.ts, for owner, colleague, receptionist and stranger.",
   "public.get_visit_payment_positions/2": "The probe passes an empty id list, so the owner also gets no rows. The owner-positive batch and the receptionist refusal are proved with real visits in tests/db/payment-refund-reviews.db.test.ts.",
   "public.resolve_payment_refund_review/1": "The probe passes a random id, so the owner gets the same not_found as a receptionist (a missing review and a stranger look identical by design). The owner path and every refusal are proved with a real review in tests/db/payment-refund-reviews.db.test.ts.",
@@ -281,6 +293,9 @@ export const GLOBAL_REFERENCE: Record<string, string> = {
 
 // Tables with no row on a fresh stack: their zero-read, update and delete checks are vacuous. Kept as small as possible; each needs a reason. Separate from INSERT_UNPROVEN.
 export const NO_ROW: Record<string, string> = {
+  studio_care_shortcuts: "No row on a fresh stack (a studio has no care shortcuts until its owner adds one); closure is shown from the catalog (row-level security on, member SELECT policy, no write grant to any client role, one-writer trigger). Refused receptionist calls and direct writes are proven with real rows in tests/db/care-shortcuts-0561.db.test.ts.",
+  session_care_actions: "No row on a fresh stack (only a saved Care provided writes one); closure is shown from the catalog (row-level security on, member SELECT policy, no write grant to any client role, one-writer trigger). The receptionist refusal and refused direct writes are proven with real rows in tests/db/care-shortcuts-0561.db.test.ts.",
+  session_care_action_requests: "No row on a fresh stack (only a saved Care provided writes one); no policy and no grant to any client role, so nothing but the command can read or write it. Proven in tests/db/care-shortcuts-0561.db.test.ts.",
   studio_tax_settings: "No row on a fresh stack (no studio has tax settings until its owner saves them); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Owner-only reads are proven with real rows in tests/db/studio-taxes.db.test.ts.",
   sale_tax_lines: "No row on a fresh stack (only a taxed visit bill or settlement writes one); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to any client role). Owner-only reads and refused direct writes are proven with real rows in tests/db/sale-tax-0446.db.test.ts.",
   studio_taxes: "No row on a fresh stack (no studio has a named tax until its owner creates one, and Hone seeds none); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Owner-only reads and refused direct writes are proven with real rows in tests/db/studio-taxes-0442.db.test.ts.",

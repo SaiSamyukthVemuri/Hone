@@ -3,6 +3,7 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { ClinicalDate } from "@/components/clinical-date";
 import type { PointOfCareMemory } from "@/lib/sessions/point-of-care-memory";
+import { careProvidedLine } from "@/lib/sessions/care-provided-line";
 
 function Chip({ children }: { children: React.ReactNode }) {
   return (
@@ -27,6 +28,7 @@ export function LastTreatmentMemoryCard({
   );
   const hasNotes = !!memory.consultationNote || !!memory.skinHairNote;
   const hasBlockDetail = memory.areas.length > 0;
+  const careLine = careProvidedLine(memory.careProvided);
 
   return (
     <section
@@ -108,6 +110,15 @@ export function LastTreatmentMemoryCard({
         )}
       </div>
         </>
+      )}
+
+      {careLine && (
+        <p
+          data-testid="last-treatment-care-provided"
+          className="break-words text-sm text-neutral-700 dark:text-neutral-300"
+        >
+          {careLine}
+        </p>
       )}
 
       {hasWatchOrPlan && (
