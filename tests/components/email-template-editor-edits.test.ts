@@ -31,7 +31,7 @@ afterEach(() => {
   calls.hold = null;
 });
 
-function mount(templateKey: keyof typeof TEMPLATES = "appointment_reminder") {
+function mount(templateKey: keyof typeof TEMPLATES = "appointment_reminder", draftVersion = 0) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   mounts.push(host);
@@ -41,7 +41,7 @@ function mount(templateKey: keyof typeof TEMPLATES = "appointment_reminder") {
         templateKey,
         path: "/settings/messages/email-templates",
         initialContent: TEMPLATES[templateKey].defaultContent(),
-        draftVersion: 0,
+        draftVersion,
         publishedVersion: 0,
         publishedIsDefault: true,
         unreadable: false,
@@ -167,5 +167,19 @@ describe("the branding save", () => {
   it("captions the preview with the sample that fits the email", () => {
     expect(mount("waitlist_invitation").textContent).toContain("Preview uses a sample waitlist client. Nothing is sent.");
     expect(mount("appointment_reminder").textContent).toContain("Preview uses a sample booking. Nothing is sent.");
+  });
+});
+
+describe("discarding an unpublished draft", () => {
+  it("offers Discard unpublished changes inside the Version history panel, which opens on demand", () => {
+    const host = mount("appointment_reminder", 3);
+    const panel = [...host.querySelectorAll("details")].find((d) => d.querySelector("summary h2")?.textContent === "Version history")!;
+    expect(panel.open).toBe(false);
+    expect([...panel.querySelectorAll("button")].map((b) => b.textContent)).toContain("Discard unpublished changes");
+  });
+
+  it("offers no discard when there is nothing unpublished", () => {
+    const host = mount();
+    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Discard unpublished changes");
   });
 });
