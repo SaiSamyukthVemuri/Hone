@@ -29,6 +29,7 @@ import {
   INDETERMINATE_ADMISSION,
   INVITE_TO_BOOK_FAILURES,
 } from "@/lib/waitlist/invite-to-book-contract";
+import { deliveryStudio } from "@/lib/waitlist/delivery/studio";
 
 const FAILURE_SET = new Set<string>(INVITE_TO_BOOK_FAILURES);
 
@@ -59,14 +60,7 @@ async function resolveSession(): Promise<
         studioId: studio.id,
         actorUserId,
         timezone: studio.timezone ?? "UTC",
-        studio: {
-          id: studio.id,
-          name: studio.name ?? null,
-          timezone: studio.timezone ?? null,
-          postcare_contact_email:
-            (studio as { postcare_contact_email?: string | null }).postcare_contact_email ?? null,
-          owner_email: (studio as { owner_email?: string | null }).owner_email ?? null,
-        },
+        studio: deliveryStudio(studio.id, studio as unknown as Record<string, unknown>),
       },
     };
   } catch {

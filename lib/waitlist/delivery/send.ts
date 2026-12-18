@@ -27,13 +27,8 @@ export type DeliveryResult = {
   log: DeliveryLogRecord;
 };
 
-export type DeliveryStudio = {
-  id: string;
-  name?: string | null;
-  timezone?: string | null;
-  postcare_contact_email?: string | null;
-  owner_email?: string | null;
-};
+import type { DeliveryStudio } from "./studio";
+export type { DeliveryStudio };
 
 export async function sendWaitlistInvitationEmail(args: {
   studio: DeliveryStudio;
