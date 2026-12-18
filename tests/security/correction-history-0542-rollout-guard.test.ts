@@ -23,7 +23,7 @@ describe("0542 DB suite: front_desk rollout flip is guarded and cleaned up", () 
 
   it("cleans up only after the guard passed, and only the enrolment this test made", () => {
     const guard = src.indexOf("await assertMayMutateFrontDeskRollout()");
-    const marker = src.search(/\b(enrolled|gated) = true;/);
+    const marker = src.search(/\benrolled = \(/);
     expect(marker, "the cleanup flag is set only after the guard returns").toBeGreaterThan(guard);
     const fin = src.slice(src.indexOf("} finally {", src.search(FLIP)));
     expect(fin).toMatch(/delete from public\.platform_rollout_studios where rollout_key='front_desk' and studio_id = \$1/);

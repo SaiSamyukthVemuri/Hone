@@ -170,21 +170,20 @@ describe("0542 correction history: only the studio's clinical staff can read it"
     const desk = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [desk, `p16-desk-${desk.slice(0, 8)}@harness.local`]);
     let switchedOn = false;
-    let gated = false;
+    let enrolled = false;
     try {
       if ((await adminQuery(`select to_regclass('public.studio_front_desk_seats') is not null as gated`)).rows[0].gated) {
-        gated = true;
         await assertMayMutateFrontDeskRollout(); // refuses a rehearsal or non-pristine stack before the first write
         switchedOn = ((await adminQuery(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'front_desk' and mode = 'off'`)).rowCount ?? 0) > 0;
-        await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [S.studioId]);
+        enrolled = ((await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [S.studioId])).rowCount ?? 0) > 0;
         await adminQuery(`insert into public.studio_front_desk_seats (studio_id, seats, source, reason, granted_by_admin)
           select $1, 5, 'pilot', 'fixture: synthetic test studio', 'fixture@harness.local' where not exists (select 1 from public.studio_front_desk_seats where studio_id = $1)`, [S.studioId]);
       }
       await adminQuery(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1, $2, 'Front desk', true)`, [S.studioId, desk]);
     } finally {
       if (switchedOn) await adminQuery(`update public.platform_rollouts set mode = 'off', updated_at = now() where key = 'front_desk' and mode = 'pilot'`);
-      // The guard proved nobody was listed when this started, so everything listed now is this test's.
-      if (gated) await adminQuery("delete from public.platform_rollout_studios where rollout_key='front_desk'");
+      // Only the enrolment this test made; a refused guard made none, and other suites' fixture enrolments stay.
+      if (enrolled) await adminQuery("delete from public.platform_rollout_studios where rollout_key='front_desk' and studio_id = $1", [S.studioId]);
     }
     for (const [who, user] of [["front desk", desk], ["deactivated", inactive.userId], ["other studio", other.userId]] as const) {
       expect((await userQuery(user, ask, params)).rows[0].n, who).toBe(0);
