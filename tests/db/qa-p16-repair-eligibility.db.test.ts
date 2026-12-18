@@ -88,6 +88,14 @@ describe("QA-P16 repair eligibility for single-area passes under a multi-area tr
     expect((await classify("2026-08-02T00:00:00Z")).get(d.entryId!)).toMatchObject({ class: "repair_recommended", repair_areas: ["chin", "jaw"] });
   });
 
+  it("evidence superseded by a later area correction is never a recommended repair", async () => {
+    const s = await newSession();
+    const d = await create(s, ["chin", "jaw"]);
+    await save(s, d.blockId, d.entryId!, ["chin", "jaw"], ["chin"]);
+    await save(s, d.blockId, d.entryId!, ["neck", "shoulder"], ["neck"]);
+    expect((await classify("2026-08-02T00:00:00Z")).get(d.entryId!)).toMatchObject({ class: "needs_practitioner_review", repair_areas: null });
+  });
+
   it("a pass that was never re-saved, or last saved before the defect shipped, is not repaired", async () => {
     const s = await newSession();
     const n = await create(s, ["chin", "jaw"], false);
