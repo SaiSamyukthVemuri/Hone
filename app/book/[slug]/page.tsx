@@ -10,6 +10,7 @@ import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { PublicBookForm } from "./PublicBookForm";
+import { SignedInChoice } from "./SignedInChoice";
 import {
   getNewClientAdmissionMode,
   publicNewClientSurface,
@@ -86,7 +87,8 @@ export default async function PublicBookingPage({
   if (canSignIn) {
     const access = await getCurrentPortalSessionState({ recordVisit: false });
     if (access.kind === "active" && access.session.studioId === studio.id) {
-      redirect(studio.booking_steps_v6_enabled === true ? `/book/${studio.slug}/visit` : "/portal?view=booking");
+      if (studio.booking_steps_v6_enabled !== true) redirect("/portal?view=booking");
+      return <SignedInChoice slug={studio.slug} studioName={studio.name} />;
     }
   }
 

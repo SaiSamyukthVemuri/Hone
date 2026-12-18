@@ -5,7 +5,6 @@ import { generateRawToken, hashToken } from "./tokens";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
 import { clientPortalDisabledMessage } from "@/lib/booking/client-self-service-policy";
 import { dbErrorCode } from "@/lib/logging/error-class";
-import { linkFirstVisitBookings } from "./first-visit-link";
 
 const COOKIE_NAME = "hone_portal_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -171,8 +170,6 @@ export async function createPortalSession(params: {
       `Failed to create portal session: ${error.code ?? "unknown"}`,
     );
   }
-  // Constraint: a failed link never blocks sign-in; the booking stays on its own record for staff.
-  await linkFirstVisitBookings(admin, params).catch(() => null);
 
   const jar = await cookies();
   jar.set({

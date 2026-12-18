@@ -11,6 +11,8 @@ import { PortalReviewedForm } from "./PortalReviewedForm";
 import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { PortalHomeLayout } from "./PortalHomeLayout";
 import { PortalIdentityUnavailable } from "./PortalIdentityUnavailable";
+import { PortalSwitchAccount } from "./PortalSwitchAccount";
+import { getStudioBySlug } from "@/lib/booking/queries";
 import { AppointmentReadFailure } from "./AppointmentReadFailure";
 import { getPublishedPortalPresentation } from "@/lib/portal/presentation-server";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
@@ -58,14 +60,25 @@ import { PortalCardOnFileCard } from "./PortalCardOnFileCard";
 
 export const metadata: Metadata = { title: "Client portal", robots: { index: false, follow: false } };
 
-export default async function PortalHomePage({ searchParams }: { searchParams?: Promise<{ view?: string | string[] }> }) {
+type PortalSearchParams = { view?: string | string[]; studio?: string | string[] };
+
+export default async function PortalHomePage({ searchParams }: { searchParams?: Promise<PortalSearchParams> }) {
+  const params = (await searchParams) ?? {};
+  const studioSlug = typeof params.studio === "string" ? params.studio.trim() : "";
   const access = await requirePortalSessionForAction("Please sign in to your portal.");
   if (!access.ok) {
     if (access.code === "unavailable") return <PortalIdentityUnavailable />;
-    redirect("/portal/login");
+    redirect(studioSlug ? `/portal/login?studio=${encodeURIComponent(studioSlug)}` : "/portal/login");
   }
 
   const { session } = access;
+  // Security: a studio-scoped link never renders a session from another studio.
+  if (studioSlug) {
+    const studio = await getStudioBySlug(studioSlug).catch(() => null);
+    if (!studio || studio.id !== session.studioId) {
+      return <PortalSwitchAccount studio={studio?.slug ? { slug: studio.slug, name: studio.name } : null} />;
+    }
+  }
   const identity = await getPortalIdentity(session.studioId, session.clientId).catch(() => undefined);
   if (identity === undefined) return <PortalIdentityUnavailable />;
   if (identity === null) redirect("/portal/login");
@@ -929,7 +942,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         firstName={client.firstName}
         contactHref={contactHref}
         expiresAt={session.expiresAt}
-        initialView={(await searchParams)?.view}
+        initialView={params.view}
         upcoming={upcoming}
         formsDue={unsignedConsentTemplates.length}
         signedFormsCount={consentFormsUnavailable ? null : signedConsentTemplates.length}
