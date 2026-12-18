@@ -5,6 +5,7 @@ import {
   asRole,
   asUser,
   closePool,
+  seedLegacyRecordStatus,
   seedMember,
   seedSession,
   seedStudio,
@@ -218,6 +219,54 @@ describe("0561 studio scope and roles (fail-closed)", () => {
     const read = await asUser(b.userId, (q: Q) => q(`select id from public.session_care_actions where session_id = $1`, [sessionId]));
     expect(read.rows).toEqual([]);
     expect(await liveActions(sessionId)).toHaveLength(1);
+  });
+
+  it("a receptionist of the studio is refused and nothing is written", async () => {
+    const s = await createShortcut(a.userId, a.studioId, "Desk try");
+    const { sessionId } = await seedSession(a);
+    const reception = randomUUID();
+    await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [reception, `care-desk-${reception.slice(0, 8)}@harness.local`]);
+    let switchedOn = false;
+    let enrolled = false;
+    try {
+      if ((await adminQuery(`select to_regclass('public.studio_front_desk_seats') is not null as gated`)).rows[0].gated) {
+        switchedOn = ((await adminQuery(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'front_desk' and mode = 'off'`)).rowCount ?? 0) > 0;
+        enrolled = ((await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [a.studioId])).rowCount ?? 0) > 0;
+        await adminQuery(
+          `insert into public.studio_front_desk_seats (studio_id, seats, source, reason, granted_by_admin)
+           select $1, 5, 'pilot', 'fixture: synthetic test studio', 'fixture@harness.local' where not exists (select 1 from public.studio_front_desk_seats where studio_id = $1)`,
+          [a.studioId],
+        );
+      }
+      await adminQuery(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1, $2, 'Front desk', true)`, [a.studioId, reception]);
+    } finally {
+      if (enrolled) await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'front_desk' and studio_id = $1`, [a.studioId]);
+      if (switchedOn) await adminQuery(`update public.platform_rollouts set mode = 'off', updated_at = now() where key = 'front_desk' and mode = 'pilot'`);
+    }
+    await expect(record(reception, a, sessionId, { add: [s.shortcut_id!] })).rejects.toThrow();
+    expect((await createShortcut(reception, a.studioId, "Desk shortcut")).result).toBe("not_owner");
+    expect(await allActionRows(sessionId)).toBe(0);
+  });
+
+  it("a practitioner cannot record on another studio's session, even passing that session's own client", async () => {
+    const s = await createShortcut(a.userId, a.studioId, "Wrong studio session");
+    const { sessionId } = await seedSession(b);
+    await expect(record(a.userId, b, sessionId, { add: [s.shortcut_id!] })).rejects.toThrow();
+    expect(await allActionRows(sessionId)).toBe(0);
+  });
+
+  it("a deleted session and a locked (legacy finalized or void) session are not writable", async () => {
+    const s = await createShortcut(a.userId, a.studioId, "Locked try");
+    const { sessionId: deleted } = await seedSession(a);
+    await adminQuery(`update public.sessions set deleted_at = now() where id = $1`, [deleted]);
+    await expect(record(a.userId, a, deleted, { add: [s.shortcut_id!] })).rejects.toThrow(/not writable/);
+    expect(await allActionRows(deleted)).toBe(0);
+    for (const status of ["finalized", "void"] as const) {
+      const { sessionId: locked } = await seedSession(a);
+      await seedLegacyRecordStatus(locked, status);
+      await expect(record(a.userId, a, locked, { add: [s.shortcut_id!] })).rejects.toThrow(/not writable/);
+      expect(await allActionRows(locked)).toBe(0);
+    }
   });
 
   it("a deactivated practitioner cannot record", async () => {
