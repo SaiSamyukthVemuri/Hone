@@ -184,6 +184,13 @@ describe("loadEditAppointmentAction", () => {
     state.apptPractitioner = OTHER;
     expect(await loadEditAppointmentAction({ appointmentId: APPT })).toEqual({ ok: false, error: "You can edit only your own appointments." });
   });
+  it("tells the dialog a practitioner is required only in capacity mode", async () => {
+    const off = await loadEditAppointmentAction({ appointmentId: APPT });
+    expect(off.ok && off.context.practitionerRequired).toBe(false);
+    state.capacity = true;
+    const on = await loadEditAppointmentAction({ appointmentId: APPT });
+    expect(on.ok && on.context.practitionerRequired).toBe(true);
+  });
   it("gives the owner prices and every practitioner", async () => {
     const r = await loadEditAppointmentAction({ appointmentId: APPT });
     expect(r.ok).toBe(true);

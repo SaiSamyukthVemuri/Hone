@@ -5,6 +5,7 @@ import {
   editNotificationPlan,
   editRefusal,
   editSameDayCheckNeeded,
+  editPractitionerReady,
   editServiceReady,
   editStartInstant,
 } from "@/lib/appointments/edit-appointment";
@@ -180,5 +181,20 @@ describe("editServiceReady", () => {
   });
   it("accepts any chosen service", () => {
     expect(editServiceReady({ originalServiceId: null, serviceId: "svc-15", originalDuration: 30, duration: 15 })).toBe(true);
+  });
+});
+
+describe("editPractitionerReady", () => {
+  it("lets an unassigned appointment stay unassigned when assignment is not required", () => {
+    expect(editPractitionerReady({ originalPractitionerId: null, practitionerId: "", practitionerRequired: false })).toBe(true);
+  });
+  it("asks for a practitioner when capacity mode requires one", () => {
+    expect(editPractitionerReady({ originalPractitionerId: null, practitionerId: "", practitionerRequired: true })).toBe(false);
+  });
+  it("never lets an assignment be cleared", () => {
+    expect(editPractitionerReady({ originalPractitionerId: "pr-1", practitionerId: "", practitionerRequired: false })).toBe(false);
+  });
+  it("accepts any chosen practitioner", () => {
+    expect(editPractitionerReady({ originalPractitionerId: null, practitionerId: "pr-1", practitionerRequired: true })).toBe(true);
   });
 });
