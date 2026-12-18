@@ -5,7 +5,9 @@ vi.unmock("@/lib/sms/studio-allowlist");
 vi.unmock("@/lib/sms/allowlist-alarm");
 
 type Row = Record<string, unknown>;
-const db: { sms_outbound_messages: Row[]; ops_alerts: Row[]; failRead: boolean } = { sms_outbound_messages: [], ops_alerts: [], failRead: false };
+const db: { sms_outbound_messages: Row[]; ops_alerts: Row[]; failRead: boolean; pause: "paused" | "not_paused" | "fails" } = {
+  sms_outbound_messages: [], ops_alerts: [], failRead: false, pause: "not_paused",
+};
 const recorded: Row[] = [];
 let clock = new Date("2026-12-16T15:00:00.000Z");
 
@@ -29,7 +31,12 @@ function table(name: "sms_outbound_messages" | "ops_alerts") {
   };
   return q;
 }
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from: table }) }));
+function rpc(fn: string) {
+  if (fn !== "studio_sms_pause_state") return Promise.reject(new Error(`the alarm must not call ${fn}`));
+  if (db.pause === "fails") return Promise.resolve({ data: null, error: { code: "08006" } });
+  return Promise.resolve({ data: { paused: db.pause === "paused" }, error: null });
+}
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from: table, rpc }) }));
 // The claim mirrors 0513's unique index: one row per event, studio and UTC day; the loser records and emails nothing.
 vi.mock("@/lib/ops/alerts", () => ({
   claimOpsAlertOnce: (input: Row) => {
@@ -107,6 +114,7 @@ beforeEach(() => {
   db.sms_outbound_messages = [sentRow("delivered", daysAgo(10))];
   db.ops_alerts = [];
   db.failRead = false;
+  db.pause = "not_paused";
   recorded.length = 0;
   process.env[SMS_STUDIO_ALLOWLIST_ENV] = OTHER;
   process.env.VERCEL_ENV = "production";
@@ -195,6 +203,17 @@ describe("a texting studio refused only because the allowlist leaves it out rais
     expect(recorded).toEqual([]);
   });
 
+  it("review P2: no alert when an operator paused the studio's texting; the pause, not the allowlist, stopped it", async () => {
+    db.pause = "paused";
+    expect(await confirm()).toEqual(REFUSED);
+    expect(await remind()).toEqual(REFUSED);
+    expect(recorded).toEqual([]);
+  });
+  it("review P2: an unreadable pause state still raises the alert (a missed outage is worse than a spare alert)", async () => {
+    db.pause = "fails";
+    expect(await confirm()).toEqual(REFUSED);
+    expect(recorded).toHaveLength(1);
+  });
   it("no alert outside production (previews share the production database)", async () => {
     process.env.VERCEL_ENV = "preview";
     process.env.HONE_SMS_NON_PRODUCTION_SENDS = "allow";
