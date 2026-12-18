@@ -1,9 +1,17 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { isRepoMax } from "./helpers/migration-state";
 
 const up = readFileSync("supabase/migrations/0550_settlement_overpayment_guard.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0550_settlement_overpayment_guard.down.sql", "utf8");
+
+const md5 = (text: string) => createHash("md5").update(text).digest("hex");
+const body = (sql: string, fn: string) =>
+  sql.match(new RegExp(`create or replace function public\\.${fn}\\([\\s\\S]*?\\nas \\$\\$([\\s\\S]*?)\\$\\$;`))![1];
+const guarded = (sql: string, fn: string) =>
+  sql.match(new RegExp(`to_regprocedure\\('public\\.${fn}\\([^)]*\\)'\\)\\) is distinct from '([0-9a-f]{32})'`))![1];
+const FNS = ["record_appointment_settlement", "supersede_appointment_settlement"];
 
 describe("0550 settlement overpayment guard release contract", () => {
   it("is the repository maximum while nothing sits above it", () => {
@@ -22,5 +30,11 @@ describe("0550 settlement overpayment guard release contract", () => {
     expect(up).toMatch(/supersede_appointment_settlement[\s\S]*is distinct from '[0-9a-f]{32}'/);
     expect(up.match(/'exceeds_taxed_total'/g)?.length).toBe(2);
     expect(down).not.toContain("exceeds_taxed_total");
+  });
+  it("each direction guards on the exact body the other installs, so the rollback can run after the apply", () => {
+    for (const fn of FNS) {
+      expect(guarded(down, fn), `${fn}: rollback guard`).toBe(md5(body(up, fn)));
+      expect(guarded(up, fn), `${fn}: apply guard`).toBe(md5(body(down, fn)));
+    }
   });
 });
