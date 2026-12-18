@@ -73,6 +73,21 @@ describe("QA-P16 repair eligibility for single-area passes under a multi-area tr
     expect(got.get(review)).toMatchObject({ class: "needs_practitioner_review", repair_areas: null });
   });
 
+  it("an area set widened later, with the pass untouched, is never a recommended repair (no evidence of loss)", async () => {
+    const s = await newSession();
+    const w = await create(s, ["chin"]);
+    await userQuery(S.userId, `select public.update_session_block_with_areas($1,$2,$3,$4::jsonb,$5::jsonb)`,
+      [S.studioId, s, w.blockId, JSON.stringify({ block_name: "Area", mode: "blend", primary_area: "chin" }), areaRows(["chin", "jaw"])]);
+    expect((await classify("2026-08-02T00:00:00Z")).get(w.entryId!)).toMatchObject({ class: "needs_practitioner_review", repair_areas: null });
+  });
+
+  it("recommends a repair only from the recorded list the pass lost, never from the area set", async () => {
+    const s = await newSession();
+    const d = await create(s, ["chin", "jaw"]);
+    await save(s, d.blockId, d.entryId!, ["chin", "jaw", "neck"], ["chin"]);
+    expect((await classify("2026-08-02T00:00:00Z")).get(d.entryId!)).toMatchObject({ class: "repair_recommended", repair_areas: ["chin", "jaw"] });
+  });
+
   it("a pass that was never re-saved, or last saved before the defect shipped, is not repaired", async () => {
     const s = await newSession();
     const n = await create(s, ["chin", "jaw"], false);

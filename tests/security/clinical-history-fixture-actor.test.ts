@@ -24,4 +24,12 @@ describe("DB fixtures never edit an audited clinical field without a practitione
     }
     expect(offenders).toEqual([]);
   });
+
+  it("the browser memory fixture edits observation chips as the studio practitioner", () => {
+    const spec = readFileSync("e2e/point-of-care-memory.spec.ts", "utf8");
+    const at = spec.search(/update public\.electrolysis_entries\s+set observation_chips/);
+    expect(at).toBeGreaterThan(-1);
+    const call = spec.slice(at, spec.indexOf(");", at));
+    expect(call, "sql(text, params, actorUserId) sets the practitioner's JWT claims").toMatch(/\]\s*,[\s\S]*user_id\s*,?\s*$/);
+  });
 });
