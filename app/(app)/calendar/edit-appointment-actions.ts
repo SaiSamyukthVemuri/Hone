@@ -58,6 +58,7 @@ export type EditAppointmentContext = {
   timeFormat: TimeFormat;
   today: string;
   isOwner: boolean;
+  practitionerRequired: boolean;
   services: EditServiceOption[];
   practitioners: EditPractitionerOption[];
   customPricing: AuthoritativeCustomPricingInput[] | null;
@@ -186,6 +187,7 @@ export async function loadEditAppointmentAction(input: { appointmentId: string }
       timeFormat: resolveTimeFormat(studio),
       today: todayInTz(studio.timezone),
       isOwner,
+      practitionerRequired: studio.practitioner_capacity_enabled === true,
       services,
       practitioners,
       customPricing,

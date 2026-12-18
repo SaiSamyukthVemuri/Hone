@@ -9,6 +9,7 @@ import {
   EDIT_NOTES_MAX,
   editChanges,
   editDurationOptions,
+  editPractitionerReady,
   editServiceReady,
   editStartInstant,
   normalizeEditNotes,
@@ -162,6 +163,13 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
       originalDuration: ctx.appointment.durationMinutes,
       duration,
     });
+  const practitionerReady =
+    !!ctx &&
+    editPractitionerReady({
+      originalPractitionerId: ctx.appointment.practitionerId,
+      practitionerId,
+      practitionerRequired: ctx.practitionerRequired,
+    });
 
   const changed = useMemo(() => {
     if (!ctx || !start) return [];
@@ -219,7 +227,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
   };
 
   const save = () => {
-    if (!ctx || !start || submitting || changed.length === 0 || !serviceReady || !practitionerId) return;
+    if (!ctx || !start || submitting || changed.length === 0 || !serviceReady || !practitionerReady) return;
     setSubmitting(true);
     setRefusal(null);
     const notesChanged = changed.includes("notes");
@@ -266,14 +274,14 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
     : "";
   const endLabel = end && ctx ? formatTimeForStudio(end, tz, ctx.timeFormat) : null;
   const startLabel = start && ctx ? formatTimeForStudio(start, tz, ctx.timeFormat) : null;
-  const canSave = !!ctx && !!start && changed.length > 0 && serviceReady && !!practitionerId && !submitting;
+  const canSave = !!ctx && !!start && changed.length > 0 && serviceReady && practitionerReady && !submitting;
   const disabledReason = !ctx
     ? null
     : !start
       ? "Choose a date and start time."
       : !serviceReady
         ? "Choose a service."
-        : !practitionerId
+        : !practitionerReady
           ? "Choose a practitioner."
           : changed.length === 0
             ? "Change a detail to save."
