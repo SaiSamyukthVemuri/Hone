@@ -9,6 +9,7 @@ import {
   EDIT_NOTES_MAX,
   editChanges,
   editDurationOptions,
+  editServiceReady,
   editStartInstant,
   normalizeEditNotes,
 } from "@/lib/appointments/edit-appointment";
@@ -152,6 +153,14 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
     return Number.isNaN(d.getTime()) ? null : d;
   }, [ctx, date, time, tz]);
   const end = start ? new Date(start.getTime() + duration * 60_000) : null;
+  const serviceReady =
+    !!ctx &&
+    editServiceReady({
+      originalServiceId: ctx.appointment.serviceId,
+      serviceId,
+      originalDuration: ctx.appointment.durationMinutes,
+      duration,
+    });
 
   const changed = useMemo(() => {
     if (!ctx || !start) return [];
@@ -209,7 +218,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
   };
 
   const save = () => {
-    if (!ctx || !start || submitting || changed.length === 0 || !serviceId || !practitionerId) return;
+    if (!ctx || !start || submitting || changed.length === 0 || !serviceReady || !practitionerId) return;
     setSubmitting(true);
     setRefusal(null);
     const notesChanged = changed.includes("notes");
@@ -227,7 +236,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
           },
           localDate: date,
           localTime: time,
-          serviceId,
+          serviceId: serviceId || null,
           durationMinutes: duration,
           practitionerId: practitionerId || null,
           notesChanged,
@@ -256,16 +265,18 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
     : "";
   const endLabel = end && ctx ? formatTimeForStudio(end, tz, ctx.timeFormat) : null;
   const startLabel = start && ctx ? formatTimeForStudio(start, tz, ctx.timeFormat) : null;
-  const canSave = !!ctx && !!start && changed.length > 0 && !!serviceId && !!practitionerId && !submitting;
+  const canSave = !!ctx && !!start && changed.length > 0 && serviceReady && !!practitionerId && !submitting;
   const disabledReason = !ctx
     ? null
     : !start
       ? "Choose a date and start time."
-      : !practitionerId
-        ? "Choose a practitioner."
-        : changed.length === 0
-          ? "Change a detail to save."
-          : null;
+      : !serviceReady
+        ? "Choose a service."
+        : !practitionerId
+          ? "Choose a practitioner."
+          : changed.length === 0
+            ? "Change a detail to save."
+            : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-labelledby="edit-appt-title">

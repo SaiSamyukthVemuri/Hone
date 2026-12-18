@@ -264,7 +264,7 @@ export type EditAppointmentInput = {
   };
   localDate: string;
   localTime: string;
-  serviceId: string;
+  serviceId: string | null;
   durationMinutes: number;
   practitionerId: string | null;
   notesChanged: boolean;
@@ -289,7 +289,7 @@ const SAVE_FAILED = "We couldn't save these changes. Please try again.";
 export async function editAppointmentAction(input: EditAppointmentInput): Promise<EditAppointmentResult> {
   const appointmentId = typeof input?.appointmentId === "string" ? input.appointmentId : "";
   const e = input?.expected;
-  const serviceId = typeof input?.serviceId === "string" ? input.serviceId : "";
+  const serviceId = typeof input?.serviceId === "string" && input.serviceId !== "" ? input.serviceId : null;
   const practitionerId = typeof input?.practitionerId === "string" ? input.practitionerId : null;
   const duration = Number(input?.durationMinutes);
   const notes = typeof input?.notes === "string" ? input.notes : null;
@@ -304,7 +304,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
     (e.practitionerId !== null && !UUID_RE.test(String(e.practitionerId))) ||
     typeof e.notesFingerprint !== "string" ||
     !/^[0-9a-f]{32}$/.test(e.notesFingerprint) ||
-    !UUID_RE.test(serviceId) ||
+    (serviceId === null ? e.serviceId !== null : !UUID_RE.test(serviceId)) ||
     (practitionerId !== null && !UUID_RE.test(practitionerId)) ||
     !Number.isInteger(duration) ||
     typeof input.localDate !== "string" ||

@@ -38,6 +38,16 @@ export function editStartInstant(originalStartsAt: string, localDate: string, lo
   return utcInstantFromLocal(localDate, localTime, timezone);
 }
 
+export function editServiceReady(p: {
+  originalServiceId: string | null;
+  serviceId: string;
+  originalDuration: number;
+  duration: number;
+}): boolean {
+  if (p.serviceId) return true;
+  return p.originalServiceId === null && p.duration === p.originalDuration;
+}
+
 export function editDurationOptions(p: { current: number; serviceDefault: number | null; canOverride: boolean }): number[] {
   const set = new Set<number>([p.current]);
   if (p.serviceDefault != null) set.add(p.serviceDefault);
