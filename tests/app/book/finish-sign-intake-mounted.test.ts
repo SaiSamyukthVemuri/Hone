@@ -164,6 +164,55 @@ it("asks how they heard about the studio once and keeps that answer on the intak
   }
 });
 
+it("asks the referral question in the studio's wording and will not book without a required answer (HON-133)", async () => {
+  calls.finish.mockReset().mockResolvedValue({ ok: false, error: "Synthetic booking reply" });
+  const { host, root, findButton, click, edit } = harness();
+  try {
+    await act(async () => root.render(createElement(FinishSign, {
+      holdId: "synthetic-hold", intake: intakeAt(INTAKE_STEPS.length, completeResponses()),
+      consents: [], policy: null, clientName: "Test client", reminders: null, dueLine: "$0 due today",
+      firstBooking: { studioName: "Test studio", smsFingerprint: null }, hiddenIntakeKeys: ["referral_source"],
+      referral: { label: "Who sent you our way?", required: true },
+    })));
+    await click(findButton("Continue to review"));
+    const select = host.querySelector<HTMLSelectElement>('select[name="referral_source"]')!;
+    expect(select.closest("label")?.textContent).toContain("Who sent you our way?");
+    expect(select.closest("label")?.textContent).not.toContain("optional");
+    expect(select.required).toBe(true);
+    await edit(host.querySelector<HTMLInputElement>('input[autocomplete="name"]')!, "Test client");
+    await click(findButton("Sign & confirm booking"));
+    expect(calls.finish).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Choose how you heard about us.");
+    await act(async () => {
+      select.value = "google";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await click(findButton("Sign & confirm booking"));
+    const sent = calls.finish.mock.calls[0][0] as FormData;
+    expect(sent.get("referral_source")).toBe("google");
+    expect(JSON.parse(String(sent.get("intake_responses"))).referral_source).toBe("Google");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("does not ask the referral question when the studio hid it (HON-133)", async () => {
+  const { host, root, findButton, click } = harness();
+  try {
+    await act(async () => root.render(createElement(FinishSign, {
+      holdId: "synthetic-hold", intake: intakeAt(INTAKE_STEPS.length, completeResponses()),
+      consents: [], policy: null, clientName: "Test client", reminders: null, dueLine: "$0 due today",
+      firstBooking: { studioName: "Test studio", smsFingerprint: null }, referral: null,
+    })));
+    await click(findButton("Continue to review"));
+    expect(host.querySelector('select[name="referral_source"]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
 it("points at the first unchecked form or missing signature with an inline error instead of a generic message", async () => {
   calls.finish.mockReset().mockResolvedValue({ ok: false, error: "Synthetic booking reply" });
   const { host, root, findButton, click, edit, frame } = harness();
