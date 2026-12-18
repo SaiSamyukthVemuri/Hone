@@ -68,7 +68,8 @@ describe("0558: completing and reopening a chart", () => {
   });
 
   it("reopening needs a reason in words and an already complete chart", async () => {
-    await expect(reopen(s.userId, "x")).rejects.toMatchObject({ code: "23514" });
+    await expect(reopen(s.userId, "A valid reason")).rejects.toThrow(/not complete/);
+    expect(await events()).toEqual([]);
     await complete(s.userId);
     await expect(reopen(s.userId, "   ")).rejects.toMatchObject({ code: "23514" });
     await expect(reopen(s.userId, null)).rejects.toMatchObject({ code: "23514" });
@@ -97,8 +98,11 @@ describe("0558: appointment completion, chart completion and payment stay indepe
     const paid = await asUser(s.userId, (q) =>
       q(`select * from public.record_appointment_settlement($1,$2,'paid_cash',5000,null,false)`, [s.studioId, appointmentId]),
     );
-    expect(paid.rows[0].result).not.toMatch(/refused|error/i);
+    expect(paid.rows[0].result).toBe("recorded");
+    const settled = await adminQuery(`select count(*)::int n from public.appointment_settlements where appointment_id = $1`, [appointmentId]);
+    expect(settled.rows[0].n).toBe(1);
     expect((await state()).chart_completed_at).toBeNull();
+    expect(await events()).toEqual([]);
     const before = await adminQuery(
       `select (select to_jsonb(a) from public.appointments a where a.id = $1) appt,
               (select jsonb_agg(to_jsonb(x) order by x.id) from public.appointment_settlements x where x.appointment_id = $1) settlements`,
