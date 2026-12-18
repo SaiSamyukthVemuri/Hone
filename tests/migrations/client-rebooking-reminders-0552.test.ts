@@ -50,7 +50,7 @@ describe("0552 grants", () => {
       for (const r of ["public", "anon", "authenticated", "service_role"]) {
         expect(U).toContain(`revoke all on function public.${f} from ${r};`);
       }
-      expect(U).not.toMatch(new RegExp(`grant [^;]*${f.replace(/[()]/g, "\\$&")}`));
+      expect(U).not.toMatch(new RegExp(`grant [^;]*${f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
     }
   });
   it("grants the callable ones to service_role only and the trigger function to no one", () => {

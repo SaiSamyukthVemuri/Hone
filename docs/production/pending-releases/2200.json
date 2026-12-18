@@ -2,5 +2,7 @@
   "pr": 2200,
   "runtime": true,
   "migrations": ["supabase/migrations/0552_client_rebooking_reminders.sql"],
-  "release_receipt": "01-ops/2200-release-receipt.json"
+  "release_receipt": "01-ops/2200-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The rebooking cron filters studios on send_rebooking_reminders and the opt-out page calls record_client_optional_email_opt_out, both created by 0552, so the app shipped first would fail every cron run and every opt-out."
 }
