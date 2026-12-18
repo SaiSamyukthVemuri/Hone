@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs without types
 import { getMigrationState, mergeReservedDeclarations, reservedFromDirectory } from "../../scripts/migration-state.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 describe("reservedFromDirectory (pure)", () => {
   it("four-digit names are reservations, sorted; README.md is ignored", () => {
     expect(reservedFromDirectory(["0335", "README.md", "0333"])).toEqual({ declared: ["0333", "0335"], invalid: [] });
@@ -29,7 +29,7 @@ describe("mergeReservedDeclarations (pure)", () => {
   });
 });
 function tree(opts: { files: string[]; markers: string[]; array?: unknown; hosted?: string }) {
-  const root = mkdtempSync(join(tmpdir(), "mstate-"));
+  const root = makeTmpDir("mstate-");
   const dir = join(root, "migrations");
   const markers = join(root, "reserved");
   mkdirSync(dir);
