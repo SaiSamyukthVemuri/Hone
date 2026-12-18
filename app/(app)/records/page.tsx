@@ -22,6 +22,7 @@ import {
   getClientProcedureRecords,
   getDisinfectantRecordForNotice,
   getDisinfectantRecords,
+  getOpenDisinfectantBatches,
   getExposureIncidentRecords,
   getProcedureAuditEvents,
   getSterileItemRecords,
@@ -589,7 +590,7 @@ async function DisinfectantsSection({
     name: p.display_name?.trim() || p.email,
   }));
   if (adding) {
-    const openBatches = (await getDisinfectantRecords(studioId).catch(() => []))
+    const openBatches = (await getOpenDisinfectantBatches(studioId).catch(() => []))
       .filter((r) => r.date_discarded == null)
       .map((r) => ({
         id: r.id,

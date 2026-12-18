@@ -184,17 +184,23 @@ async function discardPreviousDisinfectantBatches(
     .in("id", ids)
     .is("date_discarded", null);
   if (lookupError) return DISCARD_PREVIOUS_WARNING;
-  const eligible = previousBatchOffers((candidates ?? []) as OpenDisinfectantBatch[], next).map((b) => b.id);
+  const eligible = previousBatchOffers((candidates ?? []) as OpenDisinfectantBatch[], next);
   if (eligible.length !== ids.length) return DISCARD_PREVIOUS_WARNING;
-  const { data: updated, error } = await supabase
-    .from("record_keeping_disinfectants")
-    .update({ date_discarded: next.date_prepared })
-    .eq("studio_id", studioId)
-    .in("id", eligible)
-    .is("date_discarded", null)
-    .select("id");
-  if (error || !updated || updated.length !== eligible.length) return DISCARD_PREVIOUS_WARNING;
-  return undefined;
+  let failed = false;
+  for (const batch of eligible) {
+    let write = supabase
+      .from("record_keeping_disinfectants")
+      .update({ date_discarded: next.date_prepared })
+      .eq("studio_id", studioId)
+      .eq("id", batch.id)
+      .is("date_discarded", null)
+      .eq("disinfectant_name", batch.disinfectant_name)
+      .eq("date_prepared", batch.date_prepared);
+    write = batch.concentration == null ? write.is("concentration", null) : write.eq("concentration", batch.concentration);
+    const { data: updated, error } = await write.select("id");
+    if (error || !updated || updated.length !== 1) failed = true;
+  }
+  return failed ? DISCARD_PREVIOUS_WARNING : undefined;
 }
 
 export async function addExposureIncidentRecordAction(
