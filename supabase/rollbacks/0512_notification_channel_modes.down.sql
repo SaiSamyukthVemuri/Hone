@@ -10,7 +10,7 @@ do $$ begin
   end if;
 end $$;
 
-drop function public.mark_reminder_email_fallback_due(uuid, text);
+drop function public.mark_reminder_email_fallback_due(uuid, text, timestamptz);
 
 alter table public.appointments
   drop column sms_reminder_2h_fallback_starts_at,

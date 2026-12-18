@@ -468,7 +468,7 @@ async function fallbackEmailBlocked(admin: ReturnType<typeof createAdminClient>,
 // Constraint: appt is the discovery snapshot, read before this run's claim; an earlier claim may have reached the provider.
 async function handOverToEmail(admin: ReturnType<typeof createAdminClient>, appt: Joined, kind: "24h" | "2h"): Promise<void> {
   if (!reminderFallbackOn(appt.studio, kind) || reminderTextAttempted(appt, kind)) return;
-  const { error } = await admin.rpc("mark_reminder_email_fallback_due", { p_appointment_id: appt.id, p_kind: kind });
+  const { error } = await admin.rpc("mark_reminder_email_fallback_due", { p_appointment_id: appt.id, p_kind: kind, p_starts_at: appt.starts_at });
   if (error) safeLog.warn(JSON.stringify({ event: "reminder_email_fallback_stamp_failed", reminder_kind: kind, appointment_id: appt.id }));
 }
 

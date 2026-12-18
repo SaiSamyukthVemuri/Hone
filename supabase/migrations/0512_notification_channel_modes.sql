@@ -6,7 +6,9 @@
 -- The appointment columns record that a reminder text was refused before handoff, and the start
 -- time that refusal was for, so the email pass can send the fallback email after its normal window,
 -- until the appointment starts. A stamp counts only while its start matches the appointment's, so a
--- move makes it stale and the new time is tried by text again.
+-- move makes it stale and the new time is tried by text again. The caller passes the start it
+-- evaluated, and the command stamps only while the appointment still starts then, so a move between
+-- the cron's read and the stamp stamps nothing.
 -- They are written only by mark_reminder_email_fallback_due, a service-role command.
 begin;
 set local lock_timeout = '5s';
@@ -32,7 +34,8 @@ alter table public.appointments
 
 create function public.mark_reminder_email_fallback_due(
   p_appointment_id uuid,
-  p_kind           text
+  p_kind           text,
+  p_starts_at      timestamptz
 ) returns boolean
 language plpgsql
 security definer
@@ -41,37 +44,39 @@ as $$
 declare
   v_marked integer;
 begin
-  if p_appointment_id is null or p_kind is null or p_kind not in ('24h', '2h') then
+  if p_appointment_id is null or p_kind is null or p_starts_at is null or p_kind not in ('24h', '2h') then
     return false;
   end if;
 
   if p_kind = '24h' then
     update public.appointments a
        set sms_reminder_24h_fallback_due_at = now(),
-           sms_reminder_24h_fallback_starts_at = a.starts_at
+           sms_reminder_24h_fallback_starts_at = p_starts_at
       from public.studios s
      where a.id = p_appointment_id
+       and a.starts_at = p_starts_at
        and s.id = a.studio_id
        and s.reminder_24h_email_fallback
        and a.status = 'confirmed'
-       and a.sms_reminder_24h_fallback_starts_at is distinct from a.starts_at;
+       and a.sms_reminder_24h_fallback_starts_at is distinct from p_starts_at;
   else
     update public.appointments a
        set sms_reminder_2h_fallback_due_at = now(),
-           sms_reminder_2h_fallback_starts_at = a.starts_at
+           sms_reminder_2h_fallback_starts_at = p_starts_at
       from public.studios s
      where a.id = p_appointment_id
+       and a.starts_at = p_starts_at
        and s.id = a.studio_id
        and s.reminder_2h_email_fallback
        and a.status = 'confirmed'
-       and a.sms_reminder_2h_fallback_starts_at is distinct from a.starts_at;
+       and a.sms_reminder_2h_fallback_starts_at is distinct from p_starts_at;
   end if;
   get diagnostics v_marked = row_count;
   return v_marked = 1;
 end;
 $$;
 
-revoke execute on function public.mark_reminder_email_fallback_due(uuid, text) from public, anon, authenticated, service_role;
-grant execute on function public.mark_reminder_email_fallback_due(uuid, text) to service_role;
+revoke execute on function public.mark_reminder_email_fallback_due(uuid, text, timestamptz) from public, anon, authenticated, service_role;
+grant execute on function public.mark_reminder_email_fallback_due(uuid, text, timestamptz) to service_role;
 
 commit;
