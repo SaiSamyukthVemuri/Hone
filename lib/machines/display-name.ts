@@ -7,8 +7,7 @@ export const XCELL_ONE_CHOICE_LABEL = "Dectro xCell";
 
 type Named = Pick<MachineProfile, "profileId" | "manufacturer" | "model" | "variant">;
 
-// Constraint: equal to the Settings names in studio-machine-settings.ts (pinned by model-names-match-settings.test.ts).
-// Not imported from there, so the client page does not reach the Settings module and keeps its extended browser run.
+// Constraint: kept equal to the Settings names by a test; importing them pulls Settings into the client page.
 const SETTINGS_NAMES: ReadonlyMap<string, string> = new Map([
   [XCELL_PUR_PROFILE_ID, "Apilus XCell Pur"],
   ["dectro-apilus:xcell-pro", "Apilus XCell Pro"],
