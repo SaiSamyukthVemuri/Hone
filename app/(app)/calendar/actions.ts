@@ -90,7 +90,6 @@ function logBookingDbError(
   console.error(`booking_action_db_error:${action}:${stage}:${code ?? "unknown"}`);
 }
 
-// Constraint: the same sender-scoped decision as sendBookingConfirmationSmsToClient, so the intake link follows the text that is sent.
 async function confirmationSmsPermitted(
   studioId: string,
   phone: string,
