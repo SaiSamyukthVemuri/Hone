@@ -51,6 +51,20 @@ describe("published template resolver", () => {
     expect(r).toMatchObject({ source: "fallback", reason: "not_published" });
   });
 
+  it("a published restore of Hone's default renders the default wording with the studio's branding", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://app.example");
+    try {
+      const r = await resolve(async () => ({ ...owned("unused", 5), content: null }));
+      expect(r).toMatchObject({ source: "published", version: 5 });
+      expect(r.subject).not.toBe(FALLBACK.subject);
+      expect(r.subject).toContain("Ref W-1");
+      expect(r.html).toContain("https://app.example/email/botanical-leaves.png");
+      expect(r.html).toContain(CLAIM);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("falls back when the published content no longer parses", async () => {
     const r = await resolve(async () => ({ ...owned("x"), content: { subject: "not a template" } }));
     expect(r).toMatchObject({ source: "fallback", reason: "unreadable" });
