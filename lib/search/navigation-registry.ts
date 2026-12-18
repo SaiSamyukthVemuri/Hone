@@ -842,6 +842,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "The printable form of the owner-only Analytics screen; reached only from that screen's Print link, never searched.",
   },
   {
+    route: "/financials/outstanding",
+    reason: "The owner-only list of outstanding client balances, reached from Financials while the unpaid-balance switch is on. It lists clients by name and what they owe, so it must not become discoverable through Global Search.",
+  },
+  {
     route: "/financials/statements",
     reason: "The Clients statements screens are new and are not yet reachable from the menu or Global Search; the search entry ships with the menu entry in the navigation change, so a destination is never searchable before it is linkable.",
   },
