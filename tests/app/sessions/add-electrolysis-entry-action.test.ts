@@ -259,3 +259,12 @@ describe("Gate 5 — atomicity / retry safety", () => {
     expect(state.writePayload).not.toHaveProperty("galvanic_intensity_percent");
   });
 });
+describe("a visit deleted in another tab is a definite refusal, not a lost answer (#2408)", () => {
+  it("returns not_persisted with a reload message and writes nothing", async () => {
+    state.sessionRow = null;
+    const res = await addElectrolysisEntryAction(fd());
+    expect(res).toEqual({ ok: false, code: "not_persisted", error: expect.stringMatching(/deleted/i) });
+    expect(state.writeCalls).toBe(0);
+    expect(state.readCalls).toBe(0);
+  });
+});

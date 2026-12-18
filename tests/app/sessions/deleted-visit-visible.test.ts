@@ -6,7 +6,7 @@ import path from "node:path";
 // a deleted visit, so a retried delete gets the command's "already removed" answer instead of "Session not found."
 const ROOT = path.resolve(__dirname, "../../..");
 const SRC = readFileSync(path.join(ROOT, "app/(app)/clients/[id]/sessions/[sessionId]/actions.ts"), "utf8");
-const helper = SRC.slice(SRC.indexOf("async function assertSessionVisible("), SRC.indexOf("}\n", SRC.indexOf('throw new Error("Session not found.")')));
+const helper = SRC.slice(SRC.indexOf("async function isSessionVisible("), SRC.indexOf('throw new Error("Session not found.")'));
 const body = (name: string) => {
   const start = SRC.indexOf(`export async function ${name}(`);
   const next = SRC.indexOf("\nexport async function ", start + 1);
@@ -19,15 +19,21 @@ describe("assertSessionVisible hides deleted visits", () => {
     expect(helper).toMatch(/\.is\("deleted_at", null\)/);
   });
   it("only the delete action includes deleted visits", () => {
-    const callers = [...SRC.matchAll(/assertSessionVisible\(([^)]*)\)/g)].map((m) => m[1]).filter((a) => !a.includes("studioId: string"));
+    const callers = [...SRC.matchAll(/(?:assertSessionVisible|isSessionVisible)\(([^)]*)\)/g)].map((m) => m[1]).filter((a) => !a.includes("studioId: string") && !a.includes("studioId, clientId, sessionId"));
     const including = callers.filter((a) => a.includes("includeDeleted"));
     expect(including).toEqual(["studio.id, clientId, sessionId, { includeDeleted: true }"]);
     expect(body("softDeleteSessionAction")).toContain("assertSessionVisible(studio.id, clientId, sessionId, { includeDeleted: true })");
   });
-  it("every other session action keeps the plain call", () => {
-    for (const name of ["addElectrolysisEntryAction", "updateSessionPriceAction", "updateNextSessionNoteAction", "updateSessionPerformerAction"]) {
-      expect(body(name), name).toContain("assertSessionVisible(studio.id, clientId, sessionId)");
+  it("actions with a result type return a handled refusal for a deleted visit instead of throwing", () => {
+    for (const name of ["addElectrolysisEntryAction", "addLaserEntryAction", "updateNextSessionNoteAction", "updateSessionPerformerAction"]) {
+      const b = body(name);
+      expect(b, name).toContain("if (!(await isSessionVisible(studio.id, clientId, sessionId)))");
+      expect(b, name).toContain("VISIT_DELETED_ERROR");
+      expect(b, name).not.toContain("await assertSessionVisible(");
     }
+  });
+  it("the void price action keeps the throwing check", () => {
+    expect(body("updateSessionPriceAction")).toContain("assertSessionVisible(studio.id, clientId, sessionId)");
   });
 });
 
