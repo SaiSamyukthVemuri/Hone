@@ -115,6 +115,8 @@ export function editRefusal(result: string): { code: EditRefusalCode; error: str
       return { code: "outside_availability", error: "The studio isn't open on that day." };
     case "studio_outside_hours":
       return { code: "outside_availability", error: "This change runs outside the studio's opening hours." };
+    case "practitioner_off_day":
+      return { code: "outside_availability", error: "The practitioner isn't working on that day." };
     case "practitioner_closed":
       return { code: "conflict", error: "The practitioner isn't working on that day. Choose another date." };
     case "no_change":

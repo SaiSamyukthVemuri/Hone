@@ -107,6 +107,7 @@ describe("editRefusal", () => {
       "not_eligible",
       "outside_availability",
       "practitioner_closed",
+      "practitioner_off_day",
       "studio_blocked",
       "studio_closed",
       "studio_outside_hours",

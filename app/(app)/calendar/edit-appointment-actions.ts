@@ -5,7 +5,7 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { observePermission } from "@/lib/permissions/observe-permission";
 import { getAvailableSlots, filterFutureSlots, INTERNAL_SLOT_PACKING } from "@/lib/booking/slots";
-import { resolveTimeFormat, todayInTz, type TimeFormat } from "@/lib/booking/tz";
+import { localDateString, resolveTimeFormat, todayInTz, type TimeFormat } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
 import { dbErrorCode } from "@/lib/logging/error-class";
@@ -19,7 +19,7 @@ import {
   type EditRefusalCode,
 } from "@/lib/appointments/edit-appointment";
 import { notesFingerprint } from "@/lib/appointments/notes-fingerprint";
-import { studioWideEditVerdict } from "@/lib/appointments/edit-availability";
+import { studioDayBlockedOut, studioWideEditVerdict } from "@/lib/appointments/edit-availability";
 import { editSameDayGate } from "@/lib/appointments/edit-same-day-gate";
 import type { AuthoritativeCustomPricingInput } from "@/lib/billing/session-payment-amount";
 import { clientDisplayName } from "@/lib/clients/identity";
@@ -413,6 +413,16 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
     | { result: string; new_starts_at: string; new_ends_at: string; changed: string[] | null }
     | undefined;
   if (!row) return { ok: false, code: "invalid", error: SAVE_FAILED };
+  if (row.result === "practitioner_closed" && practitioner.role === "owner" && !override) {
+    let blockedOut = true;
+    try {
+      blockedOut = await studioDayBlockedOut(admin, studio.id, localDateString(newStart, studio.timezone));
+    } catch (err) {
+      if (!(err instanceof Error) || !err.message.startsWith("availability_read_failed:")) throw err;
+      console.error(JSON.stringify({ event: "edit_appointment_availability_read_failed" }));
+    }
+    if (!blockedOut) return { ok: false, ...editRefusal("practitioner_off_day") };
+  }
   if (row.result !== "edited") return { ok: false, ...editRefusal(row.result) };
 
   const changed = (row.changed ?? []) as EditField[];
