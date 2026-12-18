@@ -11,13 +11,14 @@ import {
   type DirectorySort,
 } from "@/lib/clients/directory-query";
 import { MAX_DIRECTORY_QUERY_LENGTH } from "@/lib/clients/directory-search";
+import type { ClientListView } from "@/lib/clients/list-view";
 import {
   LAST_VISIT_FILTER_CHOICES,
   LAST_VISIT_FILTER_LABEL,
   type LastVisitFilter,
 } from "@/lib/clients/last-visit-filter";
 
-type View = "active" | "archived";
+type View = ClientListView;
 
 export type DirectoryControlsState = {
   view: View;
@@ -46,6 +47,7 @@ const SORT_LABEL: Record<DirectorySort, string> = {
 
 const SORT_CHOICES: Record<View, DirectorySort[]> = {
   active: ["name", "next", "lastvisit"],
+  paused: ["name", "next", "lastvisit"],
   archived: ["archived", "name"],
 };
 
@@ -96,7 +98,7 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
       }}
       className="flex flex-col gap-2.5"
     >
-      {archived && <input type="hidden" name="view" value="archived" />}
+      {state.view !== "active" && <input type="hidden" name="view" value={state.view} />}
 
       <div className="flex flex-wrap items-center gap-2">
         <div className={`${CONTROL} relative flex w-full min-w-0 items-center focus-within:ring-2 focus-within:ring-focus-ring sm:w-auto sm:flex-1`}>
