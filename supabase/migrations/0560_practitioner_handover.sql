@@ -190,10 +190,11 @@ begin
     return;
   end if;
 
-  -- Eligibility in BOTH capacity modes (the validator below checks it only with capacity on): when the
-  -- service names any eligible practitioners, the target must be one of them.
+  -- Eligibility, the same rule as validate_appointment_availability (0152) and handoverEligibleTargets: with capacity
+  -- on, the target must be listed for the service, so a service that lists nobody makes nobody eligible; with
+  -- capacity off, a service that lists practitioners limits the target to them and one that lists nobody does not.
   if v_appt.service_id is not null
-     and exists (select 1 from public.service_practitioners sp where sp.service_id = v_appt.service_id)
+     and (v_cap or exists (select 1 from public.service_practitioners sp where sp.service_id = v_appt.service_id))
      and not exists (
        select 1 from public.service_practitioners sp
         where sp.service_id = v_appt.service_id and sp.practitioner_id = p_target_practitioner_id
@@ -271,5 +272,32 @@ revoke all on function public.hand_over_appointment(uuid, uuid, uuid, uuid, uuid
 revoke all on function public.hand_over_appointment(uuid, uuid, uuid, uuid, uuid) from authenticated;
 revoke all on function public.hand_over_appointment(uuid, uuid, uuid, uuid, uuid) from service_role;
 grant execute on function public.hand_over_appointment(uuid, uuid, uuid, uuid, uuid) to authenticated;
+
+-- The handover notification is owner-only in the database, not only in the bell's query: a same-studio member who is
+-- not an owner can neither read nor mark read an appointment_handed_over row. Every other event type keeps 0070's
+-- member access unchanged.
+drop policy if exists practitioner_notifications_member_read on public.practitioner_notifications;
+create policy practitioner_notifications_member_read
+  on public.practitioner_notifications
+  for select
+  to authenticated
+  using (
+    public.is_studio_member(studio_id)
+    and (event_type <> 'appointment_handed_over' or public.is_studio_owner(studio_id))
+  );
+
+drop policy if exists practitioner_notifications_member_update on public.practitioner_notifications;
+create policy practitioner_notifications_member_update
+  on public.practitioner_notifications
+  for update
+  to authenticated
+  using (
+    public.is_studio_member(studio_id)
+    and (event_type <> 'appointment_handed_over' or public.is_studio_owner(studio_id))
+  )
+  with check (
+    public.is_studio_member(studio_id)
+    and (event_type <> 'appointment_handed_over' or public.is_studio_owner(studio_id))
+  );
 
 commit;

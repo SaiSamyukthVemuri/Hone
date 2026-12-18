@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { handoverEligibleTargets } from "@/lib/appointments/handover";
 
 export type HandoverTeammate = { id: string; displayName: string };
 
@@ -10,12 +11,16 @@ export async function loadHandoverTeammates(
 ): Promise<HandoverTeammate[] | null> {
   let eligible: Set<string> | null = null;
   if (appointment.serviceId) {
-    const { data, error } = await supabase
-      .from("service_practitioners")
-      .select("practitioner_id")
-      .eq("service_id", appointment.serviceId);
-    if (error) return null;
-    if ((data ?? []).length > 0) eligible = new Set((data ?? []).map((r) => r.practitioner_id as string));
+    const [studio, listed] = await Promise.all([
+      supabase.from("studios").select("practitioner_capacity_enabled").eq("id", studioId).maybeSingle(),
+      supabase.from("service_practitioners").select("practitioner_id").eq("service_id", appointment.serviceId),
+    ]);
+    if (studio.error || !studio.data || listed.error) return null;
+    eligible = handoverEligibleTargets({
+      capacityEnabled: studio.data.practitioner_capacity_enabled === true,
+      serviceId: appointment.serviceId,
+      servicePractitionerIds: (listed.data ?? []).map((r) => r.practitioner_id as string),
+    });
   }
   const { data, error } = await supabase
     .from("practitioners")

@@ -1,5 +1,15 @@
 export type ActionOutcome = { ok: true; message: string } | { ok: false; error: string };
 
+export function handoverEligibleTargets(input: {
+  capacityEnabled: boolean;
+  serviceId: string | null;
+  servicePractitionerIds: readonly string[];
+}): Set<string> | null {
+  if (!input.serviceId) return null;
+  if (input.capacityEnabled || input.servicePractitionerIds.length > 0) return new Set(input.servicePractitionerIds);
+  return null;
+}
+
 export function canHandOverAppointment(
   actor: { id: string; role: string | null | undefined },
   appointment: { practitionerId: string | null; status: string },
