@@ -11,7 +11,7 @@ const now = new Date("2026-12-17T15:00:00Z");
 const studio = { name: "Sample Studio", timezone: "America/Toronto" };
 const appointment = { startsAt: new Date("2026-12-19T15:00:00Z"), endsAt: new Date("2026-12-19T15:30:00Z"), durationMinutes: 30, serviceName: "Electrolysis", practitionerName: "Avery" };
 
-function render(line: string | null, designKey: "hone_default" | "botanical" = "hone_default") {
+function render(line: string | null, designKey: "hone_default" | "minimal" | "botanical" = "minimal") {
   return renderEmail({
     content: TEMPLATES.booking_confirmation.defaultContent(),
     theme: resolveTheme({ studioName: studio.name, global: { designKey } }),
@@ -24,12 +24,13 @@ function render(line: string | null, designKey: "hone_default" | "botanical" = "
 describe("the treatment-time line in published appointment emails", () => {
   it("sits at the end of the appointment details, in the built-in email's muted italic", () => {
     const { html, text } = render(LINE);
-    const details = html.indexOf("Electrolysis");
-    const line = html.indexOf(LINE.replace("·", "&middot;").replace("&middot;", "·"));
+    const details = html.indexOf("Saturday, December 19, 2026");
+    const line = html.indexOf(LINE);
     expect(details).toBeGreaterThan(-1);
     expect(line).toBeGreaterThan(details);
     expect(html).toMatch(new RegExp(`<p style="[^"]*font-family:Georgia, serif; font-style:italic; color:#6B6B6B;[^"]*">${LINE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</p>`));
-    expect(text.indexOf(LINE)).toBeGreaterThan(text.indexOf("Electrolysis"));
+    expect(text.indexOf(LINE)).toBeGreaterThan(text.indexOf("Saturday, December 19, 2026"));
+    expect(html.indexOf(LINE)).toBeLessThan(html.indexOf("</td>", details));
   });
 
   it("is absent when the studio has the line off", () => {
@@ -39,9 +40,13 @@ describe("the treatment-time line in published appointment emails", () => {
     expect(html).not.toContain("font-style:italic; color:#6B6B6B");
   });
 
-  it("stays readable on a brand-coloured header", () => {
-    const { html } = render(LINE, "botanical");
-    expect(html).toContain(LINE);
+  it("on a brand-coloured header it keeps the italic but uses the header's readable text colour", () => {
+    for (const design of ["hone_default", "botanical"] as const) {
+      const theme = resolveTheme({ studioName: studio.name, global: { designKey: design } });
+      const { html } = render(LINE, design);
+      expect(html).toContain(`font-family:Georgia, serif; font-style:italic; color:${theme.heroText};">${LINE}</p>`);
+      expect(html).not.toContain("color:#6B6B6B;");
+    }
   });
 
   it("is code-owned: no template offers it as an editable field", () => {
@@ -51,7 +56,7 @@ describe("the treatment-time line in published appointment emails", () => {
 
 describe("the editor preview shows the line the same way", () => {
   const preview = (treatmentTime: boolean, key: "booking_confirmation" | "appointment_reminder" | "appointment_cancelled" = "booking_confirmation") =>
-    renderPreview({ templateKey: key, designKey: "hone_default", source: "studio", studio: { name: "Sample Studio", timezone: "America/Toronto", address: null, contactEmail: null, treatmentTime }, test: false, assetOrigin: null, now });
+    renderPreview({ templateKey: key, designKey: "minimal", source: "studio", studio: { name: "Sample Studio", timezone: "America/Toronto", address: null, contactEmail: null, treatmentTime }, test: false, assetOrigin: null, now });
 
   it("shows it on confirmations and reminders when the studio has it on", () => {
     for (const key of ["booking_confirmation", "appointment_reminder"] as const) {

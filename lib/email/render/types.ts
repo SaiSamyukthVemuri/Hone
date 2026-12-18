@@ -143,6 +143,7 @@ export type EmailData = {
   bookingReference: string | null;
   change: { previousStartsAt: Date | null; cancelledBy: "client" | "studio" | null; reason?: string | null } | null;
   expiresLabel?: string | null;
+  treatmentTimeLine?: string | null;
   actions: Partial<Record<ActionKey, string>>;
   test: boolean;
 };

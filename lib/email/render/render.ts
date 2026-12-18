@@ -150,6 +150,9 @@ function asset(ctx: Ctx, name: string): string | null {
   return ctx.assetOrigin ? `${ctx.assetOrigin}/email/${name}` : null;
 }
 
+// Constraint: the built-in confirmation and reminder colour, kept on light headers for parity.
+const TREATMENT_TIME_MUTED = "#6B6B6B";
+
 function hero(s: Extract<Section, { kind: "hero" }>, ctx: Ctx): Out {
   const t = ctx.theme;
   const a = ctx.data.appointment;
@@ -171,6 +174,12 @@ function hero(s: Extract<Section, { kind: "hero" }>, ctx: Ctx): Out {
     if (who.length) {
       lines.push(`<p style="margin:6px 0 0 0; font-family:${BODY_FONT}; font-size:16px; line-height:1.5; color:${t.heroText};">${who.map(escapeHtml).join(" &middot; ")}</p>`);
       textLines.push(who.join(" · "));
+    }
+    const treatment = ctx.data.treatmentTimeLine?.trim();
+    if (treatment) {
+      const muted = t.heroStyle === "simple" || t.heroStyle === "soft" ? TREATMENT_TIME_MUTED : t.heroText;
+      lines.push(`<p style="margin:14px 0 0 0; font-size:16px; line-height:1.5; font-family:Georgia, serif; font-style:italic; color:${muted};">${escapeHtml(treatment)}</p>`);
+      textLines.push(`\n${treatment}`);
     }
   }
   const leaves = t.heroStyle === "leaves" ? asset(ctx, "botanical-leaves.png") : null;

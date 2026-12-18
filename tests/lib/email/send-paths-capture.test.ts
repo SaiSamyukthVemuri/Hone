@@ -50,6 +50,7 @@ const { portalMessageEmail } = await import("@/lib/email/render/send-paths");
 const { notifyAppointmentMoved } = await import("@/lib/email/notify-appointment-moved");
 const { createAdminClient } = await import("@/lib/supabase/admin-server");
 const { TEMPLATES } = await import("@/lib/email/render/registry");
+const { resolveTheme } = await import("@/lib/email/render/designs");
 const { sendStudioContact } = await import("@/lib/email/render/send-data");
 type Key = import("@/lib/email/render/registry").TemplateKey;
 
@@ -285,7 +286,7 @@ describe("published templates carry the real facts of each path", () => {
     await appt.sendBookingConfirmationToClient({ ...reminder, treatmentTimeLine: TT, appBaseUrl: ORIGIN });
     expect(last().subject.startsWith("Owner wording")).toBe(true);
     expect(last().text).toContain(TT);
-    expect(last().html).toContain("font-style:italic; color:#6B6B6B;");
+    expect(last().html).toContain(`font-family:Georgia, serif; font-style:italic; color:${resolveTheme({ studioName: "Sample Studio", global: { designKey: "botanical" } }).heroText};">${TT}</p>`);
   });
 
   it.each([["24h", "send24hReminderToClient"], ["2h", "send2hReminderToClient"]] as const)("a published %s reminder keeps the studio's treatment-time line", async (_kind, fn) => {

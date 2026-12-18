@@ -455,6 +455,7 @@ export async function sendBookingConfirmationToClient(params: {
       bookingReference,
       actions: { reschedule: links.rescheduleUrl, cancel: links.cancellationUrl, completeIntake: params.intakeUrl, openPortal: portalLoginUrlForStudio(params.studio) },
       addToCalendar: true,
+      treatmentTimeLine: params.treatmentTimeLine,
     }),
   });
 
@@ -632,6 +633,7 @@ function resolveReminder(
       bookingReference,
       actions: { reschedule: links.rescheduleUrl, cancel: links.cancellationUrl, completeIntake: p.intakeUrl, openPortal: portalLoginUrlForStudio(p.studio) },
       addToCalendar: true,
+      treatmentTimeLine: p.treatmentTimeLine,
     }),
   });
 }
@@ -933,6 +935,7 @@ export function buildAppointmentEmailOperationPayload(projection: EmailOperation
     return { from: buildFromHeader(projection.studioName), to: projection.clientEmail, ...content };
   }
   const p = projection;
+  const treatmentTimeLine = p.treatmentTime ? buildTreatmentTimeLine({ enabled: true, client: nameFields ?? { name: p.client.name }, context: p.treatmentTime }) : null;
   const token = generateCancellationToken(p.appointment.id, new Date(p.appointment.starts_at));
   if (!token) return null;
   const links = selfServiceLinksFor(
@@ -957,7 +960,7 @@ export function buildAppointmentEmailOperationPayload(projection: EmailOperation
       { cancellationUrl: `${origin}/cancel/${token}`, rescheduleUrl: `${origin}/reschedule/${token}` },
     ),
     portalLoginUrl: p.studio.slug?.trim() ? portalLoginUrlForStudio({ slug: p.studio.slug.trim(), client_portal_enabled: portalEnabled }) : null,
-    treatmentTimeLine: p.treatmentTime ? buildTreatmentTimeLine({ enabled: true, client: nameFields ?? { name: p.client.name }, context: p.treatmentTime }) : null,
+    treatmentTimeLine,
     intakeUrl,
     bookingReference,
   });
@@ -973,6 +976,7 @@ export function buildAppointmentEmailOperationPayload(projection: EmailOperation
           bookingReference,
           actions: { reschedule: links.rescheduleUrl, cancel: links.cancellationUrl, completeIntake: intakeUrl, openPortal: portalLoginUrl },
           addToCalendar: true,
+          treatmentTimeLine,
         }),
       }, published.read))
     : code;
