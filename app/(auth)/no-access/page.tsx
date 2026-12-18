@@ -5,6 +5,7 @@ import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
 import { STUDIO_COUNTRY_REQUIRED } from "@/lib/billing/signup-country";
 import { StudioCountryChoice } from "@/components/billing/studio-country-choice";
 import {
+  checkoutAllowedFor,
   isSelfServeCheckoutEnabled,
   PLAN_KEYS,
   parsePlanKey,
@@ -51,7 +52,7 @@ export default async function NoAccessPage({
   }
 
   const memberships = await listActiveStudioMemberships();
-  if (plan && isSelfServeCheckoutEnabled(process.env) && memberships.some((m) => m.role === "owner")) {
+  if (plan && checkoutAllowedFor(process.env, user.email) && memberships.some((m) => m.role === "owner")) {
     redirect("/signup?plan=" + plan);
   }
   if (memberships.length === 1) {
@@ -76,7 +77,7 @@ export default async function NoAccessPage({
         ? "There is more than one pending invitation for your account. Please contact the studio or Hone support so it can be resolved."
         : "Hone is currently invite-only for supervised studios. Use the email address your studio invitation was sent to, or contact Hone if you believe you should have access.";
 
-  const selfServe = !multiple && !inviteIssue && isSelfServeCheckoutEnabled(process.env);
+  const selfServe = !multiple && !inviteIssue && checkoutAllowedFor(process.env, user.email);
   const gate = selfServe ? await readGateAccount(supabase as unknown as GateSupabase, user.id) : null;
   // Security: a studio's pending invitation never blocks a purchase (AUD1878-06); buying revokes it.
   const receptionistPage = !!gate?.receptionist && gate.receptionistKind !== "invitation";

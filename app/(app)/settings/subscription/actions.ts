@@ -10,12 +10,13 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { hostedInvoiceUrl } from "@/lib/subscriptions/hosted-invoice-url";
 import { readOwnerBilling, readOwnerProviderIds } from "@/lib/subscriptions/owner-billing";
-import { isSelfServeCheckoutEnabled, parsePlanKey } from "@/lib/subscriptions/plans";
+import { billingRuntimeEnabled, parsePlanKey } from "@/lib/subscriptions/plans";
+import { matchesBillingMode } from "@/lib/subscriptions/billing-mode";
 
 const billingPath = "/settings/subscription";
 
 async function requireOwnerBilling(expectedStudio: string) {
-  if (!isSelfServeCheckoutEnabled(process.env)) redirect("/settings");
+  if (!billingRuntimeEnabled(process.env)) redirect("/settings");
   const { studio, practitioner } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner" || studio.id !== expectedStudio) redirect("/settings");
   const { billing, error } = await readOwnerBilling(studio.id);
@@ -58,7 +59,7 @@ export async function payOutstandingInvoice(studioId: string) {
   let alreadyPaid = false;
   try {
     const invoice = await createBillingStripeClient(process.env).readNoticeInvoice(billing.invoice);
-    if (!invoice.live && invoice.id === billing.invoice &&
+    if (matchesBillingMode(process.env, invoice.live) && invoice.id === billing.invoice &&
         invoice.customer === billing.customer && invoice.subscription === billing.subscription) {
       alreadyPaid = invoice.status === "paid" && invoice.amountRemaining === 0;
       if ((invoice.status === "open" || invoice.status === "uncollectible") && invoice.amountRemaining > 0) {

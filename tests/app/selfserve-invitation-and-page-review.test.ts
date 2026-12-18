@@ -32,6 +32,8 @@ vi.mock("@/lib/subscriptions/gate-account", () => ({ readGateAccount: async () =
 vi.mock("@/lib/subscriptions/plans", async (orig) => ({
   ...(await orig<typeof import("@/lib/subscriptions/plans")>()),
   isSelfServeCheckoutEnabled: () => true,
+  billingRuntimeEnabled: () => true,
+  checkoutAllowedFor: () => true,
 }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: () => ({}) }));
 vi.mock("@/lib/admin", () => ({ isAdmin: () => S.admin }));

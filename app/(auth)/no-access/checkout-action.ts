@@ -12,7 +12,8 @@ import {
 } from "@/lib/subscriptions/checkout-session";
 import {
   parsePlanKey,
-  isSelfServeCheckoutEnabled,
+  billingRuntimeEnabled,
+  checkoutAllowedFor,
 } from "@/lib/subscriptions/plans";
 import { parseStudioCountry } from "@/lib/billing/signup-country";
 import type { PaymentCountry } from "@/lib/billing/payment-jurisdiction";
@@ -98,7 +99,7 @@ export async function beginAnotherStudioCheckout(form: FormData) {
 }
 
 async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
-  if (!isSelfServeCheckoutEnabled(process.env)) redirect("/no-access");
+  if (!billingRuntimeEnabled(process.env)) redirect("/no-access");
   const plan = parsePlanKey(form.get("plan"));
   if (!plan) redirect(mode.at("checkout-input"));
   if (!policyConsentGiven(form.get("consent"))) redirect(mode.at("checkout-consent"));
@@ -109,6 +110,8 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
     data: { user },
   } = await auth.auth.getUser();
   if (!user?.email_confirmed_at || !user.email) redirect("/login");
+  // Security: the verified session email must be admitted before any signup claim.
+  if (!checkoutAllowedFor(process.env, user.email)) redirect("/no-access");
   const owner = starterOwnerName(user);
   const studio = mode.starterStudio(owner);
   const gateAccount = await readGateAccount(auth as unknown as GateSupabase, user.id);

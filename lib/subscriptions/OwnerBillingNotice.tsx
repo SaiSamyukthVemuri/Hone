@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { readOwnerBilling } from "./owner-billing";
-import { isSelfServeCheckoutEnabled } from "./plans";
+import { billingRuntimeEnabled } from "./plans";
 
 export async function OwnerBillingNotice({ studioId }: { studioId: string }) {
-  if (!isSelfServeCheckoutEnabled(process.env)) return null;
+  if (!billingRuntimeEnabled(process.env)) return null;
   const { billing } = await readOwnerBilling(studioId);
   if (!billing) return null;
   let message: string;

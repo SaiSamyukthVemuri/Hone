@@ -979,6 +979,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
+    path: "lib/subscriptions/notice-stall-alert.ts",
+    purpose: "HON-70: raise one critical operator alert when the subscription-emails cron stops on a notice that needs reconciliation.",
+    why: "Runs only inside the CRON_SECRET-authorized subscription-emails cron, with no user session. Reads ops_alerts for an open alert of its own event and records one operator-only alert with no address or studio id. Writes nothing else.",
+    scopeGuard: "NOTICE_STALL_EVENT",
+  },
+  {
     path: "lib/cron/reminder-heartbeat.ts",
     purpose: "Scheduled, session-less cron / heartbeat.",
     why: "Runs with no user session; authorized by the CRON_SECRET bearer. Service-role is required; each row is studio-scoped in-query.",

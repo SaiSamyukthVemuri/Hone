@@ -282,3 +282,38 @@ describe("a purchase refused because the account may not buy a new studio (reaso
     expect(html).not.toContain('href="/accept-invitation"');
   });
 });
+
+// Controlled live acceptance: with public signup off, the signed-in user's own email decides. A listed buyer gets the
+// purchase form with the mandatory Canada/United States choice; anyone else gets today's invite-only page, byte for byte.
+describe("with public signup off and a buyer list", () => {
+  const offToday = async () => {
+    vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false");
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "");
+    return render({ plan: "solo" });
+  };
+
+  it("a listed buyer (any case) gets the purchase form with the country choice", async () => {
+    vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false");
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "Owner-1@Example.test");
+    const html = await render({ plan: "solo" });
+    expect(html).toMatch(PURCHASE);
+    expect(html).toContain('name="country" value="CA"');
+    expect(html).toContain('name="country" value="US"');
+  });
+
+  it.each([
+    ["an unlisted buyer", "someone-else@example.test"],
+    ["a malformed list", "owner-1@example.test,*"],
+  ])("%s sees today's invite-only page unchanged", async (_label, list) => {
+    const today = await offToday();
+    expect(today).toContain("Hone is currently invite-only");
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", list);
+    expect(await render({ plan: "solo" })).toBe(today);
+  });
+
+  it("with only the billing runtime flag on, a buyer sees today's invite-only page unchanged", async () => {
+    const today = await offToday();
+    vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+    expect(await render({ plan: "solo" })).toBe(today);
+  });
+});

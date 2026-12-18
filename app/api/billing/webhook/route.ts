@@ -3,14 +3,14 @@ import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { acceptBillingInvoice } from "@/lib/subscriptions/paid-signup";
 import { alertAfterBillingApply } from "@/lib/subscriptions/paid-studio-alert";
 import { drainPaidSignupAlertWith } from "@/lib/subscriptions/paid-studio-alert-server";
-import { isSelfServeCheckoutEnabled } from "@/lib/subscriptions/plans";
+import { billingRuntimeEnabled } from "@/lib/subscriptions/plans";
 import { drainStudioWelcomes, studioWelcomeDeps } from "@/lib/email/send-studio-welcome";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
-  if (!isSelfServeCheckoutEnabled(process.env))
+  if (!billingRuntimeEnabled(process.env))
     return new Response(null, { status: 404 });
   if (!process.env.HONE_BILLING_WEBHOOK_SECRET)
     return new Response(null, { status: 503 });
