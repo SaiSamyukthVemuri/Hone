@@ -2,6 +2,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { FROM_ADDRESS, getResendTransport } from "@/lib/email/client";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { alertStalledNoticeDrain } from "@/lib/subscriptions/notice-stall-alert";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import {
   deliverSubscriptionNotice,
@@ -49,7 +50,10 @@ export async function GET(req: Request) {
         : await db.rpc("claim_hone_subscription_notice", { p_recipient: recipient });
       if (error) throw new Error("Claim failed");
       if (!data) break;
-      if (data.needs_review) throw new Error("Previous email delivery requires reconciliation");
+      if (data.needs_review) {
+        await alertStalledNoticeDrain(toOwners ? "owners" : "test_inbox");
+        throw new Error("Previous email delivery requires reconciliation");
+      }
       const notice: Notice = data;
       const lease = { p_id: notice.id, p_lease: notice.lease };
       try {
