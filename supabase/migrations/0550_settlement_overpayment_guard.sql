@@ -123,6 +123,7 @@ declare
   v_old            public.appointment_settlements%rowtype;
   v_appointment_id uuid;
   v_quoted         integer;
+  v_agreed         integer;
   v_id             uuid;
   v_at             timestamptz;
   v_tax            record;
@@ -172,9 +173,15 @@ begin
     if v_tax.result not in ('off', 'assessed') then
       return query select 'tax_unavailable'::text, null::uuid, v_old.id, null::timestamptz; return;
     end if;
-    -- 0550 (F27-04): as record_appointment_settlement.
-    if v_tax.studio_tax_id is not null and v_quoted is not null
-       and p_amount_cents > v_quoted + ((v_quoted::bigint * v_tax.rate_milli_pct + 50000) / 100000) then
+    -- 0550 (F27-04): as record_appointment_settlement. An adjusted settlement is capped at its agreed fee, the one
+    -- preserve_settlement_fee_adjustment carries onto the correction, not at the original quote.
+    v_agreed := case
+      when v_old.reference_fee_cents is null then v_quoted
+      when v_old.method = 'waived' and v_old.quoted_amount_cents = 0 then v_old.reference_fee_cents
+      else v_old.quoted_amount_cents
+    end;
+    if v_tax.studio_tax_id is not null and v_agreed is not null
+       and p_amount_cents > v_agreed + ((v_agreed::bigint * v_tax.rate_milli_pct + 50000) / 100000) then
       return query select 'exceeds_taxed_total'::text, null::uuid, v_old.id, null::timestamptz; return;
     end if;
   else
