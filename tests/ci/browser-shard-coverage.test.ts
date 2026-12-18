@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { specsForGroups, browserShardTotal, TARGETED_SPECS_PER_SHARD, BROWSER_GROUPS, EXTENDED_SHARDS, BROWSER_WORKERS } from "../../scripts/browser-groups.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 const ALL_EXTENDED = `[${Array.from({ length: EXTENDED_SHARDS }, (_: unknown, i: number) => i + 1).join(",")}]`;
 /** `1/N` ... `N/N` for a shard total. */
@@ -276,7 +276,7 @@ describe("the step that emits the matrix actually RUNS", () => {
     // for strictly more work. Both shards would be cut at the cap and the
     // required check fails closed behind them.
     const script = stepScript("Select browser groups");
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-ci-step-"));
+    const dir = makeTmpDir("hone-ci-step-");
     const outFile = path.join(dir, "github_output");
     try {
       writeFileSync(outFile, "");
@@ -318,7 +318,7 @@ describe("the step that emits the matrix actually RUNS", () => {
     // script everything it resolves relative to cwd and touches nothing shared.
     // Node resolves symlinks, so `browser-groups.mjs` still loads its own
     // imports from the real `scripts/` directory.
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-ci-step-"));
+    const dir = makeTmpDir("hone-ci-step-");
     const outFile = path.join(dir, "github_output");
 
     try {
@@ -383,7 +383,7 @@ describe("the step that emits the matrix actually RUNS", () => {
       return Function(`return (${js})`)() as boolean;
     };
     const outputsFor = (files: string[]) => {
-      const dir = mkdtempSync(path.join(tmpdir(), "hone-ci-step-"));
+      const dir = makeTmpDir("hone-ci-step-");
       const outFile = path.join(dir, "github_output");
       try {
         writeFileSync(outFile, "");

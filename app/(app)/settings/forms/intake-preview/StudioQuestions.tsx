@@ -3,6 +3,12 @@
 import { useState, useTransition } from "react";
 import { MAX_PROMPT_LENGTH, MAX_STUDIO_QUESTIONS, type StudioQuestion } from "@/lib/intake/studio-questions";
 import { saveStudioQuestions } from "./actions";
+import { moveQuestion } from "./move";
+
+const MOVES = [
+  { offset: -1, label: "up", glyph: "\u2191" },
+  { offset: 1, label: "down", glyph: "\u2193" },
+] as const;
 
 export function StudioQuestions({ initial, version }: { initial: StudioQuestion[]; version: string | null }) {
   const [questions, setQuestions] = useState(initial);
@@ -40,9 +46,8 @@ export function StudioQuestions({ initial, version }: { initial: StudioQuestion[
     <form onSubmit={event => { event.preventDefault(); save(); }} className="rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4">
         <legend className="mb-1 font-medium">Studio questions</legend>
-        <p className="text-sm leading-relaxed text-neutral-500">
-          Add up to {MAX_STUDIO_QUESTIONS} questions to Treatment goals and history. Changes apply to new intakes only.
-          Existing links, medical questions and signed forms stay the same.
+        <p data-testid="studio-questions-help" className="text-sm leading-relaxed text-neutral-500">
+          Added to Treatment goals and history. Sent intakes keep their wording.
         </p>
         {questions.map((q, i) => (
           <div key={q.key} className="flex flex-col gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
@@ -63,7 +68,17 @@ export function StudioQuestions({ initial, version }: { initial: StudioQuestion[
                 <input className="size-4 accent-neutral-900" type="checkbox" checked={q.required} onChange={e => update(q.key, { required: e.target.checked })} />
                 Required
               </label>
-              <button className="ml-auto min-h-11 underline underline-offset-4" type="button" aria-label={`Remove question ${i + 1}`}
+              <div className="ml-auto flex items-center gap-1">
+                {MOVES.map(move => (
+                  <button key={move.label} type="button" aria-label={`Move question ${i + 1} ${move.label}`} title={`Move ${move.label}`}
+                    disabled={i + move.offset < 0 || i + move.offset >= questions.length}
+                    onClick={() => edit(moveQuestion(questions, i, move.offset))}
+                    className="size-11 rounded-md border border-line-strong hover:bg-surface-sunken active:scale-[0.97] transition-transform duration-150 ease-out disabled:opacity-40">
+                    {move.glyph}
+                  </button>
+                ))}
+              </div>
+              <button className="min-h-11 underline underline-offset-4" type="button" aria-label={`Remove question ${i + 1}`}
                 onClick={() => edit(questions.filter(item => item.key !== q.key))}>Remove</button>
             </div>
           </div>

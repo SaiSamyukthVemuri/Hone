@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 vi.setConfig({ testTimeout: 60_000 });
 const ROOT = path.resolve(__dirname, "../..");
 const CI_YML = readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
@@ -38,7 +38,7 @@ function write(dir: string, file: string, text: string) {
   writeFileSync(path.join(dir, file), text);
 }
 function repoWithMerge() {
-  const dir = mkdtempSync(path.join(tmpdir(), "hone-push-diff-"));
+  const dir = makeTmpDir("hone-push-diff-");
   dirs.push(dir);
   git(dir, "init", "-q", "-b", "prod");
   write(dir, "docs/03_SECURITY_AND_PRIVACY.md", "line 1\nline 2\nline 3\nline 4\nline 5\n");
@@ -131,7 +131,7 @@ describe("push: a production merge lists what it SHIPPED", () => {
     });
   }
   it("a NEW-BRANCH push of several commits (app code first, docs-only tip) runs the FULL matrix (Codex P2 4305052075)", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-push-diff-newbranch-"));
+    const dir = makeTmpDir("hone-push-diff-newbranch-");
     dirs.push(dir);
     git(dir, "init", "-q", "-b", "feature");
     write(dir, "README.md", "x\n");
@@ -160,7 +160,7 @@ describe("push: a production merge lists what it SHIPPED", () => {
     expect(classify(dir).full_matrix_required).toBe("true");
   });
   it("a root commit (no parent) yields an EMPTY list, which the classifier fails SAFE to the full matrix", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-push-diff-root-"));
+    const dir = makeTmpDir("hone-push-diff-root-");
     dirs.push(dir);
     git(dir, "init", "-q", "-b", "prod");
     write(dir, "README.md", "x\n");
@@ -184,7 +184,7 @@ describe("push: a production merge lists what it SHIPPED", () => {
       }
     })();
     it.skipIf(!reachable)(`REAL production merge ${m.pr} (${m.sha.slice(0, 8)}): old = docs-only, new = application (validate runs)`, () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "hone-push-diff-real-"));
+      const dir = makeTmpDir("hone-push-diff-real-");
       dirs.push(dir);
       const gitDir = execFileSync("git", ["rev-parse", "--absolute-git-dir"], { cwd: ROOT, encoding: "utf8" }).trim();
       const before = execFileSync("git", ["rev-parse", `${m.sha}^1`], { cwd: ROOT, encoding: "utf8" }).trim();
