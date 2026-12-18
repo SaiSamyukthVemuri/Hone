@@ -269,6 +269,26 @@ describe("editAppointmentAction", () => {
     const [, args] = editCalls()[0] as unknown as [string, Record<string, unknown>];
     expect(args.p_new_starts_at).toBe("2027-11-07T06:30:00.000Z");
   });
+  it("saves a notes edit that keeps an existing null service", async () => {
+    state.apptServiceId = null;
+    state.rpcResult = edited(["notes"]);
+    const r = await editAppointmentAction({
+      ...input,
+      expected: { ...input.expected, serviceId: null },
+      serviceId: null,
+      durationMinutes: 15,
+      notesChanged: true,
+      notes: "Studio note",
+    });
+    expect(r).toMatchObject({ ok: true });
+    const [, args] = editCalls()[0] as unknown as [string, Record<string, unknown>];
+    expect(args.p_new_service_id).toBeNull();
+  });
+  it("refuses clearing a service the appointment has", async () => {
+    const r = await editAppointmentAction({ ...input, serviceId: null, durationMinutes: 15 });
+    expect(r).toMatchObject({ ok: false, code: "invalid" });
+    expect(editCalls()).toHaveLength(0);
+  });
   it("rejects a malformed request without reading anything", async () => {
     expect(await editAppointmentAction({ ...input, appointmentId: "nope" })).toMatchObject({ ok: false, code: "invalid" });
     expect(adminRpc).not.toHaveBeenCalled();

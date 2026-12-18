@@ -5,6 +5,7 @@ import {
   editNotificationPlan,
   editRefusal,
   editSameDayCheckNeeded,
+  editServiceReady,
   editStartInstant,
 } from "@/lib/appointments/edit-appointment";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
@@ -158,5 +159,20 @@ describe("editStartInstant", () => {
     expect(editStartInstant(SECOND_0130, "2027-11-07", "03:00", TZ).toISOString()).toBe(
       utcInstantFromLocal("2027-11-07", "03:00", TZ).toISOString(),
     );
+  });
+});
+
+describe("editServiceReady", () => {
+  it("lets an appointment with no service keep none while its length is unchanged", () => {
+    expect(editServiceReady({ originalServiceId: null, serviceId: "", originalDuration: 30, duration: 30 })).toBe(true);
+  });
+  it("asks for a service before the length of a service-less appointment changes", () => {
+    expect(editServiceReady({ originalServiceId: null, serviceId: "", originalDuration: 30, duration: 45 })).toBe(false);
+  });
+  it("never lets a service be cleared", () => {
+    expect(editServiceReady({ originalServiceId: "svc-15", serviceId: "", originalDuration: 15, duration: 15 })).toBe(false);
+  });
+  it("accepts any chosen service", () => {
+    expect(editServiceReady({ originalServiceId: null, serviceId: "svc-15", originalDuration: 30, duration: 15 })).toBe(true);
   });
 });
