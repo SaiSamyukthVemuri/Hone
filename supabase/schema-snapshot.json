@@ -3,7 +3,7 @@
   "migrations": {
     "count": 335,
     "last": "0555_invitation_expiry_final.sql",
-    "sha256": "3c7812ccfeab24dbab263d5327a81a5598b8f978a242905dc835ffa7726ea874"
+    "sha256": "2e318bdbce48260aa23a05b01b1222a4f0c4a2c75bcd5853d2cb758d6162eb0e"
   },
   "public": {
     "tables": [

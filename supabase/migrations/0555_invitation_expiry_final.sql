@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships
 -- 0555 (HON-300). An expired team invitation stays expired, and the solo-downgrade impact lists only the invitations it counts.
 -- ORDER: apply after 0447 (invitation expiry) and 0481 (seat counts skip expired invitations); before #2185 and #2186 merge.
 -- Since 0481 an invitation past expires_at holds no seat, but the 0388 and 0390 seat triggers run only when status, role or
