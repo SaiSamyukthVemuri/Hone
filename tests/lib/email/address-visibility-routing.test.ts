@@ -29,6 +29,10 @@ import {
   sendBookingConfirmationToClient,
 } from "@/lib/email/send-appointment";
 import type { Studio } from "@/lib/types/database";
+vi.mock("@/lib/email/render/published-snapshot", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/email/render/published-snapshot")>();
+  return { ...real, readPublishedSnapshot: async () => real.INACTIVE_SNAPSHOT };
+});
 const ADDRESS = "100 Synthetic Avenue, Suite 2, Toronto ON";
 const START = new Date("2031-03-04T20:45:00Z");
 const END = new Date("2031-03-04T21:45:00Z");

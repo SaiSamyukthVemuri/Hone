@@ -64,7 +64,7 @@ export default async function EmailTemplatesPage({ searchParams }: { searchParam
         brandingHasDraft={branding.hasDraft}
         initialBranding={branding.branding}
         logoUrl={logoPublicUrl(branding.logoPath)}
-        studio={{ name: studio.name, timezone: studio.timezone, address: appointmentEmailAddress(studio), contactEmail: studioClientContactEmail(studio) }}
+        studio={{ name: studio.name, timezone: studio.timezone, address: appointmentEmailAddress(studio), contactEmail: studioClientContactEmail(studio), treatmentTime: studio.show_treatment_time_to_clients === true }}
         assetOrigin={origin.startsWith("https://") ? origin : null}
         testRecipients={mode.kind === "off" ? [] : mode.recipients.map(maskRecipient)}
         qaSamples={qaSamplesEnabled(origin, process.env)}

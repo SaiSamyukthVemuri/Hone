@@ -552,7 +552,7 @@ export function TemplateEditor(props: {
                   {!s.hidden && (s.kind === "formsOutstanding" || s.kind === "portal" || s.kind === "bookAgain" || (s.kind === "actionButton" && s.action !== "claimOpening")) && (
                     <InlineField label="Button text" value={s.label} allowed={allowed} onChange={(label) => editSection(s.id, { label })} />
                   )}
-                  {s.kind === "policy" && <p className="text-xs text-fg-muted">Your change deadline and any fee are added automatically from your cancellation settings.</p>}
+                  {s.kind === "policy" && <p className="text-xs text-fg-muted">This section appears only when the client can change the booking online.</p>}
                   {s.kind === "preparation" && <p className="text-xs text-fg-muted">Shows the preparation notes for the booked service, when it has some.</p>}
                   {(s.kind === "notice" || s.kind === "expiry") && <p className="text-xs text-fg-muted">This wording is set by Hone so it stays accurate.</p>}
                   {s.kind === "actionButton" && s.action === "claimOpening" && <p className="text-xs text-fg-muted">Set by Hone. Each client gets their own link. It works once and stops working when the invitation expires.</p>}

@@ -77,3 +77,10 @@ export async function loadCommunicationNameForAppointment(
     timeoutMs,
   );
 }
+
+export type EmailRecipient = { clientId: string; storedName: string; nameReader: unknown };
+
+export async function recipientCommunicationName(studioId: string, recipient: EmailRecipient | undefined): Promise<string | null> {
+  if (!recipient) return null;
+  return loadCommunicationName(recipient.nameReader, studioId, recipient.clientId, recipient.storedName);
+}
