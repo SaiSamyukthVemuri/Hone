@@ -159,3 +159,43 @@ describe("0518 exclusion keeps history", () => {
     expect(r.rows).toHaveLength(0);
   });
 });
+
+describe("0518 used-up attribution has one writer", () => {
+  it("a member's direct UPDATE of the used-up columns is refused and changes nothing", async () => {
+    const lot = await seedLot(a, "SYN-UU-DIRECT-1");
+    const colleague = await seedMember(a, "usedup-direct");
+    await expect(
+      asUser(a.userId, (q) => q(
+        `update public.record_keeping_sterile_items set used_up_on = '2020-01-01', used_up_by_practitioner_id = $2 where id = $1`,
+        [lot, colleague.practitionerId],
+      )),
+    ).rejects.toThrow(/used_up/);
+    expect(await lotRow(lot)).toEqual({ used_up_on: null, used_up_by_practitioner_id: null });
+  });
+
+  it("a member cannot clear or re-attribute a mark directly either", async () => {
+    const lot = await seedLot(a, "SYN-UU-DIRECT-2");
+    await setUsedUp(a.userId, a, lot, true);
+    const before = await lotRow(lot);
+    await expect(asUser(a.userId, (q) => q(`update public.record_keeping_sterile_items set used_up_on = null, used_up_by_practitioner_id = null where id = $1`, [lot]))).rejects.toThrow(/used_up/);
+    expect(await lotRow(lot)).toEqual(before);
+  });
+
+  it("a member's direct INSERT cannot arrive already marked", async () => {
+    await expect(
+      asUser(a.userId, (q) => q(
+        `insert into public.record_keeping_sterile_items (id, studio_id, date_purchased, item_description, lot_number, probe_key, expiry_date, used_up_on, used_up_by_practitioner_id)
+         values ($1, $2, current_date, 'Synthetic probe box', 'SYN-UU-DIRECT-3', $3, '2099-01-01', '2020-01-01', $4)`,
+        [randomUUID(), a.studioId, F3, a.practitionerId],
+      )),
+    ).rejects.toThrow(/used_up/);
+  });
+
+  it("ordinary edits to the lot's other fields still work, marked or not", async () => {
+    const lot = await seedLot(a, "SYN-UU-DIRECT-4");
+    await setUsedUp(a.userId, a, lot, true);
+    await asUser(a.userId, (q) => q(`update public.record_keeping_sterile_items set notes = 'box opened' where id = $1`, [lot]));
+    const r = await adminQuery(`select notes, used_up_on is not null as marked from public.record_keeping_sterile_items where id = $1`, [lot]);
+    expect(r.rows[0]).toEqual({ notes: "box opened", marked: true });
+  });
+});
