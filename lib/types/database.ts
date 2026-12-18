@@ -31,6 +31,7 @@ export type Studio = {
   google_calendar_two_way_updates_enabled?: boolean;
   practitioner_capacity_enabled?: boolean;
   practitioner_capacity_booking_enabled?: boolean;
+  practitioner_hours_enabled?: boolean;
   onboarding_v2_enabled?: boolean;
   new_client_admission_mode?: string;
   new_client_admission_mode_set_at?: string | null;

@@ -11,6 +11,7 @@ import {
   getScopedRecurringBreakRulesSafe,
 } from "@/lib/booking/scoped-unavailability";
 import { addDays, resolveTimeFormat, todayInTz } from "@/lib/booking/tz";
+import { practitionerHoursOn, savedPersonalHoursExist } from "@/lib/booking/practitioner-hours";
 import { PractitionerWeekEditor } from "../availability/PractitionerWeekEditor";
 import { RecurringBreaksSection } from "../availability/RecurringBreaksSection";
 import type { ScopeDirectory } from "../availability/ScopeField";
@@ -25,23 +26,33 @@ export default async function MyAvailabilityPage() {
     </SettingsViewHeading>
   );
 
+  const capacityOn = studio.practitioner_capacity_enabled === true;
   const supabase = await createClient();
   const timeFormat = resolveTimeFormat(studio);
 
-  if (studio.practitioner_capacity_enabled !== true) {
-    const studioWeek = computeEffectiveWeek(await studioWideDefaults(supabase, studio.id), null);
+  if (!practitionerHoursOn(studio)) {
+    const [studioRows, savedKept] = await Promise.all([
+      studioWideDefaults(supabase, studio.id),
+      savedPersonalHoursExist(supabase, studio.id, practitioner.id, todayInTz(studio.timezone)),
+    ]);
+    const studioWeek = computeEffectiveWeek(studioRows, null);
     return (
       <section className="flex flex-col gap-6">
         {heading}
         <p data-testid="shared-hours-notice" className="text-sm text-neutral-700 dark:text-neutral-300">
           Your studio uses one shared set of opening hours for everyone.
           {practitioner.role === "owner"
-            ? " Change them under Availability."
+            ? " Change them under Availability, where you can also turn on individual practitioner hours."
             : " The studio owner sets them."}
         </p>
         <StudioHours week={studioWeek} timeFormat={timeFormat}>
           These shared hours apply to everyone, you included.
         </StudioHours>
+        {savedKept && (
+          <p data-testid="saved-hours-kept" className="text-sm text-neutral-500">
+            Your saved hours are kept and return when individual hours are turned on.
+          </p>
+        )}
       </section>
     );
   }
@@ -82,6 +93,7 @@ export default async function MyAvailabilityPage() {
       <StudioHours week={computeEffectiveWeek(studioRows, null)} timeFormat={timeFormat}>
         Set by the studio owner. Days you have not customized use these hours.
       </StudioHours>
+      {capacityOn ? (
       <RecurringBreaksSection
         rules={recurringRules}
         timeFormat={timeFormat}
@@ -91,6 +103,11 @@ export default async function MyAvailabilityPage() {
         selectable={[{ id: practitioner.id, display_name: name }]}
         directory={directory}
       />
+      ) : (
+        <p data-testid="hours-only-blocks-note" className="text-sm text-neutral-500">
+          Repeating breaks and blocked time are set for the whole studio by the owner.
+        </p>
+      )}
     </section>
   );
 }
