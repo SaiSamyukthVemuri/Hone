@@ -1,0 +1,10 @@
+{
+  "pr": 2407,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0568_owner_only_notifications.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "0568 replaces 0560's practitioner_notifications read and mark-read policies, so it applies after 0560 and before this change ships; the bell already hides these types from non-owners, so applying it first changes nothing a member sees in the app.",
+  "release_receipt": "01-ops/2407-release-receipt.json"
+}
