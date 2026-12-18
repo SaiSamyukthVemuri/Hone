@@ -94,9 +94,9 @@ export type SenderApproval = "approved" | "pending" | "not_filed" | "needs_chang
 
 export type SenderTexting = "shared" | "none" | "paused";
 
-export function senderTexting(resolution: StudioSenderResolution, paused = false): SenderTexting {
+export function senderTexting(resolution: StudioSenderResolution, paused = false, sendsAllowed = true): SenderTexting {
   if (paused) return "paused";
-  return resolution.ok && resolution.source === "shared" ? "shared" : "none";
+  return sendsAllowed && resolution.ok && resolution.source === "shared" ? "shared" : "none";
 }
 
 export function senderApproval(
