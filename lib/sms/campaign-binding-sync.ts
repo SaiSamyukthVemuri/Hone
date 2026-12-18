@@ -117,11 +117,25 @@ export async function syncStudioCampaignBinding(args: {
     await alert(studioId, "sender_shape", null);
     return { result: "failed", reason: "state_read_failed" };
   }
+  const binding = (state.campaign_bindings as LiveBinding[]).find((b) => b.sender_id === sender.id);
+  const live = { id: sender.id, phone_number: sender.phone_number, messaging_service_sid: sender.messaging_service_sid };
   if (TOLL_FREE.test(sender.phone_number)) {
-    return syncTollfreeVerification({ admin, provider, studioId, sender: { id: sender.id, phone_number: sender.phone_number, status: sender.status }, registrations: state.registrations });
+    // Constraint: 0458 still accepts a verified A2P binding, so one written before toll-free verification must keep being refreshed.
+    const campaign = binding ? await syncCampaign({ admin, provider, studioId, sender: live, expectedCheckedAt: binding.checked_at ?? null }) : null;
+    const verification = await syncTollfreeVerification({ admin, provider, studioId, sender: { id: sender.id, phone_number: sender.phone_number, status: sender.status }, registrations: state.registrations });
+    return campaign && campaign.result !== "recorded" ? campaign : verification;
   }
-  const expectedCheckedAt = (state.campaign_bindings as LiveBinding[]).find((b) => b.sender_id === sender.id)?.checked_at ?? null;
+  return syncCampaign({ admin, provider, studioId, sender: live, expectedCheckedAt: binding?.checked_at ?? null });
+}
 
+async function syncCampaign(args: {
+  admin: SupabaseClient;
+  provider: CampaignStatusReader;
+  studioId: string;
+  sender: { id: string; phone_number: string; messaging_service_sid: string };
+  expectedCheckedAt: string | null;
+}): Promise<CampaignSyncOutcome> {
+  const { admin, provider, studioId, sender, expectedCheckedAt } = args;
   const read = await provider.readCampaignStatus({ messagingServiceSid: sender.messaging_service_sid });
   const mapped = read.ok ? mapCampaignStatus(read.campaign) : ({ ok: false } as const);
   if (!mapped.ok) {
