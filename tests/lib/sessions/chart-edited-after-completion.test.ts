@@ -5,9 +5,9 @@ const calls = vi.hoisted(() => [] as Array<[string, ...unknown[]]>);
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => {
     const b: Record<string, unknown> = {};
-    for (const m of ["from", "select", "eq", "gte", "limit"]) b[m] = (...args: unknown[]) => (calls.push([m, ...args]), b);
+    for (const m of ["select", "eq", "gte", "limit"]) b[m] = (...args: unknown[]) => (calls.push([m, ...args]), b);
     b.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: [{ id: "e1" }], error: null }).then(res);
-    return b;
+    return { from: (...args: unknown[]) => (calls.push(["from", ...args]), b) };
   }),
 }));
 

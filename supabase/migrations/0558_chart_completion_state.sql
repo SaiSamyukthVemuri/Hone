@@ -10,9 +10,11 @@
 -- editable. The first clinical edit after a completion is recorded once as an edited_after_completion event and the
 -- chart stays complete. A session's price, appointment link and treatment plan are operational, not clinical.
 --
--- Every completion, reopening and post-completion edit is one row in session_chart_events, which no role can
--- change or delete; rows go only with their session (a hard session delete cascades). Existing correction history
--- and audit tables are untouched.
+-- Every completion, reopening and post-completion edit is one row in session_chart_events, which no role can change
+-- or delete; rows go only with their session (a hard session delete cascades). Each row names, in completion_at, the
+-- completion it belongs to, and a unique index keeps one edit mark per completion even when edits run concurrently.
+-- Times are wall-clock (clock_timestamp), so an edit whose transaction began before a completion still sorts after
+-- it. Existing correction history and audit tables are untouched.
 --
 -- Sessions that exist when this is applied keep chart_completion_tracked = false (the column is added with a
 -- constant false default, which rewrites nothing, then the default becomes true), so older charts are never listed
@@ -34,9 +36,10 @@ create table public.session_chart_events (
   studio_id uuid not null,
   session_id uuid not null,
   kind text not null,
+  completion_at timestamptz not null,
   actor_practitioner_id uuid,
   reason text,
-  created_at timestamptz not null default now(),
+  created_at timestamptz not null default clock_timestamp(),
   constraint session_chart_events_session_fkey
     foreign key (studio_id, session_id) references public.sessions(studio_id, id) on delete cascade,
   constraint session_chart_events_kind_check
@@ -48,6 +51,9 @@ create table public.session_chart_events (
     )
 );
 create index session_chart_events_session_idx on public.session_chart_events (session_id, created_at);
+create unique index session_chart_events_one_edit_per_completion
+  on public.session_chart_events (session_id, completion_at)
+  where kind = 'edited_after_completion';
 
 alter table public.session_chart_events enable row level security;
 create policy "session_chart_events: members select"
@@ -129,7 +135,7 @@ begin
     select 1 from public.session_chart_events e
      where e.session_id = v_session
        and e.kind = 'edited_after_completion'
-       and e.created_at >= v_completed_at
+       and e.completion_at = v_completed_at
   ) then
     return null;
   end if;
@@ -140,8 +146,9 @@ begin
      and p.user_id = auth.uid()
      and p.active = true;
 
-  insert into public.session_chart_events (studio_id, session_id, kind, actor_practitioner_id)
-  values (v_studio, v_session, 'edited_after_completion', v_actor);
+  insert into public.session_chart_events (studio_id, session_id, kind, completion_at, actor_practitioner_id, created_at)
+  values (v_studio, v_session, 'edited_after_completion', v_completed_at, v_actor, clock_timestamp())
+  on conflict (session_id, completion_at) where kind = 'edited_after_completion' do nothing;
   return null;
 end;
 $$;
@@ -185,6 +192,7 @@ declare
   v_actor uuid;
   v_completed_at timestamptz;
   v_deleted_at timestamptz;
+  v_now timestamptz := clock_timestamp();
 begin
   v_studio_id := public.assert_session_studio_for_actor(p_session_id);
   v_actor := public.session_actor_practitioner(v_studio_id);
@@ -210,14 +218,14 @@ begin
   end if;
 
   update public.sessions s
-     set chart_completed_at = now(),
+     set chart_completed_at = v_now,
          chart_completed_by = v_actor
    where s.id = p_session_id
      and s.studio_id = v_studio_id;
 
-  insert into public.session_chart_events (studio_id, session_id, kind, actor_practitioner_id)
-  values (v_studio_id, p_session_id, 'completed', v_actor);
-  return now();
+  insert into public.session_chart_events (studio_id, session_id, kind, completion_at, actor_practitioner_id, created_at)
+  values (v_studio_id, p_session_id, 'completed', v_now, v_actor, v_now);
+  return v_now;
 end;
 $$;
 revoke execute on function public.complete_session_chart(uuid) from public;
@@ -264,8 +272,8 @@ begin
    where s.id = p_session_id
      and s.studio_id = v_studio_id;
 
-  insert into public.session_chart_events (studio_id, session_id, kind, actor_practitioner_id, reason)
-  values (v_studio_id, p_session_id, 'reopened', v_actor, v_reason);
+  insert into public.session_chart_events (studio_id, session_id, kind, completion_at, actor_practitioner_id, reason)
+  values (v_studio_id, p_session_id, 'reopened', v_completed_at, v_actor, v_reason);
 end;
 $$;
 revoke execute on function public.reopen_session_chart(uuid, text) from public;

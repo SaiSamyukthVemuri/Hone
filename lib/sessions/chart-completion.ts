@@ -10,7 +10,7 @@ export async function chartEditedAfterCompletion(sessionId: string, completedAt:
     .select("id")
     .eq("session_id", sessionId)
     .eq("kind", "edited_after_completion")
-    .gte("created_at", completedAt)
+    .eq("completion_at", completedAt)
     .limit(1);
   if (error) return false;
   return (data ?? []).length > 0;
