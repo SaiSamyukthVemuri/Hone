@@ -1,7 +1,7 @@
 import { PracticeSnapshot } from "@/app/(app)/dashboard/practice-snapshot";
 import { isReportingPeriod, type ReportingPeriod } from "@/lib/booking/reporting-period";
 import { getPracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
-import { loadStaffManagedClinicChecked } from "@/lib/dashboard/staff-managed";
+import { loadStaffManagedClinicChecked, STAFF_MANAGED_UNKNOWN } from "@/lib/dashboard/staff-managed";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
@@ -31,11 +31,24 @@ export default async function PracticeSnapshotPage({ searchParams }: { searchPar
     loadStaffManagedClinicChecked(supabase, studio.id),
   ]);
   return (
-    <PracticeSnapshot
-      metrics={metrics}
-      livemode={inferStripeLivemode()}
-      periodHref={periodHref}
-      staffManaged={staffManaged === true}
-    />
+    <div className="flex flex-col gap-4">
+      {staffManaged === STAFF_MANAGED_UNKNOWN && (
+        <p
+          role="status"
+          data-testid="staff-managed-unknown"
+          className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+        >
+          Could not read your client cancel and reschedule settings just now.
+          Figures below use the standard view and may include items (such as
+          late cancellations) that your settings would hide.
+        </p>
+      )}
+      <PracticeSnapshot
+        metrics={metrics}
+        livemode={inferStripeLivemode()}
+        periodHref={periodHref}
+        staffManaged={staffManaged === true}
+      />
+    </div>
   );
 }
