@@ -1,0 +1,10 @@
+{
+  "pr": 2397,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0560_practitioner_handover.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The appointment page's Hand over action calls hand_over_appointment and the owner's appointment page reads appointment_handovers, both added by 0560; apply 0560 before this application change ships (without it the action reports that handover isn't available yet and the log stays empty).",
+  "release_receipt": "01-ops/2397-release-receipt.json"
+}

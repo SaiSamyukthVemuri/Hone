@@ -3,6 +3,8 @@
 -- Sam adopted the permission on 22 Nov 2026: the practitioner assigned to a confirmed appointment may hand it over to a
 -- teammate without owner approval, and the owner is told.
 --
+-- ORDER: apply this BEFORE the application change ships
+--
 -- One command, hand_over_appointment, does the whole change in one transaction: it locks, checks, reassigns, writes the
 -- handover log row, the appointment_audit row and the owner's in-app notification. Any refusal or error writes none of
 -- them; if the log or the notification cannot be written, the reassignment rolls back with it.
