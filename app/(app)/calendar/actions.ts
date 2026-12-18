@@ -18,7 +18,7 @@ import {
   generateAppointmentToken,
   hashAppointmentToken,
 } from "@/lib/booking/appointment-token";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { ensureIntakeForClient, stampIntakeLinkEmailed } from "@/lib/intake/queries";
 import {
   buildTreatmentTimeLine,
   getTreatmentTimeContextForEmail,
@@ -739,6 +739,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
   const appointmentUrl = `${appOrigin}/calendar`;
 
   const emailWanted = Boolean(p.clientEmail && p.studio.send_confirmation_emails);
+  const fallback = p.studio.confirmation_email_fallback === true;
   const smsCanCarry = confirmationSmsWillPass(p.studio, {
     phone: p.clientPhone,
     sms_consent_at: p.clientSmsConsentAt ?? null,
@@ -750,7 +751,8 @@ async function dispatchBookingEmails(p: DispatchParams) {
           studioId: p.studio.id,
           clientId: p.appointment.client_id,
           appOrigin,
-          emailed: emailWanted,
+          // Constraint: in fallback mode the email may not go; it marks the link emailed only once it has.
+          emailed: emailWanted && !fallback,
         })
       : null;
   const { createAdminClient } = await import("@/lib/supabase/admin-server");
@@ -782,6 +784,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
       appBaseUrl: appOrigin,
     });
     await recordEmailAttempt(admin, p.appointment.id, "confirmation", result.ok);
+    if (result.ok && fallback && intake) await stampIntakeLinkEmailed(admin, intake.id);
     if (!result.ok) {
       logEmailFailure({
         appointmentId: p.appointment.id,
@@ -807,7 +810,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
     intakeUrl: intake?.url ?? null,
     manageUrl,
   });
-  await deliverConfirmation({ fallback: p.studio.confirmation_email_fallback === true, sendEmail, sendSms });
+  await deliverConfirmation({ fallback, sendEmail, sendSms });
 
   if (p.studio.notify_practitioner_on_new_booking === false) {
     return;
