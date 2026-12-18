@@ -81,16 +81,16 @@ test.afterAll(async () => {
 // is held ANY other worker's page fails. The lane runs @exclusive specs in their own single-worker pass after the
 // parallel one (tests/ci pins that); never run this file beside other specs on a shared stack.
 test.describe("DAT-002: a failed read is refused, never shown as 0 or empty", { tag: "@exclusive" }, () => {
-  test("dashboard: a failed practice-metrics read shows the refusal, not a zero snapshot", async ({ page }) => {
+  test("practice snapshot: a failed practice-metrics read shows the refusal, not a zero snapshot", async ({ page }) => {
     await loginAsOwner(page, seed);
 
     // Control: healthy, the snapshot renders.
-    await page.goto("/dashboard");
+    await page.goto("/financials/snapshot");
     await expect(page.getByRole("heading", { name: "Practice snapshot" })).toBeVisible({ timeout: 30_000 });
     await expect(boundary(page)).toHaveCount(0);
 
     await withSelectRevoked("payment_charge_attempts", async () => {
-      await page.goto("/dashboard");
+      await page.goto("/financials/snapshot");
       await expect(boundary(page)).toBeVisible({ timeout: 30_000 });
       await expect(boundary(page).getByRole("heading", { name: "Something went wrong", level: 1 })).toBeVisible();
       await expect(boundary(page)).toContainText("Hone could not finish loading this page.");

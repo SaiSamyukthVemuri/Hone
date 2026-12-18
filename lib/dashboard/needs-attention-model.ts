@@ -51,6 +51,7 @@ export type AttentionItem = {
   actionLabel: string;
   stamp?: string | null;
   balance?: UnpaidAttention["balance"];
+  checkoutAppointmentId?: string;
 };
 
 export type AttentionClient = {
@@ -320,8 +321,9 @@ export function buildNeedsAttention(input: {
       label: "Appointment finished, payment outstanding",
       detail: null,
       href: `/calendar/${u.appointmentId}`,
-      actionLabel: "Open appointment",
+      actionLabel: "Collect",
       balance: u.balance,
+      checkoutAppointmentId: u.appointmentId,
     });
   }
   const rank = (c: AttentionClient) =>

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
+import { CheckoutButton } from "@/components/checkout-button";
 import { useRouter } from "next/navigation";
 import type {
   AttentionClient,
@@ -117,9 +118,13 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
               )}
             </div>
             <span className="flex flex-wrap items-center gap-2">
-              <PendingLink href={item.href} className={ACTION_CLASS}>
-                {item.actionLabel}
-              </PendingLink>
+              {item.checkoutAppointmentId ? (
+                <CheckoutButton appointmentId={item.checkoutAppointmentId} status="completed" label={item.actionLabel} className={ACTION_CLASS} />
+              ) : (
+                <PendingLink href={item.href} className={ACTION_CLASS}>
+                  {item.actionLabel}
+                </PendingLink>
+              )}
               <DismissButton api={api} identity={itemIdentity(item)} what={`${card.clientName}, ${item.label}`} />
             </span>
           </li>

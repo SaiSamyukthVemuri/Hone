@@ -15,7 +15,7 @@ describe("Practice snapshot moves to Business", () => {
     expect(existsSync(PAGE)).toBe(true);
     const src = readFileSync(PAGE, "utf8");
     expect(src).toMatch(/<PracticeSnapshot\b/);
-    expect(src).toMatch(/OwnerOnlyNotice/);
+    expect(src).toMatch(/practitioner\.role !== "owner"/);
   });
 
   it("the dashboard no longer renders the snapshot, and keeps the Practice capacity link", () => {
