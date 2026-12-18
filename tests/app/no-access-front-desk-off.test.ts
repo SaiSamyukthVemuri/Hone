@@ -139,7 +139,7 @@ describe("an active receptionist refused for want of a seat (no_seat)", () => {
     S.rows = [row("s1", true)];
     S.switchOn = ["s1"];
     const html = await render("front-desk-off");
-    expect(html).toMatch(new RegExp(`>${NO_SEAT.replace(/[.]/g, "\\.")}<`));
+    expect(html).toMatch(new RegExp(`>${NO_SEAT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}<`));
     expect(html).not.toContain(OFF);
     expect(html).not.toContain(GENERIC);
     expect(html).not.toMatch(BACK);

@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships
 -- ===========================================================================
 -- 0420: FRONT DESK ON OR OFF FOR ONE STUDIO, WITH ITS SEAT LIMIT (Hone Admin -> Studios -> [Studio] -> Front Desk)
 -- ===========================================================================

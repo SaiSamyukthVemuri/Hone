@@ -2,5 +2,7 @@
   "pr": 1988,
   "runtime": true,
   "migrations": ["supabase/migrations/0390_front_desk_rollout_and_seats.sql", "supabase/migrations/0405_front_desk_seat_grant_idempotency.sql", "supabase/migrations/0420_front_desk_studio_control.sql", "supabase/migrations/0422_receptionist_mask_appointment_contact.sql"],
-  "release_receipt": "01-ops/1988-release-receipt.json"
+  "release_receipt": "01-ops/1988-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The admin Front Desk controls call admin_set_studio_front_desk (0420) and admin_grant_front_desk_seats (0405), which only those migrations create, so they apply before the application ships; 0422 only narrows an existing command and applies with them."
 }

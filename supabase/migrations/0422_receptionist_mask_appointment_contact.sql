@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships
 -- Keep appointment contact hints masked at the receptionist RPC boundary.
 begin;
 set local lock_timeout = '5s';

@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships
 -- ===========================================================================
 -- 0405: A FRONT DESK SEAT GRANT IS IDEMPOTENT ON AN EXACT OPERATION KEY (#1820 review, HON-44 / HON-88)
 -- ===========================================================================
