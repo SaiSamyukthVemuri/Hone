@@ -249,6 +249,36 @@ describe("published templates carry the real facts of each path", () => {
     expect(last().text).not.toContain("Hello Jordan");
   });
 
+  function fernReader() {
+    const q: Record<string, unknown> = {};
+    q.select = () => q;
+    q.eq = () => q;
+    q.maybeSingle = async () => ({ data: { id: "client-1", studio_id: STUDIO_ID, name: "Jordan Sample", preferred_name: "Fern" }, error: null });
+    return { from: () => q };
+  }
+  const recipient = () => ({ clientId: "client-1", storedName: "Jordan Sample", nameReader: fernReader() });
+
+  it("a published intake request greets the client by their preferred name", async () => {
+    publishWith("intake_request", "Hello ", ["client.firstName"]);
+    await appt.sendIntakeUpdateRequestToClient({ studioId: STUDIO_ID, clientEmail: "client@harness.local", studioName: "Sample Studio", studioContact: sendStudioContact(studio), intakeUrl: INTAKE, intakeId: "33333333-3333-4333-8333-333333333333", recipient: recipient() });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain("Hello Fern");
+  });
+
+  it("a published intake reminder greets the client by their preferred name", async () => {
+    publishWith("intake_reminder", "Hello ", ["client.firstName"]);
+    await appt.sendIntakeReminderToClient({ studioId: STUDIO_ID, kind: "24h", clientEmail: "client@harness.local", studioName: "Sample Studio", studioContact: sendStudioContact(studio), startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery", timezone: "America/Toronto", intakeUrl: INTAKE, appointmentId: APPT_ID, recipient: recipient() });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain("Hello Fern");
+  });
+
+  it("a published portal message greets the client by their preferred name", async () => {
+    publishWith("portal_message", "Hello ", ["client.firstName"]);
+    const email = await portalMessageEmail({ id: STUDIO_ID, name: "Sample Studio", timezone: "America/Toronto" }, PORTAL, undefined, recipient());
+    expect(email.subject.startsWith("Owner wording")).toBe(true);
+    expect(email.text).toContain("Hello Fern");
+  });
+
   it("a missed-appointment email can name the appointment it is about", async () => {
     publishWith("appointment_missed", "You missed: ", ["appointment.service"]);
     await appt.sendNoShowFollowupToClient({ clientName: "Jordan Sample", clientEmail: "client@harness.local", studio, rebookUrl: `${ORIGIN}/book/sample-studio`, appointmentId: APPT_ID, appointment: { startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery" } });

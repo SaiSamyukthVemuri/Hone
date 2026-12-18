@@ -66,3 +66,27 @@ describe("operation reminders send the studio's published wording", () => {
     expect(read).toBeLessThan(body.indexOf("adapter.freeze("));
   });
 });
+
+describe("an operation intake reminder and the client's name", () => {
+  it("greets the client by the name the operation loaded with the appointment", async () => {
+    const { parseEmailOperationRender } = await import("@/lib/email/operation-state");
+    const { buildAppointmentEmailOperationPayload } = await import("@/lib/email/send-appointment");
+    const content: TemplateContent = TEMPLATES.intake_reminder.defaultContent();
+    const [hero, ...rest] = content.sections;
+    content.sections = [hero!, { id: "hi", kind: "text", title: [], body: [{ type: "paragraph", children: [{ type: "text", text: "Hello " }, { type: "field", key: "client.firstName" }] }] } as never, ...rest];
+    const contact = { address: null, address_visibility: "both", owner_email: studio.owner_email, postcare_contact_email: null };
+    const payload = buildAppointmentEmailOperationPayload(parseEmailOperationRender(intakeOnly)!, "reminder_24h", "appointment", "both", undefined, true, false, {
+      read: { ok: true, snapshot: { activated: true, version: 3, content, override: null, branding: null, logoUrl: null } }, now: NOW, studioContact: contact,
+      appointment: { startsAt: new Date("2026-10-23T12:00:00.000Z"), endsAt: new Date("2026-10-23T13:00:00.000Z"), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: null },
+      clientName: "Fern",
+    });
+    expect(payload!.text).toContain("Hello Fern");
+  });
+
+  it("the operation reads the client's name and preferred name with the intake appointment", () => {
+    const src = readFileSync("lib/email/send-appointment.ts", "utf8");
+    const loader = src.slice(src.indexOf("async function loadOperationIntakeAppointment"));
+    expect(loader.slice(0, loader.indexOf("\n}\n"))).toMatch(/client:clients\(name, preferred_name\)/);
+  });
+});
+
