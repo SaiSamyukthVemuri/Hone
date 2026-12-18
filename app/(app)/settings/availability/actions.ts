@@ -23,6 +23,7 @@ import {
   scheduleEditorAllowed,
 } from "@/lib/booking/schedule-editor";
 import { findPractitionerAvailabilityConflicts } from "@/lib/booking/availability-conflicts";
+import { practitionerHoursOn } from "@/lib/booking/practitioner-hours";
 
 export type BlockActionResult =
   | { ok: true }
@@ -390,7 +391,7 @@ async function resolveScopeTarget(
   practitionerIdRaw: string,
 ): Promise<{ ok: true; practitionerId: string | null } | { ok: false; error: string }> {
   if (!practitionerIdRaw) return { ok: true, practitionerId: null };
-  if (studio.practitioner_capacity_enabled !== true) {
+  if (!practitionerHoursOn(studio)) {
     return {
       ok: false,
       error: "Per-practitioner schedules are not enabled for this studio.",
@@ -1270,6 +1271,34 @@ export async function deleteRecurringBreakRuleAction(
     if (isScheduleEditorRefusal(error)) return { ok: false, error: SELF_ONLY_AVAILABILITY_MESSAGE };
     logAvailabilityDbError("delete_recurring", "rpc", dbErrorCode(error));
     return { ok: false, error: "Could not delete this recurring break. Please try again." };
+  }
+  revalidateAvailabilityViews();
+  return { ok: true };
+}
+
+export async function setPractitionerHoursEnabledAction(
+  formData: FormData,
+): Promise<AvailabilityActionResult> {
+  const gate = await ownerOrFailure();
+  if (!gate.ok) return gate;
+  const raw = trimmed(formData.get("enabled"));
+  if (raw !== "true" && raw !== "false") {
+    return { ok: false, error: "Reload the page and try again." };
+  }
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc("set_practitioner_hours_enabled", {
+    p_studio_id: gate.studioId,
+    p_actor_practitioner_id: gate.practitionerId,
+    p_enabled: raw === "true",
+  });
+  if (error || data !== "ok") {
+    if (error) logAvailabilityDbError("set_practitioner_hours", "rpc", dbErrorCode(error));
+    return {
+      ok: false,
+      error: data === "not_authorized"
+        ? "Only the studio owner can change availability."
+        : "Could not change this setting. Try again.",
+    };
   }
   revalidateAvailabilityViews();
   return { ok: true };

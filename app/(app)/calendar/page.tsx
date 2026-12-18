@@ -1,3 +1,4 @@
+import { practitionerHoursOn } from "@/lib/booking/practitioner-hours";
 import {
   getClientsForStudio,
   getPractitionersForStudio,
@@ -235,8 +236,8 @@ export default async function CalendarPage({
 
   const availabilityForDate = (date: string, dayOfWeek: number) => resolveCalendarDayAvailability({
     date, dayOfWeek, defaults: availabilityDefaults, overrides: availabilityOverrides,
-    capacityEnabled: studio.practitioner_capacity_enabled === true,
-    activePractitionerIds: (studio.practitioner_capacity_enabled === true ? activePractitioners : []).map((p) => p.id),
+    capacityEnabled: practitionerHoursOn(studio),
+    activePractitionerIds: (practitionerHoursOn(studio) ? activePractitioners : []).map((p) => p.id),
   });
   function isClosedDate(date: string, dow: number): boolean {
     return availabilityForDate(date, dow).closedDay;
@@ -586,8 +587,8 @@ async function renderMonthView(opts: {
     const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
     return resolveCalendarDayAvailability({
       date: dateStr, dayOfWeek: dow, defaults: availabilityDefaults, overrides: availabilityOverrides,
-      capacityEnabled: studio.practitioner_capacity_enabled === true,
-      activePractitionerIds: (studio.practitioner_capacity_enabled === true ? activePractitioners : []).map((p) => p.id),
+      capacityEnabled: practitionerHoursOn(studio),
+      activePractitionerIds: (practitionerHoursOn(studio) ? activePractitioners : []).map((p) => p.id),
     });
   };
   function isClosedDate(dateStr: string): boolean {
@@ -770,6 +771,7 @@ async function renderTeamDayView(opts: {
     defaults: availabilityDefaults,
     overrides: availabilityOverrides,
     capacityEnabled,
+    hoursEnabled: practitionerHoursOn(studio),
   });
 
   const blockout = blockouts.find((b) => b.starts_on <= date && date <= b.ends_on) ?? null;

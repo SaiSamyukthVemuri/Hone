@@ -54,8 +54,10 @@ export function buildTeamDay(args: {
   defaults: ReadonlyArray<ScopedDefault>;
   overrides: ReadonlyArray<ScopedOverride>;
   capacityEnabled: boolean;
+  hoursEnabled?: boolean;
 }): TeamDay {
   const { date, dayOfWeek, tz } = args;
+  const hoursOn = args.hoursEnabled ?? args.capacityEnabled;
   const onDate = (iso: string) => localDateString(new Date(iso), tz) === date;
   const appts = args.appointments.filter((a) => a.status !== "cancelled" && onDate(a.starts_at));
   const timedBlocks = liveScopedRows(args.capacityEnabled, args.timedBlocks).filter((b) => onDate(b.starts_at));
@@ -74,10 +76,12 @@ export function buildTeamDay(args: {
   ): TeamDayColumn => {
     const palette = resolvePractitionerColor(color);
     const window = active && id != null
-      ? resolvePractitionerDayAvailability({ date, dayOfWeek, defaults: args.defaults, overrides: args.overrides, practitionerId: id, capacityEnabled: args.capacityEnabled })
+      ? resolvePractitionerDayAvailability({ date, dayOfWeek, defaults: args.defaults, overrides: args.overrides, practitionerId: id, capacityEnabled: hoursOn })
       : { availability: null, closedDay: false };
     const hours = active && id != null
-      ? resolvePractitionerOwnHours({ date, dayOfWeek, defaults: args.defaults, overrides: args.overrides, practitionerId: id })
+      ? hoursOn
+        ? resolvePractitionerOwnHours({ date, dayOfWeek, defaults: args.defaults, overrides: args.overrides, practitionerId: id })
+        : { window: window.availability, source: "studio" as const }
       : { window: null, source: "studio" as const };
     const sameWindow = (a: typeof hours.window, b: typeof window.availability) =>
       a === null || b === null

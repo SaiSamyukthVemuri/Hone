@@ -214,6 +214,7 @@ export const BROWSER_GROUPS = {
       "practitioner-schedule-owner.spec.ts",
       "practitioner-schedule-studio-b.spec.ts",
       "my-availability.spec.ts",
+      "practitioner-hours-switch.spec.ts",
     ],
   },
   marketing: {

@@ -128,7 +128,7 @@ describe("team day page path", () => {
     expect(day).not.toContain("if (!capacityEnabled) redirect");
     expect(day).toContain("practitionerCapacityEnabled={capacityEnabled}");
     expect(day).toContain("blockScopeNamesFor(capacityEnabled, activePractitioners)");
-    expect(day).toMatch(/buildTeamDay\(\{[\s\S]*?capacityEnabled,\s*\}\);/);
+    expect(day).toMatch(/buildTeamDay\(\{[\s\S]*?capacityEnabled,\s*hoursEnabled: practitionerHoursOn\(studio\),\s*\}\);/);
   });
   it("returns appointment details to the same day", () => {
     expect(day).toContain('buildCalendarReturnParams({ view: "day", day: date })');

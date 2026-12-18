@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 const UP = readFileSync("supabase/migrations/0564_practitioner_self_availability.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0564_practitioner_self_availability.down.sql", "utf8");
 const ACTIONS = readFileSync("app/(app)/settings/availability/actions.ts", "utf8");
@@ -22,9 +21,6 @@ const REDEFINED = [
   "delete_availability_override_locked",
 ];
 describe("0564 is shaped like a sealed migration", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0564")).toBe(true);
-  });
   it("says it must be applied before the application change ships", () => {
     expect(UP).toMatch(/^-- ORDER: apply this BEFORE the application change ships$/m);
   });
