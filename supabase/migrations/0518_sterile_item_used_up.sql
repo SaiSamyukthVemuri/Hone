@@ -19,6 +19,12 @@
 -- member of the studio (the 0085 member update policy). The 0086 audit
 -- trigger is column-generic, so marking and undoing are audited with no change
 -- here. RLS is unchanged.
+--
+-- The command is the ONLY writer of the two used-up columns. The 0085 member
+-- update policy still lets a member edit a lot's other fields directly, so a
+-- trigger refuses any insert or update that sets or changes used_up_on or
+-- used_up_by_practitioner_id unless the transaction-local setting
+-- hone.sterile_used_up_item_id names that row, which only the command sets.
 begin;
 set local lock_timeout = '5s';
 
@@ -80,6 +86,7 @@ begin
     end if;
     select (now() at time zone s.timezone)::date into v_today
       from public.studios s where s.id = p_studio_id;
+    perform pg_catalog.set_config('hone.sterile_used_up_item_id', p_item_id::text, true);
     update public.record_keeping_sterile_items i
        set used_up_on = coalesce(v_today, current_date),
            used_up_by_practitioner_id = v_actor
@@ -92,6 +99,7 @@ begin
     return query select 'unchanged'::text, null::date;
     return;
   end if;
+  perform pg_catalog.set_config('hone.sterile_used_up_item_id', p_item_id::text, true);
   update public.record_keeping_sterile_items i
      set used_up_on = null,
          used_up_by_practitioner_id = null
@@ -106,5 +114,34 @@ revoke execute on function public.set_sterile_item_used_up(uuid, uuid, boolean) 
 revoke execute on function public.set_sterile_item_used_up(uuid, uuid, boolean) from anon;
 revoke execute on function public.set_sterile_item_used_up(uuid, uuid, boolean) from service_role;
 grant execute on function public.set_sterile_item_used_up(uuid, uuid, boolean) to authenticated;
+
+create or replace function public.guard_sterile_item_used_up_writer()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if tg_op = 'INSERT' then
+    if new.used_up_on is null and new.used_up_by_practitioner_id is null then
+      return new;
+    end if;
+  elsif new.used_up_on is not distinct from old.used_up_on
+    and new.used_up_by_practitioner_id is not distinct from old.used_up_by_practitioner_id then
+    return new;
+  end if;
+  if coalesce(pg_catalog.current_setting('hone.sterile_used_up_item_id', true), '') = new.id::text then
+    return new;
+  end if;
+  raise exception
+    'record_keeping_sterile_items: used_up_on and used_up_by_practitioner_id are written only by set_sterile_item_used_up'
+    using errcode = 'check_violation';
+end;
+$$;
+revoke all on function public.guard_sterile_item_used_up_writer() from public, anon, authenticated, service_role;
+
+drop trigger if exists rk_sterile_items_used_up_one_writer on public.record_keeping_sterile_items;
+create trigger rk_sterile_items_used_up_one_writer
+  before insert or update on public.record_keeping_sterile_items
+  for each row execute function public.guard_sterile_item_used_up_writer();
 
 commit;
