@@ -42,15 +42,18 @@ export async function loadOutstandingBalances(opts: {
 
   const seen = new Set<string>();
   const outcomes: FinishedVisitOutcome[] = [];
-  let cursor = nowIso;
+  let cursor: { endsAt: string; id: string } | null = null;
   let scanComplete = false;
   while (seen.size < limit) {
-    const { data, error } = await supabase
+    const base = supabase
       .from("appointments")
       .select(FINISHED_VISIT_SELECT)
       .eq("studio_id", opts.studioId)
-      .eq("status", "completed")
-      .lte("ends_at", cursor)
+      .eq("status", "completed");
+    const after = cursor
+      ? base.or(`ends_at.lt."${cursor.endsAt}",and(ends_at.eq."${cursor.endsAt}",id.lt."${cursor.id}")`)
+      : base.lte("ends_at", nowIso);
+    const { data, error } = await after
       .order("ends_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(OUTSTANDING_SCAN_BATCH);
@@ -69,7 +72,8 @@ export async function loadOutstandingBalances(opts: {
       scanComplete = seen.size < limit || rows.every((r) => seen.has(r.id));
       break;
     }
-    cursor = rows[rows.length - 1].ends_at;
+    const last = rows[rows.length - 1];
+    cursor = { endsAt: last.ends_at, id: last.id };
   }
 
   return { ok: true, ...groupOutstanding(outcomes), scanned: seen.size, scanComplete };
