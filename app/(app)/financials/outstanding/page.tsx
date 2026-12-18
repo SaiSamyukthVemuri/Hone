@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CheckoutButton } from "@/components/checkout-button";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { loadOutstandingBalances, pageOf, type OutstandingClient } from "@/lib/billing/outstanding-list";
 import { dashboardUnpaidEnabled } from "@/lib/dashboard/unpaid-gate";
@@ -97,9 +98,7 @@ function OutstandingBody({
                       <span>
                         Ended {fmtDate(v.endsAt, timezone)} · {money(v.outstandingCents, v.currency)} owed
                       </span>
-                      <Link href={`/calendar/${v.appointmentId}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2">
-                        Collect
-                      </Link>
+                      <CheckoutButton appointmentId={v.appointmentId} status="completed" label="Collect" variant="compact" />
                     </li>
                   ))}
                 </ul>

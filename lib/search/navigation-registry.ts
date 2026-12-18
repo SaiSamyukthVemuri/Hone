@@ -9,7 +9,7 @@ export type NavCategory =
 
 export type NavVisibility = "practitioner" | "owner";
 
-export type NavFeatureFlag = "googleCalendar";
+export type NavFeatureFlag = "googleCalendar" | "unpaidBalances";
 
 export type NavEntry = {
   id: string;
@@ -27,6 +27,7 @@ export type NavEntry = {
 export type NavSearchContext = {
   isOwner: boolean;
   googleCalendarEnabled: boolean;
+  unpaidBalancesEnabled?: boolean;
 };
 
 export const NAV_ENTRIES: readonly NavEntry[] = [
@@ -161,6 +162,17 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["statements", "monthly statement", "statement", "money statement", "business", "income", "revenue", "payments this month", "month end"],
     visibility: "owner",
     priority: 94,
+  },
+  {
+    id: "financials-outstanding",
+    title: "Outstanding balances",
+    category: "Navigation",
+    href: "/financials/outstanding",
+    description: "Clients who owe for finished visits, with Collect",
+    keywords: ["outstanding", "outstanding balances", "owed", "owing", "unpaid", "balances", "collect", "debtors", "accounts receivable"],
+    visibility: "owner",
+    requiresFlag: "unpaidBalances",
+    priority: 93,
   },
 
   {
@@ -842,10 +854,6 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "The printable form of the owner-only Analytics screen; reached only from that screen's Print link, never searched.",
   },
   {
-    route: "/financials/outstanding",
-    reason: "The owner-only list of outstanding client balances, reached from Financials while the unpaid-balance switch is on. It lists clients by name and what they owe, so it must not become discoverable through Global Search.",
-  },
-  {
     route: "/financials/statements",
     reason: "The Clients statements screens are new and are not yet reachable from the menu or Global Search; the search entry ships with the menu entry in the navigation change, so a destination is never searchable before it is linkable.",
   },
@@ -999,6 +1007,7 @@ export function isNavEntryVisible(entry: NavEntry, ctx: NavSearchContext): boole
   if (entry.requiresFlag === "googleCalendar" && !ctx.googleCalendarEnabled) {
     return false;
   }
+  if (entry.requiresFlag === "unpaidBalances" && ctx.unpaidBalancesEnabled !== true) return false;
   return true;
 }
 
