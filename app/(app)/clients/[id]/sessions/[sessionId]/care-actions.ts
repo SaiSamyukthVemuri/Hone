@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
-import { CARE_SELECTION_LIMIT } from "@/lib/sessions/care-selection";
+import { CARE_RECORDED_LIMIT, CARE_SELECTION_LIMIT } from "@/lib/sessions/care-selection";
 
 export type CareSaveResult = { ok: true } | { ok: false; error: string; stale: boolean };
 
@@ -22,11 +22,11 @@ function labelList(value: FormDataEntryValue | null, length: number): string[] |
   }
 }
 
-function uuidList(value: FormDataEntryValue | null): string[] | null {
+function uuidList(value: FormDataEntryValue | null, limit: number): string[] | null {
   if (typeof value !== "string") return null;
   try {
     const parsed: unknown = JSON.parse(value);
-    if (!Array.isArray(parsed) || parsed.length > CARE_SELECTION_LIMIT) return null;
+    if (!Array.isArray(parsed) || parsed.length > limit) return null;
     return parsed.every((v) => typeof v === "string" && UUID.test(v)) ? (parsed as string[]) : null;
   } catch {
     return null;
@@ -37,9 +37,9 @@ export async function saveCareProvidedAction(formData: FormData): Promise<CareSa
   const sessionId = formData.get("session_id");
   const clientId = formData.get("client_id");
   const requestId = formData.get("request_id");
-  const seen = uuidList(formData.get("seen"));
-  const add = uuidList(formData.get("add"));
-  const remove = uuidList(formData.get("remove"));
+  const seen = uuidList(formData.get("seen"), CARE_RECORDED_LIMIT);
+  const add = uuidList(formData.get("add"), CARE_SELECTION_LIMIT);
+  const remove = uuidList(formData.get("remove"), CARE_RECORDED_LIMIT);
   const addLabels = add ? labelList(formData.get("add_labels"), add.length) : null;
   if (
     typeof sessionId !== "string" || !UUID.test(sessionId) ||

@@ -4,6 +4,8 @@ export type CareDraft = { add: ReadonlySet<string>; remove: ReadonlySet<string> 
 
 export const EMPTY_CARE_DRAFT: CareDraft = { add: new Set(), remove: new Set() };
 export const CARE_SELECTION_LIMIT = 40;
+// Constraint: actions from archived shortcuts stay live; the loaded set can exceed one save.
+export const CARE_RECORDED_LIMIT = 1000;
 
 export function careDraftDirty(draft: CareDraft): boolean {
   return draft.add.size > 0 || draft.remove.size > 0;
