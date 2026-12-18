@@ -3,7 +3,7 @@
   "migrations": {
     "count": 330,
     "last": "0499_atomic_tax_availability.sql",
-    "sha256": "f7bf1116912b94efc9348a5389d14fc9703732ad48021c9e1586bb69abf7cdb1"
+    "sha256": "a817b81d568fe96f9220a9ecbee0753688d2b378f3d20bed79485a58f512fe6a"
   },
   "public": {
     "tables": [
@@ -728,6 +728,7 @@
       "show_studio_service",
       "sms_carry_shared_stops",
       "sms_carry_shared_stops_on_approval",
+      "sms_carry_shared_stops_to_approved_senders",
       "sms_consent_events_guard",
       "sms_help_studio_for_number",
       "sms_keyword_backfill_counts",
