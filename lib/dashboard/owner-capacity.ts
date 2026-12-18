@@ -117,6 +117,7 @@ async function readSnapshot(
     .select(CAPACITY_SELECT, { count: "exact" })
     .eq("studio_id", studioId)
     .is("archived_at", null)
+    .is("paused_at", null)
     .eq("plan_count.status", "active")
     .eq("plan_count.studio_id", studioId)
     .in("bookings.status", [...BOOKED_STATUSES])

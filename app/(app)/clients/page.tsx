@@ -65,9 +65,10 @@ export default async function ClientsPage({
   const clock = { nowIso, timeZone: studio.timezone };
   const none = <T,>() => Promise.resolve(new Map<string, T>());
 
-  const [source, otherViewCount, wholeNext, wholeIntake, wholeLastVisits] = await Promise.all([
-    readDirectoryClients(db, studio.id, archived),
-    readDirectoryCount(supabase as unknown as DirectoryCountSupabase, studio.id, !archived),
+  const otherViews = CLIENT_LIST_VIEWS.map((v) => v.value).filter((v) => v !== view);
+  const [source, otherViewCounts, wholeNext, wholeIntake, wholeLastVisits] = await Promise.all([
+    readDirectoryClients(db, studio.id, view),
+    Promise.all(otherViews.map((v) => readDirectoryCount(supabase as unknown as DirectoryCountSupabase, studio.id, v))),
     needAllNext ? readNextAppointments(db, studio.id, nowIso) : none<string>(),
     needAllIntake ? readCurrentIntake(db, studio.id) : none<"in_progress">(),
     needAllLastVisit
@@ -142,7 +143,9 @@ export default async function ClientsPage({
           <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
             {archived
               ? "Archived clients are hidden from active lists and booking pickers. Historical records are preserved."
-              : "Find a client and get back to their treatment history."}
+              : view === "paused"
+                ? "Paused clients can still book. They are left out of follow-up and capacity lists until resumed."
+                : "Find a client and get back to their treatment history."}
           </p>
         </div>
         <PendingLink
@@ -153,7 +156,7 @@ export default async function ClientsPage({
         </PendingLink>
       </div>
 
-      <ViewTabs current={view} counts={{ [view]: identityRows.length, [archived ? "active" : "archived"]: otherViewCount }} />
+      <ViewTabs current={view} counts={{ [view]: identityRows.length, ...Object.fromEntries(otherViews.map((v, i) => [v, otherViewCounts[i]])) }} />
 
       <DirectoryControls state={state} />
 

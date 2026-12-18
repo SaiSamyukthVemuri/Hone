@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import type { ClientListView } from "@/lib/clients/list-view";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PendingLink } from "@/components/pending-link";
 import { UnarchiveRowControl } from "./UnarchiveRowControl";
@@ -18,7 +19,7 @@ import {
   type IntakeState,
 } from "@/lib/clients/directory-query";
 
-type View = "active" | "archived";
+type View = ClientListView;
 
 export type DirectoryState = {
   view: View;
@@ -88,7 +89,7 @@ export function DirectoryResults({
   if (data.directoryEmpty) {
     return (
       <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-10 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
-        {archived ? "No archived clients." : "No clients yet."}
+        {archived ? "No archived clients." : state.view === "paused" ? "No paused clients." : "No clients yet."}
       </div>
     );
   }
@@ -97,7 +98,7 @@ export function DirectoryResults({
       <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-10 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
         No clients match.{" "}
         {filtered && (
-          <Link href={archived ? "/clients?view=archived" : "/clients"} className="underline">
+          <Link href={state.view === "active" ? "/clients" : `/clients?view=${state.view}`} className="underline">
             Clear search and filters
           </Link>
         )}
