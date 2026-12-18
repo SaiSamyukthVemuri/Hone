@@ -26,13 +26,13 @@ describe("the two suppression scopes are named and different", () => {
     expect(CARRIER_SUPPRESSION_SCOPE).not.toBe(HONE_SUPPRESSION_SCOPE);
   });
 });
-describe("STOP across two studio senders (phone-wide STOP; START per number; phone-wide row record)", () => {
+describe("STOP across two studio senders (STOP and START per number, Sam 11 Dec 2026; phone-wide row record)", () => {
   const A = "+16045550100";
   const B = "+16045550200";
-  it("STOP on studio A's number blocks A's number and studio B's (Sam, 7 Dec 2026); a START to B lifts B only", () => {
+  it("STOP on studio A's number blocks A's number only, not studio B's (Sam, 11 Dec 2026); a START to B lifts nothing on A", () => {
     const keywords = [{ sender: A, lastStopAt: OPTED_OUT, lastStartAt: null }];
     expect(stopBlocks(keywords, A)).toBe(true);
-    expect(stopBlocks(keywords, B)).toBe(true);
+    expect(stopBlocks(keywords, B)).toBe(false);
     const startedB = [...keywords, { sender: B, lastStopAt: null, lastStartAt: "2099-01-01T00:00:00Z" }];
     expect(stopBlocks(startedB, B)).toBe(false);
     expect(stopBlocks(startedB, A)).toBe(true);
@@ -61,7 +61,8 @@ describe("STOP across two studio senders (phone-wide STOP; START per number; pho
     });
     expect(passesConsentGate({ studio, client: stamped, smsType: "reminder_24h" })).toEqual({ ok: false, reason: "client_opted_out" });
     expect(honeSuppressionAllowsSend({ sms_consent_at: "2026-01-01T00:00:00Z", sms_opted_out_at: OPTED_OUT })).toBe(false);
-    expect(stopBlocks([{ sender: A, lastStopAt: OPTED_OUT, lastStartAt: null }], B)).toBe(true);
+    expect(stopBlocks([{ sender: A, lastStopAt: OPTED_OUT, lastStartAt: null }], B)).toBe(false);
+    expect(stopBlocks([{ sender: A, lastStopAt: OPTED_OUT, lastStartAt: null }], A)).toBe(true);
   });
   it("matches across stored formats, so a real STOP cannot miss", () => {
     const candidates = [

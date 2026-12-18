@@ -7,12 +7,15 @@ vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }))
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const SENDER = "+15550001111";
 const SID = `SM${"0f".repeat(16)}`;
-type Facts = { purposes: string[]; unworded_consent: boolean; keywords: Array<Record<string, string | null>> };
+type Facts = { purposes: string[]; unworded_consent: boolean; stamp_explained?: boolean; keywords: Array<Record<string, string | null>> };
 const providerStops: Array<Record<string, unknown>> = [];
-function admin(facts: Facts | "error") {
+function admin(facts: Facts | "error", senderRows: unknown[] | "error" = [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: SENDER }]) {
   const rpcs: string[] = [];
   const client = {
     rpc(fn: string, args?: Record<string, unknown>) {
+      if (fn === "resolve_approved_studio_sms_sender") {
+        return Promise.resolve(senderRows === "error" ? { data: null, error: { code: "08006" } } : { data: senderRows, error: null });
+      }
       rpcs.push(fn);
       if (fn === "record_sms_provider_stop") {
         providerStops.push(args ?? {});
@@ -40,11 +43,12 @@ const input = (client: SupabaseClient, clientRow: Record<string, unknown> = {}) 
 });
 const BOTH = ["appointment_confirmations", "appointment_reminders"];
 let fetchMock: ReturnType<typeof vi.fn>;
-const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID"] as const;
+const ENV_KEYS = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_MESSAGING_SERVICE_SID"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 beforeEach(() => {
   for (const k of ENV_KEYS) saved[k] = process.env[k];
   process.env.VERCEL_ENV = "production";
+  process.env.SMS_PHONE_HASH_KEYS = JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") });
   process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
   process.env.TWILIO_AUTH_TOKEN = "token";
   process.env.TWILIO_FROM_NUMBER = SENDER;
@@ -123,7 +127,7 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     );
     const r = await sendBookingConfirmationSmsToClient(input(client));
     expect(r.ok).toBe(false);
-    expect(providerStops).toEqual([{ p_sender: SENDER, p_phone: "+16475550123" }]);
+    expect(providerStops).toEqual([expect.objectContaining({ p_sender: SENDER, p_phone: "+16475550123", p_active_key_id: "k1" })]);
     providerStops.length = 0;
     const other = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
     fetchMock.mockImplementationOnce(() =>
@@ -141,13 +145,49 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     expect(action).toMatch(/sms_consent_at, sms_opted_out_at, sms_opt_out_source`\)\s*\.eq\("studio_id", studio\.id\)/);
     expect(action).toContain("sms_opt_out_source: clientSmsOptOutSource,");
   });
-  it("with a Messaging Service the sender is unknown: any standing STOP blocks", async () => {
-    process.env.TWILIO_MESSAGING_SERVICE_SID = "MG123";
-    const { client } = admin({
-      purposes: BOTH,
-      unworded_consent: false,
-      keywords: [{ sender: "+15550009999", last_stop_at: "2026-10-02T00:00:00Z", last_start_at: null }],
-    });
-    expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: false, skipped: true, reason: "stopped" });
+  it("no approved sender and not on a SET allowlist: skipped 'no_approved_sender', no permission read, no claim, no request, no fallback to Hone's number", async () => {
+    vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", "33333333-3333-4333-8333-333333333333");
+    const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, []);
+    expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+    expect(rpcs).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("an unreadable or ambiguous sender is its own skip reason, and sends nothing", async () => {
+    const one = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, "error");
+    expect(await sendBookingConfirmationSmsToClient(input(one.client))).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });
+    const two = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, [
+      { messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: SENDER },
+      { messaging_service_sid: `MG${"8".repeat(32)}`, phone_number: "+15550002222" },
+    ]);
+    expect(await sendBookingConfirmationSmsToClient(input(two.client))).toEqual({ ok: false, skipped: true, reason: "sender_read_failed" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("the text goes through the studio's own Messaging Service and leaves from the studio's approved number, not the environment's", async () => {
+    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"9".repeat(32)}`;
+    const { client } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
+    expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: true, messageSid: SID });
+    const form = new URLSearchParams(String(fetchMock.mock.calls[0]![1]!.body));
+    expect(form.get("MessagingServiceSid")).toBe(`MG${"7".repeat(32)}`);
+    expect(form.get("From")).toBe(SENDER);
+  });
+  it("Sam 11 Dec: a STOP on ANOTHER studio's number does not block this studio's number; this number's own STOP does until a START here; an unknown-sender STOP blocks whatever START", async () => {
+    const other = { sender: "+15550009999", last_stop_at: "2026-10-02T00:00:00Z", last_start_at: null };
+    const stamp = { sms_opted_out_at: "2026-10-02T00:00:01Z", sms_opt_out_source: "twilio_stop" };
+    const elsewhere = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [other] });
+    expect(await sendBookingConfirmationSmsToClient(input(elsewhere.client, stamp))).toEqual({ ok: true, messageSid: SID });
+    const own = { ...other, sender: SENDER };
+    const stopped = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [own] });
+    expect(await sendBookingConfirmationSmsToClient(input(stopped.client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });
+    const startedHere = { ...own, last_start_at: "2026-10-03T00:00:00Z" };
+    const { client } = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [startedHere] });
+    expect(await sendBookingConfirmationSmsToClient(input(client, stamp))).toEqual({ ok: true, messageSid: SID });
+    const blocked = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: true, keywords: [{ ...other, sender: null as unknown as string }] });
+    expect(await sendBookingConfirmationSmsToClient(input(blocked.client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });
+  });
+  it("a row stamp the ledger does not explain stands, even beside an unrelated STOP on another number (the deploy window)", async () => {
+    const other = { sender: "+15550009999", last_stop_at: "2026-10-02T00:00:00Z", last_start_at: null };
+    const stamp = { sms_opted_out_at: "2026-10-02T00:00:01Z", sms_opt_out_source: "twilio_stop" };
+    const { client } = admin({ purposes: BOTH, unworded_consent: false, stamp_explained: false, keywords: [other] });
+    expect(await sendBookingConfirmationSmsToClient(input(client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });
   });
 });

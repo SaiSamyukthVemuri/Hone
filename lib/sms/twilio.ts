@@ -29,11 +29,14 @@ export type SendSmsResult =
 type SendSmsParams = {
   to: string;
   body: string;
+  messagingServiceSid: string | null;
+  from: string | null;
   statusCallbackUrl?: string | null;
 };
 
 const TWILIO_API_BASE = "https://api.twilio.com/2010-04-01";
 const TWILIO_SEND_TIMEOUT_MS = 15_000;
+const SENDER_E164 = /^\+[1-9][0-9]{7,14}$/;
 
 const MESSAGE_SID_RE = /^(SM|MM)[0-9a-fA-F]{32}$/;
 
@@ -100,9 +103,19 @@ export async function sendSmsSafely(
     };
   }
 
-  const messagingServiceSid = process.env.TWILIO_MESSAGING_SERVICE_SID;
-  const fromNumber = process.env.TWILIO_FROM_NUMBER;
-  if (!messagingServiceSid && !fromNumber) {
+  const messagingServiceSid = params.messagingServiceSid;
+  if (messagingServiceSid !== null && (typeof messagingServiceSid !== "string" || messagingServiceSid.trim() === "")) {
+    return {
+      ok: false,
+      error: "twilio_missing_sender",
+      retryable: false,
+      attempt: "none",
+    };
+  }
+
+  const from = params.from;
+  const fromUsable = typeof from === "string" && SENDER_E164.test(from);
+  if (messagingServiceSid === null ? !fromUsable : from !== null && !fromUsable) {
     return {
       ok: false,
       error: "twilio_missing_sender",
@@ -114,11 +127,8 @@ export async function sendSmsSafely(
   const formBody = new URLSearchParams();
   formBody.set("To", params.to);
   formBody.set("Body", params.body);
-  if (messagingServiceSid) {
-    formBody.set("MessagingServiceSid", messagingServiceSid);
-  } else if (fromNumber) {
-    formBody.set("From", fromNumber);
-  }
+  if (messagingServiceSid !== null) formBody.set("MessagingServiceSid", messagingServiceSid);
+  if (typeof from === "string") formBody.set("From", from);
   if (params.statusCallbackUrl) {
     formBody.set("StatusCallback", params.statusCallbackUrl);
   }

@@ -1,4 +1,5 @@
 import { safeLog } from "@/lib/logging/safe-log";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Client, Studio, SmsType } from "@/lib/types/database";
 import {
@@ -29,8 +30,10 @@ import {
   passesConsentGate,
   type ConsentGateInput,
 } from "./consent-gate";
-import { currentSmsSender } from "./consent-ledger";
 import { checkAppointmentSmsPermission, noteProviderOptOut } from "./consent-ledger-store";
+import { resolveStudioSmsSender, skipReasonForSenderRefusal, type StudioSenderResolution } from "./studio-sender";
+
+type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
 
 type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
@@ -38,9 +41,10 @@ type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
 async function phoneWideStopSkip(
   admin: SupabaseClient,
   normalizedPhone: string,
+  sender: string | null,
   read: PhoneSuppressionRead | undefined,
 ): Promise<"phone_opted_out" | "suppression_check_failed" | null> {
-  const answer = await (read ?? ((p: string) => lookupPhoneWideSuppression(admin, p, { scope: "appointment", sender: currentSmsSender() })))(normalizedPhone);
+  const answer = await (read ?? ((p: string) => lookupPhoneWideSuppression(admin, p, { scope: "appointment", sender })))(normalizedPhone);
   if (!answer.ok) return "suppression_check_failed";
   return answer.suppressed ? "phone_opted_out" : null;
 }
@@ -268,9 +272,9 @@ export async function sendBookingConfirmationSmsToClient(
     smsType: "confirmation",
     studio: input.studio,
     client: input.client,
-    buildBody: () =>
+    buildBody: (_phone, smsStudioName) =>
       buildBookingConfirmationSms({
-        studioName: input.studio.name,
+        studioName: smsStudioName,
         startsAt: input.startsAt,
         timezone: input.timezone,
         intakeUrl: input.intakeUrl,
@@ -380,9 +384,15 @@ async function sendReminder(
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
+  const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
+  if (!sender.ok) {
+    return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
+  }
+
   const permission = await checkAppointmentSmsPermission(args.admin, {
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
+    sender: sender.senderE164,
     rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
     rowConsentAt: args.client.sms_consent_at ?? null,
     smsType,
@@ -392,7 +402,7 @@ async function sendReminder(
     return { ok: false, skipped: true, reason: permission.reason };
   }
 
-  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
+  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, sender.senderE164, args.phoneSuppression);
   if (stopSkip) {
     return { ok: false, skipped: true, reason: stopSkip };
   }
@@ -418,7 +428,7 @@ async function sendReminder(
   try {
     const build = smsType === "reminder_24h" ? build24hReminderSms : build2hReminderSms;
     const body = build({
-      studioName: args.studio.name,
+      studioName: await resolveStudioSmsName(args.admin, args.studio),
       startsAt,
       timezone: args.timezone,
       manageUrl: smsManageUrlFor(args.studio, args.manageUrlFor(startsAt)),
@@ -432,6 +442,7 @@ async function sendReminder(
       smsType,
       to: gate.normalizedPhone,
       body,
+      sender,
       budget: args.ledgerBudget,
       mayDispatch: args.dispatchAllowed ? (nowMs) => args.dispatchAllowed!(nowMs, startsAt) : undefined,
     });
@@ -559,6 +570,7 @@ async function sendWithLedgerRow(args: {
   smsType: SmsType;
   to: string;
   body: string;
+  sender: ApprovedSender;
   budget?: LedgerBudget;
   mayDispatch?: (nowMs: number) => boolean;
 }): Promise<LedgeredAttempt> {
@@ -580,9 +592,11 @@ async function sendWithLedgerRow(args: {
   const result = await sendSmsSafely({
     to: args.to,
     body: args.body,
+    messagingServiceSid: args.sender.messagingServiceSid,
+    from: args.sender.senderE164,
     statusCallbackUrl: messageId ? smsStatusCallbackUrl(messageId) : null,
   });
-  await noteProviderOptOut(args.admin, args.to, result);
+  await noteProviderOptOut(args.admin, args.to, result, args.sender.senderE164);
   return { result, messageId };
 }
 
@@ -609,7 +623,7 @@ type SendOneArgs = {
   smsType: SmsType;
   studio: ConsentGateInput["studio"];
   client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
-  buildBody: (normalizedPhone: string) => string;
+  buildBody: (normalizedPhone: string, smsStudioName: string) => string;
   to: (normalizedPhone: string) => string;
   phoneSuppression?: PhoneSuppressionRead;
 };
@@ -629,9 +643,15 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
+  const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
+  if (!sender.ok) {
+    return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
+  }
+
   const permission = await checkAppointmentSmsPermission(args.admin, {
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
+    sender: sender.senderE164,
     rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
     rowConsentAt: args.client.sms_consent_at ?? null,
     smsType: args.smsType,
@@ -641,7 +661,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     return { ok: false, skipped: true, reason: permission.reason };
   }
 
-  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
+  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, sender.senderE164, args.phoneSuppression);
   if (stopSkip) {
     return { ok: false, skipped: true, reason: stopSkip };
   }
@@ -660,7 +680,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   let attempt: LedgeredAttempt | null = null;
 
   try {
-    const body = args.buildBody(gate.normalizedPhone);
+    const body = args.buildBody(gate.normalizedPhone, await resolveStudioSmsName(args.admin, args.studio));
     const to = args.to(gate.normalizedPhone);
     attempt = await sendWithLedgerRow({
       admin: args.admin,
@@ -669,6 +689,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
       smsType: args.smsType,
       to,
       body,
+      sender,
     });
     const result = attempt.result;
     success = result.ok;

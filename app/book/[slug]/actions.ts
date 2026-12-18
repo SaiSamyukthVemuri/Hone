@@ -1,5 +1,6 @@
 "use server";
 
+import { studioSmsDisplayName } from "@/lib/sms/studio-display-name";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { loadCommunicationName } from "@/lib/clients/communication-name-loader";
@@ -1151,8 +1152,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         clientId: consentClientId,
         agreedPhone: normalizePhoneForSms(phone) ?? "",
         purposes: SMS_CONSENT_PURPOSES,
-        wordingText: appointmentSmsConsentWording(studio.name),
+        wordingText: appointmentSmsConsentWording(studioSmsDisplayName(studio)),
         wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
+        source: "public_booking",
       });
       // Constraint: before 0409 is applied the stamped client row is the consent record, as today.
       if (!recorded.ok && recorded.notApplied) return true;
