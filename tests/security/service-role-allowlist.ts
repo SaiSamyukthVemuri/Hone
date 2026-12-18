@@ -26,7 +26,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "studio/${studio.id}/",
   },
   {
-    path: "lib/email/render/send-resolver.ts",
+    path: "lib/email/render/published-snapshot.ts",
     purpose: "Read whether a studio turned on its own email templates, and its published wording and branding, when a client email is sent.",
     why: "Read-only. Sends run from crons, public booking and server actions with no owner session. Each read is scoped by the server-derived studio id of the email being sent and the fixed template key; only the published row is read, never a draft, and any failure sends the code email unchanged.",
     scopeGuard: ".eq(\"studio_id\", studioId)",
