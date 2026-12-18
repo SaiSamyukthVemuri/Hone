@@ -114,6 +114,11 @@ describe("studio questionnaire issue and history", () => {
     expect(rpc.mock.calls[0]![1].p_definition.questions.personal).toEqual(publishedDefinition.questions.personal);
 
     rpc.mockClear();
+    const elsewhere = editableForm(publishedDefinition, INTAKE_BASE);
+    elsewhere.questions.medical = [...elsewhere.questions.medical, question];
+    expect((await publishIntakeForm(elsewhere, 3, "publish")).error).toContain("not available");
+    expect(rpc).not.toHaveBeenCalled();
+
     const standardChange = editableForm(publishedDefinition, INTAKE_BASE);
     standardChange.questions.personal = standardChange.questions.personal.map(item => item.key === "pronouns" ? { ...item, hidden: true as const } : item);
     expect((await publishIntakeForm(standardChange, 3, "publish")).error).toContain("not available");
