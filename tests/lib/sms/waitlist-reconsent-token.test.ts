@@ -51,7 +51,9 @@ describe("the waitlist re-consent token", () => {
     const t = mint();
     expect(verifyWaitlistReconsentToken(t, new Date(NOW.getTime() + WAITLIST_RECONSENT_TTL_DAYS * 86_400_000 + 1000)).ok).toBe(false);
     const [p, s] = t.split(".");
-    expect(verifyWaitlistReconsentToken(`${p}.${s.slice(0, -2)}AA`, NOW).ok).toBe(false);
+    const changedSignature = s.slice(0, -1) + (s.endsWith("A") ? "Q" : "A");
+    expect(changedSignature).not.toBe(s);
+    expect(verifyWaitlistReconsentToken(`${p}.${changedSignature}`, NOW)).toEqual({ ok: false, error: "bad_signature" });
     expect(verifyWaitlistReconsentToken(`${p}x.${s}`, NOW).ok).toBe(false);
     for (const junk of ["", ".", "a.b.c", "nonsense"]) expect(verifyWaitlistReconsentToken(junk, NOW).ok).toBe(false);
     const renewal = generateSmsConsentRequestToken({ studioId: STUDIO, clientId: ENTRY, phoneE164: "+16045550199", issuedAt: NOW });

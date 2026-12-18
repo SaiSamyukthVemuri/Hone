@@ -11,9 +11,12 @@ import {
 import { SmsSenderStatusCard } from "../SmsSenderStatusCard";
 import { SenderPicker } from "./SenderPicker";
 import { PickerUnavailableNotice } from "./SenderPickerSteps";
+import { TollFreeVerification } from "./TollFreeVerification";
+import { TOLL_FREE_E164 } from "@/lib/sms/provider/types";
 import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
+import { tollFreeVerificationOpen } from "@/lib/sms/toll-free-verification-open";
 import {
   presentSenderStatus,
   readOwnStudioSmsSender,
@@ -43,6 +46,12 @@ export default async function TextMessagingSetupPage() {
     : status;
   const visibility = pickerVisibility(view.tone, provider, recovery !== null);
   const recoveryUnavailable = view.status === "error" && !recovery && provider !== null;
+  const tollFree = smsRead.ok && smsRead.sender?.phone_number && TOLL_FREE_E164.test(smsRead.sender.phone_number) ? smsRead.sender : null;
+  const verificationOpen =
+    tollFree !== null &&
+    pickerProviderKind(process.env) !== null &&
+    tollFreeVerificationOpen(tollFree.status, reading.approval);
+  const canSubmitVerification = ["not_filed", "needs_changes", "rejected", "unknown"].includes(reading.approval);
 
   return (
     <section className="flex flex-col gap-8">
@@ -59,6 +68,7 @@ export default async function TextMessagingSetupPage() {
         .
       </SettingsViewHeading>
       <SmsSenderStatusCard view={view} />
+      {verificationOpen ? <TollFreeVerification canSubmit={canSubmitVerification} /> : null}
       {recoveryUnavailable && view.recovery === "retry" && (
         <p className="text-sm">Hone could not load the saved setup. Reload to try again.</p>
       )}

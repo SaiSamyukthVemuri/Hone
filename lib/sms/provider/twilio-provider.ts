@@ -23,6 +23,7 @@ import {
   type ProviderResult,
   type SearchNumbersInput,
   type SmsProvisioningProvider,
+  type TollfreeInquiryStarter,
   type TollfreeVerificationReading,
   PROVIDER_REQUEST_TIMEOUT_MS,
   TOLL_FREE_E164,
@@ -31,6 +32,7 @@ import {
 
 const API_BASE = "https://api.twilio.com/2010-04-01";
 const MESSAGING_BASE = "https://messaging.twilio.com/v1";
+const TRUSTHUB_BASE = "https://trusthub.twilio.com/v1";
 
 const SERVICE_PAGE_LIMIT = 50;
 
@@ -633,5 +635,24 @@ export const twilioCampaignStatusReader: CampaignStatusReader = {
         numberOwned: true,
       },
     };
+  },
+};
+
+export const twilioTollfreeInquiryStarter: TollfreeInquiryStarter = {
+  async startTollfreeInquiry(input) {
+    const creds = readCredentials();
+    if (!creds) return providerError("provider_not_configured", false);
+    const form = new URLSearchParams();
+    form.set("TollfreePhoneNumber", input.phoneNumber);
+    form.set("NotificationEmail", input.notificationEmail);
+    if (input.businessType === "sole_proprietor") form.set("BusinessType", "SOLE_PROPRIETOR");
+    const res = await request(creds, `${TRUSTHUB_BASE}/ComplianceInquiries/Tollfree/Initialize`, { method: "POST", form });
+    if (!res.ok) return res;
+    if (res.status !== 200 && res.status !== 201) return httpError(res.status);
+    const rec = asRecord(res.json);
+    const inquiryId = asString(rec?.inquiry_id);
+    const sessionToken = asString(rec?.inquiry_session_token);
+    if (!inquiryId || !sessionToken) return providerError("provider_response_unparseable", false);
+    return { ok: true, session: { inquiryId, sessionToken, registrationId: asString(rec?.registration_id) } };
   },
 };
