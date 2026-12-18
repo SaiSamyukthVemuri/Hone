@@ -425,7 +425,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
                 </div>
               )}
 
-              {refusal?.code === "outside_availability" && ctx.isOwner && (
+              {(refusal?.code === "outside_availability" || refusal?.code === "buffer_gap") && ctx.isOwner && (
                 <label className="flex min-h-[44px] items-center gap-3 text-sm">
                   <input
                     type="checkbox"
@@ -435,7 +435,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
                     className="h-5 w-5 shrink-0 rounded"
                     data-testid="edit-override"
                   />
-                  Book outside working hours anyway
+                  {refusal.code === "buffer_gap" ? "Book without the required gap anyway" : "Book outside working hours anyway"}
                 </label>
               )}
 
