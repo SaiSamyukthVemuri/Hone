@@ -8,6 +8,7 @@ import {
 import { getNewClientAdmissionMode } from "@/lib/booking/new-client-admission";
 import { BookingLinkCard } from "./BookingLinkCard";
 import { SaveButton } from "./SaveButton";
+import { PractitionerChoiceSetting } from "./PractitionerChoiceSetting";
 import FirstVisitCardPolicy from "@/components/booking/FirstVisitCardPolicy";
 import { isFirstVisitCardReady } from "@/lib/booking/first-visit-card";
 import { parseBookingCardPolicy, parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
@@ -324,6 +325,13 @@ export async function BookingView({
           </form>
         )}
       </section>
+
+      <PractitionerChoiceSetting
+        enabled={studio.public_practitioner_choice_enabled === true}
+        capacityEnabled={studio.practitioner_capacity_enabled === true}
+        capacityBookingEnabled={studio.practitioner_capacity_booking_enabled === true}
+        bookingStepsEnabled={studio.booking_steps_v6_enabled === true}
+      />
 
       <form
         action={updateStudioBookingPrefsAction}
