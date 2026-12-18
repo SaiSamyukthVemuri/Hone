@@ -14,6 +14,7 @@ function fakeAdmin(opts: {
   claim?: boolean;
   email?: string | null;
   recordFailures?: number;
+  absentColumns?: string[];
 }) {
   let recordFailures = opts.recordFailures ?? 0;
   const calls: Call[] = [];
@@ -21,8 +22,9 @@ function fakeAdmin(opts: {
   const ranges: Array<(r: Record<string, unknown>) => boolean> = [];
   const admin = {
     from(table: string) {
+      let cols = "";
       const q = {
-        select: () => q,
+        select: (c: string) => { cols = c; return q; },
         eq: (c: string, v: unknown) => {
           filters.push(`${table}.${c}=${String(v)}`);
           return q;
@@ -34,6 +36,8 @@ function fakeAdmin(opts: {
         limit: async (n: number) => {
           const kept = ranges.splice(0);
           if (table !== "studios") return { data: [], error: null };
+          const absent = (opts.absentColumns ?? []).find((c) => cols.includes(c));
+          if (absent) return { data: null, error: { code: "42703", message: `column studios.${absent} does not exist` } };
           const rows = opts.studios.filter((r) => kept.every((k) => k(r))).sort((a, b) => String(a.id).localeCompare(String(b.id)));
           return { data: rows.slice(0, n), error: null };
         },
@@ -193,6 +197,16 @@ describe("a studio that manages its own appointments", () => {
     expect(input.text).not.toContain("/book/");
     expect(input.html).not.toContain("/book/");
     expect(input.text).toContain("contact Maple Electrolysis");
+  });
+});
+
+describe("a database without the studio-managed setting", () => {
+  it("still sends every due reminder, with the online booking link", async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true, messageId: "m" });
+    const f = fakeAdmin({ studios: [studioRow], due: [{ appointment_id: APPT, client_id: CLIENT }], absentColumns: ["studio_managed_appointments"] });
+    const out = await runRebookingReminders({ admin: f.admin, send, appOrigin: () => "https://app.test" });
+    expect(out).toMatchObject({ ok: true, sent: 1 });
+    expect(send.mock.calls[0][0].text).toContain("https://app.test/book/maple\n");
   });
 });
 
