@@ -133,17 +133,11 @@ export async function notifyAppointmentMoved(
   },
 ): Promise<MoveNotificationStatus> {
   try {
-    const { data } = await readWithOptionalColumn("address_visibility", (include) =>
-      admin
-        .from("appointments")
-        .select(
-          `id, starts_at, ends_at, duration_minutes, client:clients(name, preferred_name, email), service:services(name), studio:studios(name, timezone, address, ${include ? "address_visibility, " : ""}owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)`,
-        )
-        .eq("id", input.appointmentId)
-        .eq("studio_id", input.studioId)
-        .maybeSingle(),
-    );
-    if (!data) return "degraded";
+    const { data, error } = await readWithOptionalColumn("address_visibility", (include) => {
+      const columns: string = `id, starts_at, ends_at, duration_minutes, client:clients(name, preferred_name, email), service:services(name), studio:studios(name, timezone, address, ${include ? "address_visibility, " : ""}owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)`;
+      return admin.from("appointments").select(columns).eq("id", input.appointmentId).eq("studio_id", input.studioId).maybeSingle();
+    });
+    if (error || !data) return "degraded";
     const row = data as unknown as {
       id: string;
       starts_at: string;
