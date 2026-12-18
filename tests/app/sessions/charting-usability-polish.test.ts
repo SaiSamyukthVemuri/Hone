@@ -44,7 +44,7 @@ describe("B. one unified observations & skin response box (charting unification)
     expect(FORM).not.toMatch(/\{CLIENT_RESPONSE_HEADING\}/);
     expect(FORM).not.toMatch(/\{TREATMENT_OBSERVATIONS_HELPER\}/);
     expect(FORM).not.toMatch(/\{CLIENT_RESPONSE_HELPER\}/);
-    expect(FORM).toMatch(/MERGED_OBSERVATION_CHIPS\.map/);
+    expect(FORM).toMatch(/observationChipGroups\(MERGED_OBSERVATION_CHIPS\)\.map/);
     expect(FORM).toMatch(/toggleFindingChip\(draft\.observationChips, c\)/);
     expect(FORM).toMatch(/isChipSelected\(draft\.observationChips, c\)/);
     expect(FORM).not.toMatch(/REACTION_TYPES\.map/);
@@ -52,7 +52,7 @@ describe("B. one unified observations & skin response box (charting unification)
     expect(FORM).toMatch(/<SelectedObservations chips=\{draft\.observationChips\}/);
   });
   it("(#7) the merged vocabulary is the single chip source (presets + reaction labels), no split lists", () => {
-    expect(FORM.match(/MERGED_OBSERVATION_CHIPS\.map/g)?.length).toBe(1);
+    expect(FORM.match(/observationChipGroups\(MERGED_OBSERVATION_CHIPS\)\.map/g)?.length).toBe(1);
     expect(FORM).not.toMatch(/COMMON_COMMENTS\.map/);
     expect(FORM).not.toMatch(/REACTION_TYPES\.map/);
     expect(FORM).toMatch(/update\("observationChips", toggleFindingChip\(draft\.observationChips, c\)\)/);
