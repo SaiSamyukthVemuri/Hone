@@ -7,10 +7,21 @@ import { ENV_ON, SOLO_PRICE } from "./helpers/fake-billing-client";
 // studio's active owner with a confirmed email, as hone_due_subscription_notices already selects). Every test and staging
 // environment keeps the single test inbox. Synthetic addresses only; nothing reaches a provider.
 
-const { rpc, readInvoice, send, welcome } = vi.hoisted(() => ({ rpc: vi.fn(), readInvoice: vi.fn(), send: vi.fn(), welcome: vi.fn() }));
+const { rpc, readInvoice, send, welcome, alert, openAlerts } = vi.hoisted(() => ({
+  rpc: vi.fn(), readInvoice: vi.fn(), send: vi.fn(), welcome: vi.fn(), alert: vi.fn(), openAlerts: vi.fn(),
+}));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlertDurably: alert }));
 vi.mock("@/lib/email/send-studio-welcome", () => ({ drainStudioWelcomes: welcome, studioWelcomeDeps: () => ({}) }));
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ sendStudioSignupAlert: vi.fn() }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc }) }));
+vi.mock("@/lib/supabase/admin-server", () => ({
+  createAdminClient: () => ({
+    rpc,
+    from: (table: string) => {
+      const q = { select: () => q, eq: () => q, is: () => q, limit: () => openAlerts(table) };
+      return q;
+    },
+  }),
+}));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: () => ({ readNoticeInvoice: readInvoice }) }));
 vi.mock("@/lib/email/client", () => ({ FROM_ADDRESS: "Hone <billing@example.test>", getResendTransport: () => ({ emails: { send } }) }));
 
@@ -122,5 +133,28 @@ describe("who a subscription notice may reach", () => {
     rpc.mockResolvedValue({ data: null });
     await GET(request());
     expect(rpc.mock.calls.find((c) => c[0] === "claim_hone_subscription_notice")?.[1]).toEqual({ p_recipient: "owner@example.test" });
+  });
+
+  it("a stalled owner drain (needs_review) raises one critical operator alert, without any address, and sends nothing", async () => {
+    setup("sk_live_fixture", "https://hone.care");
+    rpc.mockImplementation(async (name: string) =>
+      name === "claim_hone_subscription_notice_for_owner" ? { data: { needs_review: true } } : { data: null });
+    openAlerts.mockResolvedValue({ data: [], error: null });
+    alert.mockResolvedValue(true);
+    expect((await GET(request())).status).toBe(503);
+    expect(send).not.toHaveBeenCalled();
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0][0]).toMatchObject({ severity: "critical", event: "subscription_notice_needs_review" });
+    expect(JSON.stringify(alert.mock.calls[0][0])).not.toMatch(/@/);
+    expect(openAlerts).toHaveBeenCalledWith("ops_alerts");
+  });
+
+  it("an alert already open for the stall is not raised again", async () => {
+    setup("sk_live_fixture", "https://hone.care");
+    rpc.mockImplementation(async (name: string) =>
+      name === "claim_hone_subscription_notice_for_owner" ? { data: { needs_review: true } } : { data: null });
+    openAlerts.mockResolvedValue({ data: [{ id: "open-1" }], error: null });
+    expect((await GET(request())).status).toBe(503);
+    expect(alert).not.toHaveBeenCalled();
   });
 });
