@@ -19,7 +19,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: ctx.adminRpc }) }));
 vi.mock("@/lib/supabase/selected-studio", () => ({ clearSelectedStudioId: ctx.clearSelection }));
-vi.mock("@/lib/desk/flag", () => ({ isDeskEnabled: () => false }));
+vi.mock("@/lib/desk/flag", () => ({ isDeskEnabled: () => false, DESK_NOT_ENABLED_REASON: "front-desk-not-enabled" }));
 const { acceptChosenInvitationAction } = await import("@/app/(auth)/accept-invitation/actions");
 const { loadInvitationChoices } = await import("@/lib/auth/invitation-choices");
 const twoStudios = () => [
@@ -170,5 +170,14 @@ describe("acceptChosenInvitationAction", () => {
     expect(r?.error).toMatch(/no longer available/);
     expect(ctx.adminRpc).not.toHaveBeenCalled();
     expect(ctx.clearSelection).not.toHaveBeenCalled();
+  });
+  it.each(["front_desk_off", "seat_limit"])("a chosen receptionist invitation the Front Desk refuses (%s) says so, and links nothing", async (status) => {
+    ctx.result = { status };
+    await expect(acceptChosenInvitationAction(null, choose(B))).rejects.toThrow("REDIRECT:/no-access?reason=front-desk-unavailable");
+    expect(ctx.clearSelection).not.toHaveBeenCalled();
+  });
+  it("a linked receptionist with the desk switched off for this deployment is told so, never sent to /dashboard", async () => {
+    ctx.result = { status: "linked", role: "receptionist", choose_studio: false };
+    await expect(acceptChosenInvitationAction(null, choose(B))).rejects.toThrow("REDIRECT:/no-access?reason=front-desk-not-enabled");
   });
 });

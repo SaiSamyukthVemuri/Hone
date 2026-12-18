@@ -1,6 +1,11 @@
+import { resolvePostSignInDestination } from "@/lib/auth/post-sign-in";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
+
+// A front-desk acceptance
+// lands on the front desk, whatever other memberships the person holds, and a
+// second desk studio goes through the receptionist chooser, never a stale
+// selection.
+
 const ctx = vi.hoisted(() => ({ result: {} as Record<string, unknown>, cleared: 0, flag: true }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -13,7 +18,7 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ rpc: async () => ({ data: ctx.result, error: null }) }),
 }));
-vi.mock("@/lib/desk/flag", () => ({ isDeskEnabled: () => ctx.flag }));
+vi.mock("@/lib/desk/flag", () => ({ isDeskEnabled: () => ctx.flag, DESK_NOT_ENABLED_REASON: "front-desk-not-enabled" }));
 vi.mock("@/lib/supabase/selected-studio", () => ({
   clearSelectedStudioId: async () => {
     ctx.cleared += 1;
@@ -58,21 +63,33 @@ describe("acceptInvitationAction routes by the accepted role", () => {
   it("an already_linked receptionist still lands on /desk", async () => {
     expect(await destination({ status: "already_linked", role: "receptionist", choose_studio: false })).toBe("/desk");
   });
-  it("with the desk flag OFF a receptionist acceptance takes the ordinary path (the desk does not exist)", async () => {
+
+  it("with the desk flag OFF a receptionist acceptance says the Front Desk is not available, never the ordinary dashboard path", async () => {
     ctx.flag = false;
-    expect(await destination({ status: "linked", role: "receptionist", choose_studio: false })).toBe("/dashboard");
+    expect(await destination({ status: "linked", role: "receptionist", choose_studio: false })).toBe("/no-access?reason=front-desk-not-enabled");
   });
   it("a conflict still goes to the conflict page", async () => {
     expect(await destination({ status: "conflict", choose_studio: false })).toBe("/no-access?reason=invite-conflict");
   });
 });
+
+// The callback route itself (redirect target and the cleared selection) is exercised end to end in
+// tests/app/auth-callback-receptionist-repeat-signin.test.ts ("a receptionist reconciled by this sign-in").
 describe("the auth callback routes a reconciled receptionist the same way", () => {
-  const ROUTE = readFileSync(path.join(process.cwd(), "lib/auth/post-sign-in.ts"), "utf8");
-  it("sends role 'receptionist' to /desk or the chooser, before the practitioner multi-studio branch", () => {
-    const desk = ROUTE.indexOf('status?.role === "receptionist"');
-    expect(ROUTE).toContain("isDeskEnabled()");
-    expect(desk).toBeGreaterThan(-1);
-    expect(ROUTE).toMatch(/dest = status\.choose_studio === true \? "\/desk\/choose" : "\/desk";/);
-    expect(desk).toBeLessThan(ROUTE.indexOf("status?.choose_studio === true"));
+  it.each([
+    [false, "/desk"],
+    [true, "/desk/choose"],
+  ])("routes a reconciled receptionist with choose_studio=%s", async (chooseStudio, dest) => {
+    ctx.flag = true;
+    const supabase = {
+      rpc: vi.fn().mockResolvedValue({
+        data: { status: "linked", role: "receptionist", choose_studio: chooseStudio },
+      }),
+    } as unknown as Parameters<typeof resolvePostSignInDestination>[0];
+
+    await expect(resolvePostSignInDestination(supabase, "user-1", { next: "/dashboard", explicitNext: null, returnKey: null })).resolves.toEqual({
+      dest,
+      clearSelection: chooseStudio,
+    });
   });
 });

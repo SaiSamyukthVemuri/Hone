@@ -4,12 +4,13 @@ import { useRef, useState, useTransition } from "react";
 import { PendingButton } from "@/components/pending-button";
 import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 
-export function ReceptionistActiveForm({ action, receptionistId, name, active, announceId }: {
+export function ReceptionistActiveForm({ action, receptionistId, name, active, announceId, disabled }: {
   action: (formData: FormData) => Promise<ActionResult>;
   receptionistId: string;
   name: string;
   active: boolean;
   announceId?: string;
+  disabled?: boolean;
 }) {
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -44,7 +45,7 @@ export function ReceptionistActiveForm({ action, receptionistId, name, active, a
     >
       <input type="hidden" name="id" value={receptionistId} />
       <input type="hidden" name="active" value={active ? "false" : "true"} />
-      <PendingButton variant="secondary" size="sm" pending={pending}>{active ? "Deactivate" : "Reactivate"}</PendingButton>
+      <PendingButton variant="secondary" size="sm" pending={pending} disabled={disabled}>{active ? "Deactivate" : "Reactivate"}</PendingButton>
       <p role={message?.kind === "error" ? "alert" : "status"} className="mt-1 text-xs text-neutral-600 empty:hidden dark:text-neutral-400">{message?.text ?? ""}</p>
     </form>
   );

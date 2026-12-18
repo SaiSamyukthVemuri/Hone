@@ -52,11 +52,7 @@ export function weekRangeLabel(startStr: string, endStr: string): string {
   return `${sMonth} ${sD} – ${eD}, ${eY}`;
 }
 
-export function formatHourLabel(hour24: number): string {
-  const period = hour24 >= 12 ? "PM" : "AM";
-  const h12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
-  return `${h12} ${period}`;
-}
+export { formatHourLabel } from "@/lib/calendar/grid-geometry";
 
 export const TIMED_BLOCK_LABEL: Record<string, string> = {
   lunch: "Lunch",

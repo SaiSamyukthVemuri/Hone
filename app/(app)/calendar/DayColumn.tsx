@@ -1,6 +1,7 @@
 "use client";
 
 import { CalendarOpeningMarker } from "./CalendarOpeningPreview";
+import { SLOT_DRAG_THRESHOLD_PX, SlotSelectionOverlay, useSlotSelection } from "@/components/calendar/slot-selection";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { appointmentLanes, calendarCollisionGroups, timedBlockCollisionId, calendarGroupNeedsChooser } from "@/lib/calendar/appointment-lanes";
 import type { Service, StudioTimedBlock } from "@/lib/types/database";
@@ -45,7 +46,9 @@ import {
   ROW_MINUTES,
   VISIBLE_MINUTES,
 } from "./calendar-constants";
-import { NowLine } from "./NowLine";
+import { NowLine } from "@/components/calendar/NowLine";
+import { CalendarColumnFrame } from "@/components/calendar/time-grid";
+import { gridPlacement, laneLeft, laneRight } from "@/lib/calendar/grid-geometry";
 import { calendarBlockScopeLabel, quickBlockScopeFor, type BlockScopeNames } from "@/lib/calendar/block-scope";
 import { appointmentCardClasses } from "@/lib/calendar/service-colors";
 import {
@@ -77,7 +80,7 @@ const TWO_LINE_THRESHOLD_PX = 40;
 
 const CLICK_SNAP_MINUTES = 15;
 
-const DRAG_THRESHOLD_PX = 3;
+const DRAG_THRESHOLD_PX = SLOT_DRAG_THRESHOLD_PX;
 
 const MIN_DRAG_DURATION_MINUTES = 15;
 
@@ -127,11 +130,6 @@ type Props = {
   blockScopeNames?: BlockScopeNames;
 };
 
-type DragState = {
-  pointerId: number;
-  startY: number;
-  currentY: number;
-};
 
 export function DayColumn({
   date,
@@ -204,7 +202,6 @@ export function DayColumn({
     startLocal: string;
     endLocal: string;
   } | null>(null);
-  const [dragState, setDragState] = useState<DragState | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
 
   const gridTopMinutes = HOUR_START * 60;
@@ -300,43 +297,17 @@ export function DayColumn({
     [date, openDraftAtY, teamColumn],
   );
 
+  const selection = useSlotSelection({
+    localY: pointerLocalY,
+    onTap: openDraftAtY,
+    onRange: openDraftFromDrag,
+  });
+  const dragState = selection.drag;
+
   function handlePointerDown(e: React.PointerEvent<HTMLButtonElement>) {
     if (e.pointerType !== "mouse") return;
     if (e.button !== 0) return;
-    const y = pointerLocalY(e.clientY);
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-    }
-    setDragState({ pointerId: e.pointerId, startY: y, currentY: y });
-  }
-
-  function handlePointerMove(e: React.PointerEvent<HTMLButtonElement>) {
-    if (!dragState || dragState.pointerId !== e.pointerId) return;
-    const y = pointerLocalY(e.clientY);
-    setDragState({ ...dragState, currentY: y });
-  }
-
-  function handlePointerUp(e: React.PointerEvent<HTMLButtonElement>) {
-    if (!dragState || dragState.pointerId !== e.pointerId) return;
-    const finalY = pointerLocalY(e.clientY);
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    } catch {
-    }
-    const startY = dragState.startY;
-    setDragState(null);
-    const distance = Math.abs(finalY - startY);
-    if (distance < DRAG_THRESHOLD_PX) {
-      openDraftAtY(startY);
-      return;
-    }
-    openDraftFromDrag(startY, finalY);
-  }
-
-  function handlePointerCancel(e: React.PointerEvent<HTMLButtonElement>) {
-    if (!dragState || dragState.pointerId !== e.pointerId) return;
-    setDragState(null);
+    selection.pointerHandlers.onPointerDown(e);
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLButtonElement>) {
@@ -345,11 +316,8 @@ export function DayColumn({
     openDraftAtY(0);
   }
 
-  useEffect(() => {
-    return () => {
-      setDragState(null);
-    };
-  }, [date]);
+  const cancelSelection = selection.cancel;
+  useEffect(() => cancelSelection, [date, cancelSelection]);
 
   const overlay = (() => {
     if (!dragState) return null;
@@ -380,12 +348,9 @@ export function DayColumn({
     const localTime = localTimeString(start, tz);
     const [h, m] = localTime.split(":").map(Number);
     const startMinutesFromGridTop = (h - HOUR_START) * 60 + m;
-    if (startMinutesFromGridTop < 0 || startMinutesFromGridTop >= VISIBLE_MINUTES) return [];
-    const top = (startMinutesFromGridTop / ROW_MINUTES) * ROW_HEIGHT_PX;
-    const height = Math.max(
-      ROW_HEIGHT_PX - 2,
-      (a.duration_minutes / ROW_MINUTES) * ROW_HEIGHT_PX - 2,
-    );
+    const placed = gridPlacement(startMinutesFromGridTop, a.duration_minutes);
+    if (!placed) return [];
+    const { top, height } = placed;
     return [{ appointment: a, start, top, height }];
   });
   const lanes = appointmentLanes(positionedAppointments.map(({ appointment, top, height }) => ({
@@ -397,10 +362,9 @@ export function DayColumn({
     const end = new Date(block.ends_at);
     const [h, m] = localTimeString(start, tz).split(":").map(Number);
     const minutes = (h - HOUR_START) * 60 + m;
-    if (minutes < 0 || minutes >= VISIBLE_MINUTES) return [];
     const duration = Math.max(5, Math.round((end.getTime() - start.getTime()) / 60_000));
-    return [{ id: block.id, top: (minutes / ROW_MINUTES) * ROW_HEIGHT_PX,
-      height: Math.max(ROW_HEIGHT_PX - 2, (duration / ROW_MINUTES) * ROW_HEIGHT_PX - 2) }];
+    const placed = gridPlacement(minutes, duration);
+    return placed ? [{ id: block.id, ...placed }] : [];
   });
   const coarseGroups = calendarCollisionGroups(positionedAppointments.map(({ appointment, top, height }) => ({
     id: appointment.id, top, height,
@@ -419,22 +383,13 @@ export function DayColumn({
   });
 
   return (
-    <div
+    <CalendarColumnFrame
       data-testid="week-day-column"
       data-date={date}
       ref={columnRef}
-      className="relative border-l border-neutral-300 dark:border-neutral-700"
-      style={{ height: GRID_HEIGHT }}
-    >
-      {isToday && (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 z-0 bg-sky-200/60 dark:bg-sky-900/40"
-        />
-      )}
-
-      {isToday && <NowLine tz={tz} />}
-
+      isToday={isToday}
+      nowLine={isToday && <NowLine tz={tz} />}
+      underlay={<>
       {tintRegions.map((r, i) => (
         <div
           key={`tint-${i}`}
@@ -453,35 +408,17 @@ export function DayColumn({
           className={`pointer-events-none absolute left-0 z-0 w-1.5 ${teamColumn.accentClass}`}
         />
       )}
-
-      {Array.from(
-        { length: VISIBLE_MINUTES / ROW_MINUTES },
-        (_, i) => i,
-      ).map((i) => (
-        <div
-          key={i}
-          style={{
-            top: i * ROW_HEIGHT_PX,
-            height: ROW_HEIGHT_PX,
-          }}
-          className={
-            "absolute inset-x-0 border-b " +
-            (i % 2 === 1
-              ? "border-neutral-100/70 dark:border-neutral-800/30"
-              : "border-neutral-200/70 dark:border-neutral-800/60")
-          }
-        />
-      ))}
-
+      </>}
+    >
       {(!teamColumn || teamColumn.allowCreate) && (<>
       <button
         ref={buttonRef}
         type="button"
         aria-label={teamColumn ? `Open quick-book draft for ${teamColumn.name} on ${date}` : `Open quick-book draft for ${date}`}
         onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerCancel}
+        onPointerMove={selection.pointerHandlers.onPointerMove}
+        onPointerUp={selection.pointerHandlers.onPointerUp}
+        onPointerCancel={selection.pointerHandlers.onPointerCancel}
         onKeyDown={handleKeyDown}
         onDragStart={(e) => e.preventDefault()}
         style={{
@@ -503,17 +440,13 @@ export function DayColumn({
       {(!teamColumn || teamColumn.allowCreate) && <CalendarOpeningMarker date={date} practitionerId={teamColumn?.practitionerId} timeFormat={timeFormat} />}
 
       {overlay && (
-        <div
-          aria-hidden
-          style={{ top: overlay.top, height: overlay.height }}
-          className="pointer-events-none absolute inset-x-1 z-[6] flex items-start rounded-md border border-sky-400/70 bg-sky-200/40 px-2 py-1 text-[11px] font-medium text-sky-900 shadow-sm dark:border-sky-500/70 dark:bg-sky-500/20 dark:text-sky-100"
-        >
+        <SlotSelectionOverlay style={{ top: overlay.top, height: overlay.height }}>
           <span className="truncate tabular-nums">
             {formatClockLabel(overlay.startLabel, timeFormat)} to{" "}
             {formatClockLabel(overlay.endLabel, timeFormat)} ·{" "}
             {overlay.durationMinutes} min
           </span>
-        </div>
+        </SlotSelectionOverlay>
       )}
 
       {blocked && (
@@ -689,8 +622,8 @@ export function DayColumn({
             onClick={() => setPreview(a)}
             style={{
               top, height,
-              "--appointment-lane-left": `calc(${100 * lane.column / lane.columns}% + 4px)`,
-              "--appointment-lane-right": `calc(${100 * (lane.columns - lane.column - 1) / lane.columns}% + 4px)`,
+              "--appointment-lane-left": laneLeft(lane),
+              "--appointment-lane-right": laneRight(lane),
             } as CSSProperties}
             title={[...titleParts, statusTag].filter(Boolean).join(" · ")}
             className={`hidden pointer-fine:block absolute left-1 right-1 pointer-fine:left-[var(--appointment-lane-left)] pointer-fine:right-[var(--appointment-lane-right)] z-10 overflow-hidden rounded-lg text-left border-l-4 ${appointmentCardClasses(a.service)} px-2 py-1 text-[11px] leading-tight shadow-sm transition hover:brightness-[0.97] dark:hover:brightness-110 ${terminal ? "saturate-75" : ""} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}
@@ -846,7 +779,7 @@ export function DayColumn({
         returnTo={returnTo}
         onClose={() => setPreview(null)}
       />
-    </div>
+    </CalendarColumnFrame>
   );
 }
 

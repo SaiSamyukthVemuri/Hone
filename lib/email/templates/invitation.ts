@@ -1,4 +1,3 @@
-const SIGN_IN_URL = "https://hone.care/login";
 
 function escapeHtml(value: string): string {
   return value
@@ -20,8 +19,12 @@ export function buildInvitationEmail(params: {
   inviteeDisplayName: string | null;
   studioName: string;
   inviterName: string;
+  origin: string;
 }): InvitationEmail {
   const { inviteeEmail, inviteeDisplayName, studioName, inviterName } = params;
+  const base = params.origin.replace(/\/+$/, "");
+  const SIGN_IN_URL = `${base}/login`;
+  const host = base.replace(/^https?:\/\//, "");
   const greetingName = inviteeDisplayName?.trim() || inviteeEmail;
 
   const subject = `You've been invited to ${studioName} on Hone`;
@@ -65,7 +68,7 @@ export function buildInvitationEmail(params: {
             </tr>
             <tr>
               <td style="padding-bottom:32px; font-family:-apple-system, system-ui, sans-serif; font-size:16px; line-height:1.6; color:#0A0A0A;">
-                To join the team, sign in at hone.care using <strong>${safeEmail}</strong>. You'll be added to ${safeStudio} automatically.
+                To join the team, sign in at ${escapeHtml(host)} using <strong>${safeEmail}</strong> and accept the invitation to ${safeStudio}.
               </td>
             </tr>
             <tr>
@@ -99,7 +102,7 @@ export function buildInvitationEmail(params: {
 
 ${inviterName} invited you to join ${studioName} on Hone, the charting tool for electrolysis and laser practitioners.
 
-To join the team, sign in at hone.care using ${inviteeEmail}. You'll be added to ${studioName} automatically.
+To join the team, sign in at ${host} using ${inviteeEmail} and accept the invitation to ${studioName}.
 
 Sign in: ${SIGN_IN_URL}
 

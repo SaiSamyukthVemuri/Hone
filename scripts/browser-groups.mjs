@@ -132,6 +132,8 @@ export const BROWSER_GROUPS = {
       "calendar-find-time-window.spec.ts",
       "desk-calendar.spec.ts",
       "desk-finder-and-isolation.spec.ts",
+      "front-desk-seats.spec.ts",
+      "desk-flag-off.spec.ts",
       "receptionist-repeat-signin.spec.ts",
       "review-assignments-navigation.spec.ts",
       "review-link-solo-owner.spec.ts",

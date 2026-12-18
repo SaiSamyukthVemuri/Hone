@@ -1,5 +1,5 @@
 import type { createClient } from "@/lib/supabase/server";
-import { isDeskEnabled } from "@/lib/desk/flag";
+import { DESK_NOT_ENABLED_REASON, isDeskEnabled } from "@/lib/desk/flag";
 import { receptionistOnlyLandsOnDesk } from "@/lib/auth/receptionist-landing";
 import type { EntrySupabase } from "@/lib/desk/entry";
 import { dbErrorCode } from "@/lib/logging/error-class";
@@ -38,6 +38,8 @@ export async function resolvePostSignInDestination(
       dest = "/accept-invitation";
     } else if (status?.status === "conflict") {
       dest = "/no-access?reason=invite-conflict";
+    } else if (status?.status === "front_desk_off" || status?.status === "seat_limit") {
+      dest = "/no-access?reason=front-desk-unavailable";
     } else if (
       (status?.status === "linked" || status?.status === "already_linked") &&
       status?.role === "receptionist" &&
@@ -45,6 +47,11 @@ export async function resolvePostSignInDestination(
     ) {
       dest = status.choose_studio === true ? "/desk/choose" : "/desk";
       clearSelection = status.choose_studio === true;
+    } else if (
+      (status?.status === "linked" || status?.status === "already_linked") &&
+      status?.role === "receptionist"
+    ) {
+      dest = `/no-access?reason=${DESK_NOT_ENABLED_REASON}`;
     } else if (
       (status?.status === "linked" ||
         status?.status === "already_linked") &&

@@ -12,12 +12,15 @@ export type RolloutOutcome = { kind: "ok"; value: string } | { kind: "refused" }
 
 const REFUSAL_CLASSES = /^(22|23|42|P0)[0-9A-Z]{3}$/;
 
-const defaultRpc: RolloutRpc = (fn, args) => createAdminClient().rpc(fn, args) as unknown as ReturnType<RolloutRpc>;
+export const defaultRpc: RolloutRpc = (fn, args) => createAdminClient().rpc(fn, args) as unknown as ReturnType<RolloutRpc>;
 
-async function call(rpc: RolloutRpc, fn: string, args: Record<string, unknown>): Promise<RolloutOutcome> {
+export const errorOutcome = (error: { code?: string }): { kind: "refused" } | { kind: "unknown" } =>
+  typeof error.code === "string" && REFUSAL_CLASSES.test(error.code) ? { kind: "refused" } : { kind: "unknown" };
+
+export async function call(rpc: RolloutRpc, fn: string, args: Record<string, unknown>): Promise<RolloutOutcome> {
   try {
     const { data, error } = await rpc(fn, args);
-    if (error) return typeof error.code === "string" && REFUSAL_CLASSES.test(error.code) ? { kind: "refused" } : { kind: "unknown" };
+    if (error) return errorOutcome(error);
     return typeof data === "string" ? { kind: "ok", value: data } : { kind: "unknown" };
   } catch {
     return { kind: "unknown" };

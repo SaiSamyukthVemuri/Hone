@@ -5,6 +5,7 @@ import { daysBetween, isRealLocalDate } from "@/lib/business-analytics/period";
 import { bookingClient, deskText, instant, validDeskId, type DeskBookingClient, type DeskBookingOptions, type DeskOpening, type DeskResult } from "@/lib/desk/booking";
 import { requireReceptionistWithStudio } from "@/lib/desk/guard";
 import { isUsableTimeZone } from "@/lib/desk/time";
+import { isPractitionerColor } from "@/lib/practitioner-colors";
 import { createClient } from "@/lib/supabase/server";
 
 const studioChanged = { ok: false, error: "Your selected studio changed. Reload the desk before continuing." } as const;
@@ -27,7 +28,7 @@ export async function getDeskBookingOptionsAction(): Promise<DeskResult<DeskBook
   for (const row of options.data) {
     const name = deskText(row?.name);
     if (!name || !validDeskId(row?.id)) return { ok: false, error: "Booking options are incomplete. Try again." };
-    if (row.kind === "practitioner") practitioners.push({ id: row.id, name });
+    if (row.kind === "practitioner") practitioners.push({ id: row.id, name, color: isPractitionerColor(row.color) ? row.color : null });
     else if (row.kind === "service" && Number.isInteger(row.duration_minutes) && row.duration_minutes > 0) {
       services.push({ id: row.id, name, durationMinutes: row.duration_minutes });
     } else return { ok: false, error: "Booking options are incomplete. Try again." };

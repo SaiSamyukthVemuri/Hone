@@ -1,0 +1,6 @@
+{
+  "pr": 1993,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0422_receptionist_mask_appointment_contact.sql"],
+  "release_receipt": "01-ops/1993-release-receipt.json"
+}

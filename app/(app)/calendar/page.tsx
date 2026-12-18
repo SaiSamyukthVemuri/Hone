@@ -29,15 +29,9 @@ import { PractitionerWeek } from "./PractitionerWeek";
 import { DayColumn } from "./DayColumn";
 import { resolveCalendarDayAvailability, resolvePractitionerDayAvailability } from "@/lib/calendar/day-availability";
 import { buildCalendarReturnParams } from "./calendar-return";
-import {
-  GRID_HEIGHT,
-  HOUR_END,
-  HOUR_START,
-  ROW_HEIGHT_PX,
-} from "./calendar-constants";
+import { CalendarTimeRail } from "@/components/calendar/time-grid";
 import {
   displayRecurringBreakLabel,
-  formatHourLabel,
   monthDayLabel,
   TIMED_BLOCK_LABEL,
   weekdayLabel,
@@ -444,25 +438,7 @@ export default async function CalendarPage({
           </div>
 
           <div className="grid grid-cols-[60px_repeat(7,_minmax(0,1fr))]">
-            <div
-              className="sticky left-0 z-30 border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
-              style={{ height: GRID_HEIGHT }}
-            >
-              {Array.from({ length: HOUR_END - HOUR_START }, (_, i) => HOUR_START + i).map(
-                (h) => (
-                  <div
-                    key={h}
-                    style={{
-                      top: (h - HOUR_START) * 2 * ROW_HEIGHT_PX,
-                      height: 2 * ROW_HEIGHT_PX,
-                    }}
-                    className="absolute inset-x-0 border-b border-neutral-200 px-2 pt-1 text-right text-[11px] font-semibold uppercase tracking-wider text-neutral-700 dark:border-neutral-800 dark:text-neutral-200"
-                  >
-                    {formatHourLabel(h)}
-                  </div>
-                ),
-              )}
-            </div>
+            <CalendarTimeRail className="sticky left-0 z-30 border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950" />
             {days.map((date, i) => (
               <DayColumn
                 key={date}
@@ -858,25 +834,7 @@ async function renderTeamDayView(opts: {
             ))}
           </div>
           <div className="grid" style={{ gridTemplateColumns: gridColumns }}>
-            <div
-              className="sticky left-0 z-[15] border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
-              style={{ height: GRID_HEIGHT }}
-            >
-              {Array.from({ length: HOUR_END - HOUR_START }, (_, i) => HOUR_START + i).map(
-                (h) => (
-                  <div
-                    key={h}
-                    style={{
-                      top: (h - HOUR_START) * 2 * ROW_HEIGHT_PX,
-                      height: 2 * ROW_HEIGHT_PX,
-                    }}
-                    className="absolute inset-x-0 border-b border-neutral-200 px-2 pt-1 text-right text-[11px] font-semibold uppercase tracking-wider text-neutral-700 dark:border-neutral-800 dark:text-neutral-200"
-                  >
-                    {formatHourLabel(h)}
-                  </div>
-                ),
-              )}
-            </div>
+            <CalendarTimeRail className="sticky left-0 z-[15] border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950" />
             {columns.map((c) => (
               <div
                 key={c.practitionerId ?? "unassigned"}

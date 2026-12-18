@@ -33,7 +33,7 @@ export default async function DeskSchedulePage({ searchParams }: { searchParams:
       <>
         {!booking && <ClockFallbackNotice timezones={[null]} />}
         <DeskCalendar key={identity.receptionistId + identity.studioId} studioId={identity.studioId}
-          today={today} date={date} view={view} timezone={timezone} rows={rows} booking={booking} />
+          today={today} nowIso={new Date().toISOString()} date={date} view={view} timezone={timezone} rows={rows} booking={booking} />
       </>
     );
   } catch (e) {

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
-import { isDeskEnabled } from "@/lib/desk/flag";
+import { DESK_NOT_ENABLED_REASON, isDeskEnabled } from "@/lib/desk/flag";
 import { isInvitationId, isMissingFunction, loadInvitationChoices } from "@/lib/auth/invitation-choices";
 
 export type AcceptState = { error: string } | null;
@@ -33,6 +33,7 @@ async function finishAcceptance(res: AcceptResult): Promise<never> {
     }
     redirect("/desk");
   }
+  if (res.role === "receptionist") redirect(`/no-access?reason=${DESK_NOT_ENABLED_REASON}`);
 
   if (res.choose_studio === true) {
     await clearSelectedStudioId();
@@ -66,6 +67,7 @@ export async function acceptInvitationAction(
   if (res.status === "conflict") redirect("/no-access?reason=invite-conflict");
   if (res.status === "ambiguous") redirect("/accept-invitation");
   if (res.status === "no_invitation") redirect("/no-access");
+  if (res.status === "front_desk_off" || res.status === "seat_limit") redirect("/no-access?reason=front-desk-unavailable");
 
   if (res.status !== "linked" && res.status !== "already_linked") {
     return { error: GENERIC_FAILURE };
@@ -101,12 +103,12 @@ export async function acceptChosenInvitationAction(
   if (error) {
     return { error: isMissingFunction(error) ? CHOOSER_UNAVAILABLE : GENERIC_FAILURE };
   }
-
   const res = (rec && typeof rec === "object" ? rec : {}) as AcceptResult;
 
   if (res.status === "conflict") redirect("/no-access?reason=invite-conflict");
   if (res.status === "expired") return { error: EXPIRED };
   if (res.status === "no_invitation") return { error: NO_LONGER_AVAILABLE };
+  if (res.status === "front_desk_off" || res.status === "seat_limit") redirect("/no-access?reason=front-desk-unavailable");
   if (res.status !== "linked" && res.status !== "already_linked") {
     return { error: GENERIC_FAILURE };
   }
