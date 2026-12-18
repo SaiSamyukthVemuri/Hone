@@ -68,6 +68,20 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "freshAuditMembership",
   },
   {
+    path: "app/(app)/settings/integrations/text-messaging/actions.ts",
+    purpose:
+      "HON-93 (e) owner number picker: the sole application caller of 0191's claim / lease / finalize / fail commands, through createProvisioningStore.",
+    why: "0191 grants provisioning commands to service_role only. Every action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The claim re-derives the active owner and keeps one live sender per studio. A saved setup retry rereads the matching sender through the owner's session and the service-only registration snapshot. It uses the stored service ID server-side and runs the existing adoption checks and test text. The same studio scope applies to the 0429 consent and verification writers and the campaign check after successful live setup. This file performs no table DML.",
+    scopeGuard: "getCurrentPractitionerWithStudio",
+  },
+  {
+    path: "app/(app)/settings/integrations/text-messaging/page.tsx",
+    purpose:
+      "HON-93 slice 4: whether the owner's active number is APPROVED, from 0423's resolve_approved_studio_sms_sender, so the card never says a number is sending while its carrier campaign is pending.",
+    why: "The page calls requirePractitionerWithStudio() and refuses non-owners before reading the sender through the owner's session. The admin reader uses the server-derived studio for the approval verdict and reconciles recovery with the same sender row. The 0226 read rechecks the owner and returns the bound number of an unfinished claim. The page passes the safe recovery fields to the picker and keeps the service ID server-side. The admin client executes only definer reads.",
+    scopeGuard: "requirePractitionerWithStudio",
+  },
+  {
     path: "app/(app)/settings/waitlist/profile-actions.ts",
     purpose:
       "WAIT-04A owner surface — the sole caller of set_waitlist_entry_availability, create_practitioner_waitlist_entry and import_legacy_waitlist_entry (all migration 0193).",
@@ -177,6 +191,25 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest, a constant-time compare) before building a client, then calls the " +
       "service_role-only sweep_client_note_drafts() command, which deletes by updated_at in small skip-locked batches and returns a COUNT. It never reads " +
       "or returns draft text and never touches the clinical or budget tables.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "app/api/cron/sms-test-verification-purge/route.ts",
+    purpose: "HON-93 0429: purges owner test-number verifications an hour past their start, on a clock as well as by each new start.",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client. It calls one command, " +
+      "purge_expired_studio_sms_test_verifications (security definer, EXECUTE for service_role only), which deletes rows an hour past their start " +
+      "and returns a COUNT. It reads no row, no number hash and no studio, and answers only that count.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "app/api/cron/sms-campaign-binding-sync/route.ts",
+    purpose: "HON-93 slice 3: records each active studio sender's carrier-campaign status through 0229, so 0423 can tell an approved sender from a waiting one.",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client, and builds none unless live provisioning " +
+      "is armed (HONE_SMS_PROVISIONING_LIVE plus credentials). syncCampaignBindings lists studio ids with an active sender through studio_sms_campaign_sweep_batch (0429, service_role only), reads each studio's live sender " +
+      "through get_live_studio_sms_sender_registration_state, and writes only through record_studio_sms_campaign_binding (service_role only, checked_at " +
+      "guarded). A failed read writes nothing. It returns counts only.",
     scopeGuard: "isAuthorizedCronRequest",
   },
   {
