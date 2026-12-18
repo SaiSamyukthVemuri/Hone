@@ -54,6 +54,9 @@ import { EditSessionStartedAt } from "./EditSessionStartedAt";
 import { SessionEditHistory } from "./SessionEditHistory";
 import { DeleteSessionForm } from "./DeleteSessionForm";
 import { NextVisitNoteForm } from "./NextVisitNoteForm";
+import { saveCareProvidedAction } from "./care-actions";
+import { CareProvided } from "@/components/care-provided";
+import { getCareProvided } from "@/lib/sessions/care-provided";
 import { CopyPreviousAreasPanel } from "./CopyPreviousAreasPanel";
 import { RemovePassButton } from "@/components/remove-pass-button";
 import { previousVisitProbe } from "@/lib/sessions/previous-visit-probe";
@@ -477,6 +480,7 @@ export default async function SessionDetailPage({
 
   const isFinalized =
     session.record_status === "finalized" || session.record_status === "void";
+  const careProvided = await getCareProvided(studio.id, session.id).catch(() => null);
 
   const { toggleVisible: chartingToggleVisible, view: chartingInitialView } = await chartingViewForPage({
     rolloutOn: await chartingRolloutFor(practitioner.studio_id),
@@ -684,6 +688,19 @@ export default async function SessionDetailPage({
       )}
 
       <SessionPhotos clientId={id} photos={sessionPhotos} />
+
+      {careProvided && (careProvided.shortcuts.length > 0 || careProvided.actions.length > 0) && (
+        <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
+          <CareProvided
+            sessionId={session.id}
+            clientId={id}
+            shortcuts={careProvided.shortcuts}
+            actions={careProvided.actions}
+            action={saveCareProvidedAction}
+            readOnly={isFinalized}
+          />
+        </section>
+      )}
 
       <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
         <div>
