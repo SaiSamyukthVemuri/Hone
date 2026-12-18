@@ -104,6 +104,11 @@ describe("0567: a deleted visit takes no write", () => {
     expect(after.delete_reason).toBe("synthetic removed in another tab");
   });
 
+  it("a retried delete naming the wrong client gets the closed message, never 'already removed'", async () => {
+    const { sessionId } = await deletedVisit();
+    expect(await refusal(A.userId, `select public.soft_delete_session($1,$2,$3)`, [sessionId, "00000000-0000-0000-0000-000000000000", "synthetic wrong client"])).toEqual({ code: REFUSED, message: NOT_WRITABLE });
+  });
+
   it("another studio's deleted visit gets the closed message, never 'already removed'", async () => {
     const B = await seedStudio("del-visit-0567-b");
     const { sessionId } = await seedSession(B);
@@ -129,7 +134,7 @@ describe("0567: legacy finalized and void records keep price and plan editable (
       await seedLegacyRecordStatus(sessionId, status);
       const r = await refusal(A.userId, `select public.set_next_session_note($1,$2,$3)`, [sessionId, A.clientId, "edit a locked note"]);
       expect(r?.code).toBe(REFUSED);
-      expect(r?.message).toMatch(/finalized and read-only/);
+      expect(r?.message).toMatch(/archived and read-only/);
     });
   }
 });

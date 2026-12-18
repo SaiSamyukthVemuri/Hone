@@ -103,15 +103,12 @@ async function assertSessionVisible(
   studioId: string,
   clientId: string,
   sessionId: string,
+  opts: { includeDeleted?: boolean } = {},
 ): Promise<void> {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("sessions")
-    .select("id")
-    .eq("id", sessionId)
-    .eq("studio_id", studioId)
-    .eq("client_id", clientId)
-    .maybeSingle();
+  let query = supabase.from("sessions").select("id").eq("id", sessionId).eq("studio_id", studioId).eq("client_id", clientId);
+  if (!opts.includeDeleted) query = query.is("deleted_at", null);
+  const { data, error } = await query.maybeSingle();
   if (error) throw new Error(`Failed to load session: ${dbErrorCode(error)}`);
   if (!data) throw new Error("Session not found.");
 }
@@ -670,7 +667,7 @@ export async function softDeleteSessionAction(formData: FormData): Promise<Actio
   if (!practitioner.active) {
     return actionFailed("Your account is not active, so you cannot delete sessions. Ask the studio owner.");
   }
-  await assertSessionVisible(studio.id, clientId, sessionId);
+  await assertSessionVisible(studio.id, clientId, sessionId, { includeDeleted: true });
   const cardMoney = await checkChartCardMoney({ studioId: studio.id, sessionId });
   if (cardMoney !== "clear") {
     return actionFailed(cardMoney === "unavailable" ? CHART_CARD_CHECK_UNAVAILABLE_ERROR : CHART_HOLDS_CARD_MONEY_ERROR);
