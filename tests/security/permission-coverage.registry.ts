@@ -19,7 +19,8 @@
 // through a helper it calls at the top level, to three calls deep. "staff" therefore means "no owner guard found
 // there", NOT "any practitioner may do this": a guard nested inside a try whose catch carries on, or one that depends
 // on a condition, is not seen. Read the entry. These owner-only cases were confirmed by hand and read as "staff":
-// updateStudioBookingPrefsAction and updateNewClientAdmissionModeAction (assertOwner inside a try), moveServiceAction.
+// updateStudioBookingPrefsAction, updateNewClientAdmissionModeAction and updatePublicPractitionerChoiceAction (assertOwner
+// inside a try), moveServiceAction.
 // Nothing here says the engine governs an entry: only `observed` entries ask it, and only to record the answer.
 //
 // TO ADD AN ENTRY: write what the code does, in the same words the test derives. A new action, route or database
@@ -318,6 +319,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/settings/booking/actions.ts": {
     updateStudioBookingPrefsAction: "staff",
     updateNewClientAdmissionModeAction: "staff",
+    updatePublicPractitionerChoiceAction: "staff",
   },
   "app/(app)/settings/consent/actions.ts": {
     createConsentTemplateAction: "owner(self)+admin",
