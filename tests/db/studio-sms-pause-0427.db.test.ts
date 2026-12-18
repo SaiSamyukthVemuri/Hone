@@ -651,6 +651,50 @@ describe("Sam 11 Dec 2026: a STOP carries over when a studio moves from the shar
       expect(await blocked(q, C, client, sh)).toBe(true);
     });
   });
+  // An approval written before 0427's triggers existed (deploy-first, 0423 then 0427): the triggers are bypassed to stand in for it.
+  const approvedBefore0427 = async (q: UserQuery, s: SeededStudio) => {
+    await q(`set local session_replication_role = replica`);
+    const own = await approve(q, s);
+    await q(`set local session_replication_role = origin`);
+    return own;
+  };
+  it("review P2: a number approved before 0427 gets the shared STOPs carried when the operator names the shared number", async () => {
+    await inTx(async (q) => {
+      const sh = await shared(q);
+      const client = randomNanpTestNumber("555");
+      await textedBefore(q, C);
+      await q(`insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source) values (null, $1, 'stop', 'legacy_row_opt_out')`, [client]);
+      const own = await approvedBefore0427(q, C);
+      expect((await q(`select public.attribute_legacy_sms_stops($1, 'ops-handle') as r`, [sh])).rows[0]!.r).toMatchObject({ result: "attributed", rows: 1 });
+      expect(await blocked(q, C, client, sh)).toBe(true);
+      expect(await blocked(q, C, client, own.phone)).toBe(true);
+      expect((await q(`select count(*)::int as n from public.sms_shared_stop_carries where sender_id = $1`, [own.id])).rows[0]!.n).toBe(1);
+    });
+  });
+  it("review P2: with no pre-stack STOP to name, a number approved before 0427 gets the shared STOPs carried when the shared number is listed", async () => {
+    await inTx(async (q) => {
+      const sh = randomNanpTestNumber("555");
+      const client = randomNanpTestNumber("555");
+      await textedBefore(q, C);
+      expect(await keyword(q, sh, client, "stop")).toBe("recorded");
+      const own = await approvedBefore0427(q, C);
+      expect(await blocked(q, C, client, own.phone)).toBe(false);
+      await q(`select public.register_sms_platform_number($1, null, 'ops-handle')`, [sh]);
+      expect(await blocked(q, C, client, own.phone)).toBe(true);
+    });
+  });
+  it("review P2: listing the shared number while a pre-stack STOP has no sender carries nothing yet and still succeeds", async () => {
+    await inTx(async (q) => {
+      const client = randomNanpTestNumber("555");
+      await textedBefore(q, C);
+      await q(`insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source) values (null, $1, 'stop', 'legacy_row_opt_out')`, [client]);
+      const own = await approvedBefore0427(q, C);
+      const sh = await shared(q);
+      expect((await q(`select count(*)::int as n from public.sms_shared_stop_carries where sender_id = $1`, [own.id])).rows[0]!.n).toBe(0);
+      expect(await blocked(q, C, client, own.phone)).toBe(true);
+      expect(sh).toMatch(/^\+1/);
+    });
+  });
   it("a STOP standing on the shared number blocks the studio's new number from the moment it is approved", async () => {
     await inTx(async (q) => {
       const sh = await shared(q);
