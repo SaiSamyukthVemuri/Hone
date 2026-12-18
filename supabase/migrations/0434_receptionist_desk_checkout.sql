@@ -1,3 +1,4 @@
+-- ORDER: apply this BEFORE the application change ships
 -- ===========================================================================
 -- Receptionist desk checkout: record what the client paid in person.
 --
