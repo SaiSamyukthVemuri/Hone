@@ -1,0 +1,10 @@
+{
+  "pr": 2388,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0550_settlement_overpayment_guard.sql"
+  ],
+  "release_receipt": "01-ops/2388-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "0550's header orders its apply before the app ships, because the app's only change is the message for the exceeds_taxed_total refusal that 0550 introduces."
+}
