@@ -9,11 +9,17 @@ const APPT = "00000000-0000-4000-8000-0000000000a1";
 const STUDIO = "00000000-0000-4000-8000-0000000000b1";
 const ON = { HONE_NO_SHOW_EMAIL_ENABLED: "true" };
 
-function adminWith(row: Record<string, unknown> | null) {
+function adminWith(row: Record<string, unknown> | null, absent: string[] = []) {
+  let cols = "";
   const query = {
-    select: vi.fn(() => query),
+    select: vi.fn((c?: string) => { cols = c ?? ""; return query; }),
     eq: vi.fn(() => query),
-    maybeSingle: vi.fn(async () => ({ data: row, error: null })),
+    maybeSingle: vi.fn(async () => {
+      const missing = absent.find((c) => new RegExp(`\\b${c}\\b`).test(cols));
+      return missing
+        ? { data: null, error: { code: "42703", message: `column studios_1.${missing} does not exist` } }
+        : { data: row, error: null };
+    }),
   };
   return { from: vi.fn(() => query), query } as never as {
     from: ReturnType<typeof vi.fn>;
@@ -143,6 +149,20 @@ describe("the missed-appointment email and the studio's location", () => {
     const embed = String((admin.query.select.mock.calls[0] as unknown[])[0]).match(/studio:studios\(([^)]*)\)/)![1]!.split(",").map((c) => c.trim());
     expect(embed).toEqual(expect.arrayContaining(["address", "address_visibility"]));
     expect(send.mock.calls[0]![0].studio).toMatchObject({ address: "12 Sample Lane", address_visibility: "both" });
+  });
+});
+
+describe("the missed-appointment email on a database without the newer studio settings", () => {
+  it("still loads and sends, with the address and the booking link", async () => {
+    const absent = ["address_visibility", "studio_managed_appointments", "client_portal_enabled"];
+    const admin = adminWith(row({ studio: { id: STUDIO, name: "Sample Studio", slug: "sample-studio", send_no_show_followup: true, address: "12 Sample Lane" } }), absent);
+    const send = vi.fn<(p: { studio: Record<string, unknown>; rebookUrl: string }) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
+    const outcome = await sendMissedAppointmentEmailOnMark(admin as never, APPT, STUDIO, { env: ON, send: send as never, record: vi.fn() as never, origin: "https://app.example" });
+    expect(outcome).toBe("sent");
+    const input = send.mock.calls[0]![0];
+    expect(input.studio).toMatchObject({ address: "12 Sample Lane" });
+    for (const column of absent) expect(input.studio[column]).toBeUndefined();
+    expect(input.rebookUrl).toBe("https://app.example/book/sample-studio");
   });
 });
 
