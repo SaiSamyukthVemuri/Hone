@@ -111,6 +111,7 @@ describe("SCH-003 reschedule Next available matches the date page's slots", () =
       const ctx = {
         studioId: STUDIO, timezone: c.tz, publicBookingHorizonMonths: 6, bufferMinutes: 15,
         serviceDurationMinutes: 90, practitionerCapacityEnabled: true, practitionerId: P, excludeReservation: OWN,
+        noPreferenceServiceId: null,
       };
       const range = await loadPublicSlotsByDate(admin, ctx, dates, now);
       expect(range.ok).toBe(true);
@@ -138,7 +139,7 @@ describe("SCH-003 reschedule Next available matches the date page's slots", () =
     const admin = fakeAdmin(world(c.tz, c.first)) as never;
     const ctx = {
       studioId: STUDIO, timezone: c.tz, publicBookingHorizonMonths: 6, bufferMinutes: 15,
-      serviceDurationMinutes: 90, practitionerCapacityEnabled: true, practitionerId: P,
+      serviceDurationMinutes: 90, practitionerCapacityEnabled: true, practitionerId: P, noPreferenceServiceId: null,
     };
     const tomorrow = [addDays(c.first, 2)];
     const withOwn = await loadPublicSlotsByDate(admin, { ...ctx, excludeReservation: OWN }, [c.first, ...tomorrow], new Date());

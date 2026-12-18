@@ -26,6 +26,10 @@ const scenario = {
   practitioners: [] as Array<{ id: string; role: string }>,
   servicePractitioners: [] as Array<{ practitioner_id: string }>,
 };
+vi.mock("@/lib/booking/no-preference-slots", () => ({
+  narrowToNoPreference: async (_a: unknown, _s: unknown, _v: unknown, _m: unknown, days: Array<{ slots: unknown[] }>) =>
+    days.filter((d) => d.slots.length > 0),
+}));
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => scenario.studio,
 }));
@@ -313,6 +317,7 @@ describe("SCH-003 reschedule range preserves the original appointment timeline",
     studioId: "studio-1", timezone: "America/Toronto", publicBookingHorizonMonths: 3,
     bufferMinutes: 0, serviceDurationMinutes: 60, practitionerCapacityEnabled: true,
     practitionerId: "P", excludeReservation: { sourceKind: "appointment" as const, sourceId: "original" },
+    noPreferenceServiceId: null,
   };
   const load = (context = ctx, dates = [date]) => loadPublicSlotsByDate(createAdminClient(), context, dates, new Date());
   const personal = (row: Record<string, unknown>, practitioner_id = "P", studio_id = "studio-1") => ({ ...row, practitioner_id, studio_id });
@@ -381,7 +386,7 @@ it("removes held canonical starts without offering the end of a hold as a new st
   scenario.defaults = [{ ...openDay(1), close_time: "12:00" }];
   const context = {
     studioId: "studio-1", timezone: "UTC", publicBookingHorizonMonths: 3,
-    bufferMinutes: 0, serviceDurationMinutes: 30,
+    bufferMinutes: 0, serviceDurationMinutes: 30, noPreferenceServiceId: null,
   };
   const admin = createAdminClient();
   const baseline = await loadPublicSlotsByDate(admin, context, [date]);

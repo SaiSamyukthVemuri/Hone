@@ -913,7 +913,7 @@ describe("display-vs-acceptance parity: public routes must NOT edge-pack", () =>
     expect(PUBLIC_BOOK).toMatch(/await getPublicSlots\(/);
     const helperCalls = PUBLIC_SLOTS.match(/getAvailableSlots\(([^;]*?)\);/g) ?? [];
     expect(helperCalls).toHaveLength(1);
-    expect(helperCalls[0]).toMatch(/serviceDurationMinutes,\s*undefined,\s*practitionerId,\s*\);$/);
+    expect(helperCalls[0]).toMatch(/service\.default_duration_minutes,\s*undefined,\s*practitionerId,\s*\);$/);
     expect(PUBLIC_RESCHEDULE).toMatch(/await getAvailableSlots\(/);
     for (const src of [PUBLIC_BOOK, PUBLIC_RESCHEDULE]) {
       expect(src).toMatch(/await loadPublicSlotsByDate\(/);

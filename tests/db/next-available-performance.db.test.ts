@@ -83,6 +83,7 @@ async function afterAlgorithm(
   duration: number,
   from: string,
   maxDate: string,
+  serviceId: string,
 ): Promise<string | null> {
   const dates: string[] = [];
   let cursor = from;
@@ -98,6 +99,7 @@ async function afterAlgorithm(
       publicBookingHorizonMonths: HORIZON_MONTHS,
       bufferMinutes: studio.buffer_minutes,
       serviceDurationMinutes: duration,
+      noPreferenceServiceId: serviceId,
     },
     dates,
     new Date(),
@@ -223,7 +225,7 @@ describe("BOOK-NEXT-FAST-01: measured against the local stack", () => {
       for (let i = 0; i < ITERATIONS; i += 1) {
         const counter = countingClient();
         const t0 = Date.now();
-        afterDate = await afterAlgorithm(counter.client, studio, 60, from, scanTo);
+        afterDate = await afterAlgorithm(counter.client, studio, 60, from, scanTo, c.serviceId);
         afterSamples.push(Date.now() - t0);
         afterReads = counter.calls.length;
       }

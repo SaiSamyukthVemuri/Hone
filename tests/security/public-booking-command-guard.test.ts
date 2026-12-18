@@ -165,8 +165,15 @@ describe("authoritative practitioner — no stale pre-command owner", () => {
 
   it("every practitioner-specific side effect uses the authoritative record", () => {
     expect(CODE).toMatch(/practitionerId: assignedPractitionerId/);
-    expect(CODE).toMatch(/practitionerEmail: assignedPractitioner\.email/);
-    expect(CODE).toMatch(/assignedPractitioner\?\.email &&/);
+    // HON-146 (Sam, 5 Dec): the staff email goes to the authoritative record
+    // first, then (No preference only) each active owner, one per person. The
+    // owners are read AFTER the command committed, never fetched before it.
+    expect(CODE).toMatch(/newBookingEmailRecipients\(assignedPractitioner, owners\)/);
+    expect(CODE).toMatch(/practitionerEmail: recipient\.email/);
+    expect(CODE.indexOf("loadActiveOwners(admin, studio.id)")).toBeGreaterThan(
+      CODE.indexOf('admin.rpc("create_public_appointment", commitArgs)'),
+    );
+    expect(CODE.indexOf('admin.rpc("create_public_appointment", commitArgs)')).toBeGreaterThan(-1);
     // No `owner` identifier survives as a value anywhere.
     const codeNoComments = CODE.split("\n")
       .filter((l) => !l.trim().startsWith("//"))

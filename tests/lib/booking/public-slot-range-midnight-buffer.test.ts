@@ -18,6 +18,10 @@ const scenario = {
   bufferMinutes: 30,
   endsAtBounds: [] as string[],
 };
+vi.mock("@/lib/booking/no-preference-slots", () => ({
+  narrowToNoPreference: async (_a: unknown, _s: unknown, _v: unknown, _m: unknown, days: Array<{ slots: unknown[] }>) =>
+    days.filter((d) => d.slots.length > 0),
+}));
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => ({
     id: "studio-1",
