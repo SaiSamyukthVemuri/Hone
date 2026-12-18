@@ -23,4 +23,10 @@ describe("Practice snapshot moves to Business", () => {
     expect(stack).not.toMatch(/<PracticeSnapshot\b/);
     expect(stack).toMatch(/Practice capacity/);
   });
+  it("an unreadable clinic setting is said plainly next to the figures, never silently read as false (Codex P2)", () => {
+    const src = readFileSync(PAGE, "utf8");
+    expect(src).toMatch(/staffManaged === STAFF_MANAGED_UNKNOWN/);
+    expect(src).toMatch(/data-testid="staff-managed-unknown"/);
+    expect(src).toMatch(/Could not read your client cancel and reschedule settings just now\./);
+  });
 });

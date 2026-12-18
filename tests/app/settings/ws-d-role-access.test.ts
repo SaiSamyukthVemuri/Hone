@@ -80,9 +80,11 @@ describe("card-change notification DELIVERY is owner-only", () => {
   });
 });
 describe("owner-only pages and surfaces refuse before any read", () => {
-  it("Practice Snapshot renders for the owner only", () => {
-    const s = read("app/(app)/dashboard/secondary-stack.tsx");
-    expect(s).toMatch(/\{isOwner && practiceMetrics && \(\s*<PracticeSnapshot/);
+  it("Practice Snapshot (now under Business) refuses a non-owner before any read", () => {
+    const s = read("app/(app)/financials/snapshot/page.tsx");
+    expect(s.indexOf('practitioner.role !== "owner"')).toBeGreaterThan(-1);
+    expect(s.indexOf('practitioner.role !== "owner"')).toBeLessThan(s.indexOf("getPracticeDashboardMetrics("));
+    expect(read("app/(app)/dashboard/secondary-stack.tsx")).not.toMatch(/<PracticeSnapshot\b/);
   });
   it("Practice Capacity keeps its owner check before the capacity read", () => {
     const s = read("app/(app)/dashboard/capacity/page.tsx");
