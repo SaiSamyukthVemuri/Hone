@@ -234,6 +234,10 @@ const CLOSED_COPY: Record<InvitationClosedReason, { title: string; body: string 
     title: "We couldn’t confirm your booking",
     body: "Your invitation was used, but we couldn’t confirm whether the appointment went through. Please don’t try to book again. Contact the studio and they can check whether your appointment exists.",
   },
+  studio_unavailable: {
+    title: "This invitation can’t be used online right now",
+    body: "You can’t book or reply through this link right now. Your invitation hasn’t been used and your waitlist place hasn’t changed. Please contact the studio.",
+  },
   studio_managed: {
     title: "Contact the studio to book",
     body: "Appointments are managed directly by the studio. Please contact the studio to arrange an appointment or change an existing booking. Your invitation and waitlist entry have not been changed.",

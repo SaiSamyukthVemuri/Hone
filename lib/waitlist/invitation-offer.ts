@@ -79,6 +79,7 @@ export type InvitationClosedReason =
   | "consumed_without_booking"
   | "booking_outcome_unknown"
   | "studio_managed"
+  | "studio_unavailable"
   | "unsupported_offer"
   | "admission_closed"
   | "admission_unreadable"

@@ -1,3 +1,5 @@
+import { studioIsSuspended } from "@/lib/studios/suspension";
+import { clientIntakeUnavailableMessage } from "@/lib/booking/client-self-service-policy";
 import { questionnaireForRow, QUESTIONNAIRE_UNAVAILABLE } from "@/lib/intake/questionnaire";
 import type { Metadata } from "next";
 import { intakeRevision } from "@/lib/intake/revision";
@@ -44,7 +46,7 @@ async function loadIntake(token: string): Promise<LoadResult> {
 
   const { data: header, error: headerErr } = await admin
     .from("client_intake_forms")
-    .select("id, status, current_step, studio_id, client_id, studio:studios(name)")
+    .select("id, status, current_step, studio_id, client_id, studio:studios(*)")
     .eq("id", v.intake_id)
     .is("deleted_at", null)
     .maybeSingle();
@@ -70,6 +72,9 @@ async function loadIntake(token: string): Promise<LoadResult> {
   };
   const headerRow = header as unknown as JoinedHeader;
   const studio = Array.isArray(headerRow.studio) ? headerRow.studio[0] : headerRow.studio;
+  if (studioIsSuspended(studio)) {
+    return { ok: false, error: clientIntakeUnavailableMessage(studio?.name ?? null) };
+  }
 
   const alreadySubmitted =
     headerRow.status === "submitted" || headerRow.status === "reviewed";

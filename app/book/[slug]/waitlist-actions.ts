@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { after } from "next/server";
 import { getStudioBySlug } from "@/lib/booking/queries";
+import { studioIsSuspended } from "@/lib/studios/suspension";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
   getNewClientAdmissionMode,
@@ -370,6 +371,7 @@ export async function submitNewClientBookingWaitlistAction(
     return { ok: false, error: NEW_CLIENT_WAITLIST_SUBMIT_FAILED };
   }
   if (!studio) return { ok: false, error: NEW_CLIENT_WAITLIST_SUBMIT_FAILED };
+  if (studioIsSuspended(studio)) return { ok: false, error: NEW_CLIENT_WAITLIST_SUBMIT_FAILED };
 
   const admission = await getNewClientAdmissionMode(studio);
   if (!newClientMayJoinWaitlist(admission)) {

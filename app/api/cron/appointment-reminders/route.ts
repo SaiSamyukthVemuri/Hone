@@ -35,6 +35,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { createUpstashReminderScanCoordinator, runReminderScanBatch, ReminderScanReadFailure, type ReminderScanPass, type ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
+import { studioIsSuspended } from "@/lib/studios/suspension";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
 import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { safeLog } from "@/lib/logging/safe-log";
@@ -246,6 +247,7 @@ async function sendReminderPass(opts: {
     opts.kind === "24h" ? "reminder_24h" : "reminder_2h";
 
   if (!appt.studio) return;
+  if (studioIsSuspended(appt.studio)) { stats.skipped += 1; return; }
   if (!appt.client?.email) return;
   if (appt.client.archived_at) return;
 
@@ -463,6 +465,7 @@ async function sendSmsReminderPass(opts: {
     opts.kind === "24h" ? "send_24h_sms_reminders" : "send_2h_sms_reminders";
 
   if (!appt.studio) return;
+  if (studioIsSuspended(appt.studio)) { stats.skipped += 1; return; }
   if (!(appt.studio as unknown as Record<string, boolean>)[studioToggle]) {
     return;
   }

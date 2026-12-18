@@ -9,6 +9,7 @@ import {
   type CancellationFeeRules,
 } from "@/lib/billing/cancellation-fee-rules";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { isStaleSaveCode } from "@/lib/logging/stale-save";
 
 type Result =
   | { ok: true; rules: CancellationFeeRules }
@@ -43,7 +44,7 @@ async function writeRules(
       return {
         ok: false,
         error:
-          code === "40001"
+          isStaleSaveCode(code)
             ? "The policy or fee settings changed elsewhere. Refresh and review them again."
             : FAILED,
       };

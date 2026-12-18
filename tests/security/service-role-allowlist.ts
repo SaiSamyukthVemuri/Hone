@@ -487,6 +487,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAdmin",
   },
   {
+    path: "app/admin/studios/[id]/suspension-actions.ts",
+    purpose: "Operator-only admin console surface (HON-83 suspend / restore a studio).",
+    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. The 0554 set_studio_suspension command is granted to service_role only, so service-role is required.",
+    scopeGuard: "isAdmin",
+  },
+  {
     path: "app/(auth)/accept-invitation/actions.ts",
     purpose: "Authoritative invitation-acceptance adapter (existing-user onboarding).",
     why: "The user is being provisioned and has no practitioner session yet; the acceptance command admin_accept_pending_invitation is service-role ONLY (browser roles revoked). The adapter validates the current-policy checkbox and resolves the user from the verified session (auth.getUser), then passes ONLY that session user id, plus, for the HON-212 chooser and the single-invitation form, an invitation id that must be among the session user's own invitations (my_pending_invitations) — the command self-derives the email + policy versions, refuses an id for any other address or an expired one, and accepts no email, studio or role from the browser.",

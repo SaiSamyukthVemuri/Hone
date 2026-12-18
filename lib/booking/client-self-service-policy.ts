@@ -1,3 +1,5 @@
+import { studioIsSuspended } from "@/lib/studios/suspension";
+
 export type ClientSelfServicePolicy = {
   cancellation: boolean;
   reschedule: boolean;
@@ -15,6 +17,7 @@ export type ClientSelfServiceStudioFlags = {
 };
 
 export type ClientSelfServicePolicyColumns = {
+  suspended_at?: unknown;
   client_cancellation_enabled?: unknown;
   client_reschedule_enabled?: unknown;
   client_portal_enabled?: unknown;
@@ -35,6 +38,9 @@ export function clientSelfServicePolicyFromStudio(
   studio: ClientSelfServicePolicyColumns | null | undefined,
 ): ClientSelfServicePolicy {
   if (!studio) return DEFAULT_CLIENT_SELF_SERVICE_POLICY;
+  if (studioIsSuspended(studio)) {
+    return { cancellation: false, reschedule: false, portal: false };
+  }
   if (studioManagesAppointments(studio)) {
     return { cancellation: false, reschedule: false, portal: false };
   }
@@ -83,6 +89,10 @@ export const PORTAL_MESSAGES_OFF_NOTE =
 
 export function clientPortalDisabledMessage(studioName?: string | null): string {
   return `Online client access isn't available for ${contact(studioName)}. Please contact the studio directly about your appointments, forms or care instructions.`;
+}
+
+export function clientIntakeUnavailableMessage(studioName?: string | null): string {
+  return `This form can't be completed online right now. Your answers so far are kept. Please contact ${contact(studioName)} directly.`;
 }
 
 export function clientOnlineBookingDisabledMessage(

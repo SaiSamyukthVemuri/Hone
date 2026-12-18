@@ -35,6 +35,7 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.set_studio_machine_model/3": { cls: "gated", reason: "Refuses unless the caller is an ACTIVE OWNER of the studio, before any data access (42501); a receptionist is refused. Behind the platform rollout." },
   "public.set_studio_machine_default/2": { cls: "gated", reason: "Refuses unless the caller is an ACTIVE OWNER of the studio, before any data access (42501); a receptionist is refused. Behind the platform rollout." },
   "public.get_studio_payment_settings_display/2": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
+  "public.my_suspended_studios/0": { cls: "helper", reason: "HON-83 / 0554. Self-scoped: lists only the caller's OWN suspended studios (id and name) through their own active practitioner or receptionist row; returns no row for a receptionist of an active studio." },
   "public.is_studio_member/1": { cls: "helper", anon: true, reason: "Boolean membership or ownership helper keyed on the caller's active practitioner row; returns false for a receptionist." },
   "public.is_studio_owner/1": { cls: "helper", anon: true, reason: "Boolean membership or ownership helper keyed on the caller's active practitioner row; returns false for a receptionist." },
   "public.latest_setup_for_client/3": { cls: "gated", reason: "Refusal shown for a receptionist, gate not proven by this test: the owner gets the same outcome here (see UNPROVEN)." },
@@ -158,6 +159,7 @@ export const PINS: Record<string, string> = {
   "public.set_studio_machine_model/3": "error:42501|Not available.",
   "public.set_studio_machine_default/2": "error:42501|Not available.",
   "public.get_studio_payment_settings_display/2": "error:42501|not authorized",
+  "public.my_suspended_studios/0": "empty",
   "public.is_studio_member/1": "false",
   "public.is_studio_owner/1": "false",
   "public.latest_setup_for_client/3": "emptyish",
@@ -241,6 +243,7 @@ export const PINS: Record<string, string> = {
 };
 // Commands whose real-id call returns the same outcome for the owner as for a receptionist, so the call does not prove which check refused. Each needs a reason; the goal is an empty list.
 export const UNPROVEN: Record<string, string> = {
+  "public.my_suspended_studios/0": "Self-scoped and argument-free: on this probe no studio is suspended, so the owner and the receptionist both get no row. The suspended answer for owner, practitioner and receptionist, and none for staff of an active studio, is proved in tests/db/studio-suspension.db.test.ts.",
   "public.add_client_clinical_note/7": "The test's generic arguments (an empty-array literal for the areas) are rejected by argument parsing for the owner too, so this call does not reach the gate. The gate (the caller's own active practitioner row in the client's studio, 42501 otherwise) and the saved note are proven in tests/db/client-note-save-rpc.db.test.ts, for owner, colleague, receptionist and stranger.",
   "public.get_visit_payment_positions/2": "The probe passes an empty id list, so the owner also gets no rows. The owner-positive batch and the receptionist refusal are proved with real visits in tests/db/payment-refund-reviews.db.test.ts.",
   "public.resolve_payment_refund_review/1": "The probe passes a random id, so the owner gets the same not_found as a receptionist (a missing review and a stranger look identical by design). The owner path and every refusal are proved with a real review in tests/db/payment-refund-reviews.db.test.ts.",
@@ -286,6 +289,7 @@ export const NO_ROW: Record<string, string> = {
   studio_taxes: "No row on a fresh stack (no studio has a named tax until its owner creates one, and Hone seeds none); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Owner-only reads and refused direct writes are proven with real rows in tests/db/studio-taxes-0442.db.test.ts.",
   studio_tax_services: "No row on a fresh stack (no service is decided until the owner sets it); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Writes by every client role are refused in tests/db/studio-taxes.db.test.ts.",
   payment_refund_reviews: "No row here: a review needs a settled card payment with its consent and card rows. Owner-only RLS is proven with a real review in tests/db/payment-refund-reviews.db.test.ts (receptionist, colleague, stranger and anon read zero rows).",
+  studio_lifecycle_events: "No row on a fresh stack (written only when an operator suspends or restores a studio); closure is shown from the catalog (row-level security on, no policy, no grant to anon or authenticated).",
   payment_refund_failure_reviews: "No row here: a mark needs a failed refund on a settled card payment. Owner-only reads, the colleague's empty read and refused direct writes are proven with real marks in tests/db/payment-refund-failure-reviews-0443.db.test.ts.",
   admin_action_events: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   client_note_draft_enabled_studios: "No row on a fresh stack (autosave is OFF by default; the allow-list is empty); closure is shown from the catalog (row-level security on, no policy, no grant to authenticated).",

@@ -28,6 +28,7 @@ import {
   type JobResult,
 } from "./job-result";
 import { recordWorkerRun, type WorkerHeartbeat } from "./worker-heartbeat";
+import { studioIsSuspended } from "@/lib/studios/suspension";
 
 export const WORKER_BATCH_SIZE = 5;
 export const WORKER_MAX_BATCHES = 3;
@@ -288,11 +289,11 @@ function makeOutboundReader(admin: AdminLike): (studioId: string) => Promise<boo
     try {
       const { data, error } = await admin
         .from("studios")
-        .select("id")
+        .select("*")
         .eq("id", studioId)
         .eq("google_calendar_outbound_sync_enabled", true)
         .maybeSingle();
-      return !error && Boolean(data);
+      return !error && Boolean(data) && !studioIsSuspended(data);
     } catch {
       return false;
     }

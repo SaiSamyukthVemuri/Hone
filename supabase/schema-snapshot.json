@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 324,
+    "last": "0554_studio_suspension.sql",
+    "sha256": "bb73dfef86c33832df0fe787f8d0a4b557aa0ee6e0dee370402cb2493d9ef3ed"
   },
   "public": {
     "tables": [
@@ -121,6 +121,7 @@
       "studio_client_id_photo_settings",
       "studio_client_id_photo_switch_log",
       "studio_legal_name_access",
+      "studio_lifecycle_events",
       "studio_machine_default",
       "studio_machine_models",
       "studio_machine_setting_events",
@@ -222,6 +223,7 @@
       "assert_session_studio_for_actor",
       "assert_session_writable",
       "assert_setup_scope",
+      "assert_studio_not_suspended",
       "audit_actor_is_caller",
       "audit_client_pricing_change",
       "audit_pinned_note_delete",
@@ -466,6 +468,7 @@
       "move_or_reassign_appointment",
       "my_pending_invitation",
       "my_pending_invitations",
+      "my_suspended_studios",
       "new_client_waitlist_entries_erase_on_remove",
       "new_client_waitlist_entries_record_event",
       "new_client_waitlist_entries_server_timestamps",
@@ -594,6 +597,7 @@
       "redeem_new_client_waitlist_invitation",
       "redeem_new_client_waitlist_invitation_verified",
       "redeem_waitlist_preference_grant",
+      "refuse_new_rows_for_suspended_studio",
       "refuse_treatment_setup_capture_update",
       "refuse_treatment_setup_reading_update",
       "refuse_unspecified_machine_change",
@@ -678,6 +682,7 @@
       "set_studio_payment_jurisdiction",
       "set_studio_receptionist_active",
       "set_studio_require_card_on_file",
+      "set_studio_suspension",
       "set_studio_tax_collection",
       "set_studio_tax_service_choice",
       "set_studio_tax_settings",
@@ -711,6 +716,7 @@
       "studio_capacity_enabled",
       "studio_client_id_photo_switch_log_write",
       "studio_has_gone_live",
+      "studio_is_suspended",
       "studio_machine_setting_events_guard",
       "studio_machine_setting_events_truncate_guard",
       "studio_machines_enable_model_trigger",
@@ -732,6 +738,7 @@
       "studios_identity_guard",
       "studios_manual_fee_setting_audit",
       "studios_seed_machine_settings_trigger",
+      "studios_suspension_guard",
       "supersede_appointment_settlement",
       "support_delivery_concerns",
       "support_delivery_incidents",

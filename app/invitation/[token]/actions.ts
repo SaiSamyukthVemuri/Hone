@@ -5,6 +5,7 @@ import { after } from "next/server";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import { studioManagesAppointments } from "@/lib/booking/client-self-service-policy";
+import { studioIsSuspended } from "@/lib/studios/suspension";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { TIMES_FEEDBACK_NOTE_MAX, waitlistTimesFeedbackEnabled } from "@/lib/waitlist/times-feedback";
 import { waitlistDeclineAnswersEnabled } from "@/lib/waitlist/decline-answers-gate";
@@ -144,6 +145,7 @@ async function clearCapability(): Promise<void> {
 
 type StudioContext = {
   managedAppointments: boolean;
+  suspended: boolean;
   slug: string;
   horizonMonths: number | null;
   delivery: DeliveryStudio;
@@ -219,6 +221,7 @@ async function loadStudioContext(
   if (!service?.name) return null;
   return {
     managedAppointments: studioManagesAppointments(studio),
+    suspended: studioIsSuspended(studio),
     slug: studio.slug as string,
     horizonMonths: (studio.public_booking_horizon_months as number | null) ?? null,
     delivery: {
@@ -272,7 +275,7 @@ async function bookedViewOnReopen(
     }
     const studio = await loadStudioContext(row.studio_id, row.service_id);
     const at = new Date(row.starts_at);
-    if (!studio || Number.isNaN(at.getTime())) {
+    if (!studio || studio.suspended || Number.isNaN(at.getTime())) {
       return { kind: "closed", reason: "used_contact_studio", presentation: null };
     }
     const tz = studio.presentation.studioTimezone;
@@ -327,6 +330,9 @@ async function loadContext(
   );
   if (!studio) {
     return { ok: false, state: { kind: "error", retryable: true } };
+  }
+  if (studio.suspended) {
+    return { ok: false, state: { kind: "closed", reason: "studio_unavailable", presentation: studio.presentation } };
   }
   if (studio.managedAppointments) {
     return { ok: false, state: { kind: "closed", reason: "studio_managed", presentation: studio.presentation } };

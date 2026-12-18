@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { readSelectedStudioId } from "@/lib/supabase/selected-studio";
 import { isDeskEnabled } from "@/lib/desk/flag";
 import { resolveDeskMembership, type ReceptionistRow } from "@/lib/desk/membership";
+import { loadMySuspendedStudios } from "@/lib/admin/studio-suspension";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { comparePageStudio } from "@/lib/studio/page-studio";
 import { readPageStudioStamp } from "@/lib/studio/page-studio-stamp";
@@ -21,7 +22,8 @@ const loadDeskRows = cache(async (): Promise<DeskRows> => {
   if (!user) return { kind: "anonymous" };
   const { data, error } = await supabase.from("studio_receptionists").select("id, studio_id, display_name").eq("user_id", user.id).eq("active", true);
   if (error) throw new Error("Failed to load receptionist membership");
-  const rows = [...((data ?? []) as ReceptionistRow[])].sort((a, b) => (a.studio_id < b.studio_id ? -1 : a.studio_id > b.studio_id ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const suspended = new Set((await loadMySuspendedStudios(supabase)).map((s) => s.studioId));
+  const rows = [...((data ?? []) as ReceptionistRow[])].filter((r) => !suspended.has(r.studio_id)).sort((a, b) => (a.studio_id < b.studio_id ? -1 : a.studio_id > b.studio_id ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return { kind: "authenticated", rows };
 });
 

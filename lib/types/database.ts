@@ -35,6 +35,7 @@ export type Studio = {
   new_client_admission_mode?: string;
   new_client_admission_mode_set_at?: string | null;
   new_client_admission_mode_set_by?: string | null;
+  suspended_at?: string | null;
   send_confirmation_emails: boolean;
   send_24h_reminders: boolean;
   send_2h_reminders: boolean;
