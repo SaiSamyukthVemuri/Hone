@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 323,
-    "last": "0514_client_email_sends.sql",
-    "sha256": "6c4332bee80c0cdf94e1319e3cc14cbe2ca2599701a0b9934fb1b68c6beeb15b"
+    "count": 324,
+    "last": "0557_refund_settled_at_and_email_read.sql",
+    "sha256": "7159050563ea85c54321f927a0acbd0a71a61878faa47ed9ccfb0c95fa38d759"
   },
   "public": {
     "tables": [
@@ -500,6 +500,7 @@
       "payment_refunds_failure_seq",
       "payment_refunds_guard",
       "payment_refunds_mirror_attempt",
+      "payment_refunds_settled_at",
       "payment_refunds_tax_guard",
       "pending_client_id_photo_object_deletions",
       "pending_invitations_final_status_guard",
@@ -520,6 +521,8 @@
       "public_booking_tz_offset_minutes",
       "public_cancel_appointment_with_token",
       "public_reschedule_slot_candidates",
+      "read_payment_refund_for_email",
+      "read_payment_refund_ids_for_email",
       "read_waitlist_admission_round_consumed",
       "read_waitlist_followup_status",
       "read_waitlist_followups",

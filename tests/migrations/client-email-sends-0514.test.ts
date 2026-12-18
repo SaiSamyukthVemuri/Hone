@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 // 0514: source contract. Behaviour is proved on a real database by tests/db/client-email-sends-0514.db.test.ts.
 const up = readFileSync("supabase/migrations/0514_client_email_sends.sql", "utf8");
@@ -12,10 +11,6 @@ const SERVICE_FUNCTIONS = [
 ];
 
 describe("0514 client email sends", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0514")).toBe(true);
-  });
-
   it("orders its apply before the application and wraps both directions in a transaction", () => {
     expect(up.split("\n").slice(0, 3).join("\n")).toContain("-- ORDER: apply this BEFORE the application change ships");
     for (const sql of [up, down]) {

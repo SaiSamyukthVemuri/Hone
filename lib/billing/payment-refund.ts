@@ -11,6 +11,7 @@ import {
   providerMoneyMismatchDetails,
 } from "@/lib/billing/provider-money-facts";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { notifyClientsOfStripeRefundIdsSafely } from "@/lib/billing/refund-confirmation-email";
 
 const FAILURE_CODE_MAX = 100;
 const MODE_MISMATCH_MESSAGE =
@@ -596,6 +597,7 @@ export async function refundPaymentChargeAttempt(args: {
     return { ok: false, outcome: "needs_manual_review", message: "The saved refund could not be confirmed. The studio owner will reconcile it." };
   }
 
+  await notifyClientsOfStripeRefundIdsSafely(attempt.studio_id, [refund.id]);
   return {
     ok: true,
     outcome: "succeeded",

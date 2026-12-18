@@ -24,6 +24,7 @@ import {
 } from "@/lib/billing/payment-webhook-maintenance";
 import { ensureCardChangeNotification } from "@/lib/billing/card-change-notification";
 import { boundedErrorLabel, dbErrorCode, stripeErrorFields, thrownErrorClass } from "@/lib/logging/error-class";
+import { notifyClientsOfStripeRefundEventSafely } from "@/lib/billing/refund-confirmation-email";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -335,11 +336,15 @@ async function handleStripeEvent(
     case "refund.created":
     case "refund.updated":
     case "refund.failed": {
-      return await handleRefundStatusEvent(event, ctx);
+      const handled = await handleRefundStatusEvent(event, ctx);
+      await notifyClientsOfStripeRefundEventSafely(event, ctx.studioId);
+      return handled;
     }
     case "charge.refunded": {
       if (paymentWebhookMaintenanceOn()) throw new PaymentWebhookMaintenanceDeferral(event.type);
-      return await handleChargeRefunded(event, ctx);
+      const handled = await handleChargeRefunded(event, ctx);
+      await notifyClientsOfStripeRefundEventSafely(event, ctx.studioId);
+      return handled;
     }
     case "charge.dispute.created": {
       return await handleChargeDisputeCreated(event, ctx);

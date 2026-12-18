@@ -1,0 +1,10 @@
+{
+  "pr": 2342,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0557_refund_settled_at_and_email_read.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The refund confirmation email reads refunds only through read_payment_refund_for_email and read_payment_refund_ids_for_email and ages them from payment_refunds.settled_at; apply 0557 before this application change ships (without it the read fails closed and no email is sent).",
+  "release_receipt": "01-ops/2342-release-receipt.json"
+}
