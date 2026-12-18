@@ -23,6 +23,10 @@ function makeMockSupabase() {
           eqs[col] = val;
           return builder;
         },
+        is: (col: string, val: unknown) => {
+          eqs[`is:${col}`] = val;
+          return builder;
+        },
         insert: (payload: Record<string, unknown>) => {
           state.writeCalls++;
           state.writeName = `direct-insert:${table}`;

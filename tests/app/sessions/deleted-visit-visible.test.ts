@@ -30,3 +30,11 @@ describe("assertSessionVisible hides deleted visits", () => {
     }
   });
 });
+
+describe("0567 refusal reaches the practitioner as a safe message on either app", () => {
+  it("the gate's one message is already in the session command error map", () => {
+    const MAP = readFileSync(path.join(ROOT, "lib/sessions/session-command-errors.ts"), "utf8");
+    expect(MAP).toContain('raised: "Session not found or not writable by this practitioner."');
+    expect(MAP).toContain('raised: "This session has already been removed."');
+  });
+});
