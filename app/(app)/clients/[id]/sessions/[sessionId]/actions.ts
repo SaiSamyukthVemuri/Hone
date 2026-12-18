@@ -99,18 +99,29 @@ function parseAreasJson(value: FormDataEntryValue | null): string[] {
   return out;
 }
 
+const VISIT_DELETED_ERROR = "This visit was deleted, so nothing was saved. Reload the page.";
+
+async function isSessionVisible(
+  studioId: string,
+  clientId: string,
+  sessionId: string,
+  opts: { includeDeleted?: boolean } = {},
+): Promise<boolean> {
+  const supabase = await createClient();
+  let query = supabase.from("sessions").select("id").eq("id", sessionId).eq("studio_id", studioId).eq("client_id", clientId);
+  if (!opts.includeDeleted) query = query.is("deleted_at", null);
+  const { data, error } = await query.maybeSingle();
+  if (error) throw new Error(`Failed to load session: ${dbErrorCode(error)}`);
+  return Boolean(data);
+}
+
 async function assertSessionVisible(
   studioId: string,
   clientId: string,
   sessionId: string,
   opts: { includeDeleted?: boolean } = {},
 ): Promise<void> {
-  const supabase = await createClient();
-  let query = supabase.from("sessions").select("id").eq("id", sessionId).eq("studio_id", studioId).eq("client_id", clientId);
-  if (!opts.includeDeleted) query = query.is("deleted_at", null);
-  const { data, error } = await query.maybeSingle();
-  if (error) throw new Error(`Failed to load session: ${dbErrorCode(error)}`);
-  if (!data) throw new Error("Session not found.");
+  if (!(await isSessionVisible(studioId, clientId, sessionId, opts))) throw new Error("Session not found.");
 }
 
 type EnsureBlockParams = {
@@ -189,7 +200,7 @@ export async function addElectrolysisEntryAction(
       : null;
 
   const { studio } = await getCurrentPractitionerWithStudio();
-  await assertSessionVisible(studio.id, clientId, sessionId);
+  if (!(await isSessionVisible(studio.id, clientId, sessionId))) return { ok: false, code: "not_persisted", error: VISIT_DELETED_ERROR };
 
   const apilusModalityRaw = pickEnum(
     formData.get("apilus_modality"),
@@ -350,7 +361,7 @@ export async function addLaserEntryAction(formData: FormData): Promise<ActionRes
   if (!zone) return actionFailed("Enter the treatment zone, then add the entry again.");
 
   const { studio } = await getCurrentPractitionerWithStudio();
-  await assertSessionVisible(studio.id, clientId, sessionId);
+  if (!(await isSessionVisible(studio.id, clientId, sessionId))) return actionFailed(VISIT_DELETED_ERROR);
 
   const equipmentParams: Record<string, string> = {};
   const fluence = nullableString(formData.get("fluence"));
@@ -513,7 +524,7 @@ export async function updateNextSessionNoteAction(
   const note = nullableString(formData.get("next_session_note"));
 
   const { studio } = await getCurrentPractitionerWithStudio();
-  await assertSessionVisible(studio.id, clientId, sessionId);
+  if (!(await isSessionVisible(studio.id, clientId, sessionId))) return { ok: false, error: VISIT_DELETED_ERROR };
 
   const supabase = await createClient();
   const { error } = await supabase.rpc("set_next_session_note", {
@@ -539,7 +550,7 @@ export async function updateSessionPerformerAction(
   if (typeof clientId !== "string" || !clientId) return actionFailed("That client could not be found. Reload the page and try again.");
 
   const { studio } = await getCurrentPractitionerWithStudio();
-  await assertSessionVisible(studio.id, clientId, sessionId);
+  if (!(await isSessionVisible(studio.id, clientId, sessionId))) return actionFailed(VISIT_DELETED_ERROR);
 
   const newPerformerId = typeof performerId === "string" && performerId
     ? performerId

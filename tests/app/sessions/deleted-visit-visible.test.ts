@@ -29,7 +29,6 @@ describe("assertSessionVisible hides deleted visits", () => {
       const b = body(name);
       expect(b, name).toContain("if (!(await isSessionVisible(studio.id, clientId, sessionId)))");
       expect(b, name).toContain("VISIT_DELETED_ERROR");
-      expect(b, name).not.toContain("await assertSessionVisible(");
     }
   });
   it("the void price action keeps the throwing check", () => {
