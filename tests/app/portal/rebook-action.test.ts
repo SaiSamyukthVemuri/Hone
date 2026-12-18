@@ -44,6 +44,12 @@ const throwIn = new Set<string>();
 const revalidated: string[] = [];
 let scannedDates: string[] = [];
 const rangeCalls: Array<{ dates: string[]; durationMinutes: number }> = [];
+const fallbackIntake = {
+  row: { id: "intake-1", url: "https://intake.example.test/intake/t" } as { id: string; url: string } | null,
+  ensures: [] as Array<Record<string, unknown>>,
+  emailed: [] as string[],
+  smsResult: undefined as unknown,
+};
 const scenario = {
   session: {
     id: "session-1",
@@ -406,13 +412,17 @@ vi.mock("@/lib/sms/send-appointment", () => ({
       consentAt: p.client.sms_consent_at,
       optedOutAt: p.client.sms_opted_out_at,
     });
-    return { ok: true };
+    return fallbackIntake.smsResult ?? { ok: true };
   },
 }));
 vi.mock("@/lib/intake/queries", () => ({
-  ensureIntakeForClient: async () => {
+  ensureIntakeForClient: async (p: Record<string, unknown>) => {
     if (throwIn.has("intake")) throw new TypeError("intake blew up");
+    fallbackIntake.ensures.push(p);
     return { id: "intake-1", url: "https://studio.example.test/intake/abc" };
+  },
+  stampIntakeLinkEmailed: async (_admin: unknown, intakeId: string) => {
+    fallbackIntake.emailed.push(intakeId);
   },
 }));
 vi.mock("@/lib/treatment-time/queries", () => ({
@@ -482,6 +492,9 @@ beforeEach(() => {
   rangeCalls.length = 0;
   scannedDates = [];
   smsCalls.length = 0;
+  fallbackIntake.ensures.length = 0;
+  fallbackIntake.emailed.length = 0;
+  fallbackIntake.smsResult = undefined;
   revalidated.length = 0;
   throwIn.clear();
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
@@ -1245,5 +1258,32 @@ describe("HON-48 portal rebook: the client confirmation never names the practiti
     expect(confirmationPayloads).toHaveLength(1);
     expect(confirmationPayloads[0].practitionerDisplayName).toBe(CLIENT_FALLBACK);
     expectNoPractitionerEmail(renderClientConfirmation(confirmationPayloads[0].practitionerDisplayName));
+  });
+});
+
+describe("confirmation fallback mode keeps intake email metadata truthful (portal rebook)", () => {
+  const FALLBACK = { send_confirmation_sms: true, confirmation_email_fallback: true };
+
+  it("a confirmation that went by text does not mark the intake link emailed", async () => {
+    scenario.policyFlags = FALLBACK;
+    expect((await bookAnotherAppointmentAction(form())).ok).toBe(true);
+    expect(confirmationPayloads).toHaveLength(0);
+    expect(fallbackIntake.ensures).toEqual([expect.objectContaining({ emailed: false })]);
+    expect(fallbackIntake.emailed).toEqual([]);
+  });
+
+  it("a confirmation that fell back to email marks the link emailed once the email went", async () => {
+    scenario.policyFlags = FALLBACK;
+    fallbackIntake.smsResult = { ok: false, skipped: true, reason: "client_no_consent" };
+    expect((await bookAnotherAppointmentAction(form())).ok).toBe(true);
+    expect(confirmationPayloads).toHaveLength(1);
+    expect(fallbackIntake.ensures).toEqual([expect.objectContaining({ emailed: false })]);
+    expect(fallbackIntake.emailed).toEqual(["intake-1"]);
+  });
+
+  it("control: outside fallback mode the link is issued as emailed, as today", async () => {
+    await bookAnotherAppointmentAction(form());
+    expect(fallbackIntake.ensures[0]?.emailed).not.toBe(false);
+    expect(fallbackIntake.emailed).toEqual([]);
   });
 });

@@ -1,3 +1,4 @@
+import { loadReminderChoices } from "@/lib/portal/reminder-preferences";
 import { NextResponse } from "next/server";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -35,10 +36,12 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { createUpstashReminderScanCoordinator, runReminderScanBatch, ReminderScanReadFailure, type ReminderScanPass, type ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
+import { reminderWindowIso } from "@/lib/cron/reminder-schedule";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
 import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { safeLog } from "@/lib/logging/safe-log";
-import { buildReminderCandidateQuery, MAX_ATTEMPTS, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
+import { FALLBACK_DUE_COLUMN, REMINDER_TEXT_REFUSALS, SMS_PRE_PROVIDER_ERRORS, fallbackStampCurrent, reminderEmailHeldForText, reminderFallbackOn, reminderTextAttempted } from "@/lib/messages/channel-mode";
+import { buildReminderCandidateQuery, MAX_ATTEMPTS, PER_RUN_LIMIT, REMINDER_FALLBACK_SELECT, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
 import {
   recoverLeadAlertsOnReminderTrigger,
   REMINDER_TRIGGER_LEAD_ALERT_REPORT_MS,
@@ -205,6 +208,7 @@ async function sendReminderViaOperation(
   stats: EmailRunStats,
 ): Promise<"claim_unavailable" | void> {
   const emailType: ClaimableEmailType = opts.kind === "24h" ? "reminder_24h" : "reminder_2h";
+  if (await fallbackEmailBlocked(admin, appt, opts.kind)) { stats.skipped += 1; return; }
   const result = await sendAppointmentReminderOperation(admin, appt.studio_id, appt.id, emailType);
   if (result.kind === "unavailable") return "claim_unavailable";
   if (result.kind === "held") { stats.skipped += 1; return; }
@@ -248,6 +252,7 @@ async function sendReminderPass(opts: {
   if (!appt.studio) return;
   if (!appt.client?.email) return;
   if (appt.client.archived_at) return;
+  if (await fallbackEmailBlocked(admin, appt, opts.kind)) { stats.skipped += 1; return; }
 
   let wantsReminder =
     (appt.studio as unknown as Record<string, boolean>)[studioToggle] === true;
@@ -453,6 +458,122 @@ async function sendReminderPass(opts: {
 
 }
 
+// Constraint: the studio mode picks the channels; the client's own reminder choice always wins.
+async function fallbackEmailBlocked(admin: ReturnType<typeof createAdminClient>, appt: Joined, kind: "24h" | "2h"): Promise<boolean> {
+  if (!reminderFallbackOn(appt.studio, kind)) return false;
+  const choices = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
+  if (!choices || !choices[`email_${kind}`]) return true;
+  return reminderEmailHeldForText(appt.studio, appt, kind, choices[`sms_${kind}`]);
+}
+
+// Constraint: appt is read before this run's claim; any earlier claim may have reached the provider.
+async function handOverToEmail(admin: ReturnType<typeof createAdminClient>, appt: Joined, kind: "24h" | "2h"): Promise<void> {
+  if (!reminderFallbackOn(appt.studio, kind) || reminderTextAttempted(appt, kind)) return;
+  const { error } = await admin.rpc("mark_reminder_email_fallback_due", { p_appointment_id: appt.id, p_kind: kind, p_starts_at: appt.starts_at });
+  if (error) safeLog.warn(JSON.stringify({ event: "reminder_email_fallback_stamp_failed", reminder_kind: kind, appointment_id: appt.id }));
+}
+
+const FALLBACK_MAX_PAGES = 4;
+
+function fallbackRow(raw: Record<string, unknown>): Joined {
+  return { ...(raw as unknown as Appointment), service: pickRel(raw.service as Joined["service"]), studio: pickRel(raw.studio as Studio | null),
+    client: pickRel(raw.client as Joined["client"]), practitioner: pickRel(raw.practitioner as Joined["practitioner"]) } as Joined;
+}
+
+// Constraint: a held email whose window closed goes by email once the client can't get the text.
+async function stampPendingHandovers(admin: ReturnType<typeof createAdminClient>, kind: "24h" | "2h", scopes: SmsDueScope[] | undefined): Promise<void> {
+  if (!scopes?.length) return;
+  const now = Date.now();
+  const emailWindowStartIso = reminderWindowIso(kind, now).startIso;
+  let after: ReminderScanCursor | null = null;
+  for (let page = 0; page < FALLBACK_MAX_PAGES; page += 1) {
+    const due = scopedDueFilter(scopes, after);
+    if (!due) break;
+    const { data, error } = await admin
+      .from("appointments")
+      .select(REMINDER_FALLBACK_SELECT)
+      .eq("status", "confirmed")
+      .eq(`studio.reminder_${kind}_email_fallback`, true)
+      .is("client.archived_at", null)
+      .not("client.email", "is", null)
+      .is(`reminder_${kind}_sent_at`, null)
+      .lt(`reminder_${kind}_send_attempts`, MAX_ATTEMPTS)
+      .is(`sms_reminder_${kind}_sent_at`, null)
+      .eq(`sms_reminder_${kind}_send_attempts`, 0)
+      .gt("starts_at", new Date(now).toISOString())
+      .lt("starts_at", emailWindowStartIso)
+      .or(due)
+      .order("starts_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(PER_RUN_LIMIT);
+    if (error) {
+      safeLog.warn(JSON.stringify({ event: "reminder_email_handover_read_failed", reminder_kind: kind }));
+      return;
+    }
+    const rows = (data ?? []) as unknown as Array<Record<string, unknown>>;
+    for (const raw of rows) {
+      const appt = fallbackRow(raw);
+      after = { startsAt: appt.starts_at, id: appt.id };
+      if (!reminderFallbackOn(appt.studio, kind) || fallbackStampCurrent(appt, kind)) continue;
+      const choices = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
+      if (!choices || reminderEmailHeldForText(appt.studio, appt, kind, choices[`sms_${kind}`])) continue;
+      await handOverToEmail(admin, appt, kind);
+    }
+    if (rows.length < PER_RUN_LIMIT) return;
+  }
+}
+
+async function sendFallbackEmails(
+  admin: ReturnType<typeof createAdminClient>,
+  emailAuthority: () => Promise<ReminderAuthorityMode>,
+  statsFor: (kind: "24h" | "2h") => EmailRunStats,
+  appOrigin: string,
+  smsDueScopes: Record<"24h" | "2h", SmsDueScope[] | undefined>,
+): Promise<void> {
+  for (const kind of ["24h", "2h"] as const) {
+    await stampPendingHandovers(admin, kind, smsDueScopes[kind]);
+    const nowIso = new Date().toISOString();
+    let after: { startsAt: string; id: string } | null = null;
+    for (let page = 0; page < FALLBACK_MAX_PAGES; page += 1) {
+      let query = admin
+        .from("appointments")
+        .select(REMINDER_FALLBACK_SELECT)
+        .eq("status", "confirmed")
+        .eq(`studio.reminder_${kind}_email_fallback`, true)
+        .is("client.archived_at", null)
+        .not("client.email", "is", null)
+        .not(FALLBACK_DUE_COLUMN[kind], "is", null)
+        .is(`reminder_${kind}_sent_at`, null)
+        .lt(`reminder_${kind}_send_attempts`, MAX_ATTEMPTS)
+        .gt("starts_at", nowIso)
+        .order("starts_at", { ascending: true })
+        .order("id", { ascending: true })
+        .limit(PER_RUN_LIMIT);
+      if (after) {
+        const time = JSON.stringify(after.startsAt);
+        const id = JSON.stringify(after.id);
+        query = query.or(`starts_at.gt.${time},and(starts_at.eq.${time},id.gt.${id})`);
+      }
+      const { data, error } = await query;
+      if (error) {
+        safeLog.warn(JSON.stringify({ event: "reminder_email_fallback_read_failed", reminder_kind: kind }));
+        break;
+      }
+      const rows = (data ?? []) as unknown as Array<Record<string, unknown>>;
+      for (const raw of rows) {
+        const appt = fallbackRow(raw);
+        after = { startsAt: appt.starts_at, id: appt.id };
+        if (!reminderFallbackOn(appt.studio, kind) || !fallbackStampCurrent(appt, kind)) continue;
+        const mode = await emailAuthority();
+        const opts = { kind, windowStartIso: nowIso, windowEndIso: appt.starts_at };
+        if (mode === "operation") await sendReminderViaOperation(opts, appt, admin, statsFor(kind));
+        else if (mode === "legacy") await sendReminderPass(opts, appt, admin, statsFor(kind), appOrigin);
+      }
+      if (rows.length < PER_RUN_LIMIT) break;
+    }
+  }
+}
+
 async function sendSmsReminderPass(opts: {
   kind: "24h" | "2h";
   windowStartIso: string;
@@ -468,11 +589,21 @@ async function sendSmsReminderPass(opts: {
   }
   if (!appt.client) return;
   if (appt.client.archived_at) return;
+  if (reminderFallbackOn(appt.studio, opts.kind) && fallbackStampCurrent(appt, opts.kind)) return;
+  if (reminderFallbackOn(appt.studio, opts.kind)) {
+    const choices = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
+    if (!choices) return;
+    if (!choices[`sms_${opts.kind}`]) {
+      await handOverToEmail(admin, appt, opts.kind);
+      return;
+    }
+  }
   if (!clientMayReceiveSmsReminder(appt.client)) return;
 
   const quiet = decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now());
   if (quiet.action === "wait") return;
   if (quiet.action === "skip") {
+    await handOverToEmail(admin, appt, opts.kind);
     if (quiet.log) {
       stats.skipped += 1;
       safeLog.info(JSON.stringify({
@@ -488,10 +619,15 @@ async function sendSmsReminderPass(opts: {
 
   const { data: freshSms } = await admin
     .from("appointments")
-    .select("status")
+    .select("status, reminder_24h_sent_at, reminder_2h_sent_at")
     .eq("id", appt.id)
     .maybeSingle();
   if (!freshSms || freshSms.status !== "confirmed") {
+    stats.skipped += 1;
+    return;
+  }
+  // Constraint: in fallback mode one reminder goes by one channel; an email already sent ends it.
+  if (reminderFallbackOn(appt.studio, opts.kind) && freshSms[`reminder_${opts.kind}_sent_at`]) {
     stats.skipped += 1;
     return;
   }
@@ -562,11 +698,17 @@ async function sendSmsReminderPass(opts: {
     linkMayHaveGone = result.intakeLinkIncluded;
   } else if (result.skipped) {
     if (result.reason === "reminder_claim_unavailable") return "claim_unavailable";
+    if (REMINDER_TEXT_REFUSALS.has(result.reason)) await handOverToEmail(admin, appt, opts.kind);
+    // Constraint: a deferred claim never reached the provider; hand over once no send time is left.
+    else if (result.reason === "quiet_hours_deferred" && decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now()).action === "skip") {
+      await handOverToEmail(admin, appt, opts.kind);
+    }
     stats.skipped += 1;
   } else {
     stats.attempted += 1;
     stats.failed += 1;
     linkMayHaveGone = result.possiblySent === true && result.intakeLinkIncluded;
+    if (result.possiblySent !== true && SMS_PRE_PROVIDER_ERRORS.has(result.error)) await handOverToEmail(admin, appt, opts.kind);
   }
   // Constraint: stamp intake-link metadata only when the sent SMS actually carried the link.
   if (linkMayHaveGone && smsIntake) {
@@ -686,6 +828,11 @@ export async function GET(req: Request) {
         };
       },
     });
+    try {
+      await sendFallbackEmails(admin, emailAuthority, (kind) => (kind === "24h" ? reminder_24h : reminder_2h), appOrigin, smsDueScopes);
+    } catch {
+      safeLog.warn(JSON.stringify({ event: "reminder_email_fallback_pass_failed" }));
+    }
     if (batch.readRetry?.recovered && batch.kind === "complete" && !batch.coverageUnconfirmed) {
       try {
         await recordOpsAlert({

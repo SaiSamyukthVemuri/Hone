@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TEMPLATES } from "@/lib/email/render/registry";
-import { buildMessagesOverview, reminderOutcome, type OverviewStudio } from "@/lib/messages/overview";
+import { buildMessagesOverview, reminderOutcome, sampleTexts, type OverviewStudio } from "@/lib/messages/overview";
+import { CHANNEL_MODES } from "@/lib/messages/channel-mode";
 import { STUDIO_SETTINGS } from "@/lib/studio/settings";
 
 const defaults: OverviewStudio = {
@@ -13,6 +14,9 @@ const defaults: OverviewStudio = {
   send_2h_sms_reminders: STUDIO_SETTINGS.send_2h_sms_reminders.default,
   send_waitlist_invitation_sms: STUDIO_SETTINGS.send_waitlist_invitation_sms.default,
   postcare_delivery_mode: "manual",
+  confirmation_email_fallback: false,
+  reminder_24h_email_fallback: false,
+  reminder_2h_email_fallback: false,
 };
 
 describe("buildMessagesOverview", () => {
@@ -75,18 +79,41 @@ describe("buildMessagesOverview", () => {
   it("reflects texts that are on, and waitlist texts from their own setting", () => {
     const o = buildMessagesOverview({ ...defaults, send_24h_sms_reminders: true, send_waitlist_invitation_sms: true });
     expect(o.timings[0]!.text.status).toBe("on");
-    expect(o.timings[0]!.outcome).toBe(reminderOutcome(true, true));
+    expect(o.timings[0]!.outcome).toBe(reminderOutcome("both"));
+    expect(o.timings[0]!.mode.value).toBe("both");
     expect(o.required.find((r) => r.id === "waitlist_invitation")!.text?.status).toBe("on");
   });
 });
 
 describe("reminderOutcome", () => {
-  it("states who gets what for each combination, with no em dash", () => {
-    const all = [reminderOutcome(true, true), reminderOutcome(true, false), reminderOutcome(false, true), reminderOutcome(false, false)];
-    expect(all[0]).toBe("Clients who agreed to texts get an email and a text. Everyone else gets the email.");
-    expect(all[3]).toBe("No reminder is sent at this time.");
-    expect(new Set(all).size).toBe(4);
-    for (const s of all) expect(s).not.toContain("—");
+  it("states who gets what for each mode, with no em dash", () => {
+    const all = CHANNEL_MODES.map((m) => reminderOutcome(m));
+    expect(reminderOutcome("both")).toBe("Clients who agreed to texts get an email and a text. Everyone else gets the email.");
+    expect(reminderOutcome("sms_email_fallback")).toBe("Clients who agreed to texts get a text. Everyone else, and anyone the text can't reach, gets the email.");
+    expect(reminderOutcome("off")).toBe("No reminder is sent at this time.");
+    expect(new Set(all).size).toBe(CHANNEL_MODES.length);
+    for (const s of all) expect(s).not.toContain("\u2014");
+  });
+});
+
+describe("channel modes on the overview", () => {
+  it("derives today's defaults: confirmation and reminders by email only", () => {
+    const o = buildMessagesOverview(defaults);
+    expect(o.timings.map((t) => t.mode.value)).toEqual(["email", "email"]);
+    expect(o.optional.find((r) => r.id === "booking_confirmation")!.mode?.value).toBe("email");
+  });
+
+  it("shows a fallback only when both channels are on", () => {
+    const o = buildMessagesOverview({ ...defaults, send_2h_sms_reminders: true, reminder_2h_email_fallback: true });
+    expect(o.timings[1]!.mode.value).toBe("sms_email_fallback");
+    expect(buildMessagesOverview({ ...defaults, reminder_2h_email_fallback: true }).timings[1]!.mode.value).toBe("email");
+  });
+
+  it("builds a sample text for each mode-controlled message, using the studio name", () => {
+    const o = buildMessagesOverview({ ...defaults, name: "Ink Room", timezone: "America/Chicago" });
+    expect(o.timings[0]!.mode.sampleText).toContain("Reminder from Ink Room");
+    expect(o.optional.find((r) => r.id === "booking_confirmation")!.mode?.sampleText).toContain("Ink Room: confirmed for");
+    expect(sampleTexts("A", "UTC").reminder_2h).toContain("Today's appointment with A");
   });
 });
 
@@ -106,6 +133,18 @@ describe("Codex findings on #2328", () => {
     expect(textOnly.timings[1]!.outcome).toBe("Only clients who agreed to texts are reminded, by text. Clients with an unfinished intake form still get the intake reminder email.");
     const quiet = buildMessagesOverview({ ...defaults, send_2h_reminders: false, send_intake_reminders: false });
     expect(quiet.timings[1]!.outcome).toBe("No reminder is sent at this time.");
+  });
+});
+
+describe("Codex finding: moved email under text-with-email-fallback", () => {
+  it("does not promise an always-sent moved email when a client who moves gets a text instead", () => {
+    const studio = { ...defaults, send_confirmation_emails: true, send_confirmation_sms: true, confirmation_email_fallback: true };
+    const o = buildMessagesOverview(studio);
+    const moved = [...o.required, ...o.optional].find((r) => r.id === "appointment_rescheduled")!;
+    expect(moved.email?.status).toBe("on");
+    expect(moved.note).toBe("Sent when your team moves an appointment. A client who moves their own appointment gets a text, or this email if the text can't be sent.");
+    const both = buildMessagesOverview({ ...studio, confirmation_email_fallback: false });
+    expect([...both.required, ...both.optional].find((r) => r.id === "appointment_rescheduled")!.email?.status).toBe("always");
   });
 });
 

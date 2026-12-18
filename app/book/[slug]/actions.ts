@@ -44,7 +44,7 @@ import {
   isWithinPublicBookingHorizon,
   maxPublicBookingHorizonDays,
 } from "@/lib/booking/horizon";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { ensureIntakeForClient, stampIntakeLinkEmailed } from "@/lib/intake/queries";
 import {
   buildTreatmentTimeLine,
   getTreatmentTimeContextForEmail,
@@ -56,6 +56,7 @@ import {
   sendBookingNotificationToPractitioner,
 } from "@/lib/email/send-appointment";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { deliverConfirmation } from "@/lib/messages/channel-mode";
 import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
 import { isTextablePhone, SMS_CA_US_ONLY } from "@/lib/sms/phone";
 import { normalizePhoneForMatch } from "@/lib/sms/twilio";
@@ -1051,6 +1052,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const rescheduleUrl = `${appOrigin}/reschedule/${appointmentToken}`;
   const manageUrl = `${appOrigin}/manage/${appointmentToken}`;
 
+  const fallback = studio.confirmation_email_fallback === true;
   const intake = await postCommit<{ id: string; url: string } | null>(
     "public_booking_intake_threw",
     null,
@@ -1059,64 +1061,71 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         studioId: studio.id,
         clientId,
         appOrigin,
+        emailed: !fallback,
       }),
   );
 
-  let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
-  if (studio.send_confirmation_emails) {
-    const treatmentTimeLine = studio.show_treatment_time_to_clients
-      ? await postCommit<string | null>(
-          "public_booking_treatment_time_threw",
-          null,
-          async () =>
-            buildTreatmentTimeLine({
-              enabled: true,
-              client: await loadTreatmentTimeNameFields(admin, studio.id, clientId, clientName),
-              context: await getTreatmentTimeContextForEmail(studio.id, clientId),
-            }),
-        )
-      : null;
-    const result = await postCommit<{
-      ok: boolean;
-      error?: string;
-      retryable?: boolean;
-    }>(
-      "public_booking_confirmation_email_threw",
-      { ok: false, error: "confirmation sender threw", retryable: false },
-      () =>
-        sendBookingConfirmationToClient({
-      nameReader: admin,
-          appointment: created,
-          service,
-          studio,
-          practitionerDisplayName,
-          clientName,
-          clientEmail: email,
-          cancellationUrl,
-          rescheduleUrl,
-          intakeUrl: intake?.url ?? null,
-          treatmentTimeLine,
-          appBaseUrl: appOrigin,
-        }),
-    );
-    confirmationEmailStatus = result.ok ? "sent" : "failed";
-    await postCommit("public_booking_email_attempt_write_threw", undefined, () =>
-      recordEmailAttempt(admin, createdId, "confirmation", result.ok),
-    );
-    if (!result.ok) {
-      await postCommit("public_booking_email_failure_log_threw", undefined, () =>
-        logEmailFailure({
-          appointmentId: createdId,
-          emailType: "confirmation",
-          error: result.error ?? "unknown",
-          retryable: result.retryable ?? false,
-          attemptNumber: 1,
-        }),
+  let confirmationEmailStatus = "disabled" as ConfirmationEmailStatus;
+  const sendEmail = async () => {
+    if (studio.send_confirmation_emails) {
+      const treatmentTimeLine = studio.show_treatment_time_to_clients
+        ? await postCommit<string | null>(
+            "public_booking_treatment_time_threw",
+            null,
+            async () =>
+              buildTreatmentTimeLine({
+                enabled: true,
+                client: await loadTreatmentTimeNameFields(admin, studio.id, clientId, clientName),
+                context: await getTreatmentTimeContextForEmail(studio.id, clientId),
+              }),
+          )
+        : null;
+      const result = await postCommit<{
+        ok: boolean;
+        error?: string;
+        retryable?: boolean;
+      }>(
+        "public_booking_confirmation_email_threw",
+        { ok: false, error: "confirmation sender threw", retryable: false },
+        () =>
+          sendBookingConfirmationToClient({
+        nameReader: admin,
+            appointment: created,
+            service,
+            studio,
+            practitionerDisplayName,
+            clientName,
+            clientEmail: email,
+            cancellationUrl,
+            rescheduleUrl,
+            intakeUrl: intake?.url ?? null,
+            treatmentTimeLine,
+            appBaseUrl: appOrigin,
+          }),
       );
+      confirmationEmailStatus = result.ok ? "sent" : "failed";
+      await postCommit("public_booking_email_attempt_write_threw", undefined, () =>
+        recordEmailAttempt(admin, createdId, "confirmation", result.ok),
+      );
+      if (result.ok && fallback && intake) {
+        await postCommit("public_booking_intake_emailed_stamp_threw", undefined, () => stampIntakeLinkEmailed(admin, intake.id));
+      }
+      if (!result.ok) {
+        await postCommit("public_booking_email_failure_log_threw", undefined, () =>
+          logEmailFailure({
+            appointmentId: createdId,
+            emailType: "confirmation",
+            error: result.error ?? "unknown",
+            retryable: result.retryable ?? false,
+            attemptNumber: 1,
+          }),
+        );
+      }
     }
-  }
 
-  await postCommit("public_booking_confirmation_sms_threw", undefined, () =>
+  };
+
+  const sendSms = () => postCommit("public_booking_confirmation_sms_threw", undefined, () =>
     sendBookingConfirmationSmsToClient({
       admin,
       appointmentId: createdId,
@@ -1132,6 +1141,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
       manageUrl,
     }),
   );
+  await deliverConfirmation({ fallback, sendEmail, sendSms });
   if (
     assignedPractitioner?.email &&
     studio.notify_practitioner_on_new_booking !== false

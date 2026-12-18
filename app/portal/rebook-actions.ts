@@ -14,6 +14,7 @@ import {
   type PortalBookableService,
 } from "@/lib/portal/queries";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { deliverConfirmation } from "@/lib/messages/channel-mode";
 import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
 import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
 import {
@@ -29,7 +30,7 @@ import {
 import type { ConfirmationEmailStatus } from "@/lib/booking/confirmation-presentation";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { ensureIntakeForClient, stampIntakeLinkEmailed } from "@/lib/intake/queries";
 import {
   logEmailFailure,
   recordEmailAttempt,
@@ -494,73 +495,80 @@ export async function bookAnotherAppointmentAction(
   const rescheduleUrl = `${appOrigin}/reschedule/${appointmentToken}`;
   const manageUrl = `${appOrigin}/manage/${appointmentToken}`;
 
+  const fallback = studio.confirmation_email_fallback === true;
   const intake = await postCommit<{ id: string; url: string } | null>(
     "portal_rebook_intake_threw",
     null,
-    () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin }),
+    () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin, emailed: !fallback }),
   );
 
-  let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
-  if (studio.send_confirmation_emails && !clientEmail) {
-    confirmationEmailStatus = "failed";
-    logRebookError("portal_rebook_no_client_email_on_file", {
-      appointmentId: createdId,
-      studioId: studio.id,
-    });
-  } else if (studio.send_confirmation_emails && clientEmail) {
-    const treatmentTimeLine = studio.show_treatment_time_to_clients
-      ? await postCommit<string | null>(
-          "portal_rebook_treatment_time_threw",
-          null,
-          async () =>
-            buildTreatmentTimeLine({
-              enabled: true,
-              client: await loadTreatmentTimeNameFields(admin, studio.id, clientId, clientName),
-              context: await getTreatmentTimeContextForEmail(studio.id, clientId),
-            }),
-        )
-      : null;
-    const result = await postCommit<{
-      ok: boolean;
-      error?: string;
-      retryable?: boolean;
-    }>(
-      "portal_rebook_confirmation_email_threw",
-      { ok: false, error: "confirmation sender threw", retryable: false },
-      () =>
-        sendBookingConfirmationToClient({
-      nameReader: admin,
-          appointment: created,
-          service: service.service,
-          studio,
-          practitionerDisplayName,
-          clientName,
-          clientEmail,
-          cancellationUrl,
-          rescheduleUrl,
-          intakeUrl: intake?.url ?? null,
-          treatmentTimeLine,
-          appBaseUrl: appOrigin,
-        }),
-    );
-    confirmationEmailStatus = result.ok ? "sent" : "failed";
-    await postCommit("portal_rebook_email_attempt_write_threw", undefined, () =>
-      recordEmailAttempt(admin, createdId, "confirmation", result.ok),
-    );
-    if (!result.ok) {
-      await postCommit("portal_rebook_email_failure_log_threw", undefined, () =>
-        logEmailFailure({
-          appointmentId: createdId,
-          emailType: "confirmation",
-          error: result.error ?? "unknown",
-          retryable: result.retryable ?? false,
-          attemptNumber: 1,
-        }),
+  let confirmationEmailStatus = "disabled" as ConfirmationEmailStatus;
+  const sendEmail = async () => {
+    if (studio.send_confirmation_emails && !clientEmail) {
+      confirmationEmailStatus = "failed";
+      logRebookError("portal_rebook_no_client_email_on_file", {
+        appointmentId: createdId,
+        studioId: studio.id,
+      });
+    } else if (studio.send_confirmation_emails && clientEmail) {
+      const treatmentTimeLine = studio.show_treatment_time_to_clients
+        ? await postCommit<string | null>(
+            "portal_rebook_treatment_time_threw",
+            null,
+            async () =>
+              buildTreatmentTimeLine({
+                enabled: true,
+                client: await loadTreatmentTimeNameFields(admin, studio.id, clientId, clientName),
+                context: await getTreatmentTimeContextForEmail(studio.id, clientId),
+              }),
+          )
+        : null;
+      const result = await postCommit<{
+        ok: boolean;
+        error?: string;
+        retryable?: boolean;
+      }>(
+        "portal_rebook_confirmation_email_threw",
+        { ok: false, error: "confirmation sender threw", retryable: false },
+        () =>
+          sendBookingConfirmationToClient({
+        nameReader: admin,
+            appointment: created,
+            service: service.service,
+            studio,
+            practitionerDisplayName,
+            clientName,
+            clientEmail,
+            cancellationUrl,
+            rescheduleUrl,
+            intakeUrl: intake?.url ?? null,
+            treatmentTimeLine,
+            appBaseUrl: appOrigin,
+          }),
       );
+      confirmationEmailStatus = result.ok ? "sent" : "failed";
+      await postCommit("portal_rebook_email_attempt_write_threw", undefined, () =>
+        recordEmailAttempt(admin, createdId, "confirmation", result.ok),
+      );
+      if (result.ok && fallback && intake) {
+        await postCommit("portal_rebook_intake_emailed_stamp_threw", undefined, () => stampIntakeLinkEmailed(admin, intake.id));
+      }
+      if (!result.ok) {
+        await postCommit("portal_rebook_email_failure_log_threw", undefined, () =>
+          logEmailFailure({
+            appointmentId: createdId,
+            emailType: "confirmation",
+            error: result.error ?? "unknown",
+            retryable: result.retryable ?? false,
+            attemptNumber: 1,
+          }),
+        );
+      }
     }
-  }
 
-  await postCommit("portal_rebook_confirmation_sms_threw", undefined, () =>
+  };
+
+  const sendSms = () => postCommit("portal_rebook_confirmation_sms_threw", undefined, () =>
     sendBookingConfirmationSmsToClient({
       admin,
       appointmentId: createdId,
@@ -576,6 +584,7 @@ export async function bookAnotherAppointmentAction(
       manageUrl,
     }),
   );
+  await deliverConfirmation({ fallback, sendEmail, sendSms });
 
   if (
     assignedPractitioner?.email &&

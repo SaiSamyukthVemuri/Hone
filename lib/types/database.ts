@@ -80,6 +80,9 @@ export type Studio = {
   send_confirmation_sms: boolean;
   send_24h_sms_reminders: boolean;
   send_2h_sms_reminders: boolean;
+  confirmation_email_fallback?: boolean;
+  reminder_24h_email_fallback?: boolean;
+  reminder_2h_email_fallback?: boolean;
   send_waitlist_invitation_sms?: boolean;
 
   client_cancellation_enabled: boolean;
@@ -319,6 +322,10 @@ export type Appointment = {
   sms_reminder_2h_sent_at: string | null;
   sms_reminder_2h_send_attempts: number;
   sms_reminder_2h_claimed_at: string | null;
+  sms_reminder_24h_fallback_due_at?: string | null;
+  sms_reminder_2h_fallback_due_at?: string | null;
+  sms_reminder_24h_fallback_starts_at?: string | null;
+  sms_reminder_2h_fallback_starts_at?: string | null;
   confirmation_claimed_at: string | null;
   reminder_24h_claimed_at: string | null;
   reminder_2h_claimed_at: string | null;
