@@ -5,6 +5,7 @@ import { plainTextPreview, simulatedPreview } from "./helpers/email-preview";
 const sent = vi.hoisted(() => [] as Array<{ subject: string; html: string; text: string }>);
 const selects = vi.hoisted(() => [] as string[]);
 const snapshot = vi.hoisted(() => ({ published: null as unknown }));
+const missing = vi.hoisted(() => ({ column: null as string | null }));
 vi.mock("@/lib/email/render/published-snapshot", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/email/render/published-snapshot")>();
   return { ...real, readPublishedSnapshot: async () => snapshot.published ?? real.INACTIVE_SNAPSHOT };
@@ -88,13 +89,18 @@ function admin(address: string | null, over: { client?: Record<string, unknown>;
     },
     practitioner: { display_name: "Synthetic Practitioner" },
   };
+  let cols = "";
   const chain = {
-    select: (cols: string) => {
-      selects.push(cols);
+    select: (c: string) => {
+      selects.push(c);
+      cols = c;
       return chain;
     },
     eq: () => chain,
-    maybeSingle: async () => ({ data: row, error: null }),
+    maybeSingle: async () =>
+      missing.column && cols.includes(missing.column)
+        ? { data: null, error: { code: "42703", message: `column studios_1.${missing.column} does not exist` } }
+        : { data: row, error: null },
   };
   return { from: () => chain } as never;
 }
@@ -103,6 +109,7 @@ describe("notifyAppointmentMoved: the sender reads and passes the studio address
     sent.length = 0;
     selects.length = 0;
     snapshot.published = null;
+    missing.column = null;
   });
   it("selects studios.address with the moved appointment", async () => {
     await notifyAppointmentMoved(admin(ADDRESS), {
@@ -166,6 +173,19 @@ describe("notifyAppointmentMoved: published wording", () => {
     await notifyAppointmentMoved(admin(ADDRESS, { studio: { address_visibility: "booking_page" } }), { appointmentId: "appt", studioId: "studio", appOrigin: "https://hone.care" });
     expect(selects.join(" ")).toMatch(/studio:studios\([^)]*\baddress_visibility\b[^)]*\)/);
     expect(sent[0]!.text).not.toContain("Synthetic Avenue");
+  });
+});
+describe("notifyAppointmentMoved: a database without the address visibility setting", () => {
+  beforeEach(() => {
+    sent.length = 0;
+    selects.length = 0;
+    snapshot.published = null;
+    missing.column = "address_visibility";
+  });
+  it("still sends the moved email, with the address", async () => {
+    const status = await notifyAppointmentMoved(admin(ADDRESS), { appointmentId: "appt", studioId: "studio", appOrigin: "https://hone.care" });
+    expect(status).toBe("sent");
+    expect(sent[0]!.text).toContain(ADDRESS);
   });
 });
 
