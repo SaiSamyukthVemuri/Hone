@@ -56,3 +56,43 @@ describe("today's linkable visits", () => {
     expect(await loadTodaysLinkableVisits(fake([{ id: "a1", starts_at: "2026-12-17T19:30:00Z", practitioner_id: "p1" }], null, []), base)).toEqual([]);
   });
 });
+
+// Codex P2 on #2326: the cap must apply to ELIGIBLE visits, not to the raw day's rows.
+function paging(appointments: Array<{ id: string; starts_at: string; practitioner_id: string | null }>, chartedIds: string[]) {
+  return {
+    from(table: string) {
+      let lo = 0;
+      let hi = Number.POSITIVE_INFINITY;
+      let ids: string[] | null = null;
+      const b: Record<string, unknown> = {};
+      for (const op of ["select", "eq", "gte", "lt", "order", "is", "or"]) b[op] = () => b;
+      b.in = (col: string, v: string[]) => ((col === "appointment_id" ? (ids = v) : null), b);
+      b.limit = (n: number) => ((hi = lo + n - 1), b);
+      b.range = (a: number, z: number) => ((lo = a), (hi = z), b);
+      b.then = (resolve: (v: unknown) => void) =>
+        resolve(
+          table === "appointments"
+            ? { data: appointments.slice(lo, hi + 1), error: null }
+            : { data: chartedIds.filter((id) => !ids || ids.includes(id)).map((id) => ({ appointment_id: id })), error: null },
+        );
+      return b;
+    },
+  } as never;
+}
+
+describe("the five-visit cap counts only visits that can be linked", () => {
+  const day = (i: number) => `2026-12-17T${String(14 + i).padStart(2, "0")}:00:00Z`;
+  it("offers a sixth visit when the first five already have charts", async () => {
+    const appts = Array.from({ length: 7 }, (_, i) => ({ id: `a${i + 1}`, starts_at: day(i), practitioner_id: "p1" }));
+    const visits = await loadTodaysLinkableVisits(paging(appts, ["a1", "a2", "a3", "a4", "a5"]), base);
+    expect(visits.map((v) => v.id)).toEqual(["a6", "a7"]);
+  });
+  it("offers a visit that comes after five belonging to another practitioner", async () => {
+    const appts = Array.from({ length: 6 }, (_, i) => ({ id: `a${i + 1}`, starts_at: day(i), practitioner_id: i < 5 ? "p2" : "p1" }));
+    expect((await loadTodaysLinkableVisits(paging(appts, []), base)).map((v) => v.id)).toEqual(["a6"]);
+  });
+  it("still offers at most five", async () => {
+    const appts = Array.from({ length: 9 }, (_, i) => ({ id: `a${i + 1}`, starts_at: day(i), practitioner_id: "p1" }));
+    expect(await loadTodaysLinkableVisits(paging(appts, []), base)).toHaveLength(5);
+  });
+});
