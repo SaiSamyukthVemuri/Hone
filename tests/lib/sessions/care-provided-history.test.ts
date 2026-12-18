@@ -75,19 +75,16 @@ describe("the procedure print shows care provided", () => {
   });
 });
 
-describe("the data export carries care provided", () => {
-  it("exports session_care_actions with the saved label and removal history", () => {
-    const entry = EXPORT_RESOURCE_REGISTRY.session_care_actions;
-    expect(entry?.kind).toBe("exported");
-    if (entry?.kind !== "exported") return;
-    expect(entry.file).toBe("session_care_actions.csv");
-    expect(entry.csvHeaders).toEqual([
-      "id", "session_id", "shortcut_id", "label_snapshot", "recorded_by_practitioner_id", "recorded_at",
-      "removed_at", "removed_by_practitioner_id",
-    ]);
-  });
-  it("declares the shortcut list and the retry ledger", () => {
-    expect(EXPORT_RESOURCE_REGISTRY.studio_care_shortcuts?.kind).toBe("exported");
+describe("the data export declares care provided", () => {
+  it("declares the care tables, with care actions as clinical tier 1 awaiting the export audit map", () => {
+    const actions = EXPORT_RESOURCE_REGISTRY.session_care_actions;
+    expect(actions?.kind).toBe("pending");
+    if (actions?.kind === "pending") {
+      expect(actions.tier).toBe(1);
+      expect(actions.reason).toMatch(/session_care_actions\.csv/);
+      expect(actions.reason).toMatch(/record_studio_export_audit_governed/);
+    }
+    expect(EXPORT_RESOURCE_REGISTRY.studio_care_shortcuts?.kind).toBe("pending");
     expect(EXPORT_RESOURCE_REGISTRY.session_care_action_requests?.kind).toBe("excluded");
   });
 });

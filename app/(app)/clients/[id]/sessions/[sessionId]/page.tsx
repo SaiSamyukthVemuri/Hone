@@ -57,6 +57,7 @@ import { NextVisitNoteForm } from "./NextVisitNoteForm";
 import { saveCareProvidedAction } from "./care-actions";
 import { CareProvided } from "@/components/care-provided";
 import { getCareProvided } from "@/lib/sessions/care-provided";
+import { loadCareProvidedLabels } from "@/lib/sessions/care-provided-history";
 import { CopyPreviousAreasPanel } from "./CopyPreviousAreasPanel";
 import { RemovePassButton } from "@/components/remove-pass-button";
 import { previousVisitProbe } from "@/lib/sessions/previous-visit-probe";
@@ -436,6 +437,9 @@ export default async function SessionDetailPage({
         }
       : null;
   };
+  const lastCare = lastTreatment
+    ? ((await loadCareProvidedLabels(studio.id, [lastTreatment.session.id]).catch(() => null))?.get(lastTreatment.session.id) ?? null)
+    : null;
   const pointOfCareMemory = lastTreatment
     ? buildPointOfCareMemory({
         session: {
@@ -449,6 +453,7 @@ export default async function SessionDetailPage({
         skinHairNote: noteHead("skin_hair_analysis"),
         planAlreadyShown: fromLastVisit,
         supersededByEmptySession: lastTreatment.supersededByEmptySession,
+        careProvided: lastCare,
         hasLiveElectrolysisEntries:
           (lastTreatment.session.electrolysis_entries ?? []).some(
             (e) => e.deleted_at == null,
