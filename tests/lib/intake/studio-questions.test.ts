@@ -83,11 +83,14 @@ describe("studio questionnaire issue and history", () => {
   it("refuses standard-question changes without the rollout, before any write", async () => {
     mocks.getCurrentPractitionerWithStudio.mockResolvedValue({ practitioner: { id: "p-1", role: "owner", active: true }, studio: { id: "studio-a" } });
     mocks.intakeCustomizationFor.mockResolvedValue(false);
+    const rpc = vi.fn();
+    const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+    mocks.createAdminClient.mockReturnValue({ rpc, from: () => ({ select: () => ({ eq: () => ({ order: () => ({ limit: () => ({ maybeSingle }) }) }) }) }) });
     const form = editableForm(null, INTAKE_BASE);
     form.questions.personal = form.questions.personal.map(item => item.key === "address" ? { ...item, hidden: true as const } : item);
     expect((await publishIntakeForm(form, 0, "publish")).error).toContain("not available");
     expect(mocks.intakeCustomizationFor).toHaveBeenCalledWith("studio-a");
-    expect(mocks.createAdminClient).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("keeps a published customization once the rollout is off, and still lets the owner change their own questions (HON-133)", async () => {

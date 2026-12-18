@@ -53,13 +53,20 @@ function tidy(item: StandardItem): StandardItem {
   return next;
 }
 
-export function onlyStudioQuestionsChanged(form: EditableForm, baseSteps: ReadonlyArray<Step>): boolean {
-  if (form.section_order.some((s, i) => s !== SECTIONS[i])) return false;
+function standardShape(items: ReadonlyArray<FormItem>): string[] {
+  const shape = items.map(item => isStudioItem(item) ? "studio" : JSON.stringify(tidy(item)));
+  while (shape.at(-1) === "studio") shape.pop();
+  return shape.filter((token, i) => token !== "studio" || shape[i - 1] !== "studio");
+}
+
+export function onlyStudioQuestionsChanged(form: EditableForm, reference: EditableForm): boolean {
+  if (form.section_order.some((s, i) => s !== reference.section_order[i])) return false;
   return STUDIO_QUESTION_SECTIONS.every(section => {
     const items = form.questions[section];
-    const base = defaults(baseSteps, section);
-    if (section !== "treatment" && items.some(isStudioItem)) return false;
-    return isDefault(items.slice(0, base.length), base) && items.slice(base.length).every(isStudioItem);
+    const ref = reference.questions[section];
+    if (section !== "treatment" && JSON.stringify(items.filter(isStudioItem)) !== JSON.stringify(ref.filter(isStudioItem))) return false;
+    const [mine, theirs] = [standardShape(items), standardShape(ref)];
+    return mine.length === theirs.length && mine.every((token, i) => token === theirs[i]);
   });
 }
 

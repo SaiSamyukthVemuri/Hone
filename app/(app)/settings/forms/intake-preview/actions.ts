@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { ISSUED_QUESTIONNAIRE, questionnaireForRow } from "@/lib/intake/questionnaire";
 import { buildIntakeForm } from "@/lib/intake/intake-form";
-import { definitionOf, onlyStudioQuestionsChanged, type EditableForm } from "@/lib/intake/intake-form-edit";
+import { definitionOf, editableForm, onlyStudioQuestionsChanged, type EditableForm } from "@/lib/intake/intake-form-edit";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { intakeCustomizationFor } from "./rollout";
@@ -33,8 +33,17 @@ export async function publishIntakeForm(
   if (!definition || !buildIntakeForm(definition, base)) {
     return { error: "Check each question has wording of 1 to 200 characters, and no more than 12 of your own questions." };
   }
-  if (!onlyStudioQuestionsChanged(form, base) && !(await intakeCustomizationFor(studio.id))) {
-    return { error: "Changing standard questions is not available for this studio yet." };
+  if (!onlyStudioQuestionsChanged(form, editableForm(null, base)) && !(await intakeCustomizationFor(studio.id))) {
+    const { data: published, error: readError } = await createAdminClient()
+      .from("studio_intake_form_versions")
+      .select("definition")
+      .eq("studio_id", studio.id)
+      .order("version_number", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (readError || !published || !onlyStudioQuestionsChanged(form, editableForm(published.definition, base))) {
+      return { error: "Changing standard questions is not available for this studio yet." };
+    }
   }
 
   const { data, error } = await createAdminClient().rpc("publish_studio_intake_form", {
