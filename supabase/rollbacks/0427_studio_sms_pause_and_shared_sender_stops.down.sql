@@ -71,6 +71,7 @@ drop function if exists public.studio_sms_pause_events_guard();
 drop trigger if exists studio_sms_senders_carry_shared_stops on public.studio_sms_senders;
 drop trigger if exists studio_sms_sender_campaign_bindings_carry_shared_stops on public.studio_sms_sender_campaign_bindings;
 drop function if exists public.sms_carry_shared_stops_on_approval();
+drop function if exists public.sms_carry_shared_stops_to_approved_senders();
 drop function if exists public.sms_carry_shared_stops(uuid);
 -- The carry marker goes before sms_platform_numbers_guard(), which its append-only triggers use; the triggers go with the table.
 drop table if exists public.sms_shared_stop_carries;

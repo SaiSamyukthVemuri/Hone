@@ -43,7 +43,7 @@ let consents: InMemoryOwnerConsentRecorder;
 let verifications: InMemoryTestVerificationStore;
 async function verified(phone = OWNER_PHONE): Promise<string> {
   verifications.advance(3601);
-  const started = await startOwnerTestVerification({ store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, env: ENV, studioId: STUDIO_A, ownerUserId: OWNER_A, phone });
+  const started = await startOwnerTestVerification({ store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, phoneSuppression: async () => ({ ok: true, suppressed: false }), env: ENV, studioId: STUDIO_A, ownerUserId: OWNER_A, phone });
   if (!started.ok) throw new Error(`verification did not start: ${started.reason}`);
   const checked = await checkOwnerTestVerification({ store: verifications, env: ENV, studioId: STUDIO_A, ownerUserId: OWNER_A, verificationId: started.verificationId, phone, code: "123456", provider: APPROVING_VERIFY });
   if (!checked.ok) throw new Error(`verification did not check: ${checked.reason}`);
@@ -305,7 +305,7 @@ describe("the test number is verified by a one-time code before anything is reco
       expect(await pickerSelect(ctx(), { ...SELECT, testVerificationId: id })).toEqual({ ok: false, result: "refused", reason: "test_number_not_verified" });
     }
     const unchecked = await startOwnerTestVerification({
-      store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, env: ENV, studioId: STUDIO_A, ownerUserId: OWNER_A, phone: OWNER_PHONE,
+      store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, phoneSuppression: async () => ({ ok: true, suppressed: false }), env: ENV, studioId: STUDIO_A, ownerUserId: OWNER_A, phone: OWNER_PHONE,
     });
     expect(unchecked.ok).toBe(true);
     expect(await pickerSelect(ctx(), { ...SELECT, testVerificationId: unchecked.ok ? unchecked.verificationId : "" })).toEqual({

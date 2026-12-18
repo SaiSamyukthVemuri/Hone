@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useSyncExternalStore } from "react";
 import { APPOINTMENT_SMS_PRIVACY_PATH, APPOINTMENT_SMS_TERMS_PATH } from "@/lib/sms/appointment-sms-copy";
 import {
   WAITLIST_SMS_RECONSENT_SENDER_FIELD,
@@ -28,6 +28,9 @@ function message(error: TextFormError, studioName: string): string | null {
 
 const initialState: WaitlistTextsFormState = { step: "agree" };
 
+// Constraint: A native POST from this no-referrer page has a null origin and is rejected.
+const subscribeToNothing = () => () => {};
+
 export function WaitlistTextsForm({
   token,
   ready,
@@ -36,6 +39,8 @@ export function WaitlistTextsForm({
   ready: { studioName: string; senderNumber: string; senderProof: string; lastFour: string } | null;
 }) {
   const [state, action, pending] = useActionState(submitWaitlistTextsAction.bind(null, token), initialState);
+  const hydrated = useSyncExternalStore(subscribeToNothing, () => true, () => false);
+  const blocked = !hydrated || pending;
 
   if (state.step === "done") {
     return (
@@ -109,7 +114,7 @@ export function WaitlistTextsForm({
           <input type="hidden" name={WAITLIST_SMS_RECONSENT_SENDER_FIELD} value={senderNumber} />
           <input type="hidden" name={WAITLIST_SMS_RECONSENT_SENDER_PROOF_FIELD} value={senderProof} />
           <input type="hidden" name={WAITLIST_SMS_RECONSENT_VERSION_FIELD} value={WAITLIST_SMS_RECONSENT_VERSION} />
-          <button type="submit" disabled={pending} className="rounded-md bg-[#0A0A0A] px-5 py-3 text-[15px] font-medium text-white disabled:opacity-60">
+          <button type="submit" disabled={blocked} className="rounded-md bg-[#0A0A0A] px-5 py-3 text-[15px] font-medium text-white disabled:opacity-60">
             {pending ? "Sending…" : "Text me a code"}
           </button>
         </form>
@@ -130,7 +135,7 @@ export function WaitlistTextsForm({
             aria-label="Code"
             className="w-40 rounded-md border border-[#D4D4D0] px-3 py-2 text-[16px]"
           />
-          <button type="submit" disabled={pending} className="self-start rounded-md bg-[#0A0A0A] px-5 py-3 text-[15px] font-medium text-white disabled:opacity-60">
+          <button type="submit" disabled={blocked} className="self-start rounded-md bg-[#0A0A0A] px-5 py-3 text-[15px] font-medium text-white disabled:opacity-60">
             {pending ? "Checking…" : "Turn waitlist texts back on"}
           </button>
         </form>
@@ -147,7 +152,7 @@ export function WaitlistTextsForm({
       <form action={action}>
         <input type="hidden" name="intent" value="email_only" />
         <input type="hidden" name={WAITLIST_SMS_RECONSENT_VERSION_FIELD} value={WAITLIST_SMS_RECONSENT_VERSION} />
-        <button type="submit" disabled={pending} className="rounded-md border border-[#0A0A0A] px-5 py-3 text-[15px] font-medium disabled:opacity-60">
+        <button type="submit" disabled={blocked} className="rounded-md border border-[#0A0A0A] px-5 py-3 text-[15px] font-medium disabled:opacity-60">
           Email me only
         </button>
       </form>
