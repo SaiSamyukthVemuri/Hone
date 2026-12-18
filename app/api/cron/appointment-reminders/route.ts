@@ -465,8 +465,9 @@ async function fallbackEmailBlocked(admin: ReturnType<typeof createAdminClient>,
   return reminderEmailHeldForText(appt.studio, appt, kind, choices[`sms_${kind}`]);
 }
 
+// Constraint: appt is the discovery snapshot, read before this run's claim; an earlier claim may have reached the provider.
 async function handOverToEmail(admin: ReturnType<typeof createAdminClient>, appt: Joined, kind: "24h" | "2h"): Promise<void> {
-  if (!reminderFallbackOn(appt.studio, kind)) return;
+  if (!reminderFallbackOn(appt.studio, kind) || reminderTextAttempted(appt, kind)) return;
   const { error } = await admin.rpc("mark_reminder_email_fallback_due", { p_appointment_id: appt.id, p_kind: kind });
   if (error) safeLog.warn(JSON.stringify({ event: "reminder_email_fallback_stamp_failed", reminder_kind: kind, appointment_id: appt.id }));
 }
@@ -543,7 +544,7 @@ async function sendSmsReminderPass(opts: {
     const choices = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
     if (!choices) return;
     if (!choices[`sms_${opts.kind}`]) {
-      if (!reminderTextAttempted(appt, opts.kind)) await handOverToEmail(admin, appt, opts.kind);
+      await handOverToEmail(admin, appt, opts.kind);
       return;
     }
   }
@@ -552,7 +553,7 @@ async function sendSmsReminderPass(opts: {
   const quiet = decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now());
   if (quiet.action === "wait") return;
   if (quiet.action === "skip") {
-    if (!reminderTextAttempted(appt, opts.kind)) await handOverToEmail(admin, appt, opts.kind);
+    await handOverToEmail(admin, appt, opts.kind);
     if (quiet.log) {
       stats.skipped += 1;
       safeLog.info(JSON.stringify({
