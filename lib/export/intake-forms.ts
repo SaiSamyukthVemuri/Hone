@@ -89,7 +89,7 @@ export function buildIntakeQuestionnaireCatalogue(rows: ReadonlyArray<IntakeExpo
       pinned: true,
       schema_version: snapshot?.schema_version ?? null,
       content_digest: snapshot?.content_digest ?? null,
-      steps: snapshot?.schema_version === 2 && version.startsWith("studio_")
+      steps: (snapshot?.schema_version === 2 && version.startsWith("studio_")) || snapshot?.schema_version === 3
         ? questionnaireForRow(row.questionnaire_snapshot).steps
         : snapshot?.catalogue?.steps ?? null,
       ...(version === INTAKE_UNVERSIONED

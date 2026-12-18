@@ -40,7 +40,7 @@ describe("/admin/rollouts shows every allow-listed rollout", () => {
   it("checks the operator first, then reads exactly the allow-listed keys", async () => {
     await render();
     expect(DB.admin).toBe(1);
-    expect(DB.reads).toEqual(["charting_new_view_xcell", "machine_switches", "studio_taxes"]);
+    expect(DB.reads).toEqual(["charting_new_view_xcell", "machine_switches", "studio_taxes", "intake_customization"]);
   });
   it("the charting rollout renders as before: its title, current mode, Off/Pilot/All with the confirm phrase, its pilot studios and the add list", async () => {
     const doc = await render();

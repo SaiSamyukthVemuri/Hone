@@ -221,14 +221,19 @@ describe("rollback", () => {
     }
     const hasMachineSwitches = Boolean((await adminQuery(`select to_regclass('public.studio_machine_models') as t`)).rows[0].t);
     const hasStudioTaxes = Boolean((await adminQuery(`select to_regclass('public.studio_tax_settings') as t`)).rows[0].t);
-    const extraKeys = [hasMachineSwitches ? "machine_switches" : null, hasStudioTaxes ? "studio_taxes" : null].filter((k): k is string => k !== null);
+    const hasIntakeCustomization = Boolean((await adminQuery(`select to_regclass('public.studio_intake_form_versions') as t`)).rows[0].t);
+    const extraKeys = [hasStudioTaxes ? "studio_taxes" : null, hasMachineSwitches ? "machine_switches" : null, hasIntakeCustomization ? "intake_customization" : null]
+      .filter((k): k is string => k !== null);
     if (extraKeys.length > 0) {
       const keyList = ["charting_new_view_xcell", "front_desk", "split_payments", ...extraKeys].map((k) => `'${k}'`).join(", ");
       await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
         alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in (${keyList}));`);
       for (const key of extraKeys) {
-        await adminQuery(`alter table public.platform_rollouts add constraint platform_rollouts_${key}_mode_check check (key <> '${key}' or mode in ('off', 'pilot'));
-          insert into public.platform_rollouts (key) values ('${key}') on conflict do nothing;`);
+        // 0498 dropped studio_taxes' mode check (it allows All); the other rollouts stay off/pilot.
+        if (key !== "studio_taxes") {
+          await adminQuery(`alter table public.platform_rollouts add constraint platform_rollouts_${key}_mode_check check (key <> '${key}' or mode in ('off', 'pilot'))`);
+        }
+        await adminQuery(`insert into public.platform_rollouts (key) values ('${key}') on conflict do nothing`);
       }
     }
   });

@@ -1899,6 +1899,20 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The studio's own added intake questions (0468). Studio-authored configuration with no client data; each issued intake keeps its own copy in client_intake_forms.questionnaire_snapshot, which travels with the intake export. Deleted with the studio.",
   },
+  studio_intake_form_versions: {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 2,
+    reason:
+      "Published versions of the studio's intake form (0503): the owner's changes to wording, visibility and order, and who published them. Studio-authored configuration with no client data; each issued intake keeps its own copy in client_intake_forms.questionnaire_snapshot, which travels with the intake export. Deleted with the studio.",
+  },
+  intake_standard_question_policy: {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 2,
+    reason:
+      "Hone's fixed list of which standard intake questions an owner may change (0503). Product configuration shared by every studio, not studio data.",
+  },
   client_id_photo_pending_object_deletions: {
     kind: "pending",
     ticket: "TRUTH-01B",

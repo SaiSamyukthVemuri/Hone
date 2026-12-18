@@ -1,4 +1,5 @@
 import { ISSUED_QUESTIONNAIRE } from "@/lib/intake/questionnaire";
+import { standardDefinition } from "@/lib/intake/intake-form";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
@@ -359,15 +360,28 @@ describe("0163 — no INSERT privilege or INSERT policy remains", () => {
   });
 });
 
+async function insertHistoric(snapshot: unknown): Promise<string> {
+  return adminTx(async q => {
+    await q(`set local session_replication_role = replica`);
+    const r = await q(`insert into public.client_intake_forms (studio_id,client_id,questionnaire_snapshot) values ($1,$2,$3::jsonb) returning id`, [A.studioId, A.clientId, snapshot === null ? null : JSON.stringify(snapshot)]);
+    return r.rows[0].id as string;
+  });
+}
+
 describe("0246 immutable issue-time questionnaire", () => {
   it("creates known and legacy rows without adopting NULL on ordinary updates", async () => {
+    // Since 0503 a NULL insert pins the standard v3 copy; a historic NULL row is written with triggers off.
     for (const snapshot of [null, ISSUED_QUESTIONNAIRE]) {
       const row = await adminQuery(`insert into public.client_intake_forms (studio_id, client_id, questionnaire_snapshot) values ($1,$2,$3::jsonb) returning id, questionnaire_snapshot`, [A.studioId,A.clientId,snapshot === null ? null : JSON.stringify(snapshot)]);
-      expect(row.rows[0].questionnaire_snapshot).toEqual(snapshot);
+      const pinned = snapshot ?? standardDefinition(ISSUED_QUESTIONNAIRE.catalogue_version);
+      expect(row.rows[0].questionnaire_snapshot).toEqual(pinned);
       await userQuery(A.userId, `update public.client_intake_forms set practitioner_notes = 'Synthetic note' where id=$1`, [row.rows[0].id]);
       const reread = await adminQuery(`select questionnaire_snapshot from public.client_intake_forms where id=$1`, [row.rows[0].id]);
-      expect(reread.rows[0].questionnaire_snapshot).toEqual(snapshot);
+      expect(reread.rows[0].questionnaire_snapshot).toEqual(pinned);
     }
+    const legacy = await insertHistoric(null);
+    await userQuery(A.userId, `update public.client_intake_forms set practitioner_notes = 'Synthetic note' where id=$1`, [legacy]);
+    expect((await adminQuery(`select questionnaire_snapshot from public.client_intake_forms where id=$1`, [legacy])).rows[0].questionnaire_snapshot).toBeNull();
   });
   it("refuses caller-authored issue wording and versions even from service_role", async () => {
     for (const snapshot of [{...ISSUED_QUESTIONNAIRE, catalogue_version:'forged'}, {...ISSUED_QUESTIONNAIRE, catalogue:{}}]) {
@@ -376,7 +390,7 @@ describe("0246 immutable issue-time questionnaire", () => {
   });
   it.each(["authenticated", "service_role", "postgres"])("%s cannot adopt, erase, or replace a row snapshot", async role => {
     for (const original of [null, ISSUED_QUESTIONNAIRE]) {
-      const row = await adminQuery(`insert into public.client_intake_forms (studio_id,client_id,questionnaire_snapshot) values ($1,$2,$3::jsonb) returning id`, [A.studioId,A.clientId,original === null ? null : JSON.stringify(original)]);
+      const row = { rows: [{ id: await insertHistoric(original) }] };
       const replacements = original === null ? [ISSUED_QUESTIONNAIRE] : [null,{...ISSUED_QUESTIONNAIRE,catalogue:{}}];
       for (const replacement of replacements) {
         const params=[replacement === null ? null : JSON.stringify(replacement),row.rows[0].id];

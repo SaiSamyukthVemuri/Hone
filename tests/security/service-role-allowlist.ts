@@ -1122,15 +1122,21 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "app/(app)/settings/forms/intake-preview/actions.ts",
-    purpose: "Owner saves the studio's added intake questions (0468).",
-    why: "studio_intake_questions is service-role only (0468). The action refuses anyone but an active owner first, then writes only the owner's own studio row, guarded by the revision the owner read.",
-    scopeGuard: ".eq(\"studio_id\", studio.id)",
+    purpose: "Owner publishes a new version of the studio's intake form (0503).",
+    why: "publish_studio_intake_form is a service-role-only command (0503). The action refuses anyone but an active owner first, checks the form and the per-studio rollout, then publishes only for the owner's own studio; the command re-checks ownership and the version the owner read.",
+    scopeGuard: "p_studio: studio.id",
   },
   {
     path: "app/(app)/settings/forms/intake-preview/page.tsx",
-    purpose: "Owner reads the studio's added intake questions for the preview.",
-    why: "studio_intake_questions is service-role only (0468). The page refuses anyone but an active owner before the read, and reads only the owner's own studio row.",
+    purpose: "Owner reads the studio's current intake form version for the editor and preview.",
+    why: "studio_intake_form_versions is service-role only (0503). The page refuses anyone but an active owner before the read, and reads only the owner's own studio's versions.",
     scopeGuard: ".eq(\"studio_id\", studio.id)",
+  },
+  {
+    path: "app/(app)/settings/forms/intake-preview/rollout.ts",
+    purpose: "The server's read of whether a studio may change standard intake questions.",
+    why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the caller derived from the owner's session. It is read-only and fails closed.",
+    scopeGuard: "platform_rollout_enabled_for",
   },
   {
     path: "app/portal/PortalDocuments.tsx",
