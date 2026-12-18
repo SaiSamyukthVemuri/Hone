@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0516_link_chart_to_appointment.sql",
+    "sha256": "0e7b98edbc8edb58401abe4f997cda74c011258ff1964e2a7a0044a2d4b62a0b"
   },
   "public": {
     "tables": [
@@ -437,6 +437,7 @@
       "join_new_client_waitlist_with_sms_answer",
       "keep_waitlist_withdrawal",
       "latest_setup_for_client",
+      "link_chart_to_appointment",
       "link_invited_membership",
       "link_waitlist_followup_appointment",
       "list_dismissed_attention",
