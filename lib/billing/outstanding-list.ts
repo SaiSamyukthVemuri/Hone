@@ -86,11 +86,12 @@ export function groupOutstanding(outcomes: ReadonlyArray<FinishedVisitOutcome>):
       unverifiable.push({ appointmentId: o.visit.id, clientId: o.clientId, clientName: o.clientName, endsAt: o.visit.ends_at });
       continue;
     }
+    const owed = o.balance;
     const row = byClient.get(o.clientId) ?? { clientId: o.clientId, clientName: o.clientName, totals: [], oldestEndsAt: o.visit.ends_at, visits: [] };
-    row.visits.push({ appointmentId: o.visit.id, endsAt: o.visit.ends_at, outstandingCents: o.balance.outstandingCents, currency: o.balance.currency });
-    const total = row.totals.find((t) => t.currency === o.balance.currency);
-    if (total) total.cents += o.balance.outstandingCents;
-    else row.totals.push({ currency: o.balance.currency, cents: o.balance.outstandingCents });
+    row.visits.push({ appointmentId: o.visit.id, endsAt: o.visit.ends_at, outstandingCents: owed.outstandingCents, currency: owed.currency });
+    const total = row.totals.find((t) => t.currency === owed.currency);
+    if (total) total.cents += owed.outstandingCents;
+    else row.totals.push({ currency: owed.currency, cents: owed.outstandingCents });
     if (o.visit.ends_at < row.oldestEndsAt) row.oldestEndsAt = o.visit.ends_at;
     byClient.set(o.clientId, row);
   }
