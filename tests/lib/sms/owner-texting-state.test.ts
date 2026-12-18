@@ -91,6 +91,17 @@ describe("projectOwnerTextingState", () => {
     expect(projectOwnerTextingState(facts()).instruction).toMatch(/submitting the verification details below/);
   });
 
+  it.each([
+    ["rejected", "rejected"],
+    ["needs_changes", "additional_information_required"],
+  ] as const)("review P2: a Canadian local number whose registration is %s goes to Hone support, never to a toll-free form it does not have", (approval, state) => {
+    const local = projectOwnerTextingState(facts({ approval, sender: { status: "active", phoneNumber: "+16045550100" } }));
+    expect(local.state).toBe(state);
+    expect(local.instruction).toBe("Contact Hone support to correct the registration.");
+    const tollFree = projectOwnerTextingState(facts({ approval, sender: { status: "active", phoneNumber: NUMBER } }));
+    expect(tollFree.instruction).toMatch(/below/);
+  });
+
   it("review P2: an unreadable approval never claims the carrier is reviewing; it asks the owner to reload", () => {
     const unknown = projectOwnerTextingState(facts({ approval: "unknown", sender: { status: "active", phoneNumber: NUMBER } }));
     expect(unknown.instruction).not.toMatch(/reviewing|business days|Nothing to do/i);

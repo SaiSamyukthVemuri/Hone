@@ -1,5 +1,5 @@
 import type { CustomerProfileStatus } from "./provider/types";
-import type { SenderApproval, SenderStatus, SenderTexting } from "./sender-status";
+import { isTollFreeNumber, type SenderApproval, type SenderStatus, type SenderTexting } from "./sender-status";
 
 export const OWNER_TEXTING_LABEL = {
   setup_not_started: "Setup not started",
@@ -54,6 +54,11 @@ const APPROVED_INSTRUCTION: Record<keyof OwnerTextingGates, string> = {
   productionAuthorized: "Nothing to do: texting starts automatically from your approved number once Hone switches on live texting.",
 };
 
+const LOCAL_NUMBER_INSTRUCTION: Partial<Record<OwnerTextingState, string>> = {
+  rejected: "Contact Hone support to correct the registration.",
+  additional_information_required: "Contact Hone support to correct the registration.",
+};
+
 const UNREADABLE_APPROVAL_INSTRUCTION = "Hone could not read your number's approval just now, so reload this page to see where it stands.";
 
 const UNFINISHED_SETUP_INSTRUCTION: Partial<Record<SenderStatus, string>> = {
@@ -100,6 +105,8 @@ export function projectOwnerTextingState(facts: OwnerTextingFacts): OwnerTexting
       ? APPROVED_INSTRUCTION[unmetGate ?? "configured"]
       : state === "verification_pending" && facts.approval === "unknown"
         ? UNREADABLE_APPROVAL_INSTRUCTION
+      : sender?.phoneNumber && !isTollFreeNumber(sender.phoneNumber) && LOCAL_NUMBER_INSTRUCTION[state]
+        ? LOCAL_NUMBER_INSTRUCTION[state]!
       : sender && UNFINISHED_SETUP_INSTRUCTION[sender.status]
         ? UNFINISHED_SETUP_INSTRUCTION[sender.status]!
         : INSTRUCTION[state];

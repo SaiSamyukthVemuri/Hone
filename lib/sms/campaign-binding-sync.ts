@@ -121,7 +121,6 @@ export async function syncStudioCampaignBinding(args: {
   const binding = (state.campaign_bindings as LiveBinding[]).find((b) => b.sender_id === sender.id);
   const live = { id: sender.id, phone_number: sender.phone_number, messaging_service_sid: sender.messaging_service_sid };
   if (TOLL_FREE.test(sender.phone_number)) {
-    // Constraint: 0458 still accepts a verified A2P binding, so one written before toll-free verification must keep being refreshed.
     const refresh = binding !== undefined && (args.bindingRefreshFits?.() ?? true);
     const campaign = refresh ? await syncCampaign({ admin, provider, studioId, sender: live, expectedCheckedAt: binding.checked_at ?? null }) : null;
     const verification = await syncTollfreeVerification({ admin, provider, studioId, sender: { id: sender.id, phone_number: sender.phone_number, status: sender.status }, registrations: state.registrations });
@@ -237,7 +236,6 @@ async function syncTollfreeVerification(args: {
 const SWEEP_MAX_PER_RUN = 200;
 export const SWEEP_ROUTE_MAX_DURATION_SECONDS = 60;
 export const MAX_PROVIDER_REQUESTS_PER_STUDIO = 2;
-// Constraint: a toll-free number that still holds an A2P binding needs a third request; it runs only when all three fit.
 export const BOUND_TOLL_FREE_PROVIDER_REQUESTS = 3;
 export const SWEEP_DATABASE_RESERVE_MS = 10_000;
 export const SWEEP_BUDGET_MS =
