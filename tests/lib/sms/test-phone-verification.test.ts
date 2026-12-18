@@ -97,19 +97,19 @@ describe("start: Verify sends the code; Hone stores only the number's HMAC", () 
   });
   it("the gate may answer asynchronously (the studio pause is a database read); a paused studio is refused the same way", async () => {
     const r = await startOwnerTestVerification({
-      store, provider: verify, studioMaySend: async () => false, env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: PHONE,
+      store, provider: verify, studioMaySend: async () => false, phoneSuppression: async () => ({ ok: true, suppressed: false }), env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: PHONE,
     });
     expect(r).toEqual({ ok: false, reason: "not_allowlisted" });
     expect(store.rows).toEqual([]);
     expect(verify.starts).toEqual([]);
     const ok = await startOwnerTestVerification({
-      store, provider: verify, studioMaySend: async () => true, env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: PHONE,
+      store, provider: verify, studioMaySend: async () => true, phoneSuppression: async () => ({ ok: true, suppressed: false }), env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: PHONE,
     });
     expect(ok.ok).toBe(true);
   });
   it("a gate that throws fails closed: refused, nothing stored or started", async () => {
     const r = await startOwnerTestVerification({
-      store, provider: verify, studioMaySend: async () => { throw new Error("pause read failed"); }, env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: PHONE,
+      store, provider: verify, studioMaySend: async () => { throw new Error("pause read failed"); }, phoneSuppression: async () => ({ ok: true, suppressed: false }), env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: PHONE,
     });
     expect(r).toEqual({ ok: false, reason: "not_allowlisted" });
     expect(store.rows).toEqual([]);
