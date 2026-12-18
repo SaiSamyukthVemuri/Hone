@@ -187,6 +187,14 @@ const h = vi.hoisted(() => {
       if (fn === "claim_reminder_sms_send") {
         return Promise.resolve({ data: [{ result: "claimed", starts_at: START }], error: null });
       }
+      // Constraint: once HON-93 and the 0410 ledger reach the send path, a text needs an approved sender and ledger consent.
+      if (fn === "resolve_approved_studio_sms_sender") {
+        return Promise.resolve({ data: [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+15550001111" }], error: null });
+      }
+      if (fn === "sms_send_permission_facts") {
+        const purposes = ["appointment_confirmations", "appointment_reminders"];
+        return Promise.resolve({ data: { phone: args?.p_phone ?? null, purposes, unworded_consent: false, keywords: [] }, error: null });
+      }
       if (fn === "begin_appointment_sms_message") {
         return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
       }
