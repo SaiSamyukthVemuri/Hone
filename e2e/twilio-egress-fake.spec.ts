@@ -249,9 +249,8 @@ test.describe.serial("HON-93 shared notification number: listed Canadian studios
     const before = await confirmationCount(seed.studioId);
     const mark = markTwilioEgress();
     await bookWithSmsConsent(page, seed, "+1 206 555 0178");
-    // The booking awaits its confirmation text before it answers: its ledger row is final, and nothing reached the provider.
-    expect(await confirmationCount(seed.studioId)).toBe(before + 1);
-    expect(await confirmationLedgerStatus(seed.studioId)).toBe("refused");
+    // The booking awaits its confirmation text before it answers, so by now the send path has skipped it before any claim (HON-214): no ledger row, no provider call.
+    expect(await confirmationCount(seed.studioId)).toBe(before);
     expect(messagesTo(readTwilioEgress(mark), "0178")).toEqual([]);
   });
   test("a listed US studio is refused the shared number: skipped as no_approved_sender, no provider call", async ({ page }) => {
