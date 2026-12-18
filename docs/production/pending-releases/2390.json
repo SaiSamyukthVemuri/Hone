@@ -5,6 +5,35 @@
     "supabase/migrations/0553_stale_save_hn409.sql"
   ],
   "release_receipt": "01-ops/2390-release-receipt.json",
-  "deploy_before_apply": "safe",
-  "deploy_before_apply_reason": "The app accepts both HN409 and 40001 as a stale save, so it behaves the same before and after 0553 is applied."
+  "deploy_before_apply": "deploy_first_compatible",
+  "deploy_before_apply_reason": "0553 changes only the SQLSTATE of four stale-save refusals from 40001 to HN409; the new app maps both codes, and the old app still refuses the stale save (with its generic message) instead of hanging.",
+  "deploy_first_compatible_proofs": {
+    "old_app_new_schema": [
+      "tests/migrations/stale-save-hn409-0553.test.ts",
+      "tests/db/portal-presentation.db.test.ts",
+      "tests/db/cancellation-fee-tiers.db.test.ts",
+      "tests/db/service-reorder.db.test.ts"
+    ],
+    "new_app_old_schema": [
+      "tests/migrations/stale-save-hn409-0553.test.ts",
+      "tests/app/settings/portal-presentation-action.test.ts",
+      "tests/app/settings/cancellation-fee-actions.test.ts",
+      "tests/app/logging/ui-db-text-2.test.ts"
+    ],
+    "partial_rollout": [
+      "tests/migrations/stale-save-hn409-0553.test.ts",
+      "tests/app/settings/portal-presentation-action.test.ts",
+      "tests/app/settings/cancellation-fee-actions.test.ts",
+      "tests/app/logging/ui-db-text-2.test.ts",
+      "tests/db/portal-presentation.db.test.ts",
+      "tests/db/cancellation-fee-tiers.db.test.ts",
+      "tests/db/service-reorder.db.test.ts"
+    ],
+    "app_rollback_after_apply": [
+      "tests/migrations/stale-save-hn409-0553.test.ts",
+      "tests/db/portal-presentation.db.test.ts",
+      "tests/db/cancellation-fee-tiers.db.test.ts",
+      "tests/db/service-reorder.db.test.ts"
+    ]
+  }
 }

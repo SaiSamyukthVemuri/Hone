@@ -3,7 +3,7 @@
   "migrations": {
     "count": 324,
     "last": "0554_studio_suspension.sql",
-    "sha256": "953a2cea96329d6648b68123b3979bba60205eb085ba156787b347fcc9b00944"
+    "sha256": "bb73dfef86c33832df0fe787f8d0a4b557aa0ee6e0dee370402cb2493d9ef3ed"
   },
   "public": {
     "tables": [
