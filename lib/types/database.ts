@@ -1028,6 +1028,8 @@ export type RecordKeepingSterileItem = {
   updated_at: string;
   probe_key: string | null;
   date_discarded: string | null;
+  used_up_on: string | null;
+  used_up_by_practitioner_id: string | null;
 };
 
 export type RecordKeepingDisinfectant = {

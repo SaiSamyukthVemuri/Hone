@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0518_sterile_item_used_up.sql",
+    "sha256": "bc024ba1bac9c5c57e1639a5d2e31cdbdaea5914a2ce79d8b76db30684a7d7b4"
   },
   "public": {
     "tables": [
@@ -415,6 +415,7 @@
       "guard_scoped_source_capacity",
       "guard_service_practitioner_active",
       "guard_snapshot_append_only",
+      "guard_sterile_item_used_up_writer",
       "guard_treatment_reading_history_immutable",
       "handle_new_user",
       "hone_before_user_created",
@@ -672,6 +673,7 @@
       "set_session_performer",
       "set_session_price",
       "set_session_treatment_plan",
+      "set_sterile_item_used_up",
       "set_studio_machine_default",
       "set_studio_machine_model",
       "set_studio_onboarding_updated_at",

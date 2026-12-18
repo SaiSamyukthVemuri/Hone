@@ -291,6 +291,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     addDisinfectantRecordAction: "staff",
     addExposureIncidentRecordAction: "staff",
     markAftercareExplainedAction: "staff",
+    setSterileItemUsedUpAction: "staff",
     updateSterileItemRecordAction: "staff",
     updateDisinfectantRecordAction: "staff",
     updateExposureIncidentRecordAction: "owner(self)",
@@ -843,6 +844,7 @@ export const RPC_NAMES: readonly string[] = [
   "set_session_performer",
   "set_session_price",
   "set_session_treatment_plan",
+  "set_sterile_item_used_up",
   "set_studio_managed_appointments",
   "set_studio_payment_jurisdiction",
   "set_studio_receptionist_active",
@@ -1080,6 +1082,9 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   set_session_performer: "-u-D",
   set_session_price: "-u-D",
   set_session_treatment_plan: "-u-D",
+  // 0518 (HON-307): authenticated only; the body gates on is_studio_member(p_studio_id) and
+  // session_actor_practitioner(p_studio_id) (an active practitioner of that studio), and scopes the row by studio.
+  set_sterile_item_used_up: "-u-D",
   set_studio_managed_appointments: "ABSENT",
   set_studio_payment_jurisdiction: "--sD",
   set_studio_receptionist_active: "--sD",
