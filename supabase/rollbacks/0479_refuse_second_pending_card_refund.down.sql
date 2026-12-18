@@ -1,4 +1,4 @@
--- Restore only the 0446 request_payment_refund body and preserve its existing grants.
+-- Restore only the 0461 request_payment_refund body and preserve its existing grants.
 
 begin;
 set local lock_timeout = '5s';
@@ -7,7 +7,7 @@ do $$
 begin
   if (select md5(p.prosrc) from pg_proc p
       where p.oid = to_regprocedure('public.request_payment_refund(uuid,uuid,uuid,uuid,integer,text,text,uuid)'))
-      is distinct from '8b312b04f81439bde91f43ea2d3fbd67' then
+      is distinct from 'fb111c6077156566ee385f728ab9fbc8' then
     raise exception '0479 rollback: request_payment_refund is not at the reviewed 0479 body' using errcode = 'check_violation';
   end if;
 end;
@@ -30,6 +30,7 @@ declare
   v_status text;
   v_prior public.payment_refunds%rowtype;
   v_id uuid;
+  v_reversed integer;
 begin
   actor := public.session_actor_practitioner(p_studio_id);
   if not public.is_studio_owner(p_studio_id) then
@@ -75,19 +76,19 @@ begin
     return query select 'exceeds_refundable'::text, null::uuid, null::text, null::uuid; return;
   end if;
   if p_kind = 'price_reduction' then
-    if v_bill.tax_settings_id is not null then
-      return query select 'tax_reduction_unsupported'::text, null::uuid, null::text, null::uuid; return;
-    end if;
     if p_amount_cents > v_bill.total_cents then
       return query select 'exceeds_bill'::text, null::uuid, null::text, null::uuid; return;
     end if;
     v_new_bill := public.visit_bill_supersede(p_studio_id, p_appointment_id, v_bill.total_cents - p_amount_cents, v_reason, actor);
+    if v_bill.tax_settings_id is not null then
+      select v_bill.tax_cents - b.tax_cents into v_reversed from public.visit_bills b where b.id = v_new_bill;
+    end if;
   end if;
   v_status := case when p_attempt_id is not null then 'pending_stripe' else 'succeeded' end;
   insert into public.payment_refunds as r (studio_id, appointment_id, attempt_id, external_payment_id, amount_cents, currency, kind, reason, status,
-                                           reduced_bill_id, submission_id, requested_by_practitioner_id, confirmed_by_practitioner_id)
+                                           reduced_bill_id, submission_id, requested_by_practitioner_id, confirmed_by_practitioner_id, reversed_tax_cents)
   values (p_studio_id, p_appointment_id, p_attempt_id, p_external_payment_id, p_amount_cents, v_ccy, p_kind, v_reason, v_status,
-          v_new_bill, p_submission_id, actor, case when p_external_payment_id is not null then actor end)
+          v_new_bill, p_submission_id, actor, case when p_external_payment_id is not null then actor end, v_reversed)
   returning r.id into v_id;
   return query select 'requested'::text, v_id, v_status, v_new_bill;
 end;
@@ -97,8 +98,8 @@ do $$
 begin
   if (select md5(p.prosrc) from pg_proc p
       where p.oid = to_regprocedure('public.request_payment_refund(uuid,uuid,uuid,uuid,integer,text,text,uuid)'))
-      is distinct from '45f8f951a795beac2dace6e546a22975' then
-    raise exception '0479 rollback: request_payment_refund did not match the reviewed 0446 body' using errcode = 'check_violation';
+      is distinct from '045c338416c4c41b82d51fd66f8c2341' then
+    raise exception '0479 rollback: request_payment_refund did not match the reviewed 0461 body' using errcode = 'check_violation';
   end if;
 end;
 $$;
