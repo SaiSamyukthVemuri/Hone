@@ -279,6 +279,32 @@ describe("published templates carry the real facts of each path", () => {
     expect(email.text).toContain("Hello Fern");
   });
 
+  const TT = "Treatment time so far: 45m · This will be session 2.";
+  it("a published booking confirmation keeps the studio's treatment-time line", async () => {
+    publish("booking_confirmation", "Owner wording");
+    await appt.sendBookingConfirmationToClient({ ...reminder, treatmentTimeLine: TT, appBaseUrl: ORIGIN });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain(TT);
+    expect(last().html).toContain("font-style:italic; color:#6B6B6B;");
+  });
+
+  it.each([["24h", "send24hReminderToClient"], ["2h", "send2hReminderToClient"]] as const)("a published %s reminder keeps the studio's treatment-time line", async (_kind, fn) => {
+    publish("appointment_reminder", "Owner wording");
+    await appt[fn]({ ...reminder, treatmentTimeLine: TT });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain(TT);
+  });
+
+  it("a published confirmation or reminder has no treatment-time line when the studio has it off", async () => {
+    publish("booking_confirmation", "Owner wording");
+    await appt.sendBookingConfirmationToClient({ ...reminder, treatmentTimeLine: null, appBaseUrl: ORIGIN });
+    expect(last().text).not.toContain("Treatment time");
+    publish("appointment_reminder", "Owner wording");
+    await appt.send24hReminderToClient({ ...reminder, treatmentTimeLine: null });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).not.toContain("Treatment time");
+  });
+
   it("a missed-appointment email can name the appointment it is about", async () => {
     publishWith("appointment_missed", "You missed: ", ["appointment.service"]);
     await appt.sendNoShowFollowupToClient({ clientName: "Jordan Sample", clientEmail: "client@harness.local", studio, rebookUrl: `${ORIGIN}/book/sample-studio`, appointmentId: APPT_ID, appointment: { startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery" } });

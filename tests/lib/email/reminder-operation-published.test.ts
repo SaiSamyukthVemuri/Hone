@@ -90,3 +90,17 @@ describe("an operation intake reminder and the client's name", () => {
   });
 });
 
+describe("an operation reminder and the treatment-time line", () => {
+  it("keeps the line when the studio has it on", async () => {
+    const payload = await build({ ...reminder, studio: { ...studio, show_treatment_time_to_clients: true }, treatmentTime: { totalMinutes: 95, sessionCount: 3 } }, published("appointment_reminder", "See you soon"));
+    expect(payload!.subject.startsWith("See you soon")).toBe(true);
+    expect(payload!.text).toContain("Treatment time so far: ");
+    expect(payload!.text).toContain("This will be session 4.");
+  });
+
+  it("has no line when the studio has it off", async () => {
+    const payload = await build(reminder, published("appointment_reminder", "See you soon"));
+    expect(payload!.text).not.toContain("Treatment time");
+  });
+});
+
