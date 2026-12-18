@@ -8,6 +8,9 @@ import {
   type TollfreeBusinessType,
   type TollfreeInquirySession,
   type TollfreeInquiryStarter,
+  type CustomerProfileProvider,
+  type CustomerProfileSession,
+  type CustomerProfileStatus,
   type TollfreeVerificationReading,
   claimFriendlyName,
   providerError,
@@ -44,6 +47,8 @@ export type FakeProviderScript = {
   tollfreeVerifications?: Record<string, TollfreeVerificationReading>;
   tollfreeReadFails?: ProviderErrorCode;
   tollfreeInquiryFails?: ProviderErrorCode;
+  customerProfileFails?: ProviderErrorCode;
+  customerProfileStatuses?: Record<string, CustomerProfileStatus>;
   searchFails?: ProviderErrorCode;
   availabilityFails?: ProviderErrorCode;
   lookupFails?: ProviderErrorCode;
@@ -90,7 +95,7 @@ const RETRYABLE: ReadonlySet<ProviderErrorCode> = new Set<ProviderErrorCode>([
   "provider_rate_limited",
 ]);
 
-export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, CampaignStatusReader, TollfreeInquiryStarter {
+export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, CampaignStatusReader, TollfreeInquiryStarter, CustomerProfileProvider {
   readonly name = "fake" as const;
 
   private readonly store = new Map<string, StoredResources>();
@@ -111,9 +116,13 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     statusCallback: 0,
     testSend: 0,
     tollfreeInquiry: 0,
+    customerProfileInquiry: 0,
+    customerProfileRead: 0,
   };
 
-  readonly inquiries: Array<{ phoneNumber: string; notificationEmail: string; businessType: TollfreeBusinessType }> = [];
+  readonly inquiries: Array<{ phoneNumber: string; notificationEmail: string; businessType: TollfreeBusinessType; customerProfileSid?: string | null }> = [];
+
+  readonly profileInquiries: Array<{ primaryProfileSid: string; notificationEmail: string; resumeCustomerId: string | null }> = [];
 
   script: FakeProviderScript = {};
 
@@ -136,6 +145,7 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
       this.calls[key] = 0;
     }
     this.inquiries.length = 0;
+    this.profileInquiries.length = 0;
   }
 
   private fail(code: ProviderErrorCode) {
@@ -283,12 +293,32 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     phoneNumber: string;
     notificationEmail: string;
     businessType: TollfreeBusinessType;
+    customerProfileSid?: string | null;
   }): Promise<ProviderResult<{ session: TollfreeInquirySession }>> {
     this.calls.tollfreeInquiry += 1;
     if (this.script.tollfreeInquiryFails) return this.fail(this.script.tollfreeInquiryFails);
     this.inquiries.push({ ...input });
     const id = crypto.createHash("sha256").update(`${input.phoneNumber}:${this.calls.tollfreeInquiry}`).digest("hex").slice(0, 24);
     return { ok: true, session: { inquiryId: `inq_fake${id}`, sessionToken: `fake-session-${id}`, registrationId: null } };
+  }
+
+  async startCustomerProfileInquiry(input: {
+    primaryProfileSid: string;
+    notificationEmail: string;
+    resumeCustomerId: string | null;
+  }): Promise<ProviderResult<{ session: CustomerProfileSession }>> {
+    this.calls.customerProfileInquiry += 1;
+    if (this.script.customerProfileFails) return this.fail(this.script.customerProfileFails);
+    this.profileInquiries.push({ ...input });
+    const hex = crypto.createHash("sha256").update(`profile:${this.calls.customerProfileInquiry}`).digest("hex");
+    const customerId = input.resumeCustomerId ?? `tri1.us1.trusthub.AC${"0".repeat(32)}.customer.BU${hex.slice(0, 32)}`;
+    return { ok: true, session: { inquiryId: `inq_fake${hex.slice(32, 56)}`, sessionToken: `fake-session-${hex.slice(0, 12)}`, customerId } };
+  }
+
+  async readCustomerProfile(input: { customerProfileSid: string }): Promise<ProviderResult<{ status: CustomerProfileStatus | null }>> {
+    this.calls.customerProfileRead += 1;
+    if (this.script.customerProfileFails) return this.fail(this.script.customerProfileFails);
+    return { ok: true, status: this.script.customerProfileStatuses?.[input.customerProfileSid] ?? "draft" };
   }
 
   async readTollfreeVerification(input: {

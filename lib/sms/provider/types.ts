@@ -105,7 +105,24 @@ export interface TollfreeInquiryStarter {
     phoneNumber: string;
     notificationEmail: string;
     businessType: TollfreeBusinessType;
+    customerProfileSid?: string | null;
   }): Promise<ProviderResult<{ session: TollfreeInquirySession }>>;
+}
+
+export const CUSTOMER_ID = /^[A-Za-z0-9._-]{1,160}\.customer\.BU[0-9a-fA-F]{32}$/;
+export const PROFILE_SID = /^BU[0-9a-fA-F]{32}$/;
+
+export type CustomerProfileStatus = "draft" | "pending_review" | "in_review" | "approved" | "rejected";
+
+export type CustomerProfileSession = { inquiryId: string; sessionToken: string; customerId: string };
+
+export interface CustomerProfileProvider {
+  startCustomerProfileInquiry(input: {
+    primaryProfileSid: string;
+    notificationEmail: string;
+    resumeCustomerId: string | null;
+  }): Promise<ProviderResult<{ session: CustomerProfileSession }>>;
+  readCustomerProfile(input: { customerProfileSid: string }): Promise<ProviderResult<{ status: CustomerProfileStatus | null }>>;
 }
 
 export type SenderNumberType = "local" | "toll_free";

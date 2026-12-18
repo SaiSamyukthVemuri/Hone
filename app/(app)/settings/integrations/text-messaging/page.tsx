@@ -12,6 +12,8 @@ import { SmsSenderStatusCard } from "../SmsSenderStatusCard";
 import { SenderPicker } from "./SenderPicker";
 import { PickerUnavailableNotice } from "./SenderPickerSteps";
 import { TollFreeVerification } from "./TollFreeVerification";
+import { BusinessProfile } from "./BusinessProfile";
+import { createCustomerProfileStore, customerProfileStatusLine } from "@/lib/sms/customer-profile";
 import { TOLL_FREE_E164 } from "@/lib/sms/provider/types";
 import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
@@ -52,6 +54,8 @@ export default async function TextMessagingSetupPage() {
     pickerProviderKind(process.env) !== null &&
     tollFreeVerificationOpen(tollFree.status, reading.approval);
   const canSubmitVerification = ["not_filed", "needs_changes", "rejected", "unknown"].includes(reading.approval);
+  const profile = verificationOpen ? await createCustomerProfileStore(admin).read(studio.id) : null;
+  const profileStatus = profile && profile !== "error" ? profile.status : null;
 
   return (
     <section className="flex flex-col gap-8">
@@ -68,6 +72,12 @@ export default async function TextMessagingSetupPage() {
         .
       </SettingsViewHeading>
       <SmsSenderStatusCard view={view} />
+      {verificationOpen && profile !== "error" ? (
+        <BusinessProfile
+          statusLine={customerProfileStatusLine(profileStatus)}
+          canSubmit={pickerProviderKind(process.env) === "live" && (profileStatus === null || profileStatus === "draft" || profileStatus === "rejected")}
+        />
+      ) : null}
       {verificationOpen ? <TollFreeVerification canSubmit={canSubmitVerification} /> : null}
       {recoveryUnavailable && view.recovery === "retry" && (
         <p className="text-sm">Hone could not load the saved setup. Reload to try again.</p>

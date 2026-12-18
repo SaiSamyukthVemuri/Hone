@@ -16,24 +16,34 @@ const BUSINESS_TYPES: readonly TollfreeBusinessType[] = ["sole_proprietor", "bus
 const VERIFIABLE_STATUSES = new Set(["awaiting_verification", "active"]);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+export function verifiableTollFreeNumber(sender: { status: string; phone_number: string | null } | null): string | null {
+  const phone = sender?.phone_number ?? null;
+  return sender && VERIFIABLE_STATUSES.has(sender.status) && phone && TOLL_FREE_E164.test(phone) ? phone : null;
+}
+
 export async function startTollFreeVerification(input: {
   actor: { role: string; studioId: string };
   sender: { status: string; phone_number: string | null } | null;
   starter: TollfreeInquiryStarter | null;
   env: Readonly<Record<string, string | undefined>>;
   businessType: unknown;
+  approvedCustomerProfileSid?: string | null;
 }): Promise<StartTollFreeVerificationResult> {
   if (input.actor.role !== "owner") return { ok: false, reason: "not_owner" };
-  const phone = input.sender?.phone_number ?? null;
-  if (!input.sender || !VERIFIABLE_STATUSES.has(input.sender.status) || !phone || !TOLL_FREE_E164.test(phone)) {
-    return { ok: false, reason: "no_waiting_number" };
-  }
+  const phone = verifiableTollFreeNumber(input.sender);
+  if (!phone) return { ok: false, reason: "no_waiting_number" };
   const businessType = BUSINESS_TYPES.find((t) => t === input.businessType);
   if (!businessType) return { ok: false, reason: "invalid_input" };
   if (!input.starter) return { ok: false, reason: "provisioning_off" };
   const notificationEmail = input.env.HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?.trim() ?? "";
   if (!EMAIL.test(notificationEmail)) return { ok: false, reason: "not_configured" };
-  const out = await input.starter.startTollfreeInquiry({ phoneNumber: phone, notificationEmail, businessType });
+  const profile = businessType === "business" ? (input.approvedCustomerProfileSid ?? null) : null;
+  const out = await input.starter.startTollfreeInquiry({
+    phoneNumber: phone,
+    notificationEmail,
+    businessType,
+    ...(profile ? { customerProfileSid: profile } : {}),
+  });
   if (!out.ok) return { ok: false, reason: "unavailable" };
   return { ok: true, sessionId: out.session.inquiryId, sessionToken: out.session.sessionToken };
 }
