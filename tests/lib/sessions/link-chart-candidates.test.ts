@@ -10,7 +10,7 @@ function fake(appointments: unknown[] | null, charted: unknown[] | null, calls: 
   return {
     from(table: string) {
       const b: Record<string, unknown> = {};
-      for (const op of ["select", "eq", "in", "gte", "lt", "order", "limit", "is"]) {
+      for (const op of ["select", "eq", "in", "gte", "lt", "order", "limit", "range", "is"]) {
         b[op] = (...args: unknown[]) => (calls.push({ table, op, args }), b);
       }
       b.then = (resolve: (v: unknown) => void) =>
