@@ -18,8 +18,9 @@ import { TOLL_FREE_E164 } from "@/lib/sms/provider/types";
 import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
+import { tollFreeVerificationOpen } from "@/lib/sms/toll-free-verification-open";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
-import { ownerTextingConfigured, ownerTextingEligible, projectOwnerTextingState, tollFreeVerificationOpen } from "@/lib/sms/owner-texting-state";
+import { ownerTextingConfigured, ownerTextingEligible, projectOwnerTextingState } from "@/lib/sms/owner-texting-state";
 import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
 import { outboundSmsDeliveryAuthorized } from "@/lib/sms/twilio";
 import {

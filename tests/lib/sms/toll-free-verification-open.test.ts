@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tollFreeVerificationOpen } from "@/lib/sms/owner-texting-state";
+import { tollFreeVerificationOpen } from "@/lib/sms/toll-free-verification-open";
 
 describe("the toll-free verification form opens whenever the owner may submit", () => {
   it("an active number whose verification was never filed, or was returned to draft, shows the form", () => {
