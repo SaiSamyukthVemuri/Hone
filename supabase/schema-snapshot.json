@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0546_tax_rate_versions.sql",
+    "sha256": "3cf7f87d025ac79c3717662da45fe95d1cb79b72c7e09fdc9cd7a310d553f9a1"
   },
   "public": {
     "tables": [
@@ -138,6 +138,7 @@
       "studio_sms_sender_registrations",
       "studio_sms_sender_stop_preflights",
       "studio_sms_senders",
+      "studio_tax_service_history",
       "studio_tax_services",
       "studio_tax_settings",
       "studio_taxes",
@@ -243,6 +244,7 @@
       "cancellation_fee_legacy_setting_guard",
       "capture_treatment_reading_change",
       "card_counts_toward_capacity",
+      "change_studio_tax_rate",
       "check_claimed_payment_method_cleanup_safety",
       "claim_calendar_sync_op",
       "claim_conversion_delivery",
@@ -581,6 +583,7 @@
       "record_studio_sms_sender_registration",
       "record_studio_sms_stop_preflight",
       "record_studio_tax_rules",
+      "record_studio_tax_service_history",
       "record_treatment_setup_group",
       "record_treatment_setup_submission",
       "record_visit_external_payment",
@@ -726,6 +729,7 @@
       "studio_sms_senders_transition_guard",
       "studio_tax_active",
       "studio_tax_current",
+      "studio_tax_service_history_guard",
       "studio_tax_settings_guard",
       "studio_taxes_guard",
       "studios_admission_mode_guard",

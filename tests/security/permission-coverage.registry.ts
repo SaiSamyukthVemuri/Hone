@@ -346,6 +346,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   // for that studio (the rollout read is the allowlisted service-role boolean); both run before any command is called.
   "app/(app)/settings/payments/tax-actions.ts": {
     createStudioTaxAction: "owner?(ownerStudio)",
+    changeStudioTaxRateAction: "owner?(ownerStudio)",
     endStudioTaxAction: "owner?(ownerStudio)",
     withdrawStudioTaxAction: "owner?(ownerStudio)",
     setServiceTaxAction: "owner?(ownerStudio)",
@@ -667,6 +668,7 @@ export const RPC_NAMES: readonly string[] = [
   "confirm_studio_tax_collection",
   "set_studio_tax_collection",
   "create_studio_tax",
+  "change_studio_tax_rate",
   "end_studio_tax",
   "withdraw_studio_tax",
   "set_studio_tax_service_choice",
@@ -898,6 +900,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   confirm_studio_tax_collection: "-u-D",
   set_studio_tax_collection: "-u-D",
   create_studio_tax: "-u-D",
+  change_studio_tax_rate: "-u-D",
   edit_studio_portal_presentation: "-u-D",
   acknowledge_waitlist_times_feedback: "--sD",
   add_client_clinical_note: "-u-I",

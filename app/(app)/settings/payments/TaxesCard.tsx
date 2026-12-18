@@ -1,6 +1,6 @@
 import type { TaxCardRow } from "@/lib/billing/tax/settings-card";
 import type { ServiceTaxRow } from "@/lib/billing/tax/service-choice";
-import { NewTaxForm, ServiceTaxSelect, StopTaxButton } from "./TaxForms";
+import { ChangeTaxRateButton, NewTaxForm, ServiceTaxSelect, StopTaxButton } from "./TaxForms";
 
 export function TaxesCard({ rows, services }: { rows: readonly TaxCardRow[]; services: readonly ServiceTaxRow[] }) {
   return (
@@ -18,6 +18,7 @@ export function TaxesCard({ rows, services }: { rows: readonly TaxCardRow[]; ser
                   {row.rate}
                   {row.starts && <span className="ml-2 text-fg-muted">{row.starts}</span>}
                 </span>
+                {!row.withdrawable && <ChangeTaxRateButton id={row.id} label={row.label} />}
                 <StopTaxButton id={row.id} label={row.label} kind={row.withdrawable ? "withdraw" : "end"} />
               </li>
             ))}
