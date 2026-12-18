@@ -10,6 +10,7 @@ export const BROWSER_GROUPS = {
     specs: [
       "ui06-dashboard-chrome.spec.ts",
       "charting-usability-polish.spec.ts",
+      "care-provided.spec.ts",
       "charting-new-view.spec.ts",
       "client-budget-context.spec.ts",
       "clinical-notes.spec.ts",
