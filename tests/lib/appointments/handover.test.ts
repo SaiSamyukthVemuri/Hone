@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { canHandOverAppointment, handoverOutcome, isMissingCommand } from "@/lib/appointments/handover";
+describe("canHandOverAppointment", () => {
+  it("the assignee or an owner, on a confirmed appointment only", () => {
+    expect(canHandOverAppointment({ id: "p", role: "practitioner" }, { practitionerId: "p", status: "confirmed" })).toBe(true);
+    expect(canHandOverAppointment({ id: "o", role: "owner" }, { practitionerId: "p", status: "confirmed" })).toBe(true);
+    expect(canHandOverAppointment({ id: "q", role: "practitioner" }, { practitionerId: "p", status: "confirmed" })).toBe(false);
+    expect(canHandOverAppointment({ id: "p", role: "practitioner" }, { practitionerId: "p", status: "completed" })).toBe(false);
+    expect(canHandOverAppointment({ id: "p", role: "receptionist" }, { practitionerId: "p", status: "confirmed" })).toBe(false);
+  });
+});
+describe("handoverOutcome: every result the command returns has plain copy, and success is only success", () => {
+  it("handed_over and a retried already_handed_over are success", () => {
+    expect(handoverOutcome("handed_over")).toEqual({ ok: true, message: "Appointment handed over." });
+    expect(handoverOutcome("already_handed_over")).toEqual({ ok: true, message: "Appointment handed over." });
+  });
+  it.each([
+    ["not_authorized", "Only the assigned practitioner or the studio owner can hand over this appointment."],
+    ["appointment_not_found", "Appointment not found."],
+    ["appointment_not_open", "Only a confirmed appointment can be handed over."],
+    ["stale_appointment", "This appointment changed in another window. Refresh and try again."],
+    ["request_key_reused", "This appointment changed in another window. Refresh and try again."],
+    ["same_practitioner", "Choose a different practitioner."],
+    ["invalid_practitioner", "That practitioner isn't available for this appointment."],
+    ["not_eligible", "That practitioner doesn't offer this service."],
+    ["booking_paused", "Booking is paused for this studio."],
+    ["practitioner_closed", "That practitioner isn't working at this time."],
+    ["outside_availability", "That practitioner isn't working at this time."],
+    ["buffer_conflict", "That practitioner is busy at this time."],
+    ["something_new", "We couldn't hand over this appointment. Please try again."],
+    [undefined, "We couldn't hand over this appointment. Please try again."],
+  ])("%s", (result, error) => {
+    expect(handoverOutcome(result as string | undefined)).toEqual({ ok: false, error });
+  });
+});
+describe("isMissingCommand: the app may deploy before 0560 is applied", () => {
+  it("recognises PostgREST's missing-function code and Postgres's undefined_function", () => {
+    expect(isMissingCommand({ code: "PGRST202" })).toBe(true);
+    expect(isMissingCommand({ code: "42883" })).toBe(true);
+    expect(isMissingCommand({ code: "42P01" })).toBe(true);
+    expect(isMissingCommand({ code: "23P01" })).toBe(false);
+    expect(isMissingCommand(null)).toBe(false);
+  });
+});
