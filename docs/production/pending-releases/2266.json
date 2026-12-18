@@ -4,5 +4,5 @@
   "migrations": ["supabase/migrations/0479_refuse_second_pending_card_refund.sql"],
   "release_receipt": "01-ops/2266-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "Apply the compatible database refusal after verifying the 0446 predecessor and before shipping the matching refund interface."
+  "deploy_before_apply_reason": "Apply the compatible database refusal after verifying the 0461 predecessor and before shipping the matching refund interface."
 }
