@@ -66,12 +66,14 @@ export function PortalProfileForm({ profile, revision }: { profile: Profile; rev
 
 export function PortalProfilePhoto({ grant, image, initial, scope }: { scope: string; grant: PhotoState; image: string | null; initial: string }) {
   const [pending, start] = useTransition();
-  const { requestPageRefresh, pageUpdateStale } = usePageRefreshAfterAction(grant, pending);
+  const { requestPageRefresh, cancelPageRefresh, pageUpdateStale } = usePageRefreshAfterAction(grant, pending);
   const [message, setMessage] = useState("");
   const shownMessage = pageUpdateStale ? "Photo updated. Reload the page to see it." : message;
   const [confirm, setConfirm] = useState(false);
   const [open, setOpen] = useState(false);
   function submit(form: FormData) {
+    cancelPageRefresh();
+    setMessage("");
     start(async () => {
       try {
         form.set("scope", scope);
