@@ -1,6 +1,7 @@
 import { readWithPreferredName, preferredNameColumn } from "@/lib/clients/preferred-name-read";
 import type { DirectorySourceClient } from "@/lib/clients/directory-rules";
 import type { IntakeStatusValue } from "@/lib/clients/directory-query";
+import type { ClientListView } from "@/lib/clients/list-view";
 
 export const DIRECTORY_CLIENT_COLUMNS = "id, name, pronouns, email, phone, archived_at";
 
@@ -16,15 +17,21 @@ type Q = {
 };
 export type DirectorySupabase = { from: (t: string) => { select: (cols: string) => Q } };
 
+function inView<T extends { is: (c: string, v: null) => T; not: (c: string, op: string, v: null) => T }>(q: T, view: ClientListView): T {
+  if (view === "archived") return q.not("archived_at", "is", null);
+  const live = q.is("archived_at", null);
+  return view === "paused" ? live.not("paused_at", "is", null) : live.is("paused_at", null);
+}
+
 const BLOCK = 1000;
 const MAX_BLOCKS = 50;
 
 export async function readDirectoryClients(
   supabase: DirectorySupabase,
   studioId: string,
-  archived: boolean,
+  view: ClientListView,
 ): Promise<DirectorySourceClient[]> {
-  const failure = archived ? "Failed to load archived clients" : "Failed to load clients";
+  const failure = view === "active" ? "Failed to load clients" : `Failed to load ${view} clients`;
   const out: DirectorySourceClient[] = [];
   const seen = new Set<string>();
   let afterId: string | null = null;
@@ -34,7 +41,7 @@ export async function readDirectoryClients(
         .from("clients")
         .select(`${preferredNameColumn(includePreferred)}${DIRECTORY_CLIENT_COLUMNS}`)
         .eq("studio_id", studioId);
-      q = archived ? q.not("archived_at", "is", null) : q.is("archived_at", null);
+      q = inView(q, view);
       if (afterId !== null) q = q.gt("id", afterId);
       return q.order("id", { ascending: true }).range(0, BLOCK - 1);
     });
@@ -126,11 +133,10 @@ export type DirectoryCountSupabase = {
 export async function readDirectoryCount(
   supabase: DirectoryCountSupabase,
   studioId: string,
-  archived: boolean,
+  view: ClientListView,
 ): Promise<number | null> {
   try {
-    const base = supabase.from("clients").select("id", { count: "exact", head: true }).eq("studio_id", studioId);
-    const res = await (archived ? base.not("archived_at", "is", null) : base.is("archived_at", null));
+    const res = await inView(supabase.from("clients").select("id", { count: "exact", head: true }).eq("studio_id", studioId), view);
     return res.error || typeof res.count !== "number" ? null : res.count;
   } catch {
     return null;
