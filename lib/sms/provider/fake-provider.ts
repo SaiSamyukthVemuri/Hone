@@ -3,6 +3,9 @@ import crypto from "node:crypto";
 import { classifyAssociation } from "./association";
 import { asMessagingServiceSid } from "./types";
 import {
+  type CampaignReading,
+  type CampaignStatusReader,
+  type TollfreeVerificationReading,
   claimFriendlyName,
   providerError,
   type AvailableNumberCandidate,
@@ -16,6 +19,8 @@ import {
   type SmsProvisioningProvider,
 } from "./types";
 
+
+
 function hex32(seed: string): string {
   return crypto.createHash("sha256").update(seed).digest("hex").slice(0, 32);
 }
@@ -28,7 +33,12 @@ export function fakeMessagingServiceSid(claimKey: string): string {
   return `MG${hex32(`mg:${claimKey}`)}`;
 }
 
+
 export type FakeProviderScript = {
+  campaigns?: Record<string, CampaignReading>;
+  campaignReadFails?: ProviderErrorCode;
+  tollfreeVerifications?: Record<string, TollfreeVerificationReading>;
+  tollfreeReadFails?: ProviderErrorCode;
   searchFails?: ProviderErrorCode;
   availabilityFails?: ProviderErrorCode;
   lookupFails?: ProviderErrorCode;
@@ -75,7 +85,7 @@ const RETRYABLE: ReadonlySet<ProviderErrorCode> = new Set<ProviderErrorCode>([
   "provider_rate_limited",
 ]);
 
-export class FakeSmsProvisioningProvider implements SmsProvisioningProvider {
+export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, CampaignStatusReader {
   readonly name = "fake" as const;
 
   private readonly store = new Map<string, StoredResources>();
@@ -86,6 +96,8 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider {
     lookup: 0,
     ownedLookup: 0,
     serviceConfigRead: 0,
+    campaignRead: 0,
+    tollfreeRead: 0,
     servicePages: 0,
     createService: 0,
     purchase: 0,
@@ -246,6 +258,25 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider {
         phoneNumber: input.phoneNumber,
         association: classifyAssociation(holders, input.expectedMessagingServiceSid),
       },
+    };
+  }
+
+  async readCampaignStatus(input: {
+    messagingServiceSid: string;
+  }): Promise<ProviderResult<{ campaign: CampaignReading }>> {
+    this.calls.campaignRead += 1;
+    if (this.script.campaignReadFails) return this.fail(this.script.campaignReadFails);
+    return { ok: true, campaign: this.script.campaigns?.[input.messagingServiceSid] ?? { campaignSid: null, status: null } };
+  }
+
+  async readTollfreeVerification(input: {
+    phoneNumber: string;
+  }): Promise<ProviderResult<{ verification: TollfreeVerificationReading }>> {
+    this.calls.tollfreeRead += 1;
+    if (this.script.tollfreeReadFails) return this.fail(this.script.tollfreeReadFails);
+    return {
+      ok: true,
+      verification: this.script.tollfreeVerifications?.[input.phoneNumber] ?? { verificationSid: null, status: null, editAllowed: false, errorCodes: [], numberOwned: true },
     };
   }
 

@@ -1,5 +1,7 @@
 import "server-only";
 
+
+
 export const PROVIDER_ERROR_CODES = [
   "provider_not_configured",
   "provider_timeout",
@@ -34,6 +36,7 @@ export function providerError(
 ): ProviderError {
   return { ok: false, code, retryable };
 }
+
 
 export type AvailableNumberCandidate = {
   phoneNumber: string;
@@ -74,6 +77,24 @@ export type MessagingServiceConfig = {
   inboundRequestUrl: string | null;
   statusCallbackUrl: string | null;
 };
+
+
+export type CampaignReading = { campaignSid: string | null; status: string | null };
+
+export const PROVIDER_REQUEST_TIMEOUT_MS = 15_000;
+
+export type TollfreeVerificationReading = {
+  verificationSid: string | null;
+  status: string | null;
+  editAllowed: boolean;
+  errorCodes: number[];
+  numberOwned: boolean;
+};
+
+export interface CampaignStatusReader {
+  readCampaignStatus(input: { messagingServiceSid: string }): Promise<ProviderResult<{ campaign: CampaignReading }>>;
+  readTollfreeVerification(input: { phoneNumber: string }): Promise<ProviderResult<{ verification: TollfreeVerificationReading }>>;
+}
 
 export type SearchNumbersInput = {
   country: string;
@@ -149,6 +170,7 @@ export interface SmsProvisioningProvider {
     sentFrom: string | null;
   }>>;
 }
+
 
 export function asString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;

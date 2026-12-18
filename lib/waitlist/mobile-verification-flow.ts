@@ -6,9 +6,13 @@ import {
 import {
   checkMobileVerification,
   startMobileVerification,
+  type MobileVerificationPromote,
   type VerificationRefusal,
 } from "@/lib/waitlist/mobile-verification-server";
 import type { MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
+import { sharedSenderPermission } from "@/lib/sms/studio-allowlist";
+import { studioHasApprovedOwnSender, studioSmsPaused } from "@/lib/sms/studio-pause";
+
 
 export type VerificationAuthorization = {
   capability: string;
@@ -47,13 +51,18 @@ export async function runStartMobileVerification(
   const context = await resolve(authorization);
   if (!context) return afterResolution(false);
 
+  if (sharedSenderPermission(context.studioId) !== "allowed" && !(await studioHasApprovedOwnSender(context.studioId))) {
+    return afterResolution(false);
+  }
+  if (await studioSmsPaused(context.studioId)) return afterResolution(false);
+
   const entryGate = await limitMobileVerificationEntry("start", {
     studioId: context.studioId,
     entryId: context.entryId,
   });
   if (!entryGate.allowed) return afterResolution(false);
 
-  const target = { entryId: context.entryId, storedPhone: context.storedPhone };
+  const target = { entryId: context.entryId, storedPhone: context.storedPhone, studioId: context.studioId };
   const outcome = provider
     ? await startMobileVerification(target, provider)
     : await startMobileVerification(target);
@@ -66,6 +75,7 @@ export async function runCheckMobileVerification(
   resolve: VerificationContextResolver,
   headers: Headers,
   provider?: MobileVerificationProvider,
+  promote?: MobileVerificationPromote,
 ): Promise<FlowOutcome> {
   const ipGate = await limitMobileVerificationIp("check", { headers });
   if (!ipGate.allowed) return { ok: false, code: "rate_limited" };
@@ -84,9 +94,7 @@ export async function runCheckMobileVerification(
     storedPhone: context.storedPhone,
     code,
   };
-  const outcome = provider
-    ? await checkMobileVerification(target, provider)
-    : await checkMobileVerification(target);
+  const outcome = await checkMobileVerification(target, provider, promote);
 
   return afterResolution(outcome.ok);
 }

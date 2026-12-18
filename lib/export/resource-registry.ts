@@ -3,6 +3,7 @@ import {
   CLINICAL_NOTES_CSV_HEADERS,
 } from "@/lib/export/clinical-notes";
 
+
 export const CUSTOMER_RESOURCE_SCHEMA = "public" as const;
 export const STORAGE_RESOURCE_PREFIX = "storage:" as const;
 
@@ -24,6 +25,7 @@ export const NON_CUSTOMER_SCHEMAS: Readonly<Record<string, string>> = {
   pgsodium: "pgsodium key management. Secret material.",
   information_schema: "SQL standard catalog.",
 };
+
 
 export type SourceCountCheck =
   | { readonly kind: "studio_scoped" }
@@ -96,6 +98,7 @@ export type ResourceDisposition =
   | ExportedDisposition
   | ExcludedDisposition
   | PendingDisposition;
+
 
 export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDisposition>> = {
   clients: {
@@ -855,6 +858,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "The client's CURRENT budget context as recorded by the practitioner: a broad budget level (no_stated_limit / somewhat_limited / severely_limited, or empty when none was recorded) and free-text budget notes, with who last updated it and when. One row per client, and only for clients where something was recorded. This is practitioner-authored planning context, not a financial assessment of the client: it holds no income, no affordability score and no payment data, and it never affected pricing or charges. Historical plan-scoped budget notes written before this record existed remain in treatment_plans.csv and were deliberately not copied here.",
   },
 
+
   dashboard_attention_events: {
     kind: "excluded",
     category: "derived",
@@ -1069,6 +1073,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Pinned private notes, same deliberate withholding and same open departure question as client_personal_notes.",
   },
+
 
   session_blocks: {
     kind: "pending",
@@ -1669,6 +1674,72 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The outbound SMS delivery ledger, live since migration 0206 (SMS-00): one row per appointment or waitlist-invitation text attempt, with its purpose, status, skip reason and timestamps. It holds no message body and no phone number. Studio-scoped operational history, so PENDING rather than EXCLUDED, and field-review-required for the same reason as studio_sms_senders: provider_message_sid is Hone's provider identifier for one message and carries no customer meaning, while the status history is what a studio would recognise (whether a reminder reached a client). No export surface ships in SMS-00.",
   },
+  sms_consent_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "The SMS consent ledger, live since migration 0409 (texting self-serve PR1): one append-only row per client agreement, keyed by studio, the client's phone number and purpose, with the exact wording the client saw, its version, the source and the time. Studio-scoped evidence about the studio's own clients, so PENDING rather than EXCLUDED; field-review-required because it holds a phone number and consent wording whose export shape has not been reviewed. Deleted with its client. No export surface ships in PR1.",
+  },
+  waitlist_sms_reconsent_attempts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Code requests on a waitlist client's own texts-choice link (0428): the studio, the waitlist entry, a hash of the link's one-time value, a keyed hash of the number and the STOP ledger position when the code was asked for. No number, code or message. Studio-scoped evidence about the studio's own waitlist, so PENDING rather than EXCLUDED; field-review-required because its hashes mean nothing to a studio. Deleted with its waitlist entry. No export surface ships with 0428.",
+  },
+  waitlist_sms_reconsent_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "A waitlist client's own choice for that studio's waitlist (0428): texts, confirmed by a code texted to the number on the entry, or email only, from the signed link; the exact wording and version, the method, and when. Lifts no STOP. Holds a keyed hash of the number, never the number. Studio-scoped consent evidence, so PENDING rather than EXCLUDED; field-review-required for its consent wording and hashes. Deleted with its waitlist entry. No export surface ships with 0428.",
+  },
+  sms_inbound_receipts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned receipt log (0410): the provider MessageSid of every inbound STOP / START, kept only so a provider retry is recognised as a duplicate. It holds no studio_id, no phone number and no sender number, so a receipt alone says nothing about a studio.",
+  },
+  sms_keyword_events: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned STOP / START ledger, live since migration 0410: one append-only row per inbound keyword, keyed by the sender number and the client's phone (from 0423 kept as a keyed hash, with the plaintext only on rows not yet backfilled), with the provider message id and the time. It has no studio_id column, but from 0423 the sender number is a studio's own number (one active sender per studio, 0191), so a row can identify the studio a person asked to stop hearing from, and the client phone is personal data. It is still not studio-owned data: it is Hone's record of who asked not to be texted from which number, kept across client erasure and studio closure by design (deleting it would text someone who said STOP).",
+  },
+  sms_platform_numbers: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only list (0427) of Hone's own sending identities: its shared number and Messaging Service, who listed them and when. No studio_id and no client data. It keeps Hone's own number from ever becoming a studio sender; a STOP sent to it blocks that number only.",
+  },
+  sms_legacy_stop_attribution: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only, single-row record (0427) of the shared number an operator named for the STOPs received before per-studio senders existed: that number, how many ledger rows took it, who named it and when. No studio_id and no client data.",
+  },
+  sms_shared_stop_carries: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only marker (0427): one row per studio sender and its own number once the shared-number STOPs were carried to it at the move, with the time. No studio_id and no client data. It makes the carry run once and keeps a studio that has moved off the shared number from falling back to it.",
+  },
+  sms_keyword_backfill_runs: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only record (0423) of each run of the one-time keyed-hash backfill of sms_keyword_events: who ran it, when, the key id and a count. No studio_id, no phone number, no hash. It records the backfill; it is not an input to the send verdict.",
+  },
+  sms_stop_holds: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned STOP holds from migration 0410. Each hold records the provider message id, a fallback stamp time, and the client or waitlist entry that stays blocked until the ledger records that STOP. No studio_id and no phone number. It is Hone's safety record, not studio data, and it is deleted with its client or entry.",
+  },
   email_outbound_messages: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1969,6 +2040,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The studio's front-desk team, live since migration 0216 (STUDIO-READY-02a): who holds receptionist access, under what display name, and whether that access is active. Studio-owned staffing records, so this is PENDING rather than EXCLUDED. It is tier 2 and field-review-required because the row also carries the Supabase auth user identifier — platform identity, which practitioners.csv already withholds — and the owner attribution created_by_practitioner_id, whose export shape has not been reviewed.",
   },
+  studio_sms_pause_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Hone operations' append-only history of pausing and resuming one studio's SMS, live since migration 0427: action, time, the operator's handle, the database role and a free-text reason. Studio-scoped, so PENDING rather than EXCLUDED: whether and when the studio's texts were paused is studio-meaningful, while the operator handle, database role and reason are Hone's own operational notes whose export shape has not been reviewed. Revoked from every client role; written and read only through service-role commands. No export surface ships in 0427.",
+  },
   studio_sms_sender_campaign_bindings: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1976,6 +2055,34 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     fieldReviewRequired: true,
     reason:
       "What a provider check observed about a studio sender's Messaging Service and its US A2P campaign, one current row per sender, live since migration 0229. Studio-scoped and split like studio_sms_sender_registrations: whether the campaign was verified, and when it was checked, are studio-meaningful, while messaging_service_sid and campaign_sid are Hone's provider identifiers with no customer meaning. Decided column by column, not excluded. Revoked from every client role; read only through the service-role snapshot. No export surface ships in SMS-CAMPAIGN-BINDING-01.",
+  },
+  studio_sms_identities: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "A studio's current owner-confirmed texting name and HELP contact (an email address or phone number), with who confirmed it and when, live since migration 0429. Studio-owned configuration, so PENDING rather than EXCLUDED; field-review-required because sms_help_contact_confirmed_by is the Supabase auth user identifier. Read by the service role only; written only by record_studio_sms_sender_owner_consent. No export surface ships yet.",
+  },
+  studio_sms_sender_owner_consents: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "The studio owner's consent to setting up the studio's sending number, live since migration 0429: which owner confirmed, when, the exact wording and version of each statement, the two choices, select/connect, and the texting name and HELP contact confirmed with it. Studio-owned evidence, so PENDING rather than EXCLUDED; field-review-required because owner_user_id is the Supabase auth user identifier. It holds no client data and never the owner's test number; the HELP contact may be the studio's own phone number. Revoked from every client role and the service role; written only by record_studio_sms_sender_owner_consent. No export surface ships yet.",
+  },
+  studio_sms_campaign_sweep_attempts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "When the daily carrier-campaign check last attempted each studio, live since migration 0429: a rotation stamp so every studio is checked in turn, never evidence of approval. Platform bookkeeping, not studio content. Revoked from every client role and the service role; written only by studio_sms_campaign_sweep_batch.",
+  },
+  studio_sms_sender_test_verifications: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "Short-lived results of Twilio Verify checks of the number an owner types for the sender picker's test text, live since migration 0429. Security material, not studio content: the number only as a keyed hash, no code, and stamps, purged an hour after each start. Exporting it would serve no departing studio. Revoked from every client role and the service role; written only by its service-role commands.",
   },
   studio_sms_sender_registrations: {
     kind: "pending",
@@ -2058,6 +2165,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
   },
 };
 
+
 export type RegistryEntry<T extends ResourceDisposition = ResourceDisposition> = {
   readonly resource: string;
   readonly disposition: T;
@@ -2116,6 +2224,7 @@ export function pendingColumns(): ReadonlyArray<{ resource: string; column: stri
   );
 }
 
+
 export type CoverageAudit = {
   readonly ok: boolean;
   readonly unregistered: readonly string[];
@@ -2131,6 +2240,7 @@ export function auditResourceCoverage(
   const stale = [...registered].filter((r) => !live.has(r)).sort();
   return { ok: unregistered.length === 0 && stale.length === 0, unregistered, stale };
 }
+
 
 export type ColumnAudit = {
   readonly ok: boolean;
@@ -2214,6 +2324,7 @@ export function auditColumnCoverage(
   }
   return { ok: problems.length === 0, problems };
 }
+
 
 export type EmissionContractAudit = {
   readonly ok: boolean;
@@ -2438,6 +2549,7 @@ export function duplicateFilenameError(audit: FilenameAudit): string {
   );
 }
 
+
 export type EmissionParity = {
   readonly ok: boolean;
   readonly missing: readonly string[];
@@ -2472,6 +2584,7 @@ export function emissionParityError(parity: EmissionParity): string {
   }
   return `Export aborted: ${parts.join("; ")}. No partial export was produced.`;
 }
+
 
 export type CountCoverageAudit = {
   readonly ok: boolean;

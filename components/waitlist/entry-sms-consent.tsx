@@ -14,6 +14,7 @@ export type SmsConsentFormAction = (
   formData: FormData,
 ) => Promise<WaitlistConsentActionResult>;
 
+
 export type SmsConsentView =
   | { kind: "opted_out" }
   | {
@@ -33,7 +34,7 @@ function statusLine(view: SmsConsentView): string {
       if (view.source === "practitioner") {
         return `Texts: consent recorded by the studio on ${view.recordedOnLabel} · they agreed ${
           view.agreedOnLabel ? `on ${view.agreedOnLabel}` : "on a day not known"
-        }`;
+        } · not used for texts: they need to opt in themselves`;
       }
       return view.source === "public_form"
         ? `Texts: agreed on the waitlist form on ${view.recordedOnLabel}`
@@ -163,6 +164,12 @@ export function EntrySmsConsent({
             </button>
           </form>
         </details>
+      )}
+
+      {state && state.ok && state.notice && (
+        <p className="text-sm text-neutral-600 dark:text-neutral-400" role="status" data-testid="sms-consent-notice">
+          {state.notice}
+        </p>
       )}
 
       {state && !state.ok && (

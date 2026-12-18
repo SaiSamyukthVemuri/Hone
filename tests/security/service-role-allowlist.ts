@@ -1,14 +1,3 @@
-// PR #313: Service-role (createAdminClient) inventory + allowlist.
-//
-// createAdminClient() BYPASSES RLS. Every runtime call site under app/ and lib/
-// MUST appear here with a purpose, an RLS-bypass justification, and a scopeGuard
-// symbol/string that actually appears in the file. The companion test
-// (service-role-allowlist.test.ts) enforces: the live call-site set == the paths
-// below, every entry has purpose/why/scopeGuard, and each scopeGuard is present in
-// its file. Adding/removing a usage requires editing this list.
-//
-// This is an INVENTORY + DRIFT gate — it proves each site HAS a guard symbol, not
-// that every query is perfectly scoped. High-risk areas still need deeper audits.
 
 export type ServiceRoleAllowlistEntry = {
   path: string;
@@ -17,8 +6,49 @@ export type ServiceRoleAllowlistEntry = {
   scopeGuard: string;
   justificationOnly?: true;
 };
-
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
+  {
+    path: "lib/sms/client-consent-state.ts",
+    purpose: "HON-93 chart: show whether a client's texts are paused for want of a current agreement, with a Request text consent button.",
+    why: "0426's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadClientTextConsentState creates the admin client only for a client with a textable number and passes it only to resolveStudioSmsSender and readSmsPermissionFacts for the server-resolved studio and the phone of a client the member already read through their own RLS-scoped client. Returns one of two state names and, while the legacy-consent grace keeps the client's reminders going, the grace end date; never a phone. No table DML.",
+    scopeGuard: "readClientTextConsent(createAdminClient(), studio, client)",
+  },
+  {
+    path: "app/(app)/clients/[id]/sms-consent-request-actions.ts",
+    purpose: "HON-93 Request text consent: email a client a signed link to agree to the current text wording themselves.",
+    why: "Mirrors Send portal link: the client is read WHERE studio_id = the practitioner's studio (issueSmsConsentRequest), rate-limited per practitioner and client. It writes nothing; it cannot record consent (tests/security/sms-consent-writer-guard.test.ts).",
+    scopeGuard: "issueSmsConsentRequest(createAdminClient(), {",
+  },
+  {
+    path: "app/text-consent/[token]/page.tsx",
+    purpose: "HON-93 public renewal page: show a client the studio's request, from a signed expiring link.",
+    why: "No session exists on this public page; the HMAC token (lib/sms/consent-request-token.ts) names the studio and client, and loadSmsConsentRequest reads only that client WHERE studio_id matches and the studio row, returning the display name and a masked number. No DML.",
+    scopeGuard: "loadSmsConsentRequest(createAdminClient(), token, new Date())",
+  },
+  {
+    path: "app/text-consent/[token]/actions.ts",
+    purpose: "HON-93 public renewal submit: record the client's own agreement to the current wording.",
+    why: "No session exists; the signed token binds studio, client and the number on file. The only write is record_sms_consent (service_role only, 0426) with source practitioner_requested, after the client ticked the box; rate-limited per token and IP.",
+    scopeGuard: "confirmSmsConsentRequest(\n    createAdminClient(),",
+  },
+  {
+    path: "app/waitlist-texts/[token]/page.tsx",
+    purpose: "HON-93 / 0428 public page: offer a waitlist client two choices for one studio, texts (START then a code) or email only, from a signed expiring link.",
+    why: "No session exists on this public page; the HMAC token (lib/sms/waitlist-reconsent-token.ts) names the studio and entry and binds the number. loadWaitlistReconsent reads that entry's number through the service_role-only 0428 reader, the studio's name, and 0428's state; it returns the name and the last four digits. No DML.",
+    scopeGuard: "loadWaitlistReconsent(db, readReconsentStudio(db), token, new Date())",
+  },
+  {
+    path: "app/waitlist-texts/[token]/actions.ts",
+    purpose: "HON-93 / 0428 public steps: send a Verify code on the client's request and record their texts choice once the code is approved, or record email only.",
+    why: "No session exists; the signed token binds studio, entry and number, and every step is rate limited per token. The code goes through the shared Verify flow (IP and entry gates, allowlist, 0427 pause, STOP check) after 0428's begin_waitlist_sms_reconsent; the only writes are record_waitlist_sms_reconsent after the provider approved the code, and record_waitlist_sms_email_only (both service_role only). Neither lifts a STOP.",
+    scopeGuard: "limitTokenRoute({ routeClass: \"cancel_submit\", token, headers: h })",
+  },
+  {
+    path: "lib/sms/studio-pause.ts",
+    purpose: "HON-93 / 0427: read whether an operator paused one studio's SMS, before a waitlist Verify code or a provisioning or adoption test text; and whether the studio has its own approved, unpaused sender, before a waitlist Verify code.",
+    why: "0427's studio_sms_pause_state is EXECUTE-granted to service_role alone. studioSmsPaused passes only the studio id its caller already resolved (the verification context's studio, or the provisioning input's studio) and reads one boolean; readStudioSmsPauseState reads the same boolean for the shared-sender fallback with its caller's service-role client; on a chain without 0427 (deploy before apply) the reads answer not paused and no legacy sender, the state production has today. studioHasApprovedOwnSender calls 0427's resolve_approved_studio_sms_sender (service_role only) for that one studio and reads only whether exactly one sender row came back. readLegacyStopSender calls 0427's sms_legacy_stop_sender (service_role only) with its caller's service-role client and reads one number, the shared number pre-stack STOPs were attributed to. No table DML; a failed read counts as paused for sending and is never shown as a pause.",
+    scopeGuard: "rpcAcrossStackSignatures(admin, \"studio_sms_pause_state\", [{ p_studio_id: studioId }])",
+  },
   {
     path: "lib/billing/appointment-card-guard.ts",
     purpose: "HON-255: read a visit's card charge attempts (and its charts, deleted ones included) so a second card charge, or deleting a chart that holds card money, is refused.",
@@ -36,6 +66,20 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "SEC-003: only the existing archive/unarchive and owner-export audit emissions after direct member INSERT closure.",
     why: "Internal server-only existing archive/unarchive and owner-export writers. Session getUser and exact active actor/user/studio checks precede service-client construction; archive additionally checks exact client via RLS and export requires owner plus bounded registry metadata. Final membership FOR UPDATE and hardcoded audit insertion are in two explicit narrow service-only 0242 commands under their same existing trusted non-runtime owner. Owner/context/ACL and runtime MEMBER/SET assumptions are checked fail-closed;0178 keeps service_role SELECT-only on practitioner identity, with no new UPDATE grant. There is no separate app-read/direct-INSERT authority decision. Missing/refused/malformed commands fail closed, no old API/table fallback. New command EXECUTE capability needs explicit source/ACL approval; no user/table grants. No generic caller-supplied action/entity/actor metadata. Export refuses bytes on failure; archive failures, including thrown audit reads/transport, return the curated best-effort refusal so committed state/revalidation/redirect survive.",
     scopeGuard: "freshAuditMembership",
+  },
+  {
+    path: "app/(app)/settings/integrations/text-messaging/actions.ts",
+    purpose:
+      "HON-93 (e) owner number picker: the sole application caller of 0191's claim / lease / finalize / fail commands, through createProvisioningStore.",
+    why: "0191 grants provisioning commands to service_role only. Every action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The claim re-derives the active owner and keeps one live sender per studio. A saved setup retry rereads the matching sender through the owner's session and the service-only registration snapshot. It uses the stored service ID server-side and runs the existing adoption checks and test text. The same studio scope applies to 0429 consent and verification. Successful live setup runs the campaign check, which uses checked_at-guarded campaign evidence or the updated_at-guarded toll-free registration write. This file performs no table DML.",
+    scopeGuard: "getCurrentPractitionerWithStudio",
+  },
+  {
+    path: "app/(app)/settings/integrations/text-messaging/page.tsx",
+    purpose:
+      "HON-93 slice 4: whether the owner's active number is APPROVED, from 0423's resolve_approved_studio_sms_sender, so the card never says a number is sending while its carrier campaign is pending.",
+    why: "The page calls requirePractitionerWithStudio() and refuses non-owners before reading the sender through the owner's session. The admin reader uses the server-derived studio for the approval verdict and reconciles recovery with the same sender row. The 0226 read rechecks the owner and returns the bound number of an unfinished claim. The page passes the safe recovery fields to the picker and keeps the service ID server-side. The admin client executes only definer reads.",
+    scopeGuard: "requirePractitionerWithStudio",
   },
   {
     path: "app/(app)/settings/waitlist/profile-actions.ts",
@@ -150,6 +194,26 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAuthorizedCronRequest",
   },
   {
+    path: "app/api/cron/sms-test-verification-purge/route.ts",
+    purpose: "HON-93 0429: purges owner test-number verifications an hour past their start, on a clock as well as by each new start.",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client. It calls one command, " +
+      "purge_expired_studio_sms_test_verifications (security definer, EXECUTE for service_role only), which deletes rows an hour past their start " +
+      "and returns a COUNT. It reads no row, no number hash and no studio, and answers only that count.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "app/api/cron/sms-campaign-binding-sync/route.ts",
+    purpose: "HON-93 slice 3: records each active studio sender's carrier-campaign status through 0229, so 0423 can tell an approved sender from a waiting one.",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client, and builds none unless live provisioning " +
+      "is armed (HONE_SMS_PROVISIONING_LIVE plus credentials). syncCampaignBindings lists studio ids with an active sender through studio_sms_campaign_sweep_batch (0429, service_role only), reads each studio's live sender " +
+      "through get_live_studio_sms_sender_registration_state, and writes only through record_studio_sms_campaign_binding (service_role only, checked_at " +
+      "guarded) or, for a toll-free number (HON-219), record_studio_sms_sender_registration (0217/0458, service_role only, compare-and-set on the " +
+      "sender, the number and the record's updated_at). A failed read writes nothing. It returns counts only.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
     path: "app/api/cron/stuck-fee-sweep/route.ts",
     purpose: "Monitoring for the manual-fee feature: a non-mutating sweep that raises the critical ops alert for a stuck fee attempt.",
     why:
@@ -177,6 +241,16 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "waitlist_retention_health",
   },
   {
+    path: "lib/sms/allowlist-alarm.ts",
+    purpose: "HON-93: alert the operator once per studio per UTC day when a studio that texted in the last 30 days is refused only by HONE_SMS_STUDIO_ALLOWLIST.",
+    why:
+      "Runs only from the appointment SMS send path after the allowlist refused that studio, and only in production. Every read is scoped to " +
+      "that one studio id: one sms_outbound_messages existence check over the last 30 days, and one ops_alerts read of its own event for " +
+      "that studio since UTC midnight to dedupe. The alert carries the studio id and the refusal reason only, never a phone number or client. " +
+      "It never throws and never changes the refusal.",
+    scopeGuard: "input.studioId",
+  },
+  {
     path: "app/(app)/calendar/[id]/manual-fee-actions.ts",
     purpose: "Authenticated practitioner server action/query.",
     why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",
@@ -192,13 +266,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/(app)/calendar/appointment-repair-actions.ts",
     purpose:
       "APPOINTMENT BOUNDARY B4 — governed appointment repair: revert_appointment_outcome (owner-only terminal -> confirmed) and set_appointment_notes (member notes correction).",
-    // The scopeGuard is the RPC NAME rather than the generic
-    // `getCurrentPractitionerWithStudio` that appears in nearly every
-    // authenticated action, following the PR B1 tightening applied to
-    // move-appointment-actions.ts. If this file ever stops going through the
-    // governed command — for example by reintroducing a direct appointments
-    // UPDATE — the allowlist test fails rather than silently continuing to
-    // vouch for a justification that is no longer true.
     why: "Both actions resolve the studio + active practitioner server-side via getCurrentPractitionerWithStudio() and pass the server-derived studio.id + practitioner.user_id; the browser never supplies a studio_id, practitioner_id, user_id or role. All writes go through revert_appointment_outcome / set_appointment_notes (service_role-only; EXECUTE revoked from public/anon/authenticated in 0173), which independently re-derive the actor's membership and role from (studio_id, user_id), scope the appointment lookup by BOTH id and studio_id, and own every lifecycle decision — terminality, the 72h audit-anchored repair window, the five blocking-dependent classes and the 23P01 slot collision. This file performs no appointment DML of its own.",
     scopeGuard: "revert_appointment_outcome",
   },
@@ -211,18 +278,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(app)/calendar/move-appointment-actions.ts",
     purpose: "Practitioner Move/reassign appointment — authorized available-slot lookup + the atomic move (move_or_reassign_appointment).",
-    // PR B1 CORRECTION. This entry previously named `practitioner_move_appointment`
-    // (migration 0133) as the RPC the move goes through. That has been false since
-    // 0143: the action calls `move_or_reassign_appointment`, whose EFFECTIVE
-    // definition is 0152, and `practitioner_move_appointment` (effective 0145) is
-    // now a caller-less legacy delegate — `tests/app/calendar/move-reassign-source.test.ts`
-    // positively asserts the old name is absent from this file.
-    //
-    // The scopeGuard is deliberately the RPC NAME rather than the generic
-    // `getCurrentPractitionerWithStudio` that appears in nearly every authenticated
-    // action. That is a strict TIGHTENING, not a permission change — and it is what
-    // stops this corrected justification from going stale the same way, because the
-    // companion test requires the scopeGuard string to be present in the file.
     why: "Both actions resolve the studio + active practitioner server-side via getCurrentPractitionerWithStudio() and scope every read/RPC to studio.id + practitioner.id; the browser never supplies a studio_id/practitioner_id. The move goes only through move_or_reassign_appointment (service_role-only; EXECUTE revoked from public/anon/authenticated), which re-derives the actor's role, re-validates target-practitioner membership and the availability contract inside one transaction, and the slot lookup only excludes the appointment's OWN server-derived reservation.",
     scopeGuard: "move_or_reassign_appointment",
   },
@@ -577,12 +632,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/book/[slug]/waitlist-actions.ts",
     purpose:
       "WAIT-02 public new-client waitlist join — the sole caller of join_new_client_waitlist (migration 0185), reached since 0210 through join_new_client_waitlist_with_phone_and_sms_answer (the successor of 0208's join_new_client_waitlist_with_sms_answer), which wraps 0204's guarded join, requires a sendable phone and records the visitor's explicit SMS answer on the entry it creates; and, with the same server-built client after the commit, the sole caller of claim_waitlist_join_ack_sms (0210) through lib/waitlist/delivery/join-ack-sms.ts.",
-    // The scopeGuard is the COMMAND NAME rather than the generic
-    // `getStudioBySlug` this route already uses, following the B1 tightening
-    // applied to move-appointment-actions.ts: if this file ever stops going
-    // through the governed command — for example by reintroducing a direct
-    // insert into new_client_waitlist_entries — the allowlist test fails rather
-    // than continuing to vouch for a justification that is no longer true.
     why: "Unauthenticated public surface: there is no session to satisfy RLS, and `authenticated` holds SELECT only on new_client_waitlist_entries while `anon` and `service_role` hold NOTHING on the table (0185), so no client role can write it at all. The action resolves the studio server-side from the public slug (getStudioBySlug), re-derives the waitlist gate from the SERVER-RESOLVED slug, and passes that studio.id as the command's tenant argument; the browser supplies only a lookup slug and bounded contact fields. join_new_client_waitlist is service_role-only (EXECUTE revoked from public/anon/authenticated), validates and normalizes its own input, owns the studio-scoped duplicate rule atomically, and writes exactly one table. 0208's wrapper is service_role-only by the same revoke-by-name pattern; it refuses an unanswered SMS question, adds nothing to the guarded join's authority, and stamps consent (public_form, v1, its own clock) only on an entry that join has just created, never on an existing one.",
     scopeGuard: "join_new_client_waitlist_with_phone_and_sms_answer",
   },
@@ -600,10 +649,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "remove_new_client_waitlist_entry",
   },
   {
-    // WAIT INTEGRATION-01. Added by the assembly: #683 ships the contract and
-    // #685 ships the command, and neither branch can hold the adapter that
-    // joins them, so this call site exists only here. Listing it is the
-    // deliberate, reviewable act this file's header requires.
     path: "lib/waitlist/invite-to-book-adapter.ts",
     purpose:
       "WAIT-03 B4 practitioner Invite-to-book — the sole caller of admit_new_client_waitlist_entry (migration 0193), and of release_new_client_waitlist_entry for Cancel invitation.",
@@ -743,8 +788,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "rather than trusted. This module resolves no identity of its own: the entry and " +
       "its stored phone arrive already resolved, and there is deliberately no " +
       "phone-only entry point because that would be a waitlist-membership oracle.",
-    // The promotion is the only write, and it cannot name a row the command did
-    // not itself permit.
     scopeGuard: "p_entry_id: target.entryId",
   },
   {
@@ -768,7 +811,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "and nowhere else -- never logged, never returned, never used as a key -- and " +
       "every refusal collapses to one code so a holder cannot learn whether a token " +
       "was valid but spent.",
-    // The capability IS the scope. Nothing else in the call selects a row.
     scopeGuard: "p_raw_token: input.capabilityToken",
   },
   {
