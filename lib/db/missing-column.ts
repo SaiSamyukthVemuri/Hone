@@ -15,3 +15,13 @@ export function isMissingColumnError(
     msg.includes("schema cache")
   );
 }
+
+type ColumnRead = { error: { code?: string | null; message?: string | null } | null };
+
+export async function readWithOptionalColumn<T extends ColumnRead>(
+  column: string,
+  attempt: (include: boolean) => PromiseLike<T>,
+): Promise<T> {
+  const first = await attempt(true);
+  return isMissingColumnError(first.error, column) ? attempt(false) : first;
+}

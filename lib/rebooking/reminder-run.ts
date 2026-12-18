@@ -13,6 +13,7 @@ import { buildRebookingReminderEmail } from "@/lib/email/templates/rebooking-rem
 import { generateOptionalEmailOptOutToken } from "@/lib/email/optional-email-opt-out-token";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { studioManagesAppointments } from "@/lib/booking/client-self-service-policy";
+import { readWithOptionalColumn } from "@/lib/db/missing-column";
 
 
 export const REBOOKING_REMINDERS_ROUTE_MAX_DURATION_SECONDS = 60;
@@ -67,12 +68,15 @@ export async function runRebookingReminders(deps: RebookingReminderDeps): Promis
   const summary: RebookingReminderSummary = { ok: true, studios: 0, sent: 0, failed: 0, skipped: 0 };
 
   const startAt = deps.startAt ?? crypto.randomUUID();
-  const page = (after: string | null, from: "start" | "wrap") => {
-    let q = admin.from("studios").select("id, name, slug, owner_email, postcare_contact_email, studio_managed_appointments").eq("send_rebooking_reminders", true);
+  const query = (after: string | null, from: "start" | "wrap", include: boolean) => {
+    const columns: string = `id, name, slug, owner_email, postcare_contact_email${include ? ", studio_managed_appointments" : ""}`;
+    let q = admin.from("studios").select(columns).eq("send_rebooking_reminders", true);
     q = after === null ? (from === "start" ? q.gte("id", startAt) : q) : q.gt("id", after);
     if (from === "wrap") q = q.lt("id", startAt);
     return q.order("id").limit(STUDIO_PAGE_SIZE);
   };
+  const page = (after: string | null, from: "start" | "wrap") =>
+    readWithOptionalColumn("studio_managed_appointments", (include) => query(after, from, include));
 
   const studios: StudioRow[] = [];
   for (const from of ["start", "wrap"] as const) {
@@ -80,7 +84,7 @@ export async function runRebookingReminders(deps: RebookingReminderDeps): Promis
     for (;;) {
       const { data, error } = await page(after, from);
       if (error) return { ...summary, ok: false };
-      const rows = (data ?? []) as StudioRow[];
+      const rows = (data ?? []) as unknown as StudioRow[];
       studios.push(...rows);
       if (rows.length < STUDIO_PAGE_SIZE || clock() >= deadline) break;
       after = rows[rows.length - 1]!.id;
