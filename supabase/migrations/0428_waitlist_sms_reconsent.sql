@@ -206,7 +206,8 @@ $$;
 create or replace function public.waitlist_start_reply_entries(
   p_sender text,
   p_phone  text
-) returns table (studio_id uuid, phone text, sms_consent_at timestamptz, sms_opted_out_at timestamptz, email_only boolean)
+) returns table (studio_id uuid, phone text, sms_consent_at timestamptz, sms_opted_out_at timestamptz, email_only boolean,
+                  entry_id uuid, sms_consent_text_version text)
 language sql
 stable
 security definer
@@ -221,7 +222,9 @@ as $$
              from public.waitlist_sms_reconsent_events r
             where r.studio_id = e.studio_id and r.entry_id = e.id
             order by r.verified_at desc, r.id desc
-            limit 1), false)
+            limit 1), false),
+         e.id,
+         e.sms_consent_text_version
     from public.new_client_waitlist_entries e
    where e.phone is not null
      and e.status not in ('removed', 'converted')

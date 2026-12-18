@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { createProvisioningStore } from "@/lib/sms/provisioning-store";
 import { createOwnerConsentRecorder } from "@/lib/sms/owner-consent";
 import {
@@ -166,6 +167,7 @@ export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeS
     store: ctx.testVerifications,
     provider,
     studioMaySend: async (studioId: string) => studioMaySendSms(studioId) && !(await studioSmsPaused(studioId)),
+    phoneSuppression: (e164: string) => lookupPhoneWideSuppression(createAdminClient(), e164),
     env: ctx.env,
     studioId: ctx.actor.studioId,
     ownerUserId: ctx.actor.userId,
