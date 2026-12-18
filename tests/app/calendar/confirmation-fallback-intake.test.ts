@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   fallback: true,
   sms: { ok: true, messageSid: "SM-synthetic" } as Record<string, unknown>,
-  ensure: vi.fn(async (_p: Record<string, unknown>) => ({ id: "intake-1", url: "https://synthetic.example.test/intake/t" })),
-  emailed: vi.fn(async (_admin: unknown, _id: string) => undefined),
+  ensure: vi.fn<(params: Record<string, unknown>) => Promise<{ id: string; url: string }>>(async () => ({ id: "intake-1", url: "https://synthetic.example.test/intake/t" })),
+  emailed: vi.fn<(admin: unknown, intakeId: string) => Promise<void>>(async () => undefined),
   clientEmail: vi.fn(async () => ({ ok: true })),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));

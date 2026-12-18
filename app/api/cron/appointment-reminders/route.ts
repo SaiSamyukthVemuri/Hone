@@ -466,7 +466,7 @@ async function fallbackEmailBlocked(admin: ReturnType<typeof createAdminClient>,
   return reminderEmailHeldForText(appt.studio, appt, kind, choices[`sms_${kind}`]);
 }
 
-// Constraint: appt is the discovery snapshot, read before this run's claim; an earlier claim may have reached the provider.
+// Constraint: appt is read before this run's claim; any earlier claim may have reached the provider.
 async function handOverToEmail(admin: ReturnType<typeof createAdminClient>, appt: Joined, kind: "24h" | "2h"): Promise<void> {
   if (!reminderFallbackOn(appt.studio, kind) || reminderTextAttempted(appt, kind)) return;
   const { error } = await admin.rpc("mark_reminder_email_fallback_due", { p_appointment_id: appt.id, p_kind: kind, p_starts_at: appt.starts_at });
@@ -480,7 +480,7 @@ function fallbackRow(raw: Record<string, unknown>): Joined {
     client: pickRel(raw.client as Joined["client"]), practitioner: pickRel(raw.practitioner as Joined["practitioner"]) } as Joined;
 }
 
-// Constraint: an email held for a text whose window has closed goes by email once the client can no longer get the text.
+// Constraint: a held email whose window closed goes by email once the client can't get the text.
 async function stampPendingHandovers(admin: ReturnType<typeof createAdminClient>, kind: "24h" | "2h", scopes: SmsDueScope[] | undefined): Promise<void> {
   if (!scopes?.length) return;
   const now = Date.now();
@@ -699,7 +699,7 @@ async function sendSmsReminderPass(opts: {
   } else if (result.skipped) {
     if (result.reason === "reminder_claim_unavailable") return "claim_unavailable";
     if (REMINDER_TEXT_REFUSALS.has(result.reason)) await handOverToEmail(admin, appt, opts.kind);
-    // Constraint: this deferred claim never reached the provider; hand over only once the text has no allowed time left.
+    // Constraint: a deferred claim never reached the provider; hand over once no send time is left.
     else if (result.reason === "quiet_hours_deferred" && decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now()).action === "skip") {
       await handOverToEmail(admin, appt, opts.kind);
     }
