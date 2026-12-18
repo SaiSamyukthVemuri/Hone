@@ -569,10 +569,15 @@ async function sendSmsReminderPass(opts: {
 
   const { data: freshSms } = await admin
     .from("appointments")
-    .select("status")
+    .select("status, reminder_24h_sent_at, reminder_2h_sent_at")
     .eq("id", appt.id)
     .maybeSingle();
   if (!freshSms || freshSms.status !== "confirmed") {
+    stats.skipped += 1;
+    return;
+  }
+  // Constraint: in fallback mode one reminder goes by one channel; an email already sent ends it.
+  if (reminderFallbackOn(appt.studio, opts.kind) && freshSms[`reminder_${opts.kind}_sent_at`]) {
     stats.skipped += 1;
     return;
   }
