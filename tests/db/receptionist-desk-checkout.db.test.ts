@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { adminQuery, asRole, asUser, closePool, seedStudio } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, asUser, closePool, seedStudio } from "./helpers/harness";
 import { cleanupPaymentScenario, seedEligibleQuickCheckoutScenario, type PaymentScenario, type SeedOptions } from "./helpers/payment-seed";
 
 // 0434: desk checkout. An active receptionist records cash, e-transfer or other for a completed visit in her studio at exactly the server
@@ -212,5 +212,44 @@ describe("the recorder invariant", () => {
       "insert into public.appointment_settlements (studio_id, appointment_id, method, amount_cents, recorded_by_receptionist_id) values ($1,$2,'paid_cash',100,$3)",
       [s.studioId, s.appointmentId, foreign.id],
     )).rejects.toMatchObject({ code: "23503" });
+  });
+});
+
+describe("a concurrent owner repair is serialized with the desk (Codex P2, 0434 status read)", () => {
+  it("the desk waits for a command holding the appointment, then re-reads its status: a visit reopened meanwhile is not checked out", async () => {
+    const s = await desk({ label: "rec-race" });
+    let deskCall: Promise<{ result: string }> | undefined;
+    let finishedWhileHeld = false;
+    await adminTx(async (q) => {
+      // What revert_appointment_outcome does: lock the appointment row, then move completed -> confirmed.
+      await q("select 1 from public.appointments where id = $1 for update", [s.appointmentId]);
+      await q("update public.appointments set status = 'confirmed' where id = $1", [s.appointmentId]);
+      const call = record(s.deskUser, s);
+      deskCall = call;
+      void call.then(() => { finishedWhileHeld = true; }, () => { finishedWhileHeld = true; });
+      await new Promise((resolve) => setTimeout(resolve, 750));
+      expect(finishedWhileHeld).toBe(false);
+    });
+    expect((await deskCall!).result).toBe("not_completed");
+    expect(await settlements(s)).toEqual([]);
+  });
+});
+
+describe("a partial owner-recorded external payment is not shown as paid (Codex P2, 0434 projection)", () => {
+  const OWNER_RECORD = "select * from public.record_appointment_settlement($1,$2,'paid_cash',$3,null,false)";
+  it("the read reports part paid with what is still owed, and the desk cannot record over it", async () => {
+    const s = await desk({ label: "rec-part" });
+    const owner = await asUser(s.practitionerUserId, async (q) => (await q(OWNER_RECORD, [s.studioId, s.appointmentId, s.expectedAmountMinor - 5000])).rows[0] as { result: string });
+    expect(owner.result).toBe("recorded");
+    const read = await asUser(s.deskUser, (q) => q(READ, [s.studioId, s.appointmentId]));
+    expect(read.rows[0]).toMatchObject({ payment: "partial", settled_method: "paid_cash", remaining_cents: 5000 });
+    expect((await record(s.deskUser, s)).result).toBe("already_settled");
+    expect(await settlements(s)).toHaveLength(1);
+  });
+  it("a full owner-recorded payment still reads as paid, with nothing remaining", async () => {
+    const s = await desk({ label: "rec-full" });
+    await asUser(s.practitionerUserId, (q) => q(OWNER_RECORD, [s.studioId, s.appointmentId, s.expectedAmountMinor]));
+    const read = await asUser(s.deskUser, (q) => q(READ, [s.studioId, s.appointmentId]));
+    expect(read.rows[0]).toMatchObject({ payment: "paid", settled_method: "paid_cash", remaining_cents: null });
   });
 });

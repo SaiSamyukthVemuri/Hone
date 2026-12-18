@@ -36,6 +36,9 @@ describe("reading a visit's checkout", () => {
     expect(parseDeskCheckout({ ...READ_ROW, payment: "paid", settled_method: "paid_cash" })).toMatchObject({ payment: "paid", settledMethod: "paid_cash" });
     expect(parseDeskCheckout({ ...READ_ROW, payment: "still_owes", settled_method: "still_owes" })).toMatchObject({ payment: "still_owes" });
     expect(parseDeskCheckout({ ...READ_ROW, payment: "waived", settled_method: "waived" })).toMatchObject({ payment: "waived" });
+    expect(parseDeskCheckout({ ...READ_ROW, payment: "partial", settled_method: "paid_cash", remaining_cents: 5000 })).toMatchObject({ payment: "partial", remainingCents: 5000 });
+    expect(parseDeskCheckout({ ...READ_ROW, payment: "partial", settled_method: "paid_cash", remaining_cents: null })).toBeNull();
+    expect(parseDeskCheckout({ ...READ_ROW, payment: "paid", settled_method: "paid_cash", remaining_cents: null })).toMatchObject({ remainingCents: null });
   });
   it("an unexpected reply, an error or no row is unavailable", async () => {
     for (const reply of [{ data: [], error: null }, { data: [{ ...READ_ROW, payment: "refunded" }], error: null }, { data: [{ ...READ_ROW, payment: "settled" }], error: null }, { data: null, error: { code: "42501" } }]) {

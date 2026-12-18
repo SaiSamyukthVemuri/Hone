@@ -28,6 +28,12 @@ async function render(checkout: Record<string, unknown>) {
 }
 
 describe("desk checkout shows the visit's real payment state", () => {
+  it("a part-paid visit shows what is still owed, never Paid, and offers no payment form", async () => {
+    await render({ payment: "partial", settledMethod: "paid_cash", remainingCents: 5000 });
+    expect(el.querySelector('[data-testid="desk-checkout-partial"]')?.textContent).toMatch(/^Part paid: .*50\.00 still owed\. Ask the studio owner before taking the rest\.$/);
+    expect(el.querySelector('[data-testid="desk-checkout-paid"]')).toBeNull();
+    expect(el.textContent).not.toMatch(/Record payment/);
+  });
   it("a genuinely paid visit shows Paid with its method and no payment form", async () => {
     await render({ payment: "paid", settledMethod: "paid_cash" });
     expect(el.querySelector('[data-testid="desk-checkout-paid"]')?.textContent).toBe("Paid · Cash");
