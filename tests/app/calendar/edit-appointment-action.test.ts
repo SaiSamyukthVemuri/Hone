@@ -294,3 +294,44 @@ describe("editAppointmentAction", () => {
     expect(adminRpc).not.toHaveBeenCalled();
   });
 });
+
+describe("editAppointmentAction studio-wide availability when capacity mode is off", () => {
+  const CLOSED: Window = { is_open: false, open_time: null, close_time: null };
+  const timeOnly = { ...input, serviceId: SVC15, durationMinutes: 15, localTime: "14:00" };
+
+  it("refuses a practitioner moving onto a day the studio is closed", async () => {
+    state.role = "practitioner";
+    state.window = CLOSED;
+    expect(await editAppointmentAction(timeOnly)).toMatchObject({ ok: false, code: "outside_availability" });
+    expect(editCalls()).toHaveLength(0);
+  });
+  it("refuses a length that runs past closing time and offers the owner the override", async () => {
+    expect(await editAppointmentAction({ ...input, localTime: "21:45" })).toMatchObject({ ok: false, code: "outside_availability" });
+    expect(editCalls()).toHaveLength(0);
+  });
+  it("lets the owner confirm an edit outside opening hours", async () => {
+    state.window = CLOSED;
+    state.rpcResult = edited(["time"]);
+    expect(await editAppointmentAction({ ...timeOnly, outsideAvailabilityConfirmed: true })).toMatchObject({ ok: true });
+    expect(editCalls()[0][1]).toMatchObject({ p_allow_outside_availability: true });
+  });
+  it("never lets the override book onto a full-day blockout", async () => {
+    state.blockouts = [{ starts_on: "2099-01-01", ends_on: "2099-01-01" }];
+    expect(await editAppointmentAction({ ...timeOnly, outsideAvailabilityConfirmed: true })).toMatchObject({ ok: false, code: "conflict" });
+    expect(editCalls()).toHaveLength(0);
+  });
+  it("does not check opening hours when the start and length are unchanged", async () => {
+    state.window = CLOSED;
+    state.rpcResult = edited(["notes"]);
+    const r = await editAppointmentAction({ ...input, serviceId: SVC15, durationMinutes: 15, notesChanged: true, notes: "Studio note" });
+    expect(r).toMatchObject({ ok: true });
+    expect(tableReads).not.toContain("studio_availability_default");
+  });
+  it("leaves working hours to the command in capacity mode", async () => {
+    state.capacity = true;
+    state.window = CLOSED;
+    state.rpcResult = edited(["time"]);
+    expect(await editAppointmentAction(timeOnly)).toMatchObject({ ok: true });
+    expect(tableReads).not.toContain("studio_availability_default");
+  });
+});
