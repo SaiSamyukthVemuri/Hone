@@ -14,6 +14,7 @@ export function VisitActionRow({
   nextAction,
   consultation,
   intake,
+  edit,
 }: {
   checkout: ReactNode;
   rebookHref: string;
@@ -22,6 +23,7 @@ export function VisitActionRow({
   nextAction: { href: string; label: string } | null;
   consultation: { href: string; label: string };
   intake: { href: string; label: string } | null;
+  edit?: ReactNode;
 }) {
   return (
     <div data-testid="today-row-actions" className="order-1 ml-[5.75rem] flex min-w-0 basis-full flex-wrap items-start gap-x-1.5 gap-y-1">
@@ -35,6 +37,7 @@ export function VisitActionRow({
         <PendingLink href={rebookHref} data-testid="today-rebook" pendingLabel="Opening calendar…" className={VISIT_ACTION_CLASS}>
           Rebook
         </PendingLink>
+        {edit}
         {nextAction && (
           <PendingLink href={nextAction.href} data-testid="today-next-action" pendingLabel="Opening…" className={VISIT_ACTION_CLASS}>
             {nextAction.label}

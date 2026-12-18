@@ -209,6 +209,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "move_or_reassign_appointment",
   },
   {
+    path: "app/(app)/calendar/edit-appointment-actions.ts",
+    purpose: "HON-302 Edit appointment: load the form (services, practitioners, client price rows, blocking state), suggest start times that fit a new length, and save through edit_appointment.",
+    why: "Every action resolves the studio and active practitioner server-side via getCurrentPractitionerWithStudio() and scopes every read and the RPC to studio.id; a non-owner is refused unless the appointment is their own, and only the owner receives prices. The browser never supplies a studio, actor or role. The only write is the edit_appointment RPC (service_role-only; EXECUTE revoked from public, anon and authenticated in 0517), which re-derives the actor's role, re-checks the expected values, eligibility, availability and protected states in one transaction, and writes the audit row. This file performs no appointment DML of its own.",
+    scopeGuard: "edit_appointment",
+  },
+  {
     path: "app/(app)/calendar/move-appointment-actions.ts",
     purpose: "Practitioner Move/reassign appointment — authorized available-slot lookup + the atomic move (move_or_reassign_appointment).",
     // PR B1 CORRECTION. This entry previously named `practitioner_move_appointment`
