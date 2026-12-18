@@ -60,7 +60,7 @@ export async function sendMissedAppointmentEmailOnMark(
   try {
     const { data: appt, error } = await admin
       .from("appointments")
-      .select("id, status, no_show_email_sent_at, starts_at, ends_at, duration_minutes, service:services(name), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name), client:clients(name, preferred_name, email), studio:studios(id, name, slug, timezone, owner_email, postcare_contact_email, send_no_show_followup, studio_managed_appointments, client_cancellation_enabled, client_reschedule_enabled, client_portal_enabled)")
+      .select("id, status, no_show_email_sent_at, starts_at, ends_at, duration_minutes, service:services(name), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name), client:clients(name, preferred_name, email), studio:studios(id, name, slug, timezone, owner_email, postcare_contact_email, address, address_visibility, send_no_show_followup, studio_managed_appointments, client_cancellation_enabled, client_reschedule_enabled, client_portal_enabled)")
       .eq("id", appointmentId)
       .eq("studio_id", studioId)
       .maybeSingle();
