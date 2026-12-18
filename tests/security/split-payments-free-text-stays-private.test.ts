@@ -42,6 +42,7 @@ function sinks(file: string): Array<{ kind: string; text: string }> {
 const SESSION_TIMELINE_DATA = "app/(app)/clients/[id]/_profile/tabs/session-timeline-data.ts";
 const HANDLERS = [
   "lib/billing/payment-partial-refund.ts",
+  "lib/billing/payment-refund-event-settle.ts",
   "lib/billing/visit-payments.ts",
   "app/(app)/visit-payment-actions.ts",
   "lib/billing/billed-visits.ts",

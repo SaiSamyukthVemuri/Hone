@@ -4,6 +4,8 @@ const S = vi.hoisted(() => ({ rpc: vi.fn(), alerts: [] as Array<Record<string, u
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: (n: string, a: unknown) => S.rpc(n, a) }) }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlertDurably: async (a: Record<string, unknown>) => { S.alerts.push(a); return S.alertKept; } }));
 vi.mock("@/lib/stripe/webhook-platform", () => ({ webhookStripe: () => { throw new Error("unit tests pass their own fetcher"); } }));
+const settle = vi.hoisted(() => vi.fn(async () => "succeeded"));
+vi.mock("@/lib/billing/payment-refund-event-settle", () => ({ settleHoneRefundFromEvent: settle }));
 import { flagChargeRefunds, flagStandaloneRefund, noRow, recordBilledRefundOperatorAlert, REFUND_REVIEW_ALERT_ROUTE } from "@/lib/billing/refund-review-flag";
 import type Stripe from "stripe";
 const event = { id: "evt_1", created: 1700000000 } as unknown as Stripe.Event;
@@ -11,7 +13,7 @@ const charge = (refunds: unknown) => ({ id: "ch_1", refunds }) as unknown as Str
 const list = (data: unknown[], has_more = false) => ({ object: "list", has_more, data });
 const re = (id: string, amount: number, meta: Record<string, string> = {}) => ({ id, amount, status: "succeeded", currency: "cad", metadata: meta });
 const reasons = () => S.rpc.mock.calls.map((c) => (c[1] as Record<string, unknown>).p_reason_code);
-beforeEach(() => { S.rpc.mockReset(); S.alerts.length = 0; S.alertKept = true; });
+beforeEach(() => { S.rpc.mockReset(); S.alerts.length = 0; S.alertKept = true; settle.mockClear(); });
 describe("flagChargeRefunds", () => {
   it("passes EVERY refund in the list on its own, with the raw values and the metadata locator", async () => {
     S.rpc.mockResolvedValue({ data: [{ result: "flagged" }], error: null });
@@ -121,5 +123,32 @@ describe("the operator alert of a billed fail-closed case", () => {
   it("throws when the alert could not be kept, so the event is redelivered", async () => {
     S.alertKept = false;
     await expect(recordBilledRefundOperatorAlert("att-1", event, "unplaceable_refund")).rejects.toThrow(/unrecorded/);
+  });
+});
+
+describe("a refund the ledger already knows is settled from the event (HON-122)", () => {
+  const hone = { hone_payment_refund_id: "11111111-1111-4111-8111-111111111111" };
+  it.each(["known", "ignored"])("standalone event answered %s: the pending Hone row is settled from Stripe", async (answer) => {
+    S.rpc.mockResolvedValue({ data: [{ result: answer }], error: null });
+    const r = re("re_hone", 4000, hone) as unknown as Stripe.Refund;
+    expect(await flagStandaloneRefund("att-1", event, r)).toEqual({ kind: "billed", failClosed: null });
+    expect(settle).toHaveBeenCalledWith({ attemptId: "att-1", event, refund: r });
+  });
+  it.each(["flagged", "already_flagged", "auto_closed", "covered", "not_billed", "unknown_payment"])("an answer of %s settles nothing", async (answer) => {
+    S.rpc.mockResolvedValue({ data: [{ result: answer }], error: null });
+    await flagStandaloneRefund("att-1", event, re("re_x", 4000, hone) as unknown as Stripe.Refund);
+    await flagChargeRefunds("att-1", event, charge(list([re("re_x", 4000, hone)])));
+    expect(settle).not.toHaveBeenCalled();
+  });
+  it("a charge event settles each known refund in its list, and only those", async () => {
+    S.rpc.mockResolvedValueOnce({ data: [{ result: "known" }], error: null }).mockResolvedValueOnce({ data: [{ result: "flagged" }], error: null });
+    const list2 = list([re("re_hone", 4000, hone), re("re_dash", 1500)]);
+    expect(await flagChargeRefunds("att-1", event, charge(list2))).toEqual({ kind: "billed", failClosed: null });
+    expect(settle.mock.calls.map((c) => (c as unknown as [{ refund: { id: string } }])[0].refund.id)).toEqual(["re_hone"]);
+  });
+  it("a settle that must be retried propagates, so the route answers 500 and Stripe redelivers", async () => {
+    S.rpc.mockResolvedValue({ data: [{ result: "known" }], error: null });
+    settle.mockRejectedValueOnce(new Error("stripe_webhook_refund_settle_deferred"));
+    await expect(flagStandaloneRefund("att-1", event, re("re_hone", 4000, hone) as unknown as Stripe.Refund)).rejects.toThrow(/settle_deferred/);
   });
 });

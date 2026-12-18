@@ -7,8 +7,8 @@ import { recordOpsAlert } from "@/lib/ops/alerts";
 
 const FAILURE_CODE_MAX = 100;
 const MODE_MISMATCH_MESSAGE = "This payment's mode does not match the current deployment mode.";
-const FAILURE_MESSAGE_SAFE = "Stripe refused this refund.";
-const sanitizeFailureCode = (raw: string | null | undefined) => (raw ? (/^[a-z0-9_]{1,100}$/.test(raw) ? raw.slice(0, FAILURE_CODE_MAX) : "unknown") : null);
+export const FAILURE_MESSAGE_SAFE = "Stripe refused this refund.";
+export const sanitizeFailureCode = (raw: string | null | undefined) => (raw ? (/^[a-z0-9_]{1,100}$/.test(raw) ? raw.slice(0, FAILURE_CODE_MAX) : "unknown") : null);
 function logInternal(event: string, detail: unknown) {
   try { console.error(JSON.stringify({ event, detail, timestamp: new Date().toISOString() })); } catch { console.error(event); }
 }
