@@ -5,7 +5,9 @@ import {
   editNotificationPlan,
   editRefusal,
   editSameDayCheckNeeded,
+  editStartInstant,
 } from "@/lib/appointments/edit-appointment";
+import { utcInstantFromLocal } from "@/lib/booking/tz";
 import { notesFingerprint } from "@/lib/appointments/notes-fingerprint";
 
 const base = {
@@ -139,5 +141,22 @@ describe("notesFingerprint", () => {
     expect(notesFingerprint("")).toBe("d41d8cd98f00b204e9800998ecf8427e");
     expect(notesFingerprint("abc")).toBe("900150983cd24fb0d6963f7d28e17f72");
     expect(notesFingerprint("café")).toBe("07117fe4a1ebd544965dc19573183da2");
+  });
+});
+
+describe("editStartInstant", () => {
+  const TZ = "America/Toronto";
+  const SECOND_0130 = "2027-11-07T06:30:00.000Z";
+
+  it("rebuilding 01:30 on the day DST ends lands on the first 01:30, an hour before the stored second one", () => {
+    expect(utcInstantFromLocal("2027-11-07", "01:30", TZ).toISOString()).not.toBe(SECOND_0130);
+  });
+  it("keeps the stored instant when the local date and time are unchanged", () => {
+    expect(editStartInstant(SECOND_0130, "2027-11-07", "01:30", TZ).toISOString()).toBe(SECOND_0130);
+  });
+  it("converts a changed local time from the studio time zone", () => {
+    expect(editStartInstant(SECOND_0130, "2027-11-07", "03:00", TZ).toISOString()).toBe(
+      utcInstantFromLocal("2027-11-07", "03:00", TZ).toISOString(),
+    );
   });
 });

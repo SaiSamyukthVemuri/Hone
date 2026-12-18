@@ -6,12 +6,33 @@ const OTHER = "7c0c1a2e-1111-4222-8333-444455556666";
 const SVC15 = "1a0c1a2e-1111-4222-8333-444455556666";
 const SVC30 = "2a0c1a2e-1111-4222-8333-444455556666";
 
+type Window = { is_open: boolean; open_time: string | null; close_time: string | null };
+const OPEN_DAY: Window = { is_open: true, open_time: "06:00:00", close_time: "22:00:00" };
+
 const state: {
   role: string;
   apptPractitioner: string;
+  apptStartsAt: string;
+  apptDuration: number;
+  apptServiceId: string | null;
   notice: boolean;
+  capacity: boolean;
+  blockouts: Array<{ starts_on: string; ends_on: string }>;
+  window: Window | null;
   rpcResult: { data: unknown; error: unknown };
-} = { role: "owner", apptPractitioner: ME, notice: false, rpcResult: { data: null, error: null } };
+} = {
+  role: "owner",
+  apptPractitioner: ME,
+  apptStartsAt: "2099-01-01T18:00:00.000Z",
+  apptDuration: 15,
+  apptServiceId: SVC15,
+  notice: false,
+  capacity: false,
+  blockouts: [],
+  window: OPEN_DAY,
+  rpcResult: { data: null, error: null },
+};
+const tableReads: string[] = [];
 
 const adminRpc = vi.fn(async (fn: string, _args?: unknown) => {
   void _args;
@@ -42,7 +63,7 @@ vi.mock("@/lib/supabase/queries", () => ({
     studio: {
       id: "studio-1",
       timezone: "America/Toronto",
-      practitioner_capacity_enabled: false,
+      practitioner_capacity_enabled: state.capacity,
       appointment_edit_notice_enabled: state.notice,
     },
   }),
@@ -55,10 +76,10 @@ function tableData(table: string): unknown {
         id: APPT,
         client_id: "c1",
         status: "confirmed",
-        starts_at: "2099-01-01T18:00:00.000Z",
-        ends_at: "2099-01-01T18:15:00.000Z",
-        duration_minutes: 15,
-        service_id: SVC15,
+        starts_at: state.apptStartsAt,
+        ends_at: new Date(new Date(state.apptStartsAt).getTime() + state.apptDuration * 60_000).toISOString(),
+        duration_minutes: state.apptDuration,
+        service_id: state.apptServiceId,
         practitioner_id: state.apptPractitioner,
         notes: null,
         client: { name: "Synthetic Client" },
@@ -73,6 +94,12 @@ function tableData(table: string): unknown {
         { id: ME, display_name: "Practitioner Me" },
         { id: OTHER, display_name: "Practitioner Other" },
       ];
+    case "studio_blockouts":
+      return state.blockouts;
+    case "studio_availability_default":
+      return state.window;
+    case "studio_availability_overrides":
+      return null;
     default:
       return [];
   }
@@ -82,8 +109,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: (fn: string, args: unknown) => adminRpc(fn, args as never),
     from: (table: string) => {
+      tableReads.push(table);
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "is", "in", "limit"]) q[m] = () => q;
+      for (const m of ["select", "eq", "is", "in", "limit", "lte", "gte", "order"]) q[m] = () => q;
       const denied = table === "appointment_settlements" ? { data: null, error: { code: "42501" } } : null;
       q.maybeSingle = async () => denied ?? { data: tableData(table), error: null };
       q.then = (res: (v: unknown) => unknown) => res(denied ?? { data: tableData(table), error: null });
@@ -122,9 +150,16 @@ beforeEach(() => {
   adminRpc.mockClear();
   notify.mockClear();
   sessionReads.length = 0;
+  tableReads.length = 0;
   state.role = "owner";
   state.apptPractitioner = ME;
+  state.apptStartsAt = "2099-01-01T18:00:00.000Z";
+  state.apptDuration = 15;
+  state.apptServiceId = SVC15;
   state.notice = false;
+  state.capacity = false;
+  state.blockouts = [];
+  state.window = OPEN_DAY;
   state.rpcResult = edited(["duration", "service"]);
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -217,6 +252,22 @@ describe("editAppointmentAction", () => {
     const r = await editAppointmentAction(input);
     expect(r).toMatchObject({ ok: false, code: "stale" });
     expect(notify).not.toHaveBeenCalled();
+  });
+  it("keeps the original instant for an appointment in the repeated DST hour when only notes change", async () => {
+    state.apptStartsAt = "2027-11-07T06:30:00.000Z";
+    state.rpcResult = edited(["notes"]);
+    await editAppointmentAction({
+      ...input,
+      expected: { ...input.expected, startsAt: "2027-11-07T06:30:00.000Z", endsAt: "2027-11-07T06:45:00.000Z" },
+      localDate: "2027-11-07",
+      localTime: "01:30",
+      serviceId: SVC15,
+      durationMinutes: 15,
+      notesChanged: true,
+      notes: "Studio note",
+    });
+    const [, args] = editCalls()[0] as unknown as [string, Record<string, unknown>];
+    expect(args.p_new_starts_at).toBe("2027-11-07T06:30:00.000Z");
   });
   it("rejects a malformed request without reading anything", async () => {
     expect(await editAppointmentAction({ ...input, appointmentId: "nope" })).toMatchObject({ ok: false, code: "invalid" });
