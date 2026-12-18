@@ -94,6 +94,31 @@ describe("0550: a taxed settlement above the quote plus its tax is refused (F27-
   });
 });
 
+describe("0550: an adjusted settlement's correction is capped at the agreed fee, not the original quote", () => {
+  const adjusted = (s: Visit) =>
+    one(s, `select * from public.record_adjusted_appointment_settlement($1,$2,'paid_cash',7910,null,false,6000,7000,'Synthetic price')`,
+      [s.studioId, s.appointmentId]);
+  const recorrect = (s: Visit, id: string, cents: number) =>
+    one(s, `select * from public.supersede_appointment_settlement($1,$2,'paid_e_transfer',$3,'method',null,false)`, [s.studioId, id, cents]);
+
+  it("quote 60.00 adjusted to 70.00 at 13% records 79.10; a method correction keeping 79.10 is accepted", async () => {
+    const s = await visit();
+    await collecting(s);
+    const first = await adjusted(s);
+    expect(first.result).toBe("recorded");
+    const fixed = await recorrect(s, first.settlement_id, 7910);
+    expect(fixed.result).toBe("corrected");
+    expect(await live(s)).toMatchObject([{ amount_cents: 7910, subtotal_cents: 7000, tax_cents: 910 }]);
+  });
+  it("one cent above the agreed fee plus its tax is still refused, and the adjusted settlement stays in force", async () => {
+    const s = await visit();
+    await collecting(s);
+    const first = await adjusted(s);
+    expect((await recorrect(s, first.settlement_id, 7911)).result).toBe("exceeds_taxed_total");
+    expect(await live(s)).toMatchObject([{ id: first.settlement_id, amount_cents: 7910 }]);
+  });
+});
+
 describe("0550 changes nothing where no tax is charged", () => {
   it("a studio not collecting tax records 70.00 on a 60.00 quote, as today", async () => {
     const s = await visit();
