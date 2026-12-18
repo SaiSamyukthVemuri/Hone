@@ -153,6 +153,7 @@ export async function deliverInvitation(args: {
   studio: DeliveryStudio;
   invitationId: string;
   recipientEmail: string;
+  recipientName?: string | null;
   rawToken: string;
   issuedAt: Date;
   expiresAt: Date;
@@ -162,6 +163,7 @@ export async function deliverInvitation(args: {
       studio: args.studio,
       invitationId: args.invitationId,
       recipientEmail: args.recipientEmail,
+      recipientName: args.recipientName ?? null,
       invitationUrl: invitationUrlFor(args.rawToken),
       issuedAt: args.issuedAt,
       expiresAt: args.expiresAt,
@@ -316,6 +318,7 @@ class AdmissionCommandAdapter implements WaitlistInvitationAdapter {
     const issuedAt = readString(row, "issued_at");
     const rawToken = readString(row, "raw_token");
     const recipientEmail = readString(row, "delivery_email");
+    const recipientName = readString(row, "delivery_name");
     const invitationId = readString(row, "invitation_id");
 
     if (!expiresAt || !issuedAt || !rawToken || !recipientEmail || !invitationId) {
@@ -327,6 +330,7 @@ class AdmissionCommandAdapter implements WaitlistInvitationAdapter {
       studio,
       invitationId,
       recipientEmail,
+      recipientName,
       rawToken,
       issuedAt: new Date(issuedAt),
       expiresAt: new Date(expiresAt),

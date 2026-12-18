@@ -539,6 +539,7 @@ export async function sendCancellationEmail(params: {
   rebookUrl?: string;
   appointmentId: string;
   nameReader?: unknown;
+  practitionerName?: string | null;
 }): Promise<EmailSendResult> {
   if (!params.to) return { ok: false, error: "no_recipient", retryable: false };
   const bookingReference = emailBookingReference(params.appointmentId);
@@ -575,7 +576,7 @@ export async function sendCancellationEmail(params: {
             endsAt: new Date(params.startsAt.getTime() + params.durationMinutes * 60_000),
             durationMinutes: params.durationMinutes,
             serviceName: params.serviceName,
-            practitionerName: null,
+            practitionerName: params.practitionerName ?? null,
           },
           bookingReference,
           change: { previousStartsAt: null, cancelledBy: "studio", reason: params.reason?.trim() || null },

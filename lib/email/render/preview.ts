@@ -57,7 +57,7 @@ export function renderPreview(input: {
   const email = renderEmail({
     content: input.content ?? TEMPLATES[input.templateKey].defaultContent(),
     theme,
-    data: { ...data, appointment: TEMPLATES[input.templateKey].fields.includes("appointment.date") ? data.appointment : null, test: input.test },
+    data: { ...data, policy: null, appointment: TEMPLATES[input.templateKey].fields.includes("appointment.date") ? data.appointment : null, test: input.test },
     now,
     assetOrigin: input.assetOrigin,
   });

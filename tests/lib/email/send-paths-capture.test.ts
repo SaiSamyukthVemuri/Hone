@@ -230,6 +230,24 @@ describe("published templates carry the real facts of each path", () => {
     expect(last().html).toContain("Reason: Closed for &lt;snow&gt;");
   });
 
+  it("a published cancellation names the appointment's practitioner", async () => {
+    publishWith("appointment_cancelled", "Hello ", ["client.firstName"]);
+    await appt.sendCancellationEmail({ to: "client@harness.local", recipientName: "Jordan Sample", clientName: "Jordan Sample", studio: studio as never, serviceName: "Electrolysis", durationMinutes: 60, startsAt: start, actorName: "Avery", actorRole: "owner", reason: null, isClient: true, appointmentId: APPT_ID, practitionerName: "Robin" });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain("with Robin");
+  });
+
+  it("a published waitlist invitation greets the waitlist entry by name", async () => {
+    publishWith("waitlist_invitation", "Hello ", ["client.firstName"]);
+    await sendWaitlistInvitationEmail({
+      studio: { id: STUDIO_ID, name: "Sample Studio", timezone: "America/Toronto" }, invitationId: "44444444-4444-4444-8444-444444444444", recipientEmail: "client@harness.local", recipientName: "Jordan Sample",
+      invitationUrl: CLAIM, issuedAt: new Date(Date.now() - 60_000), expiresAt: new Date(Date.now() + 48 * 3_600_000),
+      transport: { emails: { send: async (p: { subject: string; html: string; text: string }) => (state.sent.push({ subject: p.subject, html: p.html, text: p.text }), { data: { id: "msg_3" }, error: null }) } } as never,
+    });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain("Hello Jordan");
+  });
+
   it("a published cancellation with no reason shows no reason line", async () => {
     publishWith("appointment_cancelled", "Hello ", ["client.firstName"]);
     await appt.sendCancellationEmail({ to: "client@harness.local", recipientName: "Jordan Sample", clientName: "Jordan Sample", studio: studio as never, serviceName: "Electrolysis", durationMinutes: 60, startsAt: start, actorName: "Avery", actorRole: "owner", reason: "   ", isClient: true, appointmentId: APPT_ID });

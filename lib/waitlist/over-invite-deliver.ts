@@ -7,12 +7,15 @@ import type { Reader } from "@/lib/waitlist/over-invite-shown";
 import { deliveryStudio } from "@/lib/waitlist/delivery/studio";
 import { readWithOptionalColumn } from "@/lib/db/missing-column";
 
-async function storedAddress(reader: Reader | undefined, studioId: string, entryId: string): Promise<string | null> {
+type StoredRecipient = { email: string; name: string | null };
+
+async function storedRecipient(reader: Reader | undefined, studioId: string, entryId: string): Promise<StoredRecipient | null> {
   if (!reader) return null;
-  const { data, error } = await reader.from("new_client_waitlist_entries").select("email,status").eq("id", entryId).eq("studio_id", studioId).maybeSingle();
+  const { data, error } = await reader.from("new_client_waitlist_entries").select("email,name,status").eq("id", entryId).eq("studio_id", studioId).maybeSingle();
   if (error || !data) return null;
-  const row = data as { email?: unknown };
-  return typeof row.email === "string" && row.email.length > 0 ? row.email : null;
+  const row = data as { email?: unknown; name?: unknown };
+  if (typeof row.email !== "string" || row.email.length === 0) return null;
+  return { email: row.email, name: typeof row.name === "string" ? row.name : null };
 }
 
 export async function deliverIssued(studioId: string, issued: IssuedInvitation, entryId: string, reader?: Reader): Promise<DeliveryState> {
@@ -22,12 +25,13 @@ export async function deliverIssued(studioId: string, issued: IssuedInvitation, 
     return admin.from("studios").select(columns).eq("id", studioId).maybeSingle();
   });
   if (error || !studio) return "unknown";
-  const recipientEmail = issued.deliveryEmail ?? (await storedAddress(reader, studioId, entryId));
-  if (!recipientEmail) return "refused";
+  const recipient = issued.deliveryEmail ? { email: issued.deliveryEmail, name: issued.deliveryName } : await storedRecipient(reader, studioId, entryId);
+  if (!recipient) return "refused";
   const attempt = await deliverInvitation({
     studio: deliveryStudio(studioId, studio as unknown as Record<string, unknown>),
     invitationId: issued.invitationId,
-    recipientEmail,
+    recipientEmail: recipient.email,
+    recipientName: recipient.name,
     rawToken: issued.rawToken,
     issuedAt: issued.issuedAt,
     expiresAt: issued.expiresAt,
