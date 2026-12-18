@@ -32,12 +32,14 @@ export function careSavePayload(
   live: ReadonlyArray<CareAction>,
   shortcuts: ReadonlyArray<CareShortcut>,
   draft: CareDraft,
-): { seen: string[]; add: string[]; remove: string[] } {
+): { seen: string[]; add: string[]; addLabels: string[]; remove: string[] } {
   const liveIds = new Set(live.map((a) => a.id));
-  const offered = new Set(offeredCareShortcuts(shortcuts, live).map((s) => s.id));
+  const offered = new Map(offeredCareShortcuts(shortcuts, live).map((s) => [s.id, s.label]));
+  const add = [...draft.add].filter((id) => offered.has(id));
   return {
     seen: live.map((a) => a.id),
-    add: [...draft.add].filter((id) => offered.has(id)),
+    add,
+    addLabels: add.map((id) => offered.get(id) as string),
     remove: [...draft.remove].filter((id) => liveIds.has(id)),
   };
 }

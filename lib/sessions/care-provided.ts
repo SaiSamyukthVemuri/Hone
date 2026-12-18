@@ -5,7 +5,7 @@ import type { CareAction, CareShortcut } from "@/lib/sessions/care-selection";
 
 export type CareProvided = { shortcuts: CareShortcut[]; actions: CareAction[] };
 
-export async function getCareProvided(studioId: string, sessionId: string): Promise<CareProvided | null> {
+export async function getCareProvided(studioId: string, sessionId: string): Promise<CareProvided | "unavailable"> {
   const supabase = await createClient();
   const [shortcuts, actions] = await Promise.all([
     supabase
@@ -23,7 +23,7 @@ export async function getCareProvided(studioId: string, sessionId: string): Prom
       .is("removed_at", null)
       .order("recorded_at", { ascending: true }),
   ]);
-  if (shortcuts.error || actions.error) return null;
+  if (shortcuts.error || actions.error) return "unavailable";
   return {
     shortcuts: (shortcuts.data ?? []).map((s) => ({ id: s.id as string, label: s.label as string })),
     actions: (actions.data ?? []).map((a) => ({

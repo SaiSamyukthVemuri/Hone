@@ -485,7 +485,7 @@ export default async function SessionDetailPage({
 
   const isFinalized =
     session.record_status === "finalized" || session.record_status === "void";
-  const careProvided = await getCareProvided(studio.id, session.id).catch(() => null);
+  const careProvided = await getCareProvided(studio.id, session.id).catch(() => "unavailable" as const);
 
   const { toggleVisible: chartingToggleVisible, view: chartingInitialView } = await chartingViewForPage({
     rolloutOn: await chartingRolloutFor(practitioner.studio_id),
@@ -694,7 +694,16 @@ export default async function SessionDetailPage({
 
       <SessionPhotos clientId={id} photos={sessionPhotos} />
 
-      {careProvided && (careProvided.shortcuts.length > 0 || careProvided.actions.length > 0) && (
+      {careProvided === "unavailable" && (
+        <section className="flex flex-col gap-1 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
+          <h3 className="text-sm font-medium">Care provided</h3>
+          <p className="text-sm text-red-700 dark:text-red-400" role="alert" data-testid="care-provided-unavailable">
+            Care provided could not be loaded. Reload the page.
+          </p>
+        </section>
+      )}
+
+      {careProvided !== "unavailable" && (careProvided.shortcuts.length > 0 || careProvided.actions.length > 0) && (
         <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
           <CareProvided
             sessionId={session.id}

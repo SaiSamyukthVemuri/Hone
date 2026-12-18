@@ -1,7 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
-import { CareShortcutsForm, type CareShortcutRow } from "./CareShortcutsForm";
+import { CareShortcutsForm } from "./CareShortcutsForm";
+import { ARCHIVED_SHOWN, loadCareShortcutRows } from "@/lib/sessions/care-shortcut-rows";
 import {
   createCareShortcutAction,
   renameCareShortcutAction,
@@ -14,13 +15,7 @@ export default async function CareShortcutsSettingsPage() {
   if (practitioner.role !== "owner") {
     return <OwnerOnlyNotice>Only studio owners can manage care shortcuts.</OwnerOnlyNotice>;
   }
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("studio_care_shortcuts")
-    .select("id, label, archived_at, updated_at, sort_order")
-    .eq("studio_id", studio.id)
-    .order("sort_order", { ascending: true })
-    .limit(200);
+  const loaded = await loadCareShortcutRows(await createClient(), studio.id).catch(() => null);
 
   return (
     <div className="space-y-6">
@@ -30,16 +25,21 @@ export default async function CareShortcutsSettingsPage() {
           Care your studio gives often, such as &ldquo;Used HydraPlus post treatment&rdquo;. Shortcuts are offered on every chart. Nothing is recorded until the practitioner selects it and saves.
         </p>
       </section>
-      {error ? (
+      {!loaded ? (
         <p className="text-sm text-red-700 dark:text-red-400" data-testid="care-shortcuts-unavailable">Care shortcuts could not be loaded just now. Please reload the page.</p>
       ) : (
         <CareShortcutsForm
-          rows={(data ?? []).map((r): CareShortcutRow => ({ id: r.id as string, label: r.label as string, archived: r.archived_at !== null, updatedAt: r.updated_at as string }))}
+          rows={loaded.rows}
           create={createCareShortcutAction}
           rename={renameCareShortcutAction}
           setArchived={setCareShortcutArchivedAction}
           reorder={reorderCareShortcutsAction}
         />
+      )}
+      {loaded?.archivedTruncated && (
+        <p className="text-xs text-neutral-500" data-testid="care-shortcuts-archive-truncated">
+          Showing the {ARCHIVED_SHOWN} most recently archived shortcuts.
+        </p>
       )}
     </div>
   );

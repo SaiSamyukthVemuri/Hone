@@ -64,7 +64,7 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.rename_studio_care_shortcut/3": { cls: "gated", reason: "Owner-only (0561, care shortcuts): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or a refusal) and nothing is read or written." },
   "public.set_studio_care_shortcut_archived/3": { cls: "gated", reason: "Owner-only (0561, care shortcuts): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or a refusal) and nothing is read or written." },
   "public.reorder_studio_care_shortcuts/2": { cls: "gated", reason: "Owner-only (0561, care shortcuts): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or a refusal) and nothing is read or written." },
-  "public.record_session_care_actions/6": { cls: "gated", reason: "Practitioner-only (0561): assert_session_writable and session_actor_practitioner run before any data access, so a receptionist, an inactive member, a stranger and anon are refused and nothing is read or written." },
+  "public.record_session_care_actions/7": { cls: "gated", reason: "Practitioner-only (0561): assert_session_writable and session_actor_practitioner run before any data access, so a receptionist, an inactive member, a stranger and anon are refused and nothing is read or written." },
   "public.cancel_split_card_attempt/3": { cls: "gated", reason: "Owner-only (0394, HON-123): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or no rows) and nothing is read or written." },
   "public.confirm_visit_external_payment/2": { cls: "gated", reason: "Owner-only (0394, HON-123): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or no rows) and nothing is read or written." },
   "public.ensure_visit_bill/5": { cls: "gated", reason: "Owner-only (0394, HON-123): decided on is_studio_owner before any data access, so a receptionist, a colleague, a stranger and anon get 'not_owner' (or no rows) and nothing is read or written." },
@@ -135,7 +135,7 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
 };
 export const PINS: Record<string, string> = {
   "public.create_studio_care_shortcut/2": "status:not_owner",
-  "public.record_session_care_actions/6": "error:23514|Session not found or not writable by this practitioner.",
+  "public.record_session_care_actions/7": "error:23514|Session not found or not writable by this practitioner.",
   "public.rename_studio_care_shortcut/3": "status:not_found",
   "public.reorder_studio_care_shortcuts/2": "status:not_owner",
   "public.set_studio_care_shortcut_archived/3": "status:not_found",

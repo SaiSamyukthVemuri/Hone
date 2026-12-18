@@ -146,30 +146,33 @@ describe("0561 confirming, removing and retrying", () => {
   });
 
   it("a shortcut reworded after the chart loaded is refused, and nothing is written (Codex P1)", async () => {
-    const s = await createShortcut(a.userId, a.studioId, "Wording seen");
-    const { sessionId } = await seedSession(a);
+    const c = await seedStudio("care-codex");
+    const s = await createShortcut(c.userId, c.studioId, "Wording seen");
+    const { sessionId } = await seedSession(c);
     const updated = await adminQuery(`select updated_at::text as updated_at from public.studio_care_shortcuts where id = $1`, [s.shortcut_id]);
-    await asUser(a.userId, (q: Q) => q(`select * from public.rename_studio_care_shortcut($1, $2, $3)`, [s.shortcut_id, updated.rows[0].updated_at, "Different care"]));
-    expect((await record(a.userId, a, sessionId, { add: [s.shortcut_id!], labels: ["Wording seen"] })).result).toBe("shortcut_changed");
+    await asUser(c.userId, (q: Q) => q(`select * from public.rename_studio_care_shortcut($1, $2, $3)`, [s.shortcut_id, updated.rows[0].updated_at, "Different care"]));
+    expect((await record(c.userId, c, sessionId, { add: [s.shortcut_id!], labels: ["Wording seen"] })).result).toBe("shortcut_changed");
     expect(await allActionRows(sessionId)).toBe(0);
   });
 
   it("a label list that does not pair with the shortcut ids is refused", async () => {
-    const s = await createShortcut(a.userId, a.studioId, "Pairs one");
-    const { sessionId } = await seedSession(a);
-    await expect(record(a.userId, a, sessionId, { add: [s.shortcut_id!], labels: [] })).rejects.toMatchObject({ code: "22023" });
+    const c = await seedStudio("care-codex");
+    const s = await createShortcut(c.userId, c.studioId, "Pairs one");
+    const { sessionId } = await seedSession(c);
+    await expect(record(c.userId, c, sessionId, { add: [s.shortcut_id!], labels: [] })).rejects.toMatchObject({ code: "22023" });
     expect(await allActionRows(sessionId)).toBe(0);
   });
 
   it("a request id reused with different choices is refused, never answered 'already saved' (Codex P2)", async () => {
-    const s1 = await createShortcut(a.userId, a.studioId, "Reuse one");
-    const s2 = await createShortcut(a.userId, a.studioId, "Reuse two");
-    const { sessionId } = await seedSession(a);
+    const c = await seedStudio("care-codex");
+    const s1 = await createShortcut(c.userId, c.studioId, "Reuse one");
+    const s2 = await createShortcut(c.userId, c.studioId, "Reuse two");
+    const { sessionId } = await seedSession(c);
     const requestId = randomUUID();
-    expect((await record(a.userId, a, sessionId, { add: [s1.shortcut_id!], requestId })).result).toBe("saved");
+    expect((await record(c.userId, c, sessionId, { add: [s1.shortcut_id!], requestId })).result).toBe("saved");
     const live = (await liveActions(sessionId)).map((r) => r.id as string);
-    await expect(record(a.userId, a, sessionId, { seen: [], add: [s2.shortcut_id!], requestId })).rejects.toMatchObject({ code: "HN409" });
-    await expect(record(a.userId, a, sessionId, { seen: live, add: [s2.shortcut_id!], requestId })).rejects.toMatchObject({ code: "HN409" });
+    await expect(record(c.userId, c, sessionId, { seen: [], add: [s2.shortcut_id!], requestId })).rejects.toMatchObject({ code: "HN409" });
+    await expect(record(c.userId, c, sessionId, { seen: live, add: [s2.shortcut_id!], requestId })).rejects.toMatchObject({ code: "HN409" });
     expect((await liveActions(sessionId)).map((r) => r.shortcut_id)).toEqual([s1.shortcut_id]);
   });
 

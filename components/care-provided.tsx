@@ -42,9 +42,10 @@ export function CareProvided({
   const [confirmRemove, setConfirmRemove] = useState<CareAction | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [pending, startTransition] = useTransition();
-  const requestId = useRef<string>(crypto.randomUUID());
+  const sent = useRef<{ id: string; key: string } | null>(null);
   const rootRef = useRef<HTMLElement>(null);
   const dirty = careDraftDirty(draft);
+  const saving = pending || status.kind === "saving";
   const offered = offeredCareShortcuts(shortcuts, actions);
 
   useReportVisitDraft("care-provided", {
@@ -58,21 +59,24 @@ export function CareProvided({
   async function runSave(): Promise<SaveOutcome> {
     setStatus({ kind: "saving" });
     const payload = careSavePayload(actions, shortcuts, draft);
+    const key = JSON.stringify(payload);
+    if (!sent.current || sent.current.key !== key) sent.current = { id: crypto.randomUUID(), key };
     const fd = new FormData();
     fd.set("session_id", sessionId);
     fd.set("client_id", clientId);
-    fd.set("request_id", requestId.current);
+    fd.set("request_id", sent.current.id);
     fd.set("seen", JSON.stringify(payload.seen));
     fd.set("add", JSON.stringify(payload.add));
+    fd.set("add_labels", JSON.stringify(payload.addLabels));
     fd.set("remove", JSON.stringify(payload.remove));
     const result = await action(fd).catch((): CareSaveResult => ({ ok: false, error: "Care provided did not save. Try again.", stale: false }));
     if (result.ok) {
-      requestId.current = crypto.randomUUID();
+      sent.current = null;
       setDraft(EMPTY_CARE_DRAFT);
       setStatus({ kind: "saved" });
       return { status: "saved" };
     }
-    if (result.stale) requestId.current = crypto.randomUUID();
+    if (result.stale) sent.current = null;
     setStatus({ kind: "error", message: result.error });
     return { status: "failed", message: result.error };
   }
@@ -115,6 +119,7 @@ export function CareProvided({
                     type="button"
                     data-testid={`care-remove-${a.label}`}
                     aria-pressed={removing}
+                    disabled={saving}
                     onClick={() => (removing ? setDraft((d) => toggleCareRemoval(d, a.id)) : setConfirmRemove(a))}
                     className="min-h-11 px-2 text-xs text-neutral-500 underline-offset-2 hover:underline"
                   >
@@ -137,6 +142,7 @@ export function CareProvided({
                 type="button"
                 data-testid={`care-chip-${s.label}`}
                 aria-pressed={selected}
+                disabled={saving}
                 onClick={() => setDraft((d) => toggleCareShortcut(d, s.id))}
                 className={selected ? SELECTED : OFFERED}
               >

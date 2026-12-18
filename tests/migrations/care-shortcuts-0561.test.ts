@@ -9,7 +9,7 @@ const COMMANDS = [
   "rename_studio_care_shortcut(uuid, timestamptz, text)",
   "set_studio_care_shortcut_archived(uuid, timestamptz, boolean)",
   "reorder_studio_care_shortcuts(uuid, uuid[])",
-  "record_session_care_actions(uuid, uuid, uuid[], uuid[], uuid[], uuid)",
+  "record_session_care_actions(uuid, uuid, uuid[], uuid[], text[], uuid[], uuid)",
 ];
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

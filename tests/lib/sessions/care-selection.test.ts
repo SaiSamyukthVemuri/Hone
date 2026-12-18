@@ -17,7 +17,7 @@ const live = [{ id: "a1", shortcutId: "s1", label: "Used HydraPlus post treatmen
 describe("care selection stays a suggestion until Save", () => {
   it("starts empty: nothing is preselected, not even what the last visit had", () => {
     expect(careDraftDirty(EMPTY_CARE_DRAFT)).toBe(false);
-    expect(careSavePayload([], shortcuts, EMPTY_CARE_DRAFT)).toEqual({ seen: [], add: [], remove: [] });
+    expect(careSavePayload([], shortcuts, EMPTY_CARE_DRAFT)).toEqual({ seen: [], add: [], addLabels: [], remove: [] });
   });
 
   it("selecting and unselecting a shortcut leaves nothing to save", () => {
@@ -27,7 +27,7 @@ describe("care selection stays a suggestion until Save", () => {
 
   it("the payload names only what was explicitly selected or explicitly removed, plus the loaded set", () => {
     const d = toggleCareRemoval(toggleCareShortcut(EMPTY_CARE_DRAFT, "s2"), "a1");
-    expect(careSavePayload(live, shortcuts, d)).toEqual({ seen: ["a1"], add: ["s2"], remove: ["a1"] });
+    expect(careSavePayload(live, shortcuts, d)).toEqual({ seen: ["a1"], add: ["s2"], addLabels: ["Aloe applied"], remove: ["a1"] });
   });
 
   it("leaving a recorded action alone never removes it", () => {

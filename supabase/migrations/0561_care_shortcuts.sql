@@ -17,6 +17,7 @@
 --                                 explicit and soft (removed_at, removed_by_practitioner_id): nothing is ever deleted,
 --                                 so the row itself is the history of who recorded and who removed it.
 --   session_care_action_requests  one row per saved request id, so a retried save after a lost reply records once.
+--                                 It keeps a digest of what that request asked for: the same id with other choices is HN409.
 --
 -- Stale screens: the save sends the set of live care actions the form loaded (p_seen_action_ids). If it differs from
 -- the live set, the save raises HN409 ("changed elsewhere") and writes nothing. Owner edits carry the updated_at they
@@ -75,6 +76,7 @@ create table public.session_care_action_requests (
   session_id  uuid not null,
   request_id  uuid not null,
   studio_id   uuid not null,
+  payload_md5 text not null,
   created_at  timestamptz not null default now(),
   primary key (session_id, request_id),
   constraint session_care_action_requests_session_fk foreign key (studio_id, session_id)
@@ -342,6 +344,7 @@ create or replace function public.record_session_care_actions(
   p_client_id         uuid,
   p_seen_action_ids   uuid[],
   p_add_shortcut_ids  uuid[],
+  p_add_labels        text[],
   p_remove_action_ids uuid[],
   p_request_id        uuid
 )
@@ -359,9 +362,16 @@ declare
   v_seen   uuid[];
   v_add    uuid[];
   v_remove uuid[];
+  v_md5    text;
 begin
-  if p_seen_action_ids is null or p_add_shortcut_ids is null or p_remove_action_ids is null or p_request_id is null then
+  if p_seen_action_ids is null or p_add_shortcut_ids is null or p_add_labels is null or p_remove_action_ids is null
+     or p_request_id is null then
     raise exception 'record_session_care_actions: every argument is required' using errcode = '22004';
+  end if;
+  -- Each added shortcut id comes with the wording the practitioner saw, in the same position.
+  if pg_catalog.cardinality(p_add_shortcut_ids) <> pg_catalog.cardinality(p_add_labels)
+     or exists (select 1 from unnest(p_add_labels) l where l is null) then
+    raise exception 'record_session_care_actions: one shown label per added shortcut' using errcode = '22023';
   end if;
   v_studio := public.assert_session_writable(p_session_id, p_client_id);
   v_actor := public.session_actor_practitioner(v_studio);
@@ -373,22 +383,32 @@ begin
   end if;
 
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('hone.session_care_actions:' || p_session_id::text, 0));
+  select coalesce(array_agg(x order by x), '{}') into v_seen from (select distinct unnest(p_seen_action_ids) as x) d;
+  select coalesce(array_agg(x order by x), '{}') into v_add from (select distinct unnest(p_add_shortcut_ids) as x) d;
+  select coalesce(array_agg(x order by x), '{}') into v_remove from (select distinct unnest(p_remove_action_ids) as x) d;
+  select pg_catalog.md5(v_seen::text || '|' || v_remove::text || '|' || coalesce(pg_catalog.string_agg(
+           pg_catalog.quote_literal(x.id::text) || '=' || pg_catalog.quote_literal(x.label), ',' order by x.id, x.label), ''))
+    into v_md5
+    from (select distinct u.id, u.label from unnest(p_add_shortcut_ids, p_add_labels) as u(id, label)) x;
   if exists (
     select 1 from public.session_care_action_requests r
      where r.session_id = p_session_id and r.request_id = p_request_id
   ) then
-    return query select 'already_saved'::text;
-    return;
+    if exists (
+      select 1 from public.session_care_action_requests r
+       where r.session_id = p_session_id and r.request_id = p_request_id and r.payload_md5 = v_md5
+    ) then
+      return query select 'already_saved'::text;
+      return;
+    end if;
+    raise exception 'This save was already sent with other choices.' using errcode = 'HN409';
   end if;
 
   select coalesce(array_agg(a.id order by a.id), '{}') into v_live
     from public.session_care_actions a where a.session_id = p_session_id and a.removed_at is null;
-  select coalesce(array_agg(x order by x), '{}') into v_seen from (select distinct unnest(p_seen_action_ids) as x) d;
   if v_seen is distinct from v_live then
     raise exception 'The care provided on this chart was changed elsewhere.' using errcode = 'HN409';
   end if;
-  select coalesce(array_agg(x order by x), '{}') into v_add from (select distinct unnest(p_add_shortcut_ids) as x) d;
-  select coalesce(array_agg(x order by x), '{}') into v_remove from (select distinct unnest(p_remove_action_ids) as x) d;
   if exists (select 1 from unnest(v_remove) r where not (r = any (v_live))) then
     raise exception 'The care provided on this chart was changed elsewhere.' using errcode = 'HN409';
   end if;
@@ -409,6 +429,14 @@ begin
     return;
   end if;
   if exists (
+    select 1 from unnest(p_add_shortcut_ids, p_add_labels) as x(id, label)
+      join public.studio_care_shortcuts s on s.id = x.id
+     where s.label is distinct from x.label
+  ) then
+    return query select 'shortcut_changed'::text;
+    return;
+  end if;
+  if exists (
     select 1 from public.session_care_actions a
      where a.session_id = p_session_id and a.removed_at is null
        and a.shortcut_id = any (v_add) and not (a.id = any (v_remove))
@@ -426,8 +454,8 @@ begin
   select v_studio, p_session_id, s.id, s.label, v_actor
     from public.studio_care_shortcuts s
    where s.id = any (v_add) and s.studio_id = v_studio;
-  insert into public.session_care_action_requests (session_id, request_id, studio_id)
-  values (p_session_id, p_request_id, v_studio);
+  insert into public.session_care_action_requests (session_id, request_id, studio_id, payload_md5)
+  values (p_session_id, p_request_id, v_studio, v_md5);
   perform pg_catalog.set_config('hone.care_shortcut_writer', '', true);
   return query select 'saved'::text;
 end;
@@ -455,9 +483,9 @@ revoke execute on function public.reorder_studio_care_shortcuts(uuid, uuid[]) fr
 revoke execute on function public.reorder_studio_care_shortcuts(uuid, uuid[]) from service_role;
 grant execute on function public.reorder_studio_care_shortcuts(uuid, uuid[]) to authenticated;
 
-revoke execute on function public.record_session_care_actions(uuid, uuid, uuid[], uuid[], uuid[], uuid) from public;
-revoke execute on function public.record_session_care_actions(uuid, uuid, uuid[], uuid[], uuid[], uuid) from anon;
-revoke execute on function public.record_session_care_actions(uuid, uuid, uuid[], uuid[], uuid[], uuid) from service_role;
-grant execute on function public.record_session_care_actions(uuid, uuid, uuid[], uuid[], uuid[], uuid) to authenticated;
+revoke execute on function public.record_session_care_actions(uuid, uuid, uuid[], uuid[], text[], uuid[], uuid) from public;
+revoke execute on function public.record_session_care_actions(uuid, uuid, uuid[], uuid[], text[], uuid[], uuid) from anon;
+revoke execute on function public.record_session_care_actions(uuid, uuid, uuid[], uuid[], text[], uuid[], uuid) from service_role;
+grant execute on function public.record_session_care_actions(uuid, uuid, uuid[], uuid[], text[], uuid[], uuid) to authenticated;
 
 commit;

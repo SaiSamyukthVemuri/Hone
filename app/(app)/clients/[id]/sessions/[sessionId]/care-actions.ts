@@ -11,6 +11,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STALE = "Care provided on this chart changed elsewhere. Reload, then select and save again.";
 const FAILED = "Care provided did not save. Try again.";
 
+function labelList(value: FormDataEntryValue | null, length: number): string[] | null {
+  if (typeof value !== "string") return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed) || parsed.length !== length) return null;
+    return parsed.every((v) => typeof v === "string" && v.length > 0 && v.length <= 200) ? (parsed as string[]) : null;
+  } catch {
+    return null;
+  }
+}
+
 function uuidList(value: FormDataEntryValue | null): string[] | null {
   if (typeof value !== "string") return null;
   try {
@@ -29,11 +40,12 @@ export async function saveCareProvidedAction(formData: FormData): Promise<CareSa
   const seen = uuidList(formData.get("seen"));
   const add = uuidList(formData.get("add"));
   const remove = uuidList(formData.get("remove"));
+  const addLabels = add ? labelList(formData.get("add_labels"), add.length) : null;
   if (
     typeof sessionId !== "string" || !UUID.test(sessionId) ||
     typeof clientId !== "string" || !UUID.test(clientId) ||
     typeof requestId !== "string" || !UUID.test(requestId) ||
-    !seen || !add || !remove
+    !seen || !add || !remove || !addLabels
   ) {
     return { ok: false, error: FAILED, stale: false };
   }
@@ -49,6 +61,7 @@ export async function saveCareProvidedAction(formData: FormData): Promise<CareSa
     p_client_id: clientId,
     p_seen_action_ids: seen,
     p_add_shortcut_ids: add,
+    p_add_labels: addLabels,
     p_remove_action_ids: remove,
     p_request_id: requestId,
   });
@@ -59,6 +72,6 @@ export async function saveCareProvidedAction(formData: FormData): Promise<CareSa
     revalidatePath(`/clients/${clientId}`);
     return { ok: true };
   }
-  if (result === "shortcut_unavailable" || result === "duplicate") return { ok: false, error: STALE, stale: true };
+  if (result === "shortcut_unavailable" || result === "shortcut_changed" || result === "duplicate") return { ok: false, error: STALE, stale: true };
   return { ok: false, error: FAILED, stale: false };
 }
