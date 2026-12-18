@@ -919,7 +919,7 @@ const PINNED: string[] = [
   "insert-resolved public.clients trigger[refused-by-policy-with-triggers-enabled] policy[refused by policy (guard trigger disabled in a scratch run)]",
   "insert-resolved public.payment_charge_attempts no-insert-policy(RLS default-deny)",
   "insert-resolved public.service_practitioners no-insert-policy(RLS default-deny)",
-  "insert-resolved public.stripe_account_provisioning_attempts no-insert-policy(RLS default-deny)"
+  "insert-resolved public.stripe_account_provisioning_attempts no-insert-policy(RLS default-deny)",
   "fn public.create_studio_care_shortcut(p_studio_id uuid, p_label text)",
   "fn public.rename_studio_care_shortcut(p_shortcut_id uuid, p_expected_updated_at timestamp with time zone, p_label text)",
   "fn public.reorder_studio_care_shortcuts(p_studio_id uuid, p_ordered_ids uuid[])",

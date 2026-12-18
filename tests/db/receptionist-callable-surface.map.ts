@@ -134,6 +134,11 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.withdraw_client_id_photo_consent/1": { cls: "gated", reason: "Gated on the studio's ACTIVE owner or practitioner (client_id_photo_actor: role owner or practitioner, active), before any data access; refuses a receptionist." },
 };
 export const PINS: Record<string, string> = {
+  "public.create_studio_care_shortcut/2": "status:not_owner",
+  "public.record_session_care_actions/6": "error:23514|Session not found or not writable by this practitioner.",
+  "public.rename_studio_care_shortcut/3": "status:not_found",
+  "public.reorder_studio_care_shortcuts/2": "status:not_owner",
+  "public.set_studio_care_shortcut_archived/3": "status:not_found",
   "public.add_electrolysis_pass/26": "error:23514|Session not found or not writable by this practitioner.",
   "public.archive_treatment_image/2": "null",
   "public.add_client_clinical_note/7": "error:22P02|malformed array literal: \"[]\"",
@@ -246,6 +251,8 @@ export const PINS: Record<string, string> = {
 };
 // Commands whose real-id call returns the same outcome for the owner as for a receptionist, so the call does not prove which check refused. Each needs a reason; the goal is an empty list.
 export const UNPROVEN: Record<string, string> = {
+  "public.rename_studio_care_shortcut/3": "The probe passes a random shortcut id, so the owner gets the same not_found as a receptionist (a missing shortcut and another studio's look identical by design). The owner path and every refusal are proved with real shortcuts in tests/db/care-shortcuts-0561.db.test.ts.",
+  "public.set_studio_care_shortcut_archived/3": "The probe passes a random shortcut id, so the owner gets the same not_found as a receptionist (a missing shortcut and another studio's look identical by design). The owner path and every refusal are proved with real shortcuts in tests/db/care-shortcuts-0561.db.test.ts.",
   "public.add_client_clinical_note/7": "The test's generic arguments (an empty-array literal for the areas) are rejected by argument parsing for the owner too, so this call does not reach the gate. The gate (the caller's own active practitioner row in the client's studio, 42501 otherwise) and the saved note are proven in tests/db/client-note-save-rpc.db.test.ts, for owner, colleague, receptionist and stranger.",
   "public.get_visit_payment_positions/2": "The probe passes an empty id list, so the owner also gets no rows. The owner-positive batch and the receptionist refusal are proved with real visits in tests/db/payment-refund-reviews.db.test.ts.",
   "public.resolve_payment_refund_review/1": "The probe passes a random id, so the owner gets the same not_found as a receptionist (a missing review and a stranger look identical by design). The owner path and every refusal are proved with a real review in tests/db/payment-refund-reviews.db.test.ts.",
