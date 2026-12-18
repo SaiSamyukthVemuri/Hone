@@ -23,6 +23,8 @@ const REVIEWED_READERS = [
   "lib/export/resource-registry.ts",
   "lib/notifications/owner-only-events.ts",
 ];
+// Name the table only in a privilege grant list; they read and copy no notification content.
+const REVIEWED_PRIVILEGE_ONLY = ["supabase/rollbacks/0545_revoke_client_role_table_ddl_privileges.down.sql"];
 const REVIEWED_INSERTING_MIGRATIONS = ["supabase/migrations/0325_waitlist_decline_followups.sql"];
 const FORBIDDEN = [
   /legal[_ ]?name|legalName/i,
@@ -192,7 +194,7 @@ function contentViolations(path: string, src: string): string[] {
 }
 function reviewViolations(files: Sources): string[] {
   const { writers, aliases, directInserts } = discoverWriters(files);
-  const reviewed = new Set([...REVIEWED_WRITERS, HELPER, ...REVIEWED_READERS]);
+  const reviewed = new Set([...REVIEWED_WRITERS, HELPER, ...REVIEWED_READERS, ...REVIEWED_PRIVILEGE_ONLY]);
   const out: string[] = [];
   for (const w of writers) if (!reviewed.has(w)) out.push(`unreviewed file mentions the notification table or a writer: ${w}`);
   for (const a of aliases) out.push(`aliased writer import: ${a}`);
