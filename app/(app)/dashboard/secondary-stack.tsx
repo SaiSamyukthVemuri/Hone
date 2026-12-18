@@ -12,7 +12,7 @@ import { STAFF_MANAGED_UNKNOWN } from "@/lib/dashboard/staff-managed";
 import { getClientBirthdaysForMonth } from "@/lib/clients/birthday-queries";
 import { resolveBirthdayColor } from "@/lib/birthday-colors";
 import type { BirthdayReminderColor, Studio } from "@/lib/types/database";
-import { ChartedWithin24hCard, PracticeSnapshot } from "./practice-snapshot";
+import { ChartedWithin24hCard } from "./practice-snapshot";
 import {
   getPracticeDashboardMetrics,
   PROCEDURE_RECORD_WINDOW,
@@ -39,7 +39,6 @@ import {
   getGettingStartedSignals,
 } from "@/lib/onboarding/getting-started";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { inferStripeLivemode } from "@/lib/stripe/server";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type AttentionSources = readonly [
@@ -65,9 +64,6 @@ type Props = {
   studio: Studio;
   isOwner: boolean;
   onboardingV2On: boolean;
-  todayLocal: string;
-  selectedDayLocal: string;
-  who?: string | null;
 };
 
 export function SecondaryStackSkeleton() {
@@ -136,9 +132,6 @@ export async function SecondaryStack({
   studio,
   isOwner,
   onboardingV2On,
-  todayLocal,
-  selectedDayLocal,
-  who = null,
 }: Props) {
   const staffManaged = await staffManagedPromise;
   const personalCharting = await personalChartingPromise;
@@ -179,19 +172,7 @@ export async function SecondaryStack({
           late cancellations) that your settings would hide.
         </p>
       )}
-      {isOwner && practiceMetrics && (
-        <PracticeSnapshot
-          metrics={practiceMetrics}
-          livemode={inferStripeLivemode()}
-          selectedDay={selectedDayLocal}
-          todayLocal={todayLocal}
-          who={who}
-          staffManaged={staffManaged}
-        >
-          {capacityLink}
-        </PracticeSnapshot>
-      )}
-      {isOwner && !practiceMetrics && capacityLink}
+      {isOwner && capacityLink}
 
       <div data-testid="dashboard-lower-row" className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
         <div className="flex min-w-0 flex-col gap-4">

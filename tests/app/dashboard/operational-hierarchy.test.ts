@@ -130,32 +130,21 @@ describe("dashboard hierarchy — Today, then To do, then Birthdays", () => {
     expect(h2s).toEqual(["Today", "Needs attention", "Birthdays this month"]);
   });
 
-  it("the demoted Practice Snapshot still has a heading of its OWN", () => {
-    // Its only h2 used to be "Action needed", which moved to To do. Without a
-    // replacement, a screen-reader user navigating by heading would find
-    // "Service value" and "Payments" as children of "Birthdays this month" —
-    // the preceding h2 — because heading level, not DOM nesting, defines the
-    // a11y outline.
+  it("the Practice Snapshot, now under Business, is a landmark section with its own page heading", () => {
     const snapshot = readFileSync(
       join(process.cwd(), "app/(app)/dashboard/practice-snapshot.tsx"),
       "utf8",
     );
-    expect(snapshot).toMatch(/<h2 className="text-lg font-medium">Practice snapshot<\/h2>/);
-    // ...and it is a landmark section, not a bare div.
-    // Widened from 400: the component gained documented `selectedDay` /
-    // `todayLocal` props (and a `children` slot for the capacity row). The rule
-    // being guarded is "a section, not a bare div", not a character budget.
+    expect(snapshot).toMatch(/<h1 className="text-lg font-medium">Practice snapshot<\/h1>/);
     expect(snapshot).toMatch(/export function PracticeSnapshot[\s\S]{0,1200}?<section/);
   });
 });
 
 describe("dashboard hierarchy — reporting and setup are DEMOTED, not deleted", () => {
-  it("the Practice Snapshot sits below Birthdays", () => {
-    // It is reporting, not an action. The owner-only Financials route that will
-    // eventually own service value / payment posture does not exist yet, so the
-    // snapshot is demoted rather than removed — deleting the only surface that
-    // shows them before their replacement exists would destroy functionality.
-    expect(at(BIRTHDAYS)).toBeLessThan(at(SNAPSHOT));
+  it("the Practice Snapshot left the dashboard for Business, and is not deleted", () => {
+    // Sam, 18 Dec 2026: reporting moved to its owner-only Business page.
+    expect(DASH).not.toContain(SNAPSHOT);
+    expect(readFileSync(join(process.cwd(), "app/(app)/financials/snapshot/page.tsx"), "utf8")).toContain(SNAPSHOT);
   });
 
   it("the Getting started card sits below the operational sections", () => {
@@ -493,7 +482,6 @@ describe("dashboard hierarchy — nothing operational was removed", () => {
     "<NeedsAttentionSection",
     "<BookingSetupCard",
     "<BirthdaysThisMonth",
-    "<PracticeSnapshot",
     // "<PilotLearningCard" deliberately left this list — see the CHLOE D4
     // block below, which asserts its ABSENCE rather than merely dropping the
     // row. A removed guard proves nothing; a positive absence assertion does.

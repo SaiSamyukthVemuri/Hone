@@ -103,7 +103,9 @@ describe("wiring and boundaries (source guards)", () => {
     expect(page).toMatch(/loadStaffManagedClinicChecked\(\s*supabase,\s*studio\.id,?\s*\)/);
     expect(page).toMatch(/v === STAFF_MANAGED_UNKNOWN \? false : v/);
     expect(stack).toMatch(/staffManaged,\n\s*\},/);
-    expect(stack).toMatch(/<PracticeSnapshot[\s\S]*?staffManaged=\{staffManaged\}/);
+    const business = readFileSync("app/(app)/financials/snapshot/page.tsx", "utf8");
+    expect(business).toMatch(/loadStaffManagedClinicChecked\(supabase, studio\.id\)/);
+    expect(business).toMatch(/<PracticeSnapshot[\s\S]*?staffManaged=\{staffManaged === true\}/);
   });
   it("no portal-off flag is invented: the module reads only the two HON-47 columns and no money field", () => {
     expect(mod).toMatch(/client_cancellation_enabled, client_reschedule_enabled/);

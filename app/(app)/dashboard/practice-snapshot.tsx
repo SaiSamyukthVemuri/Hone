@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
-import { dashboardDayHref } from "@/lib/dashboard/day-navigation";
 import type { PracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
 import type { ReportingPeriod } from "@/lib/booking/reporting-period";
 
@@ -43,17 +42,13 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 export function PracticeSnapshot({
   metrics,
   livemode = false,
-  selectedDay,
-  todayLocal,
-  who = null,
+  periodHref,
   staffManaged = false,
   children,
 }: {
   metrics: PracticeDashboardMetrics;
   livemode?: boolean;
-  selectedDay: string;
-  todayLocal: string;
-  who?: string | null;
+  periodHref: (period: ReportingPeriod) => string;
   staffManaged?: boolean;
   children?: React.ReactNode;
 }) {
@@ -62,7 +57,7 @@ export function PracticeSnapshot({
   return (
     <section className="flex flex-col gap-4 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
       <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-lg font-medium">Practice snapshot</h2>
+      <h1 className="text-lg font-medium">Practice snapshot</h1>
       <div
         role="group"
         aria-label="Reporting period"
@@ -71,7 +66,7 @@ export function PracticeSnapshot({
         {PERIODS.map((p) => (
           <PendingLink
             key={p.key}
-            href={dashboardDayHref({ day: selectedDay, todayLocal, period: p.key, who })}
+            href={periodHref(p.key)}
             scroll={false}
             pendingLabel="Loading period…"
             aria-current={metrics.period === p.key ? "page" : undefined}

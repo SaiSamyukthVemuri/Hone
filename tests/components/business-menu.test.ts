@@ -5,11 +5,12 @@ import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL, isBusinessPath } from "@/lib/
 import { matchNavEntries, NAV_ENTRIES, NON_SEARCHABLE_ROUTES, type NavSearchContext } from "@/lib/search/navigation-registry";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 describe("the Business menu's destinations", () => {
-  it("keeps Statements and Analytics in Business", () => {
+  it("keeps Statements and Analytics in Business, and adds Practice snapshot", () => {
     expect(BUSINESS_MENU_LABEL).toBe("Business");
     expect(BUSINESS_MENU_ITEMS.map((i) => [i.label, i.href])).toEqual([
       ["Statements", "/financials/statement"],
       ["Analytics", "/financials/analytics"],
+      ["Practice snapshot", "/financials/snapshot"],
     ]);
   });
   it("the menu reads as current on each page and its subtree, and on nothing else", () => {

@@ -20,7 +20,7 @@ async function render(metrics: PracticeDashboardMetrics): Promise<string> {
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { PracticeSnapshot } = await import("@/app/(app)/dashboard/practice-snapshot");
   return renderToStaticMarkup(
-    PracticeSnapshot({ metrics, selectedDay: "2026-10-20", todayLocal: "2026-10-20" }) as never,
+    PracticeSnapshot({ metrics, periodHref: (p) => `/financials/snapshot?period=${p}` }) as never,
   );
 }
 describe("HON-44 practice snapshot money is owner-only", () => {
