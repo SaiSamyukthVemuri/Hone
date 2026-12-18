@@ -8,6 +8,7 @@ import { isBookableByNewClient } from "@/lib/booking/consultation";
 import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
 import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
 import { anyAvailableUnionServiceId, loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
+import { noPreferenceServiceId } from "@/lib/booking/no-preference-scope";
 import { otherClientsHoldReservations } from "@/lib/booking/holds";
 import { limitPublicBooking, limitPublicSlots, RATE_LIMIT_MESSAGE } from "@/lib/rate-limit/public";
 import { hashFingerprint } from "@/lib/portal/tokens";
@@ -140,6 +141,7 @@ export async function firstVisitSlotsAction(params: {
       practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
       practitionerId: params.practitionerId,
       anyAvailableServiceId: anyAvailableUnionServiceId(studio, service.id),
+      noPreferenceServiceId: noPreferenceServiceId(studio, service.id, params.practitionerId),
     },
     dates,
     new Date(),

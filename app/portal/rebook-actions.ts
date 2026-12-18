@@ -19,6 +19,8 @@ import {
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
 import { anyAvailableUnionServiceId, loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
+import { noPreferenceServiceId } from "@/lib/booking/no-preference-scope";
+import { loadActiveOwners, newBookingEmailRecipients, type StaffRecipient } from "@/lib/booking/new-booking-recipients";
 import {
   horizonRangeInStudioTz,
   isWithinPublicBookingHorizon,
@@ -299,6 +301,7 @@ export async function loadPortalRebookSlotsAction(params: {
     serviceDurationMinutes: service.service.default_duration_minutes,
     practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
     anyAvailableServiceId: holdPathServiceId(resolved.ctx, service.service.id),
+    noPreferenceServiceId: noPreferenceServiceId(studio, service.service.id, null),
   }, [params.date]);
   if (!range.ok) {
     logRebookError("portal_rebook_slot_read_failed", { studioId: studio.id });
@@ -345,6 +348,7 @@ export async function loadPortalRebookNextAvailableAction(params: {
       serviceDurationMinutes: service.service.default_duration_minutes,
       practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
       anyAvailableServiceId: holdPathServiceId(resolved.ctx, service.service.id),
+      noPreferenceServiceId: noPreferenceServiceId(studio, service.service.id, null),
     },
     dates,
     new Date(),
@@ -400,6 +404,7 @@ export async function loadPortalVisitWeekAction(params: {
       serviceDurationMinutes: service.service.default_duration_minutes,
       practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
       anyAvailableServiceId: anyAvailableUnionServiceId(studio, service.service.id),
+      noPreferenceServiceId: noPreferenceServiceId(studio, service.service.id, null),
     },
     dates,
     new Date(),
@@ -680,11 +685,7 @@ export async function bookAnotherAppointmentAction(
 
   const assignedPractitionerId =
     (commandRow?.practitioner_id as string | null | undefined) ?? null;
-  type AssignedPractitioner = {
-    id: string;
-    display_name: string | null;
-    email: string | null;
-  };
+  type AssignedPractitioner = StaffRecipient;
   const assignedPractitioner = assignedPractitionerId
     ? await postCommit<AssignedPractitioner | null>(
         "portal_rebook_practitioner_lookup_threw",
@@ -692,7 +693,7 @@ export async function bookAnotherAppointmentAction(
         async () => {
           const { data: pr, error: prErr } = await admin
             .from("practitioners")
-            .select("id, display_name, email")
+            .select("id, user_id, display_name, email")
             .eq("id", assignedPractitionerId)
             .eq("studio_id", studio.id)
             .maybeSingle();
@@ -838,29 +839,31 @@ export async function bookAnotherAppointmentAction(
     }),
   );
 
-  if (
-    assignedPractitioner?.email &&
-    studio.notify_practitioner_on_new_booking !== false
-  ) {
-    await postCommit("portal_rebook_practitioner_email_threw", undefined, () =>
-      sendBookingNotificationToPractitioner({
-      nameReader: admin,
-        appointment: created,
-        service: service.service,
-        studio,
-        practitionerName:
-          assignedPractitioner.display_name?.trim() ||
-          assignedPractitioner.email ||
-          "Practitioner",
-        practitionerEmail: assignedPractitioner.email as string,
-        clientName,
-        clientEmail: clientEmail ?? "",
-        clientPhone,
-        notes,
-        appointmentUrl: `${appOrigin}/calendar/${createdId}`,
-        referralSourceLabel: null,
-      }),
+  if (studio.notify_practitioner_on_new_booking !== false) {
+    const owners = await postCommit<StaffRecipient[]>("portal_rebook_owner_lookup_threw", [], () =>
+      loadActiveOwners(admin, studio.id),
     );
+    for (const recipient of newBookingEmailRecipients(assignedPractitioner, owners)) {
+      await postCommit("portal_rebook_practitioner_email_threw", undefined, () =>
+        sendBookingNotificationToPractitioner({
+        nameReader: admin,
+          appointment: created,
+          service: service.service,
+          studio,
+          practitionerName:
+            recipient.display_name?.trim() ||
+            recipient.email ||
+            "Practitioner",
+          practitionerEmail: recipient.email as string,
+          clientName,
+          clientEmail: clientEmail ?? "",
+          clientPhone,
+          notes,
+          appointmentUrl: `${appOrigin}/calendar/${createdId}`,
+          referralSourceLabel: null,
+        }),
+      );
+    }
   }
 
   await postCommit("portal_rebook_revalidate_threw", undefined, () => {

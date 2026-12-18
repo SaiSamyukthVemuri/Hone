@@ -23,6 +23,7 @@ import {
   parseChosenPractitionerId,
 } from "@/lib/booking/practitioner-choice";
 import { throwIfSlotReadFaulted } from "@/lib/booking/e2e-slot-read-fault";
+import { loadActiveOwners, newBookingEmailRecipients, type StaffRecipient } from "@/lib/booking/new-booking-recipients";
 import {
   filterFutureSlots,
   type Slot,
@@ -207,7 +208,11 @@ export async function fetchPublicSlotsAction(params: {
         .filter((day) => day <= horizon.maxDateStr);
       const range = await loadPublicSlotsByDate(
         admin,
-        publicRangeContext(studio, service.default_duration_minutes, chosen.id),
+        publicRangeContext(
+          studio,
+          { id: params.serviceId, default_duration_minutes: service.default_duration_minutes },
+          chosen.id,
+        ),
         dates,
       );
       if (!range.ok) return { ok: false, error: PUBLIC_BOOKING_GENERIC_ERROR };
@@ -221,7 +226,7 @@ export async function fetchPublicSlotsAction(params: {
       admin,
       studio,
       params.date,
-      service.default_duration_minutes,
+      { id: params.serviceId, default_duration_minutes: service.default_duration_minutes },
       chosen.id,
     );
     return { ok: true, slots: filterFutureSlots(slots) };
@@ -309,7 +314,11 @@ export async function fetchNextAvailableDateAction(params: {
 
   const range = await loadPublicSlotsByDate(
     admin,
-    publicRangeContext(studio, service.default_duration_minutes, chosen.id),
+    publicRangeContext(
+      studio,
+      { id: params.serviceId, default_duration_minutes: service.default_duration_minutes },
+      chosen.id,
+    ),
     dates,
     nowRef,
     { stopAfterFirstMatch: true },
@@ -533,13 +542,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
 
   const dateStr = localDateString(start, studio.timezone);
   try {
-    const slots = await getPublicSlots(
-      admin,
-      studio,
-      dateStr,
-      service.default_duration_minutes,
-      practitionerChoiceId,
-    );
+    const slots = await getPublicSlots(admin, studio, dateStr, service, practitionerChoiceId);
     const free = slots.some((s) => new Date(s.start).getTime() === start.getTime());
     if (!free) {
       return {
@@ -743,6 +746,8 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     p_referral_source: referralSource,
   };
   const atomicEntryId = redeemedEntryId;
+  const clientChosePractitioner =
+    !invitedCommand && practitionerChoiceId != null && (clientType === "new" || !atomicEntryId);
   const { data: rpcRows, error: rpcErr } = invitedCommand
     ? await admin.rpc("redeem_and_book_waitlist_invitation", {
         p_raw_token: invitedCommand.rawToken,
@@ -1033,11 +1038,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
 
   const assignedPractitionerId =
     (commandRow?.practitioner_id as string | null | undefined) ?? null;
-  type AssignedPractitioner = {
-    id: string;
-    display_name: string | null;
-    email: string | null;
-  };
+  type AssignedPractitioner = StaffRecipient;
   const assignedPractitioner: AssignedPractitioner | null = assignedPractitionerId
     ? await postCommit<AssignedPractitioner | null>(
         "public_booking_practitioner_lookup_threw",
@@ -1045,7 +1046,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         async () => {
           const { data: pr, error: prErr } = await admin
             .from("practitioners")
-            .select("id, display_name, email")
+            .select("id, user_id, display_name, email")
             .eq("id", assignedPractitionerId)
             .eq("studio_id", studio.id)
             .maybeSingle();
@@ -1205,29 +1206,33 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
       manageUrl,
     }),
   );
-  if (
-    assignedPractitioner?.email &&
-    studio.notify_practitioner_on_new_booking !== false
-  ) {
-    await postCommit("public_booking_practitioner_email_threw", undefined, () =>
-      sendBookingNotificationToPractitioner({
-      nameReader: admin,
-        appointment: created,
-        service,
-        studio,
-        practitionerName:
-          assignedPractitioner.display_name?.trim() ||
-          assignedPractitioner.email ||
-          "Practitioner",
-        practitionerEmail: assignedPractitioner.email as string,
-        clientName,
-        clientEmail: email,
-        clientPhone,
-        notes,
-        appointmentUrl: `${appOrigin}/calendar/${createdId}`,
-        referralSourceLabel: referralSourceLabel(referralSource),
-      }),
-    );
+  if (studio.notify_practitioner_on_new_booking !== false) {
+    const owners: StaffRecipient[] = clientChosePractitioner
+      ? []
+      : await postCommit<StaffRecipient[]>("public_booking_owner_lookup_threw", [], () =>
+          loadActiveOwners(admin, studio.id),
+        );
+    for (const recipient of newBookingEmailRecipients(assignedPractitioner, owners)) {
+      await postCommit("public_booking_practitioner_email_threw", undefined, () =>
+        sendBookingNotificationToPractitioner({
+        nameReader: admin,
+          appointment: created,
+          service,
+          studio,
+          practitionerName:
+            recipient.display_name?.trim() ||
+            recipient.email ||
+            "Practitioner",
+          practitionerEmail: recipient.email as string,
+          clientName,
+          clientEmail: email,
+          clientPhone,
+          notes,
+          appointmentUrl: `${appOrigin}/calendar/${createdId}`,
+          referralSourceLabel: referralSourceLabel(referralSource),
+        }),
+      );
+    }
   }
 
   await postCommit("public_booking_revalidate_threw", undefined, () => {

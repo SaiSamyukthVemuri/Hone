@@ -497,6 +497,7 @@ export async function fetchNextAvailableDateForRescheduleAction(params: {
       practitionerHoursEnabled: ctx.studio.practitioner_hours_enabled,
       practitionerId: ctx.practitionerId,
       excludeReservation: ctx.excludeReservation,
+      noPreferenceServiceId: null,
     },
     dates,
     nowRef,
