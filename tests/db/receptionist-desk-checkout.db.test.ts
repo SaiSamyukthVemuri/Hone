@@ -63,7 +63,7 @@ describe("ALLOWED: the desk records an in-person payment at the server's quote",
   it("e-transfer and other are recordable too; the read shows the quote, currency and the settled state", async () => {
     const s = await desk({ label: "rec-read" });
     const before = await asUser(s.deskUser, (q) => q(READ, [s.studioId, s.appointmentId]));
-    expect(before.rows).toEqual([{ appointment_status: "completed", quoted_amount_cents: s.expectedAmountMinor, currency: "cad", payment_country: "CA", payment: "none", settled_method: null }]);
+    expect(before.rows).toEqual([{ appointment_status: "completed", quoted_amount_cents: s.expectedAmountMinor, currency: "cad", payment_country: "CA", payment: "none", settled_method: null, remaining_cents: null }]);
     expect((await record(s.deskUser, s, "paid_e_transfer")).result).toBe("recorded");
     const after = await asUser(s.deskUser, (q) => q(READ, [s.studioId, s.appointmentId]));
     expect(after.rows[0]).toMatchObject({ payment: "paid", settled_method: "paid_e_transfer" });
@@ -127,10 +127,11 @@ describe("DENIED: owner-only money actions stay closed to the receptionist", () 
       await adminQuery("update public.platform_rollouts set mode = 'pilot' where key = 'studio_taxes' and mode = 'off'");
       await adminQuery("insert into public.platform_rollout_studios (rollout_key, studio_id) values ('studio_taxes', $1)", [s.studioId]);
       const owner = <T,>(sql: string, params: unknown[]) => asUser(s.practitionerUserId, async (q) => (await q(sql, params)).rows[0] as T);
-      expect(await owner("select * from public.set_studio_tax_settings($1,0,'123456789RT0001','2020-01-01'::date,'exclusive')", [s.studioId])).toMatchObject({ result: "saved" });
+      expect(await owner("select * from public.set_studio_tax_settings($1,0,'123456789RT0001','2020-01-01'::date)", [s.studioId])).toMatchObject({ result: "saved" });
       await adminQuery("select * from public.record_studio_tax_rules($1,1,'visit_date',false,false,'Synthetic accountant','2026-12-07'::date,'REF-1',$2,'support@example.test')", [s.studioId, randomUUID()]);
+      const tax = (await owner<{ studio_tax_id: string }>("select * from public.create_studio_tax($1,'Studio tax',10000,'2020-01-01'::date,true)", [s.studioId])).studio_tax_id;
       for (const { id } of (await adminQuery("select id from public.services where studio_id = $1 and active", [s.studioId])).rows) {
-        expect(await owner("select * from public.set_studio_tax_service($1,$2,true)", [s.studioId, id])).toMatchObject({ result: "saved" });
+        expect(await owner("select * from public.set_studio_tax_service_choice($1,$2,'named_tax',$3,'exclusive')", [s.studioId, id, tax])).toMatchObject({ result: "saved" });
       }
       expect(await owner("select * from public.set_studio_tax_collection($1,2,true)", [s.studioId])).toMatchObject({ result: "on" });
       expect((await record(s.deskUser, s)).result).toBe("tax_owner_only");
