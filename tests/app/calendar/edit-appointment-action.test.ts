@@ -365,3 +365,29 @@ describe("editAppointmentAction closed working day in capacity mode", () => {
     });
   });
 });
+
+describe("editAppointmentAction soft buffer conflict", () => {
+  const buffer = { data: [{ result: "buffer_conflict" }], error: null };
+
+  it("offers the owner the override when the change only breaks the studio's gap", async () => {
+    state.rpcResult = buffer;
+    expect(await editAppointmentAction(input)).toMatchObject({ ok: false, code: "outside_availability" });
+  });
+  it("offers the owner the override when the buffer trigger refuses at save time", async () => {
+    state.rpcResult = { data: null, error: { code: "HB001", message: "appointment_buffer_conflict" } };
+    expect(await editAppointmentAction(input)).toMatchObject({ ok: false, code: "outside_availability" });
+  });
+  it("gives a practitioner the plain conflict for a gap", async () => {
+    state.role = "practitioner";
+    state.rpcResult = buffer;
+    expect(await editAppointmentAction({ ...input, serviceId: SVC15, durationMinutes: 15, localTime: "14:00" })).toMatchObject({
+      ok: false,
+      code: "conflict",
+    });
+  });
+  it("never offers the override for a real overlap, even once confirmed", async () => {
+    state.rpcResult = { data: null, error: { code: "23P01", message: "x" } };
+    expect(await editAppointmentAction(input)).toMatchObject({ ok: false, code: "conflict" });
+    expect(await editAppointmentAction({ ...input, outsideAvailabilityConfirmed: true })).toMatchObject({ ok: false, code: "conflict" });
+  });
+});
