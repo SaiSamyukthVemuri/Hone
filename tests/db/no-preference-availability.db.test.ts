@@ -364,8 +364,7 @@ describe("HON-146 with 0470 holds: a No-preference hold and its confirmation fol
     ]).then((r) => r.rows[0] as { result: string; practitioner_id: string | null });
   beforeEach(async () => {
     await adminQuery(
-      `update public.studios set booking_steps_v6_enabled = true, new_client_admission_mode = 'open',
-              new_client_admission_mode_set_at = now() where id = $1`,
+      `update public.studios set booking_steps_v6_enabled = true where id = $1`,
       [B.studioId],
     );
     await adminQuery(
@@ -426,7 +425,7 @@ describe("HON-146 with 0470 holds: a No-preference hold and its confirmation fol
           [randomUUID(), A.studioId, DURATION],
         )
       ).rows[0].id as string;
-      await adminQuery(`insert into public.service_practitioners (studio_id, service_id, practitioner_id) values ($1,$2,$3)`, [
+      await adminQuery(`insert into public.service_practitioners (studio_id, service_id, practitioner_id) values ($1,$2,$3) on conflict do nothing`, [
         A.studioId,
         foreign,
         A.practitioners[0].practitionerId,
