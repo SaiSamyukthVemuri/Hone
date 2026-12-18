@@ -77,7 +77,7 @@ describe("Sentry", () => {
       expectNoQuery(out, `error event for ${u}`);
     }
   });
-  it("free text (the message and the exception value) keeps no member id and no date; the parameter names may remain (pinned, not hidden)", () => {
+  it("free text (the message and the exception value) keeps no member id, no date and no query; the path remains", () => {
     for (const u of URLS) {
       const out = scrubErrorEvent(error({ message: `failed at ${u}`, exception: { values: [{ type: "Error", value: `bad request ${u}` }] } }));
       // Asserted on the scrubbed TEXT itself, field by field, so a later scrubber change that stops redacting the id or a date goes red here,
@@ -89,7 +89,8 @@ describe("Sentry", () => {
         for (const secret of [MEMBER, MEMBER.toUpperCase(), "2026-01-05", "2026-02-17"]) expect(text as string, `${secret} in "${text}"`).not.toContain(secret);
       }
       expectNoValues(out, `free text for ${u}`);
-      expect(JSON.stringify(out)).toContain("practitioner=[id]"); // the id is replaced, the name of the parameter is not a secret
+      expect(JSON.stringify(out)).not.toContain("practitioner=");
+      expect(out.message).toContain("/financials/analytics");
     }
   });
   it("a navigation breadcrumb and a fetch breadcrumb with these URLs carry no part of the query (a console line keeps only parameter names)", () => {
