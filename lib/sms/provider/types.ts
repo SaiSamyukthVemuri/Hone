@@ -136,7 +136,7 @@ export type SearchNumbersInput = {
 
 export const TOLL_FREE_E164 = /^\+1(800|833|844|855|866|877|888)[2-9][0-9]{6}$/;
 
-export const SEARCH_LIMITS = { min: 3, max: 10 } as const;
+export const SEARCH_LIMITS = { min: 3, max: 25 } as const;
 
 export type ProvisionInput = {
   claimKey: string;

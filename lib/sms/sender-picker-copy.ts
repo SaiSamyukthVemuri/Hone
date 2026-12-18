@@ -7,6 +7,19 @@ export const PICKER_CONSENT_WORDING = {
     "My studio is the sender of these texts. Hone sends them through this number only to clients who agreed to them with my studio (on my booking form, on my waitlist form, or in a record I make of consent given outside Hone), only for appointments and waitlist, and never marketing. Hone stops them when a client replies STOP.",
 } as const;
 
+export const PICKER_CONSENT_VERSION_TOLL_FREE = "sms_sender_owner_consent_v3";
+export const PICKER_CONSENT_WORDING_TOLL_FREE = {
+  testText:
+    "Hone sends no test text from this toll-free number. Hone can text clients from this number only after the carrier approves it. While I wait, eligible reminders may still come from Hone's shared number or by email.",
+  clientsOptIn: PICKER_CONSENT_WORDING.clientsOptIn,
+} as const;
+
+export function pickerConsentFor(tollFree: boolean) {
+  return tollFree
+    ? { version: PICKER_CONSENT_VERSION_TOLL_FREE, wording: PICKER_CONSENT_WORDING_TOLL_FREE }
+    : { version: PICKER_CONSENT_VERSION, wording: PICKER_CONSENT_WORDING };
+}
+
 export function pickerVisibility(
   tone: string,
   provisioning: "live" | "fake" | null,
@@ -22,8 +35,8 @@ export function pickerVisibility(
 export type PickerCandidate = { phoneNumber: string; formatted: string; locality: string | null; region: string | null };
 
 export type PickerActionState =
-  | { ok: true; message: string | null; candidates?: PickerCandidate[]; country?: string; areaCode?: string | null }
-  | { ok: false; message: string };
+  | { ok: true; message: string | null; candidates?: PickerCandidate[]; country?: string; areaCode?: string | null; page?: number; hasMore?: boolean }
+  | { ok: false; message: string; taken?: string };
 
 export const PICKER_IDLE: PickerActionState = { ok: true, message: null };
 
@@ -44,6 +57,12 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
     return `Number set up and test text sent. ${WAITING_FOR_APPROVAL[texting]}`;
   }
   switch (outcome.reason) {
+    case "number_taken":
+      return "That number was just taken, choose another.";
+    case "rate_limited":
+      return "Too many tries for now. Wait a few minutes, then try again. Nothing was set up.";
+    case "country_not_confirmed":
+      return "Confirm your studio's country first. Texting setup follows it. Nothing was set up.";
     case "consent_record_failed":
       return "Your confirmation could not be saved, so nothing was set up. Try again.";
     case "identity_invalid":

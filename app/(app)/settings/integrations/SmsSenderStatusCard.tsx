@@ -1,4 +1,5 @@
 import type { SenderStatusView } from "@/lib/sms/sender-status";
+import type { OwnerTextingProjection } from "@/lib/sms/owner-texting-state";
 
 
 const TONE_CLASSES: Record<SenderStatusView["tone"], string> = {
@@ -19,7 +20,7 @@ const TONE_LABEL: Record<SenderStatusView["tone"], string> = {
   unknown: "Unavailable",
 };
 
-export function SmsSenderStatusCard({ view }: { view: SenderStatusView }) {
+export function SmsSenderStatusCard({ view, owner }: { view: SenderStatusView; owner?: OwnerTextingProjection }) {
   return (
     <div
       data-testid="sms-sender-status"
@@ -33,6 +34,13 @@ export function SmsSenderStatusCard({ view }: { view: SenderStatusView }) {
           {TONE_LABEL[view.tone]}
         </span>
       </div>
+
+      {owner ? (
+        <div data-testid="sms-owner-state" data-owner-state={owner.state} className="mt-2">
+          <p className="text-sm font-semibold">{owner.label}</p>
+          <p className="text-sm">{owner.instruction}</p>
+        </div>
+      ) : null}
 
       <p className="mt-2 text-sm font-medium">{view.headline}</p>
       <p className="mt-1 text-sm text-neutral-500">{view.detail}</p>

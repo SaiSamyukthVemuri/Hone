@@ -70,6 +70,10 @@ export function TollFreeVerification({ canSubmit }: { canSubmit: boolean }) {
           </p>
           <fieldset className="flex flex-col gap-2">
             <legend className="text-sm font-medium">How does your studio operate?</legend>
+            <p className="text-xs">
+              Why we ask: carriers check a sole proprietor and a registered business differently, so this opens the right form.
+              Either way Hone pays for the number and its verification.
+            </p>
             {PATHWAYS.map((p) => (
               <label key={p.value} className="flex items-center gap-2 text-sm">
                 <input type="radio" name="pathway" value={p.value} checked={pathway === p.value} onChange={() => setPathway(p.value)} />

@@ -6,13 +6,14 @@ import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import type { TollfreeVerificationReading } from "@/lib/sms/provider/types";
 import { presentSenderStatus, verificationForSender, senderApproval, type StudioSmsSenderState } from "@/lib/sms/sender-status";
 import { checkOwnerTestVerification, startOwnerTestVerification } from "@/lib/sms/test-phone-verification";
+import { PICKER_CONSENT_VERSION_TOLL_FREE, PICKER_CONSENT_WORDING_TOLL_FREE } from "@/lib/sms/sender-picker-copy";
 import { startTollFreeVerification } from "@/lib/sms/toll-free-verification";
 import { InMemoryProvisioningStore, type Row } from "./helpers/in-memory-provisioning-store";
 import { InMemoryTestVerificationStore } from "./helpers/in-memory-test-verification-store";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
 
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
-const { pickerSearch, pickerSelect } = await import("@/lib/sms/sender-picker");
+const { pickerConnect, pickerSearch, pickerSelect, pickerWebhookUrls } = await import("@/lib/sms/sender-picker");
 const { syncStudioCampaignBinding } = await import("@/lib/sms/campaign-binding-sync");
 const { sendBookingConfirmationSmsToClient } = await import("@/lib/sms/send-appointment");
 const { renderToStaticMarkup } = await import("react-dom/server");
@@ -47,6 +48,7 @@ type Registration = { sender_id: string; phone_number: string; kind: string; sta
 let store: InMemoryProvisioningStore;
 let verifications: InMemoryTestVerificationStore;
 let provider: FakeSmsProvisioningProvider;
+let consents: InMemoryOwnerConsentRecorder;
 let registration: Registration | null;
 let clock: number;
 let activations: number;
@@ -120,8 +122,11 @@ const ctx = () => ({
   env: ENV,
   provider,
   store,
-  consents: new InMemoryOwnerConsentRecorder(),
+  consents,
   testVerifications: verifications,
+  confirmedCountry: "US" as const,
+  holdsClaim: store.rows.some((r) => r.status !== "released"),
+  rateLimit: async () => ({ allowed: true as const }),
 });
 
 async function verifiedTestPhone(): Promise<string> {
@@ -174,6 +179,7 @@ beforeEach(() => {
   store = new InMemoryProvisioningStore([{ userId: OWNER, studioId: STUDIO, role: "owner" }]);
   verifications = new InMemoryTestVerificationStore([{ userId: OWNER, studioId: STUDIO }]);
   provider = new FakeSmsProvisioningProvider({});
+  consents = new InMemoryOwnerConsentRecorder();
   registration = null;
   clock = 0;
   activations = 0;
@@ -203,7 +209,7 @@ async function provisionTollFree(): Promise<string> {
   const found = await pickerSearch(ctx(), { country: "US", areaCode: null });
   if (!found.ok) throw new Error(found.reason);
   const chosen = found.candidates[0]!.phoneNumber;
-  const out = await pickerSelect(ctx(), { country: "US", areaCode: null, phoneNumber: chosen, testDestination: OWNER_PHONE, testVerificationId: await verifiedTestPhone(), identity: IDENTITY, consent: CONSENT });
+  const out = await pickerSelect(ctx(), { country: "US", areaCode: null, phoneNumber: chosen, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT });
   expect(out).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: chosen });
   return chosen;
 }
@@ -227,6 +233,40 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     const c = card(row);
     expect(c.html).toContain("Verification required");
     expect(c.html).toContain("email reminders still go out");
+  });
+
+  it("select a number: no test number and no test code are asked for, and the owner's consent records the toll-free wording", async () => {
+    await provisionTollFree();
+    expect(consents.records).toHaveLength(1);
+    expect(consents.records[0]).toMatchObject({
+      version: PICKER_CONSENT_VERSION_TOLL_FREE,
+      text: { testText: PICKER_CONSENT_WORDING_TOLL_FREE.testText, clientsOptIn: PICKER_CONSENT_WORDING_TOLL_FREE.clientsOptIn },
+      action: "select",
+    });
+    expect(PICKER_CONSENT_WORDING_TOLL_FREE.testText).toMatch(/no test text/);
+    expect(provider.calls.testSend).toBe(0);
+  });
+
+  it("connect an existing toll-free number: it waits for verification like a new one, with no test text", async () => {
+    const number = "+18445550199";
+    const mg = `MG${"e".repeat(32)}`;
+    const urls = pickerWebhookUrlsFor();
+    provider.script = { preOwnedNumbers: { [number]: `PN${"e".repeat(32)}` }, accountServices: [{ sid: mg, numbers: [number], inboundUrl: urls.inbound, statusUrl: urls.status }] };
+    const out = await pickerConnect(ctx(), { country: "US", phoneNumber: number, messagingServiceSid: mg, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT });
+    expect(out).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: number });
+    expect(store.live(STUDIO)!.status).toBe("awaiting_verification");
+    expect(provider.calls.testSend).toBe(0);
+    expect(consents.records[0]).toMatchObject({ version: PICKER_CONSENT_VERSION_TOLL_FREE, action: "connect" });
+  });
+
+  it.each([
+    ["a US studio connecting a local number", "US", "+12125550100"],
+    ["a Canadian studio connecting a toll-free number", "CA", "+18445550199"],
+  ])("connect refuses %s, before any consent or provider call", async (_l, country, number) => {
+    const out = await pickerConnect(ctx(), { country, phoneNumber: number, messagingServiceSid: `MG${"e".repeat(32)}`, testDestination: OWNER_PHONE, testVerificationId: "", identity: IDENTITY, consent: CONSENT });
+    expect(out).toEqual({ ok: false, result: "refused", reason: "invalid_input" });
+    expect(consents.records).toHaveLength(0);
+    expect(provider.calls.testSend).toBe(0);
   });
 
   it("a US local number is refused: US local numbers wait for 10DLC", async () => {
@@ -260,6 +300,26 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(c.html).toContain("email reminders still go out");
     expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("resubmission after a rejection reuses the same number: the verification reopens for it and nothing new is bought (Sam, 16 Dec)", async () => {
+    const chosen = await provisionTollFree();
+    provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499]) };
+    expect(await sweep()).toMatchObject({ result: "recorded", status: "rejected" });
+    const row = store.live(STUDIO)!;
+    const resubmit = await startTollFreeVerification({
+      actor: { role: "owner", studioId: STUDIO },
+      sender: { status: row.status, phone_number: row.phoneNumber },
+      starter: provider,
+      env: { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" },
+      businessType: "sole_proprietor",
+    });
+    expect(resubmit).toMatchObject({ ok: true });
+    expect(provider.inquiries.map((i) => i.phoneNumber)).toEqual([chosen]);
+    const again = await pickerSelect(ctx(), { country: "US", areaCode: null, phoneNumber: chosen, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT });
+    expect(again).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: chosen });
+    expect(provider.calls.purchase).toBe(1);
+    expect(store.live(STUDIO)!.phoneNumber).toBe(chosen);
   });
 
   it("rejected: the card shows the carrier's codes, texting cannot be turned on, and client texts stay skipped", async () => {
@@ -311,6 +371,109 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
   });
 });
 
+describe("recovering a rejected toll-free verification", () => {
+  it("rejected, resubmitted, pending, then approved: texting turns on only at approval, and nothing is sent before it", async () => {
+    const chosen = await provisionTollFree();
+    provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499]) };
+    expect(await sweep()).toMatchObject({ result: "recorded", status: "rejected" });
+    expect(card(store.live(STUDIO)).html).toContain("Action required");
+    expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+
+    const row = store.live(STUDIO)!;
+    const resubmit = await startTollFreeVerification({
+      actor: { role: "owner", studioId: STUDIO },
+      sender: { status: row.status, phone_number: row.phoneNumber },
+      starter: provider,
+      env: { HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" },
+      businessType: "sole_proprietor",
+    });
+    expect(resubmit).toMatchObject({ ok: true });
+
+    provider.script.tollfreeVerifications = { [chosen]: reading("PENDING_REVIEW") };
+    expect(await sweep()).toEqual({ result: "recorded", status: "pending" });
+    expect(store.live(STUDIO)!.status).toBe("awaiting_verification");
+    expect(card(store.live(STUDIO)).html).toContain("Waiting for approval");
+    expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
+    expect(activations).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_APPROVED") };
+    expect(await sweep()).toEqual({ result: "recorded", status: "approved", activated: true });
+    expect(activations).toBe(1);
+    expect(store.live(STUDIO)!.status).toBe("active");
+    expect(card(store.live(STUDIO)).html).toContain("Verified \u2014 texting active");
+    expect((await sendToClient()).ok).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sentFrom(0)).toBe(chosen);
+    expect(provider.calls.purchase).toBe(1);
+    expect(provider.calls.testSend).toBe(0);
+  });
+});
+
+describe("a toll-free number taken between the availability check and the purchase", () => {
+  const select = (phoneNumber: string) =>
+    pickerSelect(ctx(), { country: "US", areaCode: null, phoneNumber, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT });
+
+  async function twoCandidates(): Promise<[string, string]> {
+    const found = await pickerSearch(ctx(), { country: "US", areaCode: null });
+    if (!found.ok) throw new Error(found.reason);
+    return [found.candidates[0]!.phoneNumber, found.candidates[1]!.phoneNumber];
+  }
+
+  it("a definitive 'no longer available' releases the claim, says pick another, and the next pick buys exactly one number", async () => {
+    const [taken, next] = await twoCandidates();
+    provider.script.purchaseFails = "number_no_longer_available";
+
+    const first = await select(taken);
+    expect(first).toEqual({ ok: false, result: "refused", reason: "number_taken" });
+    expect(store.live(STUDIO)).toBeUndefined();
+    expect(store.rows).toHaveLength(1);
+    expect(store.rows[0]).toMatchObject({ status: "released", claimedPhoneNumber: taken, phoneNumberSid: null });
+
+    provider.script.purchaseFails = undefined;
+    const second = await select(next);
+    expect(second).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: next, adopted: false });
+    expect(provider.calls.purchase).toBe(2);
+    expect(provider.ownedNumbers()).toEqual([next]);
+    expect(store.live(STUDIO)).toMatchObject({ status: "awaiting_verification", claimedPhoneNumber: next, phoneNumber: next });
+    expect(store.rows.filter((r) => r.status !== "released")).toHaveLength(1);
+  });
+
+  it("an ambiguous purchase failure keeps the claim, and the retry finds and keeps the number it bought without buying again", async () => {
+    const [chosen, other] = await twoCandidates();
+    provider.script.purchaseThenLoseResponse = true;
+
+    const first = await select(chosen);
+    expect(first).toMatchObject({ ok: false, result: "failed", reason: "provider_timeout", mayOwnUnfinalizedResources: true });
+    expect(store.releaseCalls).toEqual([]);
+    const kept = store.live(STUDIO)!;
+    expect(kept).toMatchObject({ status: "error", claimedPhoneNumber: chosen });
+
+    expect(await select(other)).toMatchObject({ ok: false, result: "refused", reason: "number_mismatch" });
+
+    provider.script.purchaseThenLoseResponse = false;
+    const retry = await select(chosen);
+    expect(retry).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: chosen, adopted: true });
+    expect(provider.calls.purchase).toBe(1);
+    expect(provider.ownedNumbers()).toEqual([chosen]);
+    expect(store.live(STUDIO)).toMatchObject({ id: kept.id, claimKey: kept.claimKey, status: "awaiting_verification" });
+    expect(store.releaseCalls).toEqual([]);
+  });
+
+  it("a 5xx on the purchase keeps the claim too: no release is asked for and the same number is retried", async () => {
+    const [chosen] = await twoCandidates();
+    provider.script.purchaseFails = "provider_unavailable";
+
+    expect(await select(chosen)).toMatchObject({ ok: false, result: "failed", reason: "provider_unavailable" });
+    expect(store.releaseCalls).toEqual([]);
+    expect(store.live(STUDIO)).toMatchObject({ status: "error", claimedPhoneNumber: chosen });
+
+    provider.script.purchaseFails = undefined;
+    expect(await select(chosen)).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: chosen });
+    expect(provider.ownedNumbers()).toEqual([chosen]);
+  });
+});
+
 describe("pending or rejected means email only: email sending never reads the SMS sender", () => {
   it("no email sender imports anything from lib/sms", () => {
     const files = readdirSync("lib/email").filter((f) => f.endsWith(".ts"));
@@ -318,3 +481,9 @@ describe("pending or rejected means email only: email sending never reads the SM
     for (const f of files) expect(readFileSync(`lib/email/${f}`, "utf8"), f).not.toMatch(/from ["'](@\/lib\/sms|\.\.\/sms)/);
   });
 });
+
+function pickerWebhookUrlsFor(): { inbound: string; status: string } {
+  const urls = pickerWebhookUrls(ENV);
+  if (!urls) throw new Error("webhook base missing in ENV");
+  return urls;
+}

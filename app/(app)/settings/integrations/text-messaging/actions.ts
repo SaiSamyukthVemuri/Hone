@@ -1,6 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
+import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
+import { limitTokenRoute } from "@/lib/rate-limit/public";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -44,6 +47,8 @@ import {
 } from "@/lib/sms/customer-profile";
 
 
+const CLAIM_BOUND: ReadonlySet<string> = new Set(["provisioning", "error", "awaiting_verification", "active", "suspended", "releasing"]);
+
 type ActionContext = PickerContext & { admin: ReturnType<typeof createAdminClient> };
 
 async function context(): Promise<ActionContext | PickerActionState> {
@@ -53,8 +58,18 @@ async function context(): Promise<ActionContext | PickerActionState> {
   }
   const kind = pickerProviderKind(process.env);
   const admin = createAdminClient();
+  const [jurisdiction, sender, requestHeaders] = await Promise.all([
+    getStudioPaymentJurisdiction(studio.id),
+    createClient().then((supabase) => readOwnStudioSmsSender(supabase, studio.id)),
+    headers(),
+  ]);
   return {
     admin,
+    confirmedCountry: jurisdiction.ok ? jurisdiction.jurisdiction.country : null,
+    // Security: an unreadable sender counts as a held claim, so the claim's write-once rule decides.
+    holdsClaim: !sender.ok || (sender.sender !== null && CLAIM_BOUND.has(sender.sender.status)),
+    rateLimit: (action) =>
+      limitTokenRoute({ routeClass: action === "refresh" ? "sms_number_refresh" : "sms_number_submit", token: studio.id, headers: requestHeaders }),
     actor: { role: practitioner.role, userId: practitioner.user_id, studioId: studio.id, studioName: studio.name },
     env: process.env,
     provider: kind === "live" ? twilioProvisioningProvider : kind === "fake" ? fakeSmsProvisioningProvider() : null,
@@ -100,14 +115,17 @@ async function checkCampaignAfterSetup(studioId: string): Promise<void> {
 export async function searchSenderNumbersAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
   const ctx = await context();
   if (!("actor" in ctx)) return ctx;
-  const out = await pickerSearch(ctx, { country: text(form, "country"), areaCode: text(form, "areaCode").trim() || null });
+  const page = Number(text(form, "page") || "0");
+  const out = await pickerSearch(ctx, { country: text(form, "country"), areaCode: text(form, "areaCode").trim() || null, page });
   if (!out.ok) return { ok: false, message: pickerMessage(out) };
   return {
     ok: true,
-    message: out.candidates.length ? null : "No numbers are available for that area code. Try another.",
+    message: out.candidates.length ? null : "No numbers are available right now. Try again in a few minutes.",
     candidates: out.candidates.map((c) => ({ phoneNumber: c.phoneNumber, formatted: c.formatted, locality: c.locality, region: c.region })),
-    country: text(form, "country").trim().toUpperCase(),
+    country: ctx.confirmedCountry ?? undefined,
     areaCode: text(form, "areaCode").trim() || null,
+    page,
+    hasMore: out.hasMore,
   };
 }
 
@@ -123,6 +141,10 @@ export async function selectSenderNumberAction(_prev: PickerActionState, form: F
     consent: consent(form),
     identity: identity(form),
   });
+  if (!out.ok && out.result === "refused" && out.reason === "number_taken") {
+    revalidatePath("/settings/integrations/text-messaging");
+    return { ok: false, message: pickerMessage(out), taken: text(form, "phoneNumber") };
+  }
   if (out.ok) await checkCampaignAfterSetup(ctx.actor.studioId);
   revalidatePath("/settings/integrations/text-messaging");
   return { ok: out.ok, message: pickerMessage(out, await textingNow(out, ctx.actor.studioId)) };

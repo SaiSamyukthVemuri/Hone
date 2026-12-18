@@ -11,9 +11,10 @@ import {
 import { adoptExistingStudioSmsSender, type AdoptionOutcome } from "./adoption";
 import { SMS_STATUS_CALLBACK_PATH } from "./delivery-ledger";
 import { normalizePhoneForSms } from "./phone";
-import { PICKER_CONSENT_VERSION, PICKER_CONSENT_WORDING } from "./sender-picker-copy";
+import { pickerConsentFor } from "./sender-picker-copy";
 import type { OwnerConsentRecorder } from "./owner-consent";
-import { TOLL_FREE_E164, type SenderNumberType, type SmsProvisioningProvider } from "./provider/types";
+import { SEARCH_LIMITS, TOLL_FREE_E164, type AvailableNumberCandidate, type SenderNumberType, type SmsProvisioningProvider } from "./provider/types";
+import type { RateLimitResult } from "@/lib/rate-limit/public";
 
 
 export const SENDER_PICKER_COUNTRIES = ["US", "CA"] as const;
@@ -34,7 +35,14 @@ export type PickerContext = {
   store: ProvisioningStore;
   consents: OwnerConsentRecorder;
   testVerifications: TestVerificationStore;
+  confirmedCountry: SenderPickerCountry | null;
+  holdsClaim: boolean;
+  rateLimit: (action: PickerRateLimitedAction) => Promise<RateLimitResult>;
 };
+
+export type PickerRateLimitedAction = "refresh" | "submit";
+
+export const PICKER_PAGE_SIZE = 5;
 
 export { PICKER_CONSENT_VERSION, PICKER_CONSENT_WORDING } from "./sender-picker-copy";
 export type PickerConsent = { testText: boolean; clientsOptIn: boolean };
@@ -49,9 +57,15 @@ export type PickerRefusal =
   | "identity_not_confirmed"
   | "not_available"
   | "webhook_base_missing"
-  | "invalid_input";
+  | "invalid_input"
+  | "country_not_confirmed"
+  | "rate_limited"
+  | "number_taken";
 
-export type PickerSearchResult = SearchOutcome | { ok: false; reason: PickerRefusal };
+export type PickerSearchResult =
+  | { ok: true; candidates: AvailableNumberCandidate[]; hasMore: boolean }
+  | Exclude<SearchOutcome, { ok: true }>
+  | { ok: false; reason: PickerRefusal };
 export type PickerSelectResult = ProvisionOutcome | { ok: false; result: "refused"; reason: PickerRefusal };
 export type PickerConnectResult = AdoptionOutcome | { ok: false; result: "refused"; reason: PickerRefusal };
 
@@ -99,7 +113,7 @@ async function preClaimGate(
   ctx: PickerContext,
   consent: PickerConsent | undefined,
   action: "select" | "connect",
-  test: { destination: string; verificationId: string },
+  test: { destination: string; verificationId: string } | null,
   identity: PickerIdentity | undefined,
 ): Promise<PickerRefusal | null> {
   if (!consent || consent.testText !== true || consent.clientsOptIn !== true) return "consent_required";
@@ -107,20 +121,23 @@ async function preClaimGate(
   const contact = parseHelpContact(identity?.helpContact ?? "");
   if (!name.ok || !contact.ok) return "identity_invalid";
   if (identity?.confirmed !== true) return "identity_not_confirmed";
-  const proved = await consumeOwnerTestVerification({
-    store: ctx.testVerifications,
-    env: ctx.env,
-    studioId: ctx.actor.studioId,
-    ownerUserId: ctx.actor.userId,
-    verificationId: test.verificationId,
-    phone: test.destination,
-  });
-  if (!proved.ok) return "test_number_not_verified";
+  if (test) {
+    const proved = await consumeOwnerTestVerification({
+      store: ctx.testVerifications,
+      env: ctx.env,
+      studioId: ctx.actor.studioId,
+      ownerUserId: ctx.actor.userId,
+      verificationId: test.verificationId,
+      phone: test.destination,
+    });
+    if (!proved.ok) return "test_number_not_verified";
+  }
+  const shown = pickerConsentFor(test === null);
   const written = await ctx.consents.record({
     studioId: ctx.actor.studioId,
     ownerUserId: ctx.actor.userId,
-    version: PICKER_CONSENT_VERSION,
-    text: { testText: PICKER_CONSENT_WORDING.testText, clientsOptIn: PICKER_CONSENT_WORDING.clientsOptIn },
+    version: shown.version,
+    text: { testText: shown.wording.testText, clientsOptIn: shown.wording.clientsOptIn },
     acceptedTestText: consent.testText,
     acceptedClientsOptIn: consent.clientsOptIn,
     action,
@@ -135,15 +152,51 @@ export function senderNumberTypeFor(country: SenderPickerCountry): SenderNumberT
   return country === "US" ? "toll_free" : "local";
 }
 
+// Security: the country comes from the studio's confirmed jurisdiction; a posted one may only agree with it.
+function confirmedCountry(ctx: PickerContext, posted: string): SenderPickerCountry | "country_not_confirmed" | "invalid_input" {
+  if (!ctx.confirmedCountry) return "country_not_confirmed";
+  const country = posted.trim().toUpperCase();
+  return country === "" || country === ctx.confirmedCountry ? ctx.confirmedCountry : "invalid_input";
+}
+
+export function formatNanp(e164: string): string {
+  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(e164);
+  return m ? `(${m[1]}) ${m[2]}-${m[3]}` : e164;
+}
+
+const MAX_PAGES = Math.floor(SEARCH_LIMITS.max / PICKER_PAGE_SIZE);
+
 export async function pickerSearch(
   ctx: PickerContext,
-  input: { country: string; areaCode: string | null },
+  input: { country: string; areaCode: string | null; page?: number },
 ): Promise<PickerSearchResult> {
   const refused = gate(ctx);
   if (refused) return { ok: false, reason: refused };
-  const country = input.country.trim().toUpperCase();
-  if (!isCountry(country)) return { ok: false, reason: "invalid_input" };
-  return searchAvailableSenderNumbers({ provider: ctx.provider!, country, areaCode: input.areaCode, numberType: senderNumberTypeFor(country) });
+  const country = confirmedCountry(ctx, input.country);
+  if (country === "country_not_confirmed" || country === "invalid_input") return { ok: false, reason: country };
+  const numberType = senderNumberTypeFor(country);
+  const page = input.page ?? 0;
+  if (!Number.isInteger(page) || page < 0 || page >= MAX_PAGES) return { ok: false, reason: "invalid_input" };
+  // Constraint: US numbers are the lowest-cost standard toll-free numbers; no area-code, vanity or premium search.
+  if (numberType === "toll_free" && input.areaCode) return { ok: false, reason: "invalid_input" };
+  if (!(await ctx.rateLimit("refresh")).allowed) return { ok: false, reason: "rate_limited" };
+  const limit = PICKER_PAGE_SIZE * (page + 1);
+  const found = await searchAvailableSenderNumbers({
+    provider: ctx.provider!,
+    country,
+    areaCode: numberType === "toll_free" ? null : input.areaCode,
+    numberType,
+    limit: Math.max(limit, SEARCH_LIMITS.min),
+  });
+  if (!found.ok) return found;
+  const candidates = found.candidates.slice(page * PICKER_PAGE_SIZE, limit).map((c) => ({ ...c, formatted: formatNanp(c.phoneNumber) }));
+  return { ok: true, candidates, hasMore: page + 1 < MAX_PAGES && found.candidates.length >= limit };
+}
+
+async function numberStillAvailable(ctx: PickerContext, country: SenderPickerCountry, phoneNumber: string): Promise<boolean> {
+  if (ctx.holdsClaim) return true;
+  const check = await ctx.provider!.isNumberAvailable({ country, phoneNumber });
+  return !check.ok || check.available;
 }
 
 export async function pickerSelect(
@@ -154,16 +207,27 @@ export async function pickerSelect(
   if (refused) return { ok: false, result: "refused", reason: refused };
   const urls = pickerWebhookUrls(ctx.env);
   if (!urls) return { ok: false, result: "refused", reason: "webhook_base_missing" };
-  const country = input.country.trim().toUpperCase();
-  const testDestination = normalizePhoneForSms(input.testDestination);
-  if (!isCountry(country) || !testDestination) return { ok: false, result: "refused", reason: "invalid_input" };
+  const country = confirmedCountry(ctx, input.country);
+  if (country === "country_not_confirmed" || country === "invalid_input") return { ok: false, result: "refused", reason: country };
   const chosen = normalizePhoneForSms(input.phoneNumber);
   if (!chosen || (senderNumberTypeFor(country) === "toll_free") !== TOLL_FREE_E164.test(chosen)) {
     return { ok: false, result: "refused", reason: "invalid_input" };
   }
-  const noConsent = await preClaimGate(ctx, input.consent, "select", { destination: testDestination, verificationId: input.testVerificationId }, input.identity);
+  if (TOLL_FREE_E164.test(chosen) && input.areaCode) return { ok: false, result: "refused", reason: "invalid_input" };
+  if (!(await ctx.rateLimit("submit")).allowed) return { ok: false, result: "refused", reason: "rate_limited" };
+  const tollFree = TOLL_FREE_E164.test(chosen);
+  const testDestination = tollFree ? null : normalizePhoneForSms(input.testDestination);
+  if (!tollFree && !testDestination) return { ok: false, result: "refused", reason: "invalid_input" };
+  const noConsent = await preClaimGate(
+    ctx,
+    input.consent,
+    "select",
+    testDestination ? { destination: testDestination, verificationId: input.testVerificationId } : null,
+    input.identity,
+  );
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
-  return provisionStudioSmsSender({
+  if (!(await numberStillAvailable(ctx, country, chosen))) return { ok: false, result: "refused", reason: "number_taken" };
+  const outcome = await provisionStudioSmsSender({
     store: ctx.store,
     provider: ctx.provider!,
     studioId: ctx.actor.studioId,
@@ -173,10 +237,12 @@ export async function pickerSelect(
     phoneNumber: input.phoneNumber,
     inboundWebhookUrl: urls.inbound,
     statusCallbackUrl: urls.status,
-    testDestination,
+    testDestination: testDestination ?? "",
     serviceLabel: `Hone studio ${ctx.actor.studioId}`,
     testBody: pickerTestBody(ctx.actor.studioName),
   });
+  if (outcome.result === "failed" && outcome.claimReleased) return { ok: false, result: "refused", reason: "number_taken" };
+  return outcome;
 }
 
 export async function pickerConnect(
@@ -187,14 +253,30 @@ export async function pickerConnect(
   if (refused) return { ok: false, result: "refused", reason: refused };
   const urls = pickerWebhookUrls(ctx.env);
   if (!urls) return { ok: false, result: "refused", reason: "webhook_base_missing" };
-  const country = input.country.trim().toUpperCase();
+  const resolved = confirmedCountry(ctx, input.country);
+  if (resolved === "country_not_confirmed") return { ok: false, result: "refused", reason: resolved };
+  const country = resolved === "invalid_input" ? "" : resolved;
   const phoneNumber = normalizePhoneForSms(input.phoneNumber);
-  const testDestination = normalizePhoneForSms(input.testDestination);
+  const tollFree = phoneNumber !== null && TOLL_FREE_E164.test(phoneNumber);
+  const testDestination = tollFree ? null : normalizePhoneForSms(input.testDestination);
   const service = input.messagingServiceSid.trim();
-  if (!isCountry(country) || !phoneNumber || !testDestination || !MESSAGING_SERVICE_SID.test(service)) {
+  if (
+    !isCountry(country) ||
+    !phoneNumber ||
+    (senderNumberTypeFor(country) === "toll_free") !== tollFree ||
+    (!tollFree && !testDestination) ||
+    !MESSAGING_SERVICE_SID.test(service)
+  ) {
     return { ok: false, result: "refused", reason: "invalid_input" };
   }
-  const noConsent = await preClaimGate(ctx, input.consent, "connect", { destination: testDestination, verificationId: input.testVerificationId }, input.identity);
+  if (!(await ctx.rateLimit("submit")).allowed) return { ok: false, result: "refused", reason: "rate_limited" };
+  const noConsent = await preClaimGate(
+    ctx,
+    input.consent,
+    "connect",
+    testDestination ? { destination: testDestination, verificationId: input.testVerificationId } : null,
+    input.identity,
+  );
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
   return adoptExistingStudioSmsSender({
     store: ctx.store,
@@ -206,7 +288,7 @@ export async function pickerConnect(
     messagingServiceSid: service,
     requiredInboundWebhookUrl: urls.inbound,
     requiredStatusCallbackUrl: urls.status,
-    testDestination,
+    testDestination: testDestination ?? "",
     testBody: pickerTestBody(ctx.actor.studioName),
   });
 }

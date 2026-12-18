@@ -109,7 +109,24 @@ export interface ProvisioningStore {
     leaseGeneration: number;
     phoneNumber: string;
   }): Promise<boolean>;
+
+  releaseUnpurchased(input: {
+    studioId: string;
+    actorUserId: string;
+    senderId: string;
+    claimKey: string;
+    leaseGeneration: number;
+  }): Promise<ReleaseResult>;
 }
+
+export type ReleaseResult =
+  | "released"
+  | "sender_changed"
+  | "not_releasable"
+  | "no_live_sender"
+  | "not_a_member"
+  | "not_owner"
+  | "invalid_input";
 
 
 export const AUTHORIZATION_REFUSALS = [
@@ -194,6 +211,7 @@ export type ProvisionOutcome =
       parkResult: FailResult;
       identifiersRecorded: boolean;
       identifierResult: FinalizeResult | null;
+      claimReleased?: true;
     };
 
 export type ProvisionInput = {
@@ -316,6 +334,23 @@ export async function provisionStudioSmsSender(
 
   const wrote = (result: string): result is "lease_lost" => result === "lease_lost";
 
+  // Constraint: 0226 releases only a claim the provider shows owns nothing, so look under the key before parking it.
+  const releaseTakenNumber = async (): Promise<ProvisionOutcome> => {
+    const owned = await provider.lookupResourcesByClaim(claimKey);
+    if (!owned.ok && owned.code === "lease_lost") return displaced();
+    const ownsNothing = owned.ok && owned.found.phoneNumberSid === null && owned.found.messagingServiceSid === null;
+    const failed = await failWith("number_no_longer_available", false, !ownsNothing);
+    if (!ownsNothing || failed.result !== "failed" || failed.parkResult !== "failed") return failed;
+    const released = await input.store.releaseUnpurchased({
+      studioId: input.studioId,
+      actorUserId: input.actorUserId,
+      senderId,
+      claimKey,
+      leaseGeneration,
+    });
+    return released === "released" ? { ...failed, claimReleased: true } : failed;
+  };
+
   const existing = await provider.lookupResourcesByClaim(claimKey);
   if (!existing.ok) {
     if (existing.code === "lease_lost") return displaced();
@@ -346,6 +381,7 @@ export async function provisionStudioSmsSender(
     });
     if (!purchase.ok) {
       if (purchase.code === "lease_lost") return displaced();
+      if (purchase.code === "number_no_longer_available") return releaseTakenNumber();
       const ambiguous =
         purchase.code === "provider_timeout" ||
         purchase.code === "provider_network";
