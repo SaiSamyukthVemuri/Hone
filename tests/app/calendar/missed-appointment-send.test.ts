@@ -138,11 +138,11 @@ describe("the missed-appointment email names the appointment", () => {
 describe("the missed-appointment email and the studio's location", () => {
   it("loads the studio address and who may see it, and hands both to the email", async () => {
     const admin = adminWith(row({ studio: { id: STUDIO, name: "Sample Studio", slug: "sample-studio", send_no_show_followup: true, address: "12 Sample Lane", address_visibility: "both" } }));
-    const send = vi.fn(async () => ({ ok: true }));
+    const send = vi.fn<(p: { studio: unknown }) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
     await sendMissedAppointmentEmailOnMark(admin as never, APPT, STUDIO, { env: ON, send: send as never, record: vi.fn() as never, origin: "https://app.example" });
-    const embed = String(admin.query.select.mock.calls[0]![0]).match(/studio:studios\(([^)]*)\)/)![1]!.split(",").map((c) => c.trim());
+    const embed = String((admin.query.select.mock.calls[0] as unknown[])[0]).match(/studio:studios\(([^)]*)\)/)![1]!.split(",").map((c) => c.trim());
     expect(embed).toEqual(expect.arrayContaining(["address", "address_visibility"]));
-    expect((send.mock.calls[0] as unknown as [{ studio: unknown }])[0].studio).toMatchObject({ address: "12 Sample Lane", address_visibility: "both" });
+    expect(send.mock.calls[0]![0].studio).toMatchObject({ address: "12 Sample Lane", address_visibility: "both" });
   });
 });
 
