@@ -17,7 +17,7 @@ const seatWord = (n: number) => `${n} receptionist ${n === 1 ? "seat" : "seats"}
 export async function setStudioFrontDeskFromStudioPage(formData: FormData): Promise<StudioFrontDeskResult> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user || !user.email || !isAdmin(user.email)) return { ok: false, message: "Not authorized." };
+  if (!user || !user.email || !isAdmin(user)) return { ok: false, message: "Not authorized." };
   const actor = { userId: user.id, email: user.email };
 
   const idRaw = formData.get("studioId");

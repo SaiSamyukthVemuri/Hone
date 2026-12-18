@@ -19,7 +19,7 @@ type Actor = { userId: string; email: string };
 async function authorize(): Promise<{ actor: Actor } | { refusal: FrontDeskActionResult }> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user || !user.email || !isAdmin(user.email)) return { refusal: { ok: false, message: "Not authorized." } };
+  if (!user || !user.email || !isAdmin(user)) return { refusal: { ok: false, message: "Not authorized." } };
   return { actor: { userId: user.id, email: user.email } };
 }
 
