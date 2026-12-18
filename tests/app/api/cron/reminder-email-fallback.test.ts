@@ -43,6 +43,8 @@ const h = vi.hoisted(() => {
     dispatchDenied: false,
     prefs: [] as Array<{ reminder: string; enabled: boolean }>,
     prefsReads: 0,
+    handoverReads: 0,
+    forceQuietWait: false,
     freshClient,
   };
   const APPT = {
@@ -88,6 +90,26 @@ const h = vi.hoisted(() => {
     let orClause = "";
     let limitN = 1000;
     const hasIs = (col: string) => filters.some(([op, c]) => op === "is" && c === col);
+    const realRowPasses = () =>
+      filters.every(([op, c, v]) => {
+        if (c.startsWith("client.") && v === null && (op === "is" || op === "not")) {
+          const present = (state.client as Record<string, unknown>)[c.slice(7)] != null;
+          return op === "is" ? !present : present;
+        }
+        if (c !== "starts_at" || typeof v !== "string") return true;
+        const at = Date.parse(APPT.starts_at);
+        const bound = Date.parse(v);
+        return op === "gte" ? at >= bound : op === "lte" ? at <= bound : op === "gt" ? at > bound : op === "lt" ? at < bound : true;
+      });
+    const rowFor = (r: { id: string; starts_at: string; archived: boolean; real: boolean }, cl: Record<string, unknown> | undefined) => ({
+      ...APPT,
+      id: r.id,
+      starts_at: r.starts_at,
+      sms_reminder_24h_fallback_due_at: state.due24,
+      sms_reminder_24h_fallback_starts_at: r.real ? state.due24For : state.due24 ? r.starts_at : null,
+      sms_reminder_24h_sent_at: state.smsSentAt.has(r.id) ? "2026-10-08T17:00:00.000Z" : null,
+      ...(cl ? { client: r.real ? cl : { ...cl, archived_at: r.archived ? "2026-01-01T00:00:00Z" : null } } : {}),
+    });
     const answer = () => {
       if (table === "studios") return { data: [{ id: "synthetic-studio", timezone: "America/Vancouver" }], error: null };
       if (table === "client_reminder_preferences") {
@@ -102,31 +124,26 @@ const h = vi.hoisted(() => {
       const filtersArchived = filters.some(([op, c, v]) => op === "is" && c === "client.archived_at" && v === null);
       const rows: Array<{ id: string; starts_at: string; archived: boolean; real: boolean }> = [];
       const fallbackRead = filters.some(([op, c]) => op === "not" && c === "sms_reminder_24h_fallback_due_at");
+      const handoverRead = filters.some(([op, c]) => op === "eq" && c === "sms_reminder_24h_send_attempts");
+      if (handoverRead) {
+        if (state.emailSent.has(APPT.id) || state.smsSentAt.has(APPT.id) || !realRowPasses()) return { data: [], error: null };
+        state.handoverReads += 1;
+        return { data: [rowFor({ id: APPT.id, starts_at: APPT.starts_at, archived: false, real: true }, embeddedClient(select))], error: null };
+      }
       if (wants === "email24") {
         for (const c of state.crowd) if (fallbackRead || !c.fallbackOnly) rows.push({ ...c, real: false });
       }
       if (fallbackRead && (!state.due24 || state.emailSent.has(APPT.id))) return { data: [], error: null };
       const already = wants === "email24" ? state.emailSent.has(APPT.id) : state.smsSentAt.has(APPT.id);
-      if (!already) rows.push({ id: APPT.id, starts_at: START, archived: !!state.client.archived_at, real: true });
-      let out = rows.filter((r) => !(filtersArchived && r.archived));
+      if (!already) rows.push({ id: APPT.id, starts_at: APPT.starts_at, archived: !!state.client.archived_at, real: true });
+      let out = rows.filter((r) => !(filtersArchived && r.archived) && (!r.real || realRowPasses()));
       out.sort((x, y) => (x.starts_at === y.starts_at ? x.id.localeCompare(y.id) : x.starts_at.localeCompare(y.starts_at)));
       const m = /starts_at\.gt\.\"([^\"]+)\",and\(starts_at\.eq\.\"[^\"]+\",id\.gt\.\"([^\"]+)\"\)/.exec(orClause);
       if (m) out = out.filter((r) => r.starts_at > m[1]! || (r.starts_at === m[1] && r.id > m[2]!));
       out = out.slice(0, limitN);
       if (out.length) state.discovered = true;
       const cl = embeddedClient(select);
-      return {
-        data: out.map((r) => ({
-          ...APPT,
-          id: r.id,
-          starts_at: r.starts_at,
-          sms_reminder_24h_fallback_due_at: state.due24,
-          sms_reminder_24h_fallback_starts_at: r.real ? state.due24For : state.due24 ? r.starts_at : null,
-          sms_reminder_24h_sent_at: state.smsSentAt.has(r.id) ? "2026-10-08T17:00:00.000Z" : null,
-          ...(cl ? { client: r.real ? cl : { ...cl, archived_at: r.archived ? "2026-01-01T00:00:00Z" : null } } : {}),
-        })),
-        error: null,
-      };
+      return { data: out.map((r) => rowFor(r, cl)), error: null };
     };
     const b: Record<string, unknown> = {};
     b.select = (s: string) => {
@@ -192,7 +209,7 @@ const h = vi.hoisted(() => {
       state.rpcs.push(fn);
       if (fn === "claim_reminder_sms_send") {
         APPT.sms_reminder_24h_send_attempts += 1;
-        return Promise.resolve({ data: [{ result: "claimed", starts_at: START }], error: null });
+        return Promise.resolve({ data: [{ result: "claimed", starts_at: APPT.starts_at }], error: null });
       }
       // Constraint: once HON-93 and the 0410 ledger reach the send path, a text needs an approved sender and ledger consent.
       if (fn === "resolve_approved_studio_sms_sender") {
@@ -207,10 +224,10 @@ const h = vi.hoisted(() => {
       }
       if (fn === "mark_reminder_email_fallback_due") {
         state.markArgs.push(args);
-        const fresh = state.due24For !== START;
+        const fresh = args?.p_starts_at === APPT.starts_at && state.due24For !== APPT.starts_at;
         if (fresh) {
           state.due24 = new Date().toISOString();
-          state.due24For = START;
+          state.due24For = APPT.starts_at;
         }
         return Promise.resolve({ data: fresh, error: null });
       }
@@ -222,7 +239,7 @@ const h = vi.hoisted(() => {
       return Promise.resolve({ data: null, error: null });
     },
   };
-  return { state, admin, APPT };
+  return { state, admin, APPT, START };
 });
 vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>();
@@ -236,7 +253,9 @@ vi.mock("@/lib/sms/reminder-quiet-hours", async (importOriginal) => {
   return {
     ...actual,
     decideReminderSend: (...args: Parameters<typeof actual.decideReminderSend>) =>
-      h.state.forceQuietSkip ? { action: "skip" as const, reason: "no_allowed_time_left" as const, log: false, plan: null } : actual.decideReminderSend(...args),
+      h.state.forceQuietSkip ? { action: "skip" as const, reason: "no_allowed_time_left" as const, log: false, plan: null }
+        : h.state.forceQuietWait ? { action: "wait" as const, plan: actual.planReminderSend(args[0], args[1], args[2])! }
+          : actual.decideReminderSend(...args),
     reminderDispatchAllowed: (...args: Parameters<typeof actual.reminderDispatchAllowed>) => {
       if (h.state.windowClosesAtDispatch) {
         h.state.forceQuietSkip = true;
@@ -318,6 +337,9 @@ beforeEach(() => {
   s.dispatchDenied = false;
   s.prefs = [];
   s.prefsReads = 0;
+  s.handoverReads = 0;
+  s.forceQuietWait = false;
+  h.APPT.starts_at = h.START;
   h.APPT.sms_reminder_24h_send_attempts = 0;
   h.APPT.studio.reminder_24h_email_fallback = true;
   fetchMock = vi.fn(() =>
@@ -536,6 +558,49 @@ describe("Codex finding: a text after the fallback email already went", () => {
     h.state.client.sms_consent_at = "2026-10-08T17:10:00.000Z";
     await run();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Codex finding: a text opt-out after the email window closed", () => {
+  const closedWindow = () => {
+    h.APPT.starts_at = "2026-10-09T14:00:00.000Z";
+    vi.setSystemTime(new Date("2026-10-08T15:30:00.000Z"));
+  };
+
+  it("a client who opts out of texts after the held email's window closed gets the email instead", async () => {
+    closedWindow();
+    h.state.client.sms_opted_out_at = "2026-10-08T15:15:00.000Z";
+    await run();
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.due24).not.toBeNull();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+
+  it("control: a client who still takes texts gets the text and no email", async () => {
+    closedWindow();
+    await run();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(h.state.due24).toBeNull();
+    expect(h.state.emailSends).toEqual([]);
+  });
+
+  it("control: a client who still takes texts, waiting on quiet hours, gets no email", async () => {
+    closedWindow();
+    h.state.forceQuietWait = true;
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.due24).toBeNull();
+    expect(h.state.emailSends).toEqual([]);
+  });
+
+  it("control: a client who opted out of texts and turned email reminders off gets nothing", async () => {
+    closedWindow();
+    h.state.client.sms_opted_out_at = "2026-10-08T15:15:00.000Z";
+    h.state.prefs = [{ reminder: "email_24h", enabled: false }];
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual([]);
   });
 });
 
