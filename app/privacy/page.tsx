@@ -586,7 +586,27 @@ export default function PrivacyPolicyPage() {
         appointment and waitlist texts alike; it does not delete the record,
         and it does not give consent you did not give. Because the record
         exists, we never send a verification code by text to a phone that has
-        ever replied STOP, even after a START; you can use email instead.
+        ever replied STOP, even after a START; you can use email instead. A
+        studio&rsquo;s waitlist texts also stay off where you chose email only
+        for its waitlist; see <strong>Choosing texts or email for a waitlist</strong>{" "}
+        below.
+      </P>
+      <P>
+        <strong>Choosing texts or email for a waitlist.</strong> A
+        studio&rsquo;s waitlist emails may include a link to choose how that
+        studio reaches you about its waitlist: by text, or by email only. To
+        choose texts, you enter a code we text to the number on your waitlist
+        entry. We send a code only when you ask for one on that page, and never
+        to a phone that has ever replied STOP, even after a START: texting
+        START to the studio&rsquo;s number turns its texts back on by itself, a
+        code never does, and email only is always available. If you choose
+        email only, that studio sends its waitlist messages, including any
+        offer of an appointment, by email and not by text. Either way we keep a
+        record of your choice: a keyed fingerprint of your number (never the
+        number itself), the exact wording shown, the time, and the studio. Each
+        code request is recorded with the same fingerprint, so we can limit
+        how often codes are sent. These records are deleted with your waitlist
+        entry. They never change an opt-out or appointment texts.
       </P>
       <P>
         We keep this record for as long as Hone sends text messages and do not
