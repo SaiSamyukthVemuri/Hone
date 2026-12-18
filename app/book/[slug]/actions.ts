@@ -44,7 +44,7 @@ import {
   isWithinPublicBookingHorizon,
   maxPublicBookingHorizonDays,
 } from "@/lib/booking/horizon";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { ensureIntakeForClient, stampIntakeLinkEmailed } from "@/lib/intake/queries";
 import {
   buildTreatmentTimeLine,
   getTreatmentTimeContextForEmail,
@@ -1052,6 +1052,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const rescheduleUrl = `${appOrigin}/reschedule/${appointmentToken}`;
   const manageUrl = `${appOrigin}/manage/${appointmentToken}`;
 
+  const fallback = studio.confirmation_email_fallback === true;
   const intake = await postCommit<{ id: string; url: string } | null>(
     "public_booking_intake_threw",
     null,
@@ -1060,6 +1061,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         studioId: studio.id,
         clientId,
         appOrigin,
+        emailed: !fallback,
       }),
   );
 
@@ -1105,6 +1107,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
       await postCommit("public_booking_email_attempt_write_threw", undefined, () =>
         recordEmailAttempt(admin, createdId, "confirmation", result.ok),
       );
+      if (result.ok && fallback && intake) {
+        await postCommit("public_booking_intake_emailed_stamp_threw", undefined, () => stampIntakeLinkEmailed(admin, intake.id));
+      }
       if (!result.ok) {
         await postCommit("public_booking_email_failure_log_threw", undefined, () =>
           logEmailFailure({
@@ -1136,7 +1141,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
       manageUrl,
     }),
   );
-  await deliverConfirmation({ fallback: studio.confirmation_email_fallback === true, sendEmail, sendSms });
+  await deliverConfirmation({ fallback, sendEmail, sendSms });
   if (
     assignedPractitioner?.email &&
     studio.notify_practitioner_on_new_booking !== false

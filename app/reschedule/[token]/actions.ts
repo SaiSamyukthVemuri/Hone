@@ -65,7 +65,7 @@ const PRACTITIONER_UNAVAILABLE_ERROR =
   "This appointment can't be changed online right now. Please contact the studio and they'll help you reschedule.";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { deliverConfirmation } from "@/lib/messages/channel-mode";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { ensureIntakeForClient, stampIntakeLinkEmailed } from "@/lib/intake/queries";
 import {
   buildTreatmentTimeLine,
   getTreatmentTimeContextForEmail,
@@ -780,7 +780,8 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       )
     : null;
 
-  const intake = await attempt<{ url: string } | null>(
+  const fallback = studioRow.confirmation_email_fallback === true;
+  const intake = await attempt<{ id: string; url: string } | null>(
     "public_reschedule_intake_failed",
     null,
     async () =>
@@ -788,7 +789,8 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
         studioId: asserted.original.studio_id,
         clientId: asserted.original.client_id,
         appOrigin,
-      })) as { url: string } | null,
+        emailed: !fallback,
+      })) as { id: string; url: string } | null,
   );
 
   const treatmentTimeLine = studioRow.show_treatment_time_to_clients
@@ -834,6 +836,9 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       await attempt("public_reschedule_email_attempt_write_failed", undefined, () =>
         recordEmailAttempt(admin, created.id, "confirmation", result.ok),
       );
+      if (result.ok && fallback && intake) {
+        await attempt("public_reschedule_intake_emailed_stamp_failed", undefined, () => stampIntakeLinkEmailed(admin, intake.id));
+      }
       if (!result.ok) {
         logEmailFailure({
           appointmentId: created.id,
@@ -863,7 +868,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       manageUrl,
     }),
   );
-  await deliverConfirmation({ fallback: studioRow.confirmation_email_fallback === true, sendEmail, sendSms });
+  await deliverConfirmation({ fallback, sendEmail, sendSms });
 
   const notificationName = notificationClientName(clientRow);
   await attempt("public_reschedule_notification_failed", undefined, () => {

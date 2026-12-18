@@ -30,7 +30,7 @@ import {
 import type { ConfirmationEmailStatus } from "@/lib/booking/confirmation-presentation";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { ensureIntakeForClient, stampIntakeLinkEmailed } from "@/lib/intake/queries";
 import {
   logEmailFailure,
   recordEmailAttempt,
@@ -495,10 +495,11 @@ export async function bookAnotherAppointmentAction(
   const rescheduleUrl = `${appOrigin}/reschedule/${appointmentToken}`;
   const manageUrl = `${appOrigin}/manage/${appointmentToken}`;
 
+  const fallback = studio.confirmation_email_fallback === true;
   const intake = await postCommit<{ id: string; url: string } | null>(
     "portal_rebook_intake_threw",
     null,
-    () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin }),
+    () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin, emailed: !fallback }),
   );
 
   let confirmationEmailStatus = "disabled" as ConfirmationEmailStatus;
@@ -549,6 +550,9 @@ export async function bookAnotherAppointmentAction(
       await postCommit("portal_rebook_email_attempt_write_threw", undefined, () =>
         recordEmailAttempt(admin, createdId, "confirmation", result.ok),
       );
+      if (result.ok && fallback && intake) {
+        await postCommit("portal_rebook_intake_emailed_stamp_threw", undefined, () => stampIntakeLinkEmailed(admin, intake.id));
+      }
       if (!result.ok) {
         await postCommit("portal_rebook_email_failure_log_threw", undefined, () =>
           logEmailFailure({
@@ -580,7 +584,7 @@ export async function bookAnotherAppointmentAction(
       manageUrl,
     }),
   );
-  await deliverConfirmation({ fallback: studio.confirmation_email_fallback === true, sendEmail, sendSms });
+  await deliverConfirmation({ fallback, sendEmail, sendSms });
 
   if (
     assignedPractitioner?.email &&
