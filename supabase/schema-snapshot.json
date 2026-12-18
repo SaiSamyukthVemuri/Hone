@@ -1,14 +1,15 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0560_practitioner_handover.sql",
+    "sha256": "b43c2c56d95d2a0b07389af454d449e22c6465994fa203941255654ccd5116f4"
   },
   "public": {
     "tables": [
       "admin_action_events",
       "appointment_audit",
+      "appointment_handovers",
       "appointment_payments",
       "appointment_policy_acknowledgements",
       "appointment_settlements",
@@ -416,6 +417,7 @@
       "guard_service_practitioner_active",
       "guard_snapshot_append_only",
       "guard_treatment_reading_history_immutable",
+      "hand_over_appointment",
       "handle_new_user",
       "hone_before_user_created",
       "hone_studio_name_is_reserved",

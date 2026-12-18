@@ -31,6 +31,11 @@ import { getClinicalNotesSummary } from "@/lib/clinical-notes/queries";
 import { PinnedNotesReadonly } from "@/components/pinned-notes-readonly";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import { AppointmentLifecycleActions } from "../AppointmentLifecycleActions";
+import { SectionLabel } from "@/components/ui/section-label";
+import { canHandOverAppointment } from "@/lib/appointments/handover";
+import { loadHandoverLog, loadHandoverTeammates, loadPractitionerNames } from "@/lib/appointments/handover-queries";
+import { HandoverForm } from "@/components/appointment/handover-controls";
+import { randomUUID } from "node:crypto";
 import { AppointmentOutcomeRepair } from "../AppointmentOutcomeRepair";
 import { AppointmentNotesEditor } from "../AppointmentNotesEditor";
 import { loadAppointmentRepairStateAction } from "../appointment-repair-actions";
@@ -243,6 +248,24 @@ export default async function AppointmentDetailPage({
       ? await loadAppointmentRepairStateAction(id)
       : null;
 
+  const showHandover =
+    practitioner.active === true
+    && canHandOverAppointment(
+      { id: practitioner.id, role: practitioner.role },
+      { practitionerId: data.practitioner_id ?? null, status: typedStatus },
+    );
+  const [handoverTeammates, handoverLog, practitionerNames] = await Promise.all([
+    showHandover
+      ? loadHandoverTeammates(supabase, studio.id, {
+          practitionerId: data.practitioner_id ?? null,
+          serviceId: data.service_id ?? null,
+        })
+      : Promise.resolve(null),
+    isOwner ? loadHandoverLog(supabase, studio.id, id) : Promise.resolve([]),
+    isOwner ? loadPractitionerNames(supabase, studio.id) : Promise.resolve(new Map<string, string>()),
+  ]);
+  const nameOf = (pid: string | null) => (pid ? practitionerNames.get(pid) ?? "A teammate" : "No one");
+
   let pinnedNotes: Awaited<ReturnType<typeof getPinnedNotesForClient>> = [];
   let tags: ClientTag[] = [];
   let intake: ClientIntakeForm | null = null;
@@ -413,6 +436,37 @@ export default async function AppointmentDetailPage({
             startsAt={data.starts_at}
             endsAt={data.ends_at}
           />
+        </section>
+      )}
+
+      {showHandover && handoverTeammates !== null && (
+        <section data-testid="handover-section" className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
+          <SectionLabel as="h2">Hand over</SectionLabel>
+          <p className="text-xs text-neutral-500">
+            Give this appointment to a teammate who is free at this time. The time stays the same, the owner is notified,
+            and charts already written keep their author.
+          </p>
+          <HandoverForm
+            appointmentId={id}
+            currentPractitionerId={data.practitioner_id ?? null}
+            teammates={handoverTeammates}
+            requestKey={randomUUID()}
+          />
+        </section>
+      )}
+
+      {isOwner && handoverLog.length > 0 && (
+        <section data-testid="handover-log" className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
+          <SectionLabel as="h2">Handovers</SectionLabel>
+          <ul className="flex flex-col gap-1 text-xs">
+            {handoverLog.map((h) => (
+              <li key={h.id} data-testid="handover-log-entry">
+                {nameOf(h.actorPractitionerId)} handed over from {nameOf(h.previousPractitionerId)} to {nameOf(h.newPractitionerId)}
+                {" · "}
+                <FormattedDateTime iso={h.createdAt} />
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 

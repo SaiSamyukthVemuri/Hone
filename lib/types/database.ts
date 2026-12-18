@@ -996,7 +996,8 @@ export type PractitionerNotificationEventType =
   | "card_added"
   | "card_replaced"
   | "waitlist_offer_declined"
-  | "waitlist_withdrawal_requested";
+  | "waitlist_withdrawal_requested"
+  | "appointment_handed_over";
 
 export type PractitionerNotification = {
   id: string;
