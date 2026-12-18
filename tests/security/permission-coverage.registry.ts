@@ -68,6 +68,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     fetchLastServiceForClientAction: "staff",
     sendPostcareEmailAction: "staff+admin",
   },
+  "app/(app)/calendar/handover-actions.ts": {
+    handOverAppointmentAction: "staff",
+  },
   "app/(app)/calendar/appointment-repair-actions.ts": {
     loadAppointmentRepairStateAction: "staff+admin",
     revertAppointmentOutcomeAction: "staff+admin",
@@ -740,6 +743,7 @@ export const RPC_NAMES: readonly string[] = [
   "flag_payment_refund_review",
   "get_studio_payment_settings_display",
   "get_visit_payment_position",
+  "hand_over_appointment",
   "has_studio_permission",
   "import_legacy_waitlist_entry",
   "inspect_appointment_email_operation",
@@ -973,6 +977,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   flag_payment_refund_review: "--sD",
   get_studio_payment_settings_display: "-usD",
   get_visit_payment_position: "-u-D",
+  hand_over_appointment: "-u-D",
   has_studio_permission: "-u-D",
   import_legacy_waitlist_entry: "--sD",
   inspect_appointment_email_operation: "ABSENT",

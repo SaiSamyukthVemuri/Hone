@@ -1094,6 +1094,8 @@ describe("0171 — the financial census is complete", () => {
         // 0325 owner follow-up (appointment_id, ON DELETE RESTRICT, set only when a follow-up is closed as
         // booked). Ids and dates only, no amount, no payment reference, no client text; evidence of the link, not payment state.
         "waitlist_followups",
+        // 0560 (HON-48): the handover log (ids and a time, no amount) is evidence and stays on the ORIGINAL appointment.
+        "appointment_handovers",
         // APPOINTMENT-BOUND MONEY THAT THIS GATE STRUCTURALLY CANNOT MEET
         // (PAY-SETTLE / 0187):
         "appointment_settlements", //      see the justification below

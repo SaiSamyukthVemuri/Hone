@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildCensus, stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, grantedRoles, normalizeSql, revokedRoles } from "./helpers/grant-posture";
-import { countVersion, fileForVersion } from "./helpers/migration-state";
+import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0560")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0560_practitioner_handover.down.sql", "utf8");
@@ -22,6 +22,10 @@ function liveBody(name: string): string {
 }
 
 describe("0560 practitioner handover", () => {
+  it("is the repository maximum while nothing sits above it", () => {
+    expect(isRepoMax("0560")).toBe(true);
+  });
+
   it("is one file that opens its own transaction and arms lock_timeout inside it, up and down", () => {
     expect(countVersion("0560")).toBe(1);
     for (const f of [UP, DOWN]) {

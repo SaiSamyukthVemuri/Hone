@@ -25,6 +25,7 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.dismiss_attention_item/3": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
   "public.ensure_unspecified_machine/1": { cls: "gated", reason: "Refusal shown for a receptionist, gate not proven by this test: the owner gets the same outcome here (see UNPROVEN)." },
   "public.edit_client_pinned_note/5": { cls: "gated", reason: "Refusal shown for a receptionist, gate not proven by this test: the owner gets the same outcome here (see UNPROVEN)." },
+  "public.hand_over_appointment/5": { cls: "gated", reason: "0560 (HON-48): the actor is the caller's own ACTIVE owner or practitioner row in the named studio (auth.uid()), resolved before the appointment is read; a receptionist, a stranger and anon get not_authorized and nothing is written." },
   "public.edit_session_started_at/3": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
   "public.edit_studio_portal_presentation/4": { cls: "gated", reason: "Only an active owner of the target studio can save or publish its portal draft or restore its classic portal." },
   "public.get_appointment_payment_display/2": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
@@ -148,6 +149,7 @@ export const PINS: Record<string, string> = {
   "public.dismiss_attention_item/3": "json-ok-false",
   "public.discard_client_note_draft/5": "false",
   "public.edit_client_pinned_note/5": "false",
+  "public.hand_over_appointment/5": "status:not_authorized",
   "public.edit_session_started_at/3": "error:23514|Session not found or not writable by this practitioner.",
   "public.edit_studio_portal_presentation/4": "error:42501|Owner access required",
   "public.get_appointment_payment_display/2": "error:42501|not authorized",
@@ -281,6 +283,7 @@ export const GLOBAL_REFERENCE: Record<string, string> = {
 
 // Tables with no row on a fresh stack: their zero-read, update and delete checks are vacuous. Kept as small as possible; each needs a reason. Separate from INSERT_UNPROVEN.
 export const NO_ROW: Record<string, string> = {
+  appointment_handovers: "No row here: a handover needs two practitioners and a confirmed appointment. Owner-only RLS is proven with real rows in tests/db/practitioner-handover.db.test.ts (practitioners and another studio's owner read zero rows).",
   studio_tax_settings: "No row on a fresh stack (no studio has tax settings until its owner saves them); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Owner-only reads are proven with real rows in tests/db/studio-taxes.db.test.ts.",
   sale_tax_lines: "No row on a fresh stack (only a taxed visit bill or settlement writes one); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to any client role). Owner-only reads and refused direct writes are proven with real rows in tests/db/sale-tax-0446.db.test.ts.",
   studio_taxes: "No row on a fresh stack (no studio has a named tax until its owner creates one, and Hone seeds none); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Owner-only reads and refused direct writes are proven with real rows in tests/db/studio-taxes-0442.db.test.ts.",

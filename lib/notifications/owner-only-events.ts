@@ -1,4 +1,10 @@
-export const OWNER_ONLY_NOTIFICATION_EVENT_TYPES = ["card_added", "card_replaced", "waitlist_offer_declined", "waitlist_withdrawal_requested"] as const;
+export const OWNER_ONLY_NOTIFICATION_EVENT_TYPES = [
+  "card_added",
+  "card_replaced",
+  "waitlist_offer_declined",
+  "waitlist_withdrawal_requested",
+  "appointment_handed_over",
+] as const;
 
 const EXCLUDE = `(${OWNER_ONLY_NOTIFICATION_EVENT_TYPES.join(",")})`;
 
