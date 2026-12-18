@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: h.state.phoneSuppressed }) }));
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
   type ClientRow = {
@@ -37,6 +37,7 @@ const h = vi.hoisted(() => {
     due24For: null as string | null,
     lostClaims: new Set<string>(),
     forceQuietSkip: false,
+    phoneSuppressed: false,
     prefs: [] as Array<{ reminder: string; enabled: boolean }>,
     prefsReads: 0,
     freshClient,
@@ -297,6 +298,7 @@ beforeEach(() => {
   s.due24For = null;
   s.lostClaims = new Set();
   s.forceQuietSkip = false;
+  s.phoneSuppressed = false;
   s.prefs = [];
   s.prefsReads = 0;
   h.APPT.sms_reminder_24h_send_attempts = 0;
@@ -431,6 +433,36 @@ describe("Codex finding: a text the provider was already asked about", () => {
     h.state.client.sms_opted_out_at = "2026-10-08T16:00:00.000Z";
     await run();
     expect(h.state.emailSends).toEqual([]);
+  });
+});
+
+describe("Codex finding: a later refusal after the provider was already asked", () => {
+  it("a phone-wide STOP found on a retry after an earlier provider attempt releases no email", async () => {
+    h.APPT.sms_reminder_24h_send_attempts = 1;
+    h.state.phoneSuppressed = true;
+    await run();
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.due24).toBeNull();
+    expect(h.state.emailSends).toEqual([]);
+  });
+
+  it("a pre-provider error on a retry after an earlier provider attempt releases no email", async () => {
+    h.APPT.sms_reminder_24h_send_attempts = 1;
+    h.state.client.phone = "+44 7700 900123";
+    await run();
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.due24).toBeNull();
+    expect(h.state.emailSends).toEqual([]);
+  });
+
+  it("control: a phone-wide STOP with no earlier attempt hands over to email", async () => {
+    h.state.phoneSuppressed = true;
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.due24).not.toBeNull();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
   });
 });
 
