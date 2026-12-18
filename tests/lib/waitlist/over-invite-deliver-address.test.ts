@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({
   studio: { id: "s", name: "S", postcare_contact_email: null, owner_email: null } as unknown,
-  deliveries: [] as { recipientEmail: string }[],
+  deliveries: [] as { recipientEmail: string; studio?: unknown }[],
   deliverState: "accepted" as string,
   readerCalls: [] as string[],
   retryDeliver: [] as unknown[],
@@ -10,8 +10,10 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     const q: Record<string, unknown> = {};
-    for (const k of ["from", "select", "eq"]) q[k] = () => q;
-    q.maybeSingle = async () => ({ data: h.studio, error: null });
+    let columns: string[] = [];
+    for (const k of ["from", "eq"]) q[k] = () => q;
+    q.select = (cols: string) => { columns = cols.split(","); return q; };
+    q.maybeSingle = async () => ({ data: h.studio && Object.fromEntries(Object.entries(h.studio as object).filter(([k]) => columns.includes(k))), error: null });
     return q;
   },
 }));
@@ -56,5 +58,12 @@ describe("deliverIssued: where the recipient address comes from", () => {
     h.studio = null;
     expect(await deliverIssued("s", issued("a@b.co"), "e")).toBe("unknown");
     expect(h.deliveries).toEqual([]);
+  });
+});
+describe("deliverIssued: the studio's location reaches the invitation email", () => {
+  it("reads the address and who may see it, and hands both to the email", async () => {
+    h.studio = { id: "s", name: "S", postcare_contact_email: null, owner_email: null, address: "12 Sample Lane", address_visibility: "both" };
+    expect(await deliverIssued("s", issued("a@b.co"), "e")).toBe("accepted");
+    expect(h.deliveries[0]!.studio).toMatchObject({ address: "12 Sample Lane", address_visibility: "both" });
   });
 });
