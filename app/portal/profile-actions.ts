@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { requirePortalSessionForAction } from "@/lib/portal/session";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { parseProfile } from "@/lib/portal/profile";
@@ -30,8 +31,10 @@ export async function saveProfile(revision: string, form: FormData): Promise<{ e
     if (data === "stale") return { error: conflict };
     if (data === "refused") return { error: "Please sign in again." };
     if (data !== "saved") return { error: unavailable };
-    revalidatePath("/portal");
-    revalidatePath(`/clients/${session.clientId}`);
+    after(() => {
+      revalidatePath("/portal");
+      revalidatePath(`/clients/${session.clientId}`);
+    });
     return { error: null, revision: profileRevision(session, edits) };
   } catch {
     return { error: "We couldn’t confirm your update. Reload to check your profile." };
