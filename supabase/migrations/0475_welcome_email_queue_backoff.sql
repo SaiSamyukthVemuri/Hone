@@ -8,6 +8,8 @@
 --   B. orders the untargeted claim by attempts, then created_at, so a never-tried row always goes first;
 --   C. moves a row that reached the ten-attempt ceiling to the terminal status 'exhausted' instead of leaving it
 --      silently unclaimable; a targeted claim (p_studio: the admin resend) ignores the backoff, never the ceiling;
+--      an uncertain send whose recipient changed is held ('unconfirmed') and the claim moves on to the next owed row,
+--      so one held row never ends a drain;
 --   D. adds hone_stuck_email_counts(), a read-only, service-role-only count of exhausted welcomes, welcomes unsent
 --      after an hour and subscription notices overdue by an hour, for the operator alert and monitoring. Counts only.
 -- ORDER: apply this BEFORE the application change ships
@@ -58,6 +60,9 @@ begin
      and first_send_at <= now() - interval '23 hours';
   update public.studio_welcome_emails set status='exhausted', lease=null, lease_until=null, next_attempt_at=null
    where status in ('pending','sending') and attempts >= 10 and (lease_until is null or lease_until < now());
+  -- A held uncertain send leaves the owed set, so the claim moves on to the next row instead of ending the drain.
+  loop
+  token := gen_random_uuid(); recipient := null; owner_name := null; invited := false;
   select * into w from public.studio_welcome_emails
    where (p_studio is null or studio_id=p_studio) and status in ('pending','sending') and attempts < 10
      and (lease_until is null or lease_until < now())
@@ -81,10 +86,11 @@ begin
   if w.payload is not null and (recipient is null or w.payload->>'to' is distinct from recipient) then
     update public.studio_welcome_emails set status='unconfirmed', lease=null, lease_until=null, next_attempt_at=null
      where studio_id=w.studio_id and lease=token;
-    return null;
+    continue;
   end if;
   return jsonb_build_object('studio',w.studio_id,'studio_name',studio_name,'plan',w.plan,'source',w.source,
     'recipient',recipient,'owner_name',owner_name,'invited',invited,'delivery_key',w.delivery_key,'lease',token);
+  end loop;
 end $$;
 revoke all on function public.claim_studio_welcome_email(uuid) from public, anon, authenticated;
 grant execute on function public.claim_studio_welcome_email(uuid) to service_role;
