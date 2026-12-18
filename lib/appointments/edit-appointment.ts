@@ -109,6 +109,12 @@ export function editRefusal(result: string): { code: EditRefusalCode; error: str
       return { code: "conflict", error: "This change overlaps another appointment or blocked time. Choose another start time or a shorter length." };
     case "outside_availability":
       return { code: "outside_availability", error: "This change runs outside the practitioner's working hours." };
+    case "studio_blocked":
+      return { code: "conflict", error: "The studio is closed on that day. Choose another date." };
+    case "studio_closed":
+      return { code: "outside_availability", error: "The studio isn't open on that day." };
+    case "studio_outside_hours":
+      return { code: "outside_availability", error: "This change runs outside the studio's opening hours." };
     case "practitioner_closed":
       return { code: "conflict", error: "The practitioner isn't working on that day. Choose another date." };
     case "no_change":

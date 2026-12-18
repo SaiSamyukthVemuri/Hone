@@ -19,6 +19,7 @@ import {
   type EditRefusalCode,
 } from "@/lib/appointments/edit-appointment";
 import { notesFingerprint } from "@/lib/appointments/notes-fingerprint";
+import { studioWideEditVerdict } from "@/lib/appointments/edit-availability";
 import { editSameDayGate } from "@/lib/appointments/edit-same-day-gate";
 import type { AuthoritativeCustomPricingInput } from "@/lib/billing/session-payment-amount";
 import { clientDisplayName } from "@/lib/clients/identity";
@@ -327,7 +328,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
 
   const { data: appt, error: apptError } = await admin
     .from("appointments")
-    .select("id, client_id, starts_at, practitioner_id")
+    .select("id, client_id, starts_at, duration_minutes, practitioner_id")
     .eq("id", appointmentId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -349,6 +350,25 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
     appOrigin = getRequiredAppOrigin();
   } catch {
     return { ok: false, code: "invalid", error: SAVE_FAILED };
+  }
+
+  const intervalChanged = newStart.getTime() !== new Date(appt.starts_at).getTime() || duration !== appt.duration_minutes;
+  if (studio.practitioner_capacity_enabled !== true && intervalChanged) {
+    let verdict: Awaited<ReturnType<typeof studioWideEditVerdict>>;
+    try {
+      verdict = await studioWideEditVerdict(admin, {
+        studioId: studio.id,
+        timezone: studio.timezone,
+        start: newStart,
+        end: new Date(newStart.getTime() + duration * 60_000),
+        allowOutsideAvailability: override,
+      });
+    } catch (err) {
+      if (!(err instanceof Error) || !err.message.startsWith("availability_read_failed:")) throw err;
+      console.error(JSON.stringify({ event: "edit_appointment_availability_read_failed" }));
+      return { ok: false, code: "invalid", error: SAVE_FAILED };
+    }
+    if (verdict !== "ok") return { ok: false, ...editRefusal(verdict) };
   }
 
   if (editSameDayCheckNeeded(appt.starts_at, newStart.toISOString(), studio.timezone)) {
