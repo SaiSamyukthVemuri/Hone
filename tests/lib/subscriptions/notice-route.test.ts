@@ -24,7 +24,7 @@ vi.mock("@/lib/email/client", () => ({
   getResendTransport: () => ({ emails: { send } }),
 }));
 
-const owner = "owner@example.test";
+const owner = "delivered+owner@resend.dev";
 const request = () =>
   new Request("http://localhost/api/cron/subscription-emails", {
     headers: { authorization: "Bearer sandbox-cron" },

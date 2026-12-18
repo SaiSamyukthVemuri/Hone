@@ -8,7 +8,7 @@ import {
   noticeBillingUrl,
   type Notice,
 } from "@/lib/subscriptions/notice-email";
-import { billingRuntimeEnabled } from "@/lib/subscriptions/plans";
+import { billingRuntimeEnabled, subscriptionNoticesToOwners, subscriptionTestInboxAllowed } from "@/lib/subscriptions/plans";
 import { drainPaidSignupAlertWith } from "@/lib/subscriptions/paid-studio-alert-server";
 import { drainStudioWelcomes, studioWelcomeDeps } from "@/lib/email/send-studio-welcome";
 
@@ -32,8 +32,9 @@ export async function GET(req: Request) {
     }
   } catch {
   }
+  const toOwners = subscriptionNoticesToOwners(process.env);
   const recipient = process.env.HONE_BILLING_TEST_RECIPIENT?.trim();
-  if (!recipient) return Response.json({ enabled: false, alerts, welcomes });
+  if (!toOwners && !subscriptionTestInboxAllowed(process.env, recipient)) return Response.json({ enabled: false, alerts, welcomes });
   let accepted = 0;
   let failures = 0;
   try {
@@ -43,9 +44,9 @@ export async function GET(req: Request) {
     if (!transport) throw new Error("Mail unavailable");
     const origin = getRequiredAppOrigin();
     for (let count = 0; count < 20; count++) {
-      const { data, error } = await db.rpc("claim_hone_subscription_notice", {
-        p_recipient: recipient,
-      });
+      const { data, error } = toOwners
+        ? await db.rpc("claim_hone_subscription_notice_for_owner", {})
+        : await db.rpc("claim_hone_subscription_notice", { p_recipient: recipient });
       if (error) throw new Error("Claim failed");
       if (!data) break;
       if (data.needs_review) throw new Error("Previous email delivery requires reconciliation");

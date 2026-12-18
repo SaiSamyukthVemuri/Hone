@@ -89,6 +89,21 @@ function testBillingAtProductionAddress(env: SubscriptionEnv): boolean {
   return servesCanonicalProductionHost(env) && !keyIsLive(env);
 }
 
+// Security: owners get notices only with a live key at the production address; else one test inbox.
+export function subscriptionNoticesToOwners(env: SubscriptionEnv): boolean {
+  return keyIsLive(env) && servesCanonicalProductionHost(env);
+}
+
+const TEST_INBOX = /^[^\s@,;<>]+@resend\.dev$/i;
+
+// Security: test inbox must be @resend.dev or an exact allowlist entry; unset allowlist fails closed.
+export function subscriptionTestInboxAllowed(env: SubscriptionEnv, address: string | null | undefined): boolean {
+  const a = (address ?? "").trim().toLowerCase();
+  if (!a || /[\s,;<>]/.test(a)) return false;
+  if (TEST_INBOX.test(a)) return true;
+  return (env.HONE_BILLING_TEST_RECIPIENT_ALLOWLIST ?? "").split(",").some((x) => x.trim().toLowerCase() === a);
+}
+
 // Constraint: public pages read only this flag, never the acceptance list.
 export function isSelfServeCheckoutEnabled(env: SubscriptionEnv): boolean {
   if (env.HONE_SELF_SERVE_CHECKOUT_ENABLED !== "true") return false;

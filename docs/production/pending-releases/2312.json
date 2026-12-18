@@ -1,6 +1,10 @@
 {
   "pr": 2312,
   "runtime": true,
-  "migrations": [],
+  "migrations": [
+    "supabase/migrations/0562_subscription_notice_owner_claim.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "With a live key at the production address the subscription-emails worker claims notices through claim_hone_subscription_notice_for_owner; apply 0562 before this application change ships with a live key (without it the claim fails and no owner notice is sent; test mode is unaffected).",
   "release_receipt": "01-ops/2312-release-receipt.json"
 }
