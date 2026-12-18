@@ -12,12 +12,13 @@ import { studioEmailIdentity, type StudioEmailIdentity } from "@/lib/email/studi
 import { buildRebookingReminderEmail } from "@/lib/email/templates/rebooking-reminder";
 import { generateOptionalEmailOptOutToken } from "@/lib/email/optional-email-opt-out-token";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { studioManagesAppointments } from "@/lib/booking/client-self-service-policy";
 
 
 export const REBOOKING_REMINDERS_ROUTE_MAX_DURATION_SECONDS = 60;
 export const REBOOKING_REMINDERS_RUN_BUDGET_MS = 25_000;
 export const REBOOKING_REMINDERS_MAX_SENDS_PER_RUN = 100;
-const MAX_STUDIOS_PER_RUN = 200;
+const STUDIO_PAGE_SIZE = 200;
 
 type SendInput = {
   to: string;
@@ -32,6 +33,7 @@ export type RebookingReminderDeps = {
   send?: (input: SendInput) => Promise<EmailSendResult>;
   appOrigin?: () => string;
   now?: () => number;
+  startAt?: string;
 };
 
 export type RebookingReminderSummary = {
@@ -48,6 +50,7 @@ type StudioRow = {
   slug: string | null;
   owner_email: string | null;
   postcare_contact_email: string | null;
+  studio_managed_appointments?: unknown;
 };
 
 type Candidate = { appointment_id: string; client_id: string };
@@ -63,15 +66,28 @@ export async function runRebookingReminders(deps: RebookingReminderDeps): Promis
   const deadline = clock() + REBOOKING_REMINDERS_RUN_BUDGET_MS;
   const summary: RebookingReminderSummary = { ok: true, studios: 0, sent: 0, failed: 0, skipped: 0 };
 
-  const { data: studios, error } = await admin
-    .from("studios")
-    .select("id, name, slug, owner_email, postcare_contact_email")
-    .eq("send_rebooking_reminders", true)
-    .order("id")
-    .limit(MAX_STUDIOS_PER_RUN);
-  if (error) return { ...summary, ok: false };
+  const startAt = deps.startAt ?? crypto.randomUUID();
+  const page = (after: string | null, from: "start" | "wrap") => {
+    let q = admin.from("studios").select("id, name, slug, owner_email, postcare_contact_email, studio_managed_appointments").eq("send_rebooking_reminders", true);
+    q = after === null ? (from === "start" ? q.gte("id", startAt) : q) : q.gt("id", after);
+    if (from === "wrap") q = q.lt("id", startAt);
+    return q.order("id").limit(STUDIO_PAGE_SIZE);
+  };
 
-  for (const studio of (studios ?? []) as StudioRow[]) {
+  const studios: StudioRow[] = [];
+  for (const from of ["start", "wrap"] as const) {
+    let after: string | null = null;
+    for (;;) {
+      const { data, error } = await page(after, from);
+      if (error) return { ...summary, ok: false };
+      const rows = (data ?? []) as StudioRow[];
+      studios.push(...rows);
+      if (rows.length < STUDIO_PAGE_SIZE || clock() >= deadline) break;
+      after = rows[rows.length - 1]!.id;
+    }
+  }
+
+  for (const studio of studios) {
     const remaining = REBOOKING_REMINDERS_MAX_SENDS_PER_RUN - summary.sent - summary.failed;
     if (remaining <= 0 || clock() >= deadline) break;
     const slug = studio.slug?.trim();
@@ -124,7 +140,7 @@ export async function runRebookingReminders(deps: RebookingReminderDeps): Promis
 
       const email = buildRebookingReminderEmail({
         studioName,
-        bookingUrl: `${origin}/book/${encodeURIComponent(slug)}`,
+        bookingUrl: studioManagesAppointments(studio) ? null : `${origin}/book/${encodeURIComponent(slug)}`,
         optOutUrl: `${origin}/email-opt-out/${encodeURIComponent(token)}`,
       });
       let result: EmailSendResult;

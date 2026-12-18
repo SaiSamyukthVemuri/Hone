@@ -4,7 +4,7 @@ import { escapeHtml } from "@/lib/email/escape-html";
 // Constraint: the whole input is the studio name and two links, so no treatment detail can reach the client.
 export type RebookingReminderProps = {
   studioName: string;
-  bookingUrl: string;
+  bookingUrl: string | null;
   optOutUrl: string;
 };
 
@@ -17,7 +17,9 @@ export function buildRebookingReminderEmail(p: RebookingReminderProps): {
 } {
   const subject = `${REBOOKING_REMINDER_HEADLINE} at ${p.studioName}`;
   const safeStudio = escapeHtml(p.studioName);
-  const lead = `It has been a while since your last visit to ${p.studioName}. When you are ready, you can choose a time online.`;
+  const lead = p.bookingUrl
+    ? `It has been a while since your last visit to ${p.studioName}. When you are ready, you can choose a time online.`
+    : `It has been a while since your last visit to ${p.studioName}. When you are ready, contact ${p.studioName} to book your next visit.`;
   const optOutLine = `You are receiving this because you have visited ${p.studioName}. To stop these reminders, use this link:`;
 
   const html = `<!doctype html>
@@ -33,9 +35,9 @@ export function buildRebookingReminderEmail(p: RebookingReminderProps): {
         <tr><td style="padding-bottom:24px; font-family:-apple-system, system-ui, sans-serif; font-size:16px; line-height:1.6;">
           ${escapeHtml(lead)}
         </td></tr>
-        <tr><td style="padding-bottom:32px;">
+        ${p.bookingUrl ? `<tr><td style="padding-bottom:32px;">
           <a href="${escapeHtml(p.bookingUrl)}" style="display:inline-block; padding:12px 20px; background:#0A0A0A; color:#FFFFFF; font-family:-apple-system, system-ui, sans-serif; font-size:14px; font-weight:500; text-decoration:none; border-radius:6px;">Book your next visit</a>
-        </td></tr>
+        </td></tr>` : ""}
         <tr><td style="padding-bottom:16px; font-family:-apple-system, system-ui, sans-serif; font-size:12px; line-height:1.6; color:#6B6B6B;">
           ${escapeHtml(optOutLine)} <a href="${escapeHtml(p.optOutUrl)}" style="color:#6B6B6B;">stop rebooking reminders</a>.
         </td></tr>
@@ -50,9 +52,7 @@ export function buildRebookingReminderEmail(p: RebookingReminderProps): {
   const text = `${REBOOKING_REMINDER_HEADLINE}
 
 ${lead}
-
-Book your next visit: ${p.bookingUrl}
-
+${p.bookingUrl ? `\nBook your next visit: ${p.bookingUrl}\n` : ""}
 ${optOutLine}
 ${p.optOutUrl}
 
