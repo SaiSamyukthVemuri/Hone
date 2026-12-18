@@ -203,7 +203,8 @@ describe("0564 — no write crosses a studio", () => {
     const rule = await breakCreate(owner(), me());
     const override = (await adminQuery(`select id from public.studio_availability_overrides where studio_id=$1`, [B.studioId])).rows[0].id as string;
     const inA = (sql: string, args: unknown[]) => adminQuery(sql, args).then((r) => r.rows[0]?.r as string | undefined, (e: { code?: string }) => e.code);
-    expect(await inA(`select public.delete_availability_override_locked($1,$2,$3,null,null) r`, [A.studioId, otherOwner, override])).not.toBe("ok");
+    await inA(`select public.delete_availability_override_locked($1,$2,$3,null,null) r`, [A.studioId, otherOwner, override]);
+    expect(await inA(`select public.delete_availability_override_locked($1,$2,$3,null,null) r`, [B.studioId, otherOwner, override])).toBe("not_authorized");
     await inA(`select public.delete_recurring_break_rule_as($1,$2,$3) r`, [rule, A.studioId, otherOwner]);
     await inA(`select public.update_recurring_break_rule_as($1,$2,$3,'Taken',array[2],'12:30'::time,'13:00'::time,true,(current_date + 30),null) r`, [rule, A.studioId, otherOwner]);
     expect(await rowCount("studio_availability_overrides", me())).toBe(1);
