@@ -70,8 +70,8 @@ export function resolveClientEmailFromRead(input: Omit<ResolveInput, "pending" |
   if (!result.ok) return fallback(input, "read_failed");
   const snapshot = result.snapshot;
   if (!snapshot.activated) return fallback(input, "inactive");
-  if (snapshot.version === null || snapshot.content == null) return fallback(input, "not_published");
-  const content = parseTemplateContent(snapshot.content, input.templateKey);
+  if (snapshot.version === null) return fallback(input, "not_published");
+  const content = snapshot.content == null ? TEMPLATES[input.templateKey].defaultContent() : parseTemplateContent(snapshot.content, input.templateKey);
   if (!content) return fallback(input, "unreadable");
   try {
     const data = shapeForTemplate(TEMPLATES[input.templateKey], { ...input.data(), test: false });
