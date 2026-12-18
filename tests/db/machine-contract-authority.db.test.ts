@@ -1565,15 +1565,11 @@ describe("0223 - recording and RETIREMENT serialise, in both race orders", () =>
         // lock that Y only releases after this line returns, and the test
         // would sit until the runner's timeout - a 20-second stall that says
         // nothing about why. The timeout branch names the cause instead.
+        // Since 0567 the command refuses a block of a deleted session, so the child lock is taken directly, as the
+        // table owner. Only who holds which lock matters here, not which command took it.
+        await x.c.query("reset role");
         const retiredBlock = await bounded(
-          settle(
-            x.c.query(`select public.soft_delete_session_block($1,$2,$3,$4) as id`, [
-              sessionId,
-              studio.clientId,
-              blockId,
-              "order proof: parent first, child second",
-            ]),
-          ),
+          settle(x.c.query(`select id from public.session_blocks where id = $1 for update`, [blockId])),
           "the child retirement never completed: the capture is holding the child lock while waiting for the parent, which is exactly what locking parent-first prevents",
         );
         expect(

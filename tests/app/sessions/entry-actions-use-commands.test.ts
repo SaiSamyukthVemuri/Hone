@@ -27,7 +27,7 @@ describe("addLaserEntryAction — calls create_laser_entry", () => {
   });
   it("keeps its authorization checks", () => {
     expect(body).toMatch(/getCurrentPractitionerWithStudio\(\)/);
-    expect(body).toMatch(/assertSessionVisible\(studio\.id, clientId, sessionId\)/);
+    expect(body).toMatch(/(?:assertSessionVisible|isSessionVisible)\(studio\.id, clientId, sessionId\)/);
   });
 });
 describe("addElectrolysisEntryAction — calls add_electrolysis_pass", () => {
@@ -53,7 +53,7 @@ describe("addElectrolysisEntryAction — calls add_electrolysis_pass", () => {
   });
   it("keeps its authorization checks", () => {
     expect(body).toMatch(/getCurrentPractitionerWithStudio\(\)/);
-    expect(body).toMatch(/assertSessionVisible\(studio\.id, clientId, sessionId\)/);
+    expect(body).toMatch(/(?:assertSessionVisible|isSessionVisible)\(studio\.id, clientId, sessionId\)/);
   });
   it("no unreviewed electrolysis command was invented", () => {
     expect(SRC).not.toMatch(/create_electrolysis_entry/);

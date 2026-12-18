@@ -23,6 +23,10 @@ function makeMockSupabase() {
           eqs[col] = val;
           return builder;
         },
+        is: (col: string, val: unknown) => {
+          eqs[`is:${col}`] = val;
+          return builder;
+        },
         insert: (payload: Record<string, unknown>) => {
           state.writeCalls++;
           state.writeName = `direct-insert:${table}`;
@@ -253,5 +257,14 @@ describe("Gate 5 — atomicity / retry safety", () => {
     await addElectrolysisEntryAction(fd());
     expect(state.writePayload).not.toHaveProperty("p_galvanic_intensity_percent");
     expect(state.writePayload).not.toHaveProperty("galvanic_intensity_percent");
+  });
+});
+describe("a visit deleted in another tab is a definite refusal, not a lost answer (#2408)", () => {
+  it("returns not_persisted with a reload message and writes nothing", async () => {
+    state.sessionRow = null;
+    const res = await addElectrolysisEntryAction(fd());
+    expect(res).toEqual({ ok: false, code: "not_persisted", error: expect.stringMatching(/deleted/i) });
+    expect(state.writeCalls).toBe(0);
+    expect(state.readCalls).toBe(0);
   });
 });

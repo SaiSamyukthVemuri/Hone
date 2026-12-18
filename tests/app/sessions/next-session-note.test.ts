@@ -43,7 +43,7 @@ describe("capture: updateNextSessionNoteAction", () => {
       CODE.indexOf("export async function updateNextSessionNoteAction"),
       CODE.indexOf("export async function updateSessionPerformerAction"),
     );
-    const visIdx = body.indexOf("assertSessionVisible(studio.id, clientId, sessionId)");
+    const visIdx = body.indexOf("isSessionVisible(studio.id, clientId, sessionId)");
     const writeIdx = body.indexOf('rpc("set_next_session_note"');
     expect(visIdx).toBeGreaterThan(-1);
     expect(writeIdx).toBeGreaterThan(visIdx);
