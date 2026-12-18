@@ -23,8 +23,9 @@ const SLUG = "waitlisted-studio";
 const FREE_CONSULT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const PAID_CONSULT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const NAMED_FREE_CONSULT_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-const START = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
-START.setUTCSeconds(0, 0);
+// Constraint: noon UTC ten days out, so START - 2h and START + 1h stay on START's day (the studio is UTC) whatever the clock.
+const TODAY = new Date();
+const START = new Date(Date.UTC(TODAY.getUTCFullYear(), TODAY.getUTCMonth(), TODAY.getUTCDate() + 10, 12));
 const START_ISO = START.toISOString();
 type Session = { id: string; studioId: string; clientId: string; expiresAt: string };
 type Read = { table: string; filters: Record<string, unknown> };
