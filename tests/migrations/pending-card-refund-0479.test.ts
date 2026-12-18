@@ -1,11 +1,16 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const previous = readFileSync("supabase/migrations/0446_sale_tax.sql", "utf8");
+const replace = "create or replace function public.request_payment_refund(";
+const predecessor = readdirSync("supabase/migrations")
+  .filter((name) => /^\d{4}_.*\.sql$/.test(name) && name < "0479_")
+  .sort()
+  .filter((name) => readFileSync(`supabase/migrations/${name}`, "utf8").includes(replace))
+  .at(-1)!;
+const previous = readFileSync(`supabase/migrations/${predecessor}`, "utf8");
 const up = readFileSync("supabase/migrations/0479_refuse_second_pending_card_refund.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0479_refuse_second_pending_card_refund.down.sql", "utf8");
-const replace = "create or replace function public.request_payment_refund(";
 const body = (sql: string) => sql.match(/create or replace function public\.request_payment_refund\([\s\S]*?\nas \$\$([\s\S]*?)\$\$;/)![1];
 const hash = (value: string) => createHash("md5").update(value).digest("hex");
 
@@ -23,7 +28,13 @@ describe("0479 replaces only the card refund command", () => {
     expect(updated.indexOf("insert into public.payment_refunds")).toBeGreaterThan(at);
   });
 
-  it("guards the exact 0446 predecessor and read-back, and its rollback restores the original body", () => {
+  it("builds on the last migration below it that replaced the command, keeping its taxed price reduction", () => {
+    expect(predecessor).toBe("0461_tax_reversal.sql");
+    expect(body(up)).toContain("reversed_tax_cents");
+    expect(body(up)).not.toContain("'tax_reduction_unsupported'");
+  });
+
+  it("guards the exact predecessor and read-back, and its rollback restores the predecessor body", () => {
     const oldHash = hash(body(previous));
     const newHash = hash(body(up));
     expect(body(down)).toBe(body(previous));
