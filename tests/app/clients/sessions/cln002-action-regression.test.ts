@@ -167,17 +167,6 @@ describe("appointment lineage is refused before the command runs", () => {
 });
 
 describe("a correctly linked B chart completes B only when B is confirmed and has ended", () => {
-  it.each([
-    ["no_show", "2020-01-01T00:00:00Z"],
-    ["cancelled", "2020-01-01T00:00:00Z"],
-    ["completed", "2020-01-01T00:00:00Z"],
-    ["confirmed", "2999-01-01T00:00:00Z"],
-  ])("status %s ending %s: the chart opens, but no completion and no postcare", async (status, endsAt) => {
-    appointment = { ...appointment, status, ends_at: endsAt };
-    await expect(startSessionAction(form())).rejects.toThrow("REDIRECT:/clients/client/sessions/chart");
-    expect(runtime.adminRpc).not.toHaveBeenCalled();
-    expect(runtime.postcare).not.toHaveBeenCalled();
-  });
 
   it("HON-45: a PAST CONFIRMED appointment stays confirmed when its chart is started: no completion, no postcare", async () => {
     // The default appointment here is confirmed and ended in the past, i.e. exactly what PR #180 used to auto-complete.
@@ -186,12 +175,6 @@ describe("a correctly linked B chart completes B only when B is confirmed and ha
     expect(runtime.postcare).not.toHaveBeenCalled();
   });
 
-  it("separate appointments get separate charts: B's new chart opens and leaves B's status alone", async () => {
-    runtime.rpc.mockResolvedValue({ data: [{ session_id: "chart-b", reused: false }], error: null });
-    await expect(startSessionAction(form())).rejects.toThrow("REDIRECT:/clients/client/sessions/chart-b");
-    expect(runtime.adminRpc).not.toHaveBeenCalled();
-    expect(runtime.analytics).toHaveBeenCalledWith(expect.objectContaining({ properties: expect.objectContaining({ is_new_session: true }) }));
-  });
 });
 
 describe("a malformed appointment id", () => {

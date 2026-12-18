@@ -1,19 +1,15 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from "vitest";
-
 const loadSlots = vi.fn();
 const move = vi.fn();
 vi.mock("@/app/(app)/calendar/move-appointment-actions", () => ({
   loadMoveSlotsAction: (...args: unknown[]) => loadSlots(...args),
   moveAppointmentAction: (...args: unknown[]) => move(...args),
 }));
-
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { default: MoveAppointmentDialog } = await import("@/app/(app)/calendar/MoveAppointmentDialog");
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 it("lets an owner type 3:30 PM and move the same appointment after acknowledging", async () => {
   loadSlots.mockResolvedValue({
     ok: true,
@@ -38,7 +34,6 @@ it("lets an owner type 3:30 PM and move the same appointment after acknowledging
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   };
-
   try {
     await act(async () => {
       root.render(createElement(MoveAppointmentDialog, {
@@ -65,11 +60,9 @@ it("lets an owner type 3:30 PM and move the same appointment after acknowledging
     await change(time, "3:30 PM");
     expect(button("Move appointment").disabled).toBe(true);
     expect(move).not.toHaveBeenCalled();
-
     await act(async () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
     expect(button("Move appointment").disabled).toBe(false);
     await act(async () => button("Move appointment").click());
-
     expect(move).toHaveBeenCalledExactlyOnceWith({
       appointmentId: "appointment",
       expectedStartsAt: "2030-11-09T19:00:00Z",

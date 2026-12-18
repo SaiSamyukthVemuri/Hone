@@ -6,7 +6,6 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { loadStaffSignIns } from "@/lib/admin/staff-sign-in";
 import { loadStudioActivity } from "@/lib/admin/studio-activity";
 import { loadStudioPaymentStatus, type StudioModeRow } from "@/lib/payments/admin-payment-status";
-
 vi.mock("@/lib/auth/require-platform-admin", () => ({ requirePlatformAdmin: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/admin/staff-sign-in", () => ({ loadStaffSignIns: vi.fn() }));
@@ -14,13 +13,11 @@ vi.mock("@/lib/admin/studio-activity", async (original) => ({
   ...await original<typeof import("@/lib/admin/studio-activity")>(), loadStudioActivity: vi.fn(),
 }));
 vi.mock("@/lib/payments/admin-payment-status", () => ({ loadStudioPaymentStatus: vi.fn() }));
-
 function pending<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => { resolve = done; });
   return { promise, resolve };
 }
-
 it("streams studio details, activity and staff sign-ins independently of a slow payment lookup", async () => {
   const studio = { id: "studio-a", name: "Studio A", owner_email: "owner@example.test" };
   vi.mocked(createAdminClient).mockReturnValue({
@@ -38,7 +35,6 @@ it("streams studio details, activity and staff sign-ins independently of a slow 
   vi.mocked(loadStaffSignIns).mockReturnValue(signIns.promise);
   vi.mocked(loadStudioPaymentStatus).mockReturnValue(payments.promise);
   vi.mocked(loadStudioActivity).mockResolvedValue({ state: "inactive", at: null });
-
   const stream = await renderToReadableStream(createElement(AdminStudioPage, { params: Promise.resolve({ id: studio.id }) }));
   const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
   let html = "";
@@ -49,13 +45,11 @@ it("streams studio details, activity and staff sign-ins independently of a slow 
       html += chunk.value;
     }
   }
-
   await readThrough("No recent activity");
   expect(html).toContain("Studio A");
   expect(html).toContain("Loading staff sign-ins");
   expect(html).toContain("Loading payment details");
   expect(html).not.toContain("Never signed in");
-
   signIns.resolve({
     staff: [{ key: "member-1", displayName: "Staff A", role: "owner", active: true, signIn: { state: "unknown" } }],
     unavailable: false, truncated: false, pendingInvites: null,
@@ -63,7 +57,6 @@ it("streams studio details, activity and staff sign-ins independently of a slow 
   await readThrough("Staff A");
   expect(html).toContain("Unknown");
   expect(html).not.toContain("Never signed in");
-
   const emptyMode: StudioModeRow = {
     exists: false, accountStatus: null, capability: "not_connected", chargesEnabled: false, payoutsEnabled: false,
     accountIdRedacted: null, activeCards: 0, attempts: { succeeded: 0, active: 0, other: 0 },

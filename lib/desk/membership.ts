@@ -1,11 +1,3 @@
-// Pure resolution of a user's active RECEPTIONIST memberships. The desk's mirror of
-// resolveActivePractitionerMembership (lib/supabase/queries.ts), and deliberately separate from it: that function
-// must keep meaning "a practitioner with a studio" for every app page.
-//
-// The selected-studio cookie is only a HINT. It is honoured when, and only when, it names a studio in which the user
-// holds an ACTIVE RECEPTIONIST row. A cookie naming a studio the user holds only as a practitioner, or not at all, is
-// ignored.
-
 export type ReceptionistRow = { id: string; studio_id: string; display_name: string };
 
 export type DeskMembership =
@@ -24,6 +16,5 @@ export function resolveDeskMembership(rows: readonly ReceptionistRow[], selected
     const match = rows.find((r) => r.studio_id === selectedStudioId);
     if (match) return { kind: "selected", value: toValue(match) };
   }
-  // Two or more studios and no valid selection: never auto-pick.
   return { kind: "choose" };
 }

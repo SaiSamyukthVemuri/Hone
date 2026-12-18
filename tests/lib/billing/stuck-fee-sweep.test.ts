@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({
   alerts: [] as Array<Record<string, unknown>>,
@@ -14,8 +13,6 @@ vi.mock("@/lib/ops/alerts", () => ({
   },
 }));
 const { sweepStuckFeeAttempts, STUCK_FEE_SWEEP_READ_FAILED_EVENT, STUCK_FEE_AFTER_MINUTES, STUCK_FEE_EVENT, STUCK_FEE_REASON_NO_PI, STUCK_FEE_REASON_PI_UNRECONCILED, STUCK_FEE_BATCH_LIMIT, STUCK_FEE_MAX_PAGES } = await import("@/lib/billing/stuck-fee-sweep");
-
-// A fake database that RECORDS every call. The sweep may read two tables and must never write anything itself.
 type Call = { table: string; op: string; filters: Array<[string, unknown]> };
 function fakeAdmin(opts: { attempts: unknown; attemptsError?: boolean; existingAlerts?: Array<{ attempt_id: string; reason: string }>; dedupeError?: boolean }) {
   const calls: Call[] = [];
@@ -35,7 +32,6 @@ function fakeAdmin(opts: { attempts: unknown; attemptsError?: boolean; existingA
         q.then = (resolve: (v: unknown) => unknown) => {
           if (table === "payment_charge_attempts") {
             if (opts.attemptsError) return resolve({ data: null, error: { code: "57014" } });
-            // Evaluate the age filter the way the database would: coalesce(claimed_at, updated_at) < cutoff.
             const orArg = String((filters.find(([c]) => c === "or")?.[1] as unknown[] | undefined)?.[0] ?? "");
             const m = /^claimed_at\.lt\.([^,]+),and\(claimed_at\.is\.null,updated_at\.lt\.([^)]+)\)$/.exec(orArg);
             const rows = (opts.attempts as Array<{ claimed_at?: string | null; updated_at: string }>) ?? [];
@@ -64,7 +60,6 @@ const row = (id: string, pi: string | null, reason = "late_cancellation_fee") =>
 });
 const NOW = new Date("2026-11-15T12:00:00.000Z");
 beforeEach(() => { h.alerts = []; h.persist = true; });
-
 describe("stuck fee sweep: finds and alerts", () => {
   it("asks only for manual-fee reasons in pending_stripe older than N minutes", async () => {
     const f = fakeAdmin({ attempts: [] });
@@ -98,7 +93,6 @@ describe("stuck fee sweep: finds and alerts", () => {
     expect(h.alerts).toEqual([]);
   });
 });
-
 describe("stuck fee sweep: age is measured from the CLAIM, not from prepare or from the last write", () => {
   const claimed = (id: string, claimedAt: string | null, updatedAt: string) => ({ ...row(id, null), claimed_at: claimedAt, updated_at: updatedAt });
   it("an attempt prepared days ago but claimed 1 minute ago is NOT stuck (created_at is never consulted)", async () => {
@@ -121,7 +115,6 @@ describe("stuck fee sweep: age is measured from the CLAIM, not from prepare or f
     expect((h.alerts[0].safeDetails as Record<string, unknown>).pending_since_source).toBe("updated_at");
   });
 });
-
 describe("stuck fee sweep: which states (requires_action is not an attempt status)", () => {
   it("the status CHECK has no requires_action, so a sent attempt can only be pending_stripe; no dead filter exists", () => {
     const m = readFileSync(join(process.cwd(), "supabase/migrations/0073_payment_charge_attempts.sql"), "utf8");
@@ -130,12 +123,10 @@ describe("stuck fee sweep: which states (requires_action is not an attempt statu
     expect(check).not.toMatch(/requires_action/);
     const src = readFileSync(join(process.cwd(), "lib/billing/stuck-fee-sweep.ts"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
     expect(src).not.toMatch(/requires_action/);
-    // the runner turns a requires_action PaymentIntent into a cancelled intent and a FAILED attempt, never a resting state
     const runner = readFileSync(join(process.cwd(), "lib/billing/session-payment-charge.ts"), "utf8");
     expect(runner).toMatch(/failureCode: "requires_action_canceled"/);
   });
 });
-
 describe("stuck fee sweep: the dedupe key survives the alert redactor", () => {
   it("attempt_id and reason are stored exactly as the dedupe query will look for them (real redactor, not a fake)", async () => {
     const { redactOpsAlertDetails } = await import("@/lib/ops/redact");
@@ -148,7 +139,6 @@ describe("stuck fee sweep: the dedupe key survives the alert redactor", () => {
     }
   });
 });
-
 describe("stuck fee sweep: once per attempt (dedupe)", () => {
   it("an attempt already alerted for the same reason is not alerted again", async () => {
     const f = fakeAdmin({ attempts: [row(A1, null)], existingAlerts: [{ attempt_id: A1, reason: STUCK_FEE_REASON_NO_PI }] });
@@ -187,7 +177,6 @@ describe("stuck fee sweep: once per attempt (dedupe)", () => {
     expect(h.alerts[0]).toMatchObject({ severity: "critical", event: STUCK_FEE_SWEEP_READ_FAILED_EVENT });
   });
 });
-
 describe("stuck fee sweep: a full page of already-alerted rows does not hide a newer stuck attempt", () => {
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const old = (n: number) => ({ ...row(id(n), "pi_x"), updated_at: "2026-11-15T09:00:00.000Z", claimed_at: "2026-11-15T09:00:00.000Z" });
@@ -211,7 +200,6 @@ describe("stuck fee sweep: a full page of already-alerted rows does not hide a n
     expect(s.scanned).toBe(STUCK_FEE_BATCH_LIMIT * STUCK_FEE_MAX_PAGES);
   });
 });
-
 describe("stuck fee sweep: writes NOTHING itself", () => {
   it("across every case the fake saw only selects: no insert, update, upsert or delete on any table", async () => {
     const f = fakeAdmin({ attempts: [row(A1, null), row(A2, "pi_9")] });
@@ -226,7 +214,6 @@ describe("stuck fee sweep: writes NOTHING itself", () => {
     expect(src).toMatch(/recordOpsAlertDurably/);
   });
 });
-
 describe("the cron route", () => {
   it("is CRON_SECRET-guarded and registered in vercel.json", () => {
     const route = readFileSync(join(process.cwd(), "app/api/cron/stuck-fee-sweep/route.ts"), "utf8");
@@ -235,7 +222,6 @@ describe("the cron route", () => {
     expect(cfg.crons.map((c: { path: string }) => c.path)).toContain("/api/cron/stuck-fee-sweep");
   });
 });
-
 describe("the cron route refuses without the secret", () => {
   it("401 and no sweep without or with a wrong bearer", async () => {
     vi.resetModules();

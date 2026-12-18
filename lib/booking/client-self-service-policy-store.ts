@@ -6,18 +6,6 @@ import {
   type ClientSelfServicePolicy,
 } from "@/lib/booking/client-self-service-policy";
 
-// HON-47. Server-side read of a studio's client self-service policy.
-//
-// `select("*")` ON PURPOSE. Naming the flag columns would make every read fail
-// with 42703 on a database where 0234 or the HON-47 migration has not applied,
-// and turning that error into "allowed" would mean tolerating an error. With
-// `*` the absent columns are simply absent keys, which the pure reader maps to
-// today's behaviour, and every real error stays an error.
-//
-// FAIL CLOSED. An unreadable policy is reported as `ok: false`; each caller
-// refuses with its generic message. A read failure must never be what opens a
-// path the owner turned off.
-
 type PolicyReader = {
   from(table: "studios"): {
     select(columns: "*"): {

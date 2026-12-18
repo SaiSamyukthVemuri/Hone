@@ -1,41 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// THE CLIENT-FORGERY PROOF.
-//
-// Chloe's requirement, verbatim: "When the client later saves/submits through
-// the public route, existing assisted metadata must survive unchanged. Prove
-// this behaviorally."
-//
-// So this runs the REAL public saveIntakeStepAction / submitIntakeAction —
-// the same functions the tokenized wizard calls — against an in-memory row
-// that already carries practitioner-assisted provenance, and asserts:
-//
-//   * the client cannot CREATE the provenance key;
-//   * the client cannot REPLACE it;
-//   * the client cannot ERASE it;
-//   * the client cannot re-attribute it to a different practitioner;
-//   * it survives a submit byte-identically;
-//   * none of this weakens the client's own answers or their acknowledgement.
-//
-// Nothing here is mocked at the sanitizer level — the real sanitizeResponses
-// and the real merge are what is under test.
-
 type Row = Record<string, unknown>;
-
-// `templates` backs consent_form_templates. submitIntakeAction now re-resolves
-// the studio's live consent forms on every submit; an EMPTY set is the "studio
-// has no live consent forms" case, in which submission must behave exactly as
-// it did before that feature — which is what this file goes on proving.
 type DbState = {
   rows: Row[];
   templates: Row[];
   updates: Array<{ patch: Row; matched: number }>;
 };
-
 function makeFakeAdmin(state: DbState) {
-  // The chain was previously table-blind: every query read state.rows. That was
-  // harmless while only client_intake_forms was queried, but a
-  // consent_form_templates read would otherwise match intake rows.
   function rowsFor(table: string): Row[] {
     return table === "consent_form_templates" ? state.templates : state.rows;
   }
@@ -45,7 +15,7 @@ function makeFakeAdmin(state: DbState) {
     const api = {
       select(cols: string) {
         projection = cols;
-        if (patch) return api; // UPDATE ... RETURNING
+        if (patch) return api;
         return api;
       },
       eq(col: string, val: unknown) {
@@ -89,7 +59,6 @@ function makeFakeAdmin(state: DbState) {
     };
     return api;
   }
-
   return {
     async rpc(fn: string, args: Record<string, unknown>) {
       if (fn !== "write_intake_revision") throw new Error("unexpected writer");
@@ -111,12 +80,10 @@ function makeFakeAdmin(state: DbState) {
     },
   };
 }
-
 const INTAKE = "intake-1";
 const CLIENT = "client-1";
 const STUDIO = "studio-1";
 const state: DbState = { rows: [], templates: [], updates: [] };
-
 const { createAdminClient, verifyIntakeToken, limitTokenRoute, headers, recordPractitionerNotification } =
   vi.hoisted(() => ({
     createAdminClient: vi.fn(),
@@ -125,7 +92,6 @@ const { createAdminClient, verifyIntakeToken, limitTokenRoute, headers, recordPr
     headers: vi.fn(),
     recordPractitionerNotification: vi.fn(),
   }));
-
 vi.mock("next/headers", () => ({ headers }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient }));
 vi.mock("@/lib/intake/tokens", () => ({ verifyIntakeToken }));
@@ -136,16 +102,13 @@ vi.mock("@/lib/rate-limit/public", () => ({
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification,
 }));
-
 import {
   saveIntakeStepAction,
   submitIntakeAction,
 } from "@/app/intake/[token]/actions";
 import { PRACTITIONER_ASSISTED_ENTRY } from "@/lib/intake/entry-provenance";
 import { INTAKE_STEPS, TOTAL_STEPS } from "@/lib/intake/questions";
-
 const KEY = PRACTITIONER_ASSISTED_ENTRY.id;
-
 const REAL_PROVENANCE = Object.freeze({
   mode: "practitioner_assisted",
   version: "v1",
@@ -156,7 +119,6 @@ const REAL_PROVENANCE = Object.freeze({
   handoff_at: "2026-08-07T10:25:00.000Z",
   handoff_by: { practitioner_id: "prac-a", display_name: "Chloe Baca" },
 });
-
 function row(over: Partial<Row> = {}): Row {
   return {
     id: INTAKE,
@@ -172,13 +134,9 @@ function row(over: Partial<Row> = {}): Row {
     ...over,
   };
 }
-
 function stored(): Record<string, unknown> {
   return state.rows[0].responses as Record<string, unknown>;
 }
-
-// Every required, unconditional answer, generated from the catalogue so a
-// future required question is picked up automatically.
 function completeAnswers(): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const step of INTAKE_STEPS) {
@@ -193,10 +151,8 @@ function completeAnswers(): Record<string, unknown> {
       else out[q.key] = "answer";
     }
   }
-  // RETIRED (#518): the acknowledgement claim used to be attached here.
   return out;
 }
-
 beforeEach(() => {
   state.rows = [row()];
   state.templates = [];
@@ -207,8 +163,6 @@ beforeEach(() => {
   createAdminClient.mockReturnValue(makeFakeAdmin(state));
   recordPractitionerNotification.mockReturnValue(undefined);
 });
-
-// ---------------------------------------------------------------------------
 describe("the client's own save cannot disturb assisted provenance", () => {
   it("a normal client save leaves it byte-identical", async () => {
     const res = await saveIntakeStepAction({
@@ -219,10 +173,8 @@ describe("the client's own save cannot disturb assisted provenance", () => {
     expect(res.ok).toBe(true);
     expect(stored()[KEY]).toEqual(REAL_PROVENANCE);
     expect(stored().pronouns).toBe("they/them");
-    // ...and the practitioner's recorded answer is still there.
     expect(stored().legal_name).toBe("Dana Reyes");
   });
-
   it("the client cannot REPLACE it", async () => {
     await saveIntakeStepAction({
       token: "tok", expectedRevision: String(state.rows[0].revision),
@@ -240,7 +192,6 @@ describe("the client's own save cannot disturb assisted provenance", () => {
     });
     expect(stored()[KEY]).toEqual(REAL_PROVENANCE);
   });
-
   it("the client cannot ERASE it — not with null, undefined or a scalar", async () => {
     for (const attack of [null, undefined, "", 0, false, {}, []]) {
       state.rows = [row()];
@@ -252,7 +203,6 @@ describe("the client's own save cannot disturb assisted provenance", () => {
       expect(stored()[KEY]).toEqual(REAL_PROVENANCE);
     }
   });
-
   it("the client cannot re-attribute it to another practitioner", async () => {
     await saveIntakeStepAction({
       token: "tok", expectedRevision: String(state.rows[0].revision),
@@ -265,7 +215,6 @@ describe("the client's own save cannot disturb assisted provenance", () => {
       (stored()[KEY] as Record<string, unknown>).started_by,
     ).toEqual({ practitioner_id: "prac-a", display_name: "Chloe Baca" });
   });
-
   it("the client cannot CREATE it on an intake that never had one", async () => {
     state.rows = [row({ responses: { legal_name: "Dana" } })];
     await saveIntakeStepAction({
@@ -275,7 +224,6 @@ describe("the client's own save cannot disturb assisted provenance", () => {
     });
     expect(stored()).not.toHaveProperty(KEY);
   });
-
   it("no client save path ever writes the key", async () => {
     await saveIntakeStepAction({
       token: "tok", expectedRevision: String(state.rows[0].revision),
@@ -285,14 +233,10 @@ describe("the client's own save cannot disturb assisted provenance", () => {
     for (const u of state.updates) {
       const responses = u.patch.responses as Record<string, unknown> | undefined;
       if (!responses) continue;
-      // The key may be PRESENT (carried through from the existing row) but it
-      // must be exactly what was already stored — never client bytes.
       if (KEY in responses) expect(responses[KEY]).toEqual(REAL_PROVENANCE);
     }
   });
 });
-
-// ---------------------------------------------------------------------------
 describe("the client's own SUBMIT preserves it and still works", () => {
   it("submitting carries the provenance through unchanged", async () => {
     state.rows = [
@@ -306,19 +250,13 @@ describe("the client's own SUBMIT preserves it and still works", () => {
     expect(state.rows[0].status).toBe("submitted");
     expect(stored()[KEY]).toEqual(REAL_PROVENANCE);
   });
-
   it("a submit still REFUSES without the client's own confirmations, provenance or not", async () => {
-    // Retargeted at retirement: the #518 acknowledgement is gone, but Step 5's
-    // first-person confirmations remain client-owned and required. Assisted
-    // provenance must not become a back door around THOSE either.
     const answers = completeAnswers();
     delete answers["ack_accurate"];
     state.rows = [row({ responses: { [KEY]: { ...REAL_PROVENANCE } } })];
     const res = await submitIntakeAction({ token: "tok", expectedRevision: String(state.rows[0].revision), responses: answers });
     expect(res.ok).toBe(false);
     expect(state.rows[0].status).toBe("in_progress");
-    // Assisted provenance does not become a back door around the client's
-    // own confirmation.
     expect(stored()[KEY]).toEqual(REAL_PROVENANCE);
   });
 });

@@ -3,9 +3,6 @@ import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { safeLog } from "@/lib/logging/safe-log";
 
-// HON-130 retention sweep for autosaved note drafts. Calls the service_role-only sweep_client_note_drafts() command, which
-// deletes live drafts past retention and cleared rows older than a day, and returns a COUNT. It never reads or returns draft
-// text and never touches the clinical or budget tables. CRON_SECRET bearer, like the other cron routes. Logs carry the count only.
 export const maxDuration = 60;
 
 export async function GET(req: Request) {

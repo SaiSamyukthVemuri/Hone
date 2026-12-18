@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({ pages: [] as Array<{ data: unknown; error: unknown }>, ranges: [] as Array<[number, number]>, orders: [] as string[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({
@@ -14,15 +13,11 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 const { loadInvitationHistory, HISTORY_PAGE, HISTORY_MAX_PAGES } = await import("@/lib/waitlist/invitation-history-server");
-
 const E = "00000000-0000-4000-8000-0000000000e1";
 const rows = (n: number, from = 0) =>
   Array.from({ length: n }, (_, i) => ({ id: `i${from + i}`, entry_id: E, issued_at: "2026-11-01T00:00:00Z", expires_at: "2026-11-03T00:00:00Z" }));
-
 beforeEach(() => { h.pages = []; h.ranges = []; h.orders = []; });
-
 describe("invitation history is read in full or not at all", () => {
   it("reads every page until a short one arrives, so more than 1,000 invitations are all counted", async () => {
     h.pages = [{ data: rows(HISTORY_PAGE), error: null }, { data: rows(HISTORY_PAGE, HISTORY_PAGE), error: null }, { data: rows(5, 2 * HISTORY_PAGE), error: null }];

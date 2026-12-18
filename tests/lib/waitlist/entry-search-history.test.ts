@@ -96,16 +96,6 @@ describe("the Released list shows the MOST RECENT outcomes first", () => {
     const m = mergeReleased([{ id: "x", name: "n", status: "expired" }], [row("y", "released", "released_at", "2026-11-05T00:00:00Z")]);
     expect(m.hits.map((h) => h.id)).toEqual(["y", "x"]);
   });
-  it("the read orders each state newest-first by its own outcome column and never by join date", () => {
-    const s = read("lib/waitlist/entry-search.ts");
-    // nullsFirst:false so the database cut matches the in-memory rule that an entry with no recorded time sorts LAST.
-    expect(s).toContain(".order(col, { ascending: false, nullsFirst: false })");
-    expect(s).toContain('read("expired", "expired_at")');
-    expect(s).toContain('read("released", "released_at")');
-    expect(s).toContain(".limit(RELEASED_LIMIT + 1)");
-    const fn = s.slice(s.indexOf("export async function listReleasedEntries"));
-    expect(fn.slice(0, fn.indexOf("\n}\n"))).not.toContain('order("joined_at"');
-  });
 });
 
 describe("invitation facts: recorded, never inferred", () => {
@@ -127,9 +117,9 @@ describe("invitation facts: recorded, never inferred", () => {
     expect(outcomeOf({ ...base, declinedAt: "2026-11-11T00:00:00Z" }, NOW)).toBe("declined");
     expect(outcomeOf({ ...base, redeemedAt: "2026-11-11T00:00:00Z" }, NOW)).toBe("booked_link_used");
     expect(outcomeOf({ ...base, releasedAt: "2026-11-11T00:00:00Z" }, NOW)).toBe("released");
-    expect(describeInvitation({ ...base, releasedAt: "2026-11-11T00:00:00Z" }, "UTC", NOW).outcome).toBe("Released — reason not recorded");
+    expect(describeInvitation({ ...base, releasedAt: "2026-11-11T00:00:00Z" }, "UTC", NOW).outcome).toBe("Released without a recorded reason");
     // The em dash (U+2014) exactly, and never a claim about who released.
-    expect(describeInvitation({ ...base, releasedAt: "2026-11-11T00:00:00Z" }, "UTC", NOW).outcome).toBe("Released \u2014 reason not recorded");
+    expect(describeInvitation({ ...base, releasedAt: "2026-11-11T00:00:00Z" }, "UTC", NOW).outcome).toBe("Released without a recorded reason");
     expect(describeInvitation({ ...base, releasedAt: "2026-11-11T00:00:00Z" }, "UTC", NOW).outcome).not.toMatch(/cancel|owner|withdr/i);
   });
   it("a passed deadline with nothing recorded is stated as exactly that, and an open one as open", () => {

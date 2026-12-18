@@ -3,9 +3,7 @@ import { summarizeReports, visitMachineLine } from "@/components/charting-visit-
 import { machineModelLabel } from "@/lib/machines/display-name";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { visitSaveStatus } from "@/components/charting-view-shell";
-
 const r = (o: Partial<Parameters<typeof summarizeReports>[0][string]> = {}) => ({ machine: null, draftAreas: [], unsaved: false, attention: false, ...o });
-
 describe("summarizeReports", () => {
   it("is empty with no form open", () => {
     expect(summarizeReports({})).toEqual({ machine: null, draftAreas: [], unsaved: false, attention: false });
@@ -18,7 +16,6 @@ describe("summarizeReports", () => {
     expect(s.attention).toBe(true);
   });
 });
-
 describe("visitSaveStatus", () => {
   it("needs attention beats everything", () => {
     expect(visitSaveStatus({ attention: true, unsaved: false, savedCount: 3 })).toBe("Needs attention");
@@ -31,7 +28,6 @@ describe("visitSaveStatus", () => {
     expect(visitSaveStatus({ attention: false, unsaved: false, savedCount: 2 })).toBe("Saved");
   });
 });
-
 describe("visitMachineLine", () => {
   it("shows the xCell Pur unit under the studio's own name, not the catalogue's raw model", () => {
     const label = machineModelLabel({ profileId: XCELL_PUR_PROFILE_ID, manufacturer: "Apilus", model: "xCell Pur", variant: undefined });

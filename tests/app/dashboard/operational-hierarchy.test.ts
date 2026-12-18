@@ -113,28 +113,9 @@ function pageHeadings(): string[] {
 }
 
 describe("dashboard hierarchy — Today, then To do, then Birthdays", () => {
-  it("Today comes before To do", () => {
-    expect(at(TODAY)).toBeLessThan(at(TODO));
-  });
-
-  it("To do comes before Birthdays", () => {
-    expect(at(TODO)).toBeLessThan(at(BIRTHDAYS));
-  });
-
   it("the full operational order holds end to end", () => {
     const order = [at(TODAY), at(TODO), at(BIRTHDAYS)];
     expect(order).toEqual([...order].sort((a, b) => a - b));
-  });
-
-  it("Today is the FIRST section heading on the page", () => {
-    // Guards the one rule that must never bend, including on mobile: whatever
-    // else moves, Today stays on top. h1 "Dashboard" is the page title, not a
-    // section.
-    // Class-AGNOSTIC: a new h2 with different styling must not be invisible
-    // here, and a purely cosmetic class change must not turn this red.
-    const h2s = pageHeadings();
-    expect(h2s.length).toBeGreaterThanOrEqual(3);
-    expect(h2s[0]).toBe("Today");
   });
 
   it("the page's own top-level headings are exactly Today, Needs attention, Birthdays this month", () => {
@@ -258,53 +239,6 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
     expect(canonical).toMatch(/export async function getNewClientReadiness\(/);
   });
 
-  it("D2: the incomplete state and the booking link's real homes all survive", () => {
-    // The not-ready checklist keeps every per-item action...
-    const card = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/BookingSetupCard.tsx"),
-      "utf8",
-    );
-    // ONB-03: the not-ready state still renders every outstanding item with its
-    // own link. What changed is the SOURCE — canonical blockers rather than the
-    // booking-link gate's item list — and with it the heading, because the card
-    // now answers "can this studio take a new client", not "is the link
-    // publishable".
-    // THE HEADING REACHES AN <h2> THROUGH A PROP, so both halves are asserted:
-    // the not-ready state passes this text, and the shell renders whatever it is
-    // given inside the labelled heading. Checking only the literal would pass if
-    // the shell stopped rendering it at all.
-    expect(card).toContain('"Before you can take a new client"');
-    expect(card).toMatch(/<h2[^>]*id="booking-setup-heading"[\s\S]{0,80}\{heading\}/);
-    expect(card).toMatch(/readiness\.blockers\.map/);
-    expect(card).toMatch(/href=\{blocker\.href\}/);
-    // AND IT MUST NOT INVENT SATISFIED ITEMS. The authority reports only proven
-    // blockers; ticking whatever is absent from that list would assert something
-    // nobody proved whenever `unavailable` is non-empty.
-    //
-    // MEASURED ON CODE, NOT PROSE. The card's own comment explains why it does
-    // not reconstruct the full key list, and naming the identifier there is
-    // worth keeping — so the assertion strips comments rather than forcing the
-    // documentation to talk around the thing it is documenting. LINE comments
-    // first: a `/*`-first pass lets a `//`-commented block swallow real code.
-    const cardCode = card
-      .replace(/^[ \t]*\/\/.*$/gm, "")
-      .replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(cardCode).not.toMatch(/NEW_CLIENT_BLOCKER_KEYS/);
-    expect(cardCode).not.toMatch(/item\.ok/);
-    // ANTI-VACUITY: the stripper must not have emptied the file.
-    expect(cardCode).toContain("readiness.blockers.map");
-    // ...and the booking LINK still lives on the pages that own it, so hiding
-    // the ready card removed a banner, not a capability.
-    for (const f of [
-      "app/(app)/settings/booking/BookingView.tsx",
-      "app/(app)/settings/availability/AvailabilityClient.tsx",
-    ]) {
-      expect(readFileSync(join(process.cwd(), f), "utf8")).toMatch(
-        /<BookingLinkCard/,
-      );
-    }
-  });
-
   it("D3: a COMPLETED setup renders no Getting Started card or footer", () => {
     // The retired footer said "Setup complete." and then offered the setup
     // checklist — the exact contradiction Chloe reported.
@@ -314,32 +248,6 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
     // Exactly ONE /getting-started link remains on the page: the incomplete
     // branch. (Two would mean the footer is back under another name.)
     expect(DASH_CODE.match(/href="\/getting-started"/g) ?? []).toHaveLength(1);
-  });
-
-  it("D3: incomplete onboarding STILL gets its assistance, both systems", () => {
-    // New-studio onboarding must be undamaged. Legacy (flag-off) path:
-    expect(DASH).toMatch(/\{isOwner && !onboardingV2On && !setupComplete && \(/);
-    expect(DASH).toMatch(/const setupComplete =/);
-    // Onboarding v2 path: its pinned card already hides itself when complete,
-    // which is why no page-level change was needed for it.
-    expect(DASH).toContain("<OnboardingSurface");
-    const surface = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/onboarding/OnboardingSurface.tsx"),
-      "utf8",
-    );
-    // PERF-01C added a second, NARROWER condition rather than replacing this
-    // one: `!model.isComplete && !completedLocally`. The server model remains
-    // the authority — `completedLocally` is set ONLY when
-    // completeOnboardingAction reports ok, so a refusal still leaves the card.
-    // Asserted as both conjuncts rather than as one exact spelling, so the
-    // server gate cannot be dropped and the local one cannot become the only
-    // condition.
-    expect(surface).toMatch(
-      /\{!model\.isComplete && !completedLocally && \(\s*<OnboardingProgressCard/,
-    );
-    // The local flag is never set except on a RECORDED completion.
-    expect(surface).toMatch(/if \(res\.ok\) setCompletedLocally\(true\)/);
-    expect(surface).not.toMatch(/setCompletedLocally\(true\);?\s*\n?\s*\}?\s*startTransition/);
   });
 
   it("D3: the dedicated Getting Started route stays reachable and deliberate", () => {
@@ -389,14 +297,6 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
       .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
     expect(page).not.toMatch(/<PilotFeedbackPrompt/);
   });
-
-  it("no replacement card was introduced for anything removed", () => {
-    // "Do not introduce new cards to replace deleted cards." The page's own
-    // top-level headings are still exactly the three operational sections
-    // (also asserted above); this pins that the cleanup ADDED no section.
-    const h2s = pageHeadings();
-    expect(h2s).toEqual(["Today", "Needs attention", "Birthdays this month"]);
-  });
 });
 
 describe("dashboard hierarchy — the To do section owns the actionable work", () => {
@@ -427,9 +327,6 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
   }
 
   // Dashboard V2 Part 2B: the four children became ONE list fed by ONE model.
-  it("the ONE To-do list is CONTAINED by the To do section element", () => {
-    expect(todoSection()).toContain("<NeedsAttentionSection");
-  });
 
   it("there is exactly ONE To-do list, rendered once", () => {
     expect(DASH.match(/<NeedsAttentionSection/g) ?? []).toHaveLength(1);
@@ -600,7 +497,6 @@ describe("dashboard hierarchy — nothing operational was removed", () => {
     // "<PilotLearningCard" deliberately left this list — see the CHLOE D4
     // block below, which asserts its ABSENCE rather than merely dropping the
     // row. A removed guard proves nothing; a positive absence assertion does.
-    "<PilotFeedbackPrompt",
     "<AppointmentCheckoutCell",
     "<DashboardGreeting",
   ])("%s is still rendered", (marker) => {

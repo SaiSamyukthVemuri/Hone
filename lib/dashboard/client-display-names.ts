@@ -2,12 +2,6 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import type { createClient } from "@/lib/supabase/server";
 
-// ONE way for the dashboard to turn client ids into the name staff see
-// (HON-58 / Privacy C1): the preferred name, else the stored name, through the
-// existing identity helper. Read-only, studio-scoped, id/name/preferred only;
-// chunked so no URL grows without bound. Throws a fixed message on any error so
-// the caller decides how to degrade.
-
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
 const CLIENT_CHUNK = 100;
@@ -41,10 +35,6 @@ export async function getClientDisplayNames(
   return out;
 }
 
-// Gives each procedure-record detail gap the DISPLAY name. The procedure record
-// itself is a regulatory document and keeps the stored name; only this
-// dashboard projection changes. If names cannot be read, the neutral label is
-// used: never the stored name of a client who may go by another.
 export async function withDisplayNamesOnDetailGaps<
   T extends { detailGaps?: Array<{ clientId: string; clientName: string }> },
 >(supabase: Supabase, studioId: string, actions: T): Promise<T> {

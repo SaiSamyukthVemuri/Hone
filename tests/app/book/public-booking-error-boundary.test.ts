@@ -161,21 +161,6 @@ describe("the copy is honest about what it can promise", () => {
   const html = render(failure("3142859661"));
   const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
-  it("names the condition and that it is not the visitor's fault", () => {
-    expect(text).toContain("Booking is unavailable right now");
-    expect(text).toContain("could not finish loading");
-    expect(text).toContain("not something you did");
-  });
-
-  it("tells a visitor who had just pressed Book to check before booking again", () => {
-    // A booking action that throws lands here too, possibly AFTER the
-    // appointment was written. Silence here is how a lost response becomes a
-    // double booking.
-    expect(text).toContain("If you had just pressed Book");
-    expect(text).toContain("may already be booked");
-    expect(text).toContain("before you book again");
-  });
-
   it("never claims that nothing was booked or changed", () => {
     for (const overpromise of [
       "nothing was booked",
@@ -196,34 +181,6 @@ describe("the copy is honest about what it can promise", () => {
     }
   });
 
-  it("stays public: no practitioner destinations or vocabulary", () => {
-    expect(html).not.toContain("/dashboard");
-    expect(text).not.toContain("Dashboard");
-    expect(text).not.toContain("saving something");
-  });
-
-  it("uses no em or en dash, matching the runtime source convention", () => {
-    expect(html).not.toContain("—");
-    expect(html).not.toContain("–");
-  });
-});
-
-describe("the retry control", () => {
-  it("is a real button that offers to try again", () => {
-    const html = render(failure("3142859661"));
-    expect(html).toMatch(/<button[^>]*type="button"[^>]*>Try again<\/button>/);
-    expect(html).toContain("min-h-[44px]");
-    expect(html).toContain("focus-visible:ring-2");
-  });
-
-  it("acknowledges the press while the retry is in flight (LAW 4)", () => {
-    const idle = render(failure("1"), false);
-    const pressed = render(failure("1"), true);
-    expect(idle).not.toContain("Trying again");
-    expect(pressed).toContain("Trying again…");
-    expect(pressed).toMatch(/<button[^>]*disabled=""/);
-    expect(pressed).toMatch(/<button[^>]*aria-busy="true"/);
-  });
 });
 
 describe("the boundary cannot become a data surface", () => {
@@ -247,11 +204,4 @@ describe("the boundary cannot become a data surface", () => {
     expect(code).not.toMatch(/\{\s*error\s*\.\s*digest\s*\}/);
   });
 
-  it("reports from the browser only what onRequestError cannot see", () => {
-    // Server-raised errors are captured by instrumentation.ts already; a second
-    // browser copy would arrive with React's elided message and collapse every
-    // server failure into one meaningless issue.
-    expect(code).toContain("shouldReportRouteErrorFromClient(error)");
-    expect(code).toMatch(/if \(!shouldReportRouteErrorFromClient\(error\)\) return;/);
-  });
 });

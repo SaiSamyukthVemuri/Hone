@@ -1,14 +1,6 @@
 import { requireReceptionistChoice } from "@/lib/desk/guard";
 import { chooseDeskStudioAction } from "@/lib/desk/choose-actions";
 
-// Which studio's front desk to open, for a receptionist who is on the books of two or more studios. It lists only the
-// user's ACTIVE receptionist studios and carries no client data. A receptionist cannot read a studio's name (no read
-// is granted on the studios table), so each studio is labelled by its position in the list plus the display name that
-// studio gave this person. Dynamic, private and never stored. It sits outside the desk layout on purpose: that layout
-// resolves a studio, and this is the page a person with no selected studio is sent to.
-//
-// The guard is called here, not assumed from a layout (tests/desk/desk-source-contract.test.ts pins it).
-
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Choose a studio", robots: { index: false, follow: false } };
 

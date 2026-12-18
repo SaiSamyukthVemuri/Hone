@@ -57,8 +57,6 @@ export async function findCalendarOpeningsAction(params: FindTimeInput): Promise
 
   const supabase = await createClient();
   const targetId = practitioner.role === "owner" ? params.practitionerId : practitioner.id;
-  // Eligibility is enforced by the booking command only in practitioner-capacity mode.
-  // A legacy studio has one shared timeline; its practitioners are assignment choices.
   const roster = capacityOn
     ? supabase.from("practitioners").select("id, display_name, service_practitioners!inner(service_id)")
       .eq("service_practitioners.service_id", params.serviceId)
@@ -94,8 +92,6 @@ export async function findCalendarOpeningsAction(params: FindTimeInput): Promise
   const openingsByDate = new Map<string, CalendarOpening[]>();
   const perDay = 48;
   let limited = false;
-  // Limit simultaneous range reads. Increasing the search from one to seven days
-  // never multiplies the number of database queries for a practitioner.
   const batchSize = 4;
   for (let i = 0; i < targets.data.length; i += batchSize) {
     const batch = targets.data.slice(i, i + batchSize);
@@ -105,8 +101,6 @@ export async function findCalendarOpeningsAction(params: FindTimeInput): Promise
       const target = batch[index];
       for (const { date, slots } of range.byDate) {
         const candidates = openingsByDate.get(date) ?? [];
-        // Each timeline is chronological. Its 49th offer can never be among
-        // the first 48 across the team.
         if (slots.length > perDay) limited = true;
         for (const slot of slots.slice(0, perDay)) {
           candidates.push({

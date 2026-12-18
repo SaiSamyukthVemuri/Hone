@@ -1,8 +1,3 @@
-// HON-124 item 11. One way to copy text to the clipboard, so every copy control answers the same way.
-//
-// Returns true ONLY after the browser reports the write succeeded. It never throws: a missing clipboard API (an insecure context or an old
-// browser makes `navigator.clipboard` undefined, and calling `.writeText` on it throws synchronously, which a `.then(ok, fail)` chain does
-// NOT catch), a permission refusal and a rejected promise all come back as false, so the caller can say so and offer the text to select.
 export async function copyText(text: string): Promise<boolean> {
   try {
     if (typeof navigator === "undefined" || !navigator.clipboard || typeof navigator.clipboard.writeText !== "function") return false;
@@ -13,7 +8,6 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** Select every character of an element (the select-the-text fallback after a failed copy). Returns false when it cannot. */
 export function selectElementText(el: HTMLElement | null): boolean {
   if (!el) return false;
   try {

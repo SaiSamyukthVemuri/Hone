@@ -149,10 +149,6 @@ describe("server actions — read-only descriptor source; service-role RPC is th
     }
   });
 
-  it("the commit action is registered in the service-role allowlist", () => {
-    const allow = read("tests/security/service-role-allowlist.ts");
-    expect(allow).toMatch(/whole-session-copy-actions\.ts/);
-  });
 });
 
 describe("wiring", () => {

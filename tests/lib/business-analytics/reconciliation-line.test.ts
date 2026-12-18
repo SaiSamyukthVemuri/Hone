@@ -1,22 +1,18 @@
 import { describe, expect, it } from "vitest";
-
 import type { CollectedSplit } from "@/lib/business-analytics/money-metrics";
 import { serviceValueToCollected, type CompletedVisitMoney } from "@/lib/business-analytics/reconciliation-line";
-
-// Synthetic figures. The line is an exact identity: no remainder line.
 const v = (appointmentId: string, priceCents: number | null, collectedCents: number, collectedRows = 1): CompletedVisitMoney => ({ appointmentId, priceCents, collectedCents, collectedRows });
 const split = (visits: number, fees: number, unc: number, other: number): CollectedSplit => ({
   completedVisitsCents: visits, feesCents: fees, uncompletedPaymentsCents: unc, otherBookingsCents: other,
   onDocumentCents: visits + fees + unc, totalCents: visits + fees + unc + other,
 });
-
 describe("service value to collected", () => {
   const visits = [
-    v("paid", 10000, 10000), //            kept = price
-    v("over", 10000, 10500, 2), //         above by 500, two sources: possible double recording
-    v("short", 10000, 4000), //            below by 6000
-    v("unpaid", 8000, 0), //               below by 8000
-    v("noprice", null, 3000), //           money on a visit with no price evidence
+    v("paid", 10000, 10000),
+    v("over", 10000, 10500, 2),
+    v("short", 10000, 4000),
+    v("unpaid", 8000, 0),
+    v("noprice", null, 3000),
   ];
   const s = split(27500, 8000, 2000, 1500);
   const r = serviceValueToCollected(visits, s);

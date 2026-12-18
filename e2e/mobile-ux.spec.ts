@@ -387,25 +387,16 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       page.getByRole("link", { name: "+ Log session" }),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "+ Book appointment" }),
+      page.getByRole("button", { name: "Book appointment", exact: true }),
     ).toBeVisible();
 
-    // PR #238: on phones the sections are a stable native select
-    // (the draggable tab row felt unstable in Chloe's retest). All
-    // sections are options; picking one navigates; the select
-    // always shows the active section. Willow PR A added the
-    // "Consultation" section (dedicated consultation + skin/hair notes).
-    const sectionSelect = page
-      .getByRole("navigation", { name: "Client profile sections" })
-      .locator("select");
-    await expect(sectionSelect).toBeVisible();
-    const optionLabels = await sectionSelect
-      .locator("option")
-      .allTextContents();
-    expect(optionLabels).toEqual([
+    // The approved profile design: one tab row at every width; on phones it
+    // scrolls inside itself (never the page), and the selected tab is in view.
+    const sectionTabs = page.getByRole("tablist", { name: "Client profile sections" });
+    await expect(sectionTabs).toBeVisible();
+    expect(await sectionTabs.getByRole("tab").allTextContents()).toEqual([
       "Overview",
       "Sessions",
-      "Treatment",
       "Photos",
       "Health & Forms",
       "Messages",
@@ -413,17 +404,15 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       // Owner-only; the seeded user here is the studio owner.
       "Billing",
     ]);
-    // 16px-safe: the focused select must not trigger iOS page zoom.
-    expect(
-      await sectionSelect.evaluate((el) => getComputedStyle(el).fontSize),
-    ).toBe("16px");
-    await sectionSelect.selectOption("sessions");
+    await sectionTabs.getByRole("tab", { name: "Sessions", exact: true }).tap();
     await page.waitForURL(/tab=sessions/);
-    await expect(sectionSelect).toHaveValue("sessions");
+    await expect(sectionTabs.getByRole("tab", { name: "Sessions", exact: true })).toHaveAttribute("aria-selected", "true");
     await expectNoPageOverflow(page, "client detail sessions tab");
-    await sectionSelect.selectOption("notes");
+    const notesTab = sectionTabs.getByRole("tab", { name: "Notes", exact: true });
+    await notesTab.scrollIntoViewIfNeeded();
+    await notesTab.tap();
     await page.waitForURL(/tab=notes/);
-    await expect(sectionSelect).toHaveValue("notes");
+    await expect(notesTab).toHaveAttribute("aria-selected", "true");
     await expectNoPageOverflow(page, "client detail notes tab");
     await page.goto(`/clients/${clientId}`);
 
@@ -544,10 +533,8 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(
       page.getByText("E2E mobile caution: check chin sensitivity").first(),
     ).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Remember today").first()).toBeVisible();
-    await expect(
-      page.getByText("Client response (last recorded)").first(),
-    ).toBeVisible();
+    await expect(page.getByText("Remember for today").first()).toBeVisible();
+    await expect(page.getByTestId("profile-treatment-intelligence")).toBeVisible();
     await expectNoPageOverflow(page, "client page Before Today");
 
     // PR #236: this charting entered from the CLIENT page (no

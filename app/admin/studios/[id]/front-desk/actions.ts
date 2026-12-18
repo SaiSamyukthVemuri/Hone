@@ -7,8 +7,6 @@ import {
   NOT_FOUND_NOTICE, otherStudiosListedNotice, REFUSED_NOTICE, SEAT_LIMIT_MAX, setStudioFrontDesk, switchedOffNotice, UNKNOWN_NOTICE,
 } from "@/lib/rollouts/front-desk-admin";
 
-// Hone Admin -> Studios -> [Studio] -> Front Desk (0420). Re-checks isAdmin itself (the layout and the page are not the gate), takes the actor from
-// the AUTHENTICATED SESSION and never from the form, and reads only studioId, on and seatLimit. The database decides everything else and audits it.
 
 export type StudioFrontDeskResult = { ok: boolean; message: string; otherStudiosListed?: boolean };
 

@@ -3,10 +3,11 @@ import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import type { PendingInvitation, Studio } from "@/lib/types/database";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
+import { StudioTimezoneSelect } from "@/components/studio-timezone-select";
+import { studioTimezoneOptions } from "@/lib/studios/studio-timezone";
+import { timezoneOptions } from "@/lib/studios/timezone-labels";
 import { createStudioWithOwnerInvite } from "./actions";
 
-// Internal operator surface; never indexed. (Belt-and-braces over the
-// /admin layout's isAdmin gate and the noindex on the app generally.)
 export const metadata = {
   title: "New studio · Admin",
   robots: { index: false, follow: false },
@@ -167,18 +168,16 @@ function WizardForm({ error }: { error: string | null }) {
           <label htmlFor="timezone" className={LABEL}>
             Timezone
           </label>
-          <input
+          <StudioTimezoneSelect
             id="timezone"
             name="timezone"
-            type="text"
-            required
-            defaultValue="America/Toronto"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
+            options={timezoneOptions(studioTimezoneOptions())}
+            current={null}
             className={FIELD}
           />
-          <p className={HINT}>IANA name, e.g. America/Toronto.</p>
+          <p className={HINT}>
+            Required. Ask the owner where the studio is; bookings, reminders and records use this zone.
+          </p>
         </div>
 
         <div>

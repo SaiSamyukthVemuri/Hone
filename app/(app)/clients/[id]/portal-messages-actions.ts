@@ -21,20 +21,6 @@ const SUBJECT_MAX = 160;
 const BODY_MIN = 1;
 const BODY_MAX = 5000;
 
-// Truncated, sanitized failure marker for the
-// notification_email_error column. We never store the full error
-// payload; the column is for the practitioner UI to surface a
-// "send failed" badge, not for ops triage. A separate sanitized
-// safeLog.error (record ids removed, #828 G-26) captures the operator-side detail.
-//
-// Invariant: this function ALWAYS returns a non-empty string when
-// called from a failure branch. The practitioner card distinguishes
-// "Email failed" from "Email not sent" by the truthiness of
-// notification_email_error, so a null / empty / whitespace-only
-// input must collapse to a stable fallback rather than write an
-// empty string to the row. A blank
-// notification_email_error would otherwise mis-render as
-// "Email not sent" and hide a real failure.
 function shortError(message: string | null | undefined): string {
   const trimmed = (message ?? "").trim().replace(/\s+/g, " ");
   const safe = trimmed.length > 0 ? trimmed : "Email send failed";
@@ -45,16 +31,6 @@ export type CreatePortalMessageResult =
   | { ok: true; messageId: string; emailSent: boolean }
   | { ok: false; error: string };
 
-// Create a new secure portal message and dispatch the notification
-// email in one server action. Idempotency:
-//   * Each invocation creates a brand new client_portal_messages
-//     row, so a double-submit produces two visible messages rather
-//     than two emails for the same row. The UI debounces with
-//     useTransition; this is the worst-case shape.
-//   * The notification_email_sent_at column is stamped only on a
-//     successful send. A future resend action would gate on
-//     `notification_email_sent_at is null` before re-firing the
-//     email; that resend flow is deferred per PR spec.
 export async function createPortalMessageAction(
   formData: FormData,
 ): Promise<CreatePortalMessageResult> {
@@ -100,10 +76,6 @@ export async function createPortalMessageAction(
 
   const admin = createAdminClient();
 
-  // HON-47. A studio that has turned client portal access off (or whose policy cannot be read) writes no portal message
-  // and sends no portal notification: the portal would refuse the client, so the message could never be read and the
-  // email's sign-in link would lead to a refusal. Checked HERE, on the server, before any write, whatever the UI shows.
-  // Fail closed, the same decision issuePortalMagicLink makes for the staff "send portal link" action.
   const access = await studioPortalAccess(admin, studio.id);
   if (!access.allowed) {
     return {
@@ -114,11 +86,6 @@ export async function createPortalMessageAction(
     };
   }
 
-  // Defense in depth: verify the client belongs to this studio and
-  // is not archived. The admin client bypasses RLS so the studio
-  // check is the practitioner-side studio scope; archived clients
-  // are excluded so a misclick on an archived row cannot dispatch
-  // a message that the portal would never surface anyway.
   const { data: client, error: clientErr } = await admin
     .from("clients")
     .select("id, name, email, archived_at")
@@ -166,29 +133,11 @@ export async function createPortalMessageAction(
     return { ok: false, error: "Couldn't save the message. Please try again." };
   }
 
-  // Notification email: optional. Clients without an email on file
-  // get the message in the portal but no email ping; we record that
-  // as a failure on the row so the practitioner card can show
-  // "Email not sent" rather than silently appearing to have sent
-  // one. The portal login URL is the public sign-in surface, NOT a
-  // direct verify link; possession of the email never grants portal
-  // access.
   let emailSent = false;
   let emailErrorString: string | null = null;
   if (!client.email) {
     emailErrorString = "No email on file";
   } else {
-    // Studio-scoped portal login URL (PR #126). A client whose
-    // email is also active in another Hone studio cannot log into
-    // this studio's portal via the bare /portal/login surface
-    // because the multi-studio guard refuses to send a magic link
-    // when more than one match exists. Scoping the URL to this
-    // studio's slug routes the action through
-    // findActiveClientsForStudioPortalLogin, which only matches in
-    // this studio. studio.slug is the canonical public booking
-    // slug already in use by /book/<slug>; we encode it because
-    // slugs are URL-safe by convention but a future change might
-    // relax that.
     const portalLoginUrl =
       `${getRequiredAppOrigin()}/portal/login?studio=${encodeURIComponent(studio.slug)}`;
     const tmpl = buildPortalMessageNotificationEmail({
@@ -221,10 +170,6 @@ export async function createPortalMessageAction(
     }
   }
 
-  // Stamp the result. We use a single UPDATE so both success and
-  // failure write their respective state to the row in one round
-  // trip. The previous insert already established the row; this
-  // UPDATE only changes notification_email_* columns.
   const updatePayload = emailSent
     ? {
         notification_email_sent_at: new Date().toISOString(),
@@ -248,26 +193,12 @@ export async function createPortalMessageAction(
         timestamp: new Date().toISOString(),
       }),
     );
-    // The message row still exists with whatever the trigger /
-    // defaults set. The practitioner UI will refresh and show the
-    // notification state on the next load; we don't fail the entire
-    // action just because a status stamp lagged.
   }
 
   revalidatePath(`/clients/${clientId}`);
   return { ok: true, messageId: created.id, emailSent };
 }
 
-// PR #129. Practitioner-side server action that marks one client
-// reply as seen. The UPDATE is keyed on (id, studio_id, client_id,
-// practitioner_seen_at IS NULL) so:
-//   * a forged reply id from another studio/client cannot be marked
-//     seen from this practitioner's session (studio scope comes from
-//     getCurrentPractitionerWithStudio, never form data);
-//   * an already-seen row is a no-op rather than a re-stamp.
-// Returns void to fit the same <form action> binding pattern that
-// markPortalMessageReviewedAction uses on the portal side; on success
-// revalidatePath refreshes the card with the new "Seen" badge.
 export async function markPortalReplySeenAction(
   formData: FormData,
 ): Promise<void> {
@@ -304,10 +235,6 @@ export type ArchivePortalMessageResult =
   | { ok: true }
   | { ok: false; error: string };
 
-// Soft-archive a portal message. Archived messages disappear from
-// the client portal (the portal query filters archived_at IS NULL)
-// and render in a muted state on the practitioner card. Hard delete
-// is intentionally not supported so the audit trail is preserved.
 export async function archivePortalMessageAction(
   formData: FormData,
 ): Promise<ArchivePortalMessageResult> {

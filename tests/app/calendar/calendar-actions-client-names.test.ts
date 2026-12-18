@@ -1,18 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
-
-// HON-58: the calendar server ACTIONS that touch a client's name, per role. The page tests prove what the
-// grid shows; these prove the actions around actions.ts (the booking lookup, the cancellation lookup and the quick-create) read
-// and return only what they should, and that a receptionist or an inactive practitioner reaches none of them. Synthetic ids only.
-// The row policy behind the quick-create (0087) is proved in tests/db/receptionist-client-insert.db.test.ts.
-
 const state = vi.hoisted(() => ({
   identity: "active" as "active" | "inactive" | "receptionist",
   inserted: [] as Array<Record<string, unknown>>,
   selects: [] as string[],
   reads: 0,
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: () => undefined }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("privileged client must not be used"); } }));
@@ -41,16 +34,13 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 import { createClientForCalendarBookingAction } from "@/app/(app)/calendar/actions";
-
 function form(name: string): FormData {
   const f = new FormData();
   f.set("name", name);
   return f;
 }
 beforeEach(() => { state.identity = "active"; state.inserted = []; state.selects = []; state.reads = 0; });
-
 describe("calendar quick-create, per role", () => {
   it("an active practitioner creates the client and gets back exactly five fields, no legal or preferred field", async () => {
     const r = await createClientForCalendarBookingAction(form("Synthetic New Client"));
@@ -75,7 +65,6 @@ describe("calendar quick-create, per role", () => {
     expect(state.selects).toHaveLength(0);
   });
 });
-
 describe("the other calendar actions that read a client's name", () => {
   const src = readFileSync("app/(app)/calendar/actions.ts", "utf8");
   it("every clients read in actions.ts lists its columns: no star, no legal identity", () => {
@@ -87,12 +76,10 @@ describe("the other calendar actions that read a client's name", () => {
     }
   });
   it("the booking and cancellation lookups use the stored name only for the client's own email, never for a staff screen", () => {
-    // They feed dispatchBookingEmails / sendCancellationEmail (client-facing communications, a separate change), not a page.
     const bookLookup = src.indexOf('.select("id, name, email, phone, sms_consent_at, sms_opted_out_at")');
     const cancelLookup = src.indexOf('.select("name, email")');
     expect(bookLookup).toBeGreaterThan(0);
     expect(cancelLookup).toBeGreaterThan(0);
-    // Neither lookup's result is returned to the browser: the action result literals carry ids and booleans, never `client.name`.
     expect(src.slice(bookLookup, bookLookup + 6000)).not.toMatch(/return\s*\{[^}]*client\.name/);
   });
 });

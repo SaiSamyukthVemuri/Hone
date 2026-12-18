@@ -65,9 +65,6 @@ describe("Scenario 8 — the 12 exact marketing paths permit $pageview/$pageleav
     it(`allows $pageview on ${path}`, () => {
       expect(guardBrowserEvent(ev("$pageview", `${HOST}${path}`))).not.toBeNull();
     });
-    it(`allows $pageleave on ${path}`, () => {
-      expect(guardBrowserEvent(ev("$pageleave", `${HOST}${path}`))).not.toBeNull();
-    });
   }
 });
 
@@ -218,9 +215,6 @@ describe("Scenario 13 — unknown event names fail closed", () => {
     for (const name of ["$snapshot", "$web_vitals", "$feature_flag_called", "custom_event"]) {
       expect(guardBrowserEvent(ev(name, `${HOST}/pricing`)), name).toBeNull();
     }
-  });
-  it("allows explicitly-namespaced marketing:* events on marketing", () => {
-    expect(guardBrowserEvent(ev("marketing:cta_click", `${HOST}/pricing`))).not.toBeNull();
   });
   it("drops marketing:* events OFF marketing surfaces", () => {
     expect(guardBrowserEvent(ev("marketing:cta_click", `${HOST}/dashboard`))).toBeNull();

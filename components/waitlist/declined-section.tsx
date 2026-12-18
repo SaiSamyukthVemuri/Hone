@@ -15,11 +15,6 @@ import {
 import type { FollowUpList } from "@/lib/waitlist/followups-owner";
 import { OWNER_ANSWER_LABELS } from "@/components/waitlist/decline-follow-up-section";
 
-// The people who declined, on the existing waitlist page. OWNER-ONLY BY CONSTRUCTION: it shows names, the people's own words and (behind a
-// closed disclosure, through the EXISTING contact view) their contact details, so it is rendered only after the page's owner check.
-// PRESENTATION ONLY: no read, no action, no form, no send. Opening a link or the disclosure changes nothing and messages no one.
-// Contact details are not in the list, the address or the summary: only inside each person's own closed "Contact details".
-
 export function DeclinedSection({
   people,
   total,
@@ -34,22 +29,16 @@ export function DeclinedSection({
   pageWindow,
   backHref,
 }: {
-  /** The people on THIS page (at most DECLINED_SHOW_MAX), newest decline first. */
   people: readonly DeclinedPerson[];
-  /** Null when the decline records could not be read: the section says so, never "nobody declined". */
   total: number | null;
   timeZone: string;
   answersOn: boolean;
   followUps: FollowUpList | null;
-  /** Each shown invitation's own follow-ups (any state), which decide the answers when the page list has no row for it. */
   scopedFollowUps?: ReadonlyMap<string, FollowUpList>;
   contacts: ReadonlyMap<string, ReplyContact> | null;
   entryFactsUnreadable: boolean;
-  /** The entry states that have a section on this page, so a link is offered only where it can land. */
   linkableStatuses: ReadonlySet<string>;
-  /** The queue page each entry sits on in its section. An entry absent here has no known page, so no link is offered for it. */
   entryPages: ReadonlyMap<string, number> | null;
-  /** Which page of all the people who declined this is. */
   pageWindow: DeclinedPageWindow;
   backHref: string;
 }) {

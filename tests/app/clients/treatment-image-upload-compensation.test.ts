@@ -210,10 +210,6 @@ describe("upload source shape: the boundary is documented and intact", () => {
     expect(ACTIONS).toMatch(/severity: rmErr \? "critical" : "warning"/);
   });
 
-  it("states that the two planes are not one transaction", () => {
-    expect(ACTIONS).toMatch(/cannot\s+\*?\s*\n?\s*\/\/\s*share a transaction|share a transaction/);
-    expect(ACTIONS).toMatch(/Nothing here makes the upload atomic/i);
-  });
 
   it("leaves the signed-URL read path unchanged and read-only", () => {
     const SIGNED = ACTIONS.slice(

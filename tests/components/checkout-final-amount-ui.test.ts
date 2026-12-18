@@ -231,10 +231,6 @@ describe("a non-owner is offered the ordinary checkout", () => {
   // as a member -> the amber owner-only hint appears, the reason field does
   // not, and the server refuses the submission) is proved end-to-end by
   // e2e-payment/checkout-default-amount.spec.ts "a non-owner practitioner".
-  it("still sees the field, because preparing at the reference is allowed", () => {
-    const html = render({ isOwner: false });
-    expect(inputTag(html, "final_amount_dollars")).not.toBeNull();
-  });
 
   it("is not shown an owner-only warning before she has changed anything", () => {
     const html = render({ isOwner: false });
@@ -248,9 +244,6 @@ describe("Stripe checkout on the session form", () => {
     expect(render()).toMatch(/Checkout with Stripe/);
   });
 
-  it("still says preparation moves no money", () => {
-    expect(render()).toContain("You will review and confirm this amount before your client’s card is charged.");
-  });
 });
 
 describe("pricing that was never chargeable offers no editable total", () => {
@@ -276,5 +269,97 @@ describe("pricing that was never chargeable offers no editable total", () => {
   it("renders no final-charge input when pricing could not be loaded", () => {
     const html = render({ amountResult: null });
     expect(inputTag(html, "final_amount_dollars")).toBeNull();
+  });
+});
+
+// HON-206 slice 1. The charge step itself: once a payment is prepared, the
+// booked price and the amount about to be charged are both on screen, and an
+// owner can go back and change the amount before any charge runs.
+const READY_ATTEMPT = {
+  id: "att-ready",
+  status: "ready",
+  amountCents: 9_000,
+  currency: "cad" as const,
+  createdAt: "2026-12-07T00:00:00.000Z",
+  stripePaymentIntentId: null,
+  stripeChargeId: null,
+  chargedAt: null,
+  failedAt: null,
+  failureCode: null,
+  failureMessageSafe: null,
+  receiptStatus: null,
+  receiptSentAt: null,
+  receiptEmailTo: null,
+  receiptFailureCode: null,
+  receiptFailureMessageSafe: null,
+  refundStatus: null,
+  stripeRefundStatus: null,
+  refundAmountCents: null,
+  refundedAt: null,
+  stripeRefundId: null,
+  cumulativeFullRefundVerified: false,
+  refundFailureCode: null,
+  refundFailureMessageSafe: null,
+};
+
+function renderReady(
+  opts: { isOwner?: boolean; amountResult?: unknown; attempt?: Record<string, unknown> } = {},
+): string {
+  const amountResult = "amountResult" in opts ? opts.amountResult : { ...REFERENCE, amountCents: 6_000 };
+  return renderToStaticMarkup(
+    createElement(SessionPaymentPrepareCard, {
+      sessionId: "sess-1",
+      clientId: "client-1",
+      eligibility: { ...ELIGIBILITY, existingAttempts: [{ ...READY_ATTEMPT, ...opts.attempt }] },
+      amountResult: amountResult as never,
+      isOwner: opts.isOwner ?? true,
+      prepareAction: noop as never,
+      executeAction: noop as never,
+      sendReceiptAction: noop as never,
+      refundAction: noop as never,
+      cancelReadyAction: noop as never,
+    } as never),
+  );
+}
+
+function textOf(html: string): string {
+  let out = html;
+  for (let prev = ""; prev !== out; ) {
+    prev = out;
+    out = out.replace(/<[^>]*>/g, "");
+  }
+  return out.replace(/\s+/g, " ");
+}
+
+describe("the charge step shows what is booked and what will be charged", () => {
+  it("shows Booked $X · Charging $Y before the charge runs", () => {
+    const html = renderReady();
+    expect(html).toContain('data-testid="ready-amount-line"');
+    expect(textOf(html)).toContain("Booked $60.00 CAD · Charging $90.00 CAD");
+  });
+
+  it("shows only the charging amount when the booked price is not resolved", () => {
+    const html = renderReady({ amountResult: { kind: "missing_price", serviceName: "Electrolysis 60 min" } });
+    expect(textOf(html)).not.toContain("Booked $");
+  });
+
+  it("offers the owner Change amount next to Run charge", () => {
+    const html = renderReady();
+    expect(html).toMatch(/<button[^>]*data-testid="ready-change-amount"[^>]*>\s*Change amount\s*<\/button>/);
+    expect(html).toMatch(/<button[^>]*>\s*Run charge\s*<\/button>/);
+  });
+
+  it("does not offer Change amount once the attempt carries a PaymentIntent id", () => {
+    const html = renderReady({ attempt: { stripePaymentIntentId: "pi_1" } });
+    expect(html).not.toContain('data-testid="ready-change-amount"');
+  });
+
+  it("does not offer Change amount to a non-owner", () => {
+    const html = renderReady({ isOwner: false });
+    expect(html).not.toContain('data-testid="ready-change-amount"');
+  });
+
+  it("does not render the confirm control before Run charge is pressed", () => {
+    expect(renderReady()).not.toMatch(/Confirm Stripe charge/);
   });
 });

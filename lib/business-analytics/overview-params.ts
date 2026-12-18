@@ -1,14 +1,6 @@
 import { CUSTOM_COMPARISONS, PERIOD_KINDS, type CustomComparison, type PeriodKind } from "./period";
 import { ALL_PRACTITIONERS, type PractitionerFilter } from "./visit-metrics";
 
-// ===========================================================================
-// Business → Analytics: THE OVERVIEW'S QUERY PARAMETERS. PURE.
-// ===========================================================================
-//
-// Every parameter is untrusted input. Each is parsed to a closed vocabulary. A page (strict = false) falls back to the default for a bad value and SAYS
-// so; a CSV or print route (strict = true) refuses a bad value outright, never silently using today's period. A repeated key is a bad value. A
-// practitioner is accepted only when it is one of the studio's own practitioners.
-
 export type SeriesChoice = "money" | "visits";
 export const SERIES_CHOICES: readonly SeriesChoice[] = ["money", "visits"];
 
@@ -64,7 +56,6 @@ export function parseOverviewParams(raw: RawParams, opts: { strict: boolean; pra
     else fallback("practitioner");
   }
 
-  // Dates are passed through as text: the period resolver is the one place that decides whether they are real dates.
   const f = single(raw, "from");
   const t = single(raw, "to");
   if ((f.present && f.repeated) || (t.present && t.repeated)) fallback("dates");
@@ -75,10 +66,6 @@ export function parseOverviewParams(raw: RawParams, opts: { strict: boolean; pra
   return { ok: true, params: { periodKind, from, to, compare, practitioner, series }, notices };
 }
 
-/**
- * The query string for a link to the Overview, from parsed parameters with optional changes. Defaults are left out so a link stays short. Values are
- * encoded; the practitioner value is passed on exactly as the request had it, to the owner-only page only.
- */
 export function overviewQuery(params: OverviewParams, patch: Partial<OverviewParams> = {}): string {
   const p = { ...params, ...patch };
   const q = new URLSearchParams();

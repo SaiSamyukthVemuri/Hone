@@ -27,8 +27,6 @@ export function EditSessionStartedAt({
   const [showSaved, setShowSaved] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  // Reset the input whenever the canonical timestamp changes underneath us
-  // (e.g. after a successful save the server-rendered iso updates).
   useEffect(() => {
     setValue(toDateTimeLocalString(startedAtIso));
   }, [startedAtIso]);

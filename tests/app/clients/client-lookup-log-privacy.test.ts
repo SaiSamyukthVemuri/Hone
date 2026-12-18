@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 const h = vi.hoisted(() => ({
   getUser: vi.fn(), member: vi.fn(), memberFilters: [] as Array<[string, unknown]>,
   admin: vi.fn(), identity: vi.fn(), lookup: vi.fn(), duplicate: vi.fn(), audit: vi.fn(), redirect: vi.fn(), revalidate: vi.fn(), filters: [] as Array<[string, unknown]>, writes: vi.fn(), rpc: vi.fn(),
@@ -38,10 +37,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => {
   } };
 } }));
 import { updateClientAction, archiveClientAction, unarchiveClientAction } from "@/app/(app)/clients/[id]/actions";
-
 const STUDIO = "11111111-2222-4333-8444-555555555555";
 const CLIENT = "22222222-3333-4444-8555-666666666666";
-// The values the edit page loaded: the action writes only fields that differ from these.
 const BASELINE = {
   name: "Synthetic Client", preferred_name: null, pronouns: null, date_of_birth: null, phone: null, email: null,
   address: null, fitzpatrick_type: null, allergies: null, emergency_contact_name: null, emergency_contact_phone: null,
@@ -60,7 +57,6 @@ beforeEach(() => {
   h.identity.mockResolvedValue({ practitioner: { id: ACTOR, active: true, role: "practitioner" }, studio: { id: STUDIO } });
 });
 afterEach(() => vi.restoreAllMocks());
-
 describe("client visibility lookup diagnostic privacy", () => {
   it("omits DB free text while preserving selected-studio refusal and no write", async () => {
     const sentinel = "synthetic-patient@example.test private-clinical-sentinel synthetic-token";
@@ -89,8 +85,6 @@ describe("client visibility lookup diagnostic privacy", () => {
     expect(h.lookup).not.toHaveBeenCalled(); expect(h.writes).not.toHaveBeenCalled();
   });
 });
-
-
 describe("duplicate-email lookup diagnostic privacy", () => {
   const EMAIL = "synthetic-email@example.test";
   function duplicateForm() {
@@ -123,13 +117,10 @@ describe("duplicate-email lookup diagnostic privacy", () => {
     expect(h.writes).not.toHaveBeenCalled(); expect(log).not.toHaveBeenCalled();
   });
 });
-
-
 describe("client UPDATE failure diagnostic privacy", () => {
   function prepareUpdate(error: { code: string; message: string }) {
     h.lookup.mockResolvedValue({ data: { id: CLIENT }, error: null });
     h.duplicate.mockReset(); h.duplicate.mockResolvedValue({ data: [], error: null });
-    // 0281: one atomic function call carries the patch, the loaded values and the scope.
     h.rpc.mockReset(); h.rpc.mockResolvedValue({ data: null, error });
     const data = form(); data.set("email", "synthetic-email@example.test");
     return { data, updateFilters: h.rpc };
@@ -139,7 +130,6 @@ describe("client UPDATE failure diagnostic privacy", () => {
     const { data, updateFilters } = prepareUpdate({ code: "23514", message: sentinel });
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(updateClientAction(data)).resolves.toEqual({ ok: false, error: "Couldn't save the client. Please try again." });
-    // One single-row read (visibility): what the page loaded travels with the form, so there is no second read.
     expect(h.identity).toHaveBeenCalledOnce(); expect(h.lookup).toHaveBeenCalledOnce();
     expect(h.duplicate).toHaveBeenCalledExactlyOnceWith(1); expect(h.rpc).toHaveBeenCalledOnce();
     expect(updateFilters.mock.calls[0]![1]).toMatchObject({ p_client_id: CLIENT, p_studio_id: STUDIO });
@@ -165,8 +155,6 @@ describe("client UPDATE failure diagnostic privacy", () => {
     expect(log).not.toHaveBeenCalled();
   });
 });
-
-
 const ACTOR = "33333333-4444-4555-8666-777777777777";
 const NAV = new Error("synthetic redirect control flow");
 describe.each([
@@ -190,7 +178,6 @@ describe.each([
     h.audit.mockResolvedValue({ error: { code: "23514", message: sentinel } });
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(action(form())).rejects.toBe(NAV);
-    // The governed helper independently reauthorizes and checks the client again.
     expect(h.identity).toHaveBeenCalledTimes(2); expect(h.lookup).toHaveBeenCalledTimes(2);
     expect(h.admin).toHaveBeenCalledOnce();
     expect(h.getUser).toHaveBeenCalledOnce(); expect(h.member).toHaveBeenCalledOnce();
@@ -294,7 +281,6 @@ describe.each([
     const update = setup();
     update.is.mockResolvedValue({ error: { message: "synthetic update refusal" } });
     update.not.mockResolvedValue({ error: { message: "synthetic update refusal" } });
-    // HON-124 item 20: unarchive RETURNS its refusal (a thrown message is redacted in production); archive still throws.
     if (name === "unarchive") expect(await action(form())).toMatchObject({ ok: false, error: expect.stringMatching(/unarchive the client/) });
     else await expect(action(form())).rejects.toThrow(`Failed to ${name} client: unknown`);
     expect(h.audit).not.toHaveBeenCalled(); expect(h.revalidate).not.toHaveBeenCalled(); expect(h.redirect).not.toHaveBeenCalled();

@@ -6,12 +6,6 @@ import { shiftYearMonth, STATEMENT_MIN_MONTH, type YearMonth } from "@/lib/finan
 import type { PillTone } from "@/lib/finance/statement-methods";
 import { STATEMENT_TABS, tabHref, type StatementsTab } from "@/lib/finance/statement-screen";
 
-// The shared frame of the statements screens: the Studio | Clients tabs and the month controls. Both carry the SELECTED MONTH in their links.
-
-// One segmented control for the screens' tabs and period switches (Studio | Clients, Month | Full history). Presentation only: the links, labels and
-// aria-current are unchanged.
-// The summary card: white with the app's static edge. No decorative tint; the figures and words carry the meaning.
-// The pill colours are the app's own status tokens; the label is always shown beside the colour.
 export const PILL_TONE: Record<PillTone, string> = {
   success: "bg-success-surface text-success-fg",
   warning: "bg-warning-surface text-warning-fg",
@@ -34,12 +28,9 @@ export function StatementsTabs({ active, month }: { active: StatementsTab; month
   );
 }
 
-// The month controls as the reference draws them: a bordered arrow, the month picker, a bordered arrow. The links, labels and bounds are unchanged (the
-// arrows keep their words for screen readers); at a bound the arrow is not rendered, as before.
 const ARROW = cx("inline-flex w-9 items-center justify-center rounded-lg border border-line-strong bg-white text-fg hover:bg-surface-sunken", CONTROL_MIN_TOUCH, FOCUS_RING);
 const PICKER = cx("w-[185px] max-w-full rounded-lg border border-line-strong bg-white px-2 text-fg", CONTROL_MIN_TOUCH, FOCUS_RING);
 
-/** Previous / next month arrows and a month picker, all pointing at `base` (the page's own path, with any fixed query already in `extra`). */
 export function MonthControls({ base, month, maxMonth, extra = "" }: { base: string; month: YearMonth; maxMonth: YearMonth; extra?: string }) {
   const prev = shiftYearMonth(month, -1);
   const next = shiftYearMonth(month, 1);
@@ -66,7 +57,6 @@ export function MonthControls({ base, month, maxMonth, extra = "" }: { base: str
           <span className="sr-only">Next month</span>
         </PendingLink>
       ) : (
-        // At the latest month the arrow is drawn disabled, as the reference does: not a link, not focusable, and silent to screen readers.
         <span aria-hidden="true" className={cx("inline-flex w-9 items-center justify-center rounded-lg border border-line-strong bg-white text-fg opacity-35", CONTROL_MIN_TOUCH)}>›</span>
       )}
     </div>

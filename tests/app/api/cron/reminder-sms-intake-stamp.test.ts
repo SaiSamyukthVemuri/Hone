@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// The phone-wide STOP read has its own test (tests/lib/sms/appointment-sms-phone-wide-stop.test.ts). Here no number is on it.
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
+
 // ===========================================================================
 // SMS-02 — the reminder cron's INTAKE-LINK ACCOUNTING for SMS (Codex P2
 // 4232680581), driven through the real route and the real send helper.
@@ -64,6 +67,7 @@ const h = vi.hoisted(() => {
     let patch: Record<string, unknown> | null = null;
     let columns = "";
     const answer = () => {
+      if (table === "studios") return { data: [{ id: "synthetic-studio", timezone: "America/Vancouver" }], error: null };
       if (patch) {
         state.intakeUpdates.push(patch);
         return { data: null, error: null };
@@ -73,7 +77,7 @@ const h = vi.hoisted(() => {
       return { data: table === "appointments" && sms24 ? [APPT] : [], error: null };
     };
     const b: Record<string, unknown> = {};
-    for (const m of ["order", "limit", "abortSignal"]) b[m] = () => b;
+    for (const m of ["order", "limit", "abortSignal", "not", "filter", "range", "or"]) b[m] = () => b;
     b.select = (selected: string) => { columns = selected; return b; };
     for (const op of ["eq", "is", "lt", "gte", "lte"]) {
       b[op] = (column: string, value: unknown) => {

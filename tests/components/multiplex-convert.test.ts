@@ -1,10 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// HON-8 (Sam). A SAVED legacy area (the whole-session copy writes one) cannot take a native MultiPlex identity while it holds legacy readings, so choosing
-// MultiPlex there used to write a label and show no structured fields. Now it opens an EXPLICIT panel: the readings that will be replaced are listed read-only,
-// nothing changes until the button is pressed, Cancel only closes it. MultiPlex is never hidden from the list (the old hide was rejected), so an area saved with
-// the MultiPlex label keeps the option however the draft changes (Codex P2).
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => nav,
@@ -27,7 +22,6 @@ vi.mock("@/components/machines/machine-first-setup-connected", async () => {
   const { createElement } = await import("react");
   return { MachineFirstSetupConnected: () => createElement("div", { "data-testid": "stand-in-panel" }) };
 });
-
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
@@ -36,7 +30,6 @@ const { ChartingVisitDraftProvider } = await import("@/components/charting-visit
 const { legacyReadingRows, multiplexConvertKey, MULTIPLEX_CONVERT_CONFIRM, MULTIPLEX_CONVERT_UNKNOWN, MULTIPLEX_CONVERT_NEW_AREA_REMOVED } = await import("@/lib/machines/multiplex-convert");
 const { isCanonicalRetryKey } = await import("@/lib/machines/retry-key");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const BASE = {
   id: "b1", studio_id: "st1", session_id: "s1", sort_order: 1, mode: "thermo", apilus_modality: "Picoflash", energy_level: 10, minutes_performed: null,
   machine_frequency: "13.56 MHz", primary_area: "Chin", side: "left", custom_area_detail: null, probe_key: null, probe_lot_number: null,
@@ -48,7 +41,6 @@ let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 beforeEach(() => { vi.clearAllMocks(); convert.areaPhotoCountAction.mockResolvedValue({ ok: true, count: 0 }); });
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; });
-
 async function mount(block: Record<string, unknown> | null, firstEntry: Record<string, unknown> | null = null, offer: { deviceId: string } | null = { deviceId: "unit-pur" }, allEntries: Record<string, unknown>[] | null = null) {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -76,7 +68,6 @@ async function choose(value: string) {
     select().dispatchEvent(new Event("change", { bubbles: true }));
   });
 }
-
 describe("a saved legacy area: MultiPlex asks first, by an explicit step", () => {
   it("keeps MultiPlex in the list; choosing it opens the panel, lists the readings read-only, and changes and calls nothing", async () => {
     await mount(BASE, READINGS);
@@ -90,7 +81,6 @@ describe("a saved legacy area: MultiPlex asks first, by an explicit step", () =>
     expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
     expect(select().value, "the area's modality is not rewritten by asking").toBe("Picoflash");
   });
-
   it("Cancel closes the panel and leaves the draft as it was", async () => {
     await mount(BASE, READINGS);
     await choose("Multiplex");
@@ -99,7 +89,6 @@ describe("a saved legacy area: MultiPlex asks first, by an explicit step", () =>
     expect(select().value).toBe("Picoflash");
     expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
   });
-
   it("the button sends the saved area's id and the route's unit, then opens the NEW area's editor", async () => {
     convert.convertAreaToMultiplexAction.mockResolvedValue({ ok: true, newBlockId: "nb9" });
     await mount(BASE, READINGS);
@@ -110,7 +99,6 @@ describe("a saved legacy area: MultiPlex asks first, by an explicit step", () =>
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledWith({ clientId: "c1", sessionId: "s1", blockId: "b1", multiplexDeviceId: "unit-pur", generation: 0 });
     expect(nav.replace).toHaveBeenCalledWith("/clients/c1/sessions/s1?chart=nb9", { scroll: false });
   });
-
   it("a refusal is shown, the panel stays, and pressing again calls the same action again (the key makes it safe)", async () => {
     convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: false, error: "Could not switch. Nothing was changed.", partial: false });
     await mount(BASE, READINGS);
@@ -124,17 +112,14 @@ describe("a saved legacy area: MultiPlex asks first, by an explicit step", () =>
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(2);
     expect(nav.replace).toHaveBeenCalledTimes(1);
   });
-
   it("a saved area with NO readings yet is converted the same way, and says so", async () => {
     await mount({ ...BASE, mode: null, apilus_modality: null, energy_level: null, machine_frequency: null }, null);
-    // Sam's own path: Thermolysis first, then Modality.
     const thermo = Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "Thermolysis")!;
     await act(async () => { thermo.click(); });
     await choose("Multiplex");
     expect(host!.querySelector('[data-testid="multiplex-convert-readings"]')!.textContent).toBe("No readings have been entered in this area yet.");
   });
 });
-
 describe("P3-b: the panel lists EVERY pass the switch retires", () => {
   it("a two-pass area lists both passes and the count, read-only", async () => {
     const p1 = { id: "e1", deleted_at: null, thermolysis_intensity_percent: 40, thermolysis_duration_seconds: 2, pulse_count: 2 };
@@ -159,7 +144,6 @@ describe("P3-b: the panel lists EVERY pass the switch retires", () => {
     expect(nav.replace).toHaveBeenCalledTimes(1);
   });
 });
-
 describe("what the panel says when the switch does not finish", () => {
   it("a lost answer does not claim an area was made (it cannot know), and says what to check", async () => {
     convert.convertAreaToMultiplexAction.mockRejectedValue(new Error("network"));
@@ -180,7 +164,6 @@ describe("what the panel says when the switch does not finish", () => {
     expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0]).toMatchObject({ generation: 1 });
   });
 });
-
 describe("photos on the area", () => {
   it("the panel names the real count and says they stay; with none it says nothing about photos", async () => {
     convert.areaPhotoCountAction.mockResolvedValue({ ok: true, count: 2 });
@@ -205,7 +188,6 @@ describe("photos on the area", () => {
     expect(host!.querySelector('[data-testid="multiplex-convert-photos"]')?.textContent).toBe("Any photos on this area are not removed or changed.");
   });
 });
-
 describe("Codex P2: the stored MultiPlex option is kept throughout an edit", () => {
   it("an area saved with the MultiPlex label shows the panel at once, and still offers MultiPlex after another modality is chosen", async () => {
     await mount({ ...BASE, apilus_modality: "Multiplex" }, READINGS);
@@ -217,7 +199,6 @@ describe("Codex P2: the stored MultiPlex option is kept throughout an edit", () 
     expect(optionValues()).toContain("Multiplex");
   });
 });
-
 describe("where nothing converts", () => {
   it("a NEW area still starts the native MultiPlex load and shows no panel", async () => {
     await mount(null, null);
@@ -228,14 +209,12 @@ describe("where nothing converts", () => {
     expect(panel()).toBeNull();
     expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
   });
-
   it("with no MultiPlex route (not published), a saved area keeps today's behaviour: no panel", async () => {
     await mount(BASE, READINGS, null);
     await choose("Multiplex");
     expect(panel()).toBeNull();
   });
 });
-
 describe("the pure pieces", () => {
   it("the retry key is canonical and is the OLD area's id, so another conversion has another key", () => {
     const a = multiplexConvertKey("4f9c1e2a-aaaa-bbbb-cccc-000000000001");

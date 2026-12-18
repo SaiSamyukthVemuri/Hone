@@ -48,7 +48,6 @@ function FeeRuleCard({ feeType, title, description, slug, initial, initialCents,
   const serverRule: ManualFeeRule = { enabled: initial.enabled, mode: initial.mode, cents: initialCents, percentBp: initial.percentBp };
   const [saved, setSaved] = useState(serverRule);
   const [mode, setMode] = useState(saved.mode);
-  // Independent drafts: choosing Fixed never turns a typed 75% into $75.
   const [fixedText, setFixedText] = useState(dollarsInput(saved.cents));
   const [percentText, setPercentText] = useState(percentInput(saved.percentBp));
   const [expanded, setExpanded] = useState(feeType === "late_cancel" || saved.enabled || usable(saved));
@@ -74,13 +73,9 @@ function FeeRuleCard({ feeType, title, description, slug, initial, initialCents,
 
   useEffect(() => {
     const incoming: ManualFeeRule = { enabled: initial.enabled, mode: initial.mode, cents: initialCents, percentBp: initial.percentBp };
-    // Ignore the old props while our acknowledgement is waiting for refresh. Apply an actual new server snapshot
-    // after pending settles, keeping the other fee's unsaved draft (and any edits in this card) intact.
     if (pending || sameRule(observedServerRule.current, incoming)) return;
     observedServerRule.current = incoming;
     if (!dirty) setMode(incoming.mode);
-    // Each value has its own draft. A successful save makes only the submitted value clean;
-    // the inactive value may still contain an edit that must survive this refresh.
     if (!fixedDraftChanged) setFixedText(dollarsInput(incoming.cents));
     if (!percentDraftChanged) setPercentText(percentInput(incoming.percentBp));
     if (incoming.enabled || usable(incoming)) setExpanded(true);
@@ -144,7 +139,6 @@ function FeeRuleCard({ feeType, title, description, slug, initial, initialCents,
   }
 
   function changeEnabled(intended: boolean) {
-    // Capture once, before the async request; never re-read a controlled checkbox after await.
     const expected = saved;
     run(() => setManualFeeEnabledAction({ feeType, enabled: intended, expectedEnabled: expected.enabled, ...(intended ? { expectedRule: expected } : {}) }), () => {
       setSaved({ ...expected, enabled: intended });

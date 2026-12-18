@@ -17,45 +17,13 @@ import {
 } from "@/components/ui/status-pill";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 
-// Studio launch readiness checklist.
-//
-// Read-only. Surfaces what is configured before a real client uses
-// Hone. The page does NOT enforce or block anything; booking,
-// intake, postcare, and every other flow continue to work
-// regardless of these statuses. The page reads existing fields only;
-// no schema, no mutation, no client component, no auto-send, no
-// feature toggle.
-//
-// Card-on-file is intentionally rendered as a fixed "Not enabled"
-// row that is never "Ready". This avoids the misleading impression
-// that payments are live; PR #93/#94 keep card collection off and
-// require_card_on_file untouched.
-//
-// Consent readiness (F-CONSENT-GAP) is derived, never assumed. A new
-// studio starts with ZERO consent templates and nothing seeds one, so
-// before this row the checklist could read "Done" throughout while the
-// intake presented no consent at all. The rule lives in ONE place,
-// lib/consent/launch-readiness.ts, shared with the getting-started
-// checklist; this page must never re-derive it. A live template means
-// the intake has a form to present — it is NOT a claim that the wording
-// is lawyer-reviewed or legally enforceable.
-
 type Status =
   | "ready"
   | "needs_setup"
   | "optional"
   | "not_enabled"
   | "manual"
-  // A fact this page could not establish. Distinct from "needs_setup" on
-  // purpose: telling an owner to create a consent form they already have
-  // is a different lie from telling them they are ready. Excluded from
-  // both counters below, because it is neither done nor to do.
   | "unknown"
-  // A CONDITIONAL fact whose prerequisites are not met yet, so it was never
-  // evaluated. Distinct from "ready" for the same reason "unknown" is: the
-  // absence of a blocker that was deliberately not computed is not evidence
-  // that the good thing is true. Excluded from both counters -- it is neither
-  // done nor to do, it is not yet askable.
   | "not_applicable";
 
 type Row = {
@@ -63,11 +31,6 @@ type Row = {
   status: Status;
   detail?: string;
   cta?: { label: string; href: string };
-  /**
-   * Optional second action. Used by the Public booking link row so the
-   * practitioner can open the live booking page in a new tab AND open
-   * the booking settings, without picking only one.
-   */
   secondaryCta?: { label: string; href: string; newTab?: boolean };
 };
 
@@ -77,31 +40,10 @@ function nonEmpty(s: string | null | undefined): boolean {
 
 export default async function LaunchChecklistPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
-  // WS-D (settings redesign): owner-only, refused BEFORE any readiness read so a non-owner's response carries no setup state.
   if (practitioner.role !== "owner") {
     return <OwnerOnlyNotice>Only studio owners can view the launch checklist.</OwnerOnlyNotice>;
   }
-  // ONB-02: ask the predicate the BOOKING PATH enforces, not a second copy of
-  // it. `s.modality === "consultation"` missed `isConsultationService`'s
-  // name fallback, so a studio whose service is named "New Client
-  // Consultation" with no modality set was told to set one up while
-  // publicBookAppointmentAction was already taking its bookings.
-  // ONB-02 P1: THE CANONICAL AUTHORITY ANSWERS FOR WHAT IT OWNS.
-  //
-  // This page used to re-derive new-client readiness itself. Two authorities for
-  // one question is one too many, and the second one was already wrong: it knew
-  // nothing about WAIT admission and accepted any non-empty timezone, so an
-  // owner whose studio routes new clients to the waitlist -- or carries an
-  // invalid zone -- was told they were ready to take bookings.
-  //
-  // `computeNewClientReadiness` owns studio name, booking link, booking
-  // settings, consultation service, availability and treatment consent. The rows
-  // below now READ its verdict rather than recomputing it. The page keeps only
-  // the facts it genuinely owns: confirmation emails, intake, postcare, policies
-  // and the calendar feed.
   const readiness = await getNewClientReadiness(studio);
-  // WS-D D4: once setup is complete the checklist is gone (nothing is deleted: the settings and records stay). A direct link or an old
-  // bookmark lands on Profile, never on a page that no longer exists in the nav.
   if (isLaunchComplete(readiness, studio)) redirect("/settings/profile");
   const provenBlockers = new Set<NewClientBlockerKey>(
     readiness.status === "not_ready" ? readiness.blockers.map((b) => b.key) : [],
@@ -110,24 +52,9 @@ export default async function LaunchChecklistPage() {
     readiness.status === "ready" ? [] : readiness.unavailable,
   );
 
-  /**
-   * The authority's answer for one owned fact.
-   *
-   * UNKNOWN IS NOT NEEDS_SETUP. An authority that could not answer must not be
-   * rendered as a missing setup step -- that is the collapse the readiness model
-   * exists to prevent, and repeating it here would undo it at the last inch.
-   */
   const owned = (key: NewClientBlockerKey): Row["status"] => {
-    // The dependency list comes from the AUTHORITY, never from this call site.
-    // A row that named its own authorities could name them wrongly, and one
-    // did: `bookable_window` declared only `availability` and so rendered green
-    // while the services read had failed, claiming a consultation fits when
-    // nothing had been read to say so.
     const authorities = NEW_CLIENT_BLOCKER_AUTHORITIES[key];
     if (authorities.some((a) => unavailableAuthorities.has(a))) return "unknown";
-    // A conditional fact whose prerequisites are themselves blocked was never
-    // computed, so "no blocker fired" says nothing about it. Reporting READY
-    // here claims a pairing that was never established, and inflates the count.
     if (
       NEW_CLIENT_BLOCKER_PREREQUISITES[key].some((pre) => provenBlockers.has(pre))
     ) {
@@ -136,13 +63,6 @@ export default async function LaunchChecklistPage() {
     return provenBlockers.has(key) ? "needs_setup" : "ready";
   };
 
-  // A deliberate operator state is not a step the owner failed to finish, so a
-  // PROVEN admission blocker renders "manual" rather than "To do". Everything
-  // else - and crucially the UNKNOWN that an unreadable mode produces - comes
-  // straight from `owned`, so these rows cannot drift from the authority list.
-  // Hand-rolling `provenBlockers.has(key) ? "manual" : "ready"` here is exactly
-  // how a failed admission read rendered green while the mode may have been
-  // `closed`.
   const chosen = (key: NewClientBlockerKey): Row["status"] => {
     const status = owned(key);
     return status === "needs_setup" ? "manual" : status;
@@ -150,10 +70,7 @@ export default async function LaunchChecklistPage() {
 
   const hasAftercare = studioHasAftercare(studio);
   const hasBothPolicies = studioHasBothPolicies(studio);
-  // Migration 0116: feed existence is now derived from the hash (hash-only at rest).
   const hasFeedToken = nonEmpty(practitioner.calendar_feed_token_hash);
-  // Kept only to BUILD the public URL. The row's status comes from the
-  // authority, never from this.
   const hasSlug = nonEmpty(studio.slug);
   const bookingUrl = hasSlug
     ? `${getRequiredAppOrigin()}/book/${studio.slug}`
@@ -163,11 +80,6 @@ export default async function LaunchChecklistPage() {
     {
       title: "Studio profile",
       status: owned("studio_name"),
-      // NAME ONLY. This row's verdict is `owned("studio_name")`, so its copy may
-      // claim only what studio_name proves. It used to say the booking slug was
-      // set too -- a fact the NEXT row owns and independently reports, so a
-      // studio with a name and no slug read "booking slug set" directly above
-      // "Set a booking slug".
       detail: provenBlockers.has("studio_name")
         ? "Set the studio name."
         : "Studio name set.",
@@ -184,14 +96,6 @@ export default async function LaunchChecklistPage() {
         ? { label: "Open booking settings", href: "/settings/booking/link" }
         : undefined,
     },
-    // THE AUTHORITY OWNS THIS FACT, SO THE PAGE MUST SHOW IT. Without this row
-    // a studio with an invalid timezone or a missing duration / buffer /
-    // horizon saw every authority-owned row green and zero items to do, while
-    // the canonical verdict was NOT_READY and the public booking page was
-    // unusable -- the same two-answers defect one layer up.
-    //
-    // Timezone validity is part of it: `isValidTimeZone`, not merely non-empty,
-    // because the public booking page calls todayInTz and throws on a bad zone.
     {
       title: "Booking settings",
       status: owned("booking_settings"),
@@ -220,11 +124,6 @@ export default async function LaunchChecklistPage() {
           : "At least one weekday is open to public booking with hours set.",
       cta: { label: "Open Availability", href: "/settings/availability" },
     },
-    // THE PAIRING, which neither of the two rows above proves on its own: a
-    // 09:00-09:30 window and a 60-minute consultation are each individually
-    // fine, and together generate no bookable time at all.
-    //
-    // Depends on BOTH authorities, so it is unknown when either is unreadable.
     {
       title: "Bookable consultation window",
       status: owned("bookable_window"),
@@ -240,21 +139,9 @@ export default async function LaunchChecklistPage() {
               : "At least one open window fits a consultation a new client can book.",
       cta: { label: "Open Availability", href: "/settings/availability" },
     },
-    // WAIT admission is a real boundary on "can a new client book right now",
-    // and it is the one the page could not see before: a studio routing new
-    // clients to the waitlist was told it was ready to take bookings.
-    //
-    // NOT "needs_setup" WHEN IT IS ON. A configured admission pause is a
-    // deliberate operator state, not a missing step, so the row states the fact
-    // and sends the owner to the waitlist surface rather than telling them to
-    // go fix something.
     {
       title: "New client admission",
       status: chosen("wait_admission"),
-      // NARROW. A cleared gate proves only that ordinary new clients are not
-      // routed through the waitlist. It does NOT prove they can book: services,
-      // availability, booking settings and consent each still gate that, and
-      // the old copy contradicted the canonical NOT_READY sitting above it.
       detail: unavailableAuthorities.has("admission")
         ? "The new-client admission mode could not be read, so whether new clients are routed to the waitlist is unknown."
         : provenBlockers.has("wait_admission")
@@ -262,9 +149,6 @@ export default async function LaunchChecklistPage() {
           : "Waitlist admission is off, so new clients are not routed to the waitlist.",
       cta: { label: "Open Waitlist settings", href: WAITLIST_PATH },
     },
-    // NEW-CLIENT-MODE-01. A deliberate closure is a state the owner chose, not
-    // a step they failed to finish, so it renders "manual" beside the admission
-    // row rather than "To do".
     {
       title: "Not accepting new clients",
       status: chosen("admission_closed"),
@@ -293,9 +177,6 @@ export default async function LaunchChecklistPage() {
         href: "/settings/forms/intake-preview",
       },
     },
-    // Sits directly under the intake row because that is where the form is
-    // presented: with no live treatment consent, the intake a client completes
-    // asks for no consent at all.
     {
       title: "Treatment consent form",
       status: owned("treatment_consent"),
@@ -394,9 +275,6 @@ export default async function LaunchChecklistPage() {
   );
 }
 
-// External booking-page links open in a new tab; in-app settings
-// links stay in the current tab. We detect "external" by absolute URL
-// prefix; any href that starts with http(s):// is treated as external.
 function isExternalHref(href: string): boolean {
   return /^https?:\/\//i.test(href);
 }
@@ -455,9 +333,6 @@ function ChecklistRow({ row }: { row: Row }) {
   );
 }
 
-// Checkbox-like box that visually reads as "done / to do / N/A". The
-// previous pill alone made the page feel like a status list; pairing
-// the row with a square mark makes it skim like an actual checklist.
 function StatusBox({ status }: { status: Status }) {
   const isDone = status === "ready";
   const isTodo = status === "needs_setup";
@@ -477,11 +352,6 @@ function StatusBox({ status }: { status: Status }) {
   );
 }
 
-// UI0: the SHAPE moved to components/ui/status-pill.tsx; the MEANING stays
-// here. Launch readiness is its own vocabulary ("To do" is not an appointment
-// status and not a payment status), so this presenter keeps ownership of the
-// label and only chooses how the result is painted. The rendered light-mode
-// classes are unchanged; the inert dark:* halves are dropped with them.
 function ChecklistStatusPill({ status }: { status: Status }) {
   const { label, tone } = ((): { label: string; tone: StatusTone } => {
     switch (status) {
@@ -495,11 +365,8 @@ function ChecklistStatusPill({ status }: { status: Status }) {
         return { label: "Not enabled", tone: "neutral" };
       case "manual":
         return { label: "Manual", tone: "info" };
-      // Not "To do": this page could not establish the fact, and saying
-      // "To do" would assert an absence it did not observe.
       case "unknown":
         return { label: "Check", tone: "warning" };
-      // Neither done nor to do: not askable yet.
       case "not_applicable":
         return { label: "Not yet", tone: "neutral" };
     }

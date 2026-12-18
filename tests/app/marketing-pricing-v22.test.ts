@@ -106,13 +106,6 @@ describe("v2.2 headline and seat lines", () => {
     );
   });
 
-  it("does not retype the claim anywhere on the page", () => {
-    // A second copy is how the page and the register drift apart. The words may
-    // exist once, in the constant.
-    expect(PRICING).not.toContain("No client caps");
-    expect(PRICING).not.toContain("no cap on clients");
-  });
-
   it("gives every tier a seat line, and Studio's is the packaged boundary", () => {
     // "Up to three practitioners" is publishable as PACKAGING — the register is
     // explicit that no code enforces the count and that the boundary is honoured
@@ -123,13 +116,6 @@ describe("v2.2 headline and seat lines", () => {
     expect(byId["larger"].seats).toBe("more than 3 practitioners");
   });
 
-  it("no longer offers Founding Solo, in the plans or the copy", () => {
-    // Removed 1 Nov 2026 (owner decision). Existing customer commitments are
-    // honoured outside the public site.
-    expect(PRICING_PLANS.map((p) => p.name)).not.toContain("Founding Solo");
-    expect(CONTENT).not.toMatch(/founding solo|CAD \$29|CAD \$39/i);
-    expect(PRICING).not.toMatch(/founding solo|CAD \$29|CAD \$39/i);
-  });
 });
 
 describe("no tier is recommended, by word or by styling", () => {

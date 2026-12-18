@@ -16,23 +16,10 @@ import {
   disconnectGoogleCalendarAction,
 } from "./google-calendar-actions";
 
-// Google Calendar connection card on Settings → Profile / Integrations.
-//
-// Phase A = OAuth connection foundation. B2.4 = DUAL DESTINATION setup (owner-only):
-// the owner picks WHERE Hone will add appointments: a dedicated Hone-created
-// calendar (calendar.app.created) or an existing calendar they own
-// (calendar.events.owned), then grants the destination-specific scope and finishes
-// the target. Readiness is DERIVED server-side (passed as `readiness`), never
-// stored. NOTHING here syncs events: even an "outbound_scope_ready" connection shows
-// the dormant banner. No token/scope/state is ever exposed to the browser.
-
 type Props = {
   connection: ConnectionMetadata | null;
   readiness: ConnectionReadiness;
   isOwner: boolean;
-  // In-app page to return to after connect/disconnect/upgrade. Validated
-  // server-side against the open-redirect allowlist; defaults to the profile
-  // surface. The owner Integrations page passes "/settings/integrations".
   returnPath?: string;
 };
 
@@ -104,7 +91,6 @@ export function GoogleCalendarCard({
   const ambiguous = !!connection?.provisioningAmbiguousAt;
   const outboundReady = readiness === "outbound_scope_ready";
 
-  // Redirect-style actions (Connect / Grant permission return an OAuth URL).
   function go(action: () => Promise<{ ok: true; url: string } | { ok: false; error: string }>) {
     setError(null);
     startTransition(async () => {
@@ -116,7 +102,6 @@ export function GoogleCalendarCard({
       window.location.href = r.url;
     });
   }
-  // Reload-style actions (choose mode / provision / select) return {ok} then reload.
   function run(action: () => Promise<{ ok: true } | { ok: false; error: string }>) {
     setError(null);
     startTransition(async () => {
@@ -204,7 +189,6 @@ export function GoogleCalendarCard({
             </p>
           </div>
 
-          {/* ---- Owner-only DESTINATION setup ---- */}
           {isOwner && (
             <>
               {ambiguous && (
@@ -217,7 +201,6 @@ export function GoogleCalendarCard({
                 </div>
               )}
 
-              {/* Step 1, choose a destination (only before one is chosen). */}
               {!ambiguous && destinationMode === null && (
                 <fieldset
                   data-testid="gcal-destination-chooser"
@@ -256,7 +239,6 @@ export function GoogleCalendarCard({
                 </fieldset>
               )}
 
-              {/* Step 2, dedicated: grant permission, then create the calendar. */}
               {!ambiguous && destinationMode === "dedicated_app_created" && !outboundReady && (
                 <div
                   data-testid="gcal-dedicated-setup"
@@ -286,7 +268,6 @@ export function GoogleCalendarCard({
                 </div>
               )}
 
-              {/* Step 2, existing owned: grant permission, then pick an owned calendar. */}
               {!ambiguous && destinationMode === "existing_owned" && !outboundReady && (
                 <div
                   data-testid="gcal-existing-setup"
@@ -367,13 +348,6 @@ export function GoogleCalendarCard({
 
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-neutral-700 dark:text-neutral-300">
             <dt className="text-neutral-500">Google account</dt>
-            {/* This list renders inside the isConnected branch, and fetchUserInfo
-                accepts a valid `sub` with no email, returning email: null. A
-                connected account can therefore have no display email, so the
-                fallback must describe the missing EMAIL, not the connection.
-                "Not connected" here would contradict "Google Calendar is
-                connected." directly above, and it is already the established
-                READINESS_LABEL for the genuinely disconnected state. */}
             <dd>{connection?.googleAccountEmail ?? "Not available"}</dd>
             <dt className="text-neutral-500">Destination</dt>
             <dd>
@@ -389,10 +363,6 @@ export function GoogleCalendarCard({
             <dd>{READINESS_LABEL[readiness]}</dd>
             <dt className="text-neutral-500">Last authorized</dt>
             <dd>
-              {/* last_successful_auth_at is nullable and nothing guarantees
-                  connected => non-null, so a null proves only that Hone has no
-                  timestamp to show. "Never" would assert authorization never
-                  happened, which the data does not support. */}
               {connection?.lastSuccessfulAuthAt
                 ? new Date(connection.lastSuccessfulAuthAt).toLocaleString()
                 : "Not available"}

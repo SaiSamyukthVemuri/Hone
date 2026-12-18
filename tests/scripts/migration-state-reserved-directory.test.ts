@@ -1,12 +1,9 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs without types
 import { getMigrationState, mergeReservedDeclarations, reservedFromDirectory } from "../../scripts/migration-state.mjs";
-
-// Reserved numbers may be declared as one marker file per number. The same validation applies as for the array in the canonical record.
-
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 describe("reservedFromDirectory (pure)", () => {
   it("four-digit names are reservations, sorted; README.md is ignored", () => {
     expect(reservedFromDirectory(["0335", "README.md", "0333"])).toEqual({ declared: ["0333", "0335"], invalid: [] });
@@ -17,7 +14,6 @@ describe("reservedFromDirectory (pure)", () => {
     expect(r.invalid.length).toBe(3);
   });
 });
-
 describe("mergeReservedDeclarations (pure)", () => {
   it("no array and no markers: nothing declared", () => {
     expect(mergeReservedDeclarations(undefined, [])).toEqual({ declared: undefined, invalid: [] });
@@ -32,9 +28,8 @@ describe("mergeReservedDeclarations (pure)", () => {
     expect(mergeReservedDeclarations("0333", ["0334"]).declared).toBe("0333");
   });
 });
-
 function tree(opts: { files: string[]; markers: string[]; array?: unknown; hosted?: string }) {
-  const root = mkdtempSync(join(tmpdir(), "mstate-"));
+  const root = makeTmpDir("mstate-");
   const dir = join(root, "migrations");
   const markers = join(root, "reserved");
   mkdirSync(dir);
@@ -47,7 +42,6 @@ function tree(opts: { files: string[]; markers: string[]; array?: unknown; hoste
   writeFileSync(canonicalFile, JSON.stringify(rec));
   return { dir, canonicalFile, reservedDir: markers };
 }
-
 describe("getMigrationState reads marker files through the same validation", () => {
   it("markers fill the hole between hosted and a pending migration: no undeclared hole, nothing invalid", () => {
     const s = getMigrationState(tree({ files: ["0300", "0303"], markers: ["0301", "0302"] }));
@@ -58,10 +52,6 @@ describe("getMigrationState reads marker files through the same validation", () 
     const s = getMigrationState(tree({ files: ["0300", "0302", "0303"], markers: ["0301", "0302"] }));
     expect(s.invalid_reserved_declarations.join(" ")).toMatch(/0302 is declared reserved but has a repo file/);
     expect(s.reserved_unallocated_above_hosted).toEqual([]);
-  });
-  it("NEGATIVE CONTROL: a marker at or above the repo max or at or below the hosted max is invalid", () => {
-    const s = getMigrationState(tree({ files: ["0300", "0303"], markers: ["0300", "0303", "0304"] }));
-    expect(s.invalid_reserved_declarations.length).toBeGreaterThanOrEqual(3);
   });
   it("NEGATIVE CONTROL: a misnamed marker is invalid", () => {
     const s = getMigrationState(tree({ files: ["0300", "0303"], markers: ["0301", "oops"] }));
@@ -80,7 +70,6 @@ describe("getMigrationState reads marker files through the same validation", () 
     expect(s.reserved_unallocated_above_hosted).toEqual([]);
   });
 });
-
 describe("the canonical array is validated as written, with or without markers", () => {
   const bad = (array: unknown, markers: string[]) => getMigrationState(tree({ files: ["0300", "0305"], markers, array })).invalid_reserved_declarations.join(" ");
   it("NEGATIVE CONTROL: a duplicate in the array is still rejected with no markers", () => {

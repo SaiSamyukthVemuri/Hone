@@ -8,15 +8,11 @@ import { parseFrontDeskListing, REASON_MAX, safeNotice, SEAT_SOURCES } from "@/l
 import { readFrontDeskKey } from "@/lib/rollouts/studio-front-desk";
 import { grantSeatsAction, revokeSeatsAction, setStudioFrontDeskAction, type FrontDeskActionResult } from "./actions";
 
-// Platform-admin control for the Front Desk: switch it on or off per studio and grant or revoke receptionist seats (0390). Admin-only: the layout
-// redirects non-admins, this page re-checks, and every action re-checks again. It shows studio NAMES only; an id travels only in a form's hidden value.
-// Grant reasons are shown here, to platform admins, and nowhere else.
 
 export const dynamic = "force-dynamic";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Plain module-level helpers: an inline "use server" action may not close over a function (Next cannot serialise it), so these live here.
 function finish(result: FrontDeskActionResult, id: string | null): never {
   const back = id && UUID.test(id) ? `studio=${id}&` : "";
   redirect(`/admin/front-desk?${back}ok=${result.ok ? "1" : "0"}&notice=${encodeURIComponent(result.message)}`);
@@ -44,8 +40,6 @@ export default async function FrontDeskAdminPage({ searchParams }: { searchParam
   const studio = studioId ? choices.find((s) => s.id === studioId) ?? null : null;
   const read = studio ? await admin.rpc("admin_list_front_desk", { p_studio_id: studio.id }) : null;
   const listing = read && !read.error ? parseFrontDeskListing(read.data) : null;
-  // Studios still on the list while the key is off read as off everywhere, yet the key would switch them all on together, so one studio cannot be
-  // turned on by itself (0420 refuses). They are listed here with the one action that clears them.
   const key = await readFrontDeskKey();
   const listedWhileOff = key && key.mode === "off" ? key.listed : [];
 
@@ -143,7 +137,6 @@ export default async function FrontDeskAdminPage({ searchParams }: { searchParam
             )}
             <form action={grant} className="mt-4 flex flex-wrap items-end gap-3">
               <input type="hidden" name="studioId" value={studio.id} />
-              {/* One key per rendered form: a double click, a retry or a replayed post carries the same key and is one grant (0405). */}
               <input type="hidden" name="operationKey" value={randomUUID()} />
               <label className="text-sm">Seats <input name="seats" type="number" min={1} max={50} defaultValue={1} required className="ml-2 w-16 rounded border px-2 py-1" /></label>
               <label className="text-sm">Source

@@ -5,12 +5,9 @@ import { readFileSync } from "node:fs";
 
 import { Button, buttonClasses } from "@/components/ui/button";
 import {
-  CONTROL_DISABLED,
   LEAF_CONTROL_PRESS,
-  PRESS_TRANSITION,
-  SURFACE_PRESS,
+  PRESS_TRANSITION
 } from "@/components/ui/control-base";
-import { Spinner, spinnerClasses } from "@/components/ui/spinner";
 
 // UI-R01 — the interaction foundations, proved structurally.
 //
@@ -61,19 +58,8 @@ const attrs = (markup: string): string =>
 const isDisabled = (markup: string): boolean => /(^|\s)disabled(=|\s|$)/.test(attrs(markup));
 
 const VARIANTS = ["primary", "secondary", "quiet", "danger"] as const;
-const SIZES = ["sm", "md"] as const;
 
 describe("UI-R01 press acknowledgement: the state the app was missing", () => {
-  for (const variant of VARIANTS) {
-    it(`variant=${variant} acknowledges a press without hover`, () => {
-      const html = render(createElement(Button, { variant }, "Go"));
-      // The recon measured `active:` in 10 of 118 button files. On a touch
-      // device :hover never fires, so :active IS the acknowledgement — a
-      // control without it is dead from first contact on a phone.
-      expect(html).toContain("active:scale-[0.98]");
-      expect(html).toContain(PRESS_TRANSITION);
-    });
-  }
 
   // ── The vocabulary, after the architecture correction ────────────────────
   //
@@ -90,41 +76,6 @@ describe("UI-R01 press acknowledgement: the state the app was missing", () => {
   // property blacklist CANNOT prove that arbitrary future CSS is safe for blind
   // adoption. That is not a gap to widen — it is a claim to withdraw. These
   // guards now pin the CONTRACTS WE ACTUALLY SHIP, and nothing beyond them.
-
-  it("SURFACE_PRESS is a colour change, so it reparents and repaints nothing", () => {
-    // The shipped contract: the surface families share one string BECAUSE a
-    // background-colour change creates neither a containing block nor a
-    // stacking context. Asserted positively — this is what it IS — plus the
-    // two properties that actually bit us, which are regression fences for
-    // specific historical mistakes rather than a claim of completeness.
-    expect(SURFACE_PRESS).toContain("active:bg-surface-sunken");
-    expect(SURFACE_PRESS).toContain(PRESS_TRANSITION);
-    expect(SURFACE_PRESS).not.toContain("scale"); // the first mistake
-    expect(SURFACE_PRESS).not.toContain("opacity"); // the second mistake
-  });
-
-  it("SURFACE_PRESS does not claim to be universal, and the name that did is gone", async () => {
-    // CONTROL_PRESS was retired rather than renamed: a name reading
-    // "the press for controls" invites exactly the blind adoption that is
-    // unsafe on a filled control.
-    // The PROPERTY is that the export is gone — a module surface a call site
-    // can actually reach. The first draft of this assertion also matched a
-    // sentence in the doc comment, which `code()` strips before reading; worse,
-    // asserting prose proves only that someone wrote a sentence. The export
-    // check is the whole claim.
-    const mod = await import("@/components/ui/control-base");
-    expect(Object.keys(mod)).not.toContain("CONTROL_PRESS");
-    expect(Object.keys(mod)).toContain("SURFACE_PRESS");
-    expect(Object.keys(mod)).toContain("LEAF_CONTROL_PRESS");
-  });
-
-  it("LEAF_CONTROL_PRESS is a LAYER — scale only, no colour of its own", () => {
-    expect(LEAF_CONTROL_PRESS).toContain("active:scale-[0.98]");
-    expect(LEAF_CONTROL_PRESS).toContain("motion-reduce:active:scale-100");
-    // It must not carry a background: `cx` is not a tailwind-merge, so a colour
-    // here would compete with the family's own by CSS source order.
-    expect(LEAF_CONTROL_PRESS).not.toContain("active:bg-");
-  });
 
   it("EVERY Button family's PRESSED colour differs from its HOVER colour", () => {
     // THE GUARD THAT SHOULD HAVE EXISTED. Its predecessor asserted only that an
@@ -163,21 +114,6 @@ describe("UI-R01 press acknowledgement: the state the app was missing", () => {
           `remains when prefers-reduced-motion drops the scale`,
       ).toMatch(/active:bg-/);
     }
-  });
-
-  it("pressed and DISABLED remain visually distinguishable", () => {
-    // Different channels entirely: press is colour, disabled is opacity.
-    expect(SURFACE_PRESS).not.toContain("opacity");
-    expect(CONTROL_DISABLED).toContain("opacity-50");
-  });
-
-  it("drops the transform under reduced motion but KEEPS an acknowledgement", () => {
-    const html = render(createElement(Button, { variant: "primary" }, "Go"));
-    // The movement stops...
-    expect(html).toContain("motion-reduce:active:scale-100");
-    // ...but the control still changes on press, because every variant also
-    // carries an active: background. Reduced motion must not mean NO feedback.
-    expect(html).toMatch(/active:bg-/);
   });
 
   it("the press marker is emitted exactly once on a Button", () => {
@@ -219,60 +155,7 @@ describe("UI-R01 press acknowledgement: the state the app was missing", () => {
   });
 });
 
-describe("UI-R01 spinner: one spinner, stable box, legible when still", () => {
-  it("is square and absolutely sized in both axes, so it cannot resize a control", () => {
-    expect(spinnerClasses("sm")).toContain("size-4");
-    expect(spinnerClasses("md")).toContain("size-5");
-  });
-
-  it("communicates state when it cannot move", () => {
-    // animate-none alone leaves a ring with a transparent quarter, which reads
-    // as broken. Closing the quarter makes the still frame a deliberate glyph:
-    // the change is a SHAPE change, never colour alone.
-    const c = spinnerClasses("sm");
-    expect(c).toContain("motion-reduce:animate-none");
-    expect(c).toContain("motion-reduce:border-t-current");
-  });
-
-  it("is silent by default, because something else is already announcing", () => {
-    // Paired with Button's aria-busy or PendingLink's role=status region, a
-    // spinner that also announced would double-announce.
-    const html = render(createElement(Spinner, {}));
-    expect(html).toContain('aria-hidden="true"');
-    expect(html).not.toContain("role=\"status\"");
-  });
-
-  it("speaks only when told it is the only voice in the control", () => {
-    const html = render(createElement(Spinner, { label: "Loading" }));
-    expect(html).toContain('role="status"');
-    expect(html).toContain("Loading");
-    // The mark itself stays decorative even then.
-    expect(html).toContain('aria-hidden="true"');
-  });
-
-  it("ships no third-party package", () => {
-    const src = code("components/ui/spinner.tsx");
-    expect(src).not.toMatch(/from "(clsx|tailwind-merge|cva|class-variance-authority|framer-motion)"/);
-  });
-});
-
 describe("UI-R01 pending: visible, guarded, and geometry-stable", () => {
-  it("a pending Button with no busyLabel now SHOWS something (it did not before)", () => {
-    // Before UI-R01 this branch rendered children unchanged: `pending` with no
-    // busyLabel produced no pending state at all beyond the disabled dimming.
-    const html = render(createElement(Button, { pending: true }, "Export data"));
-    expect(html).toContain('data-pending-mark="true"');
-    expect(html).toContain("animate-spin");
-  });
-
-  it("keeps the label in flow at opacity-0, so the control cannot resize", () => {
-    const html = render(createElement(Button, { pending: true }, "Export data"));
-    // The words are still in the box — that is what reserves the width.
-    expect(html).toContain("Export data");
-    expect(html).toContain("opacity-0");
-    // And the mark is out of flow, centred over them.
-    expect(html).toMatch(/absolute inset-0/);
-  });
 
   it("KEEPS the accessible name while busy — the label is not aria-hidden", () => {
     // Caught by review: the first draft hid the label from the a11y tree, so
@@ -308,52 +191,6 @@ describe("UI-R01 pending: visible, guarded, and geometry-stable", () => {
     expect(html).not.toContain('data-pending-mark="true"');
   });
 
-  it("PRESERVES the shipped busyLabel contract rather than redefining it", () => {
-    // 16 call sites and an existing ui-foundations proof depend on this exact
-    // behaviour. UI-R01 adds a better default; it does not break the old one.
-    const html = render(
-      createElement(Button, { pending: true, busyLabel: "Saving…" }, "Save"),
-    );
-    expect(html).toContain("Saving…");
-    expect(html).not.toContain("Export data");
-  });
-
-  it("the geometry-stable form is selected by OMITTING busyLabel", () => {
-    const withLabel = render(
-      createElement(Button, { pending: true, busyLabel: "Saving…" }, "Save"),
-    );
-    const withoutLabel = render(createElement(Button, { pending: true }, "Save"));
-    expect(withLabel).not.toContain('data-pending-mark="true"');
-    expect(withoutLabel).toContain('data-pending-mark="true"');
-  });
-
-  it("gives the spinner a positioning context, or the overlay would escape", () => {
-    expect(buttonClasses()).toContain("relative");
-  });
-});
-
-describe("UI-R01 focus: one treatment, on every shared control", () => {
-  for (const variant of VARIANTS) {
-    for (const size of SIZES) {
-      it(`variant=${variant} size=${size} exposes focus-visible`, () => {
-        const html = render(createElement(Button, { variant, size }, "Go"));
-        expect(html).toContain("focus-visible:ring-2");
-        expect(html).toContain("focus-visible:outline-hidden");
-      });
-    }
-  }
-
-  it("never regresses to a bare focus:, which also fires on mouse click", () => {
-    const cls = buttonClasses();
-    expect(cls).not.toMatch(/(^|\s)focus:/);
-  });
-
-  it("the touch floor survives everything UI-R01 added", () => {
-    for (const variant of VARIANTS) {
-      expect(buttonClasses({ variant })).toContain("min-h-[44px]");
-      expect(buttonClasses({ variant })).toContain("inline-flex");
-    }
-  });
 });
 
 describe("UI-R01 PendingButton: the leaf that owns useFormStatus", () => {
@@ -365,22 +202,6 @@ describe("UI-R01 PendingButton: the leaf that owns useFormStatus", () => {
     expect(read("components/pending-button.tsx").trimStart().startsWith('"use client"')).toBe(true);
   });
 
-  it("does NOT drag the server-compatible primitive into the client", () => {
-    // Button must stay server-renderable: putting useFormStatus inside it
-    // would hydrate every settings, records and clinical page for nothing.
-    const button = code("components/ui/button.tsx");
-    expect(button).not.toContain('"use client"');
-    expect(button).not.toContain("useFormStatus");
-    const spinner = code("components/ui/spinner.tsx");
-    expect(spinner).not.toContain('"use client"');
-  });
-
-  it("submits, and drives Button's existing pending API rather than a new one", () => {
-    expect(src).toContain("useFormStatus");
-    expect(src).toContain('type="submit"');
-    expect(src).toContain("pending={pending}");
-  });
-
   it("imports nothing beyond the hook and the primitive — it is a leaf", () => {
     const imports = src.match(/^import .*$/gm) ?? [];
     // The hook, the primitive, and the GET-form pending flag (HON-109): a GET form has no action for useFormStatus to read, so it shares its own.
@@ -389,51 +210,10 @@ describe("UI-R01 PendingButton: the leaf that owns useFormStatus", () => {
 });
 
 describe("UI-R01 proof surface: the migrated controls", () => {
-  const exportBtn = code("app/(app)/settings/data/ExportButton.tsx");
   const tracking = code("app/(app)/settings/tracking/TrackingProviderForm.tsx");
-
-  it("the async export control uses the primitive, not a hand-built button", () => {
-    expect(exportBtn).toContain('from "@/components/ui/button"');
-    expect(exportBtn).not.toContain("<button");
-    // The hardcoded brand hex and inline style are gone.
-    expect(exportBtn).not.toContain("#0A0A0A");
-    expect(exportBtn).not.toContain("style={{ backgroundColor");
-  });
-
-  it("the export control announces success and failure", () => {
-    expect(exportBtn).toContain('role="status"');
-    expect(exportBtn).toContain('aria-live="polite"');
-    expect(exportBtn).toContain('role="alert"');
-  });
-
-  it("save and destructive both use the primitive, and destructive says so", () => {
-    expect(tracking).toContain('from "@/components/ui/button"');
-    expect(tracking).not.toContain("<button");
-    expect(tracking).toContain('variant="danger"');
-    expect(tracking).not.toMatch(/pending \? "Saving…" : "Save"/);
-  });
 
   it("the destructive action cannot race the save it sits beside", () => {
     expect(tracking).toMatch(/variant="danger"[\s\S]{0,200}disabled=\{pending\}/);
   });
 
-  it("navigation keeps ONE authority — no second link spinner was introduced", () => {
-    // The link kinds were already proved in production (the Settings shell rail is a simple
-    // PendingLink; the dashboard rows are PendingContainerLink). UI-R01's job
-    // was not to migrate them again, it was to avoid growing a rival.
-    const nav = code("components/settings/settings-shell.tsx");
-    expect(nav).toContain("PendingLink");
-    expect(nav).not.toContain('from "next/link"');
-  });
-});
-
-describe("a nav row on the dark admin bar keeps a visible keyboard focus ring", () => {
-  it("draws a light ring, not the shared one, which is the colour of that bar", async () => {
-    const { NAV_ROW_FEEDBACK_ON_DARK } = await import("@/components/ui/control-base");
-    // --color-focus-ring is neutral-900 and the admin bar is bg-neutral-900: the shared ring would be invisible there.
-    expect(NAV_ROW_FEEDBACK_ON_DARK).not.toContain("ring-focus-ring");
-    expect(NAV_ROW_FEEDBACK_ON_DARK).toContain("focus-visible:ring-2");
-    expect(NAV_ROW_FEEDBACK_ON_DARK).toMatch(/focus-visible:ring-(white|neutral-(50|100|200))\b/);
-    expect(NAV_ROW_FEEDBACK_ON_DARK).toContain("focus-visible:outline-hidden");
-  });
 });

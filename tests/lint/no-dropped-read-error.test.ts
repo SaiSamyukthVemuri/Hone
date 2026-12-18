@@ -5,32 +5,23 @@ import { ESLint, RuleTester } from "eslint";
 import tsParser from "@typescript-eslint/parser";
 import { describe, expect, it } from "vitest";
 import { noDroppedReadError, pruneRecorded, readsPlugin, recordGrowth } from "../../scripts/eslint/no-dropped-read-error.mjs";
-
 const ROOT = path.resolve(__dirname, "../..");
 const BASELINE_PATH = path.join(ROOT, "scripts/eslint/no-dropped-read-error.baseline.json");
 const baseline: Record<string, string[]> = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
-
 const BASELINE_REL = "scripts/eslint/no-dropped-read-error.baseline.json";
-// The first main commit that carries the record (#2002's squash merge). It is the target for a PR whose
-// base predates the record. The branch commit #2002 was reviewed at was squashed away and is not on main.
 const FIRST_MAIN_RECORD_COMMIT = "df64601d2940547d613a80cfe894c0f3964ebb0c";
-// A main commit from before the record existed.
 const PRE_RECORD_MAIN_COMMIT = "7d099e3d4";
 const RECORD_GROWTH_FIX =
   "the read-error record gained a site its target branch does not record: destructure `error` and handle it instead of recording the read";
 const git = (...args: string[]) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
 const recordAt = (sha: string): Record<string, string[]> => JSON.parse(git("show", `${sha}:${BASELINE_REL}`));
-
 const hasRecord = (sha: string) => git("ls-tree", "--name-only", sha, "--", BASELINE_REL).trim() !== "";
-
 function targetRecord(baseSha: string): Record<string, string[]> {
   return recordAt(hasRecord(baseSha) ? baseSha : FIRST_MAIN_RECORD_COMMIT);
 }
-
 RuleTester.describe = describe;
 RuleTester.it = it;
 const tester = new RuleTester({ languageOptions: { parser: tsParser } });
-
 tester.run("no-dropped-read-error", noDroppedReadError, {
   valid: [
     `async function f(s) { const { data, error } = await s.from("t").select("*"); }`,
@@ -64,22 +55,18 @@ tester.run("no-dropped-read-error", noDroppedReadError, {
     },
   ],
 });
-
 const ruleMessages = (results: ESLint.LintResult[]) =>
   results.flatMap((r) =>
     r.messages.filter((m) => m.ruleId === "hone-reads/no-dropped-read-error").map((m) => `${path.relative(ROOT, r.filePath)}: ${m.message}`),
   );
-
 const staleSites = (results: ESLint.LintResult[]) =>
   results.flatMap((r) =>
     r.messages
       .filter((m) => m.ruleId === "hone-reads/no-dropped-read-error" && m.message.includes("no longer has"))
       .map((m) => ({ file: path.relative(ROOT, r.filePath).split(path.sep).join("/"), site: m.message.split("Site: ")[1] })),
   );
-
 describe("recorded sites only shrink, and a recorded site never covers a new one", () => {
   const repoLint = new ESLint({ cwd: ROOT });
-
   it("every recorded file lints clean against its record: no new site, and no stale entry", async () => {
     const results = await repoLint.lintFiles(Object.keys(baseline));
     const messages = ruleMessages(results);
@@ -89,8 +76,6 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
     }
     expect(messages, "fix the new site; READS_RATCHET_WRITE=1 only removes stale entries, it never records a new one").toEqual([]);
   }, 60_000);
-
-  // Fixture sources and records, so production debt can shrink without touching these tests.
   const fixtureLint = (recorded: Record<string, string[]>) =>
     new ESLint({
       cwd: ROOT,
@@ -106,7 +91,6 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
     });
   const lintFixture = async (recorded: Record<string, string[]>, file: string, text: string) =>
     (await fixtureLint(recorded).lintText(text, { filePath: path.join(ROOT, file) }))[0];
-
   it("fixing one recorded site and adding a new read in the same file fails", async () => {
     const file = "fixtures/reads/fees.ts";
     const recorded = { [file]: ['updateFees { data: current } from("studios")'] };
@@ -116,7 +100,6 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
 }
 `;
     expect(ruleMessages([await lintFixture(recorded, file, before)])).toEqual([]);
-
     const swapped =
       before.replace("const { data: current }", "const { data: current, error: currentError }") +
       `export async function readFees(supabase: any) {
@@ -133,7 +116,6 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
       ["stale", 'updateFees { data: current } from("studios")'],
     ]);
   }, 60_000);
-
   it("removing a fixed site consumes only that file's occurrences, so untouched debt is never reported as new", async () => {
     const cancel = "fixtures/reads/cancel.ts";
     const manage = "fixtures/reads/manage.ts";
@@ -156,12 +138,10 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
   }
 }
 `;
-    // The two collisions: one site recorded in two files, and two identical sites in one file.
     const recorded = { [cancel]: [shared], [manage]: [shared], [images]: [twin, twin] };
     for (const [file, text] of [[cancel, resolveSource], [manage, resolveSource], [images, imagesSource]] as const) {
       expect(ruleMessages([await lintFixture(recorded, file, text)]), file).toEqual([]);
     }
-
     const fixedCancel = resolveSource.replace("{ data: byColumn }", "{ data: byColumn, error: byColumnError }");
     const fixedImages = imagesSource.replace("const { data } =", "const { data, error: firstError } =");
     const stale = staleSites([await lintFixture(recorded, cancel, fixedCancel), await lintFixture(recorded, images, fixedImages)]);
@@ -169,10 +149,8 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
       { file: cancel, site: shared },
       { file: images, site: twin },
     ]);
-
     const next = pruneRecorded(recorded, stale);
     expect(next).toEqual({ [manage]: [shared], [images]: [twin] });
-
     const after = [
       await lintFixture(next, cancel, fixedCancel),
       await lintFixture(next, manage, resolveSource),
@@ -180,7 +158,6 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
     ];
     expect(ruleMessages(after), "no untouched site reads as new after pruning").toEqual([]);
   }, 60_000);
-
   it("the record may lose sites but never gain one, counted per file, site and occurrence", () => {
     const target = { "a.ts": ["f x", "f x", "g y"], "b.ts": ["h z"] };
     expect(recordGrowth(target, { "a.ts": ["f x", "g y"] })).toEqual([]);
@@ -195,19 +172,14 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
       { file: "c.ts", site: "h z", target: 0, proposed: 1 },
     ]);
   });
-
   it("the PR's record does not grow past its target branch's record (pull_request runs only)", () => {
     const eventPath = process.env.GITHUB_EVENT_PATH;
     if (process.env.GITHUB_EVENT_NAME !== "pull_request" || !eventPath || !existsSync(eventPath)) return;
     const pr = (JSON.parse(readFileSync(eventPath, "utf8")) as { pull_request: { base: { sha: string }; head: { sha: string } } })
       .pull_request;
-    // A head without the record has not merged #2002 yet; CI lints the merge with main, which applies the rule.
     if (!hasRecord(pr.head.sha)) return;
     expect(recordGrowth(targetRecord(pr.base.sha), recordAt(pr.head.sha)), RECORD_GROWTH_FIX).toEqual([]);
   });
-
-  // Needs real history. CI checks out full history, so it always runs there and fails loudly if history goes
-  // missing; a shallow local checkout without these commits skips it.
   const historyPresent = [PRE_RECORD_MAIN_COMMIT, FIRST_MAIN_RECORD_COMMIT].every((sha) => {
     try {
       git("cat-file", "-e", `${sha}^{commit}`);
@@ -221,7 +193,6 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
     git("merge-base", "--is-ancestor", FIRST_MAIN_RECORD_COMMIT, "HEAD");
     expect(targetRecord(PRE_RECORD_MAIN_COMMIT)).toEqual(recordAt(FIRST_MAIN_RECORD_COMMIT));
   });
-
   it("a file outside the record gets the rule as an error with no recorded sites", async () => {
     const config = await repoLint.calculateConfigForFile("lib/new-module.ts");
     const [severity, options] = config.rules["hone-reads/no-dropped-read-error"];

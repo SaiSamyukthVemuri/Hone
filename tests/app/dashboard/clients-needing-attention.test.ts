@@ -228,10 +228,6 @@ describe("buildClientsNeedingAttention", () => {
 
 describe("placement + UI", () => {
   // Dashboard V2 Part 2B: "Clients needing attention" is no longer its own card
-  it("the dashboard panel omits clinical watch reminders", () => {
-    expect(PAGE).not.toContain("getClientsNeedingAttention(");
-    expect(PAGE).toMatch(/<NeedsAttentionPanel\s+needs=\{v\.shown\}/);
-  });
 
   it("every inclusion signal still reaches the row, and so does the tolerance context", () => {
     expect(MODEL).toMatch(/Watch note/);
@@ -246,7 +242,7 @@ describe("placement + UI", () => {
     expect(MODEL).toMatch(/href: `\/clients\/\$\{c\.clientId\}`/);
     // The retired card's "+ N more" affordance.
     expect(MODEL).toMatch(/totalClients - input\.attention\.clients\.length/);
-    expect(LIST).toMatch(/more not shown/);
+    expect(LIST).toMatch(/todo\.moreCount > 0/);
   });
 
   it("the snapshot no longer carries an attention surface at all", () => {

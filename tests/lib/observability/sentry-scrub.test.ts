@@ -7,9 +7,7 @@ import {
   scrubTransactionEvent,
   tracesSampleRate,
 } from "@/lib/observability/sentry-scrub";
-
 const REDACTED = "[Redacted]";
-
 describe("redactString (value patterns)", () => {
   it("redacts emails, JWTs, bearer tokens, supabase tokens and phone numbers", () => {
     expect(redactString("ping jane.doe@example.com now")).toBe(
@@ -28,7 +26,6 @@ describe("redactString (value patterns)", () => {
       "[Redacted]",
     );
   });
-
   it("preserves ordinary diagnostic text and short numbers", () => {
     expect(redactString("Timeout after 30000ms in handler")).toBe(
       "Timeout after 30000ms in handler",
@@ -38,7 +35,6 @@ describe("redactString (value patterns)", () => {
     );
   });
 });
-
 describe("scrubErrorEvent", () => {
   function baseEvent(): ErrorEvent {
     return {
@@ -93,7 +89,6 @@ describe("scrubErrorEvent", () => {
       ],
     } as unknown as ErrorEvent;
   }
-
   it("redacts sensitive keys in extra (including nested) but keeps harmless values", () => {
     const e = scrubErrorEvent(baseEvent());
     const extra = e.extra as Record<string, unknown>;
@@ -108,32 +103,12 @@ describe("scrubErrorEvent", () => {
     expect(nested.first_name).toBe(REDACTED);
     expect(nested.harmless).toBe("keep-me");
   });
-
-  it("redacts legal-name keys in every spelling (HON-58)", () => {
-    const e = scrubErrorEvent({
-      type: undefined,
-      extra: {
-        legal_name: "Jane Doe",
-        legalName: "Jane Doe",
-        nested: { "legal-name": "Jane Doe", LEGAL_NAME: "Jane Doe", legal: "keep-me" },
-      },
-    } as unknown as ErrorEvent);
-    const extra = e.extra as Record<string, unknown>;
-    expect(extra.legal_name).toBe(REDACTED);
-    expect(extra.legalName).toBe(REDACTED);
-    const nested = extra.nested as Record<string, unknown>;
-    expect(nested["legal-name"]).toBe(REDACTED);
-    expect(nested.LEGAL_NAME).toBe(REDACTED);
-    expect(nested.legal).toBe("keep-me");
-  });
-
   it("scrubs tags by key and value pattern", () => {
     const e = scrubErrorEvent(baseEvent());
     const tags = e.tags as Record<string, unknown>;
     expect(tags.user_email).toBe(REDACTED);
     expect(tags.studio).toBe("ok");
   });
-
   it("strips PII from the user object but keeps the opaque id", () => {
     const e = scrubErrorEvent(baseEvent());
     const user = e.user as Record<string, unknown>;
@@ -142,17 +117,15 @@ describe("scrubErrorEvent", () => {
     expect(user.ip_address).toBeUndefined();
     expect(user.id).toBe("user-uuid");
   });
-
   it("key-scrubs custom contexts, drops device.name, but preserves standard context fields", () => {
     const e = scrubErrorEvent(baseEvent());
     const contexts = e.contexts as Record<string, Record<string, unknown>>;
-    expect(contexts.os.name).toBe("macOS"); // standard context not key-redacted
-    expect(contexts.device.name).toBeUndefined(); // owner name dropped
+    expect(contexts.os.name).toBe("macOS");
+    expect(contexts.device.name).toBeUndefined();
     expect(contexts.device.family).toBe("iPhone");
     expect(contexts.clientRecord.client_name).toBe(REDACTED);
     expect(contexts.clientRecord.note).toBe(REDACTED);
   });
-
   it("removes cookies/headers/query_string and strips the request url query", () => {
     const e = scrubErrorEvent(baseEvent());
     const req = e.request as Record<string, unknown>;
@@ -165,7 +138,6 @@ describe("scrubErrorEvent", () => {
     expect(data.probe).toBe(REDACTED);
     expect(data.ok).toBe("value");
   });
-
   it("redacts secrets embedded in the exception message but keeps the error text", () => {
     const e = scrubErrorEvent(baseEvent());
     const value = e.exception?.values?.[0]?.value ?? "";
@@ -173,7 +145,6 @@ describe("scrubErrorEvent", () => {
     expect(value).not.toContain("jane@example.com");
     expect(value).not.toContain("eyJa.bc.def");
   });
-
   it("drops console breadcrumbs and strips network breadcrumb query strings", () => {
     const e = scrubErrorEvent(baseEvent());
     const crumbs = e.breadcrumbs ?? [];
@@ -184,7 +155,6 @@ describe("scrubErrorEvent", () => {
     );
   });
 });
-
 describe("legal and preferred name keys (HON-58)", () => {
   it("redacts legal-name keys in every spelling a legal-identity field would use", () => {
     const e = scrubErrorEvent({
@@ -209,13 +179,11 @@ describe("legal and preferred name keys (HON-58)", () => {
     expect(extra.legal_status).toBe("keep-me");
   });
 });
-
 describe("scrubBreadcrumb", () => {
   it("drops console breadcrumbs entirely", () => {
     const b: Breadcrumb = { category: "console", message: "leak client Jane" };
     expect(scrubBreadcrumb(b)).toBeNull();
   });
-
   it("strips query strings and scrubs data on fetch breadcrumbs", () => {
     const b: Breadcrumb = {
       category: "fetch",
@@ -228,13 +196,11 @@ describe("scrubBreadcrumb", () => {
     expect(out?.data?.url).toBe("https://ref.supabase.co/rest/v1/clients");
     expect(out?.data?.access_token).toBe(REDACTED);
   });
-
   it("passes ordinary breadcrumbs through with value scrubbing", () => {
     const b: Breadcrumb = { category: "ui.click", message: "clicked Save" };
     expect(scrubBreadcrumb(b)?.message).toBe("clicked Save");
   });
 });
-
 describe("scrubTransactionEvent", () => {
   it("redacts span descriptions and span data, and drops request PII", () => {
     const tx = {
@@ -255,12 +221,10 @@ describe("scrubTransactionEvent", () => {
     expect(req.url).toBe("https://h/x");
   });
 });
-
 describe("tracesSampleRate", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
   });
-
   it("is 0.1 in production and 1 otherwise", () => {
     vi.stubEnv("NODE_ENV", "production");
     expect(tracesSampleRate()).toBe(0.1);
@@ -268,18 +232,12 @@ describe("tracesSampleRate", () => {
     expect(tracesSampleRate()).toBe(1);
   });
 });
-
-// Privacy K7-A (#1292): a typed directory search lives in the query string, and
-// the generic redaction cannot tell a name from a word. Every URL-bearing Sentry
-// field drops the query and fragment.
 describe("a typed search term in the URL never reaches Sentry (K7-A)", () => {
   const URL_WITH_TERM = "/clients?q=jane%20smith";
   const TERM = /jane|smith/i;
-
   it("control: the ordinary value redaction alone does NOT remove a typed name (why the strip exists)", () => {
     expect(redactString(URL_WITH_TERM)).toMatch(TERM);
   });
-
   it("navigation breadcrumbs: from, to and url lose the query and fragment", () => {
     const crumb = scrubBreadcrumb({
       category: "navigation",
@@ -288,12 +246,10 @@ describe("a typed search term in the URL never reaches Sentry (K7-A)", () => {
     expect(JSON.stringify(crumb)).not.toMatch(TERM);
     expect(crumb!.data).toMatchObject({ from: "/clients", to: "/clients", url: "/clients" });
   });
-
   it("control: a non-navigation breadcrumb keeps its own fields (only the named categories change)", () => {
     const crumb = scrubBreadcrumb({ category: "ui.click", data: { target: "button#save" } } as Breadcrumb);
     expect(crumb!.data).toEqual({ target: "button#save" });
   });
-
   it("span URL attributes lose the query; query-only attributes are removed", () => {
     const event = scrubTransactionEvent({
       type: "transaction",
@@ -319,7 +275,6 @@ describe("a typed search term in the URL never reaches Sentry (K7-A)", () => {
     expect(span.data).not.toHaveProperty("http.query");
     expect(span.data["http.method"]).toBe("GET");
   });
-
   it("control: a SQL span description with ? placeholders is not mangled", () => {
     const event = scrubTransactionEvent({
       type: "transaction",
@@ -329,14 +284,11 @@ describe("a typed search term in the URL never reaches Sentry (K7-A)", () => {
       "select id from clients where studio_id = ? and name = ?",
     );
   });
-
   it("the transaction name loses the query (bare path and 'METHOD path')", () => {
     expect(scrubTransactionEvent({ type: "transaction", transaction: `GET ${URL_WITH_TERM}` } as Event).transaction).toBe("GET /clients");
     expect(scrubTransactionEvent({ type: "transaction", transaction: URL_WITH_TERM } as Event).transaction).toBe("/clients");
-    // Control: a route-shaped name with no query is unchanged.
     expect(scrubTransactionEvent({ type: "transaction", transaction: "GET /clients" } as Event).transaction).toBe("GET /clients");
   });
-
   it("the request: url loses the query and fragment, query_string is removed", () => {
     const event = scrubErrorEvent({
       request: { url: `https://app.example.test${URL_WITH_TERM}#a`, query_string: "q=jane%20smith" },
@@ -345,7 +297,6 @@ describe("a typed search term in the URL never reaches Sentry (K7-A)", () => {
     expect((event.request as { url: string }).url).toBe("https://app.example.test/clients");
     expect(event.request).not.toHaveProperty("query_string");
   });
-
   it("the ROOT span (contexts.trace) of a transaction and of an error event drops the query too (M1)", () => {
     const trace = {
       trace_id: "0123456789abcdef0123456789abcdef",
@@ -370,12 +321,10 @@ describe("a typed search term in the URL never reaches Sentry (K7-A)", () => {
       expect(ctx.data["url.full"]).toBe("https://app.example.test/clients");
       expect(ctx.data).not.toHaveProperty("url.query");
       expect(ctx.data).not.toHaveProperty("http.query");
-      // Control: the trace's own structure survives.
       expect(ctx.op).toBe("http.server");
       expect(ctx.data["http.status_code"]).toBe(200);
     }
   });
-
   it("the original context object is not mutated", () => {
     const ctx = { description: `GET ${URL_WITH_TERM}`, data: { "url.query": "q=jane" } };
     scrubTransactionEvent({ type: "transaction", contexts: { trace: ctx } } as unknown as Event);

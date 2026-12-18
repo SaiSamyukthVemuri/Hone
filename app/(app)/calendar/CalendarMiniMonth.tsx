@@ -16,14 +16,6 @@ import {
 } from "@/lib/booking/month-grid";
 import { miniCalendarHref, withSelection } from "@/lib/calendar/practitioner-selection";
 
-// HON-48 sidebar mini month. Picking a date navigates the CURRENT view to it (day -> that day,
-// week -> the week containing it, month -> its day agenda) and keeps the practitioner selection. The
-// month shown here is local state: paging it navigates nowhere. Dates are studio-local day keys
-// (`today` and `selectedDate` come from the server in the STUDIO timezone and this file never builds
-// a Date), so the browser's timezone cannot shift a cell or move a mark. Two marks, both may apply
-// to one day: TODAY (a ring) and the SELECTED date (a filled disc). "Today" goes to today in the
-// current view.
-
 const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"] as const;
 
 export function CalendarMiniMonth({
@@ -34,9 +26,7 @@ export function CalendarMiniMonth({
   selectionParam,
   timeGrid = false,
 }: {
-  /** Which month the mini calendar opens on. */
   anchorDate: string;
-  /** The date the current view is on; null when the view has no single date. */
   selectedDate: string | null;
   today: string;
   view: "day" | "week" | "month";
@@ -45,9 +35,6 @@ export function CalendarMiniMonth({
 }) {
   const rebook = useDashboardRebook();
   const [shown, setShown] = useState(anchorDate);
-  // The page's anchor moved (toolbar step, Today, a pick in another month) while this component stayed
-  // mounted: follow it. Browsing months with the arrows changes `shown` only, so it is never reset
-  // between navigations.
   const [seenAnchor, setSeenAnchor] = useState(anchorDate);
   if (seenAnchor !== anchorDate) {
     setSeenAnchor(anchorDate);

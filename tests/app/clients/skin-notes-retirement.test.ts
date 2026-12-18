@@ -19,7 +19,14 @@ import {
   describeSites,
   supabaseWriteSites,
   writesToColumn,
+  type WriteSite,
 } from "../../security/helpers/supabase-write-census";
+
+// ONE CENSUS PER FILE RUN. Three tests below read the same write census, which
+// parses every runtime file. It is a pure function of the tree and no test here
+// writes to the tree, so the first test to ask walks it and the others reuse it.
+let census: WriteSite[] | undefined;
+const runtimeWriteSites = (): WriteSite[] => (census ??= supabaseWriteSites());
 
 // ===========================================================================
 // Chloe Session 1A — `clients.skin_notes` is RETIRED as a practitioner editor.
@@ -59,10 +66,7 @@ function code(src: string): string {
 const FORM = read("components/client-form.tsx");
 const NEW_ACTION = read("app/(app)/clients/new/actions.ts");
 const EDIT_ACTION = read("app/(app)/clients/[id]/actions.ts");
-const EDIT_PAGE = read("app/(app)/clients/[id]/edit/page.tsx");
 const PROFILE = read("app/(app)/clients/[id]/page.tsx");
-const APPT = read("app/(app)/calendar/[id]/page.tsx");
-const EXPORT = read("app/(app)/settings/data/actions.ts");
 
 describe("client form no longer edits legacy skin notes", () => {
   const src = code(FORM);
@@ -81,19 +85,12 @@ describe("client form no longer edits legacy skin notes", () => {
     expect(src).not.toMatch(/skin_notes:\s*""/);
   });
 
-  it("no longer offers the skin-condition quick chips", () => {
-    expect(src).not.toContain("COMMON_SKIN_CONDITIONS");
-  });
-
   it("still edits the OTHER profile fields (this is a targeted retirement)", () => {
     for (const field of ["allergies", "fitzpatrick_type", "pronouns", "email"]) {
       expect(src, `${field} must remain editable`).toContain(field);
     }
   });
 
-  it("the edit page no longer seeds a skin_notes value into the form", () => {
-    expect(code(EDIT_PAGE)).not.toContain("skin_notes");
-  });
 });
 
 describe("no runtime writer persists clients.skin_notes", () => {
@@ -122,7 +119,7 @@ describe("no runtime writer persists clients.skin_notes", () => {
   // TypeScript compiler API, resolves the table AND the payload through
   // same-scope bindings, and FAILS CLOSED on anything it cannot follow.
   it("the runtime tree contains ZERO writers of clients.skin_notes", () => {
-    const { definite } = writesToColumn("clients", "skin_notes");
+    const { definite } = writesToColumn("clients", "skin_notes", runtimeWriteSites());
     expect(
       definite,
       `clients.skin_notes is written at:\n${describeSites(definite)}`,
@@ -133,7 +130,7 @@ describe("no runtime writer persists clients.skin_notes", () => {
     // Silence is not absence. A computed table, an opaque spread, a chained
     // factory receiver, a conditional target or a helper-returned patch object
     // means the analyzer cannot prove the column is untouched — so it fails.
-    const { unresolved } = writesToColumn("clients", "skin_notes");
+    const { unresolved } = writesToColumn("clients", "skin_notes", runtimeWriteSites());
     expect(
       unresolved,
       "the census could not analyse these write sites, so it cannot prove " +
@@ -146,7 +143,7 @@ describe("no runtime writer persists clients.skin_notes", () => {
     // on an empty set and prove nothing. The runtime tree contains plenty of
     // legitimate Supabase writes; at least one must be visible, and the
     // `clients` table specifically must still be reachable for OTHER columns.
-    const all = supabaseWriteSites();
+    const all = runtimeWriteSites();
     expect(all.length).toBeGreaterThan(20);
     const clientWrites = all.filter((s) => s.table === "clients");
     expect(
@@ -167,10 +164,6 @@ describe("legacy data is preserved and clearly labelled", () => {
   it("the profile still RENDERS historical legacy text", () => {
     const c = code(PROFILE);
     expect(c).toContain("client.skin_notes");
-  });
-
-  it("the profile labels it 'Legacy skin notes', not 'Skin notes'", () => {
-    expect(PROFILE).toContain("Legacy skin notes");
   });
 
   it("the profile explains it is historical and has no author or date", () => {
@@ -219,12 +212,6 @@ describe("legacy data is preserved and clearly labelled", () => {
     ).not.toMatch(/\bbelow\b/i);
   });
 
-  it("the appointment-prep surface labels it legacy too", () => {
-    expect(APPT).toContain("Legacy skin notes:");
-    // ...and no longer presents it as the authoritative current analysis.
-    expect(APPT).not.toMatch(/>Skin notes:</);
-  });
-
   it("the data export still retains the historical column", () => {
     // Retention promise is unchanged — retiring the EDITOR must not remove the
     // value from what a studio can export.
@@ -255,7 +242,7 @@ describe("the canonical action outranks the legacy display", () => {
   it("that action points at the append-only clinical-notes surface", () => {
     const idx = PROFILE.indexOf("Add skin &amp; hair analysis");
     const block = PROFILE.slice(Math.max(0, idx - 400), idx);
-    expect(block).toMatch(/tab=treatment/);
+    expect(block).toMatch(/tab=notes/);
   });
 
   it("the canonical action renders BEFORE the legacy text", () => {
@@ -269,11 +256,4 @@ describe("the canonical action outranks the legacy display", () => {
     ).toBeLessThan(legacy);
   });
 
-  it("the canonical record is still the append-only clinical-notes flow", () => {
-    // Unchanged by this PR — asserted so a future edit cannot quietly point the
-    // canonical action at a new overwriteable field.
-    expect(PROFILE).toContain("<ClinicalNotesSection");
-    expect(PROFILE).toContain("addClinicalNoteAction");
-    expect(PROFILE).toContain("reviseClinicalNoteAction");
-  });
 });

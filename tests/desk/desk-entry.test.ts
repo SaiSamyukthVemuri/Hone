@@ -26,7 +26,6 @@ const db = (result: { data: unknown[] | null; error: unknown } | "throws", allow
   return { supabase, reads };
 };
 afterEach(() => vi.unstubAllEnvs());
-
 describe("the /no-access way into the desk", () => {
   it("flag off: false and no read at all", async () => {
     vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "");

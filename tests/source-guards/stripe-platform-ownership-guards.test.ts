@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// HON-90 account ownership (Codex SgXX, TReG). Two rules that keep the family of findings from returning.
+// Stripe account ownership. Two rules that keep the family of findings from returning.
 const walk = (dir: string, out: string[] = []): string[] => {
   for (const n of readdirSync(dir)) {
     const p = join(dir, n);

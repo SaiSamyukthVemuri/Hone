@@ -1,10 +1,3 @@
-// Compact receipt-status line for the practitioner card. Keeps payment success
-// separate from receipt-delivery status: a paid charge whose receipt failed
-// still reads "Paid", with "Receipt not sent" + a retry slot below: the charge
-// is never made to look failed because delivery failed. Never shows the full
-// email (masking happens in the presenter); the `children` slot carries the
-// existing retry action, unchanged.
-
 import type { ReceiptLine } from "@/lib/payments/payment-summary-presenter";
 
 export function ReceiptStatus({
@@ -30,7 +23,6 @@ export function ReceiptStatus({
   return (
     <div className="flex flex-col gap-1">
       <p className={`text-xs ${tone}`}>
-        {/* status conveyed by text, not colour alone */}
         {line.kind === "failed" ? "⚠ " : ""}
         {text}
       </p>

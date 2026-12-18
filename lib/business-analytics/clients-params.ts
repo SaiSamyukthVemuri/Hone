@@ -1,15 +1,6 @@
 import { CLIENT_CHIPS, CLIENT_SORTS, DEFAULT_CLIENT_CHIP, DEFAULT_CLIENT_SORT, MAX_CLIENTS_PAGE, type ClientChip, type ClientSort } from "./clients-table";
 import type { RawParams } from "./overview-params";
 
-// ===========================================================================
-// The Clients tab's query parameters: sort, chip, page. PURE.
-// ===========================================================================
-//
-// Every one is untrusted input parsed to a closed vocabulary or a bounded whole number. They carry NO personal data (a client's name is never in the
-// address: there is deliberately no search parameter, because an address reaches browser history, referrer headers and request logs). A page
-// (strict = false) falls back to the default for a bad value and says so; a route that must say what it was asked for (strict = true) refuses it. A
-// repeated key is a bad value.
-
 export type ClientsParams = { sort: ClientSort; chip: ClientChip; page: number };
 export type ClientsParamsResult = { ok: true; params: ClientsParams; notices: string[] } | { ok: false; error: "bad_request" };
 
@@ -48,7 +39,6 @@ export function parseClientsParams(raw: RawParams, opts: { strict: boolean }): C
   return { ok: true, params: { sort, chip, page }, notices };
 }
 
-/** The query for a link on the Clients tab: the Overview's query (period, team member) plus sort, chip and page, defaults left out. Carries no personal data. */
 export function clientsQuery(base: string, params: ClientsParams, patch: Partial<ClientsParams> = {}): string {
   const p = { ...params, ...patch };
   const q = new URLSearchParams(base.startsWith("?") ? base.slice(1) : base);

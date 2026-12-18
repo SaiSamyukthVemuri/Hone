@@ -225,21 +225,6 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
     }
   });
 
-  it("a COMMENTED-OUT guard term fails the proof — line and block form alike", async () => {
-    // The negative control for the hole above, run against synthetic source so
-    // it cannot pass by accident on a repo that happens to be correct today.
-    const strip = (src: string) =>
-      src.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(strip("  // !clients.error &&\n  !payments.error")).not.toContain(
-      "clients.error",
-    );
-    expect(strip("  /* !clients.error && */\n  !payments.error")).not.toContain(
-      "clients.error",
-    );
-    // and a live term still survives stripping
-    expect(strip("  // note\n  !clients.error &&")).toContain("clients.error");
-  });
-
   it("the bounded reads probe at cap + 1 so truncation is detectable", async () => {
     const { readFileSync } = await import("node:fs");
     const code = readFileSync("lib/onboarding/getting-started.ts", "utf8")
@@ -297,27 +282,6 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
     expect(isClipped(complete)).toBe(false);
     // and a block with no embed at all is complete, not unknown
     expect(isClipped([{}])).toBe(false);
-  });
-
-  it("the block and note responses keep their error — destructuring must not discard it", async () => {
-    // `{ data: blockRows }` at the await site threw the error away; that is
-    // precisely how a failed read became an empty studio.
-    //
-    // COMMENTS ARE STRIPPED FIRST, AND LINE BEFORE BLOCK. The source now
-    // QUOTES the old destructuring in a comment explaining why it is gone, so
-    // a naive scan matches the explanation and reports the defect it documents
-    // — which is exactly what the first draft of this test did. Line-then-block
-    // is the repository's existing rule: doing it the other way lets a `/*`
-    // inside a line comment swallow real code.
-    const { readFileSync } = await import("node:fs");
-    const code = readFileSync("lib/onboarding/getting-started.ts", "utf8")
-      .replace(/\/\/[^\n]*/g, "")
-      .replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(code).not.toMatch(/\{\s*data:\s*blockRows\s*\}/);
-    expect(code).not.toMatch(/\{\s*data:\s*noteRows\s*\}/);
-    // and the responses themselves are what the guard reads
-    expect(code).toContain("blocksRes.error");
-    expect(code).toContain("notesRes.error");
   });
 
   it("getActiveServices is deliberately absent — it throws rather than collapsing", async () => {

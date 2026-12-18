@@ -7,31 +7,15 @@ import { MONEY_BASIS_NOTE, type Change } from "./money-metrics";
 import type { OverviewView } from "./overview-model";
 import { DEFAULT_BEYOND_USUAL_FACTOR } from "./visit-metrics";
 
-// ===========================================================================
-// The Overview as a spreadsheet file. PURE: no I/O, no clock, no request.
-// ===========================================================================
-//
-// AGGREGATES ONLY. The file is built from the OverviewView, which holds no appointment, client or practitioner id and no per-visit price, so none can
-// leave. Team members appear by display name beside their total (or "Former team member"); the file name is the period only, never a person. "No next
-// booking" is a COUNT; the clients themselves are never listed here.
-//
-// UNAVAILABLE. A figure that could not be shown is a row that says why, in the same fixed words as the screen. A cell is never empty and never 0 for it.
-//
-// MONEY. Decimal amounts ("60.00") with a separate currency column; written as text so the places survive. SAFETY: every cell goes through csvCell
-// (a text cell beginning with = + - @ TAB or CR is neutralised; RFC 4180 quoting), and a UTF-8 byte order mark leads the file.
-
-/** A plain number (a decimal amount or a count, possibly negative) is a real number in the spreadsheet, not text. Nothing else is exempt from the formula guard. */
 const PLAIN_NUMBER = /^-?\d+(\.\d{2})?$/;
 const cell = (v: string): string => (PLAIN_NUMBER.test(v) ? v : csvCell(v));
 
-/** The by-team-member rows are the whole studio whatever team member is chosen, so the section says so, as the screen does. */
 const WHOLE_STUDIO = "Whole studio (not filtered)";
 
 export const OVERVIEW_CSV_COLUMNS = ["section", "figure", "value", "currency", "note"] as const;
 
 type Row = readonly string[];
 
-/** The file name: the period's dates only. Never a name, an id or anything typed by a person. */
 export function overviewCsvFileName(range: { startLocal: string; lastLocal: string }): string {
   return `analytics-${range.startLocal}-to-${range.lastLocal}.csv`;
 }
@@ -42,7 +26,6 @@ export const FILTER_TEXT: Record<OverviewView["filterKind"], string> = {
   unattributed: "Bookings with no team member (filtered)",
 };
 
-/** In words, never a leading sign: a note that began with + or - would be neutralised as a formula and written as text. */
 function changeText(c: Change, comparisonLabel: string): string {
   if (c.kind === "percent") {
     const p = Math.abs(c.percent).toFixed(1);
@@ -57,7 +40,6 @@ export function overviewCsv(view: OverviewView, opts: { preparedOn: string }): s
   const cur = view.currency ? view.currency.toUpperCase() : "";
   const rows: Row[] = [];
   const add = (section: string, figure: string, value: string, note = "", currency = "") => rows.push([section, figure, value, currency, note]);
-  /** One figure: its rows when available, one row saying why when not. `title` names the row that carries the reason. */
   const fig = <T,>(section: string, title: string, f: Figure<T>, emit: (v: T) => void) => {
     if (f.available) emit(f.value);
     else add(section, title, unavailableText(f.reason));

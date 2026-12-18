@@ -12,20 +12,11 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
 import { clientPortalDisabledMessage } from "@/lib/booking/client-self-service-policy";
 
-// PR #142. Token-bearing route. Robots noindex/nofollow keeps the
-// URL out of search indexes; the next.config.ts headers() block
-// adds the X-Robots-Tag header for the same prefix as a redundant
-// signal to non-rendering crawlers. Analytics is also OFF for this
-// subtree (root layout no longer mounts it; this route does not opt
-// in via SafeAnalytics).
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };
 
-// GET never consumes a link, sends email, creates a session or touches last_seen_at.
-// Both identifiers must match an existing session before an old link can take
-// someone straight into the portal. Recovery only sends a new proof by POST.
 export default async function PortalVerifyPage({
   params,
 }: {
@@ -33,9 +24,6 @@ export default async function PortalVerifyPage({
 }) {
   const { token } = await params;
 
-  // Empty token: render the generic unavailable surface without
-  // any DB lookup; matches the public-collapse stance we use on
-  // cancel / reschedule / manage.
   if (!token || token.length === 0) {
     return <Recovery token={token} />;
   }
@@ -43,9 +31,6 @@ export default async function PortalVerifyPage({
   const tokenHash = hashToken(token);
   const admin = createAdminClient();
 
-  // Read-only lookup. The unique index on token_hash means at
-  // most one row. NO conditional update; the consumed_at stamp
-  // lives on the POST action below.
   const [{ data: link, error: lookupErr }, state] = await Promise.all([
     Promise.resolve(
       admin.from("client_portal_magic_links")
@@ -65,7 +50,6 @@ export default async function PortalVerifyPage({
     );
     return <RetryOriginalLink />;
   }
-  // A session outage produces the same neutral retry even for an unknown token.
   if (state.kind === "unavailable") return <RetryOriginalLink />;
   if (!link) return <Recovery token={token} />;
   const sameSession =
@@ -75,10 +59,6 @@ export default async function PortalVerifyPage({
   const canConsume = link.consumed_at == null && Date.parse(link.expires_at) > Date.now();
   if (!sameSession && !canConsume) return <Recovery token={token} />;
 
-  // Defense in depth: confirm the client is still active and
-  // belongs to the same studio the link was minted for. An archive
-  // that happened between request and verify must not let the
-  // Continue button appear.
   const { data: clientRow, error: clientError } = await Promise.resolve(
     admin.from("clients")
       .select("id, studio_id, archived_at, normalized_email")
@@ -91,24 +71,18 @@ export default async function PortalVerifyPage({
     return <Recovery token={token} />;
   }
 
-  // The active-session resolver has already checked this studio's policy.
   if (sameSession) redirect("/portal");
 
-  // A fresh sign-in must still target the email on file when it was issued.
   if (!clientRow.normalized_email || clientRow.normalized_email !== link.email_normalized) {
     return <Recovery token={token} />;
   }
 
-  // Preserve the distinction between an explicit studio refusal and a failed read.
   const policy = await loadClientSelfServicePolicy(admin, link.studio_id).catch(() => ({ ok: false as const }));
   if (!policy.ok) return <RetryOriginalLink />;
   if (!policy.policy.portal) {
     return <PortalOff message={clientPortalDisabledMessage(policy.studioName)} />;
   }
 
-  // Valid token. Render the Continue form. The form submits to the
-  // server action which re-runs every check above and atomically
-  // consumes the token before creating the portal session.
   return (
     <main
       style={{
@@ -149,7 +123,6 @@ function RetryOriginalLink() {
           We couldn’t open your portal.
         </h1>
         <p className="mt-4 mb-6 text-base leading-relaxed">Please try again in a moment.</p>
-        {/* An ordinary GET with no action reloads this same path, even without JavaScript. */}
         <form method="get">
           <button type="submit" className="min-h-11 bg-[#0A0A0A] px-6 py-3 text-[#FAFAF7]">Try again</button>
         </form>

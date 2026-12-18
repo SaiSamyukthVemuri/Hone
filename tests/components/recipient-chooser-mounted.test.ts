@@ -4,10 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { RecipientChooser } from "@/components/waitlist/recipient-chooser";
 import type { Candidate } from "@/lib/waitlist/recipient-chooser";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-// Real events against the mounted component: the wiring, not just the reducer.
 const many = (n: number): Candidate[] => Array.from({ length: n }, (_, i) => ({ entryId: `e${i}`, name: `Person ${i}` }));
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -34,7 +31,6 @@ const typeInto = (el: HTMLInputElement, value: string) => {
 const click = (el: Element) => act(() => void el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
 const button = (h: HTMLElement, label: RegExp) => [...h.querySelectorAll("button")].find((b) => label.test(b.textContent ?? ""))!;
 const posted = (h: HTMLElement) => [...h.querySelectorAll<HTMLInputElement>('input[type="hidden"][name="entryId"]')].map((i) => i.value);
-
 describe("RecipientChooser, mounted", () => {
   it("Enter in the search box is default-prevented, so it can never submit the form", () => {
     const h = mount(20);

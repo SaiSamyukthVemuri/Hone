@@ -9,21 +9,6 @@ type Props = {
   clientHasEmail: boolean;
 };
 
-// "Send a new intake form" card (PR #293 relabel: was the
-// "Request intake update" card). Secondary to the prominent
-// "Resend intake link" CTA: this one starts a brand-new BLANK intake
-// (createIntakeRequestForClient), so it is for a fresh form, not for
-// re-sending a link to a form the client already started.
-// Two-step interaction:
-//   1. Practitioner clicks Send a new intake form.
-//   2. Confirmation explains the new in-progress row, preserved
-//      history, and the email-vs-copy choice.
-//   3. On confirm, server action creates a fresh row + token; the
-//      card stays mounted to show the URL + Copy button + email
-//      success state.
-//
-// Confirmation guards against accidental duplicate-row creation by
-// requiring an explicit second click.
 export function IntakeReissueCard({ clientId, clientHasEmail }: Props) {
   const [stage, setStage] = useState<"idle" | "confirm" | "done">("idle");
   const [sendEmail, setSendEmail] = useState<boolean>(clientHasEmail);

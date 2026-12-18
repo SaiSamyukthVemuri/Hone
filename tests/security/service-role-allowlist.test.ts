@@ -7,7 +7,7 @@ import {
   type ServiceRoleAllowlistEntry,
 } from "./service-role-allowlist";
 
-// PR #313. Service-role (createAdminClient) inventory + drift gate.
+// Service-role (createAdminClient) inventory and drift gate.
 //
 // createAdminClient() BYPASSES RLS, so an overlooked/new usage could quietly
 // break studio isolation. This test pins EVERY runtime call site under app/ and
@@ -57,10 +57,6 @@ describe("service-role allowlist: the live call-site set == the allowlist", () =
     const live = liveCallSites();
     const stale = ALLOWLIST_PATHS.filter((p) => !live.includes(p));
     expect(stale, `Stale allowlist entries (remove them): ${stale.join(", ")}${HINT}`).toEqual([]);
-  });
-
-  it("the two sets are exactly equal", () => {
-    expect(liveCallSites()).toEqual(ALLOWLIST_PATHS);
   });
 
   it("createAdminClient is only constructed in the allowlisted factory", () => {

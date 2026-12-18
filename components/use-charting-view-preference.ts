@@ -9,11 +9,6 @@ import {
 
 type Save = (view: ChartingView) => Promise<{ ok: boolean }>;
 
-/**
- * The view the person is looking at, and whether their last choice was remembered. Choosing changes the view
- * at once and in this tab regardless of the save; the save only decides whether a notice appears. It submits
- * no form and starts nothing else. A late reply from an older choice cannot overwrite the notice of a newer one.
- */
 export function useChartingViewPreference(initial: ChartingView, save: Save) {
   const [view, setViewState] = useState<ChartingView>(initial);
   const [notice, setNotice] = useState<string | null>(null);

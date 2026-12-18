@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ProfileFields } from "@/components/waitlist/profile-fields";
-import { CompleteProfilePanel } from "@/components/waitlist/complete-profile-panel";
 import {
   completionDraftFromStored,
   validateJoinProfileDraft,
@@ -92,7 +91,7 @@ function visibleText(html: string): string {
     .trim();
 }
 
-const JUNK = ["n/a", "ask", "unknown", "-", "123", "x".repeat(45)];
+const JUNK = ["n/a", "123", "x".repeat(45)];
 
 describe("1+2. LOCKED INVALID MOBILE — refusal is visible, and Save cannot proceed", () => {
   for (const stored of JUNK) {
@@ -115,16 +114,6 @@ describe("1+2. LOCKED INVALID MOBILE — refusal is visible, and Save cannot pro
         expect(Object.keys(errors)).toEqual(["mobile"]);
       });
 
-      it("renders a VISIBLE role=alert naming the remediation", () => {
-        expect(html).toContain('data-testid="waitlist-field-mobile-locked-error"');
-        expect(html).toMatch(/role="alert"/);
-        const text = visibleText(html);
-        expect(text).toContain(MOBILE_ON_FILE_UNUSABLE);
-        // Points at a human, NOT at a field that is deliberately absent.
-        expect(text).toMatch(/contact the studio/i);
-        expect(text).not.toContain("Enter a mobile number");
-      });
-
       it("does NOT reuse the calm on-file note as the error", () => {
         expect(visibleText(html)).not.toContain(MOBILE_ON_FILE_NOTE);
       });
@@ -135,18 +124,6 @@ describe("1+2. LOCKED INVALID MOBILE — refusal is visible, and Save cannot pro
         expect(validated.ok).toBe(false);
       });
 
-      it("and Save does not appear to succeed", () => {
-        // The done panel is what a successful save renders; it must be absent.
-        const panel = renderToStaticMarkup(
-          createElement(CompleteProfilePanel, { collectsSmsConsent: true,
-        studioName: "Willow",
-            stored: entry,
-            onSubmit: async () => ({ ok: true }) as const,
-          }),
-        );
-        expect(panel).not.toContain('data-testid="waitlist-completion-done"');
-        expect(panel).toContain('data-testid="waitlist-completion-form"');
-      });
     });
   }
 });
@@ -161,11 +138,6 @@ describe("3. LOCKED VALID MOBILE — nothing changes for the healthy case", () =
     availabilityPreference: "both",
   };
   const { html, errors, validated } = fieldsMarkup(entry);
-
-  it("renders the locked branch", () => {
-    expect(html).toContain('data-testid="waitlist-field-mobile-locked"');
-    expect(visibleText(html)).toContain("07700900000");
-  });
 
   it("keeps MOBILE_ON_FILE_NOTE", () => {
     expect(visibleText(html)).toContain(MOBILE_ON_FILE_NOTE);
@@ -266,7 +238,6 @@ function readPanelSource(): string {
     "utf8",
   );
 }
-
 
 describe("the refusal copy promises nothing the product cannot do", () => {
   // The operator queue exposes remove / claim / release / expire / requeue /

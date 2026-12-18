@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { sanitizeDirectoryReturnTo } from "@/lib/nav/directory-return";
-
 describe("sanitizeDirectoryReturnTo — only the internal /clients directory", () => {
   it("accepts the directory with and without its URL state", () => {
     expect(sanitizeDirectoryReturnTo("/clients")).toBe("/clients");
@@ -30,7 +29,6 @@ describe("sanitizeDirectoryReturnTo — only the internal /clients directory", (
     expect(sanitizeDirectoryReturnTo(["/clients?q=a", "/x"])).toBe("/clients?q=a");
   });
 });
-
 describe("profile book=1 deep link wiring (source contract)", () => {
   const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
   const book = readFileSync("app/(app)/clients/[id]/BookAppointment.tsx", "utf8");

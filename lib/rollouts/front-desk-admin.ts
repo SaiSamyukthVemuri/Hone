@@ -1,10 +1,6 @@
 import "server-only";
 import { call, defaultRpc, errorOutcome, type Actor, type RolloutRpc } from "@/lib/rollouts/admin-commands";
 
-// Platform-admin commands for the Front Desk (0390). The switch is the existing platform rollout under the key 'front_desk', limited by the database
-// to modes off and pilot, so no operator click can turn it on for every studio. A studio is "on" when the key is in pilot mode and the studio is listed.
-// The ACTOR is a parameter the server action fills from the authenticated admin session after isAdmin; nothing here reads a request. A grant or
-// revoke REASON travels to the database and is stored on the grant row only: it is never logged, never put in a notice and never returned to an owner.
 
 export const FRONT_DESK_ROLLOUT_KEY = "front_desk";
 export const SEAT_SOURCES = ["plan_included", "custom_agreed", "pilot"] as const;
@@ -13,12 +9,6 @@ export const REASON_MAX = 500;
 
 export const SEAT_LIMIT_MAX = 50;
 
-/**
- * Turning Front Desk on or off for ONE studio (0420). `seatLimit` (1 to 50) replaces the studio's live grants with one grant of that size when it
- * differs; null keeps the grants as they are. Off unlists the studio and cancels its pending receptionist invitations; receptionist rows and grants
- * are kept. The database refuses to turn the key on while another studio is listed (status other_studios_listed), so turning one studio on never
- * switches on another.
- */
 export const STUDIO_FRONT_DESK_STATUSES = ["enabled", "seat_limit_set", "disabled", "unchanged", "not_found", "other_studios_listed"] as const;
 export type StudioFrontDeskStatus = (typeof STUDIO_FRONT_DESK_STATUSES)[number];
 export type StudioFrontDeskAnswer = {
@@ -28,7 +18,6 @@ export type StudioFrontDeskOutcome = ({ kind: "ok" } & StudioFrontDeskAnswer) | 
 
 const count = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
 
-/** The command's jsonb, or null for anything else: an unknown status or a missing or non-count number. */
 export function parseStudioFrontDeskAnswer(data: unknown): StudioFrontDeskAnswer | null {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const d = data as Record<string, unknown>;
@@ -60,23 +49,16 @@ export async function setStudioFrontDesk(
   }
 }
 
-// The sentences both admin screens use for the switch. REFUSED = the database rejected it and rolled back. UNKNOWN = the answer did not come back,
-// and it may have committed: never "nothing changed".
 export const REFUSED_NOTICE = "That was refused. Nothing changed.";
 export const UNKNOWN_NOTICE = "The result is UNKNOWN: the change may or may not have been saved. Reload this page and check before trying again.";
 export const NOT_FOUND_NOTICE = "That studio was not found.";
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-/** Turning a studio on while Front Desk is off for everyone would switch on the studios still on its list too, so the database refused. */
 export const otherStudiosListedNotice = (n: number) =>
   `Nothing changed. Front Desk is off for every studio, but ${plural(n, "other studio is", "other studios are")} still on its list, and turning this studio on would turn ${n === 1 ? "it" : "them"} on too. First remove the studios that should stay off from the list in Admin > Front desk.`;
 export const invitationsCancelledNotice = (n: number) => `${plural(n, "pending receptionist invitation was", "pending receptionist invitations were")} cancelled.`;
 export const switchedOffNotice = (invitationsRevoked: number) =>
   invitationsRevoked > 0 ? `Front desk switched off for this studio. ${invitationsCancelledNotice(invitationsRevoked)}` : "Front desk switched off for this studio.";
 
-/**
- * Grant answers with the grant's id (a uuid string). `operationKey` is the one key the admin page made for the form it rendered (0405): the database makes a
- * grant made twice with the same key one grant, so a double submit, a retry or a second tab holding the same form cannot grant twice.
- */
 export const grantFrontDeskSeats = (
   a: { studioId: string; seats: number; source: SeatSource; reason: string; expiresAt: string | null; operationKey: string },
   actor: Actor,
@@ -87,7 +69,6 @@ export const grantFrontDeskSeats = (
     p_actor_user_id: actor.userId, p_actor_email: actor.email, p_operation_key: a.operationKey,
   });
 
-/** Revoke answers with jsonb, not a string, so it reads its own result. Same three outcomes as the other commands. */
 export async function revokeFrontDeskSeats(
   a: { seatId: string; reason: string },
   actor: Actor,
@@ -125,11 +106,6 @@ export function parseFrontDeskListing(data: unknown): FrontDeskListing | null {
   return { switchOn: d.switch_on, seatLimit: d.seat_limit as number, seatsActive: d.seats_active as number, seatsReserved: d.seats_reserved as number, seatsOverLimit: d.seats_over_limit as number, seats };
 }
 
-/**
- * The admin page shows the outcome of the last action from its own `notice` query parameter. That parameter is user-editable, so only the
- * fixed sentences the actions can produce (and the one counted sentence) are rendered; anything else becomes a generic line. A crafted
- * link therefore cannot put free text on the page.
- */
 const FIXED_NOTICES: readonly string[] = [
   "Not authorized.",
   "Choose a studio from the list.",
@@ -154,7 +130,6 @@ const FIXED_NOTICES: readonly string[] = [
   "Revoked.",
 ];
 const OVER_LIMIT_NOTICE = /^Revoked\. [1-9]\d{0,2} receptionists? (is|are) now over the seat limit and cannot use the front desk\. Nothing was deleted\.$/;
-// A counted sentence is shown only when rebuilding it from the count it carries gives back exactly the same text.
 const COUNTED_NOTICES: readonly ((n: number) => string)[] = [otherStudiosListedNotice, switchedOffNotice];
 
 export function safeNotice(notice: unknown, ok: boolean): string | null {

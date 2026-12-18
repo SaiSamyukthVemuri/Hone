@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import { APILUS_3G_NATIVE_FIXTURES } from "@/lib/machines/apilus-3g-fixtures";
 import { modeFields } from "@/lib/machines/profile-contract";
 import { nativeFieldGroups } from "@/lib/machines/charting";
-
-// Every mode, MultiPlex and Blend included, reaches the screen through the same contract helpers: the fields a mode
-// shows are exactly the fields its contract names. So enabling a mode is a contract change (published by Machines),
-// never a charting-view change, and both views render it identically.
 describe("modes use the shared contract-driven flow", () => {
   const modes = APILUS_3G_NATIVE_FIXTURES.flatMap((p) => p.modes.map((m) => ({ p, m })));
   it("the fixtures include modes to check", () => {

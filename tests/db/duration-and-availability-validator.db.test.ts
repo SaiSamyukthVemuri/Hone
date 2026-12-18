@@ -2,21 +2,15 @@ import { afterAll, beforeEach, afterEach, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
-
-// PR B Part 4 (migration 0146) — Item 2 authoritative duration + Item 3 the one
-// shared, target-aware availability validator. Studio B, capacity ON + booking ON,
-// UTC, studio-wide window 09:00–17:00 on the test date's weekday.
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
-const owner = () => B.practitioners[0].practitionerId; // [0] = owner
-const member = () => B.practitioners[1].practitionerId; // [1] = member
+const owner = () => B.practitioners[0].practitionerId;
+const member = () => B.practitioners[1].practitionerId;
 const DATE = "2031-09-15";
-const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay(); // 0=Sun..6=Sat (matches pg dow)
+const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay();
 const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -30,7 +24,6 @@ beforeEach(async () => {
     [randomUUID(), B.studioId],
   );
   serviceId = svc.rows[0].id as string;
-  // Studio-wide weekly default: open 09:00–17:00 on the test weekday.
   await adminQuery(
     `insert into public.studio_availability_default
        (id, studio_id, day_of_week, is_open, open_time, close_time)
@@ -44,7 +37,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const validate = (
   target: string,
   start: string,
@@ -56,7 +48,6 @@ const validate = (
     `select public.validate_appointment_availability($1,$2,$3,$4::timestamptz,$5::timestamptz,null,$6) v`,
     [B.studioId, target, service, start, end, outside],
   ).then((r) => r.rows[0].v as string);
-
 type BookOpts = { override?: number | null; outside?: boolean };
 const book = (actor: string, target: string, start: string, opts: BookOpts = {}) =>
   adminQuery(
@@ -66,7 +57,6 @@ const book = (actor: string, target: string, start: string, opts: BookOpts = {})
       opts.override ?? null, opts.outside ?? false,
     ],
   ).then((r) => r.rows[0] as { result: string; appointment_id: string | null; ends_at: string | null });
-
 const overrideOpen = (target: string | null, open: string, close: string, isOpen = true) =>
   adminQuery(
     `insert into public.studio_availability_overrides
@@ -74,7 +64,6 @@ const overrideOpen = (target: string | null, open: string, close: string, isOpen
      values (gen_random_uuid(),$1,$2,$3,$4,$5,$6)`,
     [B.studioId, target, DATE, isOpen, isOpen ? open : null, isOpen ? close : null],
   );
-
 describe("0146 validator — working hours, blockouts, membership, eligibility", () => {
   it("within the window → ok", async () => {
     expect(await validate(P(1), T("10:00"), T("10:30"))).toBe("ok");
@@ -102,9 +91,9 @@ describe("0146 validator — working hours, blockouts, membership, eligibility",
   });
   it("a practitioner-specific window wins over the studio-wide window", async () => {
     await overrideOpen(P(1), "10:00", "12:00");
-    expect(await validate(P(1), T("09:30"), T("10:00"))).toBe("outside_availability"); // P1: 10–12
+    expect(await validate(P(1), T("09:30"), T("10:00"))).toBe("outside_availability");
     expect(await validate(P(1), T("10:30"), T("11:00"))).toBe("ok");
-    expect(await validate(P(2), T("09:30"), T("10:00"))).toBe("ok"); // P2: studio-wide 09–17
+    expect(await validate(P(2), T("09:30"), T("10:00"))).toBe("ok");
   });
   it("ineligible target → not_eligible; inactive/unknown target → invalid_practitioner", async () => {
     await adminQuery(
@@ -124,7 +113,6 @@ describe("0146 validator — working hours, blockouts, membership, eligibility",
     expect(await validate(P(1), T("03:00"), T("03:30"))).toBe("ok");
   });
 });
-
 describe("0146 v2 command — authoritative duration + owner-only overrides", () => {
   it("normal booking derives duration from the service row (30 min)", async () => {
     const r = await book(member(), member(), T("10:00"));

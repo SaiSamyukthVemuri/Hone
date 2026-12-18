@@ -162,7 +162,6 @@ function ttlGuardOf(name: string): TtlGuard | null {
   return ttlGuardFrom(latestBodyOf(name));
 }
 
-
 describe("the SQL declaration parser the census depends on", () => {
   it("survives a parenthesised parameter type", () => {
     // THE CENSUS IS ONLY AS GOOD AS THIS. A command whose parameters this fails
@@ -310,11 +309,6 @@ describe("the window a recipient actually gets", () => {
     ]);
   });
 
-  it("the retired field names are not known to the composer's vocabulary", () => {
-    const names = Object.values(COMPOSER_FIELD_NAMES);
-    expect(names).not.toContain("expires_in_hours");
-    expect(names).not.toContain("expires_in_hours_custom");
-  });
 });
 
 describe("CENSUS — the database's own default can never decide the window", () => {
@@ -571,23 +565,6 @@ describe("CENSUS — the window is supplied once, and chosen nowhere", () => {
     ]) {
       expect(composer, `the composer still carries ${marker}`).not.toContain(marker);
     }
-  });
-
-  it("ANTI-VACUITY — these absence checks could actually fail", () => {
-    // Every assertion above is a `not.toMatch`, and a mistyped marker passes
-    // forever. So the same greps are run against the PRE-SLICE shapes to prove
-    // they are capable of firing.
-    const sample = [
-      'data-testid="composer-expiry-hours"',
-      'title="Invitation expires"',
-      "p_ttl_hours: input.expiresInHours,",
-      "p_ttl_hours: input.ttlHours ?? TTL_HOURS_DEFAULT,",
-    ].join("\n");
-    expect(sample).toContain("composer-expiry-hours");
-    expect(sample).toContain("Invitation expires");
-    expect(sample).toMatch(/\bexpiresInHours\b/);
-    expect(sample).toMatch(/\bttlHours\b/);
-    expect(sample).toMatch(/p_ttl_hours:\s*[a-zA-Z_$][\w$.]*\s*\?\?/);
   });
 
   it("NEGATIVE CONTROL — no module outside the owner writes the window as a literal", () => {

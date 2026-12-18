@@ -9,9 +9,6 @@ type Props = {
   otherPlaceholder?: string;
 };
 
-// Multi-select chip selector. Selecting a preset toggles it in/out of `values`.
-// Selecting "Other" reveals a free-text input; submitting that adds the typed
-// value as a custom chip that can be removed by clicking it again.
 export function MultiChipSelector({
   options,
   values,
@@ -21,7 +18,6 @@ export function MultiChipSelector({
   const [otherOpen, setOtherOpen] = useState(false);
   const [otherText, setOtherText] = useState("");
 
-  // Values that aren't in the option list are user-entered customs.
   const customValues = values.filter((v) => !options.includes(v));
 
   function toggle(option: string) {

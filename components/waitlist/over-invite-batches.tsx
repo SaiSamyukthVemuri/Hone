@@ -5,11 +5,6 @@ import { useFormStatus } from "react-dom";
 import { RETRY_CLICK_MAX, ageLabel, type BatchProgress } from "@/lib/waitlist/over-invite-progress";
 import type { OverInviteResult } from "@/lib/waitlist/over-invite-result";
 
-// Confirmed batches and where each one is, read from the database on every load. Sending continues in the background with no page open and no
-// click; this panel only REPORTS. The one control is a separate, explicitly confirmed retry of deliveries the provider refused. An outcome we do
-// not know is never retried.
-
-/** Disabled while its form is pending, so a double click or a second tap cannot submit twice. */
 function SubmitOnce({ children }: { children: string }) {
   const { pending } = useFormStatus();
   return (

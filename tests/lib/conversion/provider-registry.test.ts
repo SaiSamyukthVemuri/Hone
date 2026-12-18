@@ -4,9 +4,7 @@ import {
   getProviderEntry,
   VIDEO_COMING_SOON_FALLBACK,
 } from "@/lib/conversion/provider-registry";
-
 const META = getProviderEntry("meta")!;
-
 describe("provider registry — shape", () => {
   it("has all 8 enum providers; Meta is the only available + editable one", () => {
     const ids = PROVIDER_REGISTRY.map((p) => p.provider);
@@ -21,11 +19,9 @@ describe("provider registry — shape", () => {
     }
   });
 });
-
 describe("provider registry — Meta onboarding copy", () => {
   const steps = META.setupSections.flatMap((s) => s.steps).join(" ");
   const titles = META.setupSections.map((s) => s.title);
-
   it("uses the studio's OWN Meta account, not Hone's", () => {
     expect(steps).toMatch(/studio's OWN Meta Business account/);
     expect(steps).toMatch(/do not use Hone's Meta account/i);
@@ -64,7 +60,6 @@ describe("provider registry — Meta onboarding copy", () => {
     }
   });
 });
-
 describe("provider registry — coming-soon providers", () => {
   it("each has purpose + future requirements + the architecture note; NO editable flag", () => {
     for (const p of PROVIDER_REGISTRY.filter((x) => x.status === "coming_soon")) {
@@ -75,7 +70,6 @@ describe("provider registry — coming-soon providers", () => {
     }
   });
 });
-
 describe("provider registry — links are OFFICIAL only; no third-party video", () => {
   const OFFICIAL = [
     "facebook.com", "developers.facebook.com",

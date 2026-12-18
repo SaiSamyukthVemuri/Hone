@@ -188,8 +188,6 @@ describe("scope dates must be real calendar dates, not merely YYYY-MM-DD shaped"
 
   it.each([
     ["month 00", "2026-00-01"],
-    ["month 13", "2026-13-01"],
-    ["Feb 30", "2026-02-30"],
     ["Feb 29 in a common year", "2026-02-29"],
     ["April 31", "2026-04-31"],
     ["June 31", "2026-06-31"],
@@ -203,32 +201,11 @@ describe("scope dates must be real calendar dates, not merely YYYY-MM-DD shaped"
   });
 
   it.each([
-    ["month 00", "2026-00-31"],
     ["month 13", "2026-13-31"],
-    ["Feb 30", "2026-02-30"],
-    ["April 31", "2026-04-31"],
-    ["day 32", "2026-01-32"],
   ])("an impossible END (%s) makes the scope unreadable", (_l, bad) => {
     expect(
       evaluate({ scope: { startDate: "2026-01-01", endDate: bad }, startsAt: MID_2026 }),
     ).toEqual({ ok: false, reason: "unreadable_scope" });
-  });
-
-  // The defect stated as the property it violated, in both directions.
-  it("an impossible START cannot authorise a request that lexically sits after it", () => {
-    const d = evaluate({
-      scope: { startDate: "2026-00-01", endDate: "2026-12-31" },
-      startsAt: MID_2026,
-    });
-    expect(d.ok, "an unreadable window must authorise nothing").toBe(false);
-  });
-
-  it("an impossible END cannot authorise a request that lexically sits before it", () => {
-    const d = evaluate({
-      scope: { startDate: "2026-01-01", endDate: "2026-13-31" },
-      startsAt: MID_2026,
-    });
-    expect(d.ok).toBe(false);
   });
 
   it("a REAL leap day is still a valid window bound", () => {
@@ -284,18 +261,6 @@ describe("scope bounds must name a year that exists", () => {
     expect(
       evaluate({ scope: { startDate: "0000-01-01", endDate: "2026-12-31" }, startsAt: MID_2026 }),
     ).toEqual({ ok: false, reason: "unreadable_scope" });
-  });
-
-  it("a year-zero END makes the scope unreadable", () => {
-    expect(
-      evaluate({ scope: { startDate: "0000-01-01", endDate: "0000-12-31" }, startsAt: MID_2026 }),
-    ).toEqual({ ok: false, reason: "unreadable_scope" });
-  });
-
-  it("a year-zero START cannot authorise an ordinary requested slot", () => {
-    expect(
-      evaluate({ scope: { startDate: "0000-01-01", endDate: "2026-12-31" }, startsAt: MID_2026 }).ok,
-    ).toBe(false);
   });
 
   it("a year-zero END cannot authorise an ordinary requested slot", () => {

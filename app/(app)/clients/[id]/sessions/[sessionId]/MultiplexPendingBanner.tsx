@@ -20,9 +20,6 @@ import {
   multiplexConvertPhotosLine,
 } from "@/lib/machines/multiplex-convert";
 
-// HON-8: a legacy area with a MultiPlex look-alike in the same visit. It may be a switch that was interrupted, or a second area on purpose, and the page cannot
-// tell which, so it only OFFERS. "Finish" RETIRES this earlier area (it never makes one: finishMultiplexSwitchAction verifies the twin on the server); "Keep both
-// areas" dismisses the offer on this device. Photos are never removed or changed.
 const keepKey = (blockId: string) => `hone.mpx-keep-both.${blockId}`;
 function readKept(blockId: string): boolean {
   try { return window.localStorage.getItem(keepKey(blockId)) === "1"; } catch { return false; }
@@ -47,7 +44,7 @@ export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlock
   }, [open, clientId, sessionId, blockId]);
   if (kept) return null;
   function keepBoth() {
-    try { window.localStorage.setItem(keepKey(blockId), "1"); } catch { /* the offer simply returns on reload */ }
+    try { window.localStorage.setItem(keepKey(blockId), "1"); } catch { }
     setKept(true);
   }
   async function finish() {

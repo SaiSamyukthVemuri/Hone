@@ -1,32 +1,15 @@
 "use client";
 
-// PR B 3E-6, the shared "Applies to" scope control for owner-managed timed
-// blocks and recurring breaks. Rendered ONLY when practitioner capacity is on.
-//
-//   value ""      -> studio-wide (every practitioner)
-//   value <uuid>  -> that one practitioner
-//
-// New / changed targets may only be ACTIVE practitioners (`selectable`). An
-// existing source that already points at an inactive practitioner keeps that
-// value as a distinct, labelled option so the owner can edit its time/label
-// without being forced to reassign, but they cannot pick an inactive
-// practitioner for a source that isn't already scoped to them.
-
 import { SectionLabel } from "@/components/ui/section-label";
 
 export type ScopeSelectable = { id: string; display_name: string };
 export type ScopeDirectoryEntry = { display_name: string; active: boolean };
 export type ScopeDirectory = Record<string, ScopeDirectoryEntry>;
 
-// The scope the current VIEW is anchored to: drives the form's default target.
 export type ViewScope =
   | { kind: "studio" }
   | { kind: "practitioner"; practitionerId: string };
 
-// Owner-facing label for an existing source's scope. NULL -> studio-wide; an id
-// missing from the directory (deleted practitioner) degrades to a neutral,
-// non-PII label; an inactive practitioner is flagged so the owner knows it must
-// be reassigned before it can be re-activated.
 export function scopeRowLabel(
   practitionerId: string | null,
   directory: ScopeDirectory,
@@ -52,8 +35,6 @@ export function ScopeField({
   directory: ScopeDirectory;
   disabled?: boolean;
 }) {
-  // Surface a value that is set but not selectable (an existing inactive/former
-  // scope) as its own trailing option so the current selection is preserved.
   const showExtra = value !== "" && !selectable.some((p) => p.id === value);
   const extraLabel = directory[value]?.display_name ?? "Former practitioner";
 

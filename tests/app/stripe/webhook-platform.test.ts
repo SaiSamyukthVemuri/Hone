@@ -1,13 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
-// HON-90. Which platform a delivery belongs to is the ROUTE it arrived on. Real Stripe signature verification, synthetic secrets.
 const CA_SECRET = "whsec_" + "ca".repeat(16);
 const US_SECRET = "whsec_" + "us".repeat(16);
 const bodyFor = (account: string, livemode: boolean) => JSON.stringify({ id: "evt_1", object: "event", type: "customer.created", livemode, account, data: { object: {} } });
 let BODY = bodyFor("acct_bound", false);
-
 const built = vi.hoisted(() => ({ keys: [] as string[] }));
 vi.mock("@/lib/stripe/server", async () => {
   const { default: Stripe } = await import("stripe");
@@ -26,7 +22,6 @@ vi.mock("@/lib/supabase/admin-server", async () => {
   const { fakeSettingsAdmin, newFakeSettings } = await import("../../lib/stripe/helpers/fake-settings-admin");
   return {
     createAdminClient: () => ({
-      // The route's (account id, event mode) lookup runs against rows with the filters EVALUATED, so a wrong account or mode finds nothing.
       from: (t: string) => {
         const st = newFakeSettings();
         st.rows = [...(bind.studioId ? [{ studio_id: bind.studioId, stripe_account_id: "acct_bound", stripe_livemode: false, stripe_platform: bind.platform }] : []), ...bind.extra];
@@ -41,13 +36,11 @@ vi.mock("@/lib/supabase/admin-server", async () => {
 });
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: async () => undefined }));
-
 async function sign(secret: string) {
   const { default: Stripe } = await import("stripe");
   return Stripe.webhooks.generateTestHeaderString({ payload: BODY, secret });
 }
 const req = (sig: string) => new Request("http://x.test/hook", { method: "POST", body: BODY, headers: { "stripe-signature": sig } });
-
 const KEYS = ["STRIPE_WEBHOOK_SECRET", "STRIPE_WEBHOOK_SECRET_US"];
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
@@ -68,7 +61,6 @@ afterEach(() => {
   for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
   vi.restoreAllMocks();
 });
-
 describe("the two webhook routes verify with their own platform's secret", () => {
   it("the CA route accepts a CA-signed event and refuses a US-signed one", async () => {
     const { POST } = await import("@/app/api/stripe/webhook/route");
@@ -77,7 +69,6 @@ describe("the two webhook routes verify with their own platform's secret", () =>
     expect((await POST(req(await sign(CA_SECRET)))).status).toBe(200);
     expect(claims.n).toBe(1);
   });
-
   it("the US route accepts a US-signed event and refuses a CA-signed one", async () => {
     const { POST } = await import("@/app/api/stripe/webhook-us/route");
     expect((await POST(req(await sign(CA_SECRET)))).status).toBe(400);
@@ -85,37 +76,32 @@ describe("the two webhook routes verify with their own platform's secret", () =>
     expect((await POST(req(await sign(US_SECRET)))).status).toBe(200);
     expect(claims.n).toBe(1);
   });
-
   it("the US route with no US secret configured refuses everything, and never falls back to the CA secret", async () => {
     delete process.env.STRIPE_WEBHOOK_SECRET_US;
     const { POST } = await import("@/app/api/stripe/webhook-us/route");
     expect((await POST(req(await sign(CA_SECRET)))).status).toBe(400);
     expect(claims.n).toBe(0);
   });
-
   it("IDENTICAL secrets: the US route refuses (route separation depends on the secrets differing); the CA route is unchanged", async () => {
-    process.env.STRIPE_WEBHOOK_SECRET_US = CA_SECRET; // same value as the CA secret
+    process.env.STRIPE_WEBHOOK_SECRET_US = CA_SECRET;
     const us = await import("@/app/api/stripe/webhook-us/route");
     const ca = await import("@/app/api/stripe/webhook/route");
     expect((await us.POST(req(await sign(CA_SECRET)))).status).toBe(400);
     expect(claims.n).toBe(0);
-    expect((await ca.POST(req(await sign(CA_SECRET)))).status).toBe(200); // CA behaviour byte-for-byte as before
+    expect((await ca.POST(req(await sign(CA_SECRET)))).status).toBe(200);
     expect(claims.n).toBe(1);
   });
-
   it("CONTROL: with different secrets the US route accepts its own signature (the refusal above is the equality rule, not a broken fixture)", async () => {
     const us = await import("@/app/api/stripe/webhook-us/route");
     expect((await us.POST(req(await sign(US_SECRET)))).status).toBe(200);
   });
-
   it("a replayed delivery is acknowledged without a second effect (the claim is the dedupe; the same id is presented each time)", async () => {
     const { POST } = await import("@/app/api/stripe/webhook-us/route");
     const sig = await sign(US_SECRET);
     expect((await POST(req(sig))).status).toBe(200);
     expect((await POST(req(sig))).status).toBe(200);
-    expect(claims.n).toBe(2); // each delivery asks the database to claim the SAME (account, mode, event id); the database refuses the second
+    expect(claims.n).toBe(2);
   });
-
   it("the platform is fixed by the route: a CA delivery after a US one is still CA (no context leaks)", async () => {
     const us = await import("@/app/api/stripe/webhook-us/route");
     const ca = await import("@/app/api/stripe/webhook/route");
@@ -124,7 +110,6 @@ describe("the two webhook routes verify with their own platform's secret", () =>
     expect((await ca.POST(req(await sign(CA_SECRET)))).status).toBe(200);
   });
 });
-
 describe("the US route's studio-platform read (Codex P1)", () => {
   it("GAP: a row with NO recorded platform is a pre-#1821 CA account: the unbound path (acknowledged) even when the jurisdiction read would fail; it is not read", async () => {
     bind.studioId = "studio-1";
@@ -151,17 +136,16 @@ describe("the US route's studio-platform read (Codex P1)", () => {
     bind.jurisdiction = { ok: true, jurisdiction: { country: "CA", currency: "cad" } };
     const us = await import("@/app/api/stripe/webhook-us/route");
     expect((await us.POST(req(await sign(US_SECRET)))).status).toBe(200);
-    bind.jurisdiction = { ok: false, reason: "read_failed" }; // would 500 on the US route; the CA route must not care
+    bind.jurisdiction = { ok: false, reason: "read_failed" };
     const ca = await import("@/app/api/stripe/webhook/route");
     expect((await ca.POST(req(await sign(CA_SECRET)))).status).toBe(200);
   });
 });
-
 describe("the US route decides from the (account id, event mode) row it matched, never from another mode's row (Codex TReG)", () => {
   const mismatchLogged = () => (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls.some((c) => String(c[0]).includes("stripe_webhook_studio_platform_mismatch"));
   it("a studio with a CA-owned TEST account and a US-owned LIVE account: the live event on the US route is applied, not treated as unbound", async () => {
     bind.studioId = "studio-1";
-    bind.platform = "CA"; // the test row (acct_bound, test)
+    bind.platform = "CA";
     bind.extra = [{ studio_id: "studio-1", stripe_account_id: "acct_live", stripe_livemode: true, stripe_platform: "US" }];
     BODY = bodyFor("acct_live", true);
     const { POST } = await import("@/app/api/stripe/webhook-us/route");
@@ -190,6 +174,6 @@ describe("the US route decides from the (account id, event mode) row it matched,
     BODY = bodyFor("acct_live", false);
     const { POST } = await import("@/app/api/stripe/webhook-us/route");
     expect((await POST(req(await sign(US_SECRET)))).status).toBe(200);
-    expect(mismatchLogged()).toBe(false); // never reached the platform check: no row for (acct_live, test)
+    expect(mismatchLogged()).toBe(false);
   });
 });

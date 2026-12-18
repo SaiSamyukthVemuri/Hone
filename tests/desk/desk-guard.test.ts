@@ -35,9 +35,7 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 import { requireReceptionistWithStudio } from "@/lib/desk/guard";
-
 const where = async () => (await requireReceptionistWithStudio().then(() => "ok", (e: Error) => e.message));
 beforeEach(() => {
   canceledRead.mockReset();
@@ -50,42 +48,35 @@ beforeEach(() => {
   state.accessError = null;
   vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "true");
 });
-
 describe("requireReceptionistWithStudio", () => {
   it("flag off: the desk does not exist (404), and nothing is read", async () => {
     vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "");
     expect(await where()).toBe("404");
     expect(state.queries).toEqual([]);
   });
-
   it("anonymous goes to login", async () => {
     state.user = null;
     expect(await where()).toBe("/login");
   });
-
   it("asks only for the signed-in user's own ACTIVE receptionist rows", async () => {
     state.rows = [{ id: "r1", studio_id: "s1", display_name: "Desk" }];
     await requireReceptionistWithStudio();
     expect(state.queries).toEqual([["from:studio_receptionists", null], ["user_id", "u1"], ["active", true], ["rpc:front_desk_access", null]]);
   });
-
   it("refuses a user with no active receptionist row (removed, inactive, practitioner only, stranger) to /no-access", async () => {
     state.rows = [];
     expect(await where()).toBe("/no-access");
   });
-
   it("one active row resolves to that studio", async () => {
     state.rows = [{ id: "r1", studio_id: "s1", display_name: "Desk" }];
     await expect(requireReceptionistWithStudio()).resolves.toEqual({ studioId: "s1", receptionistId: "r1", displayName: "Desk" });
   });
-
   it("two studios and no valid selection goes to the chooser, never auto-picked", async () => {
     state.rows = [{ id: "r1", studio_id: "s1", display_name: "A" }, { id: "r2", studio_id: "s2", display_name: "B" }];
     expect(await where()).toBe("/desk/choose");
     state.selected = "s3-held-only-as-practitioner";
     expect(await where()).toBe("/desk/choose");
   });
-
   it("two studios and a selection naming one of them resolves to it", async () => {
     state.rows = [{ id: "r1", studio_id: "s1", display_name: "A" }, { id: "r2", studio_id: "s2", display_name: "B" }];
     state.selected = "s2";

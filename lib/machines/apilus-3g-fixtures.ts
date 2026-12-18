@@ -1,8 +1,6 @@
 import { APILUS_3G_PROFILES, APILUS_3G_TEXT_PROFILES } from "./apilus-3g";
 import { modeFields, type MachineProfile } from "./profile-contract";
 
-// Data shared by the existing server-only synthetic gate and browser specs.
-// Exporting these definitions does not add them to any runtime catalogue.
 const READY_MODES = [
   ["flash", "microflash", "multiplex", "electrolysis"],
   ["flash", "electrolysis"],
@@ -23,8 +21,6 @@ export const APILUS_3G_NATIVE_FIXTURES: readonly MachineProfile[] = APILUS_3G_PR
     }
     mode.availability = "active";
   }
-  // The only Junior open question targets Thermolysis, absent from this fixture.
-  // Fail closed if a future question touches a retained mode or the profile.
   fixture.openQuestions = fixture.openQuestions.filter((question) => question.blocks.some((target) =>
     target === "*" || target === "@frequency" || fixture.modes.some((mode) => target.startsWith(`${mode.key}.`)),
   ));
@@ -32,8 +28,6 @@ export const APILUS_3G_NATIVE_FIXTURES: readonly MachineProfile[] = APILUS_3G_PR
   return fixture;
 });
 
-// Separate v3 fixtures leave the v2 identities and their executed proof intact.
-// Offered only through the same existing server-only gate; never real profiles.
 export const APILUS_3G_TEXT_FIXTURES: readonly MachineProfile[] = APILUS_3G_TEXT_PROFILES.map((original) => {
   const fixture = structuredClone(original);
   fixture.profileId = `synthetic:native-${original.profileId.split(":")[1]}-text`;

@@ -12,20 +12,6 @@ import { getNewClientReadiness } from "@/lib/booking/new-client-readiness";
 import { deriveBookingSignals } from "./booking-signals";
 import type { OnboardingSignals } from "./steps";
 
-// Derived onboarding signals from REAL data. Reuses the exact same sources the
-// dashboard + public booking already trust:
-//   * getActiveServices           -> service step
-//   * getAvailabilityDefaults     -> availability step (open-day filter matches
-//                                    app/(app)/dashboard/page.tsx exactly)
-//   * computeBookingReadiness /
-//     isPubliclyBookable          -> honest "booking page is live" + public URL
-//   * get_studio_payment_settings_display + deriveConnectCapability
-//                                 -> REAL Stripe-ready (not the hard-coded
-//                                    done:true getting-started faked)
-//
-// Owner-only: the payments RPC is is_studio_owner-gated inside; call this only
-// for the studio owner (the wizard + progress card are owner surfaces).
-
 type SignalStudio = Pick<
   Studio,
   | "id"
@@ -50,8 +36,6 @@ export async function getOnboardingSignals(
       p_studio_id: studio.id,
       p_stripe_livemode: inferStripeLivemode(),
     }),
-    // The canonical answer to "can this studio accept a NEW client", the same one the setup card and /settings/launch use.
-    // A throw becomes null, which deriveBookingSignals turns into unknown, never ready.
     getNewClientReadiness(studio).catch(() => null),
   ]);
 
@@ -63,8 +47,6 @@ export async function getOnboardingSignals(
     appOrigin: getRequiredAppOrigin(),
   });
 
-  // Real Stripe-ready state (never the faked done:true). Read error -> unknown
-  // -> not ready (never a false all-clear); no row for this mode -> not_connected.
   const rows = payment.data as
     | Array<{
         account_status: string | null;

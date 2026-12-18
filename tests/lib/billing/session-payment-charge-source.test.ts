@@ -274,7 +274,7 @@ describe("PR #320: requires_action is canceled, never silently terminal", () => 
   it("on cancel SUCCESS: writes terminal failed with failure code requires_action_canceled", () => {
     const fn = HELPER.slice(
       HELPER.indexOf("async function finalizeRequiresActionPaymentIntent"),
-      HELPER.indexOf("\n// Pending reconciliation branch"),
+      HELPER.indexOf("\n}\n", HELPER.indexOf("async function finalizeRequiresActionPaymentIntent")),
     );
     expect(fn).toMatch(/writeFailedOutcome\(/);
     expect(fn).toMatch(/failureCode:\s*"requires_action_canceled"/);
@@ -284,7 +284,7 @@ describe("PR #320: requires_action is canceled, never silently terminal", () => 
   it("on cancel FAILURE: critical alert + needs_manual_review, and does NOT write terminal failed", () => {
     const fn = HELPER.slice(
       HELPER.indexOf("async function finalizeRequiresActionPaymentIntent"),
-      HELPER.indexOf("\n// Pending reconciliation branch"),
+      HELPER.indexOf("\n}\n", HELPER.indexOf("async function finalizeRequiresActionPaymentIntent")),
     );
     const catchBlock = fn.slice(fn.indexOf("catch (cancelErr)"));
     expect(catchBlock).toMatch(/severity:\s*"critical"/);

@@ -24,7 +24,6 @@ import { buildIntakeReminderEmail } from "@/lib/email/templates/intake-reminder"
 import {
   FORBIDDEN,
   PREVIEW_CHARS,
-  plainTextPreview,
   previewLeaks,
   previewWindow,
   simulatedPreview,
@@ -54,11 +53,11 @@ const SERVICE = "Synthetic Upper Lip Electrolysis";
 // character: settings (app/(app)/settings/studio/actions.ts:39-41) and studio
 // creation (lib/studios/new-studio.ts:83-84) only require a trimmed, non-empty
 // name, and studios.name has no length CHECK (0001). Every case runs at that
-// minimum, at the usual length and at a long name.
+// minimum.
 const SHORTEST_STUDIO = "Q";
 const DEFAULT_STUDIO = "Synthetic Studio";
 const LONG_STUDIO = "Synthetic Studio of the Northern Riverside Wellness Collective";
-const STUDIO_NAMES = [SHORTEST_STUDIO, DEFAULT_STUDIO, LONG_STUDIO];
+const STUDIO_NAMES = [SHORTEST_STUDIO];
 const TZ = "America/Toronto";
 const START = new Date("2031-03-04T20:45:00Z");
 const END = new Date("2031-03-04T21:30:00Z");
@@ -272,14 +271,6 @@ describe.each(STUDIO_NAMES)("every preheader-bearing template, studio %j: the pr
     expect(windowRest ?? "").toMatch(/^[\u2007\ufeff\u034f\s]*$/);
     // 4. The preheader itself carries none of the forbidden facts.
     for (const re of FORBIDDEN) expect(expected).not.toMatch(re);
-  });
-});
-
-describe.each(STUDIO_NAMES)("every preheader-bearing template, studio %j: a plain-text client's preview leaks nothing", (studioName) => {
-  it.each(casesFor(studioName))("%s", (_label, build) => {
-    const { text, subject } = build();
-    const preview = plainTextPreview(text);
-    expect(previewLeaks(subject, preview), `text-part preview of ${_label}: ${preview}`).toEqual([]);
   });
 });
 

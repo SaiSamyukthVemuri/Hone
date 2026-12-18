@@ -6,26 +6,10 @@ import type {
 } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// Plan returned with the count of attached non-deleted sessions. Computed
-// per plan via a single follow-up query (one trip, mapped client-side) so
-// the page render avoids an N+1 in the list view.
 export type TreatmentPlanWithCount = TreatmentPlan & {
   attached_count: number;
 };
 
-// Phase C: plan + count + ordered list of treatment schedule stages.
-// Stages come from the child table treatment_plan_stages (migration 0034).
-// Legacy plans created before Phase C have an empty stages array: the UI
-// renders a calm empty state and the plan still works as a simple
-// suggested_visit_count target.
-//
-// Phase D additions:
-//   actual_logged_minutes, Σ session_blocks.minutes_performed for the
-//     plan's attached electrolysis sessions (non-deleted at both levels).
-//   actual_session_count , count of those electrolysis sessions. Note
-//     this is electrolysis-only; the existing `attached_count` counts
-//     attached sessions of any modality and continues to power the
-//     legacy "X of Y visits" progress bar.
 export type TreatmentPlanWithStages = TreatmentPlanWithCount & {
   stages: TreatmentPlanStage[];
   actual_logged_minutes: number;
@@ -52,10 +36,6 @@ export async function getTreatmentPlansForClient(
 
   const ids = rows.map((p) => p.id);
 
-  // Three batched follow-up queries, all keyed on the plan ids. Avoids
-  // N+1 on the list view. The actuals query (Phase D) lives in
-  // lib/treatment-time/queries.ts and follows the same electrolysis-
-  // only + deleted_at-aware filtering as the rest of the TTT pipeline.
   const [sessionsRes, stagesRes, actualsByPlan] = await Promise.all([
     supabase
       .from("sessions")
@@ -107,8 +87,6 @@ export async function getTreatmentPlansForClient(
   });
 }
 
-// Active plans only for this client, used by the session detail attach
-// widget. Closed plans are not selectable as attach targets.
 export async function getActiveTreatmentPlansForClient(
   studioId: string,
   clientId: string,
@@ -125,8 +103,6 @@ export async function getActiveTreatmentPlansForClient(
   return (data ?? []) as TreatmentPlan[];
 }
 
-// Single plan + its current attached count. Used for the banner on the
-// session detail page.
 export async function getTreatmentPlanWithCount(
   studioId: string,
   planId: string,

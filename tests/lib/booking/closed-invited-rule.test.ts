@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc }) }));
-
 import {
   invitedBookingRefusalKind,
   newClientAdmissionInvitedRefusalKind,
@@ -11,11 +9,9 @@ import {
   readClosedInvitedBookingRule,
   type ClosedInvitedRule,
 } from "@/lib/booking/new-client-admission";
-
 const adm = (mode: string) => ({ ok: true, mode, source: "persisted" }) as never;
 const unreadable = { ok: false } as never;
 const RULES: ClosedInvitedRule[] = ["applied", "absent", "unreadable"];
-
 describe("the closed-invited rule (0323) — pure predicate", () => {
   it("open and waitlist never refuse an invited booking, whatever the rule says", () => {
     for (const mode of ["open", "waitlist"]) for (const r of RULES) {
@@ -23,21 +19,18 @@ describe("the closed-invited rule (0323) — pure predicate", () => {
       expect(newClientAdmissionInvitedRefusalKind(adm(mode), r)).toBeNull();
     }
   });
-
   it("an unreadable MODE always refuses, as unreadable, whatever the rule says", () => {
     for (const r of RULES) {
       expect(newClientAdmissionRefusesInvitedBooking(unreadable, r)).toBe(true);
       expect(newClientAdmissionInvitedRefusalKind(unreadable, r)).toBe("unreadable");
     }
   });
-
   it("closed: allowed only when the rule is applied; absent says closed; a failed read says unreadable", () => {
     expect(newClientAdmissionInvitedRefusalKind(adm("closed"), "applied")).toBeNull();
     expect(newClientAdmissionInvitedRefusalKind(adm("closed"), "absent")).toBe("closed");
     expect(newClientAdmissionInvitedRefusalKind(adm("closed"), "unreadable")).toBe("unreadable");
   });
 });
-
 describe("readClosedInvitedBookingRule — detection through the marker", () => {
   it("true means applied", async () => {
     rpc.mockResolvedValue({ data: true, error: null });
@@ -57,7 +50,6 @@ describe("readClosedInvitedBookingRule — detection through the marker", () => 
     expect(await readClosedInvitedBookingRule()).toBe("unreadable");
   });
 });
-
 describe("invitedBookingRefusalKind — reads the marker only for a closed studio", () => {
   it("does not call the database for open, waitlist or an unreadable mode", async () => {
     rpc.mockReset();

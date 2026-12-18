@@ -1,27 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
 import sharp from "sharp";
-import { seedE2eStudio, seedE2eClient, sql } from "./helpers/seed";
+import { seedE2eStudio, seedE2eClient, seedE2eClientWithPreviousAreas, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { E2E_SUPABASE_URL } from "./helpers/local-env";
-
-// ENG-002: a browser upload through the Photos tab accepts genuine JPEG, PNG and
-// WebP, and refuses SVG and HEIF. HEIF and SVG are refused twice: by the
-// browser-side type check when declared honestly, and by the server's byte
-// sniff (lib/images/treatment-image-sanitize.ts) when the bytes are sent under
-// an allowed type. A refusal stores nothing: no metadata row, no object.
-//
-// NEEDS REAL STORAGE. CI's browser lanes start Supabase WITHOUT storage-api, so
-// this spec SELF-SKIPS there; it runs in the storage photos job, whose
-// preflight fails the job before a skip could read as a pass. Synthetic media
-// only. bypassCSP for the same reason as fett-photos-thumbnail-recovery: the
-// local stack serves storage over http, and the change is to the test browser
-// only, never the app.
 test.use({ bypassCSP: true });
-
 const CELL = 'main button[aria-label="View larger treatment photo"] img';
 const CLIENT_REFUSAL = "Only JPEG, PNG, or WebP images are allowed.";
 const SERVER_REFUSAL = "Upload a valid JPEG, PNG, or WebP image.";
-
 test.beforeAll(async () => {
   const up = await fetch(`${E2E_SUPABASE_URL}/storage/v1/version`).then(
     (r) => r.ok,
@@ -29,7 +14,6 @@ test.beforeAll(async () => {
   );
   test.skip(!up, "storage-api is not running on this stack (CI browser lanes exclude it)");
 });
-
 function raster() {
   const w = 320;
   const h = 240;
@@ -37,14 +21,9 @@ function raster() {
   for (let i = 0; i < raw.length; i++) raw[i] = (i * 7) & 0xff;
   return sharp(raw, { raw: { width: w, height: h, channels: 3 } });
 }
-
 const SVG = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#888"/></svg>',
 );
-
-// An ISO-BMFF ftyp box with the HEIC brand, the header an iPhone photo starts
-// with, followed by filler. It is not decodable; the server must refuse it at
-// the container gate, before any decoder runs.
 function heicHeader(): Buffer {
   const ftyp = Buffer.concat([
     Buffer.from([0, 0, 0, 0x18]),
@@ -54,7 +33,6 @@ function heicHeader(): Buffer {
   ]);
   return Buffer.concat([ftyp, Buffer.alloc(512, 0x11)]);
 }
-
 async function counts(clientId: string) {
   const [row] = await sql<{ rows: number; objects: number }>(
     `select (select count(*)::int from public.treatment_images where client_id = $1) as rows,
@@ -64,7 +42,6 @@ async function counts(clientId: string) {
   );
   return row;
 }
-
 async function attach(page: Page, files: { name: string; mimeType: string; buffer: Buffer }[]) {
   await page.locator('input[type="file"][name="file"]').setInputFiles(files);
   await page.getByRole("button", { name: /^Attach/ }).click();
@@ -74,21 +51,14 @@ async function attach(page: Page, files: { name: string; mimeType: string; buffe
     });
   }
 }
-
 const status = (page: Page, name: string) => page.locator("form li", { hasText: name });
-
 test("JPEG, PNG and WebP upload; SVG and HEIF are refused and store nothing", async ({ page }) => {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/images`);
-
   const avif = await raster().heif({ compression: "av1" }).toBuffer();
-  // Control: sharp's AVIF output really is a HEIF container (ftyp box), so the
-  // refusal below is of a decodable HEIF image, not of garbage.
   expect(avif.toString("ascii", 4, 8)).toBe("ftyp");
-
-  // Refusals first, so the zero counts cannot be hidden by earlier uploads.
   await attach(page, [
     { name: "honest.svg", mimeType: "image/svg+xml", buffer: SVG },
     { name: "honest.heic", mimeType: "image/heic", buffer: heicHeader() },
@@ -105,7 +75,6 @@ test("JPEG, PNG and WebP upload; SVG and HEIF are refused and store nothing", as
   }
   expect(await counts(clientId)).toEqual({ rows: 0, objects: 0 });
   await expect(page.locator(CELL)).toHaveCount(0);
-
   await attach(page, [
     { name: "photo.jpg", mimeType: "image/jpeg", buffer: await raster().jpeg().toBuffer() },
     { name: "photo.png", mimeType: "image/png", buffer: await raster().png().toBuffer() },
@@ -115,7 +84,6 @@ test("JPEG, PNG and WebP upload; SVG and HEIF are refused and store nothing", as
     await expect(status(page, n)).toContainText("✓ Uploaded");
   }
   await expect(page.locator(CELL)).toHaveCount(3, { timeout: 60_000 });
-
   const rows = await sql<{ content_type: string; original_filename: string }>(
     `select content_type, original_filename from public.treatment_images
       where client_id = $1 order by original_filename`,
@@ -128,6 +96,55 @@ test("JPEG, PNG and WebP upload; SVG and HEIF are refused and store nothing", as
   ]);
   const after = await counts(clientId);
   expect(after.rows).toBe(3);
-  // Each original is stored; a grid derivative may be stored beside it.
   expect(after.objects).toBeGreaterThanOrEqual(3);
+});
+
+test("uploads from the profile, filters, opens, compares side by side and clears", async ({ page }) => {
+  const seed = await seedE2eStudio();
+  const { clientId } = await seedE2eClientWithPreviousAreas(seed);
+  await loginAsOwner(page, seed);
+  const png = await sharp({ create: { width: 800, height: 600, channels: 3, background: { r: 120, g: 110, b: 100 } } }).png().toBuffer();
+  await page.goto(`/clients/${clientId}?tab=photos`);
+  await page.getByTestId("profile-tab-top").getByRole("button", { name: "Add photo" }).click();
+  const upload = page.getByRole("dialog", { name: "Add photo" });
+  await expect(upload).toBeVisible();
+  await upload.getByLabel("Choose treatment images").setInputFiles(
+    [0, 1, 2].map((i) => ({ name: `synthetic-${i}.png`, mimeType: "image/png", buffer: png })),
+  );
+  await upload.getByRole("button", { name: "Attach 3 images" }).click();
+  await expect(upload.getByText(/^✓ Uploaded/)).toHaveCount(3, { timeout: 90_000 });
+  await upload.getByRole("button", { name: "Close" }).click();
+  await expect(upload).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`/clients/${clientId}\\?tab=photos$`));
+  const cards = page.getByTestId("photo-card");
+  await expect(cards).toHaveCount(3, { timeout: 20_000 });
+  // No consent record for this synthetic client: like the images page, no consent line is shown.
+  await expect(page.getByTestId("photos-consent")).toHaveCount(0);
+
+  const chips = page.getByRole("group", { name: "Show photos" });
+  await chips.getByRole("button", { name: "Before" }).click();
+  await expect(chips.getByRole("button", { name: "Before" })).toHaveAttribute("aria-pressed", "true");
+  await expect(cards).toHaveCount(0);
+  await chips.getByRole("button", { name: "All" }).click();
+  await expect(cards).toHaveCount(3);
+
+  await cards.nth(0).getByRole("button", { name: /^Open client photo from/ }).click();
+  const preview = page.getByRole("dialog", { name: /^Client photo ·/ });
+  await expect(preview.locator("img")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const compare = page.getByTestId("photos-compare");
+  await expect(compare).toHaveText("Compare photos (0/2)");
+  await expect(compare).toBeDisabled();
+  await cards.nth(0).getByRole("button", { name: "Select for compare" }).click();
+  await cards.nth(1).getByRole("button", { name: "Select for compare" }).click();
+  await expect(compare).toHaveText("Compare photos (2/2)");
+  await expect(cards.nth(2).getByRole("button", { name: "Select for compare" })).toBeDisabled();
+  await compare.click();
+  const dialog = page.getByTestId("photos-compare-dialog");
+  await expect(dialog.locator("img")).toHaveCount(2);
+  await expect(dialog).toContainText("Display only. Nothing is saved.");
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(compare).toHaveText("Compare photos (0/2)");
 });

@@ -18,13 +18,6 @@ type Toggle = {
   >;
   label: string;
   helper?: string;
-  // P0-1: when set, the toggle is forced OFF in the UI and cannot be
-  // changed. The previous "auto no-show" implementation was unsafe
-  // (mutated status based on starts_at + 30min, not ends_at) and the
-  // backing cron has been replaced with a non-mutating informational
-  // endpoint. The control re-enables only after the lifecycle work in
-  // the next phase: ends_at + grace + atomic claim + duplicate-send
-  // protection.
   forceOff?: boolean;
   forceOffReason?: string;
 };
@@ -96,8 +89,6 @@ export function EmailSettingsForm({ initial }: Props) {
 
   function toggle(t: Toggle) {
     if (t.forceOff) {
-      // P0-1: the no-show family of toggles is force-off in this build.
-      // Any attempt to flip them is a no-op surfaced as a hint.
       setError(null);
       setHint(t.forceOffReason ?? "This setting is currently disabled.");
       window.setTimeout(() => setHint(null), 2500);
@@ -110,8 +101,6 @@ export function EmailSettingsForm({ initial }: Props) {
     setHint(null);
     const fd = new FormData();
     for (const [k, v] of Object.entries(next)) {
-      // Force-off toggles are always submitted as false so the
-      // backing studios row cannot drift back to true via this form.
       const matchingToggle = TOGGLES.find((tt) => tt.key === k);
       if (matchingToggle?.forceOff) {
         fd.set(k, "false");
@@ -134,7 +123,6 @@ export function EmailSettingsForm({ initial }: Props) {
   return (
     <section className="flex flex-col gap-4">
       <div>
-        {/* The view heading (Email notifications) comes from the route. */}
         <p className="text-sm text-neutral-500">
           All emails are sent from hello@hone.care and appear as your studio.
           Clients can cancel or reschedule from these emails unless you turn that off under Client self-service.
@@ -143,9 +131,6 @@ export function EmailSettingsForm({ initial }: Props) {
       <ul className="flex flex-col divide-y divide-neutral-200 overflow-hidden rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
         {TOGGLES.map((t) => {
           const isForceOff = t.forceOff === true;
-          // Force-off toggles always render in the OFF position
-          // regardless of the underlying studios row (which is also
-          // re-written to false by the form action).
           const displayOn = isForceOff ? false : state[t.key];
           return (
             <li key={t.key} className="flex items-start justify-between gap-4 p-4">

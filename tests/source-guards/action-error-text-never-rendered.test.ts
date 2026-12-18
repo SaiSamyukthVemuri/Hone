@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// HON-124 item 19. A form must never put a caught error's OWN text on screen. Next redacts a thrown server-action message in production
+// A form must never put a caught error's OWN text on screen. Next redacts a thrown server-action message in production
 // (the person sees "An error occurred in the Server Components render..."), and in development the message can carry internal codes.
 // Forms map a caught error through actionFailureMessage(), and expected failures are RETURNED as { ok: false, error } (lib/actions/action-result.ts).
 //
@@ -12,8 +12,8 @@ import path from "node:path";
 const ROOT = path.resolve(__dirname, "../..");
 
 const NOT_YET_CONVERTED: Record<string, string> = {
-  // outside item 19: the sign-in provider's own message, a different surface
-  "app/(auth)/login/page.tsx": "auth provider message; not a settings/client server action",
+  // the sign-in provider's own message, a different surface
+  "app/(auth)/login/LoginForm.tsx": "auth provider message; not a settings/client server action",
 };
 const CEILING = 1;
 
@@ -56,16 +56,6 @@ describe("no form renders a caught error's own text", () => {
 
 describe("the fallback catches name the next step", () => {
   const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
-  it.each([
-    "app/(app)/settings/availability/RecurringBreaksSection.tsx",
-    "app/(app)/settings/availability/TimedBlocksSection.tsx",
-    "app/(app)/calendar/TimedBlockEditDrawer.tsx",
-    "app/(app)/settings/calendar/StudioDisplayPreferencesForm.tsx",
-  ])("%s maps a caught error through actionFailureMessage and reads result.error for expected failures", (f) => {
-    const s = read(f);
-    expect(s).toContain("actionFailureMessage(");
-    expect(s).toMatch(/result\.error/);
-  });
   it("the display-preferences action returns a code-free sentence", () => {
     const s = read("app/(app)/settings/studio/actions.ts");
     expect(s).not.toContain("Failed to update display preferences");

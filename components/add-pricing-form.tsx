@@ -37,7 +37,7 @@ export function AddPricingForm({ clientId, action }: Props) {
       try {
         const result = await action(fd);
         if (isActionFailure(result)) {
-          setError(result.error); // typed values stay in the fields
+          setError(result.error);
           return;
         }
         setService("");
@@ -51,7 +51,7 @@ export function AddPricingForm({ clientId, action }: Props) {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-2">
-      <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_7rem_minmax(0,1fr)_auto]">
+      <div className="grid gap-2">
         <input
           value={service}
           onChange={(e) => setService(e.target.value)}

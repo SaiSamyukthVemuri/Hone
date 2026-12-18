@@ -38,11 +38,10 @@ export function DeleteSessionForm({ sessionId, clientId }: Props) {
     try {
       const result = await softDeleteSessionAction(formData);
       if (isActionFailure(result)) {
-        setError(result.error); // the typed reason stays
+        setError(result.error);
         setSubmitting(false);
       }
     } catch (e) {
-      // A successful delete redirects; that arrives as a redirect signal, not a failure.
       if (String((e as { digest?: unknown } | null)?.digest ?? "").startsWith("NEXT_REDIRECT")) return;
       setError(actionFailureMessage(e, "Could not delete the session. Check your connection and try again."));
       setSubmitting(false);

@@ -1,13 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// HON-58 slice 4: staff record a client's LEGAL identity. Same client row,
-// staff-entered only, validated, signed-in client only (never admin), and a
-// failure is a clean message with no name in the log. Synthetic names.
-
 const db = vi.hoisted(() => ({
   inserts: [] as Array<Record<string, unknown>>,
   updates: [] as Array<{ patch: Record<string, unknown>; filters: Array<[string, string, unknown]> }>,
-  /** Rows the conditional update reports changing; 0 = somebody else changed a part first. */
   updatedRows: 1,
   insertCode: null as string | null,
   current: { legal_given_name: "Dana", legal_middle_name: null, legal_family_name: "Okafor" } as Record<string, unknown> | null,
@@ -16,7 +10,6 @@ const db = vi.hoisted(() => ({
   upsertFails: false,
   logs: [] as string[],
 }));
-
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => { throw new Error("legal identity must never use the service role"); },
@@ -54,7 +47,6 @@ vi.mock("@/lib/supabase/server", () => ({
             select: async () => db.upsertFails
               ? { data: null, error: failure }
               : { data: Array.from({ length: db.updatedRows }, () => ({ client_id: "client-1" })), error: null },
-            // the conflict re-read
           };
           return q;
         },
@@ -66,9 +58,7 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-
 import { saveLegalIdentityAction } from "@/app/(app)/clients/[id]/legal-identity-actions";
-
 function fd(fields: Record<string, string>) {
   const f = new FormData();
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
@@ -77,7 +67,6 @@ function fd(fields: Record<string, string>) {
 const NO_ROW = "none";
 const LOADED = JSON.stringify({ given: "Dana", middle: null, family: "Okafor" });
 const GOOD = { client_id: "client-1", legal_given_name: "Dana", legal_middle_name: "", legal_family_name: "Reyes-Okafor", legal_baseline: LOADED };
-
 beforeEach(() => {
   db.inserts = [];
   db.updates = [];
@@ -90,7 +79,6 @@ beforeEach(() => {
   db.logs = [];
   vi.spyOn(console, "error").mockImplementation((m: unknown) => { db.logs.push(String(m)); });
 });
-
 describe("saveLegalIdentityAction", () => {
   it("first save inserts one row, trimmed, staff_entry, stamped with the practitioner and studio", async () => {
     const res = await saveLegalIdentityAction(fd({ ...GOOD, legal_baseline: NO_ROW, legal_given_name: "  Dana  ", legal_middle_name: "  " }));
@@ -106,7 +94,6 @@ describe("saveLegalIdentityAction", () => {
     }]);
     expect(db.updates).toHaveLength(0);
   });
-
   it("a later save is ONE conditional update that holds every loaded part", async () => {
     const res = await saveLegalIdentityAction(fd(GOOD));
     expect(res).toMatchObject({ ok: true });
@@ -117,27 +104,23 @@ describe("saveLegalIdentityAction", () => {
       ["eq", "legal_given_name", "Dana"], ["is", "legal_middle_name", null], ["eq", "legal_family_name", "Okafor"],
     ]));
   });
-
   it("zero rows changed is NOT saved: a conflict with what is stored now, and no success", async () => {
     db.updatedRows = 0;
     db.current = { legal_given_name: "Dana", legal_middle_name: "Q", legal_family_name: "Okafor" };
     const res = await saveLegalIdentityAction(fd(GOOD));
     expect(res).toMatchObject({ ok: false, current: { given: "Dana", middle: "Q", family: "Okafor" } });
   });
-
   it("a row that appeared after the page loaded refuses the insert as a conflict", async () => {
     db.insertCode = "23505";
     const res = await saveLegalIdentityAction(fd({ ...GOOD, legal_baseline: NO_ROW }));
     expect(res).toMatchObject({ ok: false, current: expect.anything() });
   });
-
   it("a form without the loaded legal name (an older page) is refused before any read or write", async () => {
     const { legal_baseline: _drop, ...older } = GOOD;
     const res = await saveLegalIdentityAction(fd(older));
     expect(res.ok).toBe(false);
     expect(db.inserts.length + db.updates.length).toBe(0);
   });
-
   it.each([
     ["no names at all", { legal_given_name: "", legal_family_name: "" }],
     ["only a middle name", { legal_given_name: "", legal_middle_name: "M", legal_family_name: "" }],
@@ -147,14 +130,12 @@ describe("saveLegalIdentityAction", () => {
     expect(res.ok).toBe(false);
     expect(db.inserts.concat(db.updates as never[])).toHaveLength(0);
   });
-
   it("refuses a missing client id and a client that is not this studio's", async () => {
     expect((await saveLegalIdentityAction(fd({ ...GOOD, client_id: "" }))).ok).toBe(false);
     db.clientFound = false;
     expect(await saveLegalIdentityAction(fd(GOOD))).toEqual({ ok: false, error: "Client not found." });
     expect(db.inserts.concat(db.updates as never[])).toHaveLength(0);
   });
-
   it("a failed write is a generic message and the log line carries a code, never a name", async () => {
     db.upsertFails = true;
     const res = await saveLegalIdentityAction(fd(GOOD));

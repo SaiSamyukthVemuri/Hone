@@ -6,8 +6,6 @@ import { normalizeQuery, searchWaitlistEntries, SEARCH_LIMIT, SEARCH_MAX } from 
 import { describeInvitation } from "@/lib/waitlist/invitation-history";
 import { loadInvitationHistory } from "@/lib/waitlist/invitation-history-server";
 
-// Search the waitlist by name across Active, Released and Archived. OWNER ONLY, read-only: nothing here changes an entry, resolves a
-// response or sends anything. Each person is shown with the section they are in now and the invitation facts the database recorded.
 export const dynamic = "force-dynamic";
 
 export default async function WaitlistSearchPage({ searchParams }: { searchParams?: Promise<{ q?: string | string[] }> }) {

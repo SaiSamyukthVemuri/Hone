@@ -173,19 +173,19 @@ describe("payment-webhook-reconciliation: metadata lookup order", () => {
   it("resolves the canonical key 'hone_payment_charge_attempt_id' first", () => {
     expect(HELPER).toMatch(/hone_payment_charge_attempt_id/);
     expect(HELPER).toMatch(
-      /1\. Canonical metadata[\s\S]{0,800}canonicalId/,
+      /if \(canonicalId\) \{[\s\S]{0,800}if \(legacyId\) \{/,
     );
   });
 
   it("falls back to the legacy 'hone_session_payment_charge_attempt_id' second", () => {
     expect(HELPER).toMatch(/hone_session_payment_charge_attempt_id/);
     expect(HELPER).toMatch(
-      /2\. Legacy metadata[\s\S]{0,800}legacyId/,
+      /if \(legacyId\) \{[\s\S]{0,1200}if \(args\.fallbackByPaymentIntentId\) \{/,
     );
   });
 
   it("falls back to stripe_payment_intent_id or stripe_charge_id last", () => {
-    expect(HELPER).toMatch(/3\. Stripe id fallback/);
+    expect(HELPER).toMatch(/if \(args\.fallbackByPaymentIntentId\) \{[\s\S]{0,1200}if \(args\.fallbackByChargeId\) \{/);
     expect(HELPER).toMatch(/fallbackByPaymentIntentId/);
     expect(HELPER).toMatch(/fallbackByChargeId/);
   });

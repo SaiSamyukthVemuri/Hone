@@ -4,12 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { OverInviteForm } from "@/components/waitlist/over-invite-form";
 import type { OverInviteResult } from "@/lib/waitlist/over-invite-result";
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-// The sequence that hid the acknowledgement: the page shows a NONZERO estimate, availability drops to zero before the send, the server asks again
-// with the zero (reconfirm), the owner submits WITHOUT the new box, and the server answers with a plain notice. The notice carries no numbers, so
-// the form must keep the zero it was last told, or it falls back to the page's nonzero estimate and hides the checkbox the notice asks for.
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -18,10 +13,8 @@ afterEach(() => {
   root = null;
   host = null;
 });
-
 const REASK: OverInviteResult = { state: "reconfirm", notice: "The numbers changed since you looked.", fit: 0, active: 0, extra: 2, expiringSoon: 0 };
 const NEED: OverInviteResult = { state: "notice", notice: "Tick the box to confirm: These clients may open the invitation and find no times to book. Nothing was sent." };
-
 async function mount(replies: OverInviteResult[]) {
   const posted: FormData[] = [];
   const action = async (_prev: OverInviteResult, fd: FormData) => {
@@ -54,18 +47,15 @@ const submit = async (h: HTMLElement) => {
 };
 const ack = (h: HTMLElement) => h.querySelector('input[name="ackNoTimes"]');
 const shownFit = (h: HTMLElement) => (h.querySelector('input[name="shownFit"]') as HTMLInputElement).value;
-
 describe("the no-times acknowledgement stays while the estimate stays at zero", () => {
   it("nonzero page, then reconfirm to zero, then a notice without the box: the checkbox is STILL there and the zero is still shown", async () => {
     const { h, posted } = await mount([REASK, NEED]);
     expect(ack(h)).toBeNull();
     expect(shownFit(h)).toBe("5");
-
-    await submit(h); // the server answers with the new zero
+    await submit(h);
     expect(ack(h)).not.toBeNull();
     expect(shownFit(h)).toBe("0");
-
-    await submit(h); // submitted WITHOUT ticking it: the server's notice
+    await submit(h);
     expect(h.querySelector('[data-testid="over-invite-notice"]')?.textContent).toContain("find no times to book");
     expect(ack(h)).not.toBeNull();
     expect(shownFit(h)).toBe("0");

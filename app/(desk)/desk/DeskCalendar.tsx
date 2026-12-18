@@ -23,7 +23,6 @@ const visitCount = (n: number) => `${n} ${n === 1 ? "visit" : "visits"}`;
 const navStyle = "inline-flex min-h-11 items-center justify-center rounded-md border border-line px-3 text-sm hover:bg-surface-sunken aria-[current=page]:bg-fg aria-[current=page]:text-surface";
 
 function Swatch({ person }: { person: DeskPerson }) {
-  // A colour the desk has not been told draws nothing, never a guessed (near-black fallback) one.
   if (person.color === undefined) return null;
   const color = resolvePractitionerColor(person.color);
   return <span aria-hidden="true" data-practitioner-color={color.token} className={`inline-block h-2 w-2 shrink-0 rounded-full ${color.bg}`} />;
@@ -34,11 +33,7 @@ type CalendarProps = {
   rows: DeskScheduleRow[]; booking: DeskBookingOptions | null;
 };
 export function DeskCalendar(props: CalendarProps) {
-  // Hidden IDs persist across date and view navigation within this studio. A newly added practitioner starts visible.
   const [hidden, setHidden] = useState<string[]>([]);
-  // NOT keyed by period. A view or date change can commit LATE (a slow response lands after the receptionist has already opened "Find an opening" and
-  // started typing); a key on the period would remount the subtree at that moment and wipe the open panel and everything typed into it. Per-period
-  // state is derived from the period below instead, so only the calendar content changes when the new period arrives.
   return <CalendarPeriod {...props} hidden={hidden} setHidden={setHidden} />;
 }
 
@@ -46,13 +41,9 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
   hidden: string[]; setHidden: (ids: string[]) => void;
 }) {
   const router = useRouter();
-  // The selected day and the "Booked for" notice belong to ONE period: they read as the period's own date (and nothing) when the period changes,
-  // without remounting, so the booking panel and its input outlive the change.
   const period = date + view;
   const [dayChoice, setDayChoice] = useState({ period, date });
   const [booked, setBooked] = useState({ period, date: "" });
-  // A pick and a notice are discarded the moment the period changes, so leaving a period and coming BACK to it starts from its default day with no
-  // old "Booked for" notice (as a remount did). This resets state in render, it does not remount, so an open booking panel is untouched.
   const [seenPeriod, setSeenPeriod] = useState(period);
   if (seenPeriod !== period) {
     setSeenPeriod(period);
@@ -61,7 +52,6 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
   }
   const selectedDate = dayChoice.period === period ? dayChoice.date : date;
   const bookedDate = booked.period === period ? booked.date : "";
-  // Bumped only when the receptionist picks a different day: that resets the booking panel (as before), a navigation must not.
   const [dayEpoch, setDayEpoch] = useState(0);
   function setDate(day: string) {
     if (day !== selectedDate) setDayEpoch(n => n + 1);
@@ -79,9 +69,6 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
   const people = roster.filter(p => !hidden.includes(p.id));
   const personById = new Map(people.map(person => [person.id, person]));
   const bookableIds = (booking?.practitioners ?? []).filter(p => !hidden.includes(p.id)).map(p => p.id);
-  // The time grid offers only the server's candidate starts, read ONCE per (view, dates, practitioners, default service): Day reads its day, the
-  // Week time grid its seven. Days already past need no read. A response for a key the view has left is dropped. A booking made here, or any
-  // change to the schedule shown, reads again: the starts next to a booking change with it (a 9:00-9:30 visit makes 9:30 a start).
   const gridDates = (view === "day" ? [date] : view === "week" && weekGrid ? days : []).filter(day => day >= today);
   const defaultService = booking?.services[0]?.id ?? null;
   const [bookedEpoch, setBookedEpoch] = useState(0);
@@ -115,7 +102,6 @@ function CalendarPeriod({ studioId, today, nowIso, date, view, timezone, rows, b
   const bookedLabel = `${Math.floor(bookedTime.minutes / 60)} h ${bookedTime.minutes % 60} min · ${bookedTime.count} ${bookedTime.count === 1 ? "appointment" : "appointments"}`;
   const byDate = new Map<string, DeskScheduleRow[]>();
   for (const row of visible) {
-    // Include a visit that runs through local midnight in each day it occupies.
     const from = localDateString(new Date(row.startsAt), timezone);
     const through = localDateString(new Date(Date.parse(row.endsAt) - 1), timezone);
     for (const d of days) if (d >= from && d <= through) {

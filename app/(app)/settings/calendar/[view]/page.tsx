@@ -3,9 +3,6 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { SettingsViewHeading } from "@/components/settings/view-heading";
 import { personalCalendarSlot } from "../personal-slot";
 
-// One per-practitioner Calendar view from the slot (Willow's), at
-// /settings/calendar/<slug>. `display` is its own static route and wins over
-// this one. An unknown slug is a 404, not a placeholder.
 export default async function CalendarSlotView({
   params,
 }: {

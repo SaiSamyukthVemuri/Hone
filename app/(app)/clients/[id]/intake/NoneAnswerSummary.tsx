@@ -2,18 +2,6 @@
 
 import { useState } from "react";
 
-// Render helper for a multi_select intake answer where the client
-// selected only the exclusive "None" sentinel. Shows the None
-// option's label in bold, plus a second line listing what was
-// negated. Truncates to the first 5 options with a "+N more"
-// toggle so the practitioner can see the full list on demand
-// without flooding the review grid when one isn't needed (e.g.
-// medical_conditions has 14 entries).
-//
-// Pure UI; no server interaction, no state mutation. Old intakes
-// render identically because the options list is read from the
-// current INTAKE_STEPS at render time (the stored response is
-// just the NONE sentinel value).
 export function NoneAnswerSummary({
   noneLabel,
   options,

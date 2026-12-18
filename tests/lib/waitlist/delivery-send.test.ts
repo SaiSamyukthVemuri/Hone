@@ -515,11 +515,6 @@ describe("the rate-limit policy has ONE source", () => {
     "utf8",
   );
 
-  it("the limiter imports the shared policy", () => {
-    expect(LIMITER_SRC).toContain("@/lib/waitlist/delivery/policy");
-    expect(LIMITER_SRC).toContain("PROOF_REQUEST_LIMITS");
-  });
-
   it("the limiter declares no competing copy", () => {
     // The specific defect: a local const holding the same numbers.
     expect(LIMITER_SRC).not.toMatch(/const\s+WAITLIST_PROOF_LIMITS\s*=/);

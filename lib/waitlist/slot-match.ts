@@ -1,56 +1,45 @@
-// WHO COULD TAKE AN OPENED SLOT: a pure rule, wired to nothing.
-//
-// This fixes the matching rule in code and in tests so that the agreed answers can be dropped in later. It reads no table, calls no service, sends
-// nothing, and nothing imports it yet. It decides nothing about WHO IS ASKED: the owner reviews and offers, and that flow, its expiry and the consent
-// it needs are separate decisions that are not made here.
-//
-// THE ASSUMPTIONS BELOW ARE PENDING AN OWNER DECISION and each is one small place to change:
-//   - a named practitioner is a REQUIREMENT (a person who wants someone specific is not offered another), "any" matches every practitioner;
-//   - the slot must be at least as long as the person's minimum; buffers are NOT modelled here (the slot's own length is the engine's answer);
-//   - day preference follows the three values the waitlist stores today (weekdays, weekends, both), read in the STUDIO's time zone;
-//   - order is the original join date, earliest first; an unknown join date goes last, never first, because it cannot be shown to have waited.
-
 export type DayPreference = "weekdays" | "weekends" | "both";
 
 export type OpenedSlot = {
   practitionerId: string;
-  /** ISO instant the slot starts. */
   startsAt: string;
   durationMinutes: number;
-  /** The studio's IANA time zone: the weekday is the studio's, not the server's. */
   timeZone: string;
+  bufferMinutes: number;
+  closesAt: string;
+  busy: ReadonlyArray<{ start: number; end: number }>;
 };
 
 export type MatchCandidate = {
   entryId: string;
-  /** ISO instant the person first joined, or null when it is not known. */
   joinedAt: string | null;
-  /** Null: no day preference stated, so any day. */
   dayPreference: DayPreference | null;
-  /** Null: any practitioner. */
   practitionerId: string | null;
-  /** Null: no minimum stated. */
   minimumMinutes: number | null;
 };
 
-export type ExclusionReason = "other_practitioner" | "slot_too_short" | "day_not_preferred";
+export type ExclusionReason = "other_practitioner" | "slot_too_short" | "buffer_does_not_fit" | "day_not_preferred";
 
 export type SlotMatch =
   | { ok: true; eligible: MatchCandidate[]; excluded: Array<{ entryId: string; reason: ExclusionReason }> }
   | { ok: false; reason: "invalid_slot" };
 
+const instantMs = (iso: string): number | null => {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(iso)) return null;
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? t : null;
+};
+
 function studioWeekendDay(startsAt: string, timeZone: string): boolean | null {
-  // A date with no time ("2026-11-28") parses as UTC midnight, which is the previous evening in the Americas: a wrong weekday read silently. Refused.
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(startsAt)) return null;
-  const t = Date.parse(startsAt);
-  if (!Number.isFinite(t)) return null;
+  const t = instantMs(startsAt);
+  if (t === null) return null;
   try {
     const day = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone }).format(new Date(t));
     if (day === "Sat" || day === "Sun") return true;
     if (day === "Mon" || day === "Tue" || day === "Wed" || day === "Thu" || day === "Fri") return false;
     return null;
   } catch {
-    return null; // an unknown time zone
+    return null;
   }
 }
 
@@ -61,18 +50,36 @@ const joinedMs = (c: MatchCandidate): number => {
 
 export function matchSlot(slot: OpenedSlot, candidates: readonly MatchCandidate[]): SlotMatch {
   const weekend = studioWeekendDay(slot.startsAt, slot.timeZone);
-  if (weekend === null || !Number.isFinite(slot.durationMinutes) || slot.durationMinutes <= 0 || slot.practitionerId === "") {
+  const startMs = instantMs(slot.startsAt);
+  const closeMs = instantMs(slot.closesAt);
+  if (
+    weekend === null ||
+    startMs === null ||
+    closeMs === null ||
+    closeMs <= startMs ||
+    !Number.isFinite(slot.durationMinutes) ||
+    slot.durationMinutes <= 0 ||
+    !Number.isFinite(slot.bufferMinutes) ||
+    slot.busy.some((b) => !Number.isFinite(b.start) || !Number.isFinite(b.end)) ||
+    slot.practitionerId === ""
+  ) {
     return { ok: false, reason: "invalid_slot" };
   }
+  const bufferMs = Math.max(0, slot.bufferMinutes) * 60_000;
+  const fits = (minutes: number): boolean => {
+    const endMs = startMs + minutes * 60_000;
+    if (endMs > closeMs) return false;
+    return !slot.busy.some((b) => startMs < b.end && endMs + bufferMs > b.start);
+  };
   const eligible: MatchCandidate[] = [];
   const excluded: Array<{ entryId: string; reason: ExclusionReason }> = [];
   for (const c of candidates) {
     if (c.practitionerId !== null && c.practitionerId !== slot.practitionerId) excluded.push({ entryId: c.entryId, reason: "other_practitioner" });
     else if (c.minimumMinutes !== null && slot.durationMinutes < c.minimumMinutes) excluded.push({ entryId: c.entryId, reason: "slot_too_short" });
+    else if (!fits(c.minimumMinutes ?? slot.durationMinutes)) excluded.push({ entryId: c.entryId, reason: "buffer_does_not_fit" });
     else if ((c.dayPreference === "weekdays" && weekend) || (c.dayPreference === "weekends" && !weekend)) excluded.push({ entryId: c.entryId, reason: "day_not_preferred" });
     else eligible.push(c);
   }
-  // Earliest first; ties by entry id so the order never depends on the input order.
   eligible.sort((a, b) => joinedMs(a) - joinedMs(b) || (a.entryId < b.entryId ? -1 : a.entryId > b.entryId ? 1 : 0));
   return { ok: true, eligible, excluded };
 }

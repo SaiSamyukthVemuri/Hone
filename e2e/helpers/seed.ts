@@ -1490,12 +1490,14 @@ export async function seedE2eInactivateSession(
     await sql(`update public.sessions set deleted_at = now() where id = $1`, [sessionId]);
   }
   if (how.recordStatus === "void") {
-    await sql("alter table public.sessions disable trigger sessions_guard_retired_finalization");
-    try {
-      await sql(`update public.sessions set record_status = 'void' where id = $1`, [sessionId]);
-    } finally {
-      await sql("alter table public.sessions enable trigger sessions_guard_retired_finalization");
-    }
+    // ONE simple-protocol query, so the three statements run as one implicit transaction: the guard is off only inside it and no other
+    // connection, i.e. no other Playwright worker on this stack, ever sees it disabled. Separate calls committed the disable for everyone.
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sessionId)) throw new Error(`not a session id: ${sessionId}`);
+    await sql(
+      `alter table public.sessions disable trigger sessions_guard_retired_finalization;
+       update public.sessions set record_status = 'void' where id = '${sessionId}';
+       alter table public.sessions enable trigger sessions_guard_retired_finalization;`,
+    );
   }
 }
 
@@ -3006,9 +3008,19 @@ export async function seedE2eCardOnFileCapability(seed: E2eSeed): Promise<void> 
 }
 
 /**
- * Set the platform rollout for xCell MultiPlex and New view on the OWNED LOCAL stack (the platform tables have no client grant, so this is a direct
- * database write by the harness, exactly like every other fixture here). The app reads it per request, so no server restart is needed.
+ * Turn the xCell MultiPlex and New view rollout ON for ONE studio on the OWNED LOCAL stack (the platform tables have no client grant, so this is a
+ * direct database write by the harness, like every other fixture here). The app reads it per request, so no server restart is needed.
+ *
+ * Never a platform-wide mode change: Playwright workers share the stack, so flipping the mode to 'all' or 'off' changed what every other worker's
+ * studio saw mid-test. 'pilot' with a membership row answers exactly as 'all' does for the enrolled studio and leaves every other studio off.
  */
-export async function setPlatformRolloutMode(mode: "off" | "pilot" | "all"): Promise<void> {
-  await sql(`update public.platform_rollouts set mode = $1, updated_at = now() where key = 'charting_new_view_xcell'`, [mode]);
+export async function enrollStudioInChartingRollout(studioId: string): Promise<void> {
+  await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'charting_new_view_xcell' and mode = 'off'`);
+  await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('charting_new_view_xcell', $1) on conflict do nothing`, [studioId]);
+}
+
+/** Whether the xCell MultiPlex and New view rollout answers ON for a studio, read through the app's own function. */
+export async function chartingRolloutEnabledFor(studioId: string): Promise<boolean> {
+  const [row] = await sql<{ on: boolean }>(`select public.platform_rollout_enabled_for('charting_new_view_xcell', $1) as on`, [studioId]);
+  return row!.on;
 }

@@ -14,14 +14,11 @@ type Status =
   | { kind: "error"; message: string }
   | { kind: "success"; email: string };
 
-// Built from the app's own origin (never a hard-coded host), and says the invitee accepts: acceptance is explicit.
 export function buildShareMessage(email: string, origin: string): string {
   const base = origin.replace(/\/+$/, "");
   return `Tell ${email}: go to ${base}, click Sign in, and use ${email}. You will then be asked to accept the invitation to join the team.`;
 }
 
-// "unknown" (could not be read) and "available" leave the choice open: the database refuses a receptionist invitation when the Front Desk is off
-// or no seat is free (0390), so this prop only decides what to OFFER and what to say.
 export type ReceptionistInvites = "available" | "off" | "full" | "unknown";
 
 export function InviteForm({
@@ -33,7 +30,6 @@ export function InviteForm({
   receptionistInvites?: ReceptionistInvites;
   origin?: string;
 }) {
-  // With the platform desk off (HONE_RECEPTIONIST_DESK_ENABLED) the role is not offered at all; with it on, the studio's own switch and seats decide.
   const showReceptionist = deskEnabled;
   const deskRefuses = receptionistInvites === "off" || receptionistInvites === "full";
   const canInviteReceptionist = showReceptionist && !deskRefuses;
@@ -44,7 +40,6 @@ export function InviteForm({
   const role = chosenRole ?? defaultRole;
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [, startTransition] = useTransition();
-  // Typed-but-unsent invitation details count as unsaved edits.
   useUnsavedChangesGuard(
     "team-invite",
     status.kind !== "success" &&

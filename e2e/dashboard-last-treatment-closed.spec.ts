@@ -8,28 +8,16 @@ import {
 } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { ensureLastVisitDetailsOpen, closeLastVisitDetails } from "./helpers/last-visit-details";
-
-// ===========================================================================
-// HON-65 regression (Chloe, 4 Nov 2026): the Dashboard stopped showing "Last treatment".
-// ===========================================================================
-// A practitioner sees the most recent visit without opening the full settings.
-// Exercise the default row as both an owner and a practitioner at each width.
-// LT_SHOTS_DIR (optional) writes a screenshot of each case.
-
 const T = 15_000;
-
 async function expectLineOnClosedRow(page: Page, shot: string) {
   const toggles = page.getByRole("button", { name: /^Last visit details for / });
   await expect(toggles.first()).toBeVisible({ timeout: T });
-  // Open by default (practitioner feedback, 26 Nov); this spec is about the CLOSED row, so close every row's details first.
   for (let i = 0; i < (await toggles.count()); i++) await closeLastVisitDetails(toggles.nth(i), T);
-  const toggle = toggles.first(); // open by default (practitioner feedback, 26 Nov); this spec is about the CLOSED row
+  const toggle = toggles.first();
   const line = page.getByTestId("dashboard-memory-compact").first();
   await expect(line).toBeVisible({ timeout: T });
   await expect(line).toContainText("Last treatment:");
   await expect(line).toContainText(/upper lip/i);
-  // The visit uses the full line. Side-by-side actions used to squeeze long
-  // notes and treatment history into a narrow column even on desktop.
   const row = line.locator("xpath=ancestor::li[1]");
   const body = row.getByTestId("today-row-body");
   const action = row.getByRole("link", { name: "Rebook", exact: true });
@@ -38,17 +26,14 @@ async function expectLineOnClosedRow(page: Page, shot: string) {
   expect(bodyBox).not.toBeNull();
   expect(actionBox).not.toBeNull();
   expect(actionBox!.y).toBeGreaterThanOrEqual(bodyBox!.y + bodyBox!.height - 1);
-  // The full chart is still behind the disclosure.
   await expect(page.getByTestId("dashboard-memory-full")).toHaveCount(0);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   if (process.env.LT_SHOTS_DIR) await page.screenshot({ path: `${process.env.LT_SHOTS_DIR}/${shot}.png`, fullPage: true });
 }
-
 for (const width of [1280, 390]) {
   test.describe(`at ${width}px, details CLOSED`, () => {
     test.use({ viewport: { width, height: width === 390 ? 844 : 900 } });
-
     test(`owner sees Last treatment on the closed row`, async ({ page }) => {
       const seed = await seedE2eStudio();
       await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
@@ -56,7 +41,6 @@ for (const width of [1280, 390]) {
       await page.goto("/dashboard");
       await expectLineOnClosedRow(page, `owner-${width}`);
     });
-
     test(`practitioner sees Last treatment on the closed row`, async ({ page }) => {
       const seed = await seedE2eStudio();
       const { clientId } = await seedE2eDashboardMemoryClient(seed, { cautionNote: null });

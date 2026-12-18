@@ -1,6 +1,3 @@
-// Zero-dependency timezone helpers.
-// All times in the DB are UTC. The UI displays in the studio's IANA timezone.
-
 function partsInTz(date: Date, tz: string): Record<string, string> {
   const f = new Intl.DateTimeFormat("en-CA", {
     timeZone: tz,
@@ -20,8 +17,6 @@ function partsInTz(date: Date, tz: string): Record<string, string> {
   return out;
 }
 
-// Returns the UTC offset (in minutes) of `tz` at the moment described by `date`.
-// Positive when the zone is ahead of UTC. America/Toronto in summer = -240.
 export function tzOffsetMinutes(date: Date, tz: string): number {
   const parts = partsInTz(date, tz);
   let hour = Number(parts.hour);
@@ -37,26 +32,11 @@ export function tzOffsetMinutes(date: Date, tz: string): number {
   return (asIfUtc - date.getTime()) / 60000;
 }
 
-// Converts a local wall-clock date+time in `tz` into a UTC Date instance.
-// localDate: "YYYY-MM-DD", localTime: "HH:MM" (24h).
 export function utcInstantFromLocal(
   localDate: string,
   localTime: string,
   tz: string,
 ): Date {
-  // First read: pretend the local string is UTC. The resulting instant is
-  // wrong by exactly the tz offset at that instant; correct it. A single
-  // correction pass is not enough when the naive and corrected instants
-  // straddle a DST transition: the offset sampled at the naive instant is
-  // the pre-transition one, so the corrected instant lands an hour off
-  // (PR #184; Toronto 2026-03-08 03:30 was stored as 08:30Z and rendered
-  // back as 04:30). Re-sample the offset at the corrected instant and
-  // re-apply when it differs. Edge conventions, pinned by tests:
-  //   * fall-back ambiguous times (the repeated 01:xx hour) resolve to
-  //     the FIRST, pre-transition occurrence, same as before this fix;
-  //   * spring-forward nonexistent times (the skipped 02:xx hour) map to
-  //     the instant one hour BEFORE the wall-clock string (the input
-  //     does not exist locally, so no convention can round-trip it).
   const naive = new Date(`${localDate}T${localTime}:00.000Z`);
   const firstOffsetMin = tzOffsetMinutes(naive, tz);
   let corrected = naive.getTime() - firstOffsetMin * 60_000;
@@ -67,16 +47,10 @@ export function utcInstantFromLocal(
   return new Date(corrected);
 }
 
-// Renders a UTC Date as the local YYYY-MM-DD in `tz`.
 export function localDateString(d: Date, tz: string): string {
   return dateFormatterFor(tz).format(d);
 }
 
-// Building an Intl.DateTimeFormat costs far more than formatting with one, and the Analytics build formats thousands of appointment starts in one zone per
-// request (HON-109), so one formatter per zone is kept. A formatter is immutable and `format` is pure, so the output is identical to building a new one each
-// time; an invalid zone still throws at construction and is not stored.
-// The store is bounded: a zone is stored only after its formatter built successfully (an invalid string throws first), and at most MAX_FORMATTERS_PER_KIND are
-// kept, so no caller can grow it without limit with zone-name variants. Past the cap a formatter is built and used without being stored.
 const MAX_FORMATTERS_PER_KIND = 64;
 const DATE_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function dateFormatterFor(tz: string): Intl.DateTimeFormat {
@@ -88,24 +62,15 @@ function dateFormatterFor(tz: string): Intl.DateTimeFormat {
   return f;
 }
 
-// Some ICU builds resolve `hour12: false` to the h24 hour cycle and
-// render hour 0 as "24" ("24:30" for half past midnight); others
-// resolve it to h23 and render "00:30" (PR #185; surfaced by the PR
-// #184 CI run, whose ICU emitted "24:30" where dev machines emitted
-// "00:30"). tzOffsetMinutes normalizes the same quirk numerically;
-// this normalizes the rendered string so callers always get HH from
-// 00 to 23.
 function normalizeHour24(time: string): string {
   return time.startsWith("24:") ? `00:${time.slice(3)}` : time;
 }
 
-// Renders a UTC Date as the local HH:MM in `tz` (24h, HH always 00-23).
 export function localTimeString(d: Date, tz: string): string {
   const f = timeFormatterFor(tz);
   return normalizeHour24(f.format(d));
 }
 
-// One formatter per zone, for the same reason and with the same guarantees as the date formatter above.
 const TIME_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function timeFormatterFor(tz: string): Intl.DateTimeFormat {
   let f = TIME_FORMATTERS.get(tz);
@@ -116,17 +81,6 @@ function timeFormatterFor(tz: string): Intl.DateTimeFormat {
   return f;
 }
 
-// 12-hour public-facing time formatter (e.g. "9:00 AM" / "1:30 PM").
-// Use this on every CLIENT-FACING surface: public booking + reschedule
-// slot labels AND every email template that renders an appointment
-// time. Practitioner-facing surfaces (calendar grid, dashboard roster,
-// owner notification email) stay on the 24h localTimeString helper so
-// the column header heuristics + tight calendar rows are not
-// disturbed. Bug context: PR #157 patch corrected the
-// confirmation/reminder/postcare/cancellation client emails which
-// previously rendered "11 to 12" (24h) for an 11:00-12:00 booking
-// because they were calling the 24h helper despite being client-
-// facing.
 export function localTimeString12h(d: Date, tz: string): string {
   const f = new Intl.DateTimeFormat("en-US", {
     timeZone: tz,
@@ -137,24 +91,14 @@ export function localTimeString12h(d: Date, tz: string): string {
   return f.format(d);
 }
 
-// Studio time-format preference (migration 0109). Practitioner-facing surfaces
-// pick 12h vs 24h from this; client-facing surfaces stay 12h regardless.
 export type TimeFormat = "12h" | "24h";
 
-// Resolve a studio's preference, DEFAULTING TO 12h when unset. This covers
-// pre-migration studios (loaded via `select *`, so the column is simply absent)
-// and any null, so nothing breaks before 0109 is applied, and the app default
-// is 12h with no studio special-cased.
 export function resolveTimeFormat(
   studio: { time_format_preference?: string | null } | null | undefined,
 ): TimeFormat {
   return studio?.time_format_preference === "24h" ? "24h" : "12h";
 }
 
-// Format an instant in `tz` using a studio's chosen DISPLAY format. Timezone
-// handling is unchanged. This only selects 12h vs 24h. Use on PRACTITIONER-
-// FACING surfaces (calendar/dashboard/availability). Do NOT use for machine
-// values (grid positioning math, <input type="time"> values), those stay 24h.
 export function formatTimeForStudio(
   d: Date,
   tz: string,
@@ -163,12 +107,6 @@ export function formatTimeForStudio(
   return format === "24h" ? localTimeString(d, tz) : localTimeString12h(d, tz);
 }
 
-// Is this UTC interval a WHOLE studio-local day? True iff it starts at local
-// midnight, ends at local midnight, and spans exactly one local calendar day.
-// This is the ONLY correct all-day test: it reads the local wall-clock
-// boundaries, so it is right for a normal 24h day, a spring-forward 23h day,
-// AND a fall-back 25h day. Never infer all-day from a 24h duration: that
-// mislabels a 24h timed block and misses a 23h/25h all-day block.
 export function isAllDayInterval(
   startsAtIso: string,
   endsAtIso: string,
@@ -181,11 +119,6 @@ export function isAllDayInterval(
   return addDays(localDateString(start, tz), 1) === localDateString(end, tz);
 }
 
-// Format a naive local wall-clock "HH:MM" (24h machine value: e.g. from a
-// calendar drag / minutesToHHMM) into a DISPLAY label per the studio
-// preference: "1:00 PM" (12h) or "13:00" (24h). No timezone is applied because
-// the value is already local wall-clock; the underlying machine value is never
-// mutated. Returns the input unchanged if it isn't a valid HH:MM.
 export function formatClockLabel(hhmm: string, format: TimeFormat): string {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
   if (!m) return hhmm;
@@ -198,8 +131,6 @@ export function formatClockLabel(hhmm: string, format: TimeFormat): string {
   return `${h12}:${min} ${period}`;
 }
 
-// Human-readable date label from a "YYYY-MM-DD" string. Rendered in UTC so a
-// bare (timezone-less) date never shifts. "2026-07-09" → "Jul 9, 2026".
 export function formatLocalDateLabel(ymd: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd.trim());
   if (!m) return ymd;
@@ -212,14 +143,6 @@ export function formatLocalDateLabel(ymd: string): string {
   }).format(d);
 }
 
-// "Tuesday, June 3, 2026"-style long date for transactional templates
-// (email day headers, SMS confirmation/reminder body). The email
-// templates in lib/email/templates/*.ts already render this exact
-// format via a private local helper; promoting it here so SMS
-// templates can reuse the same Intl recipe without duplication. The
-// locale is en-US to match the existing email day labels for
-// continuity (en-CA orders day-month identically here, but en-US is
-// the historical choice in the email path).
 export function localLongDate(d: Date, tz: string): string {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: tz,
@@ -230,7 +153,6 @@ export function localLongDate(d: Date, tz: string): string {
   }).format(d);
 }
 
-/** "Tuesday, December 1": the studio's calendar day for `d`, with no year. The Dashboard header uses it so it names the same day as the "Today" card. */
 export function localWeekdayDate(d: Date, tz: string): string {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: tz,
@@ -240,18 +162,12 @@ export function localWeekdayDate(d: Date, tz: string): string {
   }).format(d);
 }
 
-// 0 = Sunday, 6 = Saturday: matches JS Date getDay() in UTC, but evaluated
-// against the studio's local clock.
 export function localDayOfWeek(d: Date, tz: string): number {
   const dateStr = localDateString(d, tz);
-  // Treat dateStr as a UTC date (it lines up with the start of that local day
-  // for the purposes of "which weekday is this").
   const asUtc = new Date(`${dateStr}T12:00:00Z`);
   return asUtc.getUTCDay();
 }
 
-// Number of minutes since local midnight on the given local date.
-// Used to compare "HH:MM" wall-clock strings against availability windows.
 export function localMinutesSinceMidnight(time: string): number {
   const [h, m] = time.split(":");
   return Number(h) * 60 + Number(m);
@@ -263,15 +179,12 @@ export function minutesToHHMM(minutes: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-// Adds n calendar days to a YYYY-MM-DD string and returns YYYY-MM-DD.
 export function addDays(dateStr: string, n: number): string {
   const d = new Date(`${dateStr}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
 
-// Returns the YYYY-MM-DD of the Sunday on or before `dateStr` (treating dates
-// as local; weeks start Sunday for now).
 export function startOfWeek(dateStr: string): string {
   const d = new Date(`${dateStr}T12:00:00Z`);
   const dow = d.getUTCDay();

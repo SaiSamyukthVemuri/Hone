@@ -9,8 +9,6 @@ import { ReplyContactDetails } from "@/components/waitlist/reply-contact";
 import { acknowledgeReplyAction } from "./actions";
 import { PendingButton } from "@/components/pending-button";
 
-// 0319 — replies from people who said the offered times don't work. OWNER ONLY:
-// the text is a client's own words and is shown here and nowhere else.
 export const dynamic = "force-dynamic";
 
 export default async function RepliesPage({
@@ -34,7 +32,6 @@ export default async function RepliesPage({
     listTimesFeedback(studio.id, practitioner.user_id),
     countTimesFeedback(studio.id, practitioner.user_id),
   ]);
-  // Contact is read by ENTRY ID (never by name), here, after the owner check above, through the owner's own session.
   const contacts =
     list.kind === "ok" ? await loadReplyContacts(studio.id, list.rows.map((r) => r.entryId)) : null;
   return (

@@ -1,7 +1,3 @@
-// Stripe's `refresh_url` lands here when the onboarding link expires
-// or the practitioner backs out. We re-mint a fresh AccountLink and
-// redirect to it.
-
 import { redirect } from "next/navigation";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import {
@@ -33,12 +29,7 @@ export default async function StripeOnboardingRefreshPage() {
     });
     redirect(url);
   } catch (err) {
-    // If something is wrong, fall back to the payments page rather
-    // than throwing a server error at the practitioner. The payments
-    // page itself surfaces the current Stripe state and a Refresh
-    // status button.
     if (typeof err === "object" && err !== null && "digest" in err) {
-      // NEXT_REDIRECT, let it propagate.
       throw err;
     }
     console.error(

@@ -14,6 +14,7 @@ import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { readFrontDeskSummary } from "@/lib/team-seats/summary";
 import { FRONT_DESK_FULL_MESSAGE, FRONT_DESK_OFF_MESSAGE, seatRefusalMessage } from "@/lib/team-seats/errors";
+import { STUDIO_DAILY_INVITATION_LIMIT, limitStudioInvitations } from "@/lib/rate-limit/public";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_ROLES: ReadonlyArray<InvitationRole> = ["owner", "practitioner", "receptionist"];
@@ -55,11 +56,6 @@ async function assertOwner(): Promise<OwnerContext> {
   };
 }
 
-// Sends the invitation email through the SHARED transport (getResendTransport:
-// the real Resend client, or the capture-ledger fake under the E2E marker, so a
-// run can see and retry it like every other app email). Never throws; logs failures
-// and lets the caller continue, since the pending_invitations row plus the
-// share-message UI are the source of truth.
 async function sendInvitationEmail(params: {
   inviteeEmail: string;
   inviteeDisplayName: string | null;
@@ -98,10 +94,6 @@ async function sendInvitationEmail(params: {
   }
 }
 
-// MSG-LOG-RAW-ERROR: the provider's error object and a thrown error can carry
-// the destination address and provider text, so the log line is a closed
-// category, an error name only when it is a bare identifier, and a retryable
-// flag (429 and 5xx retry, other 4xx do not, a throw is a transport failure).
 const ERROR_NAME_RE = /^[A-Za-z_]{1,64}$/;
 
 function invitationEmailFailure(
@@ -153,7 +145,6 @@ export async function invitePractitionerAction(
 
   const supabase = await createClient();
 
-  // Already an active practitioner in this studio?
   const { data: existingPractitioner, error: existingErr } = await supabase
     .from("practitioners")
     .select("id")
@@ -172,8 +163,6 @@ export async function invitePractitionerAction(
   }
 
   if (role === "receptionist") {
-    // The env flag is the second "on" switch: with it off a receptionist could be invited and accepted but could not enter the desk. Refused for every
-    // studio.
     if (!isDeskEnabled()) {
       return { ok: false, error: "Receptionist invitations are unavailable for this studio." };
     }
@@ -183,8 +172,6 @@ export async function invitePractitionerAction(
     if (existingDesk) return { ok: false, error: "This receptionist is already active at your studio." };
   }
 
-  // The front desk is a platform-enabled, seat-limited feature (0390). This read only gives a good message early: the database refuses the
-  // invitation itself (trigger) when the switch is off or no seat is free, including when two invitations race for the last seat.
   if (role === "receptionist") {
     const summary = await readFrontDeskSummary(studioId, practitionerId);
     if (!summary) return { ok: false, error: "Could not check the front desk seats. Please try again." };
@@ -192,7 +179,6 @@ export async function invitePractitionerAction(
     if (summary.seatsAvailable < 1) return { ok: false, error: FRONT_DESK_FULL_MESSAGE };
   }
 
-  // Already invited at this studio (still pending)?
   const { data: existingInvite, error: inviteErr } = await supabase
     .from("pending_invitations")
     .select("id")
@@ -210,6 +196,15 @@ export async function invitePractitionerAction(
     };
   }
 
+  // Security: at most 50 invitation emails per studio per day (AUD1878-05), checked after every other refusal.
+  const cap = await limitStudioInvitations(studioId);
+  if (!cap.allowed) {
+    return {
+      ok: false,
+      error: `Your studio has sent ${STUDIO_DAILY_INVITATION_LIMIT} invitations today. You can send more tomorrow.`,
+    };
+  }
+
   const { error } = await supabase.from("pending_invitations").insert({
     studio_id: studioId,
     email,
@@ -220,22 +215,17 @@ export async function invitePractitionerAction(
   });
 
   if (error) {
-    // The front-desk guards (0390) raise P0001 for an off switch or a full seat count. Say which, in plain words; any other refusal keeps the
-    // generic message below.
-    // Say which, in plain words; any other refusal keeps the generic message below.
     const seatRefusal = error.code === PG_RAISE_EXCEPTION ? seatRefusalMessage(error) : null;
     if (seatRefusal) return { ok: false, error: seatRefusal };
     if (error.code === PG_UNIQUE_VIOLATION) {
       return {
         ok: false,
-        error: `${email} already has a pending invite at another studio. Ask them to accept or revoke that one first.`,
+        error: `${email} can't be invited right now because an earlier invitation to this address is still open. Contact Hone support to clear it, then invite them again.`,
       };
     }
     return { ok: false, error: userFacingDbFailure("send the invite", error, "team_invite_insert_failed") };
   }
 
-  // Fire-and-forget the email. Any failure stays inside sendInvitationEmail
-  // and is logged; the invite row + share-message UI cover the user path.
   await sendInvitationEmail({
     inviteeEmail: email,
     inviteeDisplayName: displayName,
@@ -278,11 +268,6 @@ export async function removePractitionerAction(formData: FormData): Promise<void
     throw new Error("You cannot remove yourself.");
   }
 
-  // Part 4 Item 2: deactivation goes through the locked command (studios row →
-  // capacity advisory lock), which validates the target (same-studio, not the
-  // owner) and sets active=false atomically, no raw active=false browser write,
-  // no leaked DB text. This is per-practitioner deactivation, NOT studio
-  // structural retirement; the target's appointments are preserved.
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("set_practitioner_active_locked", {
     p_studio_id: studioId,

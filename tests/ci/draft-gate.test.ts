@@ -3,18 +3,9 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { aggregatorSteps, runAggregatorSteps } from "./helpers/aggregator-steps";
-
-// CI-DRAFT-01. Draft PRs skip the heavy lanes; the stable required aggregator must
-// then FAIL (DRAFT-DEFERRED) whenever the diff needs any of them, never report the
-// deferred coverage as passed. Behaviour is proved by EXECUTING the aggregator
-// extracted from ci.yml, and the job conditions are proved against the BASE commit
-// read from git, so "existing condition unchanged" is demonstrated, not asserted.
-
 const ROOT = path.resolve(__dirname, "../..");
 const CI = readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
-// tip of claude/build-hone-saas-hOex7 this change was cut from
 const BASE_SHA = "a70bcf7813727ac4f6b2f98f8dceae986dcfffc5";
-
 const HEAVY = [
   "db-integration",
   "browser-e2e-shard",
@@ -25,11 +16,8 @@ const HEAVY = [
   "webkit-hon-62",
 ];
 const UNGATED = ["changes", "validate", "canonical-record"];
-// CI-COST-03: the one prefix added in front of the draft gate since. Its meaning is
-// pinned in tests/ci/records-preflight.test.ts; here it only has to be exact.
 const VALIDATE_GATE =
   "!cancelled() && needs.changes.result == 'success' && needs.records-preflight.result == 'success' && (github.event_name != 'pull_request' || needs.validate.result == 'success')";
-
 function jobBlock(src: string, job: string): string {
   const lines = src.split("\n");
   const i = lines.findIndex((l) => l === `  ${job}:`);
@@ -53,28 +41,16 @@ function baseCi(): string {
     throw new Error(`base commit ${BASE_SHA} is not reachable: CI-DRAFT-01 needs full history (fetch-depth: 0)`);
   }
 }
-
 describe("CI-DRAFT-01 triggers", () => {
   it("ready_for_review is an enabled pull_request event, with the defaults kept", () => {
     expect(CI).toMatch(/^on:\n {2}pull_request:\n {4}types: \[opened, synchronize, reopened, ready_for_review\]\n {2}push:\n {4}branches:\n {6}- claude\/build-hone-saas-hOex7/m);
   });
 });
-
-// CI-COST-01: the one deliberate later edit to a heavy condition. The non-required
-// lanes' extended term also needs browser_run, because `changes` emits
-// browser_extended=true for an empty (no-browser) selection too. Named here so
-// every other byte of those conditions is still proved unchanged against the base.
-// CI-COST-04: that same term also needs a non-pull_request event, so on a PR these
-// two lanes run only for their own spec, database, payment or full-matrix terms.
 const EXTENDED_TERM = "needs.changes.outputs.browser_extended == 'true'";
 const LATER_EDITS: Record<string, (inner: string) => string> = {
-  // storage-photos runs on a database change that can touch storage (CI-SELECT-03 storage_photos; CI's db lane has no storage-api).
-  // The photo label spec (uploads, so it needs storage) is the other deliberate later edit: a diff touching only that spec starts this job.
   "storage-photos": (s) => s.replace(EXTENDED_TERM, `(github.event_name != 'pull_request' && needs.changes.outputs.browser_run == 'true' && ${EXTENDED_TERM}) || needs.changes.outputs.storage_photos == 'true'`) + " || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-labels.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-privacy.spec.ts') || contains(needs.changes.outputs.browser_specs, 'e2e/fett-photo-upload-retry.spec.ts')",
-  // CI-SELECT-03: the payment term is the narrower webkit_surface (the quick-checkout surface the lane's payment spec loads).
   "webkit-hon-62": (s) => s.replace(EXTENDED_TERM, `(github.event_name != 'pull_request' && needs.changes.outputs.browser_run == 'true' && ${EXTENDED_TERM})`).replace("needs.changes.outputs.payment == 'true'", "needs.changes.outputs.webkit_surface == 'true'"),
 };
-
 describe("CI-DRAFT-01 job conditions", () => {
   const base = baseCi();
   it("every Supabase-starting job is one of the gated heavy jobs (none missed)", () => {
@@ -104,11 +80,9 @@ describe("CI-DRAFT-01 job conditions", () => {
     });
   }
 });
-
 describe("CI-DRAFT-01 spec lists cannot drift from the job conditions (G1)", () => {
   const specsIn = (text: string) => [...text.matchAll(/e2e\/[\w.-]+\.spec\.ts/g)].map((x) => x[0]).sort();
   const aggregator = jobBlock(CI, "browser-e2e");
-  // the aggregator's `case` arm that sets a given flag
   const armSpecs = (flag: string) => {
     const m = aggregator.match(new RegExp(`case "\\$\\{BROWSER_SPECS:-\\}" in\\n([^\\n]*)\\n\\s*esac`, "g")) ?? [];
     const arm = m.find((a) => a.includes(`${flag}="true"`));
@@ -116,7 +90,6 @@ describe("CI-DRAFT-01 spec lists cannot drift from the job conditions (G1)", () 
     return specsIn(arm);
   };
   const jobSpecs = (job: string) => specsIn(ifLine(CI, job)!);
-
   it("SPEC_PHOTO lists exactly the spec names in storage-photos' condition", () => {
     expect(jobSpecs("storage-photos").length).toBeGreaterThan(0);
     expect(armSpecs("SPEC_PHOTO")).toEqual(jobSpecs("storage-photos"));
@@ -126,12 +99,9 @@ describe("CI-DRAFT-01 spec lists cannot drift from the job conditions (G1)", () 
     expect(armSpecs("SPEC_WEBKIT")).toEqual(jobSpecs("webkit-hon-62"));
   });
 });
-
-// ---- aggregator behaviour ----------------------------------------------------------
 const STEPS = aggregatorSteps(CI);
 const SCRIPT = STEPS.map((x) => x.script).join("\n# ---- next step ----\n");
 if (SCRIPT.length < 1500 || !SCRIPT.includes("DRAFT-DEFERRED")) throw new Error("wrong aggregator steps");
-
 const GREEN = {
   CHANGES_RESULT: "success", SHARD_RESULT: "skipped", RECORD_RESULT: "skipped",
   BROWSER_RUN: "false", FULL_MATRIX: "false", EXTENDED: "false", SHARDS: "[]",
@@ -145,7 +115,6 @@ function run(over: Record<string, string>) {
 }
 const DEFERRED_LINE =
   "::error title=DRAFT-DEFERRED::draft PR: required coverage for this diff was deferred. Mark the PR ready for review to run it.";
-
 describe("CI-DRAFT-01 aggregator on a draft", () => {
   const needs: Array<[string, Record<string, string>]> = [
     ["application/browser (browser_run)", { BROWSER_RUN: "true", SHARDS: "[1]" }],
@@ -192,7 +161,6 @@ describe("CI-DRAFT-01 aggregator on a draft", () => {
     expect(run({ DOCS_ONLY: "true", PRODUCTION_RECORD: "true", RECORD_RESULT: "success" }).code).toBe(0);
   });
 });
-
 describe("CI-DRAFT-01 aggregator on ready PRs and production pushes", () => {
   const READY = { IS_DRAFT: "false" };
   it("never emits DRAFT-DEFERRED when not a draft, whatever the classifier says", () => {
@@ -215,8 +183,6 @@ describe("CI-DRAFT-01 aggregator on ready PRs and production pushes", () => {
     expect(run({ ...READY, SHARD_RESULT: "cancelled" }).code).toBe(1);
   });
 });
-
-// ---- SHEP-LATEST-01 PR1: the deferral is a step of its own ------------------------
 describe("CI-DRAFT-01 aggregator step structure", () => {
   const exec = (over: Record<string, string>) => runAggregatorSteps(STEPS, { ...GREEN, ...over });
   it("one job, three steps, in this order, and the job keeps its required-check name", () => {

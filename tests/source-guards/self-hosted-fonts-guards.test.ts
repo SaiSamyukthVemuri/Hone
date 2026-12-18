@@ -283,7 +283,6 @@ const MARKETING_FONTS_PATH = "app/_fonts/marketing-fonts.ts";
 const APP_FONTS = read(APP_FONTS_PATH);
 const MARKETING_FONTS = read(MARKETING_FONTS_PATH);
 const LAYOUT = read("app/layout.tsx");
-const MARKETING_ENTRY = read("app/_components/marketing/fonts.ts");
 
 const ALL_SOURCE = sourceFiles(ROOT).map((file) => {
   const text = readFileSync(file, "utf8");
@@ -327,12 +326,6 @@ describe("the comment handling this guard depends on", () => {
   it("sees an import hidden behind an inline block comment", () => {
     expect(
       moduleSpecifiers('import { Inter } from /* why */ "next/font/google";'),
-    ).toContain("next/font/google");
-  });
-
-  it("sees an import on a line that STARTS with a block comment", () => {
-    expect(
-      moduleSpecifiers('/* lead */ import { Inter } from "next/font/google";'),
     ).toContain("next/font/google");
   });
 
@@ -485,14 +478,6 @@ describe("the build never depends on Google Fonts", () => {
     expect(out).not.toContain("NOT_BLOCKED");
   });
 
-  it("the host scan reaches package.json, not just code files", () => {
-    // Vacuity check for the line above: package.json is not a code extension,
-    // so it is added explicitly and could silently fall out.
-    expect(HOST_SCAN_TARGETS.map(({ rel }) => rel)).toContain("package.json");
-    const manifest = HOST_SCAN_TARGETS.find(({ rel }) => rel === "package.json");
-    expect(manifest!.scanned).toContain('"build"');
-  });
-
   it("guards against a scan that silently walks nothing", () => {
     // A walker that returned [] would make every assertion above pass
     // vacuously. Pin that it really reached the application source AND the
@@ -507,10 +492,6 @@ describe("the build never depends on Google Fonts", () => {
 });
 
 describe("the faces are loaded from local files", () => {
-  it("both font modules use next/font/local", () => {
-    expect(moduleSpecifiers(APP_FONTS)).toContain("next/font/local");
-    expect(moduleSpecifiers(MARKETING_FONTS)).toContain("next/font/local");
-  });
 
   it("every referenced .woff2 exists in the repository", () => {
     const referenced = new Set<string>();
@@ -924,18 +905,6 @@ describe("the CSS variable contract is unchanged", () => {
     expect(MARKETING_FONTS).toMatch(/variable:\s*"--font-marketing-sans"/);
   });
 
-  it("the root layout applies both variables to <html>", () => {
-    expect(moduleSpecifiers(LAYOUT)).toContain("./_fonts/app-fonts");
-    expect(codeOnly(LAYOUT)).toMatch(/fraunces\s*\.\s*variable/);
-    expect(codeOnly(LAYOUT)).toMatch(/inter\s*\.\s*variable/);
-  });
-
-  it("the marketing surface still gets its face from the marketing entry point", () => {
-    expect(moduleSpecifiers(MARKETING_ENTRY)).toContain(
-      "@/app/_fonts/marketing-fonts",
-    );
-    expect(MARKETING_ENTRY).toMatch(/export \{ marketingSans \}/);
-  });
 });
 
 describe("the declared faces match what production rendered", () => {

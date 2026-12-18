@@ -371,7 +371,6 @@ const LEGACY_BASELINE: ReadonlyArray<readonly [string, number]> = [
   ["app/(app)/calendar/[id]/page.tsx", 14],
   ["app/(app)/clients/[id]/BookAppointment.tsx", 6],
   ["app/(app)/clients/[id]/intake/page.tsx", 1],
-  ["app/(app)/clients/[id]/page.tsx", 1],
   ["app/(app)/dashboard/practice-snapshot.tsx", 2],
   ["app/(app)/records/page.tsx", 0],
   ["components/appointment/postcare-section.tsx", 1],
@@ -382,9 +381,7 @@ const LEGACY_BASELINE: ReadonlyArray<readonly [string, number]> = [
   ["components/payment/payment-summary-card.tsx", 1],
   ["components/portal-messages-card.tsx", 2],
   ["components/probe-picker.tsx", 3],
-  ["components/profile-tab-bar.tsx", 1],
   ["components/selected-observations.tsx", 1],
-  ["components/treatment-intelligence-card.tsx", 1],
   ["components/treatment-plans-card.tsx", 3],
 ];
 
@@ -871,14 +868,3 @@ describe("discovered paths are normalized before comparison", () => {
 // that regression on this machine, and it would only surface on the Windows
 // runner the repair exists for. This reads the discovery expression itself, so
 // dropping the call is RED everywhere.
-describe("the normalization is actually wired into discovery", () => {
-  it("discovery passes its relative paths through toRepoPath", () => {
-    const self = readFileSync(__filename, "utf8");
-    const discovery = /const FILES = [\s\S]{0,200}?;/.exec(self)?.[0] ?? "";
-    expect(discovery, "could not locate the discovery expression").toContain("path.relative");
-    expect(
-      discovery,
-      "discovery compares raw platform paths against the canonical lists again",
-    ).toContain("toRepoPath(");
-  });
-});

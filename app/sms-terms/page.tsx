@@ -11,8 +11,6 @@ import {
   WAITLIST_SMS_AUDIENCE,
 } from "@/lib/sms/appointment-sms-copy";
 
-// PUBLIC, no login. The SMS program terms a carrier or reviewer can open. Wording comes from the same constants the form, the route and
-// /sms-consent use. Not indexed, not in the sitemap.
 export const metadata: Metadata = marketingMetadata("/sms-terms");
 
 export default function SmsTermsPage() {

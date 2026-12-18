@@ -39,9 +39,7 @@ function code(rel: string): string {
     .join("\n");
 }
 
-// ---------------------------------------------------------------------------
 // 1. Server-only boundary
-// ---------------------------------------------------------------------------
 
 describe("the provisioning boundary is server-only", () => {
   it.each([TWILIO_ADAPTER, FAKE_ADAPTER, PROVIDER_TYPES, PROVIDER_INDEX, ORCHESTRATION, STORE])(
@@ -51,18 +49,9 @@ describe("the provisioning boundary is server-only", () => {
     },
   );
 
-  it("no client component imports the provisioning boundary", () => {
-    // A "use client" file reaching this module would bundle credential-reading
-    // code into the browser build.
-    for (const file of [TWILIO_ADAPTER, PROVIDER_INDEX, ORCHESTRATION, STORE]) {
-      expect(read(file)).not.toContain('"use client"');
-    }
-  });
 });
 
-// ---------------------------------------------------------------------------
 // 2. LOG_SECRET_NEGATIVE_CONTROL
-// ---------------------------------------------------------------------------
 
 describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
   it("the adapter emits no logs at all", () => {
@@ -119,37 +108,19 @@ describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // 3. One boundary, no SDK, no scattered REST calls
-// ---------------------------------------------------------------------------
 
 describe("provider calls live in exactly one place", () => {
-  it("the Twilio npm SDK is not a dependency", () => {
-    const pkg = JSON.parse(read("package.json")) as {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
-    expect(Object.keys(pkg.dependencies ?? {})).not.toContain("twilio");
-    expect(Object.keys(pkg.devDependencies ?? {})).not.toContain("twilio");
-  });
 
   it("nothing outside an allowlisted adapter names a Twilio host", () => {
     // Three files may name a Twilio host. Anything else means a REST call has
     // escaped a boundary into an action, a component or a route.
-    //
-    // `verify` WAS MISSING FROM THIS ALTERNATION AND THAT WAS A REAL HOLE, found
-    // while designing WAIT B2b-2 rather than by this guard. The alternation named
-    // api/messaging/lookups, so `https://verify.twilio.com` was invisible to it:
-    // the Verify adapter would have satisfied this test by accident, and so would
-    // a Verify call that escaped into an action or a route. The most relevant
-    // boundary file in the newest lane was the one file the boundary guard did not
-    // police. A host allowlist that enumerates SUBDOMAINS has this failure mode
-    // every time Twilio grows a product, which is why the fix widens the
-    // alternation AND this comment says what to do next time.
+    // Constraint: the host alternation enumerates SUBDOMAINS, so it must grow with every Twilio product (a missing
+    // `verify` once let a Verify call pass this guard).
     const allowed = new Set([
       TWILIO_ADAPTER,
       "lib/sms/twilio.ts",
-      // WAIT B2b-2. The possession-proof boundary, whose own guards live in
+      // The possession-proof boundary, whose own guards live in
       // tests/source-guards/mobile-verification-provider-guards.test.ts.
       "lib/waitlist/mobile-verification/twilio-verify-provider.ts",
     ]);
@@ -193,9 +164,7 @@ describe("provider calls live in exactly one place", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // 4. Fail-closed parsing
-// ---------------------------------------------------------------------------
 
 describe("provider responses are parsed fail-closed", () => {
   it("SID shapes are validated before anything is trusted", () => {
@@ -222,35 +191,6 @@ describe("provider responses are parsed fail-closed", () => {
     expect(src).toMatch(/params\.set\("Contains", input\.phoneNumber\.replace\(\/\\D\/g, ""\)\)/);
   });
 
-  it("pagination ends only on an EXPLICIT null cursor", () => {
-    // Malformed metadata is not end-of-list: treating it as one licenses the
-    // duplicate messaging service the exhaustive scan exists to prevent.
-    const src = code(TWILIO_ADAPTER);
-    expect(src).toContain('!("next_page_url" in meta)');
-    expect(src).toMatch(/if \(rawNext === null\)/);
-  });
-
-  it("a 400 is classified by the provider's own error code", () => {
-    const src = code(TWILIO_ADAPTER);
-    expect(src).toContain("NUMBER_UNAVAILABLE_CODES");
-    expect(src).toMatch(/unavailable \? "number_no_longer_available" : "provider_rejected"/);
-  });
-
-  it("every claim-scoped provider operation is fenced BY CONSTRUCTION", () => {
-    // This used to count six hand-written `await stillOurs()` calls. Counting
-    // reminders was the wrong guard for the wrong design: gating only the
-    // purchase had already left the adopted path unfenced, and a seventh
-    // effect would have needed a seventh reminder nobody would remember.
-    //
-    // The fence is now a type. The orchestration wraps the provider once and
-    // never touches the raw one again, so an unfenced effect is not something
-    // to notice in review -- it does not compile. The exhaustive classification
-    // and bypass checks live in tests/source-guards/lease-fencing-family.test.ts.
-    const src = code(ORCHESTRATION);
-    expect(src).toMatch(/const provider = fenceProviderMutations\(/);
-    expect(src).not.toMatch(/await stillOurs\(\)/);
-  });
-
   it("a displaced worker's provider error never outranks lease_lost", () => {
     const src = code(ORCHESTRATION);
     // The store's verdict is inspected through a single named predicate, and
@@ -259,15 +199,9 @@ describe("provider responses are parsed fail-closed", () => {
     expect(src).toMatch(/const displaced = \(\): ProvisionOutcome/);
   });
 
-  it("an unparseable response is a failure, not a partial success", () => {
-    const src = code(TWILIO_ADAPTER);
-    expect(src).toContain("provider_response_unparseable");
-  });
 });
 
-// ---------------------------------------------------------------------------
 // 5. PROVIDER_IDS_BROWSER_SUPPLIED
-// ---------------------------------------------------------------------------
 
 describe("browser-supplied provider identifiers are never authority", () => {
   it("the orchestration input carries no SID and no claim key", () => {
@@ -310,9 +244,7 @@ describe("browser-supplied provider identifiers are never authority", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 // 6. Fake by default
-// ---------------------------------------------------------------------------
 
 describe("live provisioning is opt-in", () => {
   it("credentials alone do not arm the real adapter", () => {

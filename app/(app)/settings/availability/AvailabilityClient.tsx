@@ -38,8 +38,6 @@ const DAY_NAMES_LONG = [
   "Saturday",
 ] as const;
 
-// Visible grid window. Locks 6am-10pm; out-of-window hours still save but
-// won't render as a block, which is fine for v1.
 const GRID_START_MIN = 6 * 60;
 const GRID_END_MIN = 22 * 60;
 const HOUR_HEIGHT_PX = 32;
@@ -131,7 +129,6 @@ function formatTimeLabel(t: string): string {
 }
 
 function formatOverrideDate(iso: string): string {
-  // iso = "YYYY-MM-DD"
   const d = new Date(`${iso}T12:00:00Z`);
   return new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC",
@@ -182,10 +179,6 @@ export type DayState = {
   close_time: string;
 };
 
-// The weekly grid's state as loaded from studio_availability_defaults. The
-// database returns HH:MM:SS; the editor works in HH:MM, the same shape the
-// time input emits and upsertDayDefaultAction's TIME_RE accepts, so a
-// save-then-reload round trip is the identity on an unedited day.
 export function daysFromDefaults(
   defaults: ReadonlyArray<
     Pick<StudioAvailabilityDefault, "day_of_week" | "is_open" | "open_time" | "close_time">
@@ -203,7 +196,6 @@ export function daysFromDefaults(
   return map;
 }
 
-// The FormData one day's Save sends to upsertDayDefaultAction.
 export function dayDefaultFormData(dow: number, draft: DayState): FormData {
   const fd = new FormData();
   fd.set("day_of_week", String(dow));
@@ -242,16 +234,10 @@ export function AvailabilityClient({
     (typeof PRESETS)[number] | null
   >(null);
   const [presetPending, startPresetTransition] = useTransition();
-  // The preset whose save is in flight. The confirmation panel can show a
-  // DIFFERENT preset meanwhile (AVAIL-PRESET-01), so "Applying…" must follow
-  // this, not the panel.
   const [applyingPreset, setApplyingPreset] = useState<
     (typeof PRESETS)[number] | null
   >(null);
 
-  // An open day editor whose draft differs from the draft it OPENED with is
-  // unsaved work. (Compared with the saved day it would read dirty the moment a
-  // closed day opened with its Open default, before any edit.)
   const [openedDraft, setOpenedDraft] = useState<{ is_open: boolean; open_time: string; close_time: string } | null>(null);
   useUnsavedChangesGuard(
     "availability-day",
@@ -265,7 +251,6 @@ export function AvailabilityClient({
             draft.close_time !== openedDraft.close_time))),
   );
 
-  // Keep local map in sync if server props change after a revalidation.
   useEffect(() => {
     setDays(initialDays);
   }, [initialDays]);
@@ -275,8 +260,6 @@ export function AvailabilityClient({
     setEditingDow(dow);
     setError(null);
     setSavedFor(null);
-    // Click a closed day to default into "Open" mode with sensible hours;
-    // the user can still toggle Open off and save to keep it closed.
     const opened = {
       is_open: true,
       open_time: current?.open_time || DEFAULT_OPEN,
@@ -312,10 +295,9 @@ export function AvailabilityClient({
     try {
       const result = await upsertDayDefaultAction(dayDefaultFormData(editingDow, draft));
       if (!result.ok) {
-        setError(result.error); // the editor stays open with the typed times
+        setError(result.error);
         return;
       }
-      // Update local map so the grid refreshes instantly.
       setDays((m) => {
         const next = new Map(m);
         next.set(editingDow, {
@@ -376,7 +358,7 @@ export function AvailabilityClient({
         }
         const result = await saveWeeklyDefaultsAction(fd);
         if (!result.ok) {
-          setError(result.error); // the week on screen is unchanged
+          setError(result.error);
           setPendingPreset((cur) => settlePendingPreset(cur, preset));
           return;
         }
@@ -389,8 +371,6 @@ export function AvailabilityClient({
           });
         }
         setDays(next);
-        // Clear the panel only if it is still THIS preset's: one the owner
-        // picked while this save was finishing must survive it.
         setPendingPreset((cur) => settlePendingPreset(cur, preset));
       } catch (e) {
         setError(actionFailureMessage(e, "Could not apply this preset. Check your connection and try again."));
@@ -834,13 +814,6 @@ export function DayEditor({
   );
 }
 
-// HON-62: a native time input, not a custom picker. The previous picker was a
-// button that opened a 15-minute list clamped to the 6am-10pm grid window: it
-// could not be typed into, opened scrolled to 6:00 AM inside a 256px nested
-// scroller, and could not show or choose a saved time outside the window.
-// The native control is typeable with the keyboard, uses the OS wheel picker
-// on touch devices, and carries any HH:MM the server accepts. No `step`, so
-// an existing off-grid time (09:07) stays valid rather than flagged.
 function TimeField({
   value,
   onChange,
@@ -861,18 +834,12 @@ function TimeField({
   );
 }
 
-// "Special hours" reads more clearly than "Overrides" for a
-// practitioner who is not a SaaS power user. Internal field names
-// (effective_date, upsertOverrideAction, etc.) are unchanged.
-// HON-124 item 19: Remove for one availability row. The server action RETURNS its failure, so it is shown here, in place, instead of
-// being thrown into a page-level error. PendingButton reads the form's pending state (a function action keeps useFormStatus working).
 function RemoveRowForm({ action, id }: { action: (fd: FormData) => Promise<ActionResult>; id: string }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const submitting = useRef(false); // a ref guards a fast second press; `pending` state only updates after a render
+  const submitting = useRef(false);
   return (
     <form
-      // The server action stays attached directly (the post still reaches it before hydration or without JS); with JS the handler prevents that post and reads the result.
       action={action as unknown as (fd: FormData) => Promise<void>}
       onSubmit={async (event) => {
         event.preventDefault();
@@ -1012,7 +979,7 @@ function AddOverrideForm({ onDone }: { onDone: () => void }) {
       try {
         const result = await upsertOverrideAction(fd);
         if (!result.ok) {
-          setError(result.error); // the form keeps what was typed
+          setError(result.error);
           return;
         }
         onDone();
@@ -1101,9 +1068,6 @@ function AddOverrideForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-// "Blocked time" reads more clearly than "Blockouts" for the same
-// reason as Special hours above. Internal field names and actions are
-// unchanged.
 function BlockoutsSection({ blockouts }: { blockouts: StudioBlockout[] }) {
   const [adding, setAdding] = useState(false);
 

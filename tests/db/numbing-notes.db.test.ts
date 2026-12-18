@@ -7,21 +7,13 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
-// Migration 0156 — conditional numbing notes, proven on the REAL migrated local
-// database. The column is additive/nullable; the two atomic RPCs carry it; OLD
-// app payloads that omit the key resolve it to NULL (DB-first safe). App-level
-// "only when status = used" normalization is unit-tested separately.
-
 let a: SeededStudio;
-
 beforeAll(async () => {
   a = await seedStudio("numbing");
 });
 afterAll(async () => {
   await closePool();
 });
-
 async function rpcCreate(
   studio: SeededStudio,
   sessionId: string,
@@ -35,7 +27,6 @@ async function rpcCreate(
     return r.rows[0].id as string;
   });
 }
-
 describe("numbing_notes column (additive, nullable)", () => {
   it("exists as nullable text with no default", async () => {
     const r = await adminQuery(
@@ -48,7 +39,6 @@ describe("numbing_notes column (additive, nullable)", () => {
     });
   });
 });
-
 describe("the atomic RPCs carry numbing_notes", () => {
   it("create_session_block_with_areas stores numbing_status + numbing_notes together", async () => {
     const { sessionId } = await seedSession(a);
@@ -65,7 +55,6 @@ describe("the atomic RPCs carry numbing_notes", () => {
       numbing_notes: "EMLA cream, 20 min",
     });
   });
-
   it("update_session_block_with_areas replaces numbing_notes", async () => {
     const { sessionId } = await seedSession(a);
     const id = await rpcCreate(a, sessionId, {
@@ -85,7 +74,6 @@ describe("the atomic RPCs carry numbing_notes", () => {
     expect(r.rows[0].numbing_notes).toBe("second note");
   });
 });
-
 describe("OLD-app payload compatibility (DB-first safe)", () => {
   it("create RPC omitting numbing_notes → NULL (no fabrication)", async () => {
     const { sessionId } = await seedSession(a);
@@ -96,10 +84,9 @@ describe("OLD-app payload compatibility (DB-first safe)", () => {
       "select numbing_status, numbing_notes from public.session_blocks where id=$1",
       [id],
     );
-    expect(r.rows[0].numbing_status).toBe("used"); // existing behaviour intact
-    expect(r.rows[0].numbing_notes).toBeNull(); // no note fabricated
+    expect(r.rows[0].numbing_status).toBe("used");
+    expect(r.rows[0].numbing_notes).toBeNull();
   });
-
   it("update RPC omitting numbing_notes → NULL (old app clears to NULL, never invents)", async () => {
     const { sessionId } = await seedSession(a);
     const id = await rpcCreate(a, sessionId, { numbing_status: "used", numbing_notes: "will be cleared" });
@@ -116,12 +103,10 @@ describe("OLD-app payload compatibility (DB-first safe)", () => {
     expect(r.rows[0].numbing_notes).toBeNull();
   });
 });
-
 describe("authorization + studio scoping unchanged", () => {
   it("a NON-member cannot create a block via the RPC (is_studio_member gate holds)", async () => {
     const b = await seedStudio("numbing-other");
     const { sessionId } = await seedSession(a);
-    // Studio B's user attempts to write into studio A's session → rejected.
     await expect(
       asUser(b.userId, (q) =>
         q(

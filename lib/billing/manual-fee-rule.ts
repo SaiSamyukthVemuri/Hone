@@ -1,7 +1,6 @@
 import { MANUAL_FEE_AMOUNT_CEILING_CENTS } from "./manual-fee-types";
 import { parsePercentTextToBp } from "./manual-fee-percent";
 
-/** The exact saved rule the owner saw, including its independent on/off switch. */
 export type ManualFeeRule = {
   enabled: boolean;
   mode: "fixed" | "percent";
@@ -9,7 +8,6 @@ export type ManualFeeRule = {
   percentBp: number | null;
 };
 
-/** Parse decimal text with integer arithmetic; blank clears an OFF rule. */
 export function parseManualFeeRuleValue(mode: "fixed" | "percent", raw: string):
   { ok: true; value: number | null } | { ok: false; error: string } {
   const text = raw.trim();

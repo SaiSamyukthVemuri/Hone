@@ -13,32 +13,6 @@ export type AddEntryFormAction = (
   formData: FormData,
 ) => Promise<WaitlistProfileActionResult>;
 
-// ===========================================================================
-// WAIT-04A — the two ways a person reaches the queue other than the form
-// ===========================================================================
-//
-// TWO COMMANDS, TWO TABS, ONE PANEL — and they are separated because the CLAIM
-// each makes about queue position is different, not because the fields differ:
-//
-//   ADD SOMEONE     -> `create_practitioner_waitlist_entry`. They joined TODAY.
-//                      The command owns `joined_at` and this form cannot supply
-//                      one. Someone the studio adds now goes to the back, which
-//                      is the honest position for a person who asked now.
-//
-//   FROM MY RECORDS -> `import_legacy_waitlist_entry`. They joined BEFORE Hone.
-//                      The date is supplied, the row takes its true place ahead
-//                      of later joiners, and `joined_at_provenance` records that
-//                      a human asserted it rather than the form observing it.
-//
-// SEPARATING THEM IS THE SAFEGUARD. A single form with an optional date would
-// make queue-position forgery a matter of typing in a field — 0193's own
-// comment names that outcome — and would let a mis-set date quietly place a
-// brand-new enquiry ahead of people who have genuinely been waiting.
-//
-// "I DON'T HAVE A DATE" IS A FIRST-CLASS ANSWER, not a blank field. It writes
-// `unknown`, and the queue then refuses to render that row as a wait at all.
-// An operator who has no date must be able to say so without inventing one.
-
 type Tab = "add" | "import";
 
 export function AddToWaitlistPanel({
@@ -52,7 +26,6 @@ export function AddToWaitlistPanel({
   importAction: AddEntryFormAction;
   initialAddState?: WaitlistProfileActionResult | null;
   initialImportState?: WaitlistProfileActionResult | null;
-  /** A real prop, not a test hook: a deep link may open the panel on either tab. */
   initialTab?: Tab;
 }) {
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -141,9 +114,6 @@ export function AddToWaitlistPanel({
           <NameEmailPhone idPrefix={`${ids}-import`} />
           <fieldset className="flex flex-col gap-2">
             <legend className="text-xs text-neutral-500">When did they join?</legend>
-            {/* NEITHER OPTION IS PRE-SELECTED. The choice decides where this
-                person lands relative to everyone already waiting, so it is the
-                one field on this form that must be answered deliberately. */}
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="radio"

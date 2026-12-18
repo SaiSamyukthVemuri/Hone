@@ -24,8 +24,6 @@ import { receptionistsOverLimit } from "@/lib/team-seats/rank";
 
 type ReceptionistRow = { id: string; display_name: string; email: string | null; active: boolean; created_at: string };
 
-// Read under the OWNER's own session: the 0216 policy lets an owner read their studio's receptionist rows, and nobody else's.
-// The legal identity of a client is not on this row or this page.
 async function getReceptionists(studioId: string): Promise<ReceptionistRow[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -87,12 +85,10 @@ export default async function TeamSettingsPage({ searchParams }: { searchParams:
   ]);
 
   const showReviewLink = await shouldShowReviewLink(studio.id);
-  // Null when it cannot be read: the page then offers nothing new for the front desk (the database still decides every write).
   const seats = await readFrontDeskSummary(studio.id, practitioner.id);
 
   return (
     <div className="flex flex-col gap-12">
-      {/* HON-124 item 14: outside every row, so a result announced after a row unmounts is still heard. */}
       <p id="team-live" role="status" aria-live="polite" className="sr-only" />
       <CurrentPractitioners
         practitioners={practitioners}
@@ -126,7 +122,6 @@ export default async function TeamSettingsPage({ searchParams }: { searchParams:
 function FrontDesk({ receptionists, seats, notice }: { receptionists: ReceptionistRow[]; seats: FrontDeskSummary | null; notice: string | null }) {
   const active = receptionists.filter((r) => r.active).length;
   const over = seats && seats.switchOn ? receptionistsOverLimit(receptionists, seats.seatLimit) : new Set<string>();
-  // Reactivating needs the switch on and a free seat; the database decides, this only avoids offering a button that must refuse.
   const canActivate = !!seats && seats.switchOn && seats.seatsAvailable >= 1;
   return (
     <section className="flex flex-col gap-4">
@@ -234,9 +229,6 @@ function CurrentPractitioners({
             <span className="text-neutral-500"> to check who is recorded on open appointments.</span>
           </p>
         )}
-        {/* Sam, DQ-7: a quiet PERMANENT entry, always shown here, whether or not the reminder above is (the reminder appears in addition when
-            something needs review). It sits after the owner-only guard of this page (non-owners are stopped before anything renders) and opens a
-            page that keeps its own owner guard; it grants nothing. */}
         <p className="mt-2 text-xs text-neutral-500">
           <Link
             href="/calendar/check-practitioner"

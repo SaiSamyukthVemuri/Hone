@@ -1,28 +1,5 @@
 "use client";
 
-// APPOINTMENT BOUNDARY B4, owner-only outcome repair surface.
-//
-// Before B4 a terminal outcome was final from the UI's point of view:
-// AppointmentLifecycleActions tells the practitioner "cannot be undone from
-// this screen" and meant it, because no reverse edge existed anywhere in the
-// product. Migration 0173 adds the governed reverse edge; this is its surface.
-//
-// TWO RULES THIS COMPONENT FOLLOWS
-//
-//  1. It never presents a control that is guaranteed to fail. The page resolves
-//     repair eligibility SERVER-SIDE (loadAppointmentRepairStateAction, which
-//     calls the same 0173 helper the command uses) and passes the verdict in.
-//     When a repair is blocked the component EXPLAINS why: a linked treatment
-//     record, a processed payment, aftercare already emailed: instead of
-//     rendering a button that would bounce off the command.
-//  2. The wording is practitioner wording, not developer wording. Nothing here
-//     says "revert", "sentinel", "DML" or "audit row". It says what happened
-//     and what will happen.
-//
-// Authority still lives in SQL. This component is owner-gated for DISPLAY only;
-// revert_appointment_outcome re-derives the actor's role from the database and
-// refuses a non-owner regardless of what the browser renders or sends.
-
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { revertAppointmentOutcomeAction } from "./appointment-repair-actions";
@@ -56,9 +33,6 @@ export function AppointmentOutcomeRepair({
   const [pending, startTransition] = useTransition();
 
   const currentLabel = STATUS_LABEL[status];
-  // Mirrors the SQL floor so the button is inert until the reason is usable.
-  // The command re-checks after its own btrim; this only avoids a pointless
-  // round-trip.
   const reasonReady = reason.trim().length >= MIN_REPAIR_REASON_LENGTH;
 
   function submit(e: React.FormEvent) {
@@ -88,9 +62,6 @@ export function AppointmentOutcomeRepair({
       <p className="text-neutral-700 dark:text-neutral-300">{currentLabel}</p>
 
       {!repairState.repairable ? (
-        // Blocked: explain, do not offer. This is the branch that keeps the
-        // surface honest when a payment, a treatment record or an aftercare
-        // email has already made the outcome load-bearing.
         <p className="text-xs text-neutral-500">{repairState.reason}</p>
       ) : !open ? (
         <div>

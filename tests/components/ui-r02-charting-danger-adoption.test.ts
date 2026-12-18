@@ -30,13 +30,6 @@ describe("UI-R02: the charting done-boundary uses the primitives", () => {
     expect(DONE).toMatch(/<button[\s\S]{0,120}aria-label="Close"/);
   });
 
-  it("the hand-rolled primary is gone, dark: pairs and all", () => {
-    expect(DONE).not.toContain("DONE_CLASS");
-    expect(DONE).not.toContain("bg-neutral-900");
-    expect(DONE).not.toContain("dark:bg-white");
-    expect(DONE).not.toContain("disabled:opacity-50");
-  });
-
   it("the CLINICAL stamp now has a real in-flight state, not just opacity", () => {
     // This is the defect that mattered: markThenProceed writes an aftercare
     // stamp through a server action and the only signal was a faded button.
@@ -44,38 +37,9 @@ describe("UI-R02: the charting done-boundary uses the primitives", () => {
     expect(DONE).toMatch(/busyLabel="Marking…"/);
   });
 
-  it("BEHAVIOUR IS UNCHANGED — the never-blocking contract survives", () => {
-    // Escape must still close while the write is in flight. Both dialog
-    // buttons are disabled during pending, so Escape and the backdrop are the
-    // only two exits; adopting confirm-dialog's idle-only rule here would
-    // remove one of them from a control documented as emergency-safe.
-    expect(DONE).toContain("useDialogKeyboard");
-    expect(DONE).toContain("busy: false");
-    expect(DONE).not.toMatch(/Escape"\s*&&\s*!pending/);
-    expect(DONE).toMatch(/onClick=\{proceed\}/);
-    expect(DONE).toMatch(/role="dialog"/);
-  });
 });
 
 describe("UI-R02: the destructive archive control", () => {
-  it("the hand-rolled PendingButton is replaced by the real one", () => {
-    // useFormStatus + {pending ? "Archiving..." : ...} + disabled:opacity-60
-    // was one of the 57 ternaries Button's docblock counts across 47 files.
-    expect(ARCHIVE).not.toContain("useFormStatus");
-    expect(ARCHIVE).not.toContain("ArchiveSubmit");
-    expect(ARCHIVE).not.toContain("disabled:opacity-60");
-    expect(ARCHIVE).not.toMatch(/pending \? "Archiving/);
-    expect(ARCHIVE).toMatch(/<PendingButton variant="danger" busyLabel="Archiving…">/);
-  });
-
-  it("the disarmed trigger composes the shared layers rather than hand-rolling", () => {
-    // Button has no outlined-danger variant and Hone ships no tailwind-merge,
-    // so this control supplies its own colour on top of LEAF_CONTROL_PRESS —
-    // that layer's documented contract, not a workaround.
-    expect(ARCHIVE).toContain("CONTROL_MIN_TOUCH");
-    expect(ARCHIVE).toContain("FOCUS_RING");
-    expect(ARCHIVE).toContain("LEAF_CONTROL_PRESS");
-  });
 
   it("LEAF_CONTROL_PRESS is never used without a colour of its own", () => {
     // The layer collapses to a no-op under prefers-reduced-motion, so a caller

@@ -1,23 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// HON-44 / Sam decision 12: money is OWNER-ONLY. hon-44-owner-only-actions.test.ts
-// proves the charge, receipt, settlement-record, quote, session-price and client-
-// price actions. This file covers the money-adjacent actions that file does not:
-//
-//   * settlement waive and supersede (record is covered there);
-//   * Stripe Connect: start onboarding, refresh status, open the dashboard;
-//   * services (the price list): create, update, move, toggle active.
-//
-// Same method: run each action for real against a RECORDING stub for every
-// database and Stripe entry point. A practitioner or receptionist-shaped role is
-// refused with ZERO access of any kind, so a gate placed after a read fails here;
-// the owner reaches the first access (positive control). The role is flipped per
-// test and the action derives it from the authenticated practitioner alone.
-// Synthetic data only. Current schema; the payment_charge_attempts read held on
-// 0254 is not touched by anything here.
-
 const state = vi.hoisted(() => ({ role: "practitioner" as string, touched: [] as string[] }));
-
 function recorder(label: string): unknown {
   const target = function () {};
   const proxy: unknown = new Proxy(target, {
@@ -33,7 +15,6 @@ function recorder(label: string): unknown {
   });
   return proxy;
 }
-
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
     practitioner: { id: "prac-2", role: state.role, active: true },
@@ -80,7 +61,6 @@ vi.mock("next/navigation", () => ({
     throw new Error("redirect");
   },
 }));
-
 import {
   waiveAppointmentFeeAction,
   supersedeAppointmentSettlementAction,
@@ -96,21 +76,17 @@ import {
   moveServiceAction,
   toggleServiceActiveAction,
 } from "@/app/(app)/settings/services/actions";
-
 const ID_A = "00000000-0000-4000-8000-00000000000a";
 const ID_B = "00000000-0000-4000-8000-00000000000b";
-
 function form(fields: Record<string, string>): FormData {
   const f = new FormData();
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
 }
-
 beforeEach(() => {
   state.role = "practitioner";
   state.touched = [];
 });
-
 async function settled(run: () => Promise<unknown>): Promise<{ value?: unknown; error?: string }> {
   try {
     return { value: await run() };
@@ -118,15 +94,12 @@ async function settled(run: () => Promise<unknown>): Promise<{ value?: unknown; 
     return { error: error instanceof Error ? error.message : String(error) };
   }
 }
-
-// A refusal is either a thrown owner-only error or a returned ok:false.
 const OWNER_ERROR = /Only (the )?studio owners?\b/i;
 function refusedAtGate(o: { value?: unknown; error?: string }): boolean {
   if (o.error !== undefined) return OWNER_ERROR.test(o.error);
   const v = o.value as { ok?: unknown; code?: unknown } | undefined;
   return !!v && v.ok === false;
 }
-
 const CASES: Array<{ name: string; run: () => Promise<unknown> }> = [
   { name: "waiveAppointmentFeeAction", run: () => waiveAppointmentFeeAction(form({ appointment_id: ID_A, amount_cents: "100", note: "Synthetic" })) },
   { name: "supersedeAppointmentSettlementAction", run: () => supersedeAppointmentSettlementAction(form({ settlement_id: ID_B, appointment_id: ID_A, method: "paid_cash", amount_cents: "100", reason: "Synthetic correction" })) },
@@ -138,7 +111,6 @@ const CASES: Array<{ name: string; run: () => Promise<unknown> }> = [
   { name: "moveServiceAction", run: () => moveServiceAction({ id: ID_B, move: "up" as never, expectedPosition: 1 }) },
   { name: "toggleServiceActiveAction", run: () => toggleServiceActiveAction(form({ id: ID_B, active: "false" })) },
 ];
-
 describe("a non-owner is refused at the gate, with zero database or Stripe access", () => {
   for (const role of ["practitioner", "receptionist", "admin", ""]) {
     it.each(CASES)(`$name (role ${JSON.stringify(role)})`, async ({ run }) => {
@@ -148,7 +120,6 @@ describe("a non-owner is refused at the gate, with zero database or Stripe acces
       expect(state.touched, "no database client or Stripe call may be reached for a non-owner").toEqual([]);
     });
   }
-
   it("a forged owner claim in the form changes nothing: the role is never read from the request", async () => {
     state.role = "practitioner";
     const outcome = await settled(() =>
@@ -158,7 +129,6 @@ describe("a non-owner is refused at the gate, with zero database or Stripe acces
     expect(state.touched).toEqual([]);
   });
 });
-
 describe("positive control: the owner passes the gate and reaches the database or Stripe", () => {
   it.each(CASES)("$name", async ({ run }) => {
     state.role = "owner";

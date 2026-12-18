@@ -1,19 +1,5 @@
 import { ImageResponse } from "next/og";
 
-// Static-ish OG/social card generated with the built-in next/og ImageResponse
-// (Next 15; no new dependency). Outputs a 1200x630 PNG. Next auto-wires this
-// as og:image AND twitter:image site-wide via the file convention, so no
-// metadata edits are needed in layout.tsx. No client data; branded copy only.
-// PR #244: the card leads with the public category phrase (treatment memory
-// for electrologists) instead of the old "practice software" framing.
-//
-// MKT-03 REVISION 3 (the anti-slop pass) put the card in the site's own
-// palette and words. It drew a tracked, all-caps label in grey on near-white,
-// a slogan the site no longer uses, and a middle-dot list of features. Now it
-// is the marketing surface's paper, ink and green, the category in sentence
-// case, and the homepage's own headline. The colours are the `@theme` values
-// in app/globals.css, written out because an edge ImageResponse cannot read
-// CSS variables.
 const PAPER = "#f7f4ee";
 const INK = "#17211f";
 const MUTED = "#556661";

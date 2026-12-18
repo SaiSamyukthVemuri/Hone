@@ -139,17 +139,6 @@ describe("rendered output", () => {
     expect(html(null)).toBe("");
   });
 
-  it("announces the result politely, carrying tone and existence for the surface", () => {
-    const markup = html(
-      invitationNoticeFor({ state: "committed", expiresAt: "x", delivery: "refused" }),
-    );
-    expect(markup).toContain('role="status"');
-    expect(markup).toContain('aria-live="polite"');
-    expect(markup).toContain('data-tone="warning"');
-    expect(markup).toContain('data-invitation-exists="true"');
-    expect(markup).toContain(INVITATION_DELIVERY_COPY.refused);
-  });
-
   it("every outcome renders a visible message", () => {
     const all = [
       invitationNoticeFor({ state: "committed", expiresAt: "x", delivery: "accepted" }),

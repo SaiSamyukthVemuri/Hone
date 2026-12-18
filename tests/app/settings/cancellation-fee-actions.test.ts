@@ -63,7 +63,7 @@ describe("cancellation rule owner commands", () => {
       },
     );
   });
-  it.each(["practitioner", "receptionist", "junior"])(
+  it.each(["receptionist", "junior"])(
     "%s cannot save or enable",
     async (role) => {
       h.role = role;

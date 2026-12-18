@@ -1,15 +1,6 @@
 import Link from "next/link";
 import type { SetupCardState } from "@/lib/dashboard/setup-card-model";
 
-// The two owner setup states the booking-setup checklist does not cover.
-// Presentational and read-only: links only, no write.
-//
-//   paused_by_owner  New-client booking is off or waitlist-only BY THE OWNER'S
-//                    CHOICE. Stated as a fact with a link to change it; never as
-//                    a to-do, and never with "complete your setup" wording.
-//   finish_launch    Booking is ready; the launch checklist (emails, aftercare
-//                    text, policies) still has items.
-
 const CARD =
   "flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 px-4 py-3 dark:border-neutral-800";
 const LINK =

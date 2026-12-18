@@ -81,7 +81,7 @@ export default defineConfig({
           // HON-8: MultiPlex on a brand-new area versus a saved area, on an emulated iPad in WebKit (the engine behind iPad Safari; NOT real Safari). Non-required.
           {
             name: "webkit-ipad-multiplex",
-            testMatch: /multiplex-(new|copied)-area-ipad\.spec\.ts$/,
+            testMatch: /(multiplex-(new|copied)-area-ipad|machine-switches-senior-ipad)\.spec\.ts$/,
             use: { ...devices["iPad (gen 7)"], bypassCSP: true },
           },
           // Front Desk hour-cell taps on an emulated iPhone and iPad in WebKit (the engine behind iPhone/iPad Safari; NOT real Safari, NOT a real

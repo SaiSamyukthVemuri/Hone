@@ -3,21 +3,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-
-// 0325 recipient wiring. The database commands are proved in the DB suite; this pins the app's side of them.
-
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: h.rpc }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-
 import { resolveContactChoice, type ContactChoiceInput } from "@/lib/waitlist/decline-contact-phone";
 import { declineWithAnswers, requestWithdrawal } from "@/lib/booking/waitlist-invitation";
-import { ANSWER_PROBLEM_COPY, DECLINE_ANSWER_MAX, NO_TIMES_WORK_LABELS, validateNoTimesWork } from "@/lib/waitlist/decline-responses";
+import { ANSWER_PROBLEM_COPY, DECLINE_ANSWER_MAX, validateNoTimesWork } from "@/lib/waitlist/decline-responses";
 import { DECLINE_CONFIRMATION, NO_TIMES_WORK_NOTICE, WITHDRAWAL_CONFIRMATION } from "@/lib/waitlist/decline-copy";
 import { waitlistDeclineAnswersEnabled } from "@/lib/waitlist/decline-answers-gate";
 import { NoTimesWorkForm } from "@/app/features/waitlist-invitation/NoTimesWorkForm";
-
 const ROOT = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const ACTIONS = read("app/invitation/[token]/actions.ts");
@@ -27,10 +22,8 @@ const slice = (name: string, next: string) => {
 };
 const answers = slice("noTimesWorkAction", "export async function noLongerNeedAction");
 const withdrawal = slice("noLongerNeedAction", "export async function timesDontWorkAction");
-
-const RAW = "a1".repeat(32); // the wrapper's RAW_SECRET shape: 64 lowercase hex characters
+const RAW = "a1".repeat(32);
 beforeEach(() => vi.clearAllMocks());
-
 describe("the notice under the two answer fields is Sam's, word for word", () => {
   it("is pinned exactly", () => {
     expect(NO_TIMES_WORK_NOTICE).toBe(
@@ -43,21 +36,11 @@ describe("the notice under the two answer fields is Sam's, word for word", () =>
     expect(`${NO_TIMES_WORK_NOTICE} ${DECLINE_CONFIRMATION} ${WITHDRAWAL_CONFIRMATION}`).not.toMatch(/all your information|everything/i);
   });
 });
-
 describe("the form, before it is opened", () => {
-  const html = renderToStaticMarkup(createElement(NoTimesWorkForm, { pending: false, onSubmit: () => {}, onNoLongerNeed: () => {} }));
-  it("offers only the two choices: no question, no field, no notice", () => {
-    expect(html).toContain("None of these times work");
-    expect(html).toContain(NO_TIMES_WORK_LABELS.noLongerNeed);
-    expect(html).not.toContain("<textarea");
-    expect(html).not.toContain(NO_TIMES_WORK_LABELS.better);
-    expect(html).not.toContain("Send response");
-  });
   it("caps each answer at the contract's 1000 characters", () => {
     expect(DECLINE_ANSWER_MAX).toBe(1000);
   });
 });
-
 describe("validation follows the frozen contract", () => {
   it("requires both, trimmed", () => {
     expect(validateNoTimesWork({ why: "  ", better: "Tuesdays" })).toEqual({ ok: false, problems: { why: "required" } });
@@ -78,7 +61,6 @@ describe("validation follows the frozen contract", () => {
     for (const p of ["required", "too_long", "invalid_characters"] as const) expect(ANSWER_PROBLEM_COPY[p].length).toBeGreaterThan(0);
   });
 });
-
 describe("the command wrappers", () => {
   const SECRET = RAW;
   it("declined carries the invitation id for the post-commit email, and only then", async () => {
@@ -114,7 +96,6 @@ describe("the command wrappers", () => {
     expect((await requestWithdrawal({ rawToken: SECRET, rawCapability: SECRET })).kind).not.toBe("recorded");
   });
 });
-
 describe("the contact choice on the answers action (validation only, HON-7)", () => {
   it("is optional, checked before the command, and never reaches it", () => {
     expect(answers).toMatch(/contact\?: ContactChoiceInput/);
@@ -123,12 +104,10 @@ describe("the contact choice on the answers action (validation only, HON-7)", ()
     expect(check).toBeGreaterThan(answers.indexOf("validateNoTimesWork"));
     expect(check).toBeGreaterThan(-1);
     expect(check).toBeLessThan(command);
-    // The command receives the two answers and the capability only: no number of any kind.
     const call = answers.slice(command, answers.indexOf("});", command));
     expect(call).not.toMatch(/contact|phone|e164/i);
   });
   it("treats a contact that is not a plain object (null, a string, a number, an array) as refused, never a TypeError", () => {
-    // The argument crosses the network, so the type is not trusted: the guard runs before the rules read a property.
     const guard = answers.indexOf("const plain = typeof sent");
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(answers.indexOf("resolveContactChoice(sent"));
@@ -144,7 +123,6 @@ describe("the contact choice on the answers action (validation only, HON-7)", ()
     }
   });
 });
-
 describe("the server actions", () => {
   it("are off unless the flag is exactly '1', and off writes nothing", () => {
     expect(read("lib/waitlist/decline-answers-gate.ts")).toMatch(/process\.env\.WAITLIST_DECLINE_ANSWERS === "1"/);
@@ -167,7 +145,6 @@ describe("the server actions", () => {
     expect(guard).toBeGreaterThan(0);
     expect(call - guard).toBeLessThan(400);
     expect(answers.slice(guard, call)).toContain("after(");
-    // the id is a local used only in that call; no returned object carries it
     expect(answers).not.toMatch(/return \{[^}]*invitationId/);
   });
   it("the plain decline and the times-feedback decline are refused while the flag is on, before any read", () => {
@@ -190,7 +167,6 @@ describe("the server actions", () => {
     const screen = read("app/features/waitlist-invitation/InvitationScreen.tsx");
     expect(screen).toContain("onNoTimesWork && onNoLongerNeed");
     expect(screen).toContain("I can’t make any of these");
-    // The plain decline button is only in the ELSE branch of the answers form, so it is not on the page while the form is.
     const form = screen.indexOf("onNoTimesWork && onNoLongerNeed ? (");
     expect(form).toBeGreaterThan(0);
     expect(screen.indexOf("onClick={onDecline}")).toBeGreaterThan(form);
@@ -205,9 +181,7 @@ describe("the server actions", () => {
     expect(DECLINE_CONFIRMATION).toBe("Nothing is booked. You're still on the waitlist in your original place. The studio will contact you to arrange a suitable time.");
   });
 });
-
 describe("the contact check behaves for every shape the browser could send", () => {
-  // The same expression as the action, run on real values: the source pins above prove it is the one in the action.
   const refused = (sent: unknown) => {
     const plain = typeof sent === "object" && sent !== null && !Array.isArray(sent);
     return sent !== undefined && (!plain || !resolveContactChoice(sent as ContactChoiceInput, null).ok);

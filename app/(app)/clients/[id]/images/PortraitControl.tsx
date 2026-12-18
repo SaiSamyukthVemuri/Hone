@@ -5,10 +5,6 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { setClientPortraitAction } from "./actions";
 
-// FETT photos (HON-43), 0231: the identification-portrait action on a photo
-// tile. Offered ONLY on client-scoped photos: the database refuses a session
-// or treatment-area photo as a portrait, so the UI never offers one. Uses the
-// shared Button, so it is on the 44px touch floor by construction.
 export function PortraitControl({
   clientId,
   imageId,

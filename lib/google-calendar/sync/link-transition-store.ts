@@ -1,13 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 
-// Google Calendar: Phase B2.3-c1: the store the event operations use to read
-// link/appointment state and to invoke the transactional link-transition RPC
-// (calendar_event_link_transition, migration 0132). It NEVER transitions the
-// outbox row: the existing claim -> handle -> record_calendar_sync_result
-// adapter remains the sole authority over outbox state. Injected so the
-// operations are testable against a mock without the admin client.
-
 export type LinkRow = {
   id: string;
   studioId: string;
@@ -56,10 +49,6 @@ export type TransitionArgs = {
 
 export type TransitionResult = { status: "ok" | "rejected"; code: string; linkId?: string };
 
-// A store read that FAILED (I/O / query error), distinct from a genuine absent
-// row (null). The operation layer maps this to `retry_transient` and NEVER to a
-// success no-op, so an uncertain DB read can never mark a job done or skip a
-// Google mutation as converged.
 export class OpsStoreError extends Error {
   constructor(op: string) {
     super(`ops store read failed: ${op}`);
@@ -74,8 +63,6 @@ export interface OpsLinkStore {
     honeEntityId: string,
   ): Promise<LinkRow | null>;
   loadLinkById(linkId: string): Promise<LinkRow | null>;
-  // Fail-closed scoped load for an entity-less job: returns the link ONLY when it
-  // belongs to the job's studio + connection; otherwise null (foreign/absent).
   loadLinkForJob(linkId: string, studioId: string, connectionId: string): Promise<LinkRow | null>;
   loadAppointmentState(appointmentId: string, studioId: string): Promise<AppointmentState | null>;
   transition(args: TransitionArgs): Promise<TransitionResult>;

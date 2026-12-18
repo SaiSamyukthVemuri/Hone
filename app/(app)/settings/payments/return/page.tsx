@@ -1,9 +1,3 @@
-// Stripe's `return_url` lands here after the practitioner finishes
-// (or abandons) the onboarding flow. We do NOT trust the URL itself
-// as proof of onboarding completion: Stripe just redirects whoever
-// pressed "Continue". Instead we re-pull the account status from
-// Stripe and reflect the freshly synced state.
-
 import Link from "next/link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { refreshAccountStatusFromStripe } from "@/lib/stripe/account";
@@ -23,8 +17,6 @@ export default async function StripeOnboardingReturnPage() {
   }
 
   const admin = createAdminClient();
-  // Mode-scoped (0103): a studio can hold one settings row per Stripe mode;
-  // this return page must sync the CURRENT deployment mode's account only.
   const { data: settings } = await admin
     .from("studio_payment_settings")
     .select("stripe_account_id")
@@ -32,9 +24,6 @@ export default async function StripeOnboardingReturnPage() {
     .eq("stripe_livemode", inferStripeLivemode())
     .maybeSingle();
 
-  // Best-effort sync. We do NOT fail the page if Stripe is briefly
-  // unreachable; the owner can press "Refresh Stripe status" on the
-  // settings page to retry.
   if (settings?.stripe_account_id) {
     try {
       await refreshAccountStatusFromStripe({

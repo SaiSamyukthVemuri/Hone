@@ -13,45 +13,6 @@ import {
   shouldReportRouteErrorFromClient,
 } from "@/lib/reliability/route-error-reference";
 
-// SENTRY-BOOKING-ERR-01. The public booking page's own error boundary.
-//
-// What lands here
-// ---------------
-// Every failure inside /book/[slug] that is not notFound() or redirect():
-//
-//   * a READ the page could not complete. getStudioBySlug throws when the
-//     studio row cannot be read (a transport failure surfaces as
-//     "Failed to load studio: TypeError: fetch failed") and returns null only
-//     when the read succeeded and found nothing. The page keeps those apart:
-//     null is notFound() and a 404, a failed read is thrown and arrives HERE
-//     with a 500. An unreadable studio is UNKNOWN, never "does not exist".
-//   * a Server Action the booking form awaits inside a transition (slot fetch,
-//     next available day, the booking itself). React 19 rethrows a rejected
-//     transition into the nearest boundary, which also covers a stale tab whose
-//     action id a newer deployment no longer recognises.
-//
-// Before this file existed all of it escaped to app/global-error.tsx, which
-// replaces the whole document with an unstyled last-resort screen.
-//
-// What may be shown
-// -----------------
-// Fixed copy only. `error.message` and `error.stack` are NEVER rendered: loader
-// messages carry raw PostgREST text. The only variable text is the digest, and
-// only after safeErrorReference has validated its shape (REL-014). Nothing about
-// the studio is shown, because the studio is exactly what may have failed to
-// load, and this boundary loads nothing itself.
-//
-// What is NOT promised
-// --------------------
-// A booking action that throws also surfaces here, possibly after the
-// appointment was written. So the copy never says nothing happened; it tells a
-// visitor who had just pressed Book to check before booking again, which is
-// what stands between a lost response and a double booking.
-//
-// Reporting follows the authenticated boundary exactly: a server-raised error
-// is already captured by onRequestError in instrumentation.ts, so only an
-// error raised in the browser (no digest) is reported from here.
-
 export default function PublicBookingError({
   error,
   reset,
@@ -61,7 +22,6 @@ export default function PublicBookingError({
 }) {
   const router = useRouter();
   const [retrying, startRetry] = useTransition();
-  // errorDigest, not error.digest: React can hand a boundary a thrown non-object.
   const reference = safeErrorReference(errorDigest(error));
 
   useEffect(() => {
@@ -69,14 +29,9 @@ export default function PublicBookingError({
     try {
       Sentry.captureException(error);
     } catch {
-      // Reporting must never be able to break the screen that is already
-      // handling a failure. See app/(app)/error.tsx.
     }
   }, [error]);
 
-  // router.refresh() re-requests the page from the server and reset() lets the
-  // fresh payload render; reset() alone would re-render the payload that already
-  // failed. Inside a transition so the press is acknowledged until it lands.
   function retry() {
     startRetry(() => {
       router.refresh();

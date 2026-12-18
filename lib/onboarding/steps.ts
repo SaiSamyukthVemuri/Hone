@@ -1,21 +1,3 @@
-// First-time studio-owner onboarding: step vocabulary + progress model.
-//
-// PURE module: no DB, no Stripe, no I/O. Given the derived signals (real data)
-// and the persisted studio_onboarding row (acknowledgements / skips / stamps),
-// it produces the wizard model consumed by the overlay wizard, the pinned
-// dashboard progress card, and the admin onboarding-% view, ONE source of
-// truth so those surfaces never disagree.
-//
-// Honesty rules (carried over from lib/onboarding/getting-started.ts):
-//   * A data-backed step is "done" ONLY when real data proves it (a service
-//     exists, an open availability day exists, the public page is bookable,
-//     Stripe is genuinely ready). It flips back to "todo" if that data goes
-//     away, no false green.
-//   * Payments is OPTIONAL; bookings work without Stripe. It is "done" when
-//     truly ready OR explicitly skipped by the owner.
-//   * "welcome" and "done" are framing steps (no data signal); they advance on
-//     explicit acknowledgement.
-
 export type OnboardingStepKey =
   | "welcome"
   | "service"
@@ -33,8 +15,6 @@ export const ONBOARDING_STEP_ORDER: OnboardingStepKey[] = [
   "done",
 ];
 
-// The steps whose completion is REQUIRED for a studio to accept its first
-// booking. Payments is optional; welcome/done are framing.
 export const REQUIRED_STEP_KEYS: OnboardingStepKey[] = [
   "service",
   "availability",
@@ -45,17 +25,10 @@ export type OnboardingStepKind = "intro" | "data" | "optional" | "success";
 
 export type OnboardingStepDef = {
   key: OnboardingStepKey;
-  // Short heading shown in the wizard + progress card.
   title: string;
-  // One-line "why this matters", no long paragraphs, no overclaims.
   blurb: string;
   kind: OnboardingStepKind;
-  // Primary CTA for the step, when it has an action to take. `href` deep-links
-  // to the authoritative settings surface (resolves the historic deep-link
-  // drift between getting-started and readiness). The booking step's live URL
-  // is filled in from signals at render time.
   cta: { label: string; href: string } | null;
-  // Optional steps can be skipped without blocking completion.
   optional?: boolean;
 };
 
@@ -111,15 +84,6 @@ export const ONBOARDING_STEPS: Record<OnboardingStepKey, OnboardingStepDef> = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Derived signals (from real data) + persisted state -> the wizard model.
-// ---------------------------------------------------------------------------
-
-// The canonical new-client readiness, reduced to what the wizard needs. Produced by `onboardingBookingReadiness`
-// (lib/onboarding/booking-readiness.ts); this module stays pure and only consumes the verdict.
-//   ready    every structural requirement is met (an admission the owner chose to pause is not unfinished setup)
-//   blocked  at least one requirement is PROVEN missing; `next` is the first one, in the canonical order
-//   unknown  an authority could not answer and nothing is proven missing: never green, and never called missing
 export type OnboardingBookingReadiness =
   | { state: "ready" }
   | { state: "blocked"; next: { label: string; href: string } | null }
@@ -130,20 +94,12 @@ export type OnboardingSignals = {
   hasSlug: boolean;
   hasService: boolean;
   hasAvailability: boolean;
-  // The public /book/<slug> page will actually accept a booking (slug + a
-  // visible service + at least one open day). This is stricter than hasSlug and
-  // is what makes the "booking page is live" step honest.
   isPubliclyBookable: boolean;
-  // The same answer the dashboard setup card and /settings/launch give. The booking step is done only when this is
-  // `ready`, so the wizard can never say "your studio can take its first booking" while the booking action refuses one.
   bookingReadiness: OnboardingBookingReadiness;
-  // Stripe Connect is genuinely ready to charge (charges + payouts + enabled).
   paymentsReady: boolean;
-  // '' when there is no slug to address.
   publicBookingUrl: string;
 };
 
-// The persisted bits the model needs (subset of StudioOnboarding).
 export type OnboardingPersisted = {
   currentStep: string;
   completedSteps: string[];
@@ -157,23 +113,16 @@ export type OnboardingStepStatus = "done" | "todo" | "skipped";
 
 export type OnboardingStepState = OnboardingStepDef & {
   status: OnboardingStepStatus;
-  // The booking step's cta href is rewritten to the live public URL when known.
   resolvedHref: string | null;
 };
 
 export type OnboardingModel = {
   steps: OnboardingStepState[];
-  // Resume pointer: the step the wizard should open on. Always a valid key.
   currentStep: OnboardingStepKey;
   doneCount: number;
   totalCount: number;
-  // service + availability + booking are all done -> the studio can be booked.
   requiredComplete: boolean;
-  // requiredComplete AND the owner has acknowledged the success step (persisted
-  // completedAt), i.e. onboarding is finished.
   isComplete: boolean;
-  // Fire the one-time celebration: required setup just went green and the
-  // celebration hasn't been shown yet.
   shouldCelebrate: boolean;
   dismissed: boolean;
   publicBookingUrl: string;
@@ -195,12 +144,8 @@ function isDataStepDone(
   }
 }
 
-// "live" belongs to the done state only. A step that is not done must not call the page live, in the wizard heading or on the
-// dashboard row, so the title changes with the status here, in the one place both read it from.
 const NOT_DONE_BOOKING_TITLE = "Get your booking page ready";
 
-// The booking step while it is NOT done: say what is missing (a proven fact, as the canonical readiness words it) and point
-// at it, or say plainly that the check could not be made. A step that is not done never keeps the "your page is live" CTA.
 function unfinishedBookingStep(
   def: OnboardingStepDef,
   s: OnboardingSignals,
@@ -222,7 +167,6 @@ function unfinishedBookingStep(
       resolvedHref: null,
     };
   }
-  // ready by the canonical check but the page itself is not yet addressable (no slug, no service or no open day)
   return { title: NOT_DONE_BOOKING_TITLE, blurb: def.blurb, cta: def.cta, resolvedHref: def.cta?.href ?? null };
 }
 
@@ -274,20 +218,10 @@ export function buildOnboardingModel(
   const requiredComplete = REQUIRED_STEP_KEYS.every((k) =>
     isDataStepDone(k, signals),
   );
-  // A studio that has ALREADY completed onboarding must not flicker back to the progress card because the readiness read failed
-  // once. An UNKNOWN booking readiness (a failed read, never a proven blocker) therefore keeps a completed studio complete, while
-  // the data it can still see must hold (`isPubliclyBookable`: a slug, a service and an open day). A real BLOCKED state, such as a consent
-  // form removed, still reopens it. `requiredComplete` itself stays strict, so completion and the celebration are never
-  // granted on an unknown.
   const bookingUnread = signals.bookingReadiness.state === "unknown" && signals.isPubliclyBookable;
   const isComplete = (requiredComplete || bookingUnread) && !!persisted.completedAt;
   const shouldCelebrate = requiredComplete && !persisted.celebratedAt;
 
-  // Resume pointer. Honour the persisted position ONLY while that step is still
-  // actionable ('todo'); otherwise auto-advance to the first open step, so a
-  // data step completed on a settings page shows the NEXT step on return (the
-  // "automatically continue" behaviour), a skipped step is stepped past, and
-  // when nothing is left the success step is shown.
   const persistedStep = clampStep(persisted.currentStep);
   const stepByKey = new Map(steps.map((st) => [st.key, st]));
   const firstTodo = steps.find(

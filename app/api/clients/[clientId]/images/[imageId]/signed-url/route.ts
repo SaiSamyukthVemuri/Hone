@@ -6,28 +6,6 @@ import {
   signTreatmentImageUrl,
 } from "@/app/(app)/clients/[id]/images/sign-treatment-image";
 
-// FETT photos (HON-43): re-mint ONE expired treatment-photo URL for a photo
-// cell (Photos grid, profile ID photo, visit chart).
-//
-// WHY A ROUTE AND NOT THE SERVER ACTION (Codex P1 4307807754). Next's App
-// Router runs server actions one at a time per page (app-router-instance.js:
-// every non-navigation action waits for the pending one). A re-mint action
-// that never settled therefore held its own retry AND every later action on
-// the page, saves included. A plain fetch is independent: the cell aborts it
-// on timeout, and nothing else queues behind it.
-//
-// AUTHORIZATION: this endpoint returns signed URLs, so it is never weaker than
-// the action. The session middleware already refuses it before this runs: no
-// user -> 307 /login; no active practitioner (a receptionist, an uninvited
-// account) -> 307 /no-access. It adds NO middleware exemption. The checks
-// below repeat both as defence in depth, then call the SAME signer the action
-// uses, with the clientId from the path as an extra bound.
-//
-// RESPONSES: never cached (no-store), no CORS headers (a cross-site page can
-// send the GET but never read the answer). Every refusal of a specific image
-// is the same 404 body, so "exists in another studio/client" is
-// indistinguishable from "does not exist". Nothing here logs.
-
 export const dynamic = "force-dynamic";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

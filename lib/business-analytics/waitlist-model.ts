@@ -5,7 +5,6 @@ export const WAITLIST_HORIZONS = [7, 14, 28] as const;
 export type WaitlistHorizon = typeof WAITLIST_HORIZONS[number];
 export type WaitlistService = { id: string; name: string };
 export type WaitingEntry = { status: "waiting" | "claimed" | "invited"; joinedAt: string; provenance?: string | null };
-/** `agedCount` entries have a recorded join date; the other `total - agedCount` do not, so they carry no wait. Waits are null when no entry has a known date. */
 export type WaitingPool = { total: number; waiting: number; claimed: number; invited: number; agedCount: number; medianDays: number | null; longestDays: number | null };
 export type DeliveryCounts = { accepted: Count; refused: Count; unknown: Count; unrecorded: Count };
 export type WaitlistAnalyticsView = {
@@ -19,11 +18,6 @@ export type WaitlistAnalyticsView = {
   delivery: DeliveryCounts;
 };
 
-/**
- * These records are the current active pool, not a historical queue or a claim of invitation eligibility.
- * Every entry is counted, but a wait is computed only from entries whose join date is recorded (form or studio-supplied).
- * An imported entry with no known date holds its import time in `joined_at`, which is not a join date, so it contributes no wait.
- */
 export function summarizeWaitingPool(entries: readonly WaitingEntry[], now: Date): WaitingPool | null {
   const ages: number[] = [];
   const counts = { waiting: 0, claimed: 0, invited: 0 };
@@ -49,7 +43,6 @@ export function summarizeWaitingPool(entries: readonly WaitingEntry[], now: Date
   };
 }
 
-/** A conversion is a linked booking, including later cancellations, divided by all issued invitations in the same cohort. */
 export function buildWaitlistAnalytics(input: {
   now: Date; timezone: string; periodStartIso: string; command: CommandCounts | null; outcomes: OutcomeCounts;
   pool: WaitingPool | null; delivery: DeliveryCounts;

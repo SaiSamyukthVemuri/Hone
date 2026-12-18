@@ -4,7 +4,6 @@ import { SETTINGS_NAV } from "@/lib/settings/nav-registry";
 import { buildSettingsOverview } from "@/lib/settings/overview";
 import type { Studio } from "@/lib/types/database";
 import type { OverviewSection } from "@/lib/settings/overview";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/booking/new-client-admission", () => ({
   getNewClientAdmissionMode: async () => ({ ok: true, mode: "closed", source: "persisted" }),
@@ -12,10 +11,8 @@ vi.mock("@/lib/booking/new-client-admission", () => ({
 vi.mock("@/lib/booking/new-client-waitlist-durability-bridge", () => ({ newClientWaitlistCommitIsDurable: () => false }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/waitlist/operator-queue-presence", () => ({ hasActiveWaitlistEntries: async () => false }));
-
 const studio = { id: "studio-1", slug: "synthetic" } as Studio;
 const links = (sections: OverviewSection[]) => sections.flatMap((section) => section.links);
-
 describe("Settings overview", () => {
   it("offers the exact visible owner paths and their search vocabulary", async () => {
     const items = await resolveSettingsNav(SETTINGS_NAV, { role: "owner", studio });
@@ -36,13 +33,11 @@ describe("Settings overview", () => {
     expect(new Set(destinations).size).toBe(destinations.length);
     expect(sections.map(({ name }) => name)).not.toContain("Other settings");
   });
-
   it("only ships role-visible pages and search vocabulary, including flag-gated personal integrations", async () => {
     const items = await resolveSettingsNav(SETTINGS_NAV, { role: "practitioner", studio });
     const sections = buildSettingsOverview(items, { isOwner: false, googleCalendarEnabled: false });
     const urls = links(sections).map((l) => l.href);
     expect(urls.sort()).toEqual(["/settings/profile", "/settings/profile#calendar-feed"]);
-    // HON-44: no studio-wide Client forms & care section for a practitioner.
     expect(sections.map(({ name }) => name)).not.toContain("Client forms & care");
     expect(JSON.stringify(sections)).not.toMatch(/Stripe setup|Payments & fees|settings\/team|colour picker|google-calendar/);
     expect(links(buildSettingsOverview(items, { isOwner: false, googleCalendarEnabled: true })).map((l) => l.href))

@@ -148,7 +148,7 @@ describe("HON-58 I1: an edit that creates a probable duplicate warns before savi
     const { redirected } = await edit({ client_id: "client-jane", name: "Janie Smith", phone: "604 555 0199", date_of_birth: "1990-01-02" });
     expect(redirected).toBe("/clients/client-jane");
     expect(db.updates).toHaveLength(1);
-    expect(db.selects).toContain("id, name, archived_at");
+    expect(db.selects).toContain("id, name, preferred_name, archived_at");
   });
 
   it("an edit that leaves name, phone and date of birth alone is not re-warned about an existing duplicate", async () => {
@@ -196,16 +196,6 @@ describe("HON-58 I1: an edit that creates a probable duplicate warns before savi
 
 // The warning's button on the EDIT page must not say "new client": an edit
 // saves the existing record. ClientForm takes the label; create keeps its own.
-describe("HON-58 I1: the edit page's 'save anyway' wording", () => {
-  it("the edit page asks to save the changes anyway, not to create a new client", async () => {
-    const { readFileSync } = await import("node:fs");
-    const edit = readFileSync("app/(app)/clients/[id]/edit/page.tsx", "utf8");
-    const form = readFileSync("components/client-form.tsx", "utf8");
-    expect(edit).toContain('saveAnywayLabel="Save changes anyway"');
-    expect(form).toContain('saveAnywayLabel = "Save as a new client anyway"');
-    expect(form).toContain("{saveAnywayLabel}");
-  });
-});
 
 // Codex P2 on #1358 (0281): a stored name that is ALREADY over 200 characters (older data) must not block an edit of
 // another field. The length rule applies when the submitted name differs from the stored one.

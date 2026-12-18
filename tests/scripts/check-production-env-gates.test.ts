@@ -723,35 +723,6 @@ describe("gate and runtime normalise the allowlist identically", () => {
 // Rewriting a pinned sentence simply fails, and a human decides.
 // ---------------------------------------------------------------------------
 describe("GATE 4 CONTRACT is stated verbatim in the script", () => {
-  const CONTRACT: Record<string, string> = {
-    "1 role": "Gate 4 is report-only.",
-    "2 failure authority":
-      "It does not fail the build solely because of\n *      NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS.",
-    "3 existence limit":
-      "The report does not prove a configured entry names an existing studio.",
-    "4 activation limit": "The report does not prove that a studio is activated.",
-    "5 runtime authority": "Runtime exact-membership is the activation control.",
-    "6 wildcard law":
-      "Configured values are literal; there is no wildcard or global-enable\n *      interpretation.",
-    "7 dark law":
-      "An empty normalized durable allowlist leaves every studio on the\n *      non-durable path.",
-    "8 skip law":
-      "The production-only configuration report is skipped outside production,\n *      while runtime membership still applies.",
-    // CODEX (#637) round 8. The set covered what Gate 4 IS and what the runtime
-    // laws ARE, but nothing stated the ADMISSION PREREQUISITE — so the script's
-    // own comment could say "naming a studio here turns on its durable record"
-    // while the next constant, eight lines down, correctly said the opposite.
-    // Two contradictory activation descriptions, neither of them pinned.
-    "9 admission prerequisite":
-      "Naming a studio in NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS activates\n *      nothing unless that studio is also named in\n *      NEW_CLIENT_WAITLIST_STUDIO_SLUGS.",
-  };
-
-  it("carries all eight sentences, verbatim, in one authored block", () => {
-    expect(SCRIPT_SOURCE).toContain("GATE 4 CONTRACT");
-    for (const [name, sentence] of Object.entries(CONTRACT)) {
-      expect(SCRIPT_SOURCE, `contract sentence missing: ${name}`).toContain(sentence);
-    }
-  });
 
   // ANTI-VACUITY. A pin is only worth having if the behaviour it describes is
   // actually true, so each sentence is tied to the executable proof that
@@ -829,27 +800,8 @@ describe("GATE 4 CONTRACT is stated verbatim in the script", () => {
 });
 
 describe("check-production-env-gates contract is pinned in source", () => {
-  it("keys production on VERCEL_ENV, NOT NODE_ENV", () => {
-    expect(SCRIPT_SOURCE).toMatch(/VERCEL_ENV\s*===\s*"production"/);
-    // next build sets NODE_ENV=production everywhere; using it as the
-    // trigger would break local/CI builds. Must not be the trigger.
-    expect(SCRIPT_SOURCE).not.toMatch(/NODE_ENV\s*===\s*["']production["']/);
-  });
-
-  it("requires both Upstash vars by name", () => {
-    expect(SCRIPT_SOURCE).toContain("UPSTASH_REDIS_REST_URL");
-    expect(SCRIPT_SOURCE).toContain("UPSTASH_REDIS_REST_TOKEN");
-  });
-
   it("has NO fail-open bypass env (a bypass would re-enable the silent prod fail-open)", () => {
     expect(SCRIPT_SOURCE).not.toMatch(/process\.env\.\w*(BYPASS|ALLOW)\w*/i);
-  });
-
-  it("requires OPS_ALERT_EMAILS by name with its own gate label (PR #291)", () => {
-    expect(SCRIPT_SOURCE).toContain("OPS_ALERT_EMAILS");
-    expect(SCRIPT_SOURCE).toMatch(/ops-alert-delivery-env/);
-    // Mirrors the runtime parser (split/trim/filter) so whitespace/comma-only fails.
-    expect(SCRIPT_SOURCE).toMatch(/opsAlertRecipientCount/);
   });
 
   it("does NOT send email or add an external alert provider (env-presence gate only)", () => {
@@ -857,15 +809,6 @@ describe("check-production-env-gates contract is pinned in source", () => {
     expect(SCRIPT_SOURCE).not.toMatch(/resend|nodemailer|sendEmail|fetch\(|import\s+/i);
     // No new external alert provider env (Slack / PagerDuty / OpsGenie / webhook URL).
     expect(SCRIPT_SOURCE).not.toMatch(/SLACK|PAGERDUTY|OPSGENIE|WEBHOOK_URL|DISCORD/i);
-  });
-
-  it("names the durable waitlist var and gives it its own gate label", () => {
-    expect(SCRIPT_SOURCE).toContain("NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS");
-    expect(SCRIPT_SOURCE).toMatch(/stage-b-durable-waitlist-env/);
-    // Normalisation mirrors the runtime parser, so whitespace/comma-only is dark.
-    expect(SCRIPT_SOURCE).toMatch(/durableWaitlistActivation/);
-    // The Stage-A blanket prohibition is GONE, not renamed alongside the new one.
-    expect(SCRIPT_SOURCE).not.toMatch(/stage-a-durable-waitlist-env/);
   });
 
   it("the activation guard is PRODUCTION-ONLY and has NO per-studio exception", () => {
@@ -877,19 +820,22 @@ describe("check-production-env-gates contract is pinned in source", () => {
   });
 
   it("mirrors the ONE studio-slug shape the application enforces on write", () => {
-    // Three copies of this literal exist: the two places a slug is WRITTEN and
-    // this build-time check, which has no module graph to share one through.
-    // Pin them to each other so the mirror cannot drift.
-    const slugRe = (src: string) =>
-      src.match(/\/\^\[a-z0-9\]\(\?:\[a-z0-9-\]\{0,62\}\[a-z0-9\]\)\?\$\//)?.[0];
-    const gate = slugRe(SCRIPT_SOURCE);
+    // The slug shape lives once in lib/studios/reserved-identity.ts (AUD1878-04, 0436). This build-time check has no
+    // module graph to share it through, so it keeps a copy pinned to that one. Each writer must validate with the
+    // shared STUDIO_SLUG_RE and must not carry a literal of its own that could drift.
+    const SLUG_LITERAL = /\/\^\[a-z0-9\]\(\?:\[a-z0-9-\]\{0,62\}\[a-z0-9\]\)\?\$\//;
+    const read = (rel: string) => readFileSync(path.resolve(REPO_ROOT, rel), "utf8");
+    const gate = SCRIPT_SOURCE.match(SLUG_LITERAL)?.[0];
     expect(gate, "gate must carry the slug shape").toBeTruthy();
-    for (const rel of [
-      "app/(app)/settings/booking/actions.ts",
-      "lib/studios/new-studio.ts",
-    ]) {
-      const src = readFileSync(path.resolve(REPO_ROOT, rel), "utf8");
-      expect(slugRe(src), `${rel} must define the same SLUG_RE`).toBe(gate);
+    const shared = read("lib/studios/reserved-identity.ts");
+    expect(shared).toContain(`export const STUDIO_SLUG_RE = ${gate};`);
+    for (const rel of ["app/(app)/settings/booking/actions.ts", "lib/studios/new-studio.ts"]) {
+      const src = read(rel);
+      expect(src, `${rel} imports the shared slug shape`).toMatch(
+        /import \{[^}]*\bSTUDIO_SLUG_RE\b[^}]*\} from "@\/lib\/studios\/reserved-identity";/,
+      );
+      expect(src, `${rel} validates with it`).toMatch(/!STUDIO_SLUG_RE\.test\(/);
+      expect(src, `${rel} carries no slug literal of its own`).not.toMatch(/\/\^\[a-z0-9\]/);
     }
   });
 

@@ -140,6 +140,102 @@ Everything else — `docs/09_DATABASE_AND_RLS.md`, `README.md`, the roadmap,
 `current-state.md` — should reference the canonical record rather than repeating
 a number that changes. Historical apply records are **not** rewritten.
 
+### Deploy before apply
+
+A PR that adds or changes a migration sets `deploy_before_apply` in its
+pending-release receipt: `"safe"` (the deployed app works before the apply) or
+`"requires_apply_first"`, plus a one-sentence `deploy_before_apply_reason`. A
+migration that must be in production before any app change that needs it says so
+in its leading comment block, spelled exactly
+`-- ORDER: apply this BEFORE the application change ships`. Such a header always
+means `"requires_apply_first"`, even in a migration-only PR: `records pre-flight`
+refuses `"safe"` beside it, and refuses `"requires_apply_first"` without one.
+Every NEW migration, and every migration above version 0454 (the repository max
+when this rule landed, pinned as `ORDER_RULE_CUTOFF` in the workflow and
+`scripts/deploy-before-apply.mjs`) that a PR edits, must state its order in that
+block: the
+apply-first line above, or
+`-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)`.
+App-independent means only the database itself uses what the migration changes:
+a backfill, an index, a grant, a trigger or function the app never calls. Any
+schema that app code reads or writes, now or in a later PR (an additive column
+included), is apply-first. A migration with neither header fails `records
+pre-flight` and the evidence check. Migrations already on main at or below 0454
+are exempt when edited, even if not yet applied.
+Only an app-independent migration may be `"safe"` and merge before its apply.
+
+**Deploy-first-compatible** (Sam, 2026-12-12) is the third class: app code uses
+what the migration changes, yet the old and the new application both work
+whether or not it is applied. A NEW migration states it in its leading comment
+block as one line, spelled exactly (any other spelling is no ORDER header)
+`-- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is in production; the receipt names the tests that prove it)`,
+and its receipt says `"deploy_first_compatible"` with
+`deploy_first_compatible_proofs`: test files a runner collects
+(`tests/**/*.test.ts` outside `tests/db/`, `tests/db/**/*.db.test.ts`, or
+`*.spec.ts` under `e2e/`, `e2e-mobile/`, `e2e-payment/` or `e2e-google/`), keyed by
+`old_app_new_schema`, `new_app_old_schema`, `partial_rollout` and
+`app_rollback_after_apply`, plus `consent` and `stop_suppression` whenever any
+migration in the PR touches SMS or consent objects. Each file must exist at the
+PR head, and each kind must name a file whose content (not its path) mentions
+every deploy-first migration's version. `records pre-flight` and the evidence check both refuse the
+header beside `"safe"`, the value without the header, and missing proofs. Such a
+PR is not held for an apply. An apply-first header in the same PR still makes
+it `"requires_apply_first"` and holds it. A migration version that already exists
+at the merge base (under any file name) may only tighten its ORDER class: an
+apply-first header is never swapped away, a deploy-first-compatible one becomes
+only apply-first, and only a new version can take this header. These checks
+confirm each named proof exists, is collected and mentions the version; they do
+not run it, and review judges what it proves. The SMS/consent trigger is a
+substring match on the SQL text, so review is also its backstop.
+The label is self-declared, so a wrong one passes every mechanical check; for a
+wrong app-independent label, review is the only backstop (the post-merge
+detector does not see it).
+
+An apply-first PR merges in this order, so main never holds an unapplied
+apply-first migration. A later app-only PR is safe whenever it merges only if
+every migration it depends on was labelled honestly:
+
+1. Every lane runs green on the PR head. Nothing waits on the apply.
+2. Sam approves the apply and applies the migration.
+3. OPS runs `scripts/ops/post-production-apply-status.mjs --pr N --sha HEAD
+   --project-ref REF` (operator side, never in CI). It reads `schema_migrations`
+   read-only and prints the payload `<head sha>|<versions>|<read time>`. It proves
+   the versions are in production, not which bytes were applied.
+4. Sam signs that payload on his Mac, with the ed25519 key that exists only there
+   (`docs/engineering/production-apply-signing.md`). No agent host, CI job or
+   repository file holds the private key.
+5. OPS posts it with `--payload` and `--signature`. The script refuses a signature
+   that does not verify against the public key on the base branch, then posts a
+   `hone/production-apply` status on the head SHA: description
+   `applied: <versions> read: <ISO time>`, target_url ending `#sig=<signature>`.
+6. Start a fresh `production apply evidence` run by editing the PR description
+   (a re-run keeps the original base commit, so it reuses that commit's gate and
+   key, including an empty one). The check
+   (`.github/workflows/production-apply-evidence.yml`) runs on
+   `pull_request_target`, so its definition is the base branch's and the PR's own
+   diff does not change the gate; it checks out nothing and runs no PR code.
+   Someone acting with Sam's identity can still retarget the PR to a branch with
+   a weaker copy and re-run that passing run, so the same job also runs on every
+   push to main, re-verifies each merged PR's signed status, and fails loudly.
+   A push run uses the merged commit's copy of the workflow, so a PR that edits
+   the workflow is checked by its own copy; Sam's sign-off is the only guard
+   there. It
+   holds the PR when the receipt says `"requires_apply_first"` or a changed
+   migration's header orders apply-first, and then fails unless the head's newest
+   `hone/production-apply` status is a success from the trusted creator, lists
+   exactly the migrations the PR adds or changes, and carries a signature over
+   that head, those versions and that read time that verifies against the pinned
+   public key. A new push needs a new signed status. The PR's own ledger and
+   migration-state.json are never read as evidence.
+7. Merge.
+
+Until Sam's public key is pinned in that workflow, the check holds every
+apply-first PR. It is a required check only once Sam adds it to the ruleset
+(proposal: `docs/engineering/proposals/production-apply-evidence-rulesets.md`).
+
+A PR whose last event predates #2215's merge has no `production apply evidence`
+run; trigger one (a push, or an edit of the PR description) before merging. Operator rule after #2206 (2026-12-11).
+
 ---
 
 ## 3. CI is risk-based — expect only the lanes your diff can affect
@@ -200,6 +296,15 @@ each with its own Supabase stack. The map is `scripts/browser-groups.mjs` with `
 paths and unattributable application code fail safe to **extended**, never to a narrow group. The required check is the
 stable `browser e2e (local stack)` **aggregator**; branch protection never points at a dynamic shard name.
 
+Each runner is **saturated before another shard is added**: `scripts/browser-groups.mjs` declares the runner size
+(`BROWSER_RUNNER_VCPUS`, 4 on the public `ubuntu-24.04`) and derives `BROWSER_WORKERS` (one per 2 vCPUs, measured) and
+`EXTENDED_SHARDS` (3) from it. One worker left each runner ~47% CPU-busy while four shards each paid 5-8.5 min of
+setup. Workers share their runner's one Supabase stack safely because the specs scope what they seed and read to their
+own run; a spec (or a single test) that changes or asserts stack-global state is tagged `@exclusive` and runs alone, on one worker, once per run
+(shard 1). The shard job fails loudly when `nproc` is below the declared size: on a smaller runner (a private repo's
+2-vCPU one) change `BROWSER_RUNNER_VCPUS`, never the workflow, and re-measure `EXTENDED_SHARDS` and the shard ceilings at the
+new worker count: 3 shards is valid only at 2 workers (#2019 has the 2-vCPU evidence).
+
 ### Local testing by migration risk class
 
 How much to run locally for each migration risk class, the pinned CLI for a DB reset, and how to tell a grants
@@ -240,10 +345,7 @@ Read it before any DB reset or DB test run, and only ever against your own isola
   only if the PR head still equals it. If the head changes, including by a
   base refresh, recheck the new commit and proceed only when it qualifies
   again. Only the OPS coordinator holds this authorization; reviewer and
-  lane sessions never merge. While the ENG-LOOP shepherd is shadow evidence,
-  the required reviews above are the evidence; a shepherd
-  `CANDIDATE_READY_FOR_HUMAN_REVIEW` never overrides a missing review or an
-  open finding. After merging, verify the
+  lane sessions never merge. After merging, verify the
   deployment where one applies, and report the result to the operator
   with anything they should test.
   This authorization does **not** cover, and these still go to the
@@ -263,39 +365,26 @@ Read it before any DB reset or DB test run, and only ever against your own isola
     pstack adaptation in `docs/engineering/pstack.md`, the CI workflows,
     branch protection, permission settings or credentials.
 
-### ENG-LOOP shepherd — advisory and read-only
+### Findings and follow-ups go to Linear, never GitHub issues
 
-`npm run --silent eng -- shepherd <pr> --json` reads one PR at its exact head
-and returns one advisory decision (`scripts/eng/v2/README.md`). It never writes
-to GitHub and never merges. Run it:
+(Operator rule, 2026-12-07.) Never open a GitHub issue. Every bug, finding or
+follow-up goes into Linear, team Hone, written with the template in the Linear
+document "How Hone uses Linear (start here)". Link the Linear issue from the PR
+that found it or fixes it. Search Linear for an existing issue first and add to
+it rather than filing a duplicate. Linear issues follow the same public-text
+rules as a PR body: no secrets, project references, private hosts, tenant
+names or client data.
 
-- after pushing a PR head;
-- after that head's CI run or a requested review settles — wait with the single
-  watcher above, never a new loop;
-- before asking for human merge authorization, or before a merge under the
-  standing routine-merge authorization, quoting its `decision`, `headSha`
-  and `evidenceHash`.
+### Review threads
 
-Act only on its bounded `nextAction`, inside your own task's authorization:
-
-| Decision | Do |
-|---|---|
-| `NOT_OPEN` | nothing: the PR is closed or merged |
-| `DRAFT_HOLD` | nothing until the author marks it ready |
-| `CI_PENDING`, `CI_NOT_STARTED`, `EXTERNAL_PENDING` | wait, then re-run once |
-| `NEEDS_REFRESH` | normal-merge production |
-| `CI_FAILED`, `CI_INCOMPLETE`, `FINDINGS_OPEN` | fix |
-| `EXTERNAL_BLOCKED` | inspect the failing external check; fix it or escalate |
-| `REVIEW_MISSING` | request a review of the exact head |
-| `UNKNOWN` | follow its `nextAction` when that is a step inside your authorization (retarget, a new branch, split the PR); otherwise escalate with the reason — never read it as green |
-| `CANDIDATE_READY_FOR_HUMAN_REVIEW` | present the exact head to the human; it is **not** merge permission on its own. For a routine PR that meets every condition of the standing routine-merge authorization at that exact head, the OPS coordinator may merge and then report; everything else still goes to the human |
+`npm run eng -- status <pr>` reads CI and Codex review state for one PR at its
+exact head. It reports facts only and never merges.
 
 **Codex review comments and threads are evidence, not workspace** (operator
 policy, 2026-10-08). Agents never edit, delete, conceal, minimize or otherwise
-manipulate a Codex comment or review thread. The limitation behind this
-(SPEC-05A §7, R5-DELETE): the shepherd cannot see a deleted finding — a thread
-whose Codex comment was deleted disappears from FINDINGS_OPEN — and it cannot
-tell an agent using the operator's credential from the operator.
+manipulate a Codex comment or review thread. A deleted comment takes its
+finding out of every later read of the PR, including `npm run eng -- status`,
+and nothing can tell an agent using the operator's credential from the operator.
 
 **Resolving a thread** (operator standing authorization, 2026-11-19, superseding
 the per-thread rule of 2026-10-08). The coordinator may resolve a review thread
@@ -309,10 +398,7 @@ resolution that needs a product decision or an exception to a release
 requirement goes to the operator first. Resolving is the only permitted change
 to a thread: its comments are never edited, deleted, hidden or minimized.
 
-It needs the dedicated read-only token in `HONE_ENG_READ_TOKEN`; without it,
-every answer is `UNKNOWN(read_failed)`. Until ENG-LOOP V1 is declared LIVE, its
-output is shadow evidence beside the existing checks, never a replacement for
-them.
+### CI time budgets
 
 **A hard timeout must always EXCEED its performance target.** Run
 `30767725631` set both to 10 minutes, so two extended shards were *cancelled*
@@ -413,7 +499,7 @@ never a blanket reset or email-domain deletion.
   re-verification and a fresh `db reset` proof.
 - Both workflows declare `permissions: contents: read` at the top level and every
   checkout sets `persist-credentials: false`. No workflow holds write
-  credentials. A new workflow that genuinely needs one declares **job-level**
+  credentials, except the record refresh's App token below. A new workflow that genuinely needs one declares **job-level**
   `permissions:` rather than widening the top-level block.
 - **One sanctioned credential (D7b, Sam, 2026-10-22).** Anonymous image pulls
   were throttled on both `ghcr.io` and `public.ecr.aws`, so each
@@ -430,14 +516,46 @@ never a blanket reset or email-domain deletion.
   repository script (`npm ci` included) may precede the login in its job, so no
   PR-controlled process exists while the credential does (Codex P2 4353990804,
   4354172124, 4354428027).
+- **Second sanctioned credential: post-merge proof (HON-73, Sam, 2026-12-05).**
+  On a push to production, the `postmerge-proof` job reads, GET-only, whether
+  the merged PR head already passed each heavy job on the same tree. It holds
+  the workflow's own token at job level with exactly `contents`, `actions` and
+  `pull-requests: read`, runs only on push, checks out nothing, runs no
+  repository code, and passes the token to one step through one env entry
+  (`PROOF_READ_TOKEN`). It is **shadow-only**: it logs what would be skipped,
+  and every job still runs. `github.token` anywhere else is refused by
+  `tests/ci/ci-config.test.ts`; its shape is pinned there and in
+  `tests/ci/postmerge-proof.test.ts`.
+- **Third sanctioned credential: production-apply evidence (#2215, Sam,
+  2026-12-11).** The `production apply evidence` job of
+  `.github/workflows/production-apply-evidence.yml` runs on `pull_request_target`
+  and on push to main (the post-merge detector), and holds that workflow's own read-only token at job level with exactly
+  `contents`, `pull-requests` and `statuses: read`. It passes the token to its one
+  step only, through one env entry (`APPLY_READ_TOKEN`). That step reads, GET-only,
+  compares, git trees, blobs by SHA, the PRs merged by a push, and each head's
+  `hone/production-apply` statuses. It
+  trusts only the pinned creator and an ed25519 signature that verifies against the
+  pinned public key. It uses no secret and no action, checks out nothing, and runs
+  no repository or PR code. Its shape is pinned in `tests/ci/ci-config.test.ts`;
+  its behaviour in `tests/ci/production-apply-evidence.test.ts`.
+- **Fourth sanctioned credential: production record refresh (Sam, 2026-12-13).**
+  `.github/workflows/production-record-refresh.yml` keeps the batched record
+  refresh (see `docs/production/pending-releases/README.md`) ahead of the A7
+  bound. It runs on push to main, every 6 hours and by hand, as one job on main
+  in this repository only, and holds no job-level permissions. A GitHub App
+  private key (`secrets.RECORD_REFRESH_APP_KEY`, with `vars.RECORD_REFRESH_APP_ID`)
+  reaches two shell-only steps through one env entry each. The read step mints a
+  token with `contents`, `pull_requests` and `statuses` READ; the publish step one
+  with `contents` and `pull_requests` WRITE. Publish may only force-push, with a
+  lease, the one branch `automation/production-record-refresh`, and open, update
+  or close the one PR from it. It never merges, approves, labels, comments or
+  changes settings, and the App must not be on any branch-protection or ruleset
+  bypass list. Its exact shape is pinned in `tests/ci/ci-config.test.ts`; its
+  behaviour in `tests/scripts/production-record-refresh.test.ts`.
 - Codex exact-head review (`npm run eng -- status <pr>`) is **operator-side**. Do
   not wire it into a workflow: it needs a GitHub API credential, which is exactly
   what the posture above removes.
 
-<!-- OPENWIKI:START -->
-
-## OpenWiki
+## Agent instructions
 
 @AGENTS.md
-
-<!-- OPENWIKI:END -->

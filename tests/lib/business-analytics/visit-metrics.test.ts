@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import {
   ALL_PRACTITIONERS,
   beyondUsualInterval,
@@ -19,8 +18,6 @@ import {
   type ClientRow,
   type VisitFact,
 } from "@/lib/business-analytics/visit-metrics";
-
-// Business → Analytics. Synthetic clients only. Pure.
 let n = 0;
 const v = (clientId: string | null, localDate: string, over: Partial<VisitFact> = {}): VisitFact => ({
   appointmentId: `a${++n}`,
@@ -31,7 +28,6 @@ const v = (clientId: string | null, localDate: string, over: Partial<VisitFact> 
   ...over,
 });
 const W = { startLocal: "2026-11-01", endLocalExclusive: "2026-11-20" };
-
 describe("what is a visit", () => {
   it("only a completed appointment is a visit; cancelled, no-show and confirmed are not", () => {
     const facts = [v("c1", "2026-11-02"), v("c1", "2026-11-03", { status: "cancelled" }), v("c1", "2026-11-04", { status: "no_show" }), v("c1", "2026-11-05", { status: "confirmed" })];
@@ -53,7 +49,6 @@ describe("what is a visit", () => {
     expect(completedVisitCount(facts, W)).toBe(2);
   });
 });
-
 describe("active clients, with a no-client fail-safe", () => {
   it("counts distinct clients; an appointment with no client is a visit but never an active client", () => {
     const facts = [v("c1", "2026-11-02"), v("c1", "2026-11-03"), v("c2", "2026-11-04"), v(null, "2026-11-05")];
@@ -70,7 +65,6 @@ describe("active clients, with a no-client fail-safe", () => {
     expect(none.known).toBe(false);
   });
 });
-
 describe("returning versus first-time", () => {
   it("returning = a completed visit before the window began; the history is the whole history", () => {
     const facts = [v("c1", "2026-09-01"), v("c1", "2026-11-02"), v("c2", "2026-11-03"), v("c3", "2026-10-31"), v("c3", "2026-11-19")];
@@ -85,7 +79,6 @@ describe("returning versus first-time", () => {
     expect(splitReturning([v("c1", "2026-09-01")], W).returningPercent.known).toBe(false);
   });
 });
-
 describe("visit interval", () => {
   it("is the mean of day gaps between distinct visit dates; two visits on one date are one date", () => {
     const h = clientHistories([v("c1", "2026-01-01"), v("c1", "2026-01-11"), v("c1", "2026-01-11"), v("c1", "2026-02-10")], "2026-11-19").get("c1")!;
@@ -107,7 +100,6 @@ describe("visit interval", () => {
       "2026-11-19",
     );
     const s = studioInterval(m);
-    // gaps: 10 | 3, 3 -> pooled (10+3+3)/3
     expect(s.pooledAverageDays).toEqual({ known: true, value: 16 / 3 });
     expect(s).toMatchObject({ clientsWithInterval: 2, clientsWithoutInterval: 1 });
     expect(studioInterval(clientHistories([v("c9", "2026-01-01")], "2026-11-19")).pooledAverageDays.known).toBe(false);
@@ -116,13 +108,12 @@ describe("visit interval", () => {
     expect(clientHistories([v(null, "2026-01-01"), v(null, "2026-01-08")], "2026-11-19").size).toBe(0);
   });
 });
-
 describe("no next booking and beyond usual interval", () => {
   const facts = [
-    v("c1", "2026-10-01"), // seen in the last 12 months, no future booking
-    v("c2", "2026-10-01"), // future booking
-    v("c3", "2025-11-18"), // before the 12-month look-back (today 2026-11-19 -> 2025-11-19)
-    v("c4", "2025-11-19"), // exactly at the look-back start: included
+    v("c1", "2026-10-01"),
+    v("c2", "2026-10-01"),
+    v("c3", "2025-11-18"),
+    v("c4", "2025-11-19"),
   ];
   it("with no look-back given, lists every client with a completed visit and no future booking, however long ago (the reference's scope)", () => {
     expect(noNextBooking({ visits: facts, clientsWithFutureBooking: new Set(["c2"]), todayLocal: "2026-11-19" })).toEqual(["c1", "c3", "c4"]);
@@ -131,17 +122,17 @@ describe("no next booking and beyond usual interval", () => {
     expect(noNextBooking({ visits: facts, clientsWithFutureBooking: new Set(["c2"]), todayLocal: "2026-11-19", lookbackMonths: 12 })).toEqual(["c1", "c4"]);
   });
   it("the look-back is a parameter", () => {
-    expect(noNextBooking({ visits: facts, clientsWithFutureBooking: new Set(), todayLocal: "2026-11-19", lookbackMonths: 2 })).toEqual(["c1", "c2"]); // from 2026-09-19: the 2025 visits fall outside
+    expect(noNextBooking({ visits: facts, clientsWithFutureBooking: new Set(), todayLocal: "2026-11-19", lookbackMonths: 2 })).toEqual(["c1", "c2"]);
   });
   it("beyond usual = days since last visit greater than 1.5 x the client's own average gap; fewer than two dates is 'not enough history'", () => {
     const hist = clientHistories(
       [
-        v("late", "2026-08-01"), v("late", "2026-08-15"), // gap 14, last 2026-08-15, 96 days ago: 96 > 21
-        v("fine", "2026-11-01"), v("fine", "2026-11-15"), // gap 14, last 4 days ago
-        v("edge", "2026-10-01"), v("edge", "2026-10-15"), // gap 14, last 35 days ago: 35 > 21
-        v("exact", "2026-10-15"), v("exact", "2026-10-29"), // gap 14, last 21 days ago: 21 is NOT > 21
-        v("booked", "2026-01-01"), v("booked", "2026-01-15"), // old, but has a future booking
-        v("single", "2026-01-01"), // one date: not enough history
+        v("late", "2026-08-01"), v("late", "2026-08-15"),
+        v("fine", "2026-11-01"), v("fine", "2026-11-15"),
+        v("edge", "2026-10-01"), v("edge", "2026-10-15"),
+        v("exact", "2026-10-15"), v("exact", "2026-10-29"),
+        v("booked", "2026-01-01"), v("booked", "2026-01-15"),
+        v("single", "2026-01-01"),
       ],
       "2026-11-19",
     );
@@ -150,7 +141,6 @@ describe("no next booking and beyond usual interval", () => {
     expect(r.notEnoughHistory).toEqual(["single"]);
   });
 });
-
 describe("rankings are total and stable", () => {
   const row = (clientId: string, name: string, over: Partial<ClientRow> = {}): ClientRow => ({ clientId, name, periodVisits: 1, periodPaidCents: 0, lifetimePaidCents: 0, averageGapDays: null, lastVisitDate: null, ...over });
   const rows = [

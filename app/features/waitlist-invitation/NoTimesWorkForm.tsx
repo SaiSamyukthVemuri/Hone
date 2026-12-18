@@ -12,10 +12,6 @@ import {
   type NoTimesWorkValidation,
 } from "@/lib/waitlist/decline-responses";
 
-// HON-7 (b). Two choices first: "None of these times work" and "I no longer need an appointment". Opening the first only reveals the notice and the
-// two required questions (the notice first, so it is read before anything is typed, and described by each field) (client state; no request, no record); the answers go only when "Send response" is pressed. The second
-// goes straight to the withdrawal action and its confirmation, with no question asked. Required is enforced here for the person's benefit
-// (an empty field is refused with a message a screen reader announces) and again on the server, which is the authority.
 const NOTICE_ID = "no-times-notice";
 
 export function NoTimesWorkForm({
@@ -36,7 +32,6 @@ export function NoTimesWorkForm({
   const betterRef = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(false);
 
-  // Focus follows the reveal: into the first question when it opens, back to the opening choice when the person goes back.
   useEffect(() => {
     if (!mounted.current) {
       mounted.current = true;
@@ -76,7 +71,6 @@ export function NoTimesWorkForm({
         value={value}
         onChange={(e) => {
           set(e.target.value);
-          // The message answered what was typed before; once the person types in this field it no longer applies.
           if (shown[id]) setShown(({ [id]: _cleared, ...rest }) => rest);
         }}
         disabled={pending}

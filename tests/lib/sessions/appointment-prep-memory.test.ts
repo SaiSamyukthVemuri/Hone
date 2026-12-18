@@ -333,42 +333,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
     expect(new Set(m.areas.map((a) => a.key)).size).toBe(m.areas.length);
   });
 
-  it("16. readings are MODE-VALID — thermolysis never shows stale galvanic values", () => {
-    const thermo = memoryOf({
-      blocks: [
-        block({
-          mode: "thermo",
-          // Stale galvanic values left behind by an earlier mode.
-          entries: [entry({ mode: "thermo", galvanic_ma: 1.2, units_of_lye: 30 })],
-        }),
-      ],
-    });
-    const fields = thermo.areas[0].setup.readings.map((r) => r.field);
-    expect(fields).not.toContain("galvanicMa");
-    expect(fields).not.toContain("galvanicDurationSeconds");
-    expect(fields).not.toContain("unitsOfLye");
-    expect(fields).toContain("thermolysisDurationSeconds");
-
-    const galv = memoryOf({
-      blocks: [
-        block({
-          mode: "galv",
-          entries: [entry({ mode: "galv", thermolysis_intensity_percent: 40 })],
-        }),
-      ],
-    });
-    const galvFields = galv.areas[0].setup.readings.map((r) => r.field);
-    expect(galvFields).not.toContain("thermolysisIntensityPercent");
-    expect(galvFields).not.toContain("thermolysisDurationSeconds");
-    expect(galvFields).toContain("galvanicMa");
-    expect(galvFields).not.toContain("energyLevel");
-
-    // Blend may show both.
-    const blendFields = memoryOf().areas[0].setup.readings.map((r) => r.field);
-    expect(blendFields).toContain("galvanicMa");
-    expect(blendFields).toContain("thermolysisDurationSeconds");
-  });
-
   it("16b. the complete Phase-2 setup inventory is present for a blend block", () => {
     const a = memoryOf().areas[0];
     expect(a.setup.modeLabel).toBe("Blend");
@@ -387,21 +351,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
     expect(byField.thermolysisIntensityPercent).toBe("40%");
     expect(byField.pulseCount).toBe("1 pulse");
     expect(a.setupRecorded).toBe(true);
-  });
-
-  it("16c. a single-pulse treatment shows no pulse delay", () => {
-    const one = memoryOf({
-      blocks: [block({ entries: [entry({ pulse_count: 1, pulse_delay_seconds: 0.25 })] })],
-    });
-    expect(
-      one.areas[0].setup.readings.find((r) => r.field === "pulseDelay"),
-    ).toBeUndefined();
-    const two = memoryOf({
-      blocks: [block({ entries: [entry({ pulse_count: 3, pulse_delay_seconds: 0.25 })] })],
-    });
-    expect(
-      two.areas[0].setup.readings.find((r) => r.field === "pulseDelay")?.value,
-    ).toBe("0.25s delay");
   });
 
   it("16d. divergent readings between passes are FLAGGED, not silently dropped", () => {

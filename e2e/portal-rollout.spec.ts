@@ -263,10 +263,10 @@ test("a signed-out client uses the replacement email link to enter only their po
   const mark = markResendLedger();
   await followClientEmail(page, expired);
   await expect(page.locator('input[type="email"]')).toHaveCount(0);
-  expect(readResendLedger(mark).filter((mail) => mail.to === email)).toHaveLength(0);
+  expect(readResendLedger(mark, { to: email })).toHaveLength(0);
   await page.getByRole("button", { name: "Email me a new link" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-  await expect.poll(() => readResendLedger(mark).filter((mail) => mail.to === email && mail.mode === "success").length).toBe(1);
+  await expect.poll(() => readResendLedger(mark, { to: email }).filter((mail) => mail.mode === "success").length).toBe(1);
   const links = await sql(
     `select id from public.client_portal_magic_links
       where client_id = $1 and studio_id = $2 and expires_at > now() and consumed_at is null`,
@@ -277,7 +277,7 @@ test("a signed-out client uses the replacement email link to enter only their po
   await page.goto("/portal");
   await expect.poll(() => new URL(page.url()).pathname === "/portal/login").toBe(true);
 
-  const accepted = readResendLedger(mark).find((entry) => entry.to === email && entry.mode === "success");
+  const accepted = readResendLedger(mark, { to: email }).find((entry) => entry.mode === "success");
   const hrefs = accepted?.hrefs ?? [];
   expect(hrefs.length, "one portal link in the captured synthetic message").toBe(1);
   const delivered = new URL(hrefs[0]);

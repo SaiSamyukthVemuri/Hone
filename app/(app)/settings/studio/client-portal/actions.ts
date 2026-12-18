@@ -19,7 +19,6 @@ export async function editPortalPresentation(
   if (!Number.isSafeInteger(revision) || revision < 0 || !["save", "publish", "classic"].includes(operation)) {
     return { ok: false, error: "Reload portal settings and try again." };
   }
-  // A first change has no saved row: save inserts the copy, and classic stores the owner's current copy with it.
   const sendsDraft = operation === "save" || (operation === "classic" && revision === 0);
   const draft = sendsDraft ? parsePortalPresentation(input) : null;
   if (sendsDraft && !draft) {

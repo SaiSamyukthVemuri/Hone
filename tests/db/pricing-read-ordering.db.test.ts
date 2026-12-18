@@ -1,21 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
-
-// The billing loaders read client_pricing on the service role AFTER an RLS-scoped user-JWT read of the
-// appointment proves membership and scope (ownership is each loader's own viewerIsOwner refusal) (see tests/lib/billing/pricing-service-role-ordering.test.ts for the
-// loader-level ordering). This runs that exact two-step shape against the REAL migrated chain with real JWTs:
-//   step 1  as the caller:   select the appointment (RLS)         -> found only for a member of that studio
-//   step 2  service role:    select client_pricing by studio+client, ONLY if step 1 found a row
-// Owner and an authorised (non-owner) practitioner get the custom price; another studio's owner and a missing
-// appointment get no price. Holds both before and after 0303 (the service-role step is policy-independent).
-
 let studio: SeededStudio;
 let member: { userId: string; practitionerId: string };
 let other: SeededStudio;
 let apptId: string;
 const MISSING = randomUUID();
-
 async function priceFor(userId: string, appointmentId: string): Promise<number | null> {
   const appt = await asUser(userId, (q) =>
     q(`select id, client_id from public.appointments where id = $1 and studio_id = $2`, [appointmentId, studio.studioId]),
@@ -27,7 +17,6 @@ async function priceFor(userId: string, appointmentId: string): Promise<number |
   );
   return p.rows[0]?.price_cents ?? null;
 }
-
 beforeAll(async () => {
   studio = await seedStudio("pr-owner");
   member = await seedMember(studio, "pr-member");
@@ -51,11 +40,9 @@ beforeAll(async () => {
     studio.clientId,
   ]);
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("service-role pricing read after a scoped membership read", () => {
   it("the owner gets the custom price", async () => {
     expect(await priceFor(studio.userId, apptId)).toBe(7000);

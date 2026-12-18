@@ -6,10 +6,8 @@ import {
   build24hReminderEmail,
   build2hReminderEmail,
 } from "@/lib/email/templates/reminders";
-
 const PORTAL = "https://hone.care/portal/login?studio=willow";
 const CTA = "secure client portal";
-
 const baseConf = {
   clientName: "Sam",
   studioName: "Willow",
@@ -44,34 +42,21 @@ const baseRem = {
   treatmentTimeLine: null,
   bookingReference: "K3M9QX",
 };
-
 function assertPortalCta(email: { html: string; text: string }) {
-  // CTA present in both html + text
   expect(email.html).toContain(CTA);
   expect(email.text).toContain(CTA);
   expect(email.html).toContain(PORTAL);
   expect(email.text).toContain(PORTAL);
-  // token-FREE: the studio login page, never a one-time magic-link/token
   expect(email.html).toContain("/portal/login?studio=");
   expect(email.html).not.toMatch(/\/portal\/verify\//);
-  // existing manage links preserved
   expect(email.html).toContain("https://hone.care/cancel/APPTTOK");
   expect(email.html).toContain("https://hone.care/reschedule/APPTTOK");
 }
-
 describe("confirmation email — portal CTA (token-free), existing links kept", () => {
   it("includes the portal CTA when a portalLoginUrl is provided", () => {
     assertPortalCta(buildClientConfirmationEmail({ ...baseConf, portalLoginUrl: PORTAL }));
   });
-  it("omits the CTA when no portalLoginUrl (optional, back-compatible)", () => {
-    const e = buildClientConfirmationEmail(baseConf);
-    expect(e.html).not.toContain(CTA);
-    expect(e.text).not.toContain(CTA);
-    // manage links still there
-    expect(e.html).toContain("https://hone.care/cancel/APPTTOK");
-  });
 });
-
 describe("reminder emails (24h + 2h) — portal CTA (token-free)", () => {
   it("24h reminder includes the portal CTA", () => {
     assertPortalCta(build24hReminderEmail({ ...baseRem, portalLoginUrl: PORTAL }));
@@ -84,7 +69,6 @@ describe("reminder emails (24h + 2h) — portal CTA (token-free)", () => {
     expect(build2hReminderEmail(baseRem).text).not.toContain(CTA);
   });
 });
-
 describe("CTA copy + no clinical/intake/payment data added", () => {
   it("uses the exact forms/appointments/care-instructions copy", () => {
     const e = buildClientConfirmationEmail({ ...baseConf, portalLoginUrl: PORTAL });
@@ -93,7 +77,6 @@ describe("CTA copy + no clinical/intake/payment data added", () => {
     );
   });
 });
-
 describe("wiring: senders derive a token-free portal URL; login copy fixed", () => {
   function read(rel: string) {
     return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");

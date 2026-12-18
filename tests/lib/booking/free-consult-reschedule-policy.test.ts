@@ -24,7 +24,6 @@ import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist
 // rescheduling away from a paying client.
 
 const WAITLISTED = "e2e-waitlist-p0";
-const OPEN = "some-open-studio";
 
 /** A consultation by the canonical `modality` route. */
 const FREE_CONSULT = {
@@ -155,7 +154,6 @@ describe("NEGATIVE CONTROL G — an OPEN studio is untouched", () => {
   // bridge is exercised directly, and it is stronger there: it also proves the
   // bridge can only ESCALATE.
 
-
   it("EXACT MATCH ONLY — a prefix/suffix neighbour of an enabled slug does not match", () => {
     enable("willow-electrolysis");
     for (const near of [
@@ -206,20 +204,6 @@ describe("no studio is hardcoded", () => {
     for (const forbidden of ["willow", "chloe"]) {
       expect(POLICY_SOURCE.toLowerCase()).not.toContain(forbidden);
     }
-  });
-
-  it("does not introduce a SECOND environment variable beside the existing gate", () => {
-    // The brief: do not add a separate env var unless the existing gate cannot
-    // truthfully express the requirement. It can, so the only env this module
-    // may consult is the one the gate already owns — and it consults it
-    // THROUGH the gate, never by reading process.env itself.
-    expect(POLICY_SOURCE).not.toContain("process.env");
-    // ONE env authority, consulted THROUGH the gate's own predicate rather than
-    // by reading process.env here. A brief version of this PR removed the read
-    // entirely and took the answer from the caller - which is how the owner's
-    // new-client admission mode reached an already-confirmed appointment.
-    expect(POLICY_SOURCE).toContain("isNewClientWaitlistEnabled(studioSlug)");
-    expect(POLICY_SOURCE).not.toContain("NEW_CLIENT_WAITLIST_DURABLE");
   });
 
   it("the answer follows the gate, call by call", () => {

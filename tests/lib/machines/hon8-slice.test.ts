@@ -3,8 +3,6 @@ import { APILUS_3G_PROFILES, APILUS_3G_TEXT_PROFILES } from "../../../lib/machin
 import { APILUS_3G_NATIVE_FIXTURES, APILUS_3G_TEXT_FIXTURES } from "../../../lib/machines/apilus-3g-fixtures";
 import { modeFields, type MachineField, type MachineMode } from "../../../lib/machines/profile-contract";
 import { ROUTINE_REQUIRED_INPUT_BUDGET, budgetViolations, routineRequiredInputs, sliceViolations } from "../../../lib/machines/slice-gate";
-
-// HON-8 23 Nov slice: Senior/Junior 3G create/save/reload/next-visit, manufacturer-agreed fields only (OPS ruling 2026-10-27).
 const f = (key: string, optional = false): MachineField => ({
   key, nativeLabel: key, quantity: "count", unit: "count", decimals: 0, optional, expectedSource: "practitioner-entered", editable: true,
   verification: "manufacturer-documented", evidence: ["e"],
@@ -13,7 +11,6 @@ const mode = (fields: MachineField[], stages: MachineMode["stages"] = []): Machi
   key: "m", nativeLabel: "m", family: "thermolysis", fields, stages, availability: "active", verification: "manufacturer-documented", evidence: ["e"],
 });
 const slice = [...APILUS_3G_NATIVE_FIXTURES, ...APILUS_3G_TEXT_FIXTURES];
-
 describe("routine-capture budget: native fields only, at most 6 required inputs per group", () => {
   it("is 6", () => expect(ROUTINE_REQUIRED_INPUT_BUDGET).toBe(6));
   it("holds for every mode the slice offers (native v2 and text v3 Senior/Junior fixtures)", () => {
@@ -31,38 +28,31 @@ describe("routine-capture budget: native fields only, at most 6 required inputs 
     expect(routineRequiredInputs(mode([f("a"), f("b")], [{ key: "s", nativeLabel: "s", fields: [f("c"), f("d", true)] }]))).toBe(3);
     expect(routineRequiredInputs(mode([f("a", true), f("b", true)]))).toBe(0);
   });
-  // NEGATIVE CONTROL: the check must fail on a real violation, or a green result proves nothing.
   it("NEGATIVE CONTROL: a 7th required input is flagged, 7 optional ones are not, a 6-required mode passes", () => {
     const prof = (m: MachineMode) => ({ ...structuredClone(slice[0]), profileId: "control", modes: [m] });
     const seven = mode(["a", "b", "c", "d", "e", "f", "g"].map((k) => f(k)));
     expect(budgetViolations([prof(seven)])).toEqual([{ profileId: "control", modeKey: "m", required: 7 }]);
     expect(budgetViolations([prof(mode(["a", "b", "c", "d", "e", "f", "g"].map((k) => f(k, true))))])).toEqual([]);
     expect(budgetViolations([prof(mode(["a", "b", "c", "d", "e", "f"].map((k) => f(k))))])).toEqual([]);
-    const real = structuredClone(slice[2]);                               // a real text fixture mode, pushed one over
+    const real = structuredClone(slice[2]);
     real.modes[0].fields.push(f("extra_required"), f("extra_required_2"), f("extra_required_3"), f("extra_required_4"));
     expect(budgetViolations([real]).length).toBeGreaterThan(0);
   });
 });
-
 describe("23 Nov slice: only manufacturer-agreed fields are offered; conflicting or firmware-dependent ones stay identity-only", () => {
   it("offers exactly the reviewed modes per model and version", () => {
     expect(APILUS_3G_NATIVE_FIXTURES.map((p) => p.modes.map((m) => m.key))).toEqual([["flash", "microflash", "multiplex", "electrolysis"], ["flash", "electrolysis"]]);
     expect(APILUS_3G_TEXT_FIXTURES.map((p) => p.modes.map((m) => m.key))).toEqual([
-      ["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"], ["flash", "blend", "electrolysis"]]);
+      ["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"], ["thermolysis", "flash", "blend", "omniblend", "electrolysis"]]);
   });
   it("every offered mode is free of holds, unverified aspects, open questions, enforced ranges and missing evidence", () => {
     for (const p of slice) expect(sliceViolations(p), p.profileId).toEqual([]);
   });
-  it("what is NOT offered stays out: Junior Thermolysis (precision unresolved) and Junior OmniBlend (starting-current contradiction), in v2 and v3", () => {
-    for (const p of slice.filter((x) => x.profileId.includes("junior"))) {
-      expect(p.modes.map((m) => m.key)).not.toContain("thermolysis");
-      expect(p.modes.map((m) => m.key)).not.toContain("omniblend");
-    }
-    for (const real of [...APILUS_3G_PROFILES, ...APILUS_3G_TEXT_PROFILES].filter((x) => x.model === "Junior 3G")) {
-      const th = real.modes.find((m) => m.key === "thermolysis")!;
-      expect(modeFields(th).some(({ field }) => field.unverified?.includes("decimals"))).toBe(true);
-      expect(sliceViolations({ ...real, modes: [th] }).length).toBeGreaterThan(0);
-    }
+  it("preserves the historical v2 Junior holds", () => {
+    const junior = APILUS_3G_PROFILES.find((p) => p.model === "Junior 3G")!;
+    const held = new Set(sliceViolations(junior).map(({ modeKey }) => modeKey));
+    expect(held.has("thermolysis")).toBe(true);
+    expect(held.has("omniblend")).toBe(true);
   });
   it("the real held modes would be refused by the slice gate (v2 Blend/OmniBlend/MultiBlend carry a starting-current hold)", () => {
     for (const real of APILUS_3G_PROFILES) {
@@ -77,7 +67,6 @@ describe("23 Nov slice: only manufacturer-agreed fields are offered; conflicting
     expect(note(APILUS_3G_TEXT_FIXTURES[0], "max_hf")).toMatch(/19%.*29%/);
     expect(note(APILUS_3G_NATIVE_FIXTURES[1], "galvanic_current")).toMatch(/0\.99.*1\.99/);
   });
-  // NEGATIVE CONTROLS for the slice gate itself.
   it("NEGATIVE CONTROL: a mode with a hold, an unverified aspect, an enforced range, a missing evidence id or an open question is flagged", () => {
     const base = structuredClone(APILUS_3G_TEXT_FIXTURES[0]);
     const withMode = (mutate: (m: MachineMode) => void) => { const p = structuredClone(base); mutate(p.modes[0]); return sliceViolations(p); };

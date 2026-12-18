@@ -6,7 +6,6 @@ export default async function Booking_linkPage({
 }: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  // Each page resolves identity itself: a layout's redirect never stops its page.
   await requirePractitionerWithStudio();
   return <BookingView view="link" searchParams={searchParams} />;
 }

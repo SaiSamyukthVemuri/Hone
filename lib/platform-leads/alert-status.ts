@@ -1,20 +1,8 @@
-// ===========================================================================
-// LEAD-ALERT-01 (#826): the alert's states and failure codes, as migration
-// 0213 stores them, and the words the operator console uses for them.
-//
-// Pure: no I/O, no env. The console renders from this, and the tests pin it
-// against 0213's own vocabulary so the two cannot drift.
-//
-// HONESTY: "accepted" means the email provider accepted the message. Nothing
-// here, or anywhere in this feature, claims it reached an inbox.
-// ===========================================================================
-
 export const LEAD_ALERT_MAX_ATTEMPTS = 5;
 
 export const LEAD_ALERT_STATUSES = ["pending", "sending", "accepted", "failed"] as const;
 export type LeadAlertStatus = (typeof LEAD_ALERT_STATUSES)[number];
 
-/** No attempt could be made: server configuration is missing. */
 export const LEAD_ALERT_CONFIG_CODES = [
   "recipient_not_configured",
   "recipient_not_allowlisted",
@@ -23,7 +11,6 @@ export const LEAD_ALERT_CONFIG_CODES = [
 ] as const;
 export type LeadAlertConfigCode = (typeof LEAD_ALERT_CONFIG_CODES)[number];
 
-/** Every code 0213's platform_lead_alerts_error_code_ck admits. */
 export const LEAD_ALERT_ERROR_CODES = [
   ...LEAD_ALERT_CONFIG_CODES,
   "provider_rejected",
@@ -62,7 +49,6 @@ export function isLeadAlertConfigCode(code: unknown): code is LeadAlertConfigCod
   );
 }
 
-/** The operator-facing reason for a stored code; null for none or an unknown one. */
 export function leadAlertReason(code: string | null | undefined): string | null {
   if (typeof code !== "string") return null;
   return (REASON as Record<string, string | undefined>)[code] ?? null;
@@ -70,11 +56,6 @@ export function leadAlertReason(code: string | null | undefined): string | null 
 
 export type PlatformLeadKind = "demo_request" | "early_access";
 
-/**
- * Where the alert email sends the operator: the existing /admin lead lists. A one-lead page (/admin/leads/<kind>/<id>) is a
- * follow-up, and the email must never link to a route that does not exist on this tree, so every kind lands on /admin. The kind
- * and id stay in the signature so the day the page ships only this function changes.
- */
 export function leadDetailPath(_kind: PlatformLeadKind, _leadId: string): string {
   return "/admin";
 }
@@ -91,7 +72,6 @@ export type LeadAlertBadge = {
   detail: string | null;
 };
 
-/** What the console says about one lead's alert. `null` = the lead has none. */
 export function describeLeadAlert(alert: LeadAlertSummary | null): LeadAlertBadge {
   if (!alert) {
     return {
@@ -131,20 +111,8 @@ export function describeLeadAlert(alert: LeadAlertSummary | null): LeadAlertBadg
   }
 }
 
-/**
- * Failure codes KNOWN not to have reached the provider as an accepted send
- * (0213 requeue_platform_lead_alert's list, pinned by test). Only these, and
- * an expiry before any attempt, may be retried under a new idempotency key
- * without the operator's confirmation (Codex P2 4276616247).
- */
 export const LEAD_ALERT_KNOWN_UNSENT_CODES = ["provider_rejected", "recipient_changed", "render_failed"] as const;
 
-/**
- * True when a FAILED alert may already have been accepted by the provider: a
- * timeout, provider exception or unavailability, an abandoned lease, or an
- * expiry after an attempt. Retrying it mints a new key the provider cannot
- * match to the earlier request, so it may send a duplicate.
- */
 export function leadAlertMayHaveBeenSent(code: string | null | undefined, attempts: number): boolean {
   if (code && (LEAD_ALERT_KNOWN_UNSENT_CODES as readonly string[]).includes(code)) return false;
   if (code === "expired" && attempts === 0) return false;

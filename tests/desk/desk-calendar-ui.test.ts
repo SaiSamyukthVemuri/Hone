@@ -59,7 +59,6 @@ async function render(view: "day" | "week" | "month", rows = [visit, adjacent], 
 }
 const labels = (selector: string) => Array.from(el.querySelectorAll(selector)).map(b => b.getAttribute("aria-label"));
 function buttons() { return Array.from(el.querySelectorAll("button")); }
-
 describe("receptionist calendar interactions", () => {
   it("shows names and per-practitioner counts, filters the agenda, and retrieves only the opened visit's contacts", async () => {
     contact.mockResolvedValue({ ok:true, phone:"•••0100", email:"•••@ex…com" });

@@ -1,12 +1,7 @@
-// The session-scoped READ of invitation facts. SERVER ONLY, OWNER ONLY: called from owner-gated pages after their owner check, through
-// the owner's own session (RLS policy new_client_waitlist_invitations_owner_select). Client components import the pure module only.
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { historyFromRows, type InvitationHistory } from "@/lib/waitlist/invitation-history";
 
-// The API returns at most 1,000 rows per request and does NOT say when it cut a result short, so one query can look complete when it is not (the
-// Released page lists up to 100 entries and each can have several invitations). Read in pages ordered by id until a SHORT page arrives; if the
-// bound is reached first, fail CLOSED (unknown) rather than show a truncated history as if it were whole.
 export const HISTORY_PAGE = 1000;
 export const HISTORY_MAX_PAGES = 10;
 

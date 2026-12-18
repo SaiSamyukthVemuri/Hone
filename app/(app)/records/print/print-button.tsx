@@ -1,8 +1,5 @@
 "use client";
 
-// PR #207: browser-print trigger for the Record Keeping print view.
-// window.print() works on iPad Safari; the surrounding app chrome is
-// hidden via print:hidden so only the log content prints.
 export function PrintButton() {
   return (
     <button

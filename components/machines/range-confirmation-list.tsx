@@ -1,10 +1,6 @@
 import type { RangeWarning } from "@/lib/machines/range-warnings";
 import { warningKey } from "@/lib/machines/range-warnings";
 
-// One explicit tick per out-of-range value. The value is NOT changed, limited
-// or refused: this only asks the practitioner to confirm what she typed.
-// Presentational and stateless so a static render can prove it; the state
-// lives in MachineReadingEntry.
 export function RangeConfirmationList({
   warnings,
   confirmed,
@@ -15,7 +11,6 @@ export function RangeConfirmationList({
   warnings: readonly RangeWarning[];
   confirmed: ReadonlySet<string>;
   disabled: boolean;
-  /** The field's own name, so the line says which value it is about. */
   labelFor: (w: RangeWarning) => string;
   onToggle: (key: string, next: boolean) => void;
 }) {

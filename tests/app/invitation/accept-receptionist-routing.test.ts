@@ -1,4 +1,4 @@
-import { invitationDestination } from "@/lib/supabase/invitation-destination";
+import { resolvePostSignInDestination } from "@/lib/auth/post-sign-in";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // A front-desk acceptance
@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // selection.
 
 const ctx = vi.hoisted(() => ({ result: {} as Record<string, unknown>, cleared: 0, flag: true }));
-
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
     throw new Error(`REDIRECT:${to}`);
@@ -25,9 +24,7 @@ vi.mock("@/lib/supabase/selected-studio", () => ({
     ctx.cleared += 1;
   },
 }));
-
 const { acceptInvitationAction } = await import("@/app/(auth)/accept-invitation/actions");
-
 const consented = () => {
   const f = new FormData();
   f.set("consent", "on");
@@ -40,30 +37,22 @@ const destination = (result: Record<string, unknown>) => {
     (e: Error) => e.message.replace("REDIRECT:", ""),
   );
 };
-
 beforeEach(() => {
   ctx.cleared = 0;
   ctx.flag = true;
 });
-
 describe("acceptInvitationAction routes by the accepted role", () => {
   it("a receptionist lands on /desk, even if they practise elsewhere", async () => {
     expect(await destination({ status: "linked", role: "receptionist", choose_studio: false })).toBe("/desk");
     expect(ctx.cleared).toBe(0);
   });
-
   it("a receptionist at 2+ desks clears the stale selection and goes to the receptionist chooser", async () => {
     expect(await destination({ status: "linked", role: "receptionist", choose_studio: true })).toBe("/desk/choose");
     expect(ctx.cleared).toBe(1);
   });
-
   it("a practitioner acceptance is unchanged: /dashboard", async () => {
     expect(await destination({ status: "linked", role: "practitioner", choose_studio: false })).toBe("/dashboard");
   });
-
-  // Production's completion guard (accept only a confirmed linked /
-  // already_linked) met this routing when production was merged into #850.
-  // The guard runs first, so a receptionist role never routes on its own.
   it.each([
     { status: "unknown", role: "receptionist", choose_studio: true },
     { role: "receptionist", choose_studio: false },
@@ -71,7 +60,6 @@ describe("acceptInvitationAction routes by the accepted role", () => {
     expect(await destination(result)).toBe("no redirect");
     expect(ctx.cleared).toBe(0);
   });
-
   it("an already_linked receptionist still lands on /desk", async () => {
     expect(await destination({ status: "already_linked", role: "receptionist", choose_studio: false })).toBe("/desk");
   });
@@ -80,7 +68,6 @@ describe("acceptInvitationAction routes by the accepted role", () => {
     ctx.flag = false;
     expect(await destination({ status: "linked", role: "receptionist", choose_studio: false })).toBe("/no-access?reason=front-desk-not-enabled");
   });
-
   it("a conflict still goes to the conflict page", async () => {
     expect(await destination({ status: "conflict", choose_studio: false })).toBe("/no-access?reason=invite-conflict");
   });
@@ -98,9 +85,9 @@ describe("the auth callback routes a reconciled receptionist the same way", () =
       rpc: vi.fn().mockResolvedValue({
         data: { status: "linked", role: "receptionist", choose_studio: chooseStudio },
       }),
-    } as unknown as Parameters<typeof invitationDestination>[0];
+    } as unknown as Parameters<typeof resolvePostSignInDestination>[0];
 
-    await expect(invitationDestination(supabase, "/dashboard")).resolves.toEqual({
+    await expect(resolvePostSignInDestination(supabase, "user-1", { next: "/dashboard", explicitNext: null, returnKey: null })).resolves.toEqual({
       dest,
       clearSelection: chooseStudio,
     });

@@ -5,7 +5,6 @@ import {
   selectCancellationFeeTier,
   type CancellationFeeRules,
 } from "@/lib/billing/cancellation-fee-rules";
-
 const rules: CancellationFeeRules = {
   revision: 2,
   enabled: true,

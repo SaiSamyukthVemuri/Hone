@@ -7,24 +7,12 @@ import { addDays } from "@/lib/booking/tz";
 import { estimateCapacity } from "@/lib/waitlist/consultation-capacity";
 import { computeConsultationFit } from "@/lib/waitlist/send-time-fit";
 
-// ===========================================================================
-// HOW MANY CONSULTATIONS FIT THE WINDOW BEING OFFERED
-// ===========================================================================
-//
-// Owner-only, and everything but the three inputs comes from the SESSION: the
-// studio, its buffer and its timezone are never taken from the browser. The
-// answer is an ESTIMATE of availability right now. It reserves nothing, and the
-// copy beside it says so.
-
 export type WindowCapacityResult =
   | { ok: true; fit: number; outstanding: number; open: number; outstandingScope: OutstandingScope }
   | { ok: false };
 
-// "window": only invitations whose scope overlaps this window (0323). "all": every live
-// invitation in the studio, the conservative count used until 0323 is applied.
 export type OutstandingScope = "window" | "all";
 
-// PostgREST answers PGRST202 for a function it cannot find; Postgres itself answers 42883.
 const FUNCTION_ABSENT = new Set(["PGRST202", "42883"]);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -60,18 +48,6 @@ export async function estimateWindowCapacityAction(input: {
     if (!computed.ok) return { ok: false };
     const first = computed.firstDate;
 
-    // LIVE invitations that COMPETE with this window, for EVERY service: the studio is one
-    // calendar, so an invitation for another service competes for the same hours, but one
-    // scoped to other dates or other weekdays does not. A booked one is already an
-    // appointment in the slot list and is not counted again.
-    //
-    // The scope columns have no grant for any API role, so the narrowing happens in an
-    // owner-gated function (0323) that returns one integer. It is called through the
-    // OWNER'S OWN SESSION: service_role has no access to these tables, and the function
-    // re-proves ownership itself.
-    //
-    // Before 0323 is applied the function does not exist; then every live invitation in the
-    // studio is counted, which can only under-state what is left, and the copy says so.
     const session = await createClient();
     const rpc = await session.rpc("count_competing_waitlist_invitations", {
       p_studio_id: studio.id,

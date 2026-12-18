@@ -13,11 +13,7 @@ import { asReader, loadBatchItems, loadShownBatches } from "@/lib/waitlist/over-
 import type { Candidate } from "@/lib/waitlist/recipient-chooser";
 import { retryFailedDeliveriesAction, retryUnknownDeliveriesAction, sendOverInviteAction, stopBatchAction } from "./actions";
 
-// Owner-only. NAMES ONLY go to the browser (no email, phone or token), and nothing on this page logs a name. The numbers are the server's: the fit
-// from the slot engine and the live count from the same database function the batch command re-checks under its lock.
-
 export const dynamic = "force-dynamic";
-// The retry action runs from this page; one click is bounded to one round (5 items x the per-item budget), well inside the platform cap.
 export const maxDuration = 60;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -42,7 +38,6 @@ async function waitingNames(studioId: string): Promise<Candidate[] | null> {
   }
 }
 
-/** This studio's most recent confirmed batches and where each stands. The retry acts on exactly these (see over-invite-shown.ts). */
 async function batchViews(studioId: string): Promise<BatchView[]> {
   const supabase = asReader(await createClient());
   const batches = await loadShownBatches(supabase, studioId);

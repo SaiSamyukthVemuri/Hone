@@ -1,7 +1,3 @@
-// HON-7 (b). The recipient's "None of these times work" response: BOTH answers are required, or the person says they no longer need an appointment.
-// Pure: no I/O, so the form and the server action validate with the same rules.
-// Rules are the frozen 0325 contract's (decline_waitlist_invitation_with_answers): each answer trimmed, 1..1000 characters, no control
-// characters except newline, tab and carriage return. The database is the authority and re-validates; this exists so the form can say so first.
 import { NO_TIMES_WORK_NOTICE } from "./decline-copy";
 
 export const NO_TIMES_WORK_LABELS = {

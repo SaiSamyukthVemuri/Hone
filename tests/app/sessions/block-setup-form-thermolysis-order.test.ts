@@ -168,9 +168,9 @@ describe("galvanic input order (preserved, not changed by PR #162)", () => {
   }
   const galvBlock = SOURCE.slice(galvOpenIdx, renderIdx);
 
-  it("Galvanic duration (s) appears before Galvanic intensity %", () => {
+  it("Galvanic duration (s) appears before Galvanic mA", () => {
     const durationIdx = galvBlock.indexOf("Galvanic duration");
-    const intensityIdx = galvBlock.indexOf("Galvanic intensity");
+    const intensityIdx = galvBlock.indexOf("Galvanic mA");
     expect(durationIdx).toBeGreaterThan(-1);
     expect(intensityIdx).toBeGreaterThan(-1);
     expect(durationIdx).toBeLessThan(intensityIdx);

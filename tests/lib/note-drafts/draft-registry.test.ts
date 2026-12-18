@@ -2,9 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { acquireEntry, endIdentity, latestDraft, resetDraftRegistry, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import type { NoteDraftKey, NoteDraftSaveResult, StoredNoteDraft } from "@/lib/note-drafts/types";
-
-// HON-130 (Codex on #1879): the saver outlives the editor, so text typed during an outage is held for the remount, a reopened form shows the
-// LATEST draft (not the page's older one), and a draft that is gone stays gone.
 const SCOPE_A = "practitioner-a:studio-1";
 const SCOPE_B = "practitioner-b:studio-1";
 const key: NoteDraftKey = { clientId: "c1", kind: "consultation", target: "new" };
@@ -14,25 +11,22 @@ const ok = (revision: number): NoteDraftSaveResult => ({ status: "ok", revision,
 function actions(save: DraftActions["save"], scope = SCOPE_A): DraftActions {
   return { scope, save, discard: async () => ({ ok: true }) };
 }
-
 describe("draft registry", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     resetDraftRegistry();
   });
   afterEach(() => vi.useRealTimers());
-
   it("text typed while the server is unreachable survives an unmount: the remount gets the same saver and the same text", async () => {
     const save = vi.fn(async () => ({ status: "error" }) as NoteDraftSaveResult);
     const first = acquireEntry(key, null, actions(save), () => undefined);
     first.saver.change({ body: "typed offline" });
-    await first.saver.flush(); // the unmount flush: fails
-    const again = acquireEntry(key, null, actions(save), () => undefined); // the remount
+    await first.saver.flush();
+    const again = acquireEntry(key, null, actions(save), () => undefined);
     expect(again.saver).toBe(first.saver);
     expect(latestDraft(key, null, SCOPE_A)).toMatchObject({ fields: { body: "typed offline" }, unsaved: true });
-    expect(again.saver.snapshot().phase).toBe("error"); // the failure is still visible, not forgotten
+    expect(again.saver.snapshot().phase).toBe("error");
   });
-
   it("Cancel then Add note again reopens with the LATEST saved text, not the page's older draft", async () => {
     const save = vi.fn(async () => ok(5));
     const entry = acquireEntry(key, stored(2, "old text from page load"), actions(save), () => undefined);
@@ -40,49 +34,41 @@ describe("draft registry", () => {
     await entry.saver.flush();
     expect(latestDraft(key, stored(2, "old text from page load"), SCOPE_A)).toMatchObject({ fields: { body: "newer text" }, revision: 5, unsaved: false });
   });
-
   it("r4 (Codex P2): settle() while an autosave is still in flight leaves NOTHING to restore: the reopened form must not get the already-saved text", async () => {
     let release!: (r: NoteDraftSaveResult) => void;
     const save = vi.fn(() => new Promise<NoteDraftSaveResult>((r) => (release = r)));
     const entry = acquireEntry(key, null, actions(save), () => undefined);
     entry.saver.change({ body: "text that the real Save is about to record" });
-    await vi.advanceTimersByTimeAsync(1600); // the autosave is out, unanswered
-    entry.saver.settle(); // the note was saved; Add note is then reopened BEFORE the reply arrives
+    await vi.advanceTimersByTimeAsync(1600);
+    entry.saver.settle();
     expect(entry.saver.unsavedWork()).toBeNull();
     expect(entry.saver.latestFields()).toBeNull();
     expect(latestDraft(key, null, SCOPE_A)).toBeNull();
-    release(ok(4)); // the late reply changes nothing either
+    release(ok(4));
     await vi.advanceTimersByTimeAsync(0);
     expect(latestDraft(key, null, SCOPE_A)).toBeNull();
   });
-
-
   it("once an entry exists it is the ONLY answer: a settled (saved or discarded) draft is not brought back by the page's stale prop", () => {
     const entry = acquireEntry(key, stored(2, "old"), actions(async () => ok(3)), () => undefined);
     entry.saver.settle();
     expect(latestDraft(key, stored(2, "old"), SCOPE_A)).toBeNull();
-    expect(latestDraft(key, stored(9, "written elsewhere later"), SCOPE_A)).toBeNull(); // the entry decides; a reload is what reads the server again
+    expect(latestDraft(key, stored(9, "written elsewhere later"), SCOPE_A)).toBeNull();
   });
-
-
-  // ---- Privacy: the registry must not outlive an identity ----
-
   it("a different practitioner (or studio) mounting the same key finds NO earlier text, and nothing of the earlier one is ever sent", async () => {
     const saveA = vi.fn(async () => ({ status: "error" }) as NoteDraftSaveResult);
     const a = acquireEntry(key, null, actions(saveA, SCOPE_A), () => undefined);
     a.saver.change({ body: "practitioner A's unsent clinical text" });
-    await a.saver.flush(); // fails: A's text is held and a background retry is armed
+    await a.saver.flush();
     const saveB = vi.fn(async () => ok(1));
-    expect(latestDraft(key, null, SCOPE_B)).toBeNull(); // B's editor opens empty
+    expect(latestDraft(key, null, SCOPE_B)).toBeNull();
     const b = acquireEntry(key, null, actions(saveB, SCOPE_B), () => undefined);
     expect(b.saver).not.toBe(a.saver);
     expect(b.saver.unsavedWork()).toBeNull();
-    await vi.advanceTimersByTimeAsync(120_000); // every backoff A's saver could have used
-    expect(saveA).toHaveBeenCalledTimes(1); // no background retry of A's text after the identity changed
-    expect(saveB).not.toHaveBeenCalled(); // and A's text never went out under B's session
-    expect(a.saver.unsavedWork()?.fields ?? null).toBeNull; // disposed saver: no further work happens
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(saveA).toHaveBeenCalledTimes(1);
+    expect(saveB).not.toHaveBeenCalled();
+    expect(a.saver.unsavedWork()?.fields ?? null).toBeNull;
   });
-
   it("a studio change under the same practitioner is also a new scope", () => {
     const save = vi.fn(async () => ok(1));
     const first = acquireEntry(key, stored(2, "studio 1 text"), actions(save, "practitioner-a:studio-1"), () => undefined);
@@ -90,19 +76,17 @@ describe("draft registry", () => {
     expect(other.saver).not.toBe(first.saver);
     expect(latestDraft(key, null, "practitioner-a:studio-2")).toBeNull();
   });
-
   it("resetDraftRegistry (sign-out) disposes every saver: a background retry never fires afterwards", async () => {
     const save = vi.fn(async () => ({ status: "error" }) as NoteDraftSaveResult);
     const entry = acquireEntry(key, null, actions(save), () => undefined);
     entry.saver.change({ body: "left typing, then signed out" });
-    await vi.advanceTimersByTimeAsync(1500); // first send fails; the 2 s retry is armed
+    await vi.advanceTimersByTimeAsync(1500);
     expect(save).toHaveBeenCalledTimes(1);
     resetDraftRegistry();
     await vi.advanceTimersByTimeAsync(300_000);
     expect(save).toHaveBeenCalledTimes(1);
     expect(latestDraft(key, null, SCOPE_A)).toBeNull();
   });
-
   it("every send carries the scope the saver was CREATED under, for save and for the retry", async () => {
     const save = vi.fn(async () => ({ status: "error" }) as NoteDraftSaveResult);
     const entry = acquireEntry(key, null, actions(save, SCOPE_A), () => undefined);
@@ -110,45 +94,41 @@ describe("draft registry", () => {
     await vi.advanceTimersByTimeAsync(1500);
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ scope: SCOPE_A }));
   });
-
   it("Strict Mode: a detach and re-attach (cleanup, then the same acquire) is a no-op: same saver, text and state kept, nothing disposed", async () => {
     const save = vi.fn(async () => ({ status: "error" }) as NoteDraftSaveResult);
     const first = acquireEntry(key, null, actions(save), () => undefined);
     first.saver.change({ body: "typed" });
     await vi.advanceTimersByTimeAsync(1500);
-    first.saver.setListener(() => undefined); // the effect cleanup: detach only
-    const second = acquireEntry(key, null, actions(save), () => undefined); // the replayed effect
+    first.saver.setListener(() => undefined);
+    const second = acquireEntry(key, null, actions(save), () => undefined);
     expect(second.saver).toBe(first.saver);
     expect(second.saver.unsavedWork()?.fields).toEqual({ body: "typed" });
     await vi.advanceTimersByTimeAsync(2000);
-    expect(save).toHaveBeenCalledTimes(2); // the background retry is still alive
+    expect(save).toHaveBeenCalledTimes(2);
   });
-
   it("the identity is compared on READ too: a different scope asking via latestDraft ends the earlier identity's entries", async () => {
     const save = vi.fn(async () => ({ status: "error" }) as NoteDraftSaveResult);
     const a = acquireEntry(key, null, actions(save, SCOPE_A), () => undefined);
     a.saver.change({ body: "A's text" });
     expect(latestDraft(key, null, SCOPE_A)?.fields).toEqual({ body: "A's text" });
-    expect(latestDraft(key, null, SCOPE_B)).toBeNull(); // another identity reads: A's entries are ended, nothing is returned
-    expect(latestDraft(key, null, SCOPE_A)).toBeNull(); // and A's text is gone from the registry
+    expect(latestDraft(key, null, SCOPE_B)).toBeNull();
+    expect(latestDraft(key, null, SCOPE_A)).toBeNull();
     await vi.advanceTimersByTimeAsync(300_000);
     expect(save).not.toHaveBeenCalled();
   });
-
   it("the unload guard stays armed while ANY registry entry holds unsent text, even with no editor mounted, and drops once it is saved", async () => {
     const save = vi.fn(async () => ({ status: "error" }) as NoteDraftSaveResult);
-    const entry = acquireEntry(key, null, actions(save), () => undefined); // no editor ever attached: a detached saver
+    const entry = acquireEntry(key, null, actions(save), () => undefined);
     entry.saver.change({ body: "typed during an outage, editor switched away" });
-    await vi.advanceTimersByTimeAsync(1500); // the save failed: the text is held
+    await vi.advanceTimersByTimeAsync(1500);
     const held = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(held);
     expect(held.defaultPrevented).toBe(true);
-    entry.saver.settle(); // the real note was saved
+    entry.saver.settle();
     const clean = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(clean);
     expect(clean.defaultPrevented).toBe(false);
   });
-
   it("endIdentity is an event and a no-op on an empty registry", () => {
     endIdentity();
     endIdentity();

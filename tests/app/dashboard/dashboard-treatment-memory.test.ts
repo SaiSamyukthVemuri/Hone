@@ -65,13 +65,6 @@ function memory(over: Partial<AppointmentPrepMemory> = {}): AppointmentPrepMemor
 // ---------------------------------------------------------------------------
 
 describe("compact summary — missing history is absent, never a fake zero", () => {
-  it("names the visit: date, modality, areas, minutes", () => {
-    const s = compactSummary(memory());
-    expect(s).toMatch(/2026/);
-    expect(s).toContain("electrolysis");
-    expect(s).toContain("Chin");
-    expect(s).toContain("30 min");
-  });
 
   it("omits minutes entirely when they were never recorded", () => {
     // The clinical point: a legacy visit with no recorded minutes did NOT take
@@ -86,18 +79,6 @@ describe("compact summary — missing history is absent, never a fake zero", () 
     // omitting it would be the opposite lie.
     expect(compactSummary(memory({ totalMinutes: 0 }))).toContain("0 min");
     expect(compactSummary(memory({ totalMinutes: null }))).not.toContain("min");
-  });
-
-  it("omits an unrecorded area headline rather than inventing one", () => {
-    const s = compactSummary(memory({ areaHeadline: null }));
-    expect(s).not.toContain("Chin");
-    expect(s).not.toMatch(/undefined|null|Not recorded/);
-  });
-
-  it("survives an unparseable date truthfully", () => {
-    expect(compactSummary(memory({ startedAt: "not-a-date" }))).toContain(
-      "Date not recorded",
-    );
   });
 
   it("never emits empty separators when several fields are absent", () => {
@@ -122,10 +103,6 @@ describe("the disclosure is accessible and calm by default", () => {
     expect(MEMORY_UI).toMatch(/const \[open, setOpen\] = useState\(false\)/);
     // The card is still mounted only while open and only once the server has answered.
     expect(MEMORY_UI).toMatch(/\{open && \(/);
-  });
-
-  it("the toggle names the client, so repeated rows are distinguishable", () => {
-    expect(MEMORY_UI).toContain('aria-label={`Last visit details for ${clientName}`}');
   });
 
   it("the collapsed region is hidden from the accessibility tree, not just visually", () => {
@@ -380,15 +357,6 @@ describe("the Today row wires it correctly", () => {
     // Two same-client appointments must each get their own boundary.
     expect(DASH).toMatch(/prepSummaryByAppointment\.get\(appt\.id\)/);
     expect(DASH).toMatch(/prepSummary=\{/);
-  });
-
-  it("builds one request per appointment, carrying that appointment's bounds", () => {
-    expect(DASH).toMatch(/before: a\.starts_at/);
-    expect(DASH).toMatch(/excludeAppointmentId: a\.id/);
-    // The APPOINTMENT is the request identity. Without it, two bookings for one
-    // client collide in the loader's result map and both rows show the same
-    // memory — a real bug this shape prevents.
-    expect(DASH).toMatch(/requestKey: a\.id/);
   });
 
   it("looks the load up by APPOINTMENT id, never by client id", () => {

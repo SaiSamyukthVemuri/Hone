@@ -13,25 +13,16 @@ import { DEFAULT_PLAN_STAGES } from "@/lib/treatment-plans/stage-defaults";
 
 const MAX_NAME = 100;
 const MAX_VISITS = 200;
-// Server-side caps matching the migration 0034 CHECK constraints. Defense
-// in depth: RLS + the DB CHECKs already reject bad values, but we surface
-// clean errors from the action instead of opaque postgres messages.
 const STAGE_NAME_MAX = 80;
 const VISIT_LENGTH_MIN = 5;
 const VISIT_LENGTH_MAX = 240;
 const STAGE_LENGTH_MIN = 1;
 const STAGE_LENGTH_MAX = 240;
 const GOAL_MINUTES_OVERRIDE_MAX = 60000;
-// Body Chart v1 Phase A: matches migration 0038's CHECK.
 const PRIMARY_AREA_MAX = 60;
-// Multi-area + timeline caps that match migration 0051 CHECK constraints.
 const TREATMENT_AREAS_MAX = 12;
 const TIMELINE_MONTHS_MIN = 1;
 const TIMELINE_MONTHS_MAX = 60;
-// Default Estimated visits to write when the new create UI omits it.
-// Matches the column default added in migration 0051 (we send it
-// explicitly so an older Postgres connection pool with stale schema
-// metadata still inserts a valid row).
 const DEFAULT_SUGGESTED_VISIT_COUNT = 12;
 const HOW_OFTEN_VALUES: ReadonlyArray<TreatmentPlanStageHowOftenUnit> = [
   "weekly",
@@ -56,23 +47,11 @@ function parseVisits(value: FormDataEntryValue | null): number | null {
   return n;
 }
 
-// Multi-area writers: read every FormData value keyed `treatment_areas`
-// (repeated keys, one per selected area), trim, drop empties, dedupe
-// in order, and cap at TREATMENT_AREAS_MAX. Returns:
-//   - { ok: true, value: null }       → no field was sent; caller should
-//                                        leave the column untouched
-//   - { ok: true, value: string[] }   → field was sent (may be empty
-//                                        array to mean "clear all areas")
-//   - { ok: false, error }            → a value was malformed
 function parseTreatmentAreasFromFormData(
   formData: FormData,
 ):
   | { ok: true; value: string[] | null }
   | { ok: false; error: string } {
-  // formData.has() is the only way to tell "field omitted" from
-  // "field sent empty"; we need that distinction so partial form posts
-  // (e.g. the notes editor that only edits notes) don't clobber the
-  // existing areas array.
   if (!formData.has("treatment_areas")) {
     return { ok: true, value: null };
   }
@@ -90,8 +69,6 @@ function parseTreatmentAreasFromFormData(
     }
   }
 
-  // Dedupe in insertion order so the first occurrence wins (matters
-  // because areas[0] mirrors into primary_area).
   const seen = new Set<string>();
   const deduped: string[] = [];
   for (const v of raw) {
@@ -110,9 +87,6 @@ function parseTreatmentAreasFromFormData(
   return { ok: true, value: deduped };
 }
 
-// Timeline months parser. Each field is optional; an empty input
-// becomes null. Out-of-range returns a friendly error. Caller is
-// responsible for cross-field ordering checks (min <= max).
 function parseTimelineMonths(
   value: FormDataEntryValue | null,
 ):
@@ -144,17 +118,9 @@ export async function createTreatmentPlanAction(
     return { ok: false, error: `Plan name must be ${MAX_NAME} characters or fewer.` };
   }
 
-  // Estimated visits is no longer required from the new create UI:
-  // Chloe's reframing makes it a legacy/secondary field. If the form
-  // does send a value we honour it for backward compatibility; if it
-  // is omitted or invalid we fall back to the column default added in
-  // migration 0051 so insert always succeeds with a sensible row.
   const suggestedFromForm = parseVisits(formData.get("suggested_visit_count"));
   const suggested = suggestedFromForm ?? DEFAULT_SUGGESTED_VISIT_COUNT;
 
-  // Backward-compatible single primary_area read, kept so older form
-  // posts still work. The multi-area parser below takes precedence and
-  // overwrites primary_area with treatment_areas[0] when present.
   const primaryAreaRaw = trimmed(formData.get("primary_area"));
   if (primaryAreaRaw.length > PRIMARY_AREA_MAX) {
     return {
@@ -163,10 +129,6 @@ export async function createTreatmentPlanAction(
     };
   }
 
-  // Multi-area: read repeated `treatment_areas` form fields. Dedupes
-  // and caps at TREATMENT_AREAS_MAX. The first element mirrors into
-  // primary_area for backward compatibility with the session-area
-  // defaulting, banner fallback, and data export.
   const areasParsed = parseTreatmentAreasFromFormData(formData);
   if (!areasParsed.ok) return { ok: false, error: areasParsed.error };
 
@@ -185,8 +147,6 @@ export async function createTreatmentPlanAction(
     primaryArea = primaryAreaRaw.length === 0 ? null : primaryAreaRaw;
   }
 
-  // Timeline months. Both sides optional and validated independently;
-  // cross-field ordering (min <= max) checked after.
   const tlMinParsed = parseTimelineMonths(
     formData.get("estimated_timeline_months_min"),
   );
@@ -209,8 +169,6 @@ export async function createTreatmentPlanAction(
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   const supabase = await createClient();
 
-  // Verify client belongs to this studio. RLS guards this too; double-
-  // check here for a cleaner error than an opaque RLS failure.
   const { data: client, error: clientErr } = await supabase
     .from("clients")
     .select("id")
@@ -245,11 +203,6 @@ export async function createTreatmentPlanAction(
     };
   }
 
-  // Seed the fixed clinical stages every new plan starts with: Clearing,
-  // Control, Maintenance (sort_order 1/2/3), with generic, fully-editable
-  // defaults. The schedule editor renders these as locked-label cards. The
-  // child table's BEFORE trigger derives studio_id from the parent plan; we
-  // pass it explicitly to match the existing stage-insert pattern.
   const stageRows = DEFAULT_PLAN_STAGES.map((s, i) => ({
     plan_id: createdPlan.id,
     studio_id: studio.id,
@@ -265,13 +218,6 @@ export async function createTreatmentPlanAction(
     .from("treatment_plan_stages")
     .insert(stageRows);
   if (stagesErr) {
-    // Best-effort cleanup so a stage-insert failure doesn't leave a confusing
-    // stageless plan behind. PR #217 investigation: the previous .delete()
-    // here has been a SILENT NO-OP since migration 0024 (treatment_plans
-    // never had an authenticated DELETE policy), so the rollback never
-    // actually removed the plan. Close it instead; a closed stageless plan
-    // is inert and visible as historical, matching the app's no-hard-delete
-    // posture. Same user-scoped client + RLS; no admin/RPC.
     await supabase
       .from("treatment_plans")
       .update({ status: "closed" })
@@ -292,33 +238,12 @@ export async function closeTreatmentPlanAction(
   const planId = trimmed(formData.get("plan_id"));
   const clientId = trimmed(formData.get("client_id"));
 
-  // P1 4010957429 — same-studio wrong-client closure.
-  //
-  // Both ids arrive from the browser. This action previously scoped the UPDATE
-  // by (id, studio_id, status='active') and used client_id for nothing but
-  // revalidatePath, so a practitioner on Client A's page could submit Client
-  // B's plan id and close Client B's active plan. Every row involved is inside
-  // the caller's own tenant, so the studio predicate admits all of them, and
-  // there is no database backstop: treatment_plans RLS is studio-scoped only,
-  // the table has no triggers, and `authenticated` holds direct UPDATE. The
-  // application predicate is the whole control.
-  //
-  // verifyPlanForCurrentStudio is the seam every OTHER plan-mutating action in
-  // this file already used; it proves plan ∈ studio AND plan.client_id equals
-  // the submitted client, and (requireActive) that the plan is still open. It
-  // also owns the missing-id checks, so they are no longer repeated here.
   const check = await verifyPlanForCurrentStudio(planId, clientId, true);
   if (!check.ok) return check;
 
   const { practitioner } = await getCurrentPractitionerWithStudio();
   const supabase = await createClient();
 
-  // The pre-read is not the only guard. The mutation independently binds the
-  // whole relationship — id + authoritative studio + the VERIFIED client +
-  // still-active — so a row that changed hands between the check and the write
-  // cannot be closed, and `.select("id")` makes a zero-row outcome observable:
-  // without it the previous implementation reported success for a plan it never
-  // touched (a foreign, missing or already-closed plan all returned ok).
   const { data, error } = await supabase
     .from("treatment_plans")
     .update({
@@ -335,19 +260,13 @@ export async function closeTreatmentPlanAction(
     return { ok: false, error: userFacingDbFailure("close the plan", error, "treatment_plan_close_failed") };
   }
   if (!data || data.length === 0) {
-    // Nothing was closed. Reached only when the plan stopped being an open plan
-    // of this client between the check and the write; the ordinary refusals are
-    // returned by verifyPlanForCurrentStudio above with their own copy.
     return {
       ok: false,
       error: "That plan changed before it could be closed. Reload and try again.",
     };
   }
 
-  // Only after a closure that actually happened, and only for the client the
-  // plan is proven to belong to.
   revalidatePath(`/clients/${clientId}`);
-  // The attached sessions' banners need to flip from amber to neutral.
   revalidatePath(`/clients/${clientId}/sessions`);
   return { ok: true };
 }
@@ -365,10 +284,6 @@ export async function attachChartEntryToPlanAction(
   await getCurrentPractitionerWithStudio();
   const supabase = await createClient();
 
-  // L18 Phase 3: plan validation (same studio, still active, same client) and
-  // the session write are ONE transaction via set_session_treatment_plan
-  // (migration 0167), so a plan cannot be closed between the check and the
-  // attach. The rejection wording is unchanged.
   const { error } = await supabase.rpc("set_session_treatment_plan", {
     p_session_id: sessionId,
     p_client_id: clientId,
@@ -376,8 +291,6 @@ export async function attachChartEntryToPlanAction(
   });
   if (error) {
     const mapped = mapSessionCommandError(error);
-    // These three are the plan-validation outcomes the action returned
-    // verbatim before; everything else keeps the "Failed to attach" prefix.
     if (
       mapped === "Plan not found." ||
       mapped === "Cannot attach to a closed plan." ||
@@ -404,8 +317,6 @@ export async function detachChartEntryFromPlanAction(
   await getCurrentPractitionerWithStudio();
   const supabase = await createClient();
 
-  // Detach is allowed regardless of the attached plan's status: a NULL plan id
-  // skips plan validation entirely inside the command.
   const { error } = await supabase.rpc("set_session_treatment_plan", {
     p_session_id: sessionId,
     p_client_id: clientId,
@@ -419,23 +330,6 @@ export async function detachChartEntryFromPlanAction(
   revalidatePath(`/clients/${clientId}/sessions/${sessionId}`);
   return { ok: true };
 }
-
-// =====================================================================
-// Phase C: Treatment schedule (stages) actions + notes editor.
-//
-// All four new actions follow the existing pattern of this file:
-//   - getCurrentPractitionerWithStudio() resolves practitioner + studio
-//     server-side; the browser never supplies studio_id
-//   - user-scoped createClient() (RLS still applies), no createAdminClient
-//   - validate parent plan ownership before any write
-//   - return { ok: true } | { ok: false, error } with sanitized messages
-//   - revalidatePath('/clients/[id]') so the page re-renders
-//
-// The treatment_plan_stages.studio_id column is auto-set by the BEFORE
-// INSERT/UPDATE trigger from migration 0034; we still pass it explicitly
-// from the verified parent plan so callers cannot accidentally bypass
-// the parent check.
-// =====================================================================
 
 function parseStageInt(
   value: FormDataEntryValue | null,
@@ -458,9 +352,6 @@ function isStageLengthUnit(v: string): v is TreatmentPlanStageLengthUnit {
   return (STAGE_LENGTH_UNIT_VALUES as ReadonlyArray<string>).includes(v);
 }
 
-// Helper: verify a (plan_id, client_id) pair belongs to the current studio
-// and an active plan. Used by every stage-mutating action so the same
-// ownership check is not duplicated.
 async function verifyPlanForCurrentStudio(
   planId: string,
   clientId: string,
@@ -502,23 +393,9 @@ export async function updateTreatmentPlanNotesAction(
   const check = await verifyPlanForCurrentStudio(planId, clientId, true);
   if (!check.ok) return check;
 
-  // practitioner_notes: empty string clears the column to null so the UI's
-  // "empty textarea" reads as "no notes" rather than as an empty-but-present
-  // value.
-  //
-  // budget_notes is DELIBERATELY ABSENT from this action. Budget moved to
-  // client-level context (public.client_budget_context, migration 0183) and
-  // this writer no longer has any authority over it — one concept, one
-  // writer. The legacy treatment_plans.budget_notes column is retained and
-  // rendered read-only, so it must be LEFT ALONE rather than cleared: if the
-  // column were still listed in the update object below it would read as an
-  // absent form field, resolve to null, and silently erase every historical
-  // plan budget note on the next unrelated plan edit.
   const practitionerRaw = trimmed(formData.get("practitioner_notes"));
   const practitioner = practitionerRaw.length === 0 ? null : practitionerRaw;
 
-  // Optional override. Empty string clears to null. Out-of-range rejected
-  // with a friendly message instead of an opaque CHECK violation.
   const overrideRaw = trimmed(formData.get("treatment_goal_minutes_override"));
   let override: number | null = null;
   if (overrideRaw.length > 0) {
@@ -532,20 +409,6 @@ export async function updateTreatmentPlanNotesAction(
     override = parsed;
   }
 
-  // Multi-area: opt-in update. When the form does not include
-  // `treatment_areas` we leave both treatment_areas and primary_area
-  // untouched (the notes editor that only edits prose, for example,
-  // should not clobber a careful area selection from the create form).
-  // When the form does include treatment_areas, the parsed list is the
-  // authoritative source: empty → null on both columns; non-empty →
-  // store the list and mirror areas[0] into primary_area for backward
-  // compatibility with the session area defaulting, banner fallback,
-  // and data export.
-  //
-  // The legacy single-field `primary_area` is still honoured when the
-  // form sends it WITHOUT a treatment_areas key (older edit surfaces or
-  // partial form posts) so the column stays editable without a
-  // multi-area picker.
   const areasParsed = parseTreatmentAreasFromFormData(formData);
   if (!areasParsed.ok) return { ok: false, error: areasParsed.error };
 
@@ -578,10 +441,6 @@ export async function updateTreatmentPlanNotesAction(
     }
   }
 
-  // Timeline months: each side is independently opt-in. We only set a
-  // column when its form field is explicitly present; an absent field
-  // leaves the column untouched. An empty value with the field present
-  // clears the column to null.
   const tlMinEntry = formData.get("estimated_timeline_months_min");
   const tlMaxEntry = formData.get("estimated_timeline_months_max");
   const updateTimelineMin = tlMinEntry !== null;
@@ -598,10 +457,6 @@ export async function updateTreatmentPlanNotesAction(
     if (!parsedMax.ok) return { ok: false, error: parsedMax.error };
     nextTimelineMax = parsedMax.value;
   }
-  // Cross-field ordering check: only meaningful when both sides are
-  // being written in this request. If only one is being updated, the
-  // DB's CHECK guards the cross-field invariant against the
-  // not-being-touched persisted value.
   if (
     updateTimelineMin &&
     updateTimelineMax &&
@@ -616,8 +471,6 @@ export async function updateTreatmentPlanNotesAction(
   }
 
   const supabase = await createClient();
-  // NOTE: no budget_notes key. See the comment above — omitting it is what
-  // preserves the legacy historical value.
   const update: {
     practitioner_notes: string | null;
     treatment_goal_minutes_override: number | null;
@@ -706,10 +559,6 @@ export async function createTreatmentPlanStageAction(
   const notesRaw = trimmed(formData.get("notes"));
   const notes = notesRaw.length === 0 ? null : notesRaw;
 
-  // sort_order: append to the end. The trigger auto-derives studio_id
-  // from the parent plan, but we pass it explicitly anyway so callers
-  // see the value they expect; the trigger will overwrite if drift is
-  // attempted.
   const supabase = await createClient();
   const { data: maxRow } = await supabase
     .from("treatment_plan_stages")

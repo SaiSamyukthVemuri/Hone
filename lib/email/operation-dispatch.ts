@@ -3,12 +3,8 @@ import { createHash, randomBytes } from "node:crypto";
 import type { MinimalEmailTransport } from "./e2e-fake-resend";
 import { classifyEmailOperationObservation, isClosedEmailOperationPayload, type EmailOperationObservation, parseEmailOperationRender, type EmailOperationRender } from "./operation-state";
 
-/** Longest the handler waits for the observation RPC after the provider answered. */
 export const OBSERVATION_PERSIST_BOUND_MS = 5_000;
 
-// SOURCE PREPARATION ONLY: no production caller or SQL adapter. The injected
-// authority must persist the capability binding and possible-attempt boundary
-// before returning authorized. It must never reauthorize UNKNOWN work.
 type Payload = Parameters<MinimalEmailTransport["emails"]["send"]>[0];
 export type EmailOperationContext = Readonly<{
   operationId: string;
@@ -33,15 +29,8 @@ function digest(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-/** Private trusted-server seam, not a Server Action/API or provider receipt
- * setter. SDK-observed acceptance is asserted by this adapter, not independently
- * verified by SQL and not delivery. A compromised trusted runtime is outside
- * that claim. No body/token/key/capability is logged or persisted here. */
 export function createEmailOperationDispatchAdapter(ports: {
   authorize: (binding: Binding) => Promise<Authorization>;
-  // The future scoped command verifies the ORIGINAL authorization capability,
-  // operation/cohort/request binding, then separately CASes current projection.
-  // It must retain late acceptance without clearing a successor's lease.
   observe: (binding: Binding, capability: string, observation: EmailOperationObservation) => Promise<void>;
   send: (payload: Payload, options: Readonly<{ idempotencyKey: string }>) => Promise<unknown>;
 }) {
@@ -53,7 +42,6 @@ export function createEmailOperationDispatchAdapter(ports: {
   return Object.freeze({
     freeze(payload: Payload, context: Context, requestBinding: unknown = null): Handle | null {
       if (!isClosedEmailOperationPayload(payload)) return null;
-      // Detach every mutable request byte, including caller-owned Buffers.
       const copy: Payload = {
         from: payload.from, to: payload.to, subject: payload.subject,
         html: payload.html, text: payload.text,
@@ -70,15 +58,12 @@ export function createEmailOperationDispatchAdapter(ports: {
     async authorize(requestHandle: Handle): Promise<Handle | null> {
       const request = requests.get(requestHandle);
       if (!request || request.authorizationStarted) return null;
-      // Synchronous, including before the authorization await: no duplicate
-      // authorization from reentrant calls against this in-memory request.
       request.authorizationStarted = true;
-      const capability = randomBytes(32).toString("hex"); // opaque token, not an encryption key
+      const capability = randomBytes(32).toString("hex");
       const binding: Binding = Object.freeze({ ...request.context, channel: "email", requestDigest: request.digest, capabilityDigest: digest(capability) });
       let result: Authorization;
       try { result = await ports.authorize(binding); } catch { return null; }
       if (result.kind !== "authorized" || !Number.isFinite(Date.parse(result.firstPossibleAttemptAt))) return null;
-      // NULL horizon never grants replay; there is no replay operation here.
       const grant = Object.freeze({});
       grants.set(grant, { request, binding, capability, consumed: false });
       return grant;
@@ -87,23 +72,13 @@ export function createEmailOperationDispatchAdapter(ports: {
     async dispatchAndSettle(requestHandle: Handle, grantHandle: Handle): Promise<Result> {
       const grant = grants.get(grantHandle);
       if (!grant || grant.consumed) return { kind: "held" };
-      // Consume before ANY await/SDK, even for a mismatched request. Cloning a
-      // branded-looking object or passing another adapter's handle cannot win.
       grant.consumed = true;
       if (requests.get(requestHandle) !== grant.request) return { kind: "held" };
-      // Persistence is bounded SEPARATELY from the 15 s send timeout. A stalled
-      // observation RPC must not hold the handler (and so the scan batch and its
-      // checkpoint) past the budget after the provider already answered. Past
-      // the bound the real SDK observation is returned as "unconfirmed"; the RPC
-      // itself is never cancelled or repeated, so a late settlement still
-      // records against the ORIGINAL capability. Neither outcome grants replay.
       const settle = async (observation: EmailOperationObservation): Promise<Result> => {
         try {
           await ports.observe(grant.binding, grant.capability, observation);
           return { kind: "observed", observation, persistence: "recorded" };
         } catch {
-          // Keep actual SDK evidence distinct from failed persistence. Neither
-          // grants replay; the original possible-effect fence must persist.
           return { kind: "observed", observation, persistence: "unconfirmed" };
         }
       };
@@ -115,11 +90,6 @@ export function createEmailOperationDispatchAdapter(ports: {
         });
       };
       let timer: ReturnType<typeof setTimeout> | undefined;
-      // The send timer exists only to answer for an SDK that has not settled.
-      // Once the SDK settles (accepted OR rejected) it is cleared at that
-      // instant, so it can never submit a competing "unknown" observation while
-      // the real outcome is still persisting. The first settled SDK outcome is
-      // the only one persisted and returned.
       let sdkSettled = false;
       const completion = (async () => {
         let observation: EmailOperationObservation;
@@ -141,18 +111,11 @@ export function createEmailOperationDispatchAdapter(ports: {
       });
       try { return await Promise.race([completion, timeout]); } finally {
         clearTimeout(timer);
-        // A timed-out SDK cannot be cancelled. completion still retains late
-        // evidence against the ORIGINAL capability, never a successor lease.
       }
     },
   });
 }
 
-
-/** Only this projection-based facade is used by the matching 0247 caller.
- * Payload construction is private and synchronous, before authority/SDK.
- * Original render/config are bound into the EXISTING full request digest;
- * there is no separately persisted clinical fingerprint or render store. */
 export function createProjectedEmailOperationDispatchAdapter(ports: {
   render: (projection: EmailOperationRender) => Payload | null;
   currentRuntimeBinding: () => string;

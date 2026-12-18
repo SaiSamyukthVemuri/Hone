@@ -1,5 +1,3 @@
-// Plain-HTML invitation template. Matches the magic-link email style: warm
-// off-white background, Georgia serif headline, sharp-cornered black CTA.
 
 function escapeHtml(value: string): string {
   return value
@@ -21,7 +19,6 @@ export function buildInvitationEmail(params: {
   inviteeDisplayName: string | null;
   studioName: string;
   inviterName: string;
-  /** The app's own origin (getRequiredAppOrigin), so a staging invitation never points at production. */
   origin: string;
 }): InvitationEmail {
   const { inviteeEmail, inviteeDisplayName, studioName, inviterName } = params;

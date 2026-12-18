@@ -1,19 +1,5 @@
 "use client";
 
-// Legacy / full entry form. After Session 17.5b.2 this is no longer the
-// primary entry-creation surface; SimplifiedEntryForm handles new entries
-// within a block, with treatment params inherited from the block.
-//
-// This form remains reachable for:
-//   - Editing an existing entry (preserves mode override and other entry-
-//     level adjustments)
-//   - Mode override on a freshly-created entry via "Edit details"
-//
-// TODO: Sunset evaluation after 20-30 real sessions logged via the
-// simplified form. If this form is never reached for new entries, fold its
-// extra fields into the simplified form and remove. If it is reached
-// frequently, fold those fields back into the simplified form.
-
 import { useState, useTransition } from "react";
 import {
   APILUS_MODALITIES_BY_MODE,
@@ -75,9 +61,6 @@ const EMPTY: FormState = {
   comments: "",
 };
 
-// Sticky fields: when the practitioner saves an entry or hits Clear, only
-// these two values carry forward. Everything else resets so the next hair
-// area gets a fresh entry.
 type StickyDefaults = {
   probe_type: string;
   machine_frequency: string;
@@ -93,10 +76,6 @@ function blankStateWithStickyFrom(state: FormState): FormState {
 
 function fromLastEntry(e: ElectrolysisEntry | null): FormState {
   if (!e) return EMPTY;
-  // Note: areas intentionally start empty even when copying from last entry.
-  // Areas are per-entry, not per-session, so carrying them forward would
-  // mislead the practitioner into reusing a body region that was already
-  // treated.
   return {
     areas: [],
     probe_size: e.probe_size ?? "",
@@ -122,10 +101,8 @@ type Props = {
   sessionId: string;
   clientId: string;
   probeLots: ProbeLot[];
-  /** Active client tag labels shown read-only above the comments box. */
   clientTagLabels?: ReadonlyArray<string>;
   lastEntry: ElectrolysisEntry | null;
-  /** Sticky defaults for probe_type + machine_frequency (latest in-session entry). */
   stickyDefaults: StickyDefaults;
   action: (formData: FormData) => Promise<{ ok: true } | { ok: false; error: string; code?: string } | void>;
 };
@@ -159,7 +136,6 @@ export function LogElectrolysisEntryForm({
     setState((s) => ({
       ...s,
       mode: next,
-      // Galvanic carries no apilus modality or energy level.
       apilus_modality: next === "galv" ? "" : s.apilus_modality,
       energy_level: next === "galv" ? "" : s.energy_level,
     }));
@@ -177,8 +153,6 @@ export function LogElectrolysisEntryForm({
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    // CLINICAL: once an answer was lost or unverified the entry MAY have saved, so a second press (Enter in a field included, which bypasses the
-    // disabled button) must not add it again. The guard lives here, not only on the button.
     if (needsReload || pending) return;
     setError(null);
     if (state.areas.length === 0) {
@@ -207,18 +181,14 @@ export function LogElectrolysisEntryForm({
       try {
         const result = await action(fd);
         if (isActionFailure(result)) {
-          // CLINICAL: code "unverified" means the row was INSERTED but could not be read back (addElectrolysisEntryAction's PERSISTED-but-UNVERIFIED
-          // state), so it MAY have saved. Say that and block a resubmit until the session is reloaded: adding it again would duplicate a clinical entry.
           if ((result as { code?: string }).code === "unverified") setNeedsReload(true);
-          setError(result.error); // everything typed stays
+          setError(result.error);
           return;
         }
-        // After save, reset everything except the sticky pair.
         setState((s) => blankStateWithStickyFrom(s));
         setSavedLabel(pickSavedLabel());
         window.setTimeout(() => setSavedLabel(null), 1500);
       } catch (err) {
-        // The request may have reached the server before the answer was lost: lock Add as the unverified case does.
         setNeedsReload(true);
         setError(actionFailureMessage(err, "Could not add the entry, and it may not have saved. Check the session before adding it again."));
       }

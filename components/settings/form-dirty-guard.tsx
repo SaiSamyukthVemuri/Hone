@@ -4,25 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useUnsavedChangesGuard } from "./unsaved-changes";
 
-// Unsaved-changes guard for a server-rendered <form>. Drop <FormDirtyGuard
-// name="..." /> inside the form: it snapshots the field values on mount, reports
-// dirty while they differ, and re-baselines on submit so that a saved form reads
-// clean and a LATER edit is measured against what was saved, not against what
-// the page first loaded with. A save the server refuses comes back with an
-// `error` search param (the booking and service actions redirect that way); the
-// baseline is then rolled back so the unsaved edits are guarded again. It never
-// changes a field or an action.
-//
-// WHEN A SAVE HAS "ARRIVED" is not visible in the URL alone: a second refused
-// save redirects to the very same `?error=` URL as the first. The server page
-// therefore passes `token`, a value that changes on every server render, and the
-// guard settles a pending submit each time the token changes.
-
-/**
- * What the baseline becomes when the server response for a submit arrives:
- * the pre-submit baseline after a refusal, otherwise null (keep the baseline
- * taken at submit, so edits typed while the save was in flight stay dirty).
- */
 export function baselineAfterArrival(opts: {
   awaiting: boolean;
   refused: boolean;
@@ -61,10 +42,6 @@ export function FormDirtyGuard({ name, token }: { name: string; token: string })
       awaiting.current = true;
       setDirty(false);
     };
-    // A save that succeeds without a redirect (the new-service form) makes React
-    // reset the form's fields. The reset event fires before the values change, so
-    // the resting snapshot is taken after it: the baseline is the empty form, not
-    // the submitted values, and the saved form reads clean.
     const onReset = () => {
       setTimeout(() => {
         baseline.current = snapshot(form);
@@ -85,9 +62,6 @@ export function FormDirtyGuard({ name, token }: { name: string; token: string })
     };
   }, []);
 
-  // The server answered the last submit (the token changed). A refused save (an
-  // `error` param) leaves the edits unsaved, so the baseline goes back to what it
-  // was before the submit - every time, including a second refusal at the same URL.
   useEffect(() => {
     if (!awaiting.current) return;
     const form = marker.current?.closest("form");

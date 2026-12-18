@@ -4,14 +4,8 @@ import { loadOwnerClientStatement } from "@/lib/finance/owner-client-statement";
 import { statementCsv, statementCsvFileName } from "@/lib/finance/statement-csv";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 
-// ===========================================================================
-// One client's statement as a CSV download. Owner-only, READ-ONLY: it never charges, messages or writes anything.
-// ===========================================================================
-// The session middleware already refuses an anonymous or inactive caller; the owner gate below is the first thing this handler decides, through
-// the same loader the screen uses (so the file can never describe a different client or selection than the screen). Every refusal of a specific
-// client is the same 404 ("another studio's client" and "no such client" are indistinguishable). A month or view that is present but invalid is a
-// 400, never silently today's month. NEVER cached, no CORS. The file name is the month (or "full-history") only: no client name, no id.
 export const dynamic = "force-dynamic";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -21,11 +15,10 @@ const refuse = (status: number, error: string) => NextResponse.json({ error }, {
 export async function GET(request: NextRequest, { params }: { params: Promise<{ clientId: string }> }) {
   let who: Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>;
   try {
-    who = await getCurrentPractitionerWithStudio();
+    who = await getCurrentPractitionerWithStudio({ pageStudioId: new URL(request.url).searchParams.get(PAGE_STUDIO_PARAM) });
   } catch (error) {
-    // A caller who is refused (signed out, no active studio, or a studio to choose) is a 403. A FAILED READ (a database outage) is not a refusal and
-    // must not read as one: it is a 503, so the owner retries rather than concluding they have no access.
     const redirected = typeof (error as { digest?: unknown })?.digest === "string" && String((error as { digest: string }).digest).startsWith("NEXT_REDIRECT");
+    if (error instanceof IdentityRefusalError && error.kind === "studio-switched") return refuse(409, "studio_switched");
     return error instanceof IdentityRefusalError || redirected ? refuse(403, "forbidden") : refuse(503, "unavailable");
   }
   const { practitioner, studio } = who;
@@ -55,7 +48,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     body = statementCsv(result.document, result.offDocumentWithMoney);
   } catch {
-    return refuse(503, "unavailable"); // a file that cannot be built is not produced, and is not an unexplained 500
+    return refuse(503, "unavailable");
   }
 
   return new NextResponse(body, {

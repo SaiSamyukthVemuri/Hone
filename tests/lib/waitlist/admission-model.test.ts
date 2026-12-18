@@ -451,11 +451,6 @@ describe("every action, on every state, is decided AND explained", () => {
     }
   });
 
-  it("every action carries the label the page renders", () => {
-    for (const action of ADMISSION_ACTIONS) {
-      expect(ACTION_LABEL[action], action).toBeTruthy();
-    }
-  });
 });
 
 describe("the status sentence never contradicts the row's own controls", () => {

@@ -6,10 +6,8 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { useInviteOutcomePending } from "@/components/waitlist/invite-pending-context";
 import { OverInviteLink } from "@/components/waitlist/over-invite-link";
-
 vi.mock("@/components/waitlist/invite-pending-context", () => ({ useInviteOutcomePending: vi.fn(() => false) }));
 import { WaitlistWorkspaceHeader } from "@/components/waitlist/workspace-header";
-
 it("opens one header panel at a time and preserves an unfinished add form", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement("div");
@@ -45,7 +43,6 @@ it("opens one header panel at a time and preserves an unfinished add form", asyn
     host.remove();
   }
 });
-
 it("acknowledges only a confirmed add or import on the corresponding tab", () => {
   const action = async () => ({ ok: true as const });
   const render = (props: Partial<ComponentProps<typeof AddToWaitlistPanel>>) =>
@@ -56,8 +53,6 @@ it("acknowledges only a confirmed add or import on the corresponding tab", () =>
   expect(render({ initialImportState: { ok: true } })).not.toContain("Added to the waitlist.");
   expect(render({ initialTab: "import", initialImportState: { ok: true } })).toContain("Added to the waitlist.");
 });
-
-
 it("protects header actions and removes the over-invite link until a send settles", () => {
   vi.mocked(useInviteOutcomePending).mockReturnValue(true);
   try {

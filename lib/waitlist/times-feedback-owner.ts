@@ -1,17 +1,9 @@
 import { createAdminClient } from "@/lib/supabase/admin-server";
 
-// 0319 — the OWNER's side of "these times don't work".
-//
-// Every function takes the studio and actor from the caller's SESSION; the
-// database re-checks the owner. The COUNT never selects text. The LIST is the
-// only reader of a recipient's note, it is reached only from the owner-gated
-// replies page, and nothing here logs a row or an error body.
-
 export type TimesFeedbackCount = { kind: "unknown" } | { kind: "ok"; n: number };
 
 export type TimesFeedbackRow = {
   invitationId: string;
-  // The waitlist entry this reply belongs to. The contact card is joined on THIS id, never on the name.
   entryId: string;
   entryName: string;
   note: string | null;

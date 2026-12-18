@@ -1,16 +1,5 @@
 "use server";
 
-// Stripe Connect onboarding server actions (Phase 1).
-//
-// Browser-supplied identity is NEVER trusted. The studio + practitioner
-// are resolved server-side via getCurrentPractitionerWithStudio() and
-// the studio.id is what flows into the Stripe library.
-//
-// Error sanitization rule: the only error messages exposed to the
-// owner UI are explicit, hand-vetted safe strings. Any other error
-// (Stripe API exceptions, Postgres errors, unexpected nulls) is logged
-// in structured form server-side and surfaced as GENERIC_STRIPE_ERROR.
-
 import { ACCOUNT_MISMATCH_MESSAGE } from "@/lib/stripe/studio-platform";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -29,23 +18,14 @@ import { dbErrorCode, thrownErrorClass, stripeErrorFields } from "@/lib/logging/
 const GENERIC_STRIPE_ERROR =
   "Stripe could not complete that action. Please try again.";
 
-// Whitelist of error messages that are safe to surface verbatim to the
-// owner UI. Every entry is a hand-written, sanitized string thrown by
-// this module or by lib/stripe/account.ts. Any error whose message is
-// NOT in this set is collapsed to GENERIC_STRIPE_ERROR.
 const SAFE_USER_FACING_MESSAGES: ReadonlySet<string> = new Set([
-  // owner-authority gates
   "Only the studio owner can connect Stripe.",
   "Only the studio owner can refresh Stripe status.",
   "Only the studio owner can open the Stripe dashboard.",
-  // missing-account gates
   "No Stripe account yet. Start onboarding first.",
   "No Stripe account yet. Complete onboarding first.",
-  // dashboard-not-ready gate
   "Stripe dashboard is available after onboarding is complete.",
-  // race-with-another-tab gate
   "Stripe onboarding is already starting in another window. Refresh in a few seconds.",
-  // a payment made with a previous Stripe connection (fixed, id-free)
   ACCOUNT_MISMATCH_MESSAGE,
 ]);
 
@@ -67,26 +47,11 @@ function sanitizeForUser(err: unknown): string {
 }
 
 function isNextRedirect(err: unknown): boolean {
-  // Next.js throws a synthetic error with `digest` starting with
-  // "NEXT_REDIRECT" inside server actions to trigger a redirect.
-  // We must rethrow that and never wrap or log it as an internal
-  // failure.
   if (typeof err !== "object" || err === null) return false;
   const digest = (err as Record<string, unknown>).digest;
   return typeof digest === "string" && digest.startsWith("NEXT_REDIRECT");
 }
 
-// ---------------------------------------------------------------------------
-// startStripeConnectOnboardingAction
-// ---------------------------------------------------------------------------
-// Owner-only. Resolves the studio server-side, creates or loads the
-// connected account, then creates a one-shot AccountLink and REDIRECTs
-// the practitioner to the Stripe-hosted onboarding flow.
-//
-// Stripe's return_url lands at /settings/payments/return.
-// Stripe's refresh_url lands at /settings/payments/refresh, which
-// re-runs this action to mint a fresh link.
-// ---------------------------------------------------------------------------
 export async function startStripeConnectOnboardingAction(): Promise<void> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") {
@@ -127,14 +92,6 @@ export async function startStripeConnectOnboardingAction(): Promise<void> {
   redirect(url);
 }
 
-// ---------------------------------------------------------------------------
-// refreshStripeStatusAction
-// ---------------------------------------------------------------------------
-// Owner-only. Pulls the current account state from Stripe and writes
-// it to the studio's payment settings row via sync_studio_account_status.
-// Returns the snapshot for the caller (UI updates from revalidatePath
-// after this).
-// ---------------------------------------------------------------------------
 export type RefreshStatusResult =
   | { ok: true; status: AccountStatusSnapshot }
   | { ok: false; error: string };
@@ -149,9 +106,6 @@ export async function refreshStripeStatusAction(): Promise<RefreshStatusResult> 
   }
 
   const admin = createAdminClient();
-  // Mode-scoped (0103): a studio can hold one settings row per Stripe mode;
-  // refresh must load the CURRENT deployment mode's account only, never the
-  // other mode's acct_ id (Stripe rejects a test account under a live key).
   const { data: settings, error: settingsErr } = await admin
     .from("studio_payment_settings")
     .select("stripe_account_id")
@@ -189,14 +143,6 @@ export async function refreshStripeStatusAction(): Promise<RefreshStatusResult> 
   }
 }
 
-// ---------------------------------------------------------------------------
-// openStripeDashboardAction
-// ---------------------------------------------------------------------------
-// Owner-only. Mints a one-shot Stripe-hosted Express dashboard login
-// link and REDIRECTs to it. Only valid for already-onboarded accounts;
-// Stripe rejects login link requests for accounts that haven't
-// completed onboarding.
-// ---------------------------------------------------------------------------
 export async function openStripeDashboardAction(): Promise<void> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") {
@@ -204,9 +150,6 @@ export async function openStripeDashboardAction(): Promise<void> {
   }
 
   const admin = createAdminClient();
-  // Mode-scoped (0103): the Express dashboard login link must be minted for
-  // the CURRENT deployment mode's account only (accounts.createLoginLink on
-  // the other mode's acct_ id fails with account_invalid).
   const { data: settings } = await admin
     .from("studio_payment_settings")
     .select("stripe_account_id, stripe_charges_enabled, stripe_payouts_enabled")

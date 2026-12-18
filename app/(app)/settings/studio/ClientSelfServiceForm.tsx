@@ -32,7 +32,6 @@ export function ClientSelfServiceForm({
   studioManaged = false,
 }: {
   initial: Initial;
-  // HON-47. Read-only status; the portal switch itself is not on this page.
   portalEnabled?: boolean;
   studioManaged?: boolean;
 }) {
@@ -64,7 +63,6 @@ export function ClientSelfServiceForm({
   return (
     <section className="flex flex-col gap-4">
       <div>
-        {/* The view heading (Client self-service) comes from the route. */}
         <p className="text-sm text-neutral-500">
           Choose what clients can change themselves from their email links. Reminders and
           aftercare emails keep sending either way; only the cancel and reschedule options change. The client portal and online rebooking are not affected by these switches.

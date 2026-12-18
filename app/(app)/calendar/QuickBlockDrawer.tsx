@@ -9,24 +9,9 @@ import {
   type QuickBlockScope,
 } from "@/lib/calendar/block-scope";
 
-// PR #139. Quick block drawer. Opens from the drag-action chooser
-// when the practitioner picks "Block time" on a drag-created range.
-// Reuses the visual shell of QuickBookDrawer but with a much smaller
-// form: date (read-only from the drag), start, end, optional reason.
-// Submits to createCalendarTimedBlockAction which writes a
-// studio_timed_blocks row scoped to the resolved studio. No category
-// picker: the action defaults to 'other' so the row remains
-// re-categorisable from Settings -> Breaks & blocks.
-//
-// HON-48 F1 (held for Sam's rule): `scope` says who the block applies to under
-// practitioner capacity. Absent (capacity off) renders exactly as before.
-
 export type QuickBlockDraft = {
-  // YYYY-MM-DD in studio local
   localDate: string;
-  // HH:MM
   startLocal: string;
-  // HH:MM
   endLocal: string;
 };
 
@@ -54,7 +39,6 @@ export function QuickBlockDrawer({
   const [error, setError] = useState<string | null>(null);
   const [pending, startSubmit] = useTransition();
 
-  // Reset whenever the drawer opens (or a fresh drag arrives).
   useEffect(() => {
     if (!open || !draft) {
       setStart("");
@@ -112,9 +96,6 @@ export function QuickBlockDrawer({
         setError(r.error);
         return;
       }
-      // Server revalidatePath('/calendar') flips the page; close the
-      // drawer here so the practitioner sees the new block land in
-      // the column.
       onClose();
       router.refresh();
     });

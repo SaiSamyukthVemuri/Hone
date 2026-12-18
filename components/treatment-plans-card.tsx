@@ -1,11 +1,13 @@
 "use client";
 
+import { displayArea } from "@/lib/sessions/display-area";
 import { useState, useTransition } from "react";
 
-import { Button } from "@/components/ui/button";
+import { Button, buttonClasses } from "@/components/ui/button";
+import { cx } from "@/components/ui/control-base";
 import { useRouter } from "next/navigation";
 import type { TreatmentPlanWithStages } from "@/lib/treatment-plans/queries";
-import { FormattedDateTime } from "@/components/formatted-date-time";
+import { formatStudioDateTime } from "@/lib/clients/last-visit";
 import {
   TreatmentScheduleEditor,
   type TreatmentScheduleAction,
@@ -21,22 +23,6 @@ import {
 const PRIMARY_AREA_MAX = 60;
 const MAX_NAME = 100;
 
-// Auto-name (PR #128, Part 4). The previous shape ("Chin and others
-// treatment plan" for two areas) confused practitioners who could see
-// both selected areas on screen but a vague label. Rebuild the auto-
-// name as a " + "-joined area list and fall back to a counted suffix
-// only when the full list would exceed MAX_NAME (which is the same
-// budget the server enforces on save):
-//   0 areas  -> ""
-//   1 area   -> "Chin treatment plan"
-//   2 areas  -> "Chin + Neck treatment plan"
-//   3 areas  -> "Chin + Neck + Upper lip treatment plan"
-//                  (or "Chin + Neck + 1 more treatment plan" if too long)
-//   N areas  -> "Chin + Neck + (N-2) more treatment plan" when full
-//               list overflows MAX_NAME, else full list.
-// Treats the input order verbatim; the MultiAreaPicker preserves the
-// selection order the practitioner clicked, so the first one or two
-// chips stay visible in both the picker and the auto-name.
 function buildAutoPlanName(areas: string[]): string {
   if (areas.length === 0) return "";
   if (areas.length === 1) return `${areas[0]} treatment plan`;
@@ -55,19 +41,13 @@ type Props = {
   plans: TreatmentPlanWithStages[];
   createAction: ActionFn;
   closeAction: ActionFn;
-  // All narrow authenticated actions that go through the same
-  // RLS-scoped Supabase client as the existing create/close actions.
-  // The plan card passes them down to the <TreatmentScheduleEditor>
-  // and the per-plan notes editor.
   updateNotesAction: ActionFn;
   createStageAction: TreatmentScheduleAction;
   updateStageAction: TreatmentScheduleAction;
   deleteStageAction: TreatmentScheduleAction;
   practitionerNames: Record<string, string>;
-  // Deep-link from an appointment (create_plan=1): open the create form on mount
-  // and focus its first field. Opening the form creates NOTHING, only Save does.
+  timeZone: string;
   autoOpenCreate?: boolean;
-  // Validated internal "/calendar/<uuid>" back link, or null (nothing rendered).
   returnTo?: string | null;
 };
 
@@ -81,24 +61,16 @@ export function TreatmentPlansCard({
   updateStageAction,
   deleteStageAction,
   practitionerNames,
+  timeZone,
   autoOpenCreate = false,
   returnTo = null,
 }: Props) {
   const [adding, setAdding] = useState(autoOpenCreate);
   const router = useRouter();
-  // Drop the deep-link params (create_plan/returnTo) once the form closes so a
-  // refresh does not reopen it. Next replace (no new history entry), no scroll;
-  // harmless when the URL is already just ?tab=treatment.
   const clearCreateUrlParams = () => {
-    router.replace(`/clients/${clientId}?tab=treatment`, { scroll: false });
+    router.replace(`/clients/${clientId}?tab=notes`, { scroll: false });
   };
   const [name, setName] = useState("");
-  // Tracks whether the practitioner has manually edited the plan name.
-  // While false, the name auto-fills from the first selected area
-  // ("Chin treatment plan" / "Chin + Jawline treatment plan"). Once the
-  // practitioner types in the name field we stop overwriting it. Purely
-  // client-side; the FormData `name` field and the server action are
-  // unchanged.
   const [nameTouched, setNameTouched] = useState(false);
   const [areas, setAreas] = useState<string[]>([]);
   const [timelineMin, setTimelineMin] = useState("");
@@ -106,15 +78,6 @@ export function TreatmentPlansCard({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  // Area-first: changing the areas list auto-generates the plan name
-  // until the practitioner edits the name themselves. Auto-name shape
-  // is owned by buildAutoPlanName (PR #128, Part 4): the vague
-  // "<first> and others treatment plan" became a " + "-joined list
-  // ("Chin + Neck treatment plan") that falls back to "Chin + Neck +
-  // <count> more treatment plan" only when the full list overflows
-  // MAX_NAME. The nameTouched gate is unchanged so a typed name is
-  // never overwritten and existing plans loaded from the DB are not
-  // re-auto-named.
   function handleAreasChange(next: string[]) {
     setAreas(next);
     if (!nameTouched) {
@@ -157,19 +120,10 @@ export function TreatmentPlansCard({
     const fd = new FormData();
     fd.set("client_id", clientId);
     fd.set("name", trimmedName);
-    // Always send treatment_areas (possibly zero entries) so the server
-    // action takes the multi-area path. Each selected area is its own
-    // form value; the action's FormData.getAll("treatment_areas") will
-    // pick them up.
     for (const a of areas) {
       fd.append("treatment_areas", a);
     }
     if (areas.length === 0) {
-      // FormData.append above did nothing; send an explicit empty
-      // marker so the action knows the field was present (clear) vs.
-      // absent (untouched). Empty strings are filtered out by the
-      // parser, leaving an empty array which the action normalises
-      // to NULL on both treatment_areas and primary_area.
       fd.append("treatment_areas", "");
     }
     if (trimMin) fd.set("estimated_timeline_months_min", trimMin);
@@ -204,17 +158,16 @@ export function TreatmentPlansCard({
   }
 
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-      <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
-        Treatment plans
-      </h2>
+    <section className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]">
+      <header className="flex flex-col gap-0.5">
+        <h2 className="text-lg font-semibold tracking-tight text-fg">
+          Treatment plans
+        </h2>
+        <p className="text-xs text-neutral-500">Goals and agreed treatment plan</p>
+      </header>
 
       {plans.length === 0 && !adding && (
-        <p className="text-sm text-neutral-500">
-          Track multi-session treatments with a plan. Electrolysis plans
-          often run over months and depend on session length, consistency,
-          area, hormones, density, and tolerance.
-        </p>
+        <p className="text-[13px] text-fg-muted">No treatment plans recorded.</p>
       )}
 
       {active.length > 0 && (
@@ -225,6 +178,7 @@ export function TreatmentPlansCard({
               plan={p}
               clientId={clientId}
               practitionerNames={practitionerNames}
+              timeZone={timeZone}
               pending={pending}
               onClose={() => submitClose(p.id)}
               updateNotesAction={updateNotesAction}
@@ -248,6 +202,7 @@ export function TreatmentPlansCard({
                 plan={p}
                 clientId={clientId}
                 practitionerNames={practitionerNames}
+              timeZone={timeZone}
                 pending={pending}
                 onClose={null}
                 updateNotesAction={updateNotesAction}
@@ -270,9 +225,6 @@ export function TreatmentPlansCard({
         <div className="flex flex-col gap-3 rounded-md border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-700 dark:bg-neutral-900">
           <p className="text-sm font-medium">Create treatment plan</p>
 
-          {/* Area-first: a treatment plan can cover one or more areas.
-              Picking areas auto-names the plan; the practitioner can
-              edit the name. */}
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium text-neutral-800 dark:text-neutral-200">
               Treatment areas
@@ -309,10 +261,6 @@ export function TreatmentPlansCard({
             </span>
           </label>
 
-          {/* Timeline reframing: months window, not visit count. The two
-              inputs are optional; either side alone is fine ("about 24
-              months", "at least 18 months"). The copy stays cautious;
-              estimates change as treatment progresses. */}
           <div className="flex flex-col gap-1.5">
             <span className="text-[11px] uppercase tracking-wider text-neutral-500">
               Estimated treatment timeline
@@ -378,7 +326,6 @@ export function TreatmentPlansCard({
               Cancel
             </button>
             {returnTo && (
-              // returnTo is a server-validated internal "/calendar/<uuid>" path.
               <a
                 href={returnTo}
                 className="self-center rounded-md px-2 py-2 text-sm text-neutral-500 hover:underline"
@@ -392,9 +339,9 @@ export function TreatmentPlansCard({
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="self-start rounded-md border border-dashed border-neutral-300 px-3 py-2 text-sm font-medium text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
+          className={cx(buttonClasses({ variant: "secondary", size: "sm" }), "self-start")}
         >
-          + New plan
+          Create plan
         </button>
       )}
     </section>
@@ -405,6 +352,7 @@ function PlanCard({
   plan,
   clientId,
   practitionerNames,
+  timeZone,
   pending,
   onClose,
   updateNotesAction,
@@ -415,6 +363,7 @@ function PlanCard({
   plan: TreatmentPlanWithStages;
   clientId: string;
   practitionerNames: Record<string, string>;
+  timeZone: string;
   pending: boolean;
   onClose: (() => void) | null;
   updateNotesAction: ActionFn;
@@ -430,17 +379,8 @@ function PlanCard({
     ? practitionerNames[plan.closed_by_practitioner_id]
     : null;
 
-  // Editing state lifted from PlanNotesEditor (PR #128, Part 3) so the
-  // card header can expose a prominent "Edit plan" button next to the
-  // status badge. The editor below renders the same form when this
-  // flag is true; the header button and the existing in-notes Edit
-  // link both write to it, so a returning practitioner has two
-  // discoverable entry points to the plan-level editor.
   const [editing, setEditing] = useState(false);
 
-  // Resolve the area chips: prefer the multi-area list, fall back to
-  // the legacy primary_area so plans created before migration 0051
-  // still render correctly.
   const areaChips = resolveTreatmentAreas(plan);
   const timelineLabel = formatTimelineMonths(
     plan.estimated_timeline_months_min,
@@ -466,19 +406,11 @@ function PlanCard({
               className="rounded-full border border-neutral-200 bg-neutral-50 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300"
               title="Treatment area"
             >
-              {area}
+              {displayArea(area)}
             </span>
           ))}
         </div>
         <div className="flex items-center gap-2">
-          {/* Prominent Edit plan affordance (PR #128, Part 3). The
-              old card buried plan-level editing under the small "Edit"
-              link in the Notes section, which made the timeline /
-              areas / budget fields hard to find. The header button is
-              the discoverable entry point; the small Notes-section
-              "Edit" link below stays as a redundant entry so existing
-              muscle memory still works. Renders only for active plans
-              because closed plans are read-only. */}
           {!isClosed && !editing && (
             <button
               type="button"
@@ -502,12 +434,12 @@ function PlanCard({
 
       <div className="flex flex-col gap-0.5 text-xs text-neutral-500">
         <span>
-          Created <FormattedDateTime iso={plan.created_at} />
+          Created <time dateTime={plan.created_at}>{formatStudioDateTime(plan.created_at, timeZone)}</time>
           {createdBy ? ` by ${createdBy}` : ""}
         </span>
         {isClosed && plan.closed_at && (
           <span>
-            Closed <FormattedDateTime iso={plan.closed_at} />
+            Closed <time dateTime={plan.closed_at}>{formatStudioDateTime(plan.closed_at, timeZone)}</time>
             {closedBy ? ` by ${closedBy}` : ""}
           </span>
         )}
@@ -527,20 +459,8 @@ function PlanCard({
         </div>
       )}
 
-      {/* Planned vs actual treatment time. This is now the primary
-          progress story; the legacy "X of Y estimated visits" line is
-          demoted to the muted footnote below. Renders fully when an
-          estimate exists (from stages or override); falls back to a
-          calm "actual logged only" view for legacy/no-stage plans so
-          practitioners still see how much time they have logged
-          against the plan. */}
       <PlannedVsActualBlock plan={plan} />
 
-      {/* Treatment schedule (stages) + practitioner-only notes. The
-          schedule editor renders for both active and closed plans
-          (closed plans show stages read-only). The notes editor only
-          renders for active plans (closed plans show read-only notes
-          if any). */}
       <TreatmentScheduleEditor
         planId={plan.id}
         clientId={clientId}
@@ -560,10 +480,6 @@ function PlanCard({
         setEditing={setEditing}
       />
 
-      {/* Legacy visit-count footnote. Kept so plans created before the
-          multi-area + timeline reframing still show what they were
-          originally targeted at, and so the data export number has a
-          UI surface. Muted and below the new primary story. */}
       <p className="border-t border-dashed border-neutral-200 pt-2 text-[11px] text-neutral-500 dark:border-neutral-800">
         Legacy visit estimate: {plan.attached_count} of{" "}
         {plan.suggested_visit_count}.
@@ -586,19 +502,6 @@ function PlanCard({
   );
 }
 
-// Practitioner-only clinical notes for a treatment plan.
-//
-// Budget is NO LONGER edited here: it is client-level context on the
-// Consultation & Skin/Hair tab (public.client_budget_context, migration
-// 0183). A pre-existing legacy treatment_plans.budget_notes value still
-// renders READ-ONLY above when non-empty, and this editor never writes it.
-//
-// practitioner_notes, treatment_areas, and
-// timeline-months are nullable columns on treatment_plans (migrations
-// 0034, 0038, 0051). Closed plans render the notes read-only (or omit
-// if empty). Active plans show an Edit toggle that opens a compact
-// form. These notes are NOT shown to clients and NOT included in any
-// email.
 function PlanNotesEditor({
   plan,
   clientId,
@@ -611,10 +514,6 @@ function PlanNotesEditor({
   clientId: string;
   isClosed: boolean;
   action: ActionFn;
-  // PR #128 Part 3: editing state is now owned by the parent PlanCard
-  // so a header "Edit plan" button can open the editor too. The
-  // existing in-notes "Edit" link still calls setEditing(true) and
-  // remains a secondary discoverable entry.
   editing: boolean;
   setEditing: (next: boolean) => void;
 }) {
@@ -645,8 +544,6 @@ function PlanNotesEditor({
     (plan.budget_notes && plan.budget_notes.length > 0) ||
     (plan.practitioner_notes && plan.practitioner_notes.length > 0);
 
-  // Closed plans: don't show the editor at all if there are no notes,
-  // and render read-only if there are.
   if (isClosed && !hasNotes) return null;
 
   function submit() {
@@ -672,13 +569,7 @@ function PlanNotesEditor({
     const fd = new FormData();
     fd.set("plan_id", plan.id);
     fd.set("client_id", clientId);
-    // No budget_notes field: this editor has no authority over budget and
-    // the action ignores the key entirely, leaving the legacy column intact.
     fd.set("practitioner_notes", practitioner);
-    // Multi-area: always send treatment_areas so the action takes the
-    // multi-area path (and clears both columns when areasDraft is
-    // empty). One value per selected area; an empty selection sends a
-    // single empty string so the field is present.
     if (areasDraft.length === 0) {
       fd.append("treatment_areas", "");
     } else {
@@ -686,13 +577,8 @@ function PlanNotesEditor({
         fd.append("treatment_areas", a);
       }
     }
-    // Timeline: always send both fields. Empty string clears the
-    // column to NULL; a number sets it.
     fd.set("estimated_timeline_months_min", tmin);
     fd.set("estimated_timeline_months_max", tmax);
-    // Always re-send the existing override unchanged. This editor does
-    // not edit the override directly; preserving avoids accidental
-    // clears on save.
     if (plan.treatment_goal_minutes_override != null) {
       fd.set(
         "treatment_goal_minutes_override",
@@ -751,13 +637,6 @@ function PlanNotesEditor({
         </div>
         {hasNotes ? (
           <div className="flex flex-col gap-2 text-xs">
-            {/* LEGACY, READ-ONLY. Budget is now client-level context on the
-                Consultation & Skin/Hair tab. Values written under the old
-                plan-scoped contract are preserved and still shown so no
-                practitioner loses sight of them, but they are never edited
-                here and were deliberately NOT copied forward: a historical
-                plan note is plan-specific, may be obsolete, and two plans
-                may disagree. Renders only when non-empty. */}
             {plan.budget_notes && (
               <div>
                 <p className="text-[11px] uppercase tracking-wider text-neutral-500">
@@ -847,11 +726,6 @@ function PlanNotesEditor({
         </span>
       </div>
 
-      {/* The editable "Client budget notes" control lived here. Budget is
-          now client-level context edited on the Consultation & Skin/Hair
-          tab, so a plan no longer claims authority over it. The legacy
-          column is untouched — this editor sends no budget field at all. */}
-
       <label className="flex flex-col gap-1">
         <span className="text-[11px] uppercase tracking-wider text-neutral-500">
           Practitioner notes
@@ -892,21 +766,6 @@ function PlanNotesEditor({
   );
 }
 
-// Planned vs actual treatment time, derived per-plan from stages +
-// override (planned side) and Σ session_blocks.minutes_performed
-// (actual side). Uses computePlannedVsActual() from
-// lib/treatment-time/plans so the same numbers appear here, in the
-// schedule editor's per-stage totals, and on the session detail
-// banner.
-//
-// Copy follows the practitioner-vocabulary rules from the audit:
-// "Estimated total treatment time", "Actual logged time",
-// "Estimated remaining", "Based on logged sessions", and the standing
-// footnote "Estimates change as treatment progresses." Avoids
-// "guaranteed", "completion date", "percent cleared", etc.
-//
-// This block does NOT render on any client-facing surface (public
-// booking, confirmation/reminder emails, intake, cancel, reschedule).
 function PlannedVsActualBlock({
   plan,
 }: {
@@ -925,8 +784,6 @@ function PlannedVsActualBlock({
   const hasAnything =
     hasEstimate || pva.actualLoggedMinutes > 0 || pva.actualSessionCount > 0;
 
-  // Nothing to show at all, no estimate, no logged time. Keep the card
-  // quiet rather than rendering an empty block.
   if (!hasAnything) return null;
 
   return (
@@ -989,8 +846,6 @@ function PlannedVsActualBlock({
         </>
       ) : (
         <>
-          {/* No estimate yet: show the actual side alone so practitioners
-              can still see time invested. */}
           {pva.actualLoggedMinutes > 0 && (
             <p className="text-xs text-neutral-700 dark:text-neutral-300 tabular-nums">
               <span className="text-neutral-500">Actual logged time:</span>{" "}

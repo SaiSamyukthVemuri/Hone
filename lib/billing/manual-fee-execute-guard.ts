@@ -1,15 +1,4 @@
-// The cross-type "one manual fee per appointment" check, as it runs at the point of money.
-//
-// Called from the shared charge runner (runSessionPaymentCharge) IMMEDIATELY before the claim, so every
-// caller of the runner (the fee action, any retry, any future path) is covered, and again by the fee
-// action as the earlier, friendlier refusal. The decision itself is the pure `feeExecuteBlock`; this
-// module only reads the OTHER fee attempts of the appointment (same studio, same mode, both reasons)
-// and fails CLOSED: an unreadable history refuses, it never guesses "no other fee".
-//
-// Only a NEW charge is checked. Resuming an attempt that already holds a provider object (pending_stripe)
-// goes through the claim's idempotent path with the same key and creates no new money, so it is not
-// blocked by a rival (the rival could never have run while this one was blocking it).
-
+// Constraint: runs immediately before the claim so every charge path allows one manual fee per appointment.
 import { feeExecuteBlock, type OneFeeAttempt } from "@/lib/billing/manual-fee-one-per-appointment";
 
 export const ONE_FEE_UNREADABLE_MESSAGE =

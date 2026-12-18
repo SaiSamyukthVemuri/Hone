@@ -8,21 +8,12 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { buildBookingMarketingConsentRow } from "@/lib/booking/marketing-consent";
-
-// Proves the row the booking action builds (buildBookingMarketingConsentRow)
-// actually persists into booking_tracking_consents (migration 0106), for both
-// consent=true and consent=false, referencing a REAL appointment (FK), and
-// stays studio-scoped under RLS.
-
 let a: SeededStudio;
 let b: SeededStudio;
-
-// Distinct day per appointment so two appointments never overlap (the
-// no_overlapping_active_appointments_per_studio exclusion constraint, 0029).
 let apptSlot = 0;
 async function seedAppointment(studio: SeededStudio): Promise<string> {
   const id = randomUUID();
-  const day = String(1 + apptSlot++).padStart(2, "0"); // 2030-03-01, -02, ...
+  const day = String(1 + apptSlot++).padStart(2, "0");
   const start = `2030-03-${day}T10:00:00Z`;
   const end = `2030-03-${day}T11:00:00Z`;
   await adminQuery(
@@ -34,7 +25,6 @@ async function seedAppointment(studio: SeededStudio): Promise<string> {
   );
   return id;
 }
-
 async function insertBuilt(studio: SeededStudio, consent: boolean) {
   const appointmentId = await seedAppointment(studio);
   const row = buildBookingMarketingConsentRow({
@@ -57,18 +47,15 @@ async function insertBuilt(studio: SeededStudio, consent: boolean) {
     ],
   );
 }
-
 beforeAll(async () => {
   a = await seedStudio("bmc-a");
   b = await seedStudio("bmc-b");
   await insertBuilt(a, true);
   await insertBuilt(a, false);
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("booking_tracking_consents — built row persists (true + false)", () => {
   it("stores consent=true and consent=false with the fixed version + source", async () => {
     const { rows } = await adminQuery(
@@ -85,14 +72,12 @@ describe("booking_tracking_consents — built row persists (true + false)", () =
       expect(r.consent_source).toBe("public_booking");
     }
   });
-
   it("is studio-scoped: another studio sees none of studio A's consent (RLS)", async () => {
     const res = await asUser(b.userId, (q) =>
       q(`select * from public.booking_tracking_consents where studio_id = $1`, [a.studioId]),
     );
     expect(res.rowCount).toBe(0);
   });
-
   it("the table exposes only consent bookkeeping columns (no email/phone/clinical)", async () => {
     const { rows } = await adminQuery(
       `select column_name from information_schema.columns

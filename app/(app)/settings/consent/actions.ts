@@ -6,13 +6,6 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import type { ConsentTemplateFormType } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// PR #134. Practitioner-side CRUD for consent_form_templates. Every
-// action is gated by getCurrentPractitionerWithStudio() so the
-// studio scope is server-resolved; the client cannot supply a
-// studio_id. Owner restriction is enforced by the settings layout's
-// owner-only tab visibility plus the same isOwner check is mirrored
-// here so a non-owner posting directly is also rejected.
-
 const TITLE_MAX = 160;
 const BODY_MAX = 20000;
 
@@ -60,15 +53,6 @@ export async function createConsentTemplateAction(
   }
 
   const admin = createAdminClient();
-  // PR #167. The previous create flow forced status='active' on
-  // insert, which is exactly the bug Chloe reported: new test
-  // forms went straight to the client portal. Now every new
-  // template lands as status='draft' AND is_live=false (the
-  // column default from migration 0072 + explicit here for
-  // documentation). The practitioner can edit freely; nothing
-  // reaches clients until they explicitly mark the template
-  // active and then live. We do NOT accept a status form field
-  // any more; it is server-decided.
   const { data: created, error } = await admin
     .from("consent_form_templates")
     .insert({
@@ -98,11 +82,6 @@ export async function createConsentTemplateAction(
   return { ok: true, templateId: created.id };
 }
 
-// Updates content (title / description / body / form_type). Bumps
-// version because the snapshot model treats version as the "what
-// did the client agree to" axis: anyone who signs after this edit
-// gets a new snapshot + hash. Existing signatures keep their
-// historical version.
 export async function updateConsentTemplateAction(
   formData: FormData,
 ): Promise<ConsentTemplateResult> {
@@ -133,9 +112,6 @@ export async function updateConsentTemplateAction(
 
   const admin = createAdminClient();
 
-  // Read current version so the new value is monotonic. Server-side
-  // increment because trusting a client-supplied version would let
-  // a stale UI bump backwards.
   const { data: existing } = await admin
     .from("consent_form_templates")
     .select("version")
@@ -146,8 +122,6 @@ export async function updateConsentTemplateAction(
     return { ok: false, error: "Template not found." };
   }
 
-  // Compare-and-swap on the version we read: two owners saving at once must not both
-  // write version N+1 with different texts. Zero rows updated means someone else edited first.
   const { data: updated, error } = await admin
     .from("consent_form_templates")
     .update({
@@ -200,18 +174,6 @@ export async function setConsentTemplateStatusAction(
   }
 
   const admin = createAdminClient();
-  // PR #167. Moving a template out of 'active' MUST also pull it
-  // off the client portal. The DB CHECK (NOT is_live OR status =
-  // 'active') would reject an UPDATE that left is_live = true
-  // while flipping status to 'draft' or 'archived', so without
-  // this companion write the action would fail at the DB layer
-  // with a constraint error. We make the intent explicit: status
-  // moves to draft or archived implies is_live = false. A status
-  // move to 'active' does NOT auto-flip is_live to true; the
-  // practitioner has to call setConsentTemplateLiveAction
-  // separately. That asymmetry is the whole safety property -- a
-  // template can be active for the practitioner's workflow
-  // without being client-visible.
   const update: { status: string; is_live?: boolean } = { status };
   if (status === "draft" || status === "archived") {
     update.is_live = false;
@@ -237,16 +199,6 @@ export async function setConsentTemplateStatusAction(
   return { ok: true };
 }
 
-// PR #167. Explicit Live in client portal toggle. Separate action
-// from setConsentTemplateStatusAction because the practitioner
-// must take a deliberate second step to expose a template to
-// clients: status='active' is "ready for use in the studio"; this
-// action is "and I want clients to see and sign it." The DB
-// CHECK constraint rejects an attempt to set is_live=true on a
-// non-active row, so this action SELECTs the current status
-// first and refuses the flip with a clear user-facing message
-// rather than surfacing a Postgres error. Owner-only, studio-
-// scoped.
 export type ConsentTemplateLiveResult =
   | { ok: true }
   | { ok: false; error: string };

@@ -17,20 +17,7 @@ import {
 } from "@/lib/appointments/check-practitioner";
 import { ReassignRow } from "./ReassignRow";
 
-// Sam 1 Nov: before completion becomes assigned-only, the OWNER reviews the still-open appointments whose
-// practitioner may be wrong. This page only SHOWS them. No assignment changes until the owner presses
-// "Change practitioner" on a row (audited by the command). Owner only; a practitioner gets a 404.
-// Sam 2 Nov: a PAST appointment date is not a recorded treatment start. Rows are split into what can be reassigned now
-// (not started) and what is shown for review only (date passed; treatment recorded), each with its real status.
-// Nothing here completes, reassigns, cancels or touches payment on its own.
-// OWNER-ONLY BY DESIGN, not by a permission key: it reviews who is recorded, an owner act. If appointment reassignment later becomes
-// configurable for staff (Roles program), this page and its action stay owner-only until a separately reviewed decision says otherwise.
-// "Chart written by" always shows the RECORDED performer of a session, never the assignee.
-
 export const dynamic = "force-dynamic";
-// Every open appointment is read, in pages (Codex P2: a fixed window can hide the misassigned ones behind started
-// rows and then say "Nothing to check"). A hard ceiling keeps the page bounded; if it is hit the page says so and
-// never claims the list is complete.
 const PAGE = 500;
 const MAX_PAGES = 20;
 
@@ -40,7 +27,6 @@ export default async function CheckPractitionerPage() {
 
   const supabase = await createClient();
   const readPage = (page: number) =>
-    // preferred_name arrives with 0258; until the database has it the read retries without it (shows the stored name).
     readWithPreferredName((withPreferred) =>
       supabase
         .from("appointments")
@@ -81,7 +67,6 @@ export default async function CheckPractitionerPage() {
     displayName: (p.display_name as string) ?? "",
     email: (p.email as string | null) ?? null,
   }));
-  // Display name where there is one, the email only when there is no real name; the email is shown as a secondary line.
   const labelOf = new Map(practitioners.map((p) => [p.id, practitionerLabel(p)]));
   const nameCount = new Map<string, number>();
   for (const l of labelOf.values()) nameCount.set(l.name, (nameCount.get(l.name) ?? 0) + 1);
@@ -89,7 +74,6 @@ export default async function CheckPractitionerPage() {
     .filter((p) => p.active)
     .map((p) => {
       const l = labelOf.get(p.id)!;
-      // two people with the same name are told apart by email in the dropdown
       return { id: p.id, displayName: (nameCount.get(l.name) ?? 0) > 1 && l.email ? `${l.name} (${l.email})` : l.name };
     })
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
@@ -106,7 +90,6 @@ export default async function CheckPractitionerPage() {
   const rows = (apptRes.data ?? []) as unknown as Row[];
   const one = <T,>(v: T | T[] | null): T | null => (Array.isArray(v) ? (v[0] ?? null) : v);
   const open: OpenAppointment[] = rows.map((r) => {
-    // A soft-deleted chart is not evidence of who performed the visit (the sessions policy does not hide it).
     const live = (r.sessions ?? []).filter((s) => s.deleted_at === null || s.deleted_at === undefined);
     const starts = live.map((s) => s.started_at).filter((x): x is string => !!x).sort();
     return {
@@ -115,7 +98,6 @@ export default async function CheckPractitionerPage() {
       practitionerId: r.practitioner_id,
       createdByPractitionerId: r.created_by_practitioner_id,
       performedBy: live.map((s) => s.performed_by_practitioner_id).filter((x): x is string => !!x),
-      // A linked session is the RECORD that treatment began; a past date alone is not.
       linkedSessionCount: live.length,
       treatmentStartedAt: starts[0] ?? null,
     };

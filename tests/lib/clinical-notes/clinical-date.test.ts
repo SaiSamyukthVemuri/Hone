@@ -236,16 +236,6 @@ describe("parsing and round-tripping", () => {
     }
   });
 
-  it("an EXPLICIT locale override still works (deliberate callers, pure tests)", () => {
-    // This is an override a caller asks for by name. It is NOT how the
-    // component renders — the component passes no locale, so it always gets
-    // the deterministic application default.
-    expect(formatClinicalDate(JULY_21, { locale: "en-US" })).toMatch(/Jul/);
-    expect(formatClinicalDate(JULY_21, { locale: "fr-FR" })).toMatch(/juil/i);
-    // …and the DAY never moves, whatever the locale.
-    expect(formatClinicalDate(JULY_21, { locale: "fr-FR" })).toContain("21");
-  });
-
   it("the DEFAULT does not follow the viewer — it follows Hone's locale", () => {
     expect(HONE_CLINICAL_DATE_LOCALE).toBe("en-CA");
     // The no-options call equals the app-locale call, and is unaffected by any

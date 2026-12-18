@@ -5,9 +5,6 @@ import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { readFrontDeskHistory, readStudioFrontDesk } from "@/lib/rollouts/studio-front-desk";
 import { FrontDeskControl } from "./FrontDeskControl";
 
-// Hone Admin -> Studios -> [Studio] -> Front Desk (0420). A platform admin turns Front Desk on or off for THIS studio and sets its receptionist seat
-// limit. Admin-only: the layout redirects non-admins, this page re-checks, and the action re-checks again. It shows the studio's name, numbers and
-// the admins' own emails in the change history; no receptionist, client or grant reason is shown here.
 
 export const dynamic = "force-dynamic";
 

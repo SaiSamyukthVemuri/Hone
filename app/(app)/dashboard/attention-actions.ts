@@ -5,16 +5,6 @@ import { createClient } from "@/lib/supabase/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { dashboardDismissalsEnabled } from "@/lib/dashboard/dismissals-gate";
 
-// Kept out of actions.ts on purpose: tests/components/signout-02-acknowledgement pins signOut's file as branch-free
-// (a conditional there could stop a logout from redirecting), and these actions legitimately branch.
-
-// ---------------------------------------------------------------------------
-// Needs attention: dismiss and restore a REMINDER (migration 0298, held).
-// ---------------------------------------------------------------------------
-// Owner-only, enforced here AND by the database command (which also scopes to the caller's own user id). Hiding a button is cosmetic;
-// this is the check. Neither action reads or writes a balance, a payment, a setup status, a message or any access: the database
-// command stores an opaque key and token and nothing else.
-
 export type AttentionActionResult = { ok: true } | { ok: false; code: "refused" | "invalid_item" | "unavailable" };
 
 const SHAPE = /^[A-Za-z0-9:_.-]{1,200}$/;
@@ -32,7 +22,6 @@ function asResult(data: unknown, error: unknown): AttentionActionResult {
 }
 
 export async function dismissAttentionAction(itemKey: unknown, instanceToken: unknown): Promise<AttentionActionResult> {
-  // Gate OFF: the command does not exist yet on a database without 0298. Refuse before touching anything.
   if (!dashboardDismissalsEnabled()) return { ok: false, code: "unavailable" };
   const studioId = await ownerStudioId();
   if (!studioId) return { ok: false, code: "refused" };

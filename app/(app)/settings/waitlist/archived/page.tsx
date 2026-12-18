@@ -8,9 +8,6 @@ import { ARCHIVED_LIMIT, listArchivedEntries } from "@/lib/waitlist/entry-search
 import { loadInvitationHistory } from "@/lib/waitlist/invitation-history-server";
 import { loadReplyContacts } from "@/lib/waitlist/reply-contact";
 
-// Archived = entries an owner removed from the waitlist. OWNER ONLY and read-only: no action here changes an entry, brings anyone
-// back, resolves a response or sends anything (a Return action is a separate, deliberate change). An archived entry keeps its contact,
-// join date and invitation history; none of it counts toward the active queue, and a removed entry cannot be claimed or invited.
 export const dynamic = "force-dynamic";
 
 function day(iso: string | null, timeZone: string): string | null {

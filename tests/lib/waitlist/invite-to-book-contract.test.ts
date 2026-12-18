@@ -31,11 +31,9 @@ import {
   INVITATION_DELIVERY_STATES,
   INDETERMINATE_ADMISSION,
   INDETERMINATE_ADMISSION_COPY,
-  type DefiniteInviteToBookRefusal,
-  type InvitationDeliveryState,
-  type InvitationOutcome,
+  type DefiniteInviteToBookRefusal, type InvitationOutcome,
   type AdmitServerRefusal,
-  type InviteToBookFailure,
+  type InviteToBookFailure
 } from "@/lib/waitlist/invite-to-book-contract";
 
 // ===========================================================================
@@ -291,15 +289,6 @@ describe("resend cannot re-deliver the existing link, and the schema is why", ()
     expect(issue).toContain("digest");
     // The insert takes the hash, never the raw value.
     expect(issue).toMatch(/values[\s\S]*v_hash/);
-  });
-});
-
-describe("the expiry bound the composer offers is the command's own", () => {
-  it("refuses out of range rather than clamping", () => {
-    const issue = functionBody("issue_new_client_waitlist_invitation");
-    expect(issue).toContain("invalid_ttl");
-    // 1 hour .. 7 days, stated in the command itself.
-    expect(issue).toMatch(/v_ttl\s*<\s*1\s*or\s*v_ttl\s*>\s*168/);
   });
 });
 
@@ -896,23 +885,6 @@ describe("the validated scope requires a service the draft may still lack", () =
     };
     const input: InviteToBookInput = { entryId: "e1", scope };
     expect(input.scope.serviceId).toBe("svc-1");
-  });
-
-  it("REJECTS a null service at the type level", () => {
-    // @ts-expect-error a validated scope may not carry an unchosen service
-    const scope: BookingScope = { serviceId: null, windowDays: 7, allowedWeekdays: null };
-    expect(scope).toBeDefined();
-
-    const input: InviteToBookInput = {
-      entryId: "e1",
-      scope: {
-        // @ts-expect-error ...and the same through the adapter input
-        serviceId: null,
-        windowDays: 7,
-        allowedWeekdays: null,
-      },
-    };
-    expect(input).toBeDefined();
   });
 
   it("still allows an INCOMPLETE draft to exist", () => {

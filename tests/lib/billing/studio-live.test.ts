@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
 import { readStudioLive } from "@/lib/billing/studio-live";
-
-// C (Sam, 28 Nov 2026): a studio is LIVE with a live-mode Connect row that has an account id (any status), OR a succeeded live card attempt; a failed read is null (fail closed).
 function fake(t: { settings?: unknown[]; attempts?: unknown[]; fail?: "settings" | "attempts" }) {
   return { from(table: string) {
     const q: Record<string, unknown> = {};

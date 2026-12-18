@@ -8,13 +8,9 @@ import {
   switchedOffNotice, UNKNOWN_NOTICE, type SeatSource,
 } from "@/lib/rollouts/front-desk-admin";
 
-// Platform-admin controls for the Front Desk: the per-studio switch and the receptionist seat grants (0390). EVERY action re-checks isAdmin (the
-// layout is not the gate), takes the actor from the AUTHENTICATED SESSION and never from the form, and reads ONLY the named fields below. A reason is
-// required, is stored on the grant only, and is never logged or echoed back. Nothing here creates a receptionist, an invitation or a client record.
 
 export type FrontDeskActionResult = { ok: boolean; message: string };
 
-// REFUSED = the database rejected it and rolled back. UNKNOWN = the answer did not come back and it may have committed. Never blurred.
 const REFUSED = REFUSED_NOTICE;
 const UNKNOWN = UNKNOWN_NOTICE;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -46,7 +42,6 @@ export async function setStudioFrontDeskAction(formData: FormData): Promise<Fron
   if (!studioId) return { ok: false, message: "Choose a studio from the list." };
   const on = formData.get("on");
   if (on !== "true" && on !== "false") return { ok: false, message: "Choose on or off." };
-  // One command for one studio (0420), the same one the studio's own Front Desk page uses. This screen never changes the seat limit with the switch.
   const out = await setStudioFrontDesk({ studioId, on: on === "true", seatLimit: null }, auth.actor);
   if (out.kind === "refused") return { ok: false, message: REFUSED };
   if (out.kind === "unknown") { done("/admin/front-desk"); return { ok: false, message: UNKNOWN }; }
@@ -70,14 +65,12 @@ export async function grantSeatsAction(formData: FormData): Promise<FrontDeskAct
   if (typeof source !== "string" || !(SEAT_SOURCES as readonly string[]).includes(source)) return { ok: false, message: "Choose where the seats come from." };
   const reason = reasonOf(formData);
   if (!reason) return { ok: false, message: `A reason of 1 to ${REASON_MAX} characters is required.` };
-  // One key per rendered form (the page makes it): the database turns the same key arriving twice, overlapping or not, into ONE grant.
   const keyRaw = formData.get("operationKey");
   if (typeof keyRaw !== "string" || !UUID.test(keyRaw)) return { ok: false, message: "Reload the page and try again." };
   const operationKey = keyRaw;
   let expiresAt: string | null = null;
   const exp = formData.get("expiresAt");
   if (typeof exp === "string" && exp.trim() !== "") {
-    // A date (end of that UTC day) from the date input; never a free timestamp.
     if (!/^\d{4}-\d{2}-\d{2}$/.test(exp)) return { ok: false, message: "Enter the expiry as a date." };
     const t = Date.parse(`${exp}T23:59:59Z`);
     if (!Number.isFinite(t) || t <= Date.now()) return { ok: false, message: "The expiry must be in the future." };

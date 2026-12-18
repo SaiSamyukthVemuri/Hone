@@ -29,7 +29,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 import { InviteForm, buildShareMessage } from "@/app/(app)/settings/team/InviteForm";
 import { invitePractitionerAction } from "@/app/(app)/settings/team/actions";
-import { invitationDestination } from "@/lib/supabase/invitation-destination";
+import { resolvePostSignInDestination } from "@/lib/auth/post-sign-in";
 import { receptionistDeskIsOff } from "@/lib/desk/entry";
 
 const submit = (role: string) => {
@@ -74,21 +74,21 @@ describe("(a) no receptionist invitation while the env flag is off", () => {
 });
 
 describe("(b) a receptionist with the desk off gets a clear page, never Start your studio", () => {
-  const supa = (data: unknown) => ({ rpc: vi.fn().mockResolvedValue({ data }) }) as unknown as Parameters<typeof invitationDestination>[0];
+  const supa = (data: unknown) => ({ rpc: vi.fn().mockResolvedValue({ data }) }) as unknown as Parameters<typeof resolvePostSignInDestination>[0];
   it("sign-in reconciliation sends a linked receptionist to the Front Desk-not-available page when the flag is off", async () => {
     vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "false");
     for (const status of ["linked", "already_linked"]) {
-      const r = await invitationDestination(supa({ status, role: "receptionist", choose_studio: false }), "/dashboard");
+      const r = await resolvePostSignInDestination(supa({ status, role: "receptionist", choose_studio: false }), "user-1", { next: "/dashboard", explicitNext: "/dashboard", returnKey: null });
       expect(r.dest).toBe("/no-access?reason=front-desk-not-enabled");
     }
   });
   it("with the flag on the receptionist still lands on the desk", async () => {
     vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "true");
-    expect((await invitationDestination(supa({ status: "linked", role: "receptionist", choose_studio: false }), "/dashboard")).dest).toBe("/desk");
+    expect((await resolvePostSignInDestination(supa({ status: "linked", role: "receptionist", choose_studio: false }), "user-1", { next: "/dashboard", explicitNext: "/dashboard", returnKey: null })).dest).toBe("/desk");
   });
   it("a practitioner acceptance with the flag off is unchanged", async () => {
     vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "false");
-    expect((await invitationDestination(supa({ status: "linked", role: "practitioner", choose_studio: false }), "/dashboard")).dest).toBe("/dashboard");
+    expect((await resolvePostSignInDestination(supa({ status: "linked", role: "practitioner", choose_studio: false }), "user-1", { next: "/dashboard", explicitNext: "/dashboard", returnKey: null })).dest).toBe("/dashboard");
   });
   it("the accept page action routes the same way (source)", () => {
     const src = root("app/(auth)/accept-invitation/actions.ts");

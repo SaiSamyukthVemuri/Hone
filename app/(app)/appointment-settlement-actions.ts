@@ -4,7 +4,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
-import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
+import { getAppointmentSettlements, resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { safeLog } from "@/lib/logging/safe-log";
 import {
@@ -15,30 +15,8 @@ import {
   type SettlementResultCode,
 } from "@/lib/billing/settlement-types";
 
-// PAY-SETTLE — trusted wrappers for recording, waiving and correcting settlements.
-// Adjusted initial fees go through the 0381 command.
-//
-// NOTHING HERE IS THE AUTHORITY. Every rule these actions appear to enforce is
-// re-enforced inside the SECURITY DEFINER command: membership, ownership,
-// tenancy, appointment status, mutual exclusion with card charging, and the
-// single-live-settlement law. A forged POST that skips this file entirely meets
-// exactly the same refusals. What lives here is (a) deriving facts the browser
-// must never supply, and (b) turning closed result codes into safe copy.
-//
-// NO STRIPE. These actions issue no Stripe call of any kind, and the settlement
-// table has no Stripe column to write. That is the structural half of "a
-// practitioner attestation can never manufacture a receipt".
-//
-// A changed fee is an owner decision. SQL independently rederives the reference
-// price and records it with the adjusted fee, reason, actor and receipt.
-
 const NOT_AUTHORIZED = "You are not authorized to do that.";
 
-// 0214: a settlement takes its currency from the studio's payment
-// jurisdiction, and a studio with none is refused by the insert trigger
-// (payment_jurisdiction_missing). That is a setup gap, not a permission
-// failure, so it gets its own copy and its own ops event instead of
-// NOT_AUTHORIZED.
 const VISIT_BILLED =
   "This visit is now paid through the visit bill. Reload to see its payments.";
 const JURISDICTION_MISSING =
@@ -54,7 +32,6 @@ export type SettlementActionResult =
 
 type SettlementAction = "record" | "waive" | "supersede";
 
-/** Map a command ERROR. Only the 0214 jurisdiction refusal is told apart. */
 function classifyRpcError(error: { code?: string; message?: string }): {
   dbCode: string;
   jurisdictionMissing: boolean;
@@ -62,7 +39,6 @@ function classifyRpcError(error: { code?: string; message?: string }): {
 } {
   return {
     dbCode: dbErrorCode(error),
-    // 0394's settlement wall (PY004): the visit has a split-payments bill, so a single payment outcome can no longer be recorded for it.
     visitBilled: error.code === "PY004" || (typeof error.message === "string" && error.message.startsWith("visit_is_billed:")),
     jurisdictionMissing:
       typeof error.message === "string" &&
@@ -76,8 +52,6 @@ function rpcFailure(
 ): SettlementActionResult {
   if (failed.visitBilled) return { ok: false, code: "visit_billed", message: VISIT_BILLED };
   if (failed.jurisdictionMissing) {
-    // The message names the studio; only the action and a validated code are
-    // logged, never the message.
     safeLog.error(
       JSON.stringify({
         event: "settlement_payment_jurisdiction_missing",
@@ -131,8 +105,6 @@ type AdjustedFee = {
   p_fee_adjustment_reason: string;
 };
 
-// The fee the owner SAW is always sent, adjusted or not. An UNCHANGED fee (final equals reference) has no adjustment
-// to record, but it is still a claim about the current price: it is checked against the price now (see staleSeenFee).
 type SeenFee = { unchanged: number };
 
 function readFeeAdjustment(form: FormData): AdjustedFee | SeenFee | null | "invalid" {
@@ -148,12 +120,6 @@ function readFeeAdjustment(form: FormData): AdjustedFee | SeenFee | null | "inva
   return { p_reference_fee_cents: reference, p_final_fee_cents: final, p_fee_adjustment_reason: reason };
 }
 
-/**
- * True when the price on file is no longer the fee the owner saw. The adjusted command refuses this itself
- * (fee_changed); the legacy command snapshots the LATEST price without comparing, so an unchanged Final fee is
- * compared here, before the legacy command runs. An unresolvable price counts as changed: nothing is recorded
- * against a fee that cannot be confirmed.
- */
 async function staleSeenFee(seen: number, studioId: string, appointmentId: string, timezone: string, isOwner: boolean): Promise<boolean> {
   return (await resolveAppointmentQuotedAmountCents(studioId, appointmentId, timezone, isOwner)) !== seen;
 }
@@ -164,14 +130,6 @@ async function refresh(): Promise<void> {
   revalidatePath("/clients", "layout");
 }
 
-/**
- * Record an initial non-card disposition.
- *
- * Authority is the EXISTING Checkout boundary and is re-derived twice: here by
- * getCurrentPractitionerWithStudio (which redirects/throws for an
- * unauthenticated or inactive caller) and again inside the command by
- * session_actor_practitioner. `waived` is refused in both places.
- */
 export async function recordAppointmentSettlementAction(
   formData: FormData,
 ): Promise<SettlementActionResult> {
@@ -186,15 +144,10 @@ export async function recordAppointmentSettlementAction(
   } catch {
     return { ok: false, code: "unavailable", message: NOT_AUTHORIZED };
   }
-  // HON-44 (Sam decision 12): recording what a client paid is a financial act and
-  // is owner-only. The role is derived above, never read from the form. This is
-  // the APP half; the database command still admits any member until 0254.
   if (!isOwner) return failure("not_owner");
 
   const appointmentId = String(formData.get("appointment_id") ?? "");
   const method = String(formData.get("method") ?? "");
-  // The four methods the owner may record. `waived` reaching this action means a
-  // hand-built POST; the command refuses it too, and returns owner_only.
   if (!appointmentId || !isPractitionerMethod(method)) {
     return failure(method === "waived" ? "owner_only" : "invalid_input");
   }
@@ -238,15 +191,6 @@ export async function recordAppointmentSettlementAction(
   return failure(code);
 }
 
-/**
- * Waive the fee. OWNER ONLY.
- *
- * The owner fact is derived HERE from the authenticated practitioner and from
- * nowhere else — the same F-PAY-002 discipline the prepare action follows,
- * where there is deliberately no `is_owner` form field because no code path
- * consults one. It is then re-derived independently in SQL by is_studio_owner,
- * so this check is a courtesy and the database is the authority.
- */
 export async function waiveAppointmentFeeAction(
   formData: FormData,
 ): Promise<SettlementActionResult> {
@@ -292,6 +236,15 @@ export async function waiveAppointmentFeeAction(
   const code = readCode(data);
   if (!code) return { ok: false, code: "unavailable", message: NOT_AUTHORIZED };
   if (code === "recorded" || code === "already_settled") {
+    if (code === "already_settled") {
+      const load = await getAppointmentSettlements(studioId, [appointmentId], isOwner).catch(() => ({ ok: false } as const));
+      const existing = load.ok ? load.byAppointmentId.get(appointmentId) : undefined;
+      if (!existing || existing.id !== readId(data) || existing.method !== "waived" || existing.amountCents !== amountCents ||
+          (adjustment && existing.quotedAmountCents !== adjustment.p_final_fee_cents)) {
+        await refresh();
+        return failure("already_settled");
+      }
+    }
     await refresh();
     return {
       ok: true,
@@ -303,14 +256,92 @@ export async function waiveAppointmentFeeAction(
   return failure(code);
 }
 
-/**
- * Correct a settlement by superseding it. OWNER ONLY, including over the
- * owner's own record and over a practitioner's.
- *
- * There is no "edit" and no "delete" anywhere in this file, because there is no
- * such capability in the schema: the original row keeps its method, amount,
- * actor and timestamp forever, and this inserts its replacement.
- */
+type FinishVisitAndWaiveResult =
+  | { ok: true; message: string }
+  | { ok: false; error: string; completed?: boolean };
+
+export async function finishVisitAndWaiveFeeAction(formData: FormData): Promise<FinishVisitAndWaiveResult> {
+  let studioId: string;
+  let timezone: string;
+  let isOwner: boolean;
+  try {
+    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+    if (!practitioner.active || practitioner.role !== "owner") {
+      return { ok: false, error: SETTLEMENT_RESULT_MESSAGE.owner_only };
+    }
+    isOwner = practitioner.role === "owner";
+    studioId = studio.id;
+    timezone = studio.timezone;
+  } catch {
+    return { ok: false, error: NOT_AUTHORIZED };
+  }
+
+  const rawId = formData.get("appointment_id");
+  const appointmentId = typeof rawId === "string" ? rawId.trim() : "";
+  const amountCents = parseAmountCents(formData.get("amount_cents"));
+  const adjustment = readFeeAdjustment(formData);
+  if (!appointmentId || !adjustment || adjustment === "invalid" || "unchanged" in adjustment ||
+      adjustment.p_final_fee_cents !== 0 || amountCents !== adjustment.p_reference_fee_cents ||
+      (formData.has("note") && parseNote(formData.get("note")) === null)) {
+    return { ok: false, error: "Enter a valid booked fee and a reason for the fee waiver." };
+  }
+
+  let completed = false;
+  try {
+    const supabase = await createClient();
+    async function readStatus() {
+      const { data, error } = await supabase.from("appointments").select("status")
+        .eq("studio_id", studioId).eq("id", appointmentId).maybeSingle();
+      return error ? null : data?.status ?? null;
+    }
+    const status = await readStatus();
+    completed = status === "completed";
+    if (!completed) {
+      if (status !== "confirmed") return { ok: false, error: "This appointment cannot be completed. Refresh checkout and try again." };
+      if (await staleSeenFee(adjustment.p_reference_fee_cents, studioId, appointmentId, timezone, isOwner)) {
+        return { ok: false, error: SETTLEMENT_RESULT_MESSAGE.fee_changed };
+      }
+      const { getAppointmentPaymentStates, isBilledVisit } = await import("@/lib/billing/appointment-payment-state");
+      const states = await getAppointmentPaymentStates(studioId, [appointmentId], timezone, isOwner);
+      const state = states.get(appointmentId);
+      if (isBilledVisit(states, appointmentId) || (state !== "chargeable" && state !== "no_session")) {
+        return { ok: false, error: "This visit's payment status changed or could not be confirmed. Reopen checkout to review it." };
+      }
+
+      const { markAppointmentCompleteAction } = await import("@/app/(app)/calendar/actions");
+      const completeForm = new FormData();
+      completeForm.set("appointment_id", appointmentId);
+      try {
+        const result = await markAppointmentCompleteAction(completeForm);
+        completed = result.ok || await readStatus() === "completed";
+        if (!completed) return { ok: false, error: result.ok ? "Could not confirm completion." : result.error };
+      } catch {
+        completed = await readStatus() === "completed";
+        if (!completed) return { ok: false, error: "Visit completion could not be confirmed. Reopen checkout before trying again." };
+      }
+    }
+
+    const waiverForm = new FormData();
+    waiverForm.set("appointment_id", appointmentId);
+    waiverForm.set("amount_cents", String(amountCents));
+    waiverForm.set("reference_fee_cents", String(adjustment.p_reference_fee_cents));
+    waiverForm.set("final_fee_cents", String(adjustment.p_final_fee_cents));
+    waiverForm.set("fee_adjustment_reason", adjustment.p_fee_adjustment_reason);
+    const note = parseNote(formData.get("note"));
+    if (note !== null) waiverForm.set("note", note);
+    const waiver = await waiveAppointmentFeeAction(waiverForm);
+    if (!waiver.ok) {
+      await refresh();
+      return { ok: false, completed: true, error: `Visit completed, but the fee waiver was not recorded. ${waiver.message}` };
+    }
+    return { ok: true, message: "Visit completed and fee waived." };
+  } catch {
+    return completed
+      ? { ok: false, completed: true, error: "Visit completed, but the fee waiver could not be confirmed. Reopen checkout before trying again." }
+      : { ok: false, error: "Visit completion could not be confirmed. Reopen checkout before trying again." };
+  }
+}
+
 export async function supersedeAppointmentSettlementAction(
   formData: FormData,
 ): Promise<SettlementActionResult> {
@@ -332,12 +363,10 @@ export async function supersedeAppointmentSettlementAction(
 
   const amountCents = parseAmountCents(formData.get("amount_cents"));
   if (amountCents === null) return failure("invalid_input");
-  // A CORRECTION MUST SAY WHY. Required here and by CHECK in 0187.
   const reason = parseNote(formData.get("reason"));
   if (!reason) return failure("invalid_input");
   const note = formData.get("note") ? parseNote(formData.get("note")) : null;
   if (formData.get("note") && note === null) return failure("invalid_input");
-
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("supersede_appointment_settlement", {

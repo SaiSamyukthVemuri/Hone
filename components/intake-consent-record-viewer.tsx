@@ -1,22 +1,5 @@
 import type { IntakeConsentFormView } from "@/lib/intake/consent-forms";
 
-// On-demand viewer for the consent text stored INSIDE an intake.
-//
-// The practitioner review page is a scan surface, not a legal-document viewer.
-// #545 rendered `form.bodySnapshot` inline and expanded, which is the concrete
-// reason Chloe reported "still their answers are very unclear" and "hard to
-// find in all the text": the answer was one short line adrift in several
-// paragraphs of consent copy, and the CURRENT status sat below all of it.
-//
-// This is the SMALLEST disclosure that fixes that without building a second
-// consent engine. Portal SIGNED records already have one: SignedConsentViewer
-// (#405), and it is reused unchanged for those. An intake record is not a
-// signature and must never be rendered by that component or described with its
-// vocabulary, so it gets this: native <details>, collapsed by default, no
-// client JavaScript, so the review page stays a server component.
-//
-// Everything shown is the SNAPSHOT the client actually read at the time, never
-// today's template row.
 export function IntakeConsentRecordViewer({
   form,
   label,

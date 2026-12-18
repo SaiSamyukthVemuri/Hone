@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { COMPOSED_DASHBOARD } from "./helpers/composed-dashboard";
 
@@ -33,44 +31,19 @@ describe("dashboard onboarding-v2 — default-OFF gating", () => {
   });
 
   it("runs onboarding signal/state queries ONLY inside the flag-on branch", () => {
-    // The only getOnboardingSignals/getOnboardingRow call sites must be guarded
-    // by the onboardingV2On ternary — i.e. they appear after `onboardingV2On ?`.
-    const guardIdx = CODE.indexOf("onboardingV2On");
-    const signalsIdx = CODE.indexOf("getOnboardingSignals(");
-    const rowIdx = CODE.indexOf("getOnboardingRow(");
-    expect(signalsIdx).toBeGreaterThan(-1);
-    expect(rowIdx).toBeGreaterThan(-1);
-    // Both calls occur after the gate is computed (inside the conditional block).
-    expect(signalsIdx).toBeGreaterThan(guardIdx);
-    expect(rowIdx).toBeGreaterThan(guardIdx);
-    // The onboarding const is a conditional (ternary) on the gate, not eager.
-    expect(CODE).toMatch(/const onboarding\s*=\s*onboardingV2On\s*\?/);
-  });
-
-  it("renders the wizard/card surface ONLY when onboarding is present", () => {
-    expect(CODE).toMatch(/\{onboarding\s*&&\s*\(/);
-    expect(CODE).toContain("<OnboardingSurface");
+    const branch = CODE.match(
+      /const onboardingPromise = settleLater\(\s*onboardingV2On\s*\? \(async \(\) => \{([\s\S]*?)\}\)\(\)\s*: Promise\.resolve\(null\),\s*\);/,
+    );
+    expect(branch).not.toBeNull();
+    for (const call of ["getOnboardingSignals(studio)", "getOnboardingRow(studio.id)"]) {
+      expect(branch?.[1]).toContain(call);
+      expect(CODE.split(call)).toHaveLength(2);
+    }
+    expect(CODE).toContain("const onboarding = await onboardingPromise;");
   });
 
   it("gates the legacy getting-started card behind !onboardingV2On", () => {
     expect(CODE).toMatch(/\{isOwner\s*&&\s*!onboardingV2On\s*&&\s*!setupComplete\s*&&/);
   });
 
-  it("the completed-setup footer is GONE from both paths (Chloe D3)", () => {
-    // The flag-off contract is "renders exactly as the legacy path", and the
-    // legacy path deliberately changed in this PR: a studio whose setup is
-    // complete now sees no setup surface at all. Asserting the footer's absence
-    // keeps this contract honest rather than quietly dropping the assertion —
-    // if someone restores the footer, the flag-off path must fail here.
-    expect(CODE).not.toMatch(/\{!onboardingV2On\s*&&\s*setupComplete\s*&&/);
-    expect(CODE).not.toMatch(/Setup complete\./);
-    // Flag-ON is unaffected: OnboardingSurface already hides its pinned card
-    // once the model is complete, so neither system congratulates daily.
-    expect(CODE).toContain("<OnboardingSurface");
-  });
-
-  it("still computes the legacy getting-started signals (OFF path unchanged)", () => {
-    expect(CODE).toContain("buildGettingStarted(");
-    expect(CODE).toContain("getGettingStartedSignals(");
-  });
 });

@@ -7,39 +7,10 @@ import { CUSTOM_AREA_MAX, canCommitCustomArea } from "@/lib/sessions/area-input"
 
 const PRIMARY_AREA_MAX = CUSTOM_AREA_MAX;
 
-// Canonical iff the value is in the FLAT AREAS list (incl. "Full face"/"Other"),
-// case-insensitive, NOT AREA_REGIONS alone, which decomposes "Full face" and
-// would wrongly route a legitimate "Full face" value into the Other input.
 function isCanonicalArea(value: string): boolean {
   return isCanonicalTreatmentArea(value);
 }
 
-// Region-grouped chip picker for a structured anatomical area. Used by
-// both the treatment plan creator/notes editor (Body Chart v1 Phase A)
-// and the session block setup form (Phase B). Optional: an empty value
-// persists as NULL on the parent row. Selecting "Other" reveals a
-// free-text input so practitioner-specific labels still flow without
-// polluting the canonical list. The value lives in component state; the
-// parent renders this inside a form and reads back the resolved string
-// via the controlled `value` + `onChange`.
-//
-// CUSTOM-TEXT COMMIT MODE (Chloe charting hotfix)
-// ----------------------------------------------
-// `customCommit` decides what the free-text "Other" input does:
-//
-//   "live" (DEFAULT, unchanged legacy contract), every keystroke calls
-//     `onChange`. Correct when the parent holds ONE controlled area value and
-//     wants live editing (a single-area field).
-//
-//   "explicit", keystrokes NEVER call `onChange`. The text is local draft
-//     state; the practitioner commits it with the "Add area" button or Enter,
-//     which calls `onCommitCustom` exactly once. This is REQUIRED by any parent
-//     that treats a callback as "append a new area", because a live per-
-//     keystroke callback appended one row per character ("N", "Ni", "Nip", …)
-//     and persisted every fragment.
-//
-// Canonical chips are unchanged in BOTH modes: one tap = one immediate
-// `onChange`, because a chip tap is already an explicit, complete choice.
 export function AreaPicker({
   value,
   onChange,
@@ -52,10 +23,6 @@ export function AreaPicker({
   onChange: (next: string) => void;
   idPrefix: string;
   customCommit?: "live" | "explicit";
-  // Called with the RAW draft text on an explicit commit (button or Enter).
-  // The parent owns normalization + duplicate policy (lib/sessions/area-input).
-  // Return `true` when the draft should be cleared; `false` keeps it so the
-  // practitioner can correct it. Ignored in "live" mode.
   onCommitCustom?: (raw: string) => boolean;
   customAddLabel?: string;
 }) {
@@ -71,8 +38,6 @@ export function AreaPicker({
   }
 
   function pickOther() {
-    // Explicit mode: revealing the input is NOT a commit, so it must not call
-    // onChange, doing so would append the (possibly partial) draft.
     if (explicit) {
       setOtherSelected((open) => !open);
       return;
@@ -89,14 +54,10 @@ export function AreaPicker({
 
   function setCustom(next: string) {
     setCustomValue(next);
-    // Explicit mode: typing is DRAFT ONLY. Never notify the parent here.
     if (explicit) return;
     onChange(next);
   }
 
-  // Explicit commit (button click or Enter). Guarded so a blank /
-  // whitespace-only draft can never commit, and so a repeated Enter after a
-  // successful commit is a no-op (the draft is empty by then).
   function commitCustom() {
     if (!explicit || !onCommitCustom) return;
     if (!canCommitCustomArea(customValue)) return;
@@ -163,9 +124,6 @@ export function AreaPicker({
       </div>
       {showOtherInput &&
         (explicit ? (
-          // Explicit-commit custom area: draft text + a deliberate commit.
-          // Mirrors the treatment-plan MultiAreaPicker, which has always
-          // worked this way.
           <div className="flex flex-wrap items-center gap-1.5">
             <input
               id={`${idPrefix}-area-custom`}
@@ -175,8 +133,6 @@ export function AreaPicker({
               onChange={(e) => setCustom(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
-                  // The picker is rendered inside a form; Enter must commit
-                  // the area, never submit the settings block.
                   e.preventDefault();
                   commitCustom();
                 }

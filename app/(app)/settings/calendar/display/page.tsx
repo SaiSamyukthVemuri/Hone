@@ -7,9 +7,6 @@ import {
 } from "@/components/settings/view-heading";
 import { StudioDisplayPreferencesForm } from "../StudioDisplayPreferencesForm";
 
-// Calendar > Display preferences: studio-wide and OWNER-ONLY (the whole studio
-// sees these times and birthday colours). The rail hides it from a
-// practitioner; this is the access gate.
 export default async function CalendarDisplayPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") {

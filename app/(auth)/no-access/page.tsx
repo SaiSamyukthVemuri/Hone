@@ -7,21 +7,6 @@ import { frontDeskSwitchOnForAny } from "@/lib/rollouts/front-desk-switch";
 import { DESK_NOT_ENABLED_REASON, isDeskEnabled } from "@/lib/desk/flag";
 import { signOutFromGate, switchStudioAction } from "./actions";
 
-// Invite-only "no studio access yet" gate (PR #253). Hone is invite-only
-// for supervised studios. A signed-in user with NO active practitioner
-// row (e.g. an uninvited Google sign-in, auth.users exists but
-// handle_new_user created no studio/practitioner) is sent here by the app
-// shell guard (requirePractitionerWithStudio) instead of seeing a raw
-// error or any studio data.
-//
-// This page does its OWN lightweight check (never calls
-// requirePractitionerWithStudio, which would loop): no auth user ->
-// /login; an active practitioner DOES exist -> /dashboard (they have
-// access and should not be here); otherwise show the safe gate. It
-// renders NO app navigation and reads NO studio data, with one exception
-// for a receptionist: whether Front Desk is switched on for one of their
-// OWN studios (a boolean, through lib/rollouts/front-desk-switch.ts), which is what
-// tells "no seat" from "Front Desk is off".
 
 export const metadata = {
   title: "No studio access yet",
@@ -49,33 +34,22 @@ export default async function NoAccessPage({
     redirect("/login");
   }
 
-  // Load active memberships (RLS-scoped, no .maybeSingle()). Exactly one active
-  // studio -> they have access, send to /dashboard. Zero -> invite-only gate.
-  // Two or more -> the studio chooser below.
   const memberships = await listActiveStudioMemberships();
   if (memberships.length === 1) {
-    // They have studio access; the gate is not for them.
     redirect("/dashboard");
   }
   const multiple = memberships.length > 1;
-  // A receptionist whose studio invited them while this deployment has the desk off: a plain explanation.
   const deskOff =
     memberships.length === 0 &&
     (reason === DESK_NOT_ENABLED_REASON || (await receptionistDeskIsOff(supabase as unknown as EntrySupabase, user.id)));
-  // ONE server-side reason code for a receptionist, from their OWN rows (row security), never from the editable reason. The desk guard sends a
-  // refused receptionist here with reason front-desk-off whether the studio is off or they have no seat; the code tells the two apart.
   const refusal =
     memberships.length === 0 && !deskOff
       ? await receptionistRefusal(supabase as unknown as EntrySupabase, user.id, frontDeskSwitchOnForAny)
       : null;
-  // Seated where Front Desk is on: they opened a practitioner or app page, which the front desk does not have.
   const deskOpen = refusal === "desk_only";
   const deskPaused = refusal === "front_desk_off" && isDeskEnabled();
   const deskNoSeat = refusal === "no_seat" && isDeskEnabled();
-  // Rows, none active: the owner removed this receptionist.
   const deskEnded = refusal === "ended";
-  // Safe, self-scoped copy for the reconciliation edge cases (no DB/Auth text,
-  // no cross-tenant information). These only apply to a 0-membership user.
   const inviteIssue =
     !multiple &&
     (reason === "invite-conflict" || reason === "invite-ambiguous" || reason === "front-desk-unavailable");

@@ -1,11 +1,5 @@
 import type { createClient } from "@/lib/supabase/server";
 
-// Which clients have a confirmed visit coming up. Used ONLY to place an intake
-// gap in Needs attention's "preparation" tier (a client who is about to be seen)
-// rather than the general list. Read-only, studio-scoped, narrow projection
-// (client id only). It decides ORDER, never a count: nothing is added to or
-// removed from the list by it.
-
 export const UPCOMING_VISIT_WINDOW_DAYS = 7;
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 5;
@@ -22,8 +16,6 @@ export async function getClientIdsWithUpcomingVisits(
   ).toISOString();
   const ids = new Set<string>();
   for (let page = 0; ; page++) {
-    // Past the ceiling the answer would be partial; refuse so the caller can say
-    // "could not check" instead of silently mis-tiering.
     if (page >= MAX_PAGES) throw new Error("Failed to load upcoming visits");
     const { data, error } = await supabase
       .from("appointments")

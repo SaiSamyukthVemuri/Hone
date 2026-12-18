@@ -1,33 +1,7 @@
-// Intake-form reminder copy, in both the shapes the reminder cron can send it.
-//
-// SINGLE SOURCE OF THE INTAKE COPY. The same heading/body/CTA appears in two
-// places and must never drift between them:
-//
-//   * COMPOSED — the ~24h / ~2h appointment reminder carries an intake section
-//     when the client's latest intake is still in_progress. That section is
-//     rendered by lib/email/templates/reminders.ts, which imports the
-//     constants below rather than restating them.
-//   * STANDALONE — when the studio has turned the matching appointment
-//     reminder OFF but left intake reminders ON, the same window sends the
-//     intake nudge on its own. buildIntakeReminderEmail below is that email.
-//
-// Exactly one of the two is ever sent for a given appointment and window; the
-// cron claims the single reminder_24h / reminder_2h slot either way.
-//
-// SUBJECT RULE. Completion state never appears in a subject line. A subject
-// persists in the inbox and shows on a lock screen, and it is asserted at send
-// time — so "your intake form is still incomplete" would both broadcast a
-// clinical-adjacent fact and become false the moment the client submits during
-// the send race or delivery is delayed. The standalone subjects below are
-// neutral, carry no PII, no date and no studio name, and stay true either way.
-//
-// Copy rules: no medical claim, no delivery/receipt overclaim, no shaming, no
-// intake answers, a fresh secure link, and an explicit "ignore if already done"
-// escape hatch so the message is honest under both races.
-
 import { localTimeString12h } from "@/lib/booking/tz";
 import { clientPreheader, withPreheader, withTextPreheader } from "@/lib/email/preheader";
 import { withReference } from "@/lib/email/subject-reference";
+import { escapeHtml } from "@/lib/email/escape-html";
 
 export type IntakeReminderKind = "24h" | "2h";
 
@@ -36,7 +10,6 @@ export type IntakeSectionCopy = {
   body: string;
 };
 
-/** Heading + body for the intake section, per reminder window. */
 export const INTAKE_SECTION_COPY: Readonly<
   Record<IntakeReminderKind, IntakeSectionCopy>
 > = {
@@ -50,10 +23,8 @@ export const INTAKE_SECTION_COPY: Readonly<
   },
 };
 
-/** The one CTA label, shared by the composed section and the standalone email. */
 export const INTAKE_CTA_LABEL = "Complete intake form";
 
-/** Subject for the STANDALONE intake email only. Never exposes completion state. */
 export const INTAKE_STANDALONE_SUBJECT: Readonly<
   Record<IntakeReminderKind, string>
 > = {
@@ -61,19 +32,9 @@ export const INTAKE_STANDALONE_SUBJECT: Readonly<
   "2h": "A quick reminder about your intake form",
 };
 
-/**
- * Kept truthful under two races we cannot close: the client may submit while
- * the provider call is in flight, and delivery may be delayed.
- */
 export const INTAKE_IGNORE_LINE =
   "If you've already completed it, you can ignore this message.";
 
-/**
- * PREVIEW RULE (HIPAA-READY-01, #828): the standalone email's second line. A
- * client that strips the preheader filler previews the first body text, so
- * the appointment's date and time follow this line instead of opening the
- * email. It states no completion state either way.
- */
 export const INTAKE_STANDALONE_LEAD =
   "You can complete it with the secure link in this message, before your appointment.";
 
@@ -85,15 +46,6 @@ export type IntakeReminderEmail = {
   html: string;
   text: string;
 };
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function dayLabel(d: Date, tz: string): string {
   return new Intl.DateTimeFormat("en-US", {
@@ -111,13 +63,9 @@ export function buildIntakeReminderEmail(p: {
   intakeUrl: string;
   startsAt: Date;
   timezone: string;
-  // Per-booking label (lib/email/booking-reference.ts): reminders for two
-  // bookings must not thread together (tests/lib/email/email-subject-sweep.test.ts).
   bookingReference: string;
 }): IntakeReminderEmail {
   const studioName = p.studioName.trim() || "Your studio";
-  // Still no completion state, studio name or date (SUBJECT RULE above); the
-  // reference is an opaque label.
   const subject = withReference(INTAKE_STANDALONE_SUBJECT[p.kind], p.bookingReference);
   const { heading, body } = INTAKE_SECTION_COPY[p.kind];
 

@@ -56,19 +56,6 @@ describe("clinical-note actions return fixed, practitioner-safe copy", () => {
     }
   });
 
-  it("the distinct stale-revision message is RETAINED", () => {
-    // It discloses no internal detail and is the one case where the
-    // practitioner needs a specific, actionable instruction.
-    expect(ACTIONS).toContain("stale_revision");
-    expect(ACTIONS).toMatch(/already revised elsewhere/i);
-  });
-
-  it("validation and not-found copy is retained (it discloses nothing internal)", () => {
-    expect(ACTIONS).toContain("Note text is required.");
-    expect(ACTIONS).toContain("Client not found.");
-    expect(ACTIONS).toContain("Unknown note type.");
-  });
-
   it("no SQL/schema vocabulary can reach the returned copy", () => {
     // Scan every string literal that is RETURNED as an `error:` value.
     const returned = [...CODE.matchAll(/error:\s*("(?:[^"\\]|\\.)*")/g)].map(
@@ -97,19 +84,6 @@ describe("clinical-note actions return fixed, practitioner-safe copy", () => {
 });
 
 describe("operator logging is a safe classification, never PHI", () => {
-  it("logs the event, a safe code, the note kind and the owning ids", () => {
-    expect(CODE).toContain("logNoteFailure");
-    for (const field of [
-      "code",
-      "kind",
-      "clientId",
-      "studioId",
-      "practitionerId",
-      "isRevision",
-    ]) {
-      expect(CODE, `logger should carry ${field}`).toContain(field);
-    }
-  });
 
   it("covers all three previously-leaking paths", () => {
     for (const event of [

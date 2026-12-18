@@ -13,11 +13,6 @@ import {
   updateConsentTemplateAction,
 } from "./actions";
 
-// Owner-only consent templates page. The settings layout already
-// gates the tab visibility on role === 'owner'; the page render
-// itself re-checks so a non-owner who navigates the route directly
-// sees the same gate. Server-resolved studio scope.
-
 export default async function ConsentSettingsPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") {

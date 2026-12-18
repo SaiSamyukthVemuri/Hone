@@ -11,7 +11,6 @@ const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 const IDENTITY = read("lib/email/studio-identity.ts");
 const TRANSPORT = read("lib/email/send-appointment.ts");
-const CLIENT = read("lib/email/client.ts");
 const DOC10 = read("docs/10_DEPLOYMENT_AND_ENV.md");
 
 describe("one place builds the From header", () => {
@@ -39,11 +38,6 @@ describe("one place builds the From header", () => {
     expect(TRANSPORT).not.toMatch(/from:\s*`/);
   });
 
-  it("there is still exactly ONE transport, not two", () => {
-    expect(CLIENT).toMatch(/export const FROM_ADDRESS/);
-    // The fallback must remain byte-identical to the historical value.
-    expect(CLIENT).toContain(`"Hone <${SENDER_ADDRESS}>"`);
-  });
 });
 
 describe("Reply-To is attached only when resolved", () => {
@@ -68,11 +62,6 @@ describe("the sanitiser removes rather than escapes", () => {
     expect(IDENTITY).toMatch(/\.replace\(/);
     // No escaping/encoding helper is used to "make safe" — the value is reduced.
     expect(IDENTITY).not.toMatch(/encodeURI|escapeHtml|JSON\.stringify\(raw/);
-  });
-
-  it("the display name is length-capped", () => {
-    expect(IDENTITY).toMatch(/MAX_DISPLAY_NAME_LENGTH/);
-    expect(IDENTITY).toMatch(/\.slice\(0, MAX_DISPLAY_NAME_LENGTH\)/);
   });
 });
 

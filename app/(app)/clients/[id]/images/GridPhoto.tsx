@@ -2,14 +2,6 @@
 
 import { useGridPhotoRecovery } from "@/lib/images/use-grid-photo-recovery";
 
-// FETT photos (HON-43): one Photos-tab grid cell. It renders the derivative,
-// demotes to the original, and re-mints an EXPIRED signed URL through the
-// abortable signed-url route (never a server action, which would queue every
-// other action on the page behind a hung one). The bounded recovery (one retry
-// on a timed-out or rejected re-mint, then terminal; the hydration-window
-// check) is lib/images/use-grid-photo-recovery.ts, shared with the profile ID
-// photo and the visit chart. The hook resets recovery on fresh server URLs;
-// the parent keeps image identity stable so the preview opener stays mounted.
 export function GridPhoto({
   clientId,
   imageId,

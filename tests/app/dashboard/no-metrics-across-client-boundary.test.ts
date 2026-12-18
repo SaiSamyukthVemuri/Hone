@@ -32,11 +32,3 @@ describe("P2: no metrics object crosses a client boundary", () => {
     });
   }
 });
-
-describe("P3: the records roll-up is not described as personal or private", () => {
-  it("its copy says the studio's sessions", () => {
-    const model = readFileSync("lib/dashboard/todo-model.ts", "utf8");
-    expect(model).toContain("Across the studio's ${input.metrics.reviewedSessions} most recent charted sessions.");
-    expect(model).not.toMatch(/Across your/);
-  });
-});

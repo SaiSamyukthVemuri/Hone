@@ -4,11 +4,6 @@ import {
   isCommentSelected,
   toggleComment,
 } from "@/lib/comments";
-
-// PR #279 (Chloe mobile feedback): observation chips are now TOGGLES. A chip can
-// be added AND removed, manually typed text is preserved, and the helpers report
-// selection so the chip can show pressed.
-
 describe("toggleComment (item 7: tap to add, tap again to remove)", () => {
   it("adds a chip to an empty string", () => {
     expect(toggleComment("", "Slight edema")).toBe("Slight edema");
@@ -35,7 +30,6 @@ describe("toggleComment (item 7: tap to add, tap again to remove)", () => {
     expect(toggleComment(`${typed}, Erythema`, "Erythema")).toBe(typed);
   });
 });
-
 describe("isCommentSelected reports chip presence (drives pressed state)", () => {
   it("is true only when the token is present", () => {
     expect(isCommentSelected("Coarse hair, Slight edema", "Slight edema")).toBe(true);
@@ -46,8 +40,6 @@ describe("isCommentSelected reports chip presence (drives pressed state)", () =>
     expect(isCommentSelected("coarse hair ,  SLIGHT edema", "Slight edema")).toBe(true);
   });
 });
-
-// appendComment is retained for any other callers; confirm it is unchanged.
 describe("appendComment still works (back-to-back dedupe)", () => {
   it("appends and absorbs accidental double-taps", () => {
     expect(appendComment("", "A")).toBe("A");

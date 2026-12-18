@@ -9,21 +9,6 @@ import {
   clearCalendarFeedTokenAction,
 } from "./actions";
 
-// Calendar feed card on Settings → Profile.
-//
-// Migration 0116: the raw feed token is HASH-ONLY at rest, so the card never
-// receives the raw token from the DB. It gets `initialActive` (whether a feed
-// hash exists) and shows the actual URL only from the token a generate/rotate
-// action just returned. Renders:
-//   - never created (!active): "Generate calendar feed URL" CTA.
-//   - active, link just shown (fresh token): URL + Copy + Regenerate + Disable.
-//   - active, link not in view (existing feed, raw not stored): "active: the
-//     link is shown only once; regenerate to get a new one" + Regenerate +
-//     Disable. The existing subscription keeps working.
-//
-// The card is explicit that this is one-way and read-only, and that anyone
-// holding the URL can view appointments (no login required by the poller).
-
 type Props = {
   appOrigin: string;
   initialActive: boolean;
@@ -34,8 +19,6 @@ function feedUrl(appOrigin: string, token: string): string {
 }
 
 export function CalendarFeedCard({ appOrigin, initialActive }: Props) {
-  // `token` is the raw token from a just-run generate/rotate (shown once);
-  // `active` is whether a feed exists at all (hash present).
   const [token, setToken] = useState<string | null>(null);
   const [active, setActive] = useState(initialActive);
   const [confirmRotate, setConfirmRotate] = useState(false);

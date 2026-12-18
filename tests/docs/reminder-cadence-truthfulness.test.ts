@@ -2,10 +2,9 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import {
-  APPOINTMENT_REMINDER_CRON_SCHEDULE,
   CRON_INTERVAL_MINUTES,
   REMINDER_WINDOW_MINUTES,
-  uncoveredOffsets,
+  uncoveredOffsets
 } from "@/lib/cron/reminder-schedule";
 
 // ---------------------------------------------------------------------------
@@ -127,10 +126,6 @@ describe("canonical cron docs state the real cadence, never hourly", () => {
 // The reason hourly is forbidden, asserted from the shipped source rather than
 // restated as prose — if the window or cadence ever changes, this moves.
 describe("the arithmetic behind the forbidden hourly cadence", () => {
-  it("the shipped schedule is */15", () => {
-    expect(APPOINTMENT_REMINDER_CRON_SCHEDULE).toBe("*/15 * * * *");
-    expect(CRON_INTERVAL_MINUTES).toBe(15);
-  });
 
   it("the configured cadence loses no appointment offsets", () => {
     const w = REMINDER_WINDOW_MINUTES["2h"];

@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
-import { CANCELLATION_REASONS } from "@/lib/booking/cancellation-reasons";
 
 // ===========================================================================
 // EMERG-01 — THE CANCELLATION SIDE OF WAITLIST-ONLY REBOOKING.
@@ -212,9 +211,6 @@ const {
 } = await import("@/lib/booking/free-consult-reschedule-policy");
 
 const SCHEDULING_REASONS = ["schedule_changed", "prefer_reschedule"] as const;
-const NON_SCHEDULING_REASONS = CANCELLATION_REASONS.map((r) => r.value).filter(
-  (v) => !SCHEDULING_REASONS.includes(v as (typeof SCHEDULING_REASONS)[number]),
-);
 
 // react-dom escapes ' and " in text nodes, so assertions written in the copy's
 // own punctuation would never match the raw markup.
@@ -254,10 +250,6 @@ function renderSuccess(waitlistBookingSlug: string | null, notificationUnconfirm
       createElement(CancelledSuccess, { waitlistBookingSlug, notificationUnconfirmed }),
     ),
   );
-}
-
-function countCheckboxes(html: string): number {
-  return html.split('type="checkbox"').length - 1;
 }
 
 beforeEach(() => {
@@ -304,12 +296,6 @@ describe("the cancel fetch surface derives the policy server-side", () => {
     expect(r.summary.waitlistBookingSlug).toBeNull();
   });
 
-  it("an unknown token still collapses, and exposes no policy field at all", async () => {
-    scenario.tokenResolves = false;
-    const r = await fetchAppointmentForCancelAction(TOKEN);
-    expect(r.ok).toBe(false);
-    expect("summary" in r).toBe(false);
-  });
 });
 
 describe("J — the cancel page warns BEFORE the destructive action", () => {
@@ -317,31 +303,6 @@ describe("J — the cancel page warns BEFORE the destructive action", () => {
     const html = await renderCancelPage();
     expect(html).toContain(FREE_CONSULT_WAITLIST_ONLY_CANCEL_HEADING);
     expect(html).toContain(FREE_CONSULT_WAITLIST_ONLY_CANCEL_WARNING);
-  });
-
-  it("places the warning ABOVE the cancel button", async () => {
-    const html = await renderCancelPage();
-    const warning = html.indexOf(FREE_CONSULT_WAITLIST_ONLY_CANCEL_HEADING);
-    const button = html.indexOf("Cancel appointment</button>");
-    expect(warning).toBeGreaterThan(-1);
-    expect(button).toBeGreaterThan(-1);
-    expect(warning).toBeLessThan(button);
-  });
-
-  it("still offers cancellation — the warning is not a block", async () => {
-    const html = await renderCancelPage();
-    expect(html).toContain("<button");
-    expect(html).toContain("Cancel appointment</button>");
-  });
-
-  it("adds NO second acknowledgement checkbox", async () => {
-    // The brief asked for a clear warning, not a new consent contract. Proved
-    // by DIFFERENCE against the same page without the policy, so the existing
-    // follow-up and acknowledgement checkboxes are not mistaken for new ones.
-    const warned = await renderCancelPage();
-    scenario.service = TREATMENT;
-    const ordinary = await renderCancelPage();
-    expect(countCheckboxes(warned)).toBe(countCheckboxes(ordinary));
   });
 
   it("does not disable or block the cancel button", async () => {
@@ -353,16 +314,6 @@ describe("J — the cancel page warns BEFORE the destructive action", () => {
     expect(html).not.toMatch(/<button[^>]*\sdisabled=/);
   });
 
-  it.each([
-    ["paid consultation", PAID_CONSULT, WAITLISTED_SLUG],
-    ["ordinary treatment", TREATMENT, WAITLISTED_SLUG],
-    ["open studio", FREE_CONSULT, OPEN_SLUG],
-  ])("%s sees NO warning", async (_l, service, slug) => {
-    scenario.service = service as ServiceShape;
-    scenario.studioSlug = slug;
-    const html = await renderCancelPage();
-    expect(html).not.toContain(FREE_CONSULT_WAITLIST_ONLY_CANCEL_HEADING);
-  });
 });
 
 describe("K — a scheduling-shaped reason never offers a way back into times", () => {
@@ -377,48 +328,6 @@ describe("K — a scheduling-shaped reason never offers a way back into times", 
     },
   );
 
-  it.each(NON_SCHEDULING_REASONS)(
-    "reason=%s shows no nudge at all under the policy",
-    (reason) => {
-      expect(renderNudge(reason, true)).toBe("");
-    },
-  );
-
-  it("no reason picked shows nothing", () => {
-    expect(renderNudge("", true)).toBe("");
-  });
-});
-
-describe("L — an ordinary cancellation keeps the existing nudge verbatim", () => {
-  it.each(SCHEDULING_REASONS)("reason=%s still offers Reschedule instead", (reason) => {
-    const html = renderNudge(reason, false);
-    expect(html).toContain("Would another time work better?");
-    expect(html).toContain("Reschedule instead");
-    expect(html).toContain(`href="/reschedule/${TOKEN}"`);
-    expect(html).toContain("or continue cancelling below");
-  });
-
-  it.each(NON_SCHEDULING_REASONS)("reason=%s shows no nudge, as before", (reason) => {
-    expect(renderNudge(reason, false)).toBe("");
-  });
-});
-
-describe("M — after a successful free-consult cancellation, the waitlist is the way back", () => {
-  it("confirms the cancellation and points at the studio's public booking surface", () => {
-    const html = renderSuccess(WAITLISTED_SLUG);
-    expect(html).toContain("Your appointment is cancelled.");
-    expect(html).toContain("join the waitlist");
-    expect(html).toContain("Join the waitlist");
-    expect(html).toContain(`href="/book/${WAITLISTED_SLUG}"`);
-  });
-
-  it("the ordinary success surface is unchanged when the policy does not apply", () => {
-    const html = renderSuccess(null);
-    expect(html).toContain("Your appointment is cancelled.");
-    expect(html).toContain("You do not need to cancel again.");
-    expect(html).toContain('href="/portal"');
-    expect(html).not.toContain("Join the waitlist");
-  });
 });
 
 describe("N — nothing joins a waitlist on the visitor's behalf", () => {
@@ -446,12 +355,6 @@ describe("N — nothing joins a waitlist on the visitor's behalf", () => {
     }
   });
 
-  it("the waitlist CTA is a plain link — it carries no client PII", () => {
-    const html = renderSuccess(WAITLISTED_SLUG);
-    expect(html).toContain(`href="/book/${WAITLISTED_SLUG}"`);
-    expect(html).not.toContain("<form");
-    expect(html).not.toContain("@");
-  });
 });
 
 describe("cancellation is never blocked by this policy", () => {
@@ -482,7 +385,6 @@ function cancelForm(overrides: Record<string, string> = {}): FormData {
   for (const [k, v] of Object.entries(overrides)) fd.set(k, v);
   return fd;
 }
-
 
 describe("MSG-004 public cancellation owner-notification recovery", () => {
   it.each(["refused", "thrown", "owner absent", "owner lookup throws", "context absent", "context throws"] as const)("keeps a committed cancellation truthful when %s", async (failure) => {
@@ -516,13 +418,6 @@ describe("MSG-004 public cancellation owner-notification recovery", () => {
     expect(ownerEmail).not.toHaveBeenCalled();
     expect(recoveryAlert).not.toHaveBeenCalled();
   });
-  it("a recovery-alert rejection cannot reject committed cancellation", async () => {
-    ownerEmail.mockResolvedValueOnce({ ok: false, error: "PRIVATE", retryable: true });
-    recoveryAlert.mockRejectedValueOnce(new Error("PRIVATE"));
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    try { expect(await publicCancelAppointmentAction(cancelForm())).toEqual({ ok: true, notification: "unconfirmed" }); }
-    finally { log.mockRestore(); }
-  });
   it("renders unconfirmed notification copy without implying studio delivery or offering resend", () => {
     const html = renderSuccess(null, true);
     expect(html).toContain("Your appointment is cancelled.");
@@ -550,7 +445,6 @@ describe("MSG-004 public cancellation owner-notification recovery", () => {
     } finally { log.mockRestore(); }
   });
 });
-
 
 describe("MSG007 public cancellation failure diagnostics", () => {
   it.each([

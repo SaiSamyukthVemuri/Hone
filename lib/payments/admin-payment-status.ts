@@ -7,19 +7,7 @@ import {
   type RuntimeMode,
 } from "@/lib/payments/payment-status-presenter";
 
-// Admin payment-status reads (PR B). REDACTION-FIRST by construction:
-//   * selects capability/status/count columns only, never PaymentIntent
-//     ids, card ids, customer ids, fingerprints, tokens, emails, or any
-//     client/intake content;
-//   * the ONLY identifier that leaves this module is a redacted account-id
-//     suffix ("acct_…1a2b") for operator cross-reference, never a full id;
-//   * counts are ALWAYS mode-separated (per-row stripe_livemode); a status
-//     summary is derived via the shared presenter, so "ready" here means
-//     the same thing it means on the practitioner surfaces.
-// Callers pass their EXISTING service-role client (both admin pages already
-// hold one behind the operator allowlist gate); this module never creates a
-// client of its own.
-
+// Security: select capability, status and count columns only; never ids, tokens or fingerprints.
 export function redactAccountId(accountId: string | null): string | null {
   if (!accountId) return null;
   return `acct_…${accountId.slice(-4)}`;
@@ -42,17 +30,13 @@ function toCapability(row: SettingsRow | undefined): ConnectCapability {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Platform summary (admin homepage): current-mode capability counts across
-// all studios. Counts only, no per-studio identifiers at all.
-// ---------------------------------------------------------------------------
 export type PlatformPaymentSummary = {
   runtimeMode: RuntimeMode;
   studios: number;
   ready: number;
   payoutsPending: number;
-  onboarding: number; // onboarding_started + charges_disabled
-  notConnected: number; // no current-mode row (or no account)
+  onboarding: number;
+  notConnected: number;
   loadError: boolean;
 };
 
@@ -106,11 +90,6 @@ export async function loadPlatformPaymentSummary(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Per-studio status (admin studio detail): both mode rows + current-mode
-// capability + mode-separated card/attempt counts. Redacted account suffix
-// only.
-// ---------------------------------------------------------------------------
 export type StudioModeRow = {
   exists: boolean;
   capability: ConnectCapability;

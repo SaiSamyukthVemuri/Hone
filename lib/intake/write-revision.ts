@@ -33,7 +33,6 @@ export async function writeIntakeRevision(
     if (row?.outcome !== expectedOutcome || revision === null || BigInt(revision) <= BigInt(input.expectedRevision)) return unavailable;
     return { ok: true, revision, outcome: expectedOutcome };
   } catch {
-    // No raw token, answers, profile, database message or existence oracle.
     return unavailable;
   }
 }

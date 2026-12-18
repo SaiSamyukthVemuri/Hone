@@ -1,4 +1,6 @@
+import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
+import JSZip from "jszip";
 import {
   seedE2eStudio,
   seedE2eDraftElectrolysisSession,
@@ -7,32 +9,16 @@ import {
   getSessionBlockAreas,
   getSessionBlockProbeLots,
   bumpSessionBlockUpdatedAt,
+  sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-
-// Full multi-area charting RELEASE flow (migration 0128 areas + 0129 atomic
-// write) — real browser, real stack, iPad width. Proves the whole practitioner
-// journey end to end: multiple areas + per-area laterality + an ACTIVE probe lot
-// from inventory, saved atomically; every display surface shows BOTH areas + the
-// probe; editing to one area removes the other everywhere with no stale rows; a
-// concurrent stale edit is a visible conflict with NO data loss; and a legacy
-// single-area block still renders. The DB rows + reloads are ground truth.
-
 test.use({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
-
 const T = 20_000;
-
 test("multi-area + probe lot: save, display everywhere, edit-down, conflict, legacy", async ({
   page,
 }) => {
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
-  // Active probe inventory: one clearly-active lot + one expired lot (still
-  // selectable, flagged), so the selector must not silently pick and the active
-  // one is findable.
-  // Both lots are FOR the same catalog probe (Sterex Gold F3 Short). Only one
-  // is active, so selecting that probe must auto-fill the active lot and leave
-  // the expired one flagged (never auto-filled).
   await seedE2eProbeInventoryItem(seed, {
     lotNumber: "460941",
     description: "Sterex Gold F3 probe",
@@ -46,14 +32,11 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
     expiryDate: "2020-01-01",
   });
   await loginAsOwner(page, seed);
-
   const openCharting = async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   };
-
   await test.step("open the compact CTA; add Cheeks + Sideburns", async () => {
     await openCharting();
-    // Charting polish: explicit open (form no longer auto-renders).
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await expect(page.getByText(/Areas treated with these settings/i)).toBeVisible({
       timeout: T,
@@ -63,7 +46,6 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
     await expect(page.getByTestId("area-row-Cheeks")).toBeVisible();
     await expect(page.getByTestId("area-row-Sideburns")).toBeVisible();
   });
-
   await test.step("set Left cheeks + Right sideburns", async () => {
     await page.getByTestId("laterality-Cheeks-left").click();
     await page.getByTestId("laterality-Sideburns-right").click();
@@ -76,20 +58,21 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
       "true",
     );
   });
-
   await test.step("select the F3 probe → its sole ACTIVE inventory lot auto-fills (linked, unconfirmed)", async () => {
-    // Choose Sterex · Gold · F3 Short.
     await page.getByRole("button", { name: "Sterex", exact: true }).click();
     await page.getByRole("button", { name: "Gold", exact: true }).click();
     await page.getByRole("button", { name: "F3 Short", exact: true }).click();
-    // Exactly one ACTIVE lot for this probe → auto-filled + inventory-linked,
-    // but never auto-confirmed. The expired 990099 is not chosen.
     const input = page.getByTestId("probe-lot-input");
     await expect(input).toHaveValue("460941", { timeout: T });
     await expect(page.getByTestId("probe-lot-linked")).toBeVisible();
   });
-
+  const pass = async () => (await sql<{ areas: string[]; comments: string | null }>(
+    `select areas, comments from public.electrolysis_entries
+     where session_id = $1 and deleted_at is null order by created_at, id limit 1`,
+    [sessionId],
+  ))[0];
   await test.step("save → atomic write: both areas + laterality + probe snapshot", async () => {
+    await page.getByTestId("additional-notes").fill("Original multi-area note");
     await page.getByTestId("save-treatment-area").click();
     await expect
       .poll(async () => (await getSessionBlockAreas(sessionId)).join(","), { timeout: T })
@@ -99,8 +82,11 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
         timeout: T,
       })
       .toBe("460941");
+    await expect.poll(pass, { timeout: T }).toEqual({
+      areas: ["Cheeks", "Sideburns"],
+      comments: "Original multi-area note",
+    });
   });
-
   await test.step("reload charting → both areas + laterality + probe are shown", async () => {
     await openCharting();
     await expect(
@@ -111,7 +97,6 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
     ).toBeVisible();
     await expect(page.getByText("460941", { exact: false }).first()).toBeVisible();
   });
-
   await test.step("client profile shows BOTH areas (last treatment + memory)", async () => {
     await page.goto(`/clients/${clientId}`);
     await expect(
@@ -121,7 +106,36 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
       page.getByText("Right Sideburns", { exact: false }).first(),
     ).toBeVisible();
   });
-
+  await test.step("correct a note and reopen the saved pass without dropping an area", async () => {
+    await openCharting();
+    await page.getByTestId(/^edit-area-/).first().click();
+    await page.getByTestId("additional-notes").fill("Corrected multi-area note");
+    await page.getByTestId("save-treatment-area").click();
+    await expect.poll(pass, { timeout: T }).toEqual({
+      areas: ["Cheeks", "Sideburns"],
+      comments: "Corrected multi-area note",
+    });
+    await page.reload();
+    await expect(page.getByText("Left Cheeks", { exact: false }).first()).toBeVisible({ timeout: T });
+    await expect(page.getByText("Right Sideburns", { exact: false }).first()).toBeVisible();
+    await page.getByTestId(/^edit-area-/).first().click();
+    await expect(page.getByTestId("additional-notes")).toHaveValue("Corrected multi-area note");
+  });
+  await test.step("download the studio export and verify the saved pass's own areas", async () => {
+    await page.goto("/settings/data");
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: T }),
+      page.getByRole("button", { name: "Export data", exact: true }).click(),
+    ]);
+    const archive = await JSZip.loadAsync(await readFile(await download.path()));
+    const file = archive.file("electrolysis_entries.csv");
+    expect(file).not.toBeNull();
+    const csv = await file!.async("string");
+    const [header, ...lines] = csv.trimEnd().split(/\r?\n/);
+    const fields = header.split(",");
+    const row = lines.map((line) => line.split(",")).find((cells) => cells[fields.indexOf("session_id")] === sessionId);
+    expect(row?.[fields.indexOf("areas")]).toBe("Cheeks; Sideburns");
+  });
   await test.step("edit → remove Sideburns → save → Sideburns gone everywhere", async () => {
     await openCharting();
     await page.getByTestId(/^edit-area-/).first().click();
@@ -132,30 +146,24 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
     await expect
       .poll(async () => (await getSessionBlockAreas(sessionId)).join(","), { timeout: T })
       .toBe("Cheeks|left");
-    // No stale child row survived the down-edit.
     await openCharting();
     await expect(page.getByText("Right Sideburns", { exact: false })).toHaveCount(0);
     await expect(
       page.getByText("Left Cheeks", { exact: false }).first(),
     ).toBeVisible();
   });
-
   await test.step("stale concurrent edit → visible conflict, NO data loss", async () => {
     await openCharting();
     await page.getByTestId(/^edit-area-/).first().click();
     await expect(page.getByTestId("area-row-Cheeks")).toBeVisible({ timeout: T });
-    // A different device saved this block after the form loaded.
     await bumpSessionBlockUpdatedAt(sessionId);
-    // Change something and save the now-stale form.
     await page.getByTestId("laterality-Cheeks-right").click();
     await page.getByTestId("save-treatment-area").click();
     await expect(page.getByText(/changed elsewhere/i)).toBeVisible({ timeout: T });
-    // The prior committed set is intact — nothing was half-written.
     await expect
       .poll(async () => (await getSessionBlockAreas(sessionId)).join(","), { timeout: T })
       .toBe("Cheeks|left");
   });
-
   await test.step("a legacy single-area block still renders its one area", async () => {
     await seedE2eLegacyBlock(seed, sessionId, {
       primaryArea: "Neck",
@@ -166,7 +174,6 @@ test("multi-area + probe lot: save, display everywhere, edit-down, conflict, leg
     await expect(page.getByText("Neck", { exact: false }).first()).toBeVisible({
       timeout: T,
     });
-    // The legacy block has no child rows, so it never appears in the structured set.
     expect(await getSessionBlockAreas(sessionId)).toEqual(["Cheeks|left"]);
   });
 });

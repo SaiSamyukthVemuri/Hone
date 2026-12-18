@@ -6,18 +6,11 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
-
-// Exercises migration 0106 against the REAL migrated DB: RLS studio isolation,
-// the uniqueness/dedup constraints, and the claim_conversion_delivery RPC.
-// (No tracking is enabled and nothing is sent — this is schema-only.)
-
 let a: SeededStudio;
 let b: SeededStudio;
-
 beforeAll(async () => {
   a = await seedStudio("mkt-a");
   b = await seedStudio("mkt-b");
-  // Studio A configures a Meta provider (admin/service-role write).
   await adminQuery(
     `insert into public.studio_tracking_providers
        (studio_id, provider, enabled, browser_tag_id, server_token_secret_ref)
@@ -25,11 +18,9 @@ beforeAll(async () => {
     [a.studioId],
   );
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("studio_tracking_providers — RLS isolation + uniqueness", () => {
   it("a studio member sees their own provider config", async () => {
     const res = await asUser(a.userId, (q) =>
@@ -38,14 +29,12 @@ describe("studio_tracking_providers — RLS isolation + uniqueness", () => {
     expect(res.rowCount).toBe(1);
     expect(res.rows[0].provider).toBe("meta");
   });
-
   it("another studio CANNOT read studio A's provider config (RLS)", async () => {
     const res = await asUser(b.userId, (q) =>
       q(`select * from public.studio_tracking_providers where studio_id = $1`, [a.studioId]),
     );
     expect(res.rowCount).toBe(0);
   });
-
   it("another studio CANNOT insert config for studio A (RLS with check)", async () => {
     await expect(
       asUser(b.userId, (q) =>
@@ -53,13 +42,11 @@ describe("studio_tracking_providers — RLS isolation + uniqueness", () => {
       ),
     ).rejects.toThrow();
   });
-
   it("unique(studio_id, provider) blocks a duplicate provider row", async () => {
     await expect(
       adminQuery(`insert into public.studio_tracking_providers (studio_id, provider) values ($1, 'meta')`, [a.studioId]),
     ).rejects.toThrow();
   });
-
   it("provider + consent_mode checks reject bad values", async () => {
     await expect(
       adminQuery(`insert into public.studio_tracking_providers (studio_id, provider) values ($1, 'facebook')`, [b.studioId]),
@@ -69,7 +56,6 @@ describe("studio_tracking_providers — RLS isolation + uniqueness", () => {
     ).rejects.toThrow();
   });
 });
-
 describe("conversion_event_deliveries — dedup + claim RPC + RLS", () => {
   it("claim_conversion_delivery returns true once, then false (deterministic dedup)", async () => {
     const first = await adminQuery(
@@ -83,7 +69,6 @@ describe("conversion_event_deliveries — dedup + claim RPC + RLS", () => {
     );
     expect(second.rows[0].won).toBe(false);
   });
-
   it("unique(studio_id, provider, event_id) blocks a duplicate delivery row", async () => {
     await expect(
       adminQuery(
@@ -93,7 +78,6 @@ describe("conversion_event_deliveries — dedup + claim RPC + RLS", () => {
       ),
     ).rejects.toThrow();
   });
-
   it("status check rejects an unknown status", async () => {
     await expect(
       adminQuery(
@@ -103,7 +87,6 @@ describe("conversion_event_deliveries — dedup + claim RPC + RLS", () => {
       ),
     ).rejects.toThrow();
   });
-
   it("another studio cannot read studio A's deliveries (RLS)", async () => {
     const res = await asUser(b.userId, (q) =>
       q(`select * from public.conversion_event_deliveries where studio_id = $1`, [a.studioId]),
@@ -111,7 +94,6 @@ describe("conversion_event_deliveries — dedup + claim RPC + RLS", () => {
     expect(res.rowCount).toBe(0);
   });
 });
-
 describe("booking_tracking_consents — studio-scoped", () => {
   beforeAll(async () => {
     await adminQuery(
@@ -121,7 +103,6 @@ describe("booking_tracking_consents — studio-scoped", () => {
       [a.studioId],
     );
   });
-
   it("consent_source check rejects an unknown source", async () => {
     await expect(
       adminQuery(
@@ -131,7 +112,6 @@ describe("booking_tracking_consents — studio-scoped", () => {
       ),
     ).rejects.toThrow();
   });
-
   it("a studio member sees only their own consent rows; another studio sees none", async () => {
     const own = await asUser(a.userId, (q) =>
       q(`select marketing_analytics_consent from public.booking_tracking_consents where studio_id = $1`, [a.studioId]),

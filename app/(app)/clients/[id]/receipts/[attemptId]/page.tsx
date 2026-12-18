@@ -1,20 +1,8 @@
-// HON-140. A card payment's receipt, viewed inside Hone. Viewing sends NOTHING:
-// no email, no claim, no write. Send receipt stays the separate, deliberate
-// action on the payment card.
-//
-// Owner-only, like the payment card it is opened from (HON-44, Sam decision
-// 12). A non-owner gets the refusal line and the loader is never called; the
-// loader also refuses any non-owner before its first read.
-//
-// The page renders the SAME canonical document the emailed receipt and its PDF
-// are built from (lib/billing/receipt-document.ts), in the PDF's order. It adds
-// no words of its own to the receipt: only page chrome (Back, Print) sits
-// outside the receipt card.
-
 import { notFound } from "next/navigation";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { loadPaymentReceiptView } from "@/lib/billing/payment-receipt-view";
-import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
+import { isReceiptRouteId, receiptDownloadHref } from "@/lib/billing/receipt-view-href";
+import { buttonClasses } from "@/components/ui/button";
 import { PendingLink } from "@/components/pending-link";
 import { PrintButton } from "@/app/(app)/clients/[id]/clinical-notes/print/print-button";
 
@@ -61,7 +49,12 @@ export default async function PaymentReceiptPage({
         >
           {sessionId ? "Back to visit" : "Back to client"}
         </PendingLink>
-        <PrintButton />
+        <div className="flex flex-wrap gap-2">
+          <a className={buttonClasses({ variant: "secondary" })} href={receiptDownloadHref(id, attemptId, studio.id)}>
+            Download PDF
+          </a>
+          <PrintButton />
+        </div>
       </div>
 
       <article

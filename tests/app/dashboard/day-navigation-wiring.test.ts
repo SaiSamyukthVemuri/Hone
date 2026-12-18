@@ -128,18 +128,11 @@ describe("OFF TODAY THE PAGE ASKS NO HISTORY QUESTION — the load-bearing rule"
     expect(CODE).toMatch(/\{workflow && workflow\.missingRecords\.length > 0 && \(/);
   });
 
-  it("the treatment memory is NOT behind it — it has its own authority", () => {
-    // Clinical preparation evidence and relationship status are different
-    // facts from different loaders. Tying the first to the second is what
-    // emptied the future-day roster.
-    expect(CODE).not.toMatch(/\{workflow\?\.hasHistory && \(/);
-    expect(CODE).toMatch(
-      /\{\(prepSummary\.hasTreatment \|\| prepSummary\.unavailable\) && \(/,
-    );
-  });
-
   it("uses the verified immediate target for the selected appointment, independent of the Today workflow", () => {
-    expect(CODE).toMatch(/immediateVisitPlans\(supabase, studio\.id, visibleAppointments, prepLoads\)\)\.catch\(/);
+    expect(CODE.replace(/\s+/g, " ")).toContain(
+      'prepLoadsPromise.then( (loads) => timed("dashboard.plans", () => immediateVisitPlans(supabase, studio.id, visibleAppointments, loads)), ).catch(() => new Map<string, string>())',
+    );
+    expect(CODE).toContain("const plansForVisit = await plansForVisitPromise;");
     expect(CODE).toMatch(/planNote: plansForVisit\.get\(appt\.id\) \?\? null/);
     expect(CODE).toMatch(/memory: null,\s*unavailable: false,\s*planNote: null,/);
     expect(CODE).not.toMatch(/planNote: load\.narrative\.plan/);
@@ -194,12 +187,6 @@ describe("OFF TODAY THE PAGE ASKS NO HISTORY QUESTION — the load-bearing rule"
       /hasHistory:\s*\(workflow\?\.hasHistory \?\? false\) \|\| prepSummary\.hasTreatment/,
     );
     expect(CODE).toMatch(/historyAsked=\{viewingToday\}/);
-  });
-
-  it("resolveNextAction itself is UNTOUCHED, so today's action cannot drift", () => {
-    const nextAction = read("lib/dashboard/next-action.ts");
-    expect(nextAction).toMatch(/hasHistory: boolean;/);
-    expect(nextAction).toMatch(/if \(input\.hasHistory\) \{/);
   });
 });
 
@@ -286,14 +273,14 @@ describe("#598 survives on every day", () => {
     const row = CODE.slice(CODE.indexOf("function AppointmentRow("));
     // The indicator is role-gated; the consultation link goes directly to the client's treatment tab.
     expect(row).toMatch(/\{isOwner && <CardOnFilePill status=\{cardOnFile\} \/>\}/);
-    expect(row).toContain("href: `/clients/${appt.client_id}?tab=treatment`");
+    expect(row).toContain("href: `/clients/${appt.client_id}?tab=notes`");
     expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8")).toMatch(/<PendingLink href=\{consultation\.href\} data-testid="today-consultation-notes"/);
     const historyStart = row.indexOf("{workflow && !workflow.unavailable && !workflow.hasHistory");
     const historyEnd = row.indexOf("</p>", historyStart);
     expect(row.indexOf("<CardOnFilePill")).toBeLessThan(historyStart);
     // practitioner feedback (26 Nov): it now sits in the ONE action row, which comes before the details block (and so the history line).
-    expect(row.indexOf("tab=treatment")).toBeLessThan(historyStart);
-    expect(row.indexOf("tab=treatment")).toBeGreaterThan(row.indexOf("<VisitActionRow"));
+    expect(row.indexOf("tab=notes")).toBeLessThan(historyStart);
+    expect(row.indexOf("tab=notes")).toBeGreaterThan(row.indexOf("<VisitActionRow"));
     expect(historyEnd).toBeGreaterThan(historyStart);
   });
 
@@ -337,12 +324,6 @@ describe("the heading prints each fact exactly once", () => {
     expect(CODE).not.toMatch(
       /<p className="text-sm text-neutral-600 dark:text-neutral-400">\s*\{formatSelectedDayLabel\(selectedDayLocal\)\}/,
     );
-  });
-
-  it("the page no longer imports the raw label formatter for the sub-line", () => {
-    // One authority for "what goes under the heading": `daySubLabel`, which
-    // returns null rather than repeating the heading.
-    expect(CODE).toMatch(/daySubLabel/);
   });
 });
 

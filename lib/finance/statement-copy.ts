@@ -1,5 +1,3 @@
-// HON-64 Slice A: the sentences this statement is allowed to say, as constants so a test can pin them (same reason as financial-copy.ts).
-
 export const STATEMENT_FRAMING =
   "A statement of the money Hone has recorded for visits in this month. It is not revenue accounting, not a claim, and not a bill.";
 
@@ -38,7 +36,6 @@ export const STATEMENT_METHOD_LABELS = {
   unreadable: "Could not be read",
 } as const;
 
-/** "Not recorded" is the ONLY thing the insurer block ever says. The labels come from lib/clinical-records/insurer-field-gaps.ts. */
 export const INSURER_NOT_RECORDED = "Not recorded";
 
 export const INSURER_BLOCK_NOTE =
@@ -46,10 +43,6 @@ export const INSURER_BLOCK_NOTE =
 
 export const UNREADABLE_FALLBACK_KIND = "another kind of payment record";
 
-/**
- * The limitation line, built from the money forms Hone cannot read from an owner session (so it cannot drift from MONEY_FORMS), in plain words.
- * The plain-word name of each kind lives on its MONEY_FORMS entry (`plain`), so this file never names those tables.
- */
 export function unreadableFormsLine(forms: ReadonlyArray<{ table: string; form: string; handling: string; plain?: string }>): string {
   const unreadable = forms.filter((f) => f.handling === "not_checked");
   const kinds = [...new Set(unreadable.map((f) => f.plain ?? UNREADABLE_FALLBACK_KIND))];
@@ -57,11 +50,8 @@ export function unreadableFormsLine(forms: ReadonlyArray<{ table: string; form: 
   return `This statement shows the money Hone can see. It cannot see these kinds of payment record yet, so any money in them is not included: ${kinds.join("; ")}.`;
 }
 
-/** Shown instead of an amount for every line that is counted but never totalled. */
 export const STATEMENT_NO_TOTAL = "no amount";
 
-/** A practitioner whose name could not be read. The id is never shown. */
 export const STATEMENT_UNNAMED_PRACTITIONER = "Practitioner (name not available)";
 
-/** Shown when the requested month is malformed or outside the covered range and the current month is shown instead. */
 export const STATEMENT_MONTH_NOTICE = "That month is not available, so the current month is shown. Choose a month from January 2000 to the current month.";

@@ -30,8 +30,6 @@ export function WorkspaceQueue({ initialView, waiting, invited, responses, respo
   const pending = useInviteOutcomePending();
   const [view, setView] = useState(initialView);
 
-  // Bookmarks and previously delivered messages may contain only a fragment.
-  // The server cannot see it; reveal the target group before scrolling to it.
   useEffect(() => {
     let frame = 0;
     function revealAnchor() {

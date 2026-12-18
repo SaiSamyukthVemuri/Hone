@@ -10,30 +10,14 @@ import { MoveAppointmentButton } from "./MoveAppointmentButton";
 import { PractitionerTag } from "./PractitionerTag";
 import { calendarPractitionerIdentity } from "@/lib/calendar/practitioner-identity";
 
-// In-context appointment PREVIEW (desktop PR C-lite). Opened from an appointment
-// card on the desktop week grid so a practitioner can inspect a booking WITHOUT
-// navigating away: the on-grid equivalent of clicking a Google/Apple Calendar
-// event. It shows only safe summary fields the calendar page already loaded
-// (client name, service, date/time, status), plus an "Open full details" deep
-// link to the unchanged /calendar/[id] route. It runs NO new query of its own.
-//
-// The ONE deliberate action here is Move appointment (confirmed + future only):
-// it mounts the SHARED MoveAppointmentButton → MoveAppointmentDialog, which owns
-// its own server-side-authorized actions. The drawer adds no mutation logic and
-// still issues no query; every other edit/lifecycle action stays on the detail
-// route. Moving from here is the desktop in-grid equivalent of drag-to-reschedule
-// and uses the exact same shared workflow as the detail page.
-
 type Props = {
   appointment: AppointmentWithPractitionerColor | null;
   studioTimezone: string;
   timeFormat: TimeFormat;
-  // Preserves the calendar's return-to-this-week behaviour on the deep link.
   returnTo: string;
   onClose: () => void;
 };
 
-// Weekday + month/day for a studio-local instant (display only).
 function dayLabel(iso: string, tz: string): string {
   const local = new Intl.DateTimeFormat("en-CA", {
     timeZone: tz,
@@ -41,7 +25,7 @@ function dayLabel(iso: string, tz: string): string {
     month: "2-digit",
     day: "2-digit",
     weekday: undefined,
-  }).format(new Date(iso)); // YYYY-MM-DD in studio tz
+  }).format(new Date(iso));
   const dow = new Date(`${local}T12:00:00Z`).getUTCDay();
   return `${weekdayLabel(dow)}, ${monthDayLabel(local)}`;
 }
@@ -86,9 +70,6 @@ export function AppointmentPreviewDrawer({
           ? "No-show"
           : "Upcoming";
 
-  // Move is offered only for a confirmed, still-future appointment: the same
-  // gate the detail page uses. A confirmed-but-started ("done") booking is not
-  // movable, so the entry is hidden rather than opening a dialog that rejects.
   const canMove =
     a.status === "confirmed" && new Date(a.starts_at).getTime() > Date.now();
 
@@ -155,8 +136,6 @@ export function AppointmentPreviewDrawer({
           </div>
         </dl>
 
-        {/* Move appointment: the single shared workflow, gated to confirmed +
-            future. On success the drawer closes and the calendar refreshes. */}
         {canMove && (
           <MoveAppointmentButton
             appointment={{
@@ -174,8 +153,6 @@ export function AppointmentPreviewDrawer({
           />
         )}
 
-        {/* The full editor + every other appointment action live on the
-            unchanged detail route, never duplicated here. */}
         <Link
           href={`/calendar/${a.id}${returnTo}`}
           className="mt-1 inline-flex items-center justify-center rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"

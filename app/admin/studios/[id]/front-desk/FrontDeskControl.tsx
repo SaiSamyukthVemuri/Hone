@@ -8,9 +8,6 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { fieldControlClass } from "@/components/ui/field";
 import { setStudioFrontDeskFromStudioPage, type StudioFrontDeskResult } from "./actions";
 
-// The one control on Hone Admin -> Studios -> [Studio] -> Front Desk. Every change asks first, through the house ConfirmDialog, in words that name
-// the studio and the seat limit. The number confirmed is the number sent: it is captured when the dialog opens, and the input cannot change it
-// while the dialog is up. The server action re-checks the admin, and the database decides and audits.
 
 type Props = {
   studioId: string;
@@ -26,7 +23,6 @@ const MAX = 50;
 const seatWord = (n: number) => `${n} receptionist ${n === 1 ? "seat" : "seats"}`;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** The confirmation's title and body, from what the admin is about to do and the studio's numbers as the page read them. */
 export function confirmCopy(p: Props, next: Pending): { title: string; description: string; confirmLabel: string; busyLabel: string; tone: "default" | "danger" } {
   const name = p.studioName;
   if (!next.on) {
@@ -79,7 +75,6 @@ export function FrontDeskControl(props: Props) {
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [result, setResult] = useState<StudioFrontDeskResult | null>(null);
   const [pending, startTransition] = useTransition();
-  // One request per confirmation, even if two presses land before the disabled state paints.
   const inFlight = useRef(false);
 
   function ask(target: Pending) {

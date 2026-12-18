@@ -11,8 +11,6 @@ import { IntakeWizard } from "./IntakeWizard";
 import type { RenderedConsentForm } from "./IntakeConsentForms";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// PR #142. Token-bearing route. See
-// app/portal/verify/[token]/page.tsx for the full rationale.
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
@@ -44,12 +42,6 @@ async function loadIntake(token: string): Promise<LoadResult> {
   }
   const admin = createAdminClient();
 
-  // P0-4: deliberately do NOT include `responses` in the initial
-  // SELECT. We do a two-step fetch: first determine the intake
-  // status, then only load responses when status is 'in_progress'.
-  // A submitted/reviewed intake's saved answers must never leave the
-  // server to the client, regardless of whether the same token is
-  // still cryptographically valid.
   const { data: header, error: headerErr } = await admin
     .from("client_intake_forms")
     .select("id, status, current_step, studio_id, client_id, studio:studios(name)")
@@ -82,10 +74,6 @@ async function loadIntake(token: string): Promise<LoadResult> {
   const alreadySubmitted =
     headerRow.status === "submitted" || headerRow.status === "reviewed";
 
-  // ONLY load saved responses for in_progress intake. For submitted /
-  // reviewed forms we serve the completion acknowledgement and pass an
-  // empty initialResponses payload; the client component branches on
-  // alreadySubmitted=true and does not render the questionnaire.
   let initialResponses: Record<string, unknown> = {};
   let initialRevision: string | null = null;
   let questionnaireSnapshot: unknown = null;
@@ -116,17 +104,10 @@ async function loadIntake(token: string): Promise<LoadResult> {
     initialResponses = (row?.responses as Record<string, unknown> | null) ?? {};
   }
 
-  // The studio's live treatment/photo consent forms, resolved server-side
-  // from the intake's OWN studio_id. The browser never names a studio, so a
-  // token can only ever surface its own studio's forms. Not loaded for a
-  // submitted/reviewed intake: that surface renders no wizard at all.
   const consentForms: RenderedConsentForm[] = alreadySubmitted
     ? []
     : await getIntakeConsentFormsForRender(
         headerRow.studio_id,
-        // client_id comes from the intake row the verified token addresses,
-        // never from the request, so an existing portal completion can only
-        // ever be credited to the client this intake actually belongs to.
         headerRow.client_id,
       );
 
