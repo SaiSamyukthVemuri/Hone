@@ -170,6 +170,8 @@ const h = vi.hoisted(() => {
         data: {
           status: APPT.status,
           starts_at: APPT.starts_at,
+          reminder_24h_sent_at: state.emailSent.has(APPT.id) ? "2026-10-08T16:00:00.000Z" : null,
+          reminder_2h_sent_at: null,
           client_id: APPT.client_id,
           studio: {
             send_24h_sms_reminders: APPT.studio.send_24h_sms_reminders,
@@ -513,6 +515,27 @@ describe("Codex finding: a quiet-hours deferral never reached the provider", () 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.due24).toBeNull();
     expect(h.state.emailSends).toEqual([]);
+  });
+});
+
+describe("Codex finding: a text after the fallback email already went", () => {
+  it("a client who consents to texts after the email went gets no text for the same reminder", async () => {
+    h.state.client.sms_consent_at = null;
+    await run();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    h.state.client.sms_consent_at = "2026-10-08T17:10:00.000Z";
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+
+  it("control: with the fallback off a late consent still gets the text the studio chose", async () => {
+    h.APPT.studio.reminder_24h_email_fallback = false;
+    h.state.client.sms_consent_at = null;
+    await run();
+    h.state.client.sms_consent_at = "2026-10-08T17:10:00.000Z";
+    await run();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
