@@ -103,6 +103,8 @@ export function editRefusal(result: string): { code: EditRefusalCode; error: str
   switch (result) {
     case "stale_appointment":
       return { code: "stale", error: "Someone else changed this appointment. Close this form and open it again to see the latest details." };
+    case "buffer_gap":
+      return { code: "outside_availability", error: "This change leaves less than the studio's usual gap before or after another appointment." };
     case "buffer_conflict":
     case "conflict":
       return { code: "conflict", error: "This change overlaps another appointment or blocked time. Choose another start time or a shorter length." };

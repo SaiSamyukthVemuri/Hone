@@ -386,6 +386,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
     }
   }
 
+  const ownerMayOverride = practitioner.role === "owner" && !override;
   const { data: rows, error } = await admin.rpc("edit_appointment", {
     p_appointment_id: appointmentId,
     p_studio_id: studio.id,
@@ -405,6 +406,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
   });
   if (error) {
     const code = (error as { code?: string }).code;
+    if (code === "HB001" && ownerMayOverride) return { ok: false, ...editRefusal("buffer_gap") };
     if (code === "23P01" || code === "HB001") return { ok: false, ...editRefusal("conflict") };
     console.error(JSON.stringify({ event: "edit_appointment_rpc_error", code: dbErrorCode(error) }));
     return { ok: false, code: "invalid", error: SAVE_FAILED };
@@ -413,7 +415,8 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
     | { result: string; new_starts_at: string; new_ends_at: string; changed: string[] | null }
     | undefined;
   if (!row) return { ok: false, code: "invalid", error: SAVE_FAILED };
-  if (row.result === "practitioner_closed" && practitioner.role === "owner" && !override) {
+  if (row.result === "buffer_conflict" && ownerMayOverride) return { ok: false, ...editRefusal("buffer_gap") };
+  if (row.result === "practitioner_closed" && ownerMayOverride) {
     let blockedOut = true;
     try {
       blockedOut = await studioDayBlockedOut(admin, studio.id, localDateString(newStart, studio.timezone));

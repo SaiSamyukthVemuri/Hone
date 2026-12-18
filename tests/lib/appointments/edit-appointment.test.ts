@@ -108,6 +108,7 @@ describe("editRefusal", () => {
       "outside_availability",
       "practitioner_closed",
       "practitioner_off_day",
+      "buffer_gap",
       "studio_blocked",
       "studio_closed",
       "studio_outside_hours",
