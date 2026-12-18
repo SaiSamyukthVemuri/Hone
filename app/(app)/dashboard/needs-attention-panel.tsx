@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
+import { StatusPill } from "@/components/ui/status-pill";
 import { useRouter } from "next/navigation";
 import type {
   AttentionClient,
@@ -143,6 +144,11 @@ function StudioCard({ items, api }: { items: ReadonlyArray<DashboardTodoItem>; a
           >
             <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
               <span className="break-words text-sm text-neutral-700 dark:text-neutral-300">
+                {item.kind === "disinfectant_due" && (
+                  <StatusPill tone={item.tone === "urgent" ? "danger" : "warning"} className="mr-2 align-middle">
+                    {item.tone === "urgent" ? "Overdue" : "Due today"}
+                  </StatusPill>
+                )}
                 <span className="font-medium text-neutral-900 dark:text-neutral-100">
                   {item.subject.label}
                 </span>

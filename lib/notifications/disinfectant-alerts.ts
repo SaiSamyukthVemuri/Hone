@@ -8,16 +8,21 @@ import {
 } from "@/lib/record-keeping/disinfectant-status";
 import { disinfectantNoticeHref } from "@/lib/record-keeping/disinfectant-focus";
 
-export type OverdueDisinfectantAlert = {
+export const DISINFECTANT_NOTICE_LIMIT = 500;
+
+export type DisinfectantNoticeState = "due_today" | "overdue";
+
+export type DisinfectantNotice = {
   id: string;
   recordId: string;
+  state: DisinfectantNoticeState;
+  tone: "warning" | "danger";
   title: string;
   body: string;
   contextLabel: string;
   dueDate: string;
   daysOverdue: number;
-  daysOverdueText: string;
-  severity: "warning";
+  statusText: string;
   href: string;
   actionLabel: string;
 };
@@ -29,49 +34,57 @@ type DisinfectantRow = {
   date_discarded: string | null;
 };
 
-export function computeOverdueDisinfectantAlerts(
+export function computeDisinfectantNotices(
   records: ReadonlyArray<DisinfectantRow>,
   todayYmd: string,
-): OverdueDisinfectantAlert[] {
+): DisinfectantNotice[] {
   const today = todayYmd.slice(0, 10);
-  const alerts: OverdueDisinfectantAlert[] = [];
+  const notices: DisinfectantNotice[] = [];
   for (const r of records) {
-    if (disinfectantDueStatus(r, today) !== "overdue") continue;
+    const status = disinfectantDueStatus(r, today);
+    if (status !== "overdue" && status !== "due_today") continue;
     const dueDate = (r.discard_due_date ?? "").slice(0, 10);
-    const daysOverdue = daysBetween(dueDate, today);
-    alerts.push({
-      id: `disinfectant-overdue:${r.id}`,
+    const daysOverdue = status === "overdue" ? daysBetween(dueDate, today) : 0;
+    const overdue = status === "overdue";
+    notices.push({
+      id: `disinfectant:${r.id}`,
       recordId: r.id,
-      title: "Replace disinfectant now",
-      body: "A disinfectant record is overdue for replacement.",
+      state: status,
+      tone: overdue ? "danger" : "warning",
+      title: overdue ? "Replace disinfectant now" : "Disinfectant replacement due today.",
+      body: overdue
+        ? "A disinfectant record is overdue for replacement."
+        : "A disinfectant record is due for replacement today.",
       contextLabel: r.disinfectant_name?.trim() || "Disinfectant",
       dueDate,
       daysOverdue,
-      daysOverdueText:
-        daysOverdue === 1 ? "1 day overdue" : `${daysOverdue} days overdue`,
-      severity: "warning",
+      statusText: !overdue
+        ? "Due today"
+        : daysOverdue === 1
+          ? "1 day overdue"
+          : `${daysOverdue} days overdue`,
       href: disinfectantNoticeHref(r.id),
       actionLabel: "Review disinfectant records",
     });
   }
-  alerts.sort(
+  notices.sort(
     (a, b) =>
       b.daysOverdue - a.daysOverdue ||
       (a.recordId < b.recordId ? -1 : a.recordId > b.recordId ? 1 : 0),
   );
-  return alerts;
+  return notices;
 }
 
-export type OverdueDisinfectantCheck =
-  | { status: "ok"; alerts: OverdueDisinfectantAlert[] }
+export type DisinfectantNoticeCheck =
+  | { status: "ok"; alerts: DisinfectantNotice[] }
   | { status: "unavailable" };
 
-export async function checkOverdueDisinfectantAlerts(
+export async function checkDisinfectantNotices(
   supabase: Awaited<ReturnType<typeof createClient>>,
   studioId: string,
   todayYmd: string,
-  limit = 500,
-): Promise<OverdueDisinfectantCheck> {
+  limit = DISINFECTANT_NOTICE_LIMIT,
+): Promise<DisinfectantNoticeCheck> {
   try {
     const { data, error } = await supabase
       .from("record_keeping_disinfectants")
@@ -79,25 +92,26 @@ export async function checkOverdueDisinfectantAlerts(
       .eq("studio_id", studioId)
       .is("date_discarded", null)
       .not("discard_due_date", "is", null)
+      .lte("discard_due_date", todayYmd.slice(0, 10))
       .order("discard_due_date", { ascending: true })
       .limit(limit);
     if (error) {
       safeLog.warn("[disinfectant-check]", { event: "disinfectant_check_unavailable", code: dbErrorCode(error) });
       return { status: "unavailable" };
     }
-    return { status: "ok", alerts: computeOverdueDisinfectantAlerts((data ?? []) as DisinfectantRow[], todayYmd) };
+    return { status: "ok", alerts: computeDisinfectantNotices((data ?? []) as DisinfectantRow[], todayYmd) };
   } catch (thrown) {
     safeLog.warn("[disinfectant-check]", { event: "disinfectant_check_unavailable", code: thrownErrorClass(thrown) });
     return { status: "unavailable" };
   }
 }
 
-export async function loadOverdueDisinfectantAlerts(
+export async function loadDisinfectantNotices(
   supabase: Awaited<ReturnType<typeof createClient>>,
   studioId: string,
   todayYmd: string,
-  limit = 500,
-): Promise<OverdueDisinfectantAlert[]> {
-  const r = await checkOverdueDisinfectantAlerts(supabase, studioId, todayYmd, limit);
+  limit = DISINFECTANT_NOTICE_LIMIT,
+): Promise<DisinfectantNotice[]> {
+  const r = await checkDisinfectantNotices(supabase, studioId, todayYmd, limit);
   return r.status === "ok" ? r.alerts : [];
 }
