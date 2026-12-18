@@ -16,6 +16,13 @@ vi.mock("@/lib/supabase/server", () => ({
       for (const m of ["select", "eq", "is", "not", "gte", "in"]) b[m] = () => b;
       b.lte = (col: string, v: string) => (filters.push((r) => String(r[col]) <= v), b);
       b.lt = (col: string, v: string) => (filters.push((r) => String(r[col]) < v), b);
+      b.or = (expr: string) => {
+        const m = /^(\w+)\.lt\."([^"]+)",and\(\1\.eq\."\2",(\w+)\.lt\."([^"]+)"\)$/.exec(expr);
+        if (!m) throw new Error(`unexpected or filter: ${expr}`);
+        const [, col, v, tie, tv] = m;
+        filters.push((r) => String(r[col]) < v || (String(r[col]) === v && String(r[tie]) < tv));
+        return b;
+      };
       b.order = () => b;
       b.limit = (n: number) => ((limit = n), b);
       b.then = (res: (v: unknown) => unknown) => {
@@ -120,6 +127,18 @@ describe("one list of outstanding client balances", () => {
     expect(all.clients.reduce((n, c) => n + c.visits.length, 0)).toBe(700);
     const capped = await loadOutstandingBalances({ ...base, scanLimit: 600 });
     expect(capped).toMatchObject({ ok: true, scanned: 600, scanComplete: false });
+  });
+
+  it("keeps reading when a whole batch shares one end time, so tied and older visits are not skipped", async () => {
+    const tied = "2026-10-30T15:00:00Z";
+    const ids = Array.from({ length: 650 }, (_, i) => `a${String(i).padStart(4, "0")}`);
+    db.rows.appointments = [...ids.map((id, i) => appt(id, `c${i % 7}`, tied)), appt("older", "c-old", "2026-10-29T15:00:00Z")];
+    db.rows.sessions = db.rows.appointments.map((a) => session(String(a.id)));
+    const r = await loadOutstandingBalances(base);
+    expect(r).toMatchObject({ ok: true, scanned: 651, scanComplete: true });
+    if (!r.ok) return;
+    expect(r.clients.reduce((n, c) => n + c.visits.length, 0)).toBe(651);
+    expect(r.clients.some((c) => c.clientId === "c-old")).toBe(true);
   });
 
   it("is owner only, and fails closed on a read error", async () => {
