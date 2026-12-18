@@ -86,6 +86,24 @@ it("a withdrawn profile photo refreshes the page and says to reload if the page 
   expect(host.textContent).toContain("Photo updated. Reload the page to see it.");
 });
 
+it.each([
+  ["a refused", () => actions.changeProfilePhoto.mockResolvedValueOnce({ error: "Synthetic photo refusal." }), "Synthetic photo refusal."],
+  ["an unconfirmed", () => actions.changeProfilePhoto.mockRejectedValueOnce(new Error("synthetic")), "Reload your profile to check the photo."],
+])("%s photo change after an earlier one went stale shows its own outcome, not the old success", async (_label, arrange, shown) => {
+  actions.changeProfilePhoto.mockResolvedValueOnce({ error: null });
+  await act(async () => root.render(createElement(PortalProfilePhoto, { grant: grant(), image: "v1", initial: "S", scope: "scope" })));
+  await act(async () => button("Remove and withdraw permission").click());
+  await act(async () => button("Remove photo").click());
+  await act(async () => vi.advanceTimersByTime(30_000));
+  expect(host.textContent).toContain("Photo updated. Reload the page to see it.");
+  arrange();
+  await act(async () => button("Remove and withdraw permission").click());
+  await act(async () => button("Remove photo").click());
+  expect(actions.changeProfilePhoto).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain(shown);
+  expect(host.textContent).not.toContain("Photo updated");
+});
+
 it("a sent reply refreshes the page and stops once the conversation shows it", async () => {
   actions.reply.mockResolvedValue({ ok: true, replyId: "reply", emailSent: false });
   const props = { messageId: "message", studioName: "Synthetic Studio", replyCount: 0 };
