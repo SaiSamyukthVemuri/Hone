@@ -365,7 +365,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     selectSenderNumberAction: "owner?(context)",
     connectSenderNumberAction: "owner?(context)",
     retrySavedSenderNumberAction: "owner?(context)",
-    sendTestNumberCodeAction: "owner?(context)",
+    sendTestNumberCodeAction: "owner?(context)+admin",
     checkTestNumberCodeAction: "owner?(context)",
     startTollFreeVerificationAction: "owner(self)+admin",
     refreshTollFreeVerificationAction: "owner(self)+admin",
