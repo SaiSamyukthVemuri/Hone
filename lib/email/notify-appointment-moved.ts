@@ -13,6 +13,7 @@ import { withReference } from "@/lib/email/subject-reference";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
 import { resolveClientEmail } from "@/lib/email/render/send-resolver";
 import { clientEmailData } from "@/lib/email/render/send-data";
+import { clientCommunicationName } from "@/lib/clients/identity";
 
 export type MoveNotificationStatus = "sent" | "skipped" | "degraded";
 
@@ -134,7 +135,7 @@ export async function notifyAppointmentMoved(
     const { data } = await admin
       .from("appointments")
       .select(
-        "id, starts_at, ends_at, duration_minutes, client:clients(name, email), service:services(name), studio:studios(name, timezone, address, owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)",
+        "id, starts_at, ends_at, duration_minutes, client:clients(name, preferred_name, email), service:services(name), studio:studios(name, timezone, address, address_visibility, owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)",
       )
       .eq("id", input.appointmentId)
       .eq("studio_id", input.studioId)
@@ -145,12 +146,13 @@ export async function notifyAppointmentMoved(
       starts_at: string;
       ends_at?: string | null;
       duration_minutes?: number | null;
-      client: { name: string | null; email: string | null } | null;
+      client: { name: string | null; preferred_name?: string | null; email: string | null } | null;
       service: { name: string | null } | null;
       studio: {
         name: string | null;
         timezone: string | null;
         address: string | null;
+        address_visibility?: unknown;
         owner_email: string | null;
         postcare_contact_email: string | null;
       } | null;
@@ -195,7 +197,7 @@ export async function notifyAppointmentMoved(
           subjectReference: bookingReference,
           data: () => clientEmailData({
             studio: { name: studioName, timezone: tz, address: studioAddress, owner_email: row.studio?.owner_email ?? null, postcare_contact_email: row.studio?.postcare_contact_email ?? null },
-            clientName: null,
+            clientName: row.client ? clientCommunicationName(row.client) : null,
             appointment: {
               startsAt: start,
               endsAt: row.ends_at ? new Date(row.ends_at) : start,
