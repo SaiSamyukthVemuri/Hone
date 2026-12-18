@@ -258,6 +258,17 @@ describe("client reschedule chains", () => {
     expect(attributionSummary(a!).changes).toEqual(["Rescheduled by client"]);
   });
 
+  it("a reschedule recorded before 0171 (reason 'rescheduled', no source; 0091's writer) is still a reschedule, not a cancellation", () => {
+    const legacy = [chain[0], ev("a0", "cancelled", { actor_type: "client", source: null, reason: "rescheduled", created_at: "2026-10-20T12:00:00Z" }), chain[2]];
+    expect(attributionSummary(attribute("a1", [original, successor], legacy)!).changes).toEqual(["Rescheduled by client"]);
+    expect(attributionSummary(attribute("a0", [original, successor], legacy)!).changes).toEqual(["Rescheduled by client"]);
+  });
+
+  it("a staff cancellation with reason 'rescheduled' and no source stays a cancellation", () => {
+    const staff = [chain[0], ev("a0", "cancelled", { actor_practitioner_id: EMMA, source: null, reason: "rescheduled", created_at: "2026-10-20T12:00:00Z" })];
+    expect(attributionSummary(attribute("a0", [original], staff)!).changes[0]).toMatch(/^Cancelled/);
+  });
+
   it("a broken chain is Unknown for the booker but still shows the reschedule", () => {
     const a = attribute("a1", [successor], chain.slice(2));
     const s = attributionSummary(a!);
