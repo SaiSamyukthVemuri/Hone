@@ -67,7 +67,7 @@ describe("0434 receptionist desk checkout", () => {
     const now = body(UP, "appointment_settlements_append_only");
     const was = body(ORIGINAL_APPEND_ONLY, "appointment_settlements_append_only");
     expect(now.replace(/\s+or new\.recorded_by_receptionist_id is distinct from old\.recorded_by_receptionist_id/, "").replace(/\s+/g, " "))
-      .toBe(was.replace("create or replace function", "create or replace function").replace(/\s+/g, " "));
+      .toBe(was.replace(/\s+/g, " "));
   });
 
   it("the rollback refuses once a receptionist has recorded a payment, and restores 0187's append-only body", () => {
