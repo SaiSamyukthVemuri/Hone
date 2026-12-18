@@ -1,7 +1,18 @@
 import crypto from "node:crypto";
-import { isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms } from "./phone";
+import { isSmsDestinationInScope, isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms, type SmsDestinationScope } from "./phone";
+import {
+  FREE_TEXT_CLAUSE_BREAKS,
+  FREE_TEXT_STOP_PHRASES,
+  SMS_HELP_KEYWORDS,
+  SMS_OPT_OUT_KEYWORDS,
+  SMS_START_KEYWORDS,
+} from "./keywords";
+
+
 
 export { normalizePhoneForMatch, normalizePhoneForSms };
+export { FREE_TEXT_STOP_PHRASES };
+
 
 export type SendSmsAttempt = "none" | "refused" | "ambiguous";
 
@@ -18,11 +29,15 @@ export type SendSmsResult =
 type SendSmsParams = {
   to: string;
   body: string;
+  messagingServiceSid: string | null;
+  from: string | null;
+  destinations: SmsDestinationScope;
   statusCallbackUrl?: string | null;
 };
 
 const TWILIO_API_BASE = "https://api.twilio.com/2010-04-01";
 const TWILIO_SEND_TIMEOUT_MS = 15_000;
+const SENDER_E164 = /^\+[1-9][0-9]{7,14}$/;
 
 const MESSAGE_SID_RE = /^(SM|MM)[0-9a-fA-F]{32}$/;
 
@@ -49,6 +64,10 @@ export function outboundSmsFence(
   return { allowed: true };
 }
 
+export function outboundSmsDeliveryAuthorized(env: NodeJS.ProcessEnv = process.env): boolean {
+  return outboundSmsFence(env).allowed && Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN);
+}
+
 function providerErrorCodeOf(parsed: unknown): number | undefined {
   if (typeof parsed !== "object" || parsed === null) return undefined;
   const code = (parsed as { code?: unknown }).code;
@@ -60,6 +79,20 @@ function providerErrorCodeOf(parsed: unknown): number | undefined {
 export async function sendSmsSafely(
   params: SendSmsParams,
 ): Promise<SendSmsResult> {
+  // Security: the sender's destination scope; checked before the fence so a fenced Twin still records it.
+  const supportedDestination = isSupportedSmsDestination(params.to);
+  if (
+    !(params.destinations instanceof Set) ||
+    (supportedDestination && !isSmsDestinationInScope(params.to, params.destinations))
+  ) {
+    return {
+      ok: false,
+      error: "sms_destination_outside_sender_scope",
+      retryable: false,
+      attempt: "refused",
+    };
+  }
+
   if (!outboundSmsFence().allowed) {
     return {
       ok: false,
@@ -69,7 +102,7 @@ export async function sendSmsSafely(
     };
   }
 
-  if (!isSupportedSmsDestination(params.to)) {
+  if (!supportedDestination) {
     return {
       ok: false,
       error: "sms_destination_unsupported",
@@ -77,6 +110,7 @@ export async function sendSmsSafely(
       attempt: "refused",
     };
   }
+
 
   const accountSid = process.env.TWILIO_ACCOUNT_SID;
   const authToken = process.env.TWILIO_AUTH_TOKEN;
@@ -89,9 +123,19 @@ export async function sendSmsSafely(
     };
   }
 
-  const messagingServiceSid = process.env.TWILIO_MESSAGING_SERVICE_SID;
-  const fromNumber = process.env.TWILIO_FROM_NUMBER;
-  if (!messagingServiceSid && !fromNumber) {
+  const messagingServiceSid = params.messagingServiceSid;
+  if (messagingServiceSid !== null && (typeof messagingServiceSid !== "string" || messagingServiceSid.trim() === "")) {
+    return {
+      ok: false,
+      error: "twilio_missing_sender",
+      retryable: false,
+      attempt: "none",
+    };
+  }
+
+  const from = params.from;
+  const fromUsable = typeof from === "string" && SENDER_E164.test(from);
+  if (messagingServiceSid === null ? !fromUsable : from !== null && !fromUsable) {
     return {
       ok: false,
       error: "twilio_missing_sender",
@@ -103,11 +147,8 @@ export async function sendSmsSafely(
   const formBody = new URLSearchParams();
   formBody.set("To", params.to);
   formBody.set("Body", params.body);
-  if (messagingServiceSid) {
-    formBody.set("MessagingServiceSid", messagingServiceSid);
-  } else if (fromNumber) {
-    formBody.set("From", fromNumber);
-  }
+  if (messagingServiceSid !== null) formBody.set("MessagingServiceSid", messagingServiceSid);
+  if (typeof from === "string") formBody.set("From", from);
   if (params.statusCallbackUrl) {
     formBody.set("StatusCallback", params.statusCallbackUrl);
   }
@@ -186,6 +227,7 @@ export async function sendSmsSafely(
   }
 }
 
+
 type ValidateTwilioParams = {
   authToken: string;
   signature: string;
@@ -219,27 +261,61 @@ export function validateTwilioFormRequest(
   }
 }
 
-const STOP_KEYWORDS = new Set<string>([
-  "STOP",
-  "STOPALL",
-  "UNSUBSCRIBE",
-  "CANCEL",
-  "END",
-  "QUIT",
-]);
+
+const STOP_KEYWORDS = new Set<string>(SMS_OPT_OUT_KEYWORDS);
+const START_KEYWORDS = new Set<string>(SMS_START_KEYWORDS);
+const HELP_KEYWORDS = new Set<string>(SMS_HELP_KEYWORDS);
+
+const TRAILING_PUNCTUATION = new Set([".", "!", "?", ",", ";", ":"]);
+
+function keywordOf(body: string | null | undefined): string | null {
+  if (typeof body !== "string") return null;
+  const upper = body.trim().toUpperCase();
+  let end = upper.length;
+  while (end > 0 && TRAILING_PUNCTUATION.has(upper[end - 1]!)) end -= 1;
+  return upper.slice(0, end).trim();
+}
+
+const FREE_TEXT_STOP_SET = new Set(FREE_TEXT_STOP_PHRASES);
+const FREE_TEXT_CLAUSE_SPLIT = new RegExp(
+  `[${FREE_TEXT_CLAUSE_BREAKS.map((b) => b.char.replace(/[\\\]\[^-]/g, "\\$&")).join("")}]`,
+);
+
+function plainWords(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\u2018\u2019'`]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function isFreeTextOptOut(body: string | null | undefined): boolean {
+  if (typeof body !== "string") return false;
+  const whole = plainWords(body);
+  const firstClause = plainWords(body.split(FREE_TEXT_CLAUSE_SPLIT, 1)[0] ?? "");
+  return FREE_TEXT_STOP_SET.has(whole) || FREE_TEXT_STOP_SET.has(firstClause);
+}
+
+export function isOptOutKeyword(body: string | null | undefined): boolean {
+  const k = keywordOf(body);
+  return k !== null && STOP_KEYWORDS.has(k);
+}
 
 export function isStopKeyword(body: string | null | undefined): boolean {
-  if (typeof body !== "string") return false;
-  const normalized = body.trim().toUpperCase();
-  return STOP_KEYWORDS.has(normalized);
+  return isOptOutKeyword(body) || isFreeTextOptOut(body);
 }
 
-const HELP_KEYWORDS = new Set<string>(["HELP", "INFO"]);
+export function isStartKeyword(body: string | null | undefined): boolean {
+  const k = keywordOf(body);
+  return k !== null && START_KEYWORDS.has(k);
+}
 
 export function isHelpKeyword(body: string | null | undefined): boolean {
-  if (typeof body !== "string") return false;
-  return HELP_KEYWORDS.has(body.trim().toUpperCase());
+  const k = keywordOf(body);
+  return k !== null && HELP_KEYWORDS.has(k);
 }
+
 
 export function maskedPhone(raw: string | null | undefined): string {
   if (typeof raw !== "string" || raw.trim().length === 0) {

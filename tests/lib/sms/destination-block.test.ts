@@ -27,6 +27,7 @@ const db: {
   blockWriteHangs: false,
 };
 
+let studioOwnNumber: string | null = null;
 const canon = (to: unknown) => (typeof to === "string" ? `+${to.replace(/\D/g, "").replace(/^(?=\d{10}$)/, "1")}` : "");
 const MISSING = { data: null, error: { code: "PGRST202", message: "Could not find the function" } };
 
@@ -83,6 +84,25 @@ function fakeAdmin(): SupabaseClient {
             data: db.blocks.has(`${String(args.p_studio_id)}|${String(args.p_sender_key)}|${canon(args.p_destination)}`),
             error: null,
           });
+        // The studio's approved own number is what the test sets as the
+        // sending number; with no number (a Messaging Service only) the studio has no approved sender of its own.
+        case "resolve_approved_studio_sms_sender": {
+          const from = studioOwnNumber ?? process.env.TWILIO_FROM_NUMBER;
+          return Promise.resolve({ data: from ? [{ messaging_service_sid: `MG${"2".repeat(32)}`, phone_number: from }] : [], error: null });
+        }
+        case "sms_send_permission_facts":
+          return Promise.resolve({
+            data: { phone: canon(args.p_phone), purposes: ["appointment_confirmations", "appointment_reminders", "waitlist_invitations"], unworded_consent: false, keywords: [] },
+            error: null,
+          });
+        case "waitlist_prospect_suppression_candidates": {
+          const q = { select: () => q, not: () => q, gt: () => q, order: () => q, limit: () => Promise.resolve({ data: [], error: null }) };
+          return q as unknown as Promise<unknown>;
+        }
+        case "studio_sms_pause_state":
+          return Promise.resolve({ data: { paused: false }, error: null });
+        case "sms_legacy_stop_sender":
+          return Promise.resolve({ data: { sender: null }, error: null });
         default:
           return Promise.resolve({ data: null, error: null });
       }
@@ -101,12 +121,15 @@ const { send24hReminderSmsToClient, send2hReminderSmsToClient, sendBookingConfir
   "@/lib/sms/send-appointment"
 );
 const { sendWaitlistInvitationSms } = await import("@/lib/waitlist/delivery/sms");
+const { sendWaitlistJoinAckSms } = await import("@/lib/waitlist/delivery/join-ack-sms");
 const { isSmsDestinationBlocked, noteSmsSendDestination } = await import("@/lib/sms/destination-block");
 
 const TOKEN = "test-auth-token";
 const BASE = "https://hone.care";
 const STUDIO = "4f0a1b2c-3d4e-4f50-8a6b-7c8d9e0f1a2b";
-const SENDER = "+15550001111";
+const SENDER = "+12025550111";
+const OTHER_US_SENDER = "+13125550222";
+const CA_SENDER = "+14165550111";
 const US_TO = "+12125550123";
 const CA_TO = "+16045550199";
 const WINDOW = { startIso: "2026-12-20T16:00:00.000Z", endIso: "2026-12-20T18:00:00.000Z" };
@@ -130,9 +153,17 @@ const reminder = (phone: string) => ({
 });
 
 let providerCalls: string[] = [];
+let providerFroms: Array<string | null> = [];
 let rpcsAtProviderCall: string[][] = [];
 let sid = 0;
 let logs: string[] = [];
+
+// On the composed tree the send path first reads the studio's sender and its consent facts; these assertions are about
+// the claim, the block read and the writes that follow, so those reads are left out.
+const SENDER_READS = new Set(["resolve_approved_studio_sms_sender", "sms_send_permission_facts", "studio_sms_pause_state", "sms_legacy_stop_sender", "studio_sms_shared_fallback_refused", "waitlist_prospect_suppression_candidates"]);
+// No waitlist client has chosen email only.
+const noTextChoice = async () => ({ ok: true as const, emailOnly: false });
+const afterSenderReads = () => db.rpcs.filter((r) => !SENDER_READS.has(r));
 
 function lastRow(): string {
   return [...db.ledger.keys()].at(-1) as string;
@@ -180,6 +211,7 @@ beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = TOKEN;
   process.env.TWILIO_FROM_NUMBER = SENDER;
   process.env.TWILIO_WEBHOOK_BASE_URL = BASE;
+  studioOwnNumber = null;
   db.ledger.clear();
   db.blocks.clear();
   db.rpcs = [];
@@ -188,6 +220,7 @@ beforeEach(() => {
   db.blockWriteError = false;
   db.blockWriteHangs = false;
   providerCalls = [];
+  providerFroms = [];
   rpcsAtProviderCall = [];
   logs = [];
   vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => void logs.push(a.join(" ")));
@@ -198,6 +231,7 @@ beforeEach(() => {
       const form = new URLSearchParams(String(init.body));
       const to = form.get("To") ?? "";
       providerCalls.push(to);
+      providerFroms.push(form.get("From"));
       rpcsAtProviderCall.push([...db.rpcs]);
       return new Response(JSON.stringify({ sid: `SM${String(++sid).padStart(32, "0")}`, status: "queued" }), { status: 201 });
     }),
@@ -220,7 +254,137 @@ async function blockUsDestination(): Promise<void> {
   const res = await statusCallback(lastRow(), US_TO, "undelivered", "30034");
   expect(res.status).toBe(200);
   providerCalls = [];
+  providerFroms = [];
 }
+
+describe("composed onto the per-studio sender chain: the studio's own number decides, never the platform's", () => {
+  it("a US studio's own toll-free number texts its US client although the platform From is Canadian", async () => {
+    process.env.TWILIO_FROM_NUMBER = CA_SENDER;
+    studioOwnNumber = "+18335550100";
+    const res = await send24hReminderSmsToClient(reminder(US_TO));
+    expect(res).toMatchObject({ ok: true });
+    expect(providerCalls).toEqual([US_TO]);
+    expect(db.rpcs).toContain("sms_destination_blocked");
+    const row = db.ledger.get(lastRow());
+    expect(row?.noted).toEqual({ sender: "+18335550100", to: US_TO });
+  });
+
+  it("a confirmation from the studio's own toll-free number reaches a US client too", async () => {
+    process.env.TWILIO_FROM_NUMBER = CA_SENDER;
+    studioOwnNumber = "+18335550100";
+    const res = await sendBookingConfirmationSmsToClient({
+      admin: fakeAdmin(),
+      appointmentId: "appt-own",
+      startsAt: new Date("2026-12-21T17:00:00.000Z"),
+      timezone: "America/Toronto",
+      studio,
+      client: { phone: US_TO, sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null },
+      intakeUrl: null,
+      manageUrl: null,
+    });
+    expect(res).toMatchObject({ ok: true });
+    expect(providerCalls).toEqual([US_TO]);
+  });
+});
+
+describe("no text to a US number while the sender is Canadian", () => {
+  it("a Canadian from-number never texts a US number: skipped before the claim, with zero provider calls", async () => {
+    process.env.TWILIO_FROM_NUMBER = CA_SENDER;
+    const res = await send24hReminderSmsToClient(reminder(US_TO));
+    expect(res).toEqual({ ok: false, skipped: true, reason: "destination_blocked" });
+    expect(providerCalls).toEqual([]);
+    expect(afterSenderReads()).toEqual([]);
+  });
+
+  it("a studio with no approved sender of its own and none shared is never texted: nothing is sent", async () => {
+    delete process.env.TWILIO_FROM_NUMBER;
+    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"b".repeat(32)}`;
+    const res = await send2hReminderSmsToClient(reminder("(212) 555-0123"));
+    expect(res).toMatchObject({ ok: false, skipped: true });
+    expect(providerCalls).toEqual([]);
+    expect(afterSenderReads()).toEqual([]);
+  });
+
+  it("a booking confirmation to a US number claims nothing and calls no provider", async () => {
+    process.env.TWILIO_FROM_NUMBER = CA_SENDER;
+    const res = await sendBookingConfirmationSmsToClient({
+      admin: fakeAdmin(),
+      appointmentId: "appt-2",
+      startsAt: new Date("2026-12-21T17:00:00.000Z"),
+      timezone: "America/Toronto",
+      studio,
+      client: { phone: US_TO, sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null },
+      intakeUrl: null,
+      manageUrl: null,
+    });
+    expect(res).toEqual({ ok: false, skipped: true, reason: "destination_blocked" });
+    expect(afterSenderReads()).toEqual([]);
+    expect(providerCalls).toEqual([]);
+  });
+
+  it.each([
+    ["invitation", "claim_waitlist_invitation_sms"],
+    ["join acknowledgement", "claim_waitlist_join_ack_sms"],
+  ])("a waitlist %s to a US number is settled skipped with zero provider calls and no block read", async (_label, claimFn) => {
+    process.env.TWILIO_FROM_NUMBER = CA_SENDER;
+    const settles: Array<Record<string, unknown>> = [];
+    const base = fakeAdmin();
+    const admin = {
+      rpc(fn: string, args: Record<string, unknown>) {
+        if (fn === claimFn) {
+          return Promise.resolve({
+            data: [{
+              result: "claimed",
+              message_id: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d11",
+              phone: US_TO,
+              sms_consent_at: "2026-09-01T00:00:00Z",
+              sms_opted_out_at: null,
+              mobile_verified_at: "2026-09-01T00:05:00Z",
+              expires_at: "2026-12-21T17:00:00.000Z",
+            }],
+            error: null,
+          });
+        }
+        if (fn === "settle_sms_message") settles.push(args);
+        return base.rpc(fn, args);
+      },
+    } as unknown as SupabaseClient;
+    const phoneSuppression = async () => ({ ok: true as const, suppressed: false });
+    const out =
+      claimFn === "claim_waitlist_invitation_sms"
+        ? await sendWaitlistInvitationSms({
+            admin,
+            studio: { id: STUDIO, name: "Test Studio", timezone: "America/Toronto" },
+            invitationId: "inv-us",
+            invitationUrl: "https://hone.care/invitation/x",
+            phoneSuppression,
+            textChoice: noTextChoice,
+          })
+        : await sendWaitlistJoinAckSms({ admin, studio: { id: STUDIO, name: "Test Studio" }, entryId: "entry-us", phoneSuppression, textChoice: noTextChoice });
+    expect(out).toEqual({ state: "skipped", reason: "destination_blocked" });
+    expect(settles).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "destination_blocked" })]);
+    expect(db.rpcs).not.toContain("sms_destination_blocked");
+    expect(providerCalls).toEqual([]);
+  });
+
+  it.each([
+    ["a Canadian from-number", { TWILIO_FROM_NUMBER: CA_SENDER }],
+    ["a US from-number", { TWILIO_FROM_NUMBER: SENDER }],
+    ["a from-number outside both countries", { TWILIO_FROM_NUMBER: "+15550001111" }],
+  ])("a Canadian number still gets its text from %s", async (_label, env) => {
+    Object.assign(process.env, env);
+    const res = await send24hReminderSmsToClient(reminder(CA_TO));
+    expect(res.ok).toBe(true);
+    expect(providerCalls).toEqual([CA_TO]);
+  });
+
+  it("a US from-number still texts a US number", async () => {
+    process.env.TWILIO_FROM_NUMBER = SENDER;
+    const res = await send24hReminderSmsToClient(reminder(US_TO));
+    expect(res.ok).toBe(true);
+    expect(providerCalls).toEqual([US_TO]);
+  });
+});
 
 describe("a 30034 on the status callback stops every later text to that destination from that sender", () => {
   it("after a 30034, a second reminder makes zero provider calls and records the skip reason", async () => {
@@ -245,7 +409,7 @@ describe("a 30034 on the status callback stops every later text to that destinat
       manageUrl: null,
     });
     expect(res).toEqual({ ok: false, skipped: true, reason: "destination_blocked" });
-    expect(db.rpcs).toEqual(["sms_destination_blocked"]);
+    expect(afterSenderReads()).toEqual(["sms_destination_blocked"]);
     expect(providerCalls).toEqual([]);
   });
 
@@ -265,7 +429,7 @@ describe("a 30034 on the status callback stops every later text to that destinat
 
   it("the block belongs to the sender: the same destination from another sender sends", async () => {
     await blockUsDestination();
-    process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"b".repeat(32)}`;
+    process.env.TWILIO_FROM_NUMBER = OTHER_US_SENDER;
     const other = await send2hReminderSmsToClient(reminder(US_TO));
     expect(other.ok).toBe(true);
     expect(providerCalls).toEqual([US_TO]);
@@ -316,8 +480,8 @@ describe("a 30034 on the status callback stops every later text to that destinat
   it("the number that was texted is blocked, even when the callback names another number and the sender has changed", async () => {
     const OTHER = "+12125550188";
     await send24hReminderSmsToClient(reminder(US_TO));
-    process.env.TWILIO_FROM_NUMBER = "+15550002222";
-    await statusCallback(lastRow(), OTHER, "undelivered", "30034", "+15550002222");
+    process.env.TWILIO_FROM_NUMBER = OTHER_US_SENDER;
+    await statusCallback(lastRow(), OTHER, "undelivered", "30034", OTHER_US_SENDER);
     process.env.TWILIO_FROM_NUMBER = SENDER;
     providerCalls = [];
     const old = await send2hReminderSmsToClient(reminder(US_TO));
@@ -377,6 +541,7 @@ describe("a 30034 on the status callback stops every later text to that destinat
       invitationId: "inv-1",
       invitationUrl: "https://hone.care/invitation/x",
       phoneSuppression: async () => ({ ok: true, suppressed: false }),
+      textChoice: noTextChoice,
     });
     expect(out).toEqual({ state: "skipped", reason: "destination_blocked" });
     expect(settles).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "destination_blocked" })]);
@@ -414,8 +579,9 @@ describe("before 0449 is applied, everything behaves as today", () => {
   });
 });
 
-describe("the check and the send note use the sender given for that send, not the platform number", () => {
-  const STUDIO_TOLL_FREE = "+18445550100";
+describe("the actual sending number decides eligibility, the block and the send note", () => {
+  const TOLL_FREE = "+18445550100";
+  const MG = `MG${"c".repeat(32)}`;
   const calls: Array<{ fn: string; key: unknown }> = [];
   const recordingAdmin = {
     rpc(fn: string, args: Record<string, unknown>) {
@@ -423,28 +589,140 @@ describe("the check and the send note use the sender given for that send, not th
       return Promise.resolve({ data: false, error: null });
     },
   } as unknown as SupabaseClient;
-
-  it("a studio's own toll-free number is the key, while the platform has a messaging service", async () => {
-    vi.stubEnv("TWILIO_MESSAGING_SERVICE_SID", `MG${"a".repeat(32)}`);
-    vi.stubEnv("TWILIO_FROM_NUMBER", SENDER);
+  beforeEach(() => {
     calls.length = 0;
-    const sender = { messagingServiceSid: null, from: STUDIO_TOLL_FREE };
-    await isSmsDestinationBlocked(recordingAdmin, { studioId: STUDIO, to: US_TO, sender });
+  });
+
+  it("a Messaging Service sending from a Canadian number does not text a US number", async () => {
+    const sender = { messagingServiceSid: MG, senderE164: CA_SENDER };
+    expect(await isSmsDestinationBlocked(recordingAdmin, { studioId: STUDIO, to: US_TO, sender })).toBe(true);
+    expect(calls).toEqual([]);
+  });
+
+  it("a Messaging Service sending from a US toll-free number texts a US number, keyed by that number", async () => {
+    const sender = { messagingServiceSid: MG, senderE164: TOLL_FREE };
+    expect(await isSmsDestinationBlocked(recordingAdmin, { studioId: STUDIO, to: US_TO, sender })).toBe(false);
     await noteSmsSendDestination(recordingAdmin, { messageId: "00000000-0000-4000-8000-0000000000bb", to: US_TO, sender });
-    vi.unstubAllEnvs();
     expect(calls).toEqual([
-      { fn: "sms_destination_blocked", key: STUDIO_TOLL_FREE },
-      { fn: "note_sms_send_destination", key: STUDIO_TOLL_FREE },
+      { fn: "sms_destination_blocked", key: TOLL_FREE },
+      { fn: "note_sms_send_destination", key: TOLL_FREE },
     ]);
   });
 
-  it("a studio's own messaging service is the key, while the platform sends from a number", async () => {
+  it("the sender given for the send is judged, not the platform number", async () => {
+    vi.stubEnv("TWILIO_FROM_NUMBER", CA_SENDER);
+    expect(await isSmsDestinationBlocked(recordingAdmin, { studioId: STUDIO, to: US_TO, sender: { messagingServiceSid: null, senderE164: SENDER } })).toBe(false);
     vi.stubEnv("TWILIO_FROM_NUMBER", SENDER);
-    calls.length = 0;
-    const sender = { messagingServiceSid: `MG${"c".repeat(32)}`, from: null };
-    await isSmsDestinationBlocked(recordingAdmin, { studioId: STUDIO, to: US_TO, sender });
-    await noteSmsSendDestination(recordingAdmin, { messageId: "00000000-0000-4000-8000-0000000000bc", to: US_TO, sender });
+    expect(await isSmsDestinationBlocked(recordingAdmin, { studioId: STUDIO, to: US_TO, sender: { messagingServiceSid: null, senderE164: CA_SENDER } })).toBe(true);
     vi.unstubAllEnvs();
-    expect(calls.map((c) => c.key)).toEqual([`MG${"c".repeat(32)}`, `MG${"c".repeat(32)}`]);
+    expect(calls.map((c) => c.key)).toEqual([SENDER]);
+  });
+
+  it("a sender with no known number is refused, never checked or noted under a guess", async () => {
+    const sender = { messagingServiceSid: MG, senderE164: null };
+    expect(await isSmsDestinationBlocked(recordingAdmin, { studioId: STUDIO, to: CA_TO, sender })).toBe(true);
+    await noteSmsSendDestination(recordingAdmin, { messageId: "00000000-0000-4000-8000-0000000000bc", to: CA_TO, sender });
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ["no from-number", { TWILIO_FROM_NUMBER: "" }],
+    ["an unparseable from-number", { TWILIO_FROM_NUMBER: "not-a-number" }],
+    ["a Messaging Service", { TWILIO_MESSAGING_SERVICE_SID: MG, TWILIO_FROM_NUMBER: "" }],
+  ])("with %s on the platform and no approved sender, nothing is claimed or sent", async (_l, env) => {
+    Object.assign(process.env, env);
+    expect(await send24hReminderSmsToClient(reminder(CA_TO))).toMatchObject({ ok: false, skipped: true });
+    expect(afterSenderReads()).toEqual([]);
+    expect(providerCalls).toEqual([]);
+  });
+
+  it("a waitlist invitation with no approved sender is settled skipped", async () => {
+    delete process.env.TWILIO_FROM_NUMBER;
+    process.env.TWILIO_MESSAGING_SERVICE_SID = MG;
+    const settles: Array<Record<string, unknown>> = [];
+    const base = fakeAdmin();
+    const admin = {
+      rpc(fn: string, args: Record<string, unknown>) {
+        if (fn === "claim_waitlist_invitation_sms") {
+          return Promise.resolve({
+            data: [{ result: "claimed", message_id: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d12", phone: CA_TO, sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null, mobile_verified_at: "2026-09-01T00:05:00Z", expires_at: "2026-12-21T17:00:00.000Z" }],
+            error: null,
+          });
+        }
+        if (fn === "settle_sms_message") settles.push(args);
+        return base.rpc(fn, args);
+      },
+    } as unknown as SupabaseClient;
+    const out = await sendWaitlistInvitationSms({
+      admin,
+      studio: { id: STUDIO, name: "Test Studio", timezone: "America/Toronto" },
+      invitationId: "inv-mg",
+      invitationUrl: "https://hone.care/invitation/x",
+      phoneSuppression: async () => ({ ok: true, suppressed: false }),
+    });
+    expect(out).toMatchObject({ state: "skipped" });
+    expect(settles).toEqual([expect.objectContaining({ p_outcome: "skipped" })]);
+    expect(providerCalls).toEqual([]);
+  });
+
+  it("a sender change: blocks stay with the number that was blocked, and come back if the studio returns to it", async () => {
+    await blockUsDestination();
+    process.env.TWILIO_FROM_NUMBER = OTHER_US_SENDER;
+    expect((await send2hReminderSmsToClient(reminder(US_TO))).ok).toBe(true);
+    expect(providerFroms).toEqual([OTHER_US_SENDER]);
+    process.env.TWILIO_FROM_NUMBER = SENDER;
+    expect(await send2hReminderSmsToClient({ ...reminder(US_TO), appointmentId: "appt-3" })).toEqual({ ok: false, skipped: true, reason: "destination_blocked" });
+    expect(providerCalls).toEqual([US_TO]);
+  });
+
+  it("cross-studio isolation: one studio's block never stops another studio's text", async () => {
+    await blockUsDestination();
+    const OTHER_STUDIO = "5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+    const other = await send2hReminderSmsToClient({ ...reminder(US_TO), studio: { ...studio, id: OTHER_STUDIO } });
+    expect(other.ok).toBe(true);
+    expect(providerCalls).toEqual([US_TO]);
+  });
+});
+
+describe("the Canadian shared-number studios keep texting (synthetic copies of their configuration)", () => {
+  const SHARED_CA = "+16045550100";
+  const confirm = (s: typeof studio, phone: string) =>
+    sendBookingConfirmationSmsToClient({
+      admin: fakeAdmin(),
+      appointmentId: "appt-c",
+      startsAt: new Date("2026-12-21T17:00:00.000Z"),
+      timezone: "America/Vancouver",
+      studio: s,
+      client: { phone, sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null },
+      intakeUrl: null,
+      manageUrl: null,
+    });
+  beforeEach(() => {
+    process.env.TWILIO_FROM_NUMBER = SHARED_CA;
+    delete process.env.TWILIO_MESSAGING_SERVICE_SID;
+  });
+
+  it("the texting studio (confirmation and 24h on, 2h off): Canadian clients are texted from the shared number", async () => {
+    const texting = { ...studio, send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: false };
+    expect((await confirm(texting, CA_TO)).ok).toBe(true);
+    expect((await send24hReminderSmsToClient({ ...reminder(CA_TO), studio: texting })).ok).toBe(true);
+    expect(await send2hReminderSmsToClient({ ...reminder(CA_TO), studio: texting })).toMatchObject({ ok: false, skipped: true });
+    expect(providerCalls).toEqual([CA_TO, CA_TO]);
+    expect(providerFroms).toEqual([SHARED_CA, SHARED_CA]);
+  });
+
+  it("the texting studio: a US client is refused before any claim, never texted from the shared number", async () => {
+    const texting = { ...studio, send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: false };
+    expect(await confirm(texting, US_TO)).toEqual({ ok: false, skipped: true, reason: "destination_blocked" });
+    expect(afterSenderReads()).toEqual([]);
+    expect(providerCalls).toEqual([]);
+  });
+
+  it("the studio with every switch off sends nothing", async () => {
+    const off = { ...studio, send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false };
+    expect(await confirm(off, CA_TO)).toMatchObject({ ok: false, skipped: true });
+    expect(await send24hReminderSmsToClient({ ...reminder(CA_TO), studio: off })).toMatchObject({ ok: false, skipped: true });
+    expect(await send2hReminderSmsToClient({ ...reminder(CA_TO), studio: off })).toMatchObject({ ok: false, skipped: true });
+    expect(providerCalls).toEqual([]);
   });
 });

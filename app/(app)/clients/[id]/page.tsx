@@ -123,6 +123,8 @@ import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { clientDisplayName } from "@/lib/clients/identity";
+import { loadClientTextConsentState } from "@/lib/sms/client-consent-state";
+import { TextConsentRequestCard } from "./TextConsentRequestCard";
 import { getOverviewVisitAppointments } from "@/lib/clients/profile-appointments";
 import { pickLastVisit, pickNextAppointment } from "@/lib/clients/profile-visits";
 import { VisitSummary } from "./_profile/VisitSummary";
@@ -145,6 +147,9 @@ import { NeedsAttention } from "./_profile/NeedsAttention";
 import { buttonClasses } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
 import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
+import { readClientDeliveryNotice, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
+import { loadStudioNoticeSender } from "@/lib/sms/notice-sender";
+import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 function parseStudioToday(yyyymmdd: string): { month: number; day: number } {
   const parts = yyyymmdd.split("-");
@@ -232,6 +237,10 @@ export default async function ClientCheatSheetPage({
   const today = todayInTz(studio.timezone);
 
   const isOverview = activeTab === "overview";
+  const deliveryNoticeRead =
+    isOverview && isOwner
+      ? readClientDeliveryNotice({ studioId: studio.id, clientId: client.id, isOwner })
+      : Promise.resolve({ sms: null, emailFailing: false });
   const needsIntake = isOverview || activeTab === "health" || activeTab === "messages";
   const isMessages = activeTab === "messages";
   const needsPortalMessages = isMessages;
@@ -274,6 +283,9 @@ export default async function ClientCheatSheetPage({
     billingView,
     receipts,
     photosData,
+    textConsent,
+    deliveryNotice,
+    noticeSender,
   ] = await Promise.all([
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
@@ -347,6 +359,9 @@ export default async function ClientCheatSheetPage({
         })
       : Promise.resolve(null),
     loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone, photoSession: sp.photo_session }),
+    activeTab === "messages" ? loadClientTextConsentState(studio, client) : Promise.resolve({ state: null }),
+    deliveryNoticeRead,
+    isOverview && isOwner ? loadStudioNoticeSender(studio.id) : Promise.resolve(null),
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -867,6 +882,10 @@ export default async function ClientCheatSheetPage({
       <div data-testid="profile-tab-content" className="mt-[17px] flex min-w-0 flex-col gap-5 md:mt-[23px]">
 
       {activeTab === "overview" && (
+        <SmsDeliveryNotice failure={deliveryNotice.sms ?? usNumberSmsNotice({ studio, client, isOwner, sender: noticeSender })} emailFailing={deliveryNotice.emailFailing} />
+      )}
+
+      {activeTab === "overview" && (
         <div data-testid="profile-overview-grid" className="grid gap-[15px] lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:items-start lg:gap-[22px]">
           <div data-testid="profile-memory-row" className="grid gap-2.5 md:grid-cols-2 md:gap-3.5 lg:col-span-2">
             {pinnedNotesCard}
@@ -975,6 +994,13 @@ export default async function ClientCheatSheetPage({
           email={client.email}
           phone={client.phone}
           intakeStatus={intake ? intake.status : "none"}
+          textConsentCard={
+            <TextConsentRequestCard
+              clientId={client.id}
+              state={textConsent.state}
+              clientHasEmail={!!client.email && client.email.length > 0}
+            />
+          }
           portalAccess={{
             clientId: client.id,
             portalLoginUrl,

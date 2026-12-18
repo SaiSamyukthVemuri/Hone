@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SendSmsResult } from "./twilio";
 
+
 export type SmsPurpose =
   | "appointment_confirmation"
   | "appointment_reminder_24h"
@@ -22,7 +23,11 @@ export const SMS_SKIP_REASONS = [
   "non_production_deployment",
   "provider_not_configured",
   "suppression_check_failed",
+  "no_approved_sender",
+  "sender_read_failed",
+  "studio_not_allowlisted",
   "destination_blocked",
+  "sender_unverifiable",
   "quiet_hours",
 ] as const;
 export const SMS_QUIET_HOURS_DEFERRED = "sms_quiet_hours_deferred";
@@ -119,6 +124,7 @@ export function settleOutcomeForSend(result: SendSmsResult): SmsSettleOutcome {
       return { outcome: "unknown", providerErrorCode: result.providerErrorCode ?? null };
   }
 }
+
 
 function logLedger(event: string, fields: Record<string, unknown>): void {
   console.error(JSON.stringify({ event, ...fields, timestamp: new Date().toISOString() }));
