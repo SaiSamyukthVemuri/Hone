@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { campaignStatusForSender, senderApproval, senderTexting, type SenderApproval, type SenderTexting } from "./sender-status";
 import { resolveStudioSmsSender } from "./studio-sender";
 import { readStudioSmsPauseState } from "./studio-pause";
+import { outboundSmsFence } from "./twilio";
 
 export type OwnSenderReading = { approval: SenderApproval; texting: SenderTexting };
 
@@ -17,6 +18,6 @@ export async function readOwnSenderReading(admin: SupabaseClient, studioId: stri
   ]);
   return {
     approval: senderApproval(resolution, phoneNumber, campaignStatusForSender(state, phoneNumber), pause === "paused"),
-    texting: senderTexting(resolution, pause === "paused"),
+    texting: senderTexting(resolution, pause === "paused", outboundSmsFence().allowed),
   };
 }
