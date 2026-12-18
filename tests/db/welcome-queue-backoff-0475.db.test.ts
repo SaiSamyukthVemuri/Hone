@@ -64,6 +64,18 @@ describe("0475: the welcome queue cannot be blocked", () => {
     });
   });
 
+  it("a held uncertain send does not end the drain: the same untargeted claim moves on to the next owed row", async () => {
+    await isolated(async (q) => {
+      const held = await owed(q, "held-send", { age: "2 hours" });
+      await q("update public.studio_welcome_emails set payload = jsonb_build_object('to', $2::text), first_send_at = now() - interval '1 hour' where studio_id = $1",
+        [held, "former-owner-" + held + "@example.invalid"]);
+      const next = await owed(q, "next-owed", { age: "1 hour" });
+      expect((await claim(q))?.studio).toBe(next);
+      const row = await q("select status from public.studio_welcome_emails where studio_id = $1", [held]);
+      expect(row.rows[0].status).toBe("unconfirmed");
+    });
+  });
+
   it("5 poisoned old rows and 1 fresh row: the fresh row is claimed within one webhook drain (3 claims)", async () => {
     await isolated(async (q) => {
       for (let i = 0; i < 5; i++) await owed(q, `poisoned-${i}`, { status: "sending", attempts: 3 + i, age: "5 days", leaseLapsed: true });
