@@ -240,6 +240,17 @@ describe("texts sent without a delivery record are signalled", () => {
       vi.unstubAllEnvs();
     }
   });
+  it("a text the provider refused is not counted as sent without a record", async () => {
+    vi.stubEnv("HONE_SILENT_FAILURE_SIGNALS", "1");
+    h.state.beginFails = true;
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ code: 21211, message: "invalid" }), { status: 400 })));
+    try {
+      await runTimed();
+      expect(h.state.alerts.map((a) => a.event)).not.toContain("sms_sent_without_delivery_record");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("off by default", async () => {
     h.state.beginDelay = () => "hang";
     await runTimed();
