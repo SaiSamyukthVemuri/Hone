@@ -109,6 +109,8 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { SessionPhotos } from "./SessionPhotos";
 import { signedSessionPhotos } from "./session-photos";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { chartEditedAfterCompletion } from "@/lib/sessions/chart-completion";
+import { ChartCompletionControl } from "./ChartCompletionControl";
 
 export default async function SessionDetailPage({
   params,
@@ -214,6 +216,7 @@ export default async function SessionDetailPage({
     lastTreatment,
     copyDescriptorResult,
     checkoutSaleTax,
+    chartEdited,
   ] = await Promise.all([
     timed("session-chart.photos", () =>
       signedSessionPhotos({ studioId: studio.id, clientId: id, sessionId: session.id }),
@@ -278,6 +281,9 @@ export default async function SessionDetailPage({
     isOwner
       ? timed("session-chart.sale-tax", () => getAppointmentSaleTax(studio.id, linkedAppointmentId))
       : Promise.resolve(null),
+    timed("session-chart.chart-edited", () =>
+      chartEditedAfterCompletion(session.id, session.chart_completed_at ?? null),
+    ),
   ]);
 
   const sessionEntryIds = new Set([
@@ -852,6 +858,15 @@ export default async function SessionDetailPage({
             )
           )}
         </div>
+
+        <ChartCompletionControl
+          sessionId={session.id}
+          clientId={id}
+          timezone={studio.timezone}
+          completedAt={session.chart_completed_at ?? null}
+          editedAfterCompletion={chartEdited}
+          tracked={session.chart_completion_tracked === true}
+        />
 
         <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 sm:flex-row sm:items-center dark:border-neutral-800">
           {isFinalized ? (

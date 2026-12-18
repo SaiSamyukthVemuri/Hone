@@ -381,6 +381,7 @@ describe("0168 — preserved protections and privileges", () => {
       "treatment_images_clear_stage_without_session",
       "treatment_images_enforce_integrity",
       "treatment_images_guard_finalized",
+      "treatment_images_note_chart_edit",
       "treatment_images_set_updated_at",
     ]);
   });

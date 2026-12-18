@@ -4,7 +4,9 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.add_electrolysis_pass/26": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
   "public.add_client_clinical_note/7": { cls: "gated", reason: "Invoker wrapper: needs the caller's own ACTIVE practitioner row in the client's studio (42501 otherwise), and the insert is then decided by the table's own row-level security; refuses a receptionist." },
   "public.client_note_draft_retention/0": { cls: "pure", reason: "Pure function returning a constant interval; no table access and nothing about any studio." },
+  "public.complete_session_chart/1": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
   "public.discard_client_note_draft/5": { cls: "gated", reason: "Gated on an active practitioner row of the studio the data belongs to, before any data access; refuses a receptionist. Returns true (nothing to keep) or false and never reads or returns any text." },
+  "public.reopen_session_chart/2": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
   "public.save_client_note_draft/8": { cls: "gated", reason: "Gated on an active practitioner row of the studio the data belongs to, before any data access; refuses a receptionist. Answers the closed status refused with no text." },
   "public.upsert_client_budget_context/4": { cls: "gated", reason: "Invoker wrapper: needs the caller's own ACTIVE practitioner row in the client's studio (42501 otherwise), and the upsert is then decided by the table's own row-level security; refuses a receptionist." },
   "public.appointment_transition_allowed/2": { cls: "pure", anon: true, reason: "Pure function of its arguments with no table access; returns nothing about any studio." },
@@ -138,6 +140,7 @@ export const PINS: Record<string, string> = {
   "public.client_id_photo_can_read/2": "false",
   "public.client_id_photo_enabled/1": "false",
   "public.client_id_photo_wording_current/1": "empty",
+  "public.complete_session_chart/1": "error:23514|Session not found or not writable by this practitioner.",
   "public.count_competing_waitlist_invitations/4": "error:42501|not allowed",
   "public.create_block_with_entry/26": "error:23514|Session not found or not writable by this practitioner.",
   "public.create_block_with_initial_setup/30": "error:23514|Settings must be sent as a list of groups.",
@@ -155,6 +158,7 @@ export const PINS: Record<string, string> = {
   "public.get_payment_audit_for_appointment/2": "error:42501|not authorized",
   "public.get_refunds_for_appointment/2": "error:42501|not authorized",
   "public.get_studio_machine_choices/0": "empty",
+  "public.reopen_session_chart/2": "error:23514|Session not found or not writable by this practitioner.",
   "public.set_studio_machine_model/3": "error:42501|Not available.",
   "public.set_studio_machine_default/2": "error:42501|Not available.",
   "public.get_studio_payment_settings_display/2": "error:42501|not authorized",
@@ -281,6 +285,7 @@ export const GLOBAL_REFERENCE: Record<string, string> = {
 
 // Tables with no row on a fresh stack: their zero-read, update and delete checks are vacuous. Kept as small as possible; each needs a reason. Separate from INSERT_UNPROVEN.
 export const NO_ROW: Record<string, string> = {
+  session_chart_events: "No row on a fresh stack (a row is written only when a practitioner finishes or reopens a chart, or edits a finished one); closure is shown from the catalog (row-level security on, studio-member SELECT policy, no write grant to any client role). Studio-scoped reads and refused changes are proven with real rows in tests/db/chart-completion-0558.db.test.ts.",
   studio_tax_settings: "No row on a fresh stack (no studio has tax settings until its owner saves them); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Owner-only reads are proven with real rows in tests/db/studio-taxes.db.test.ts.",
   sale_tax_lines: "No row on a fresh stack (only a taxed visit bill or settlement writes one); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to any client role). Owner-only reads and refused direct writes are proven with real rows in tests/db/sale-tax-0446.db.test.ts.",
   studio_taxes: "No row on a fresh stack (no studio has a named tax until its owner creates one, and Hone seeds none); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to authenticated). Owner-only reads and refused direct writes are proven with real rows in tests/db/studio-taxes-0442.db.test.ts.",
