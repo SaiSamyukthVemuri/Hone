@@ -127,6 +127,12 @@ function creationActor(
   return staffActor(event.actor_type, event.actor_practitioner_id, event.actor_receptionist_id, input);
 }
 
+// Constraint: before 0171 a client reschedule's cancellation had reason 'rescheduled' and no source.
+function isRescheduleCancellation(event: AttributionAuditEvent): boolean {
+  if (event.action !== "cancelled" || event.reason !== "rescheduled") return false;
+  return event.source === RESCHEDULE_SOURCE || (event.source === null && event.actor_type === "client");
+}
+
 function byTime(a: { at: string }, b: { at: string }) {
   return Date.parse(a.at) - Date.parse(b.at);
 }
@@ -156,7 +162,7 @@ export function attributeAppointment(appointmentId: string, input: AttributionIn
     const events: AttributionAuditEvent[] = eventsFor.get(currentId) ?? [];
     for (const event of events) {
       if (NOT_APPOINTMENT_CHANGES.has(event.action)) continue;
-      const rescheduled = event.action === "cancelled" && event.reason === "rescheduled" && event.source === RESCHEDULE_SOURCE;
+      const rescheduled = isRescheduleCancellation(event);
       if (rescheduled && hop > 0) continue;
       const verb = rescheduled ? "Rescheduled" : CHANGE_VERBS[event.action] ?? "Updated";
       changes.push({ verb, actor: eventActor(event, input), at: event.created_at });
