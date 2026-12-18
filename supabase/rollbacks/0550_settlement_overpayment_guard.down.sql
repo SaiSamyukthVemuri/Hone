@@ -5,7 +5,7 @@ set local lock_timeout = '5s';
 do $$
 begin
   if (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.record_appointment_settlement(uuid,uuid,text,integer,text,boolean)')) is distinct from '2b8e02abbf4f67365c0ed6459772869a'
-     or (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.supersede_appointment_settlement(uuid,uuid,text,integer,text,text,boolean)')) is distinct from 'dd46b92874355a151b8d8ef60ecd3d56' then
+     or (select md5(p.prosrc) from pg_proc p where p.oid = to_regprocedure('public.supersede_appointment_settlement(uuid,uuid,text,integer,text,text,boolean)')) is distinct from 'f9aada537e587ddfd4d300ab921c5d65' then
     raise exception '0550 rollback: a settlement command is not the body this file was written against; re-derive it' using errcode = 'check_violation';
   end if;
 end;
