@@ -134,7 +134,7 @@ describe("owner allowed", () => {
     ["not_authorized", /only the studio owner/i],
     ["invalid_service", /no longer available/i],
     ["invalid_practitioner", /no longer active/i],
-    ["owner_required", /^Include at least one owner: online bookings may be assigned to an owner\.$/],
+    ["owner_required", /^Keep every owner: online bookings may be assigned to an owner\.$/],
     ["empty_selection", /at least one practitioner/i],
     ["something_new", /nothing was changed/i],
   ])("a %s refusal from the command is shown as fixed copy", async (code, copy) => {

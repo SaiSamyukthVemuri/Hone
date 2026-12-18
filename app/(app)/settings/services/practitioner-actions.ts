@@ -14,7 +14,7 @@ const RELOAD = "Reload the page and try again.";
 const NOT_SAVED = "Could not save who offers this service, so nothing was changed. Try again.";
 const SERVICE_GONE = "This service is no longer available. Reload the page and try again.";
 const PRACTITIONER_GONE = "One of those practitioners is no longer active in your studio. Reload the page and try again.";
-const OWNER_REQUIRED = "Include at least one owner: online bookings may be assigned to an owner.";
+const OWNER_REQUIRED = "Keep every owner: online bookings may be assigned to an owner.";
 const EMPTY = "Choose at least one practitioner for this service.";
 
 function refusalCopy(code: unknown): string {
