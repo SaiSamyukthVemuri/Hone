@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0561_care_shortcuts.sql",
-    "sha256": "5c99133a66a411a754f1c25ad25edfe8970764a2d6656757e539a490d6539cb4"
+    "sha256": "484cbcade72f7d437f9301882001f7433f5dd2c254a54d15dc0f3c19fa0db4ae"
   },
   "public": {
     "tables": [

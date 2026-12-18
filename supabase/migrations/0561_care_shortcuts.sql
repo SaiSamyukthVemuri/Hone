@@ -24,7 +24,8 @@
 --
 -- Scope: every relation is same-studio by composite foreign key. Members of the studio read through RLS; no API role
 -- can insert, update or delete. Owner commands require public.is_studio_owner; the record command requires an active
--- practitioner of the session's studio (assert_session_writable, session_actor_practitioner). Grants per CLAUDE.md §5:
+-- practitioner of the session's studio (assert_session_writable, session_actor_practitioner) on a live session that is
+-- not deleted and not a legacy finalized or void record. Grants per CLAUDE.md §5:
 -- every command is authenticated-only.
 begin;
 set local lock_timeout = '5s';
@@ -364,6 +365,12 @@ begin
   end if;
   v_studio := public.assert_session_writable(p_session_id, p_client_id);
   v_actor := public.session_actor_practitioner(v_studio);
+  if not exists (
+    select 1 from public.sessions s
+     where s.id = p_session_id and s.deleted_at is null and s.record_status not in ('finalized', 'void')
+  ) then
+    raise exception 'Session not found or not writable by this practitioner.' using errcode = 'check_violation';
+  end if;
 
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('hone.session_care_actions:' || p_session_id::text, 0));
   if exists (
