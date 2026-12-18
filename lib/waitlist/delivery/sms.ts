@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistInvitationSms } from "@/lib/sms/templates";
 import { normalizePhoneForSms, sendSmsSafely, type SendSmsResult } from "@/lib/sms/twilio";
+import { STUDIO_NOT_ALLOWLISTED, studioMaySendSms } from "@/lib/sms/studio-allowlist";
 import { noteProviderOptOut } from "@/lib/sms/consent-ledger-store";
 import {
   claimWaitlistInvitationSms,
@@ -67,6 +68,7 @@ export async function sendWaitlistInvitationSms(args: {
   }
 
   const skip =
+    (studioMaySendSms(args.studio.id) ? null : STUDIO_NOT_ALLOWLISTED) ??
     eligibilitySkip(claim.target) ??
     (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null);
   if (skip) {

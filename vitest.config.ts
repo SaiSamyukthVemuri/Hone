@@ -42,6 +42,8 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     exclude: ["node_modules/**", ".next/**", "tests/db/**"],
     pool: "forks",
+    // HON-93: opens the fail-closed SMS studio allowlist for every suite except its own (see the file).
+    setupFiles: ["./tests/setup/sms-studio-allowlist-open.ts"],
     // Each forked worker reuses the V8 bytecode earlier workers compiled for the
     // same dependency files (Node's compile cache), instead of compiling vitest,
     // react-dom, next, @sentry/nextjs and the rest again for every test file.

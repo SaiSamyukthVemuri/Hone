@@ -29,6 +29,7 @@ import {
   passesConsentGate,
   type ConsentGateInput,
 } from "./consent-gate";
+import { STUDIO_NOT_ALLOWLISTED } from "./studio-allowlist";
 import { currentSmsSender } from "./consent-ledger";
 import { checkAppointmentSmsPermission, noteProviderOptOut } from "./consent-ledger-store";
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
@@ -46,6 +47,21 @@ async function phoneWideStopSkip(
 }
 
 
+
+// Constraint: the alarm never changes the refusal; a failure in it is swallowed.
+async function alarmIfAllowlistRefused(studio: ConsentGateInput["studio"], smsType: SmsType, reason: string): Promise<void> {
+  if (reason !== STUDIO_NOT_ALLOWLISTED) return;
+  const textingEnabled =
+    smsType === "confirmation"
+      ? studio.send_confirmation_sms === true
+      : smsType === "reminder_24h"
+        ? studio.send_24h_sms_reminders === true
+        : studio.send_2h_sms_reminders === true;
+  try {
+    const { alarmActiveStudioNotAllowlisted } = await import("./allowlist-alarm");
+    await alarmActiveStudioNotAllowlisted({ studioId: studio.id, textingEnabled });
+  } catch {}
+}
 
 export type SmsSendResult =
   | { ok: true; messageSid: string }
@@ -372,6 +388,7 @@ async function sendReminder(
     smsType,
   });
   if (!gate.ok) {
+    await alarmIfAllowlistRefused(args.studio, smsType, gate.reason);
     return { ok: false, skipped: true, reason: gate.reason };
   }
 
@@ -621,6 +638,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     smsType: args.smsType,
   });
   if (!gate.ok) {
+    await alarmIfAllowlistRefused(args.studio, args.smsType, gate.reason);
     return { ok: false, skipped: true, reason: gate.reason };
   }
 

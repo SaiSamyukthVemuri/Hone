@@ -1,5 +1,6 @@
 import "server-only";
 import { fenceProviderMutations } from "./provider/fenced";
+import { STUDIO_NOT_ALLOWLISTED, studioMaySendSms } from "./studio-allowlist";
 import { normalizePhoneForSms } from "./twilio";
 import {
   SEARCH_LIMITS,
@@ -7,6 +8,8 @@ import {
   type ProviderErrorCode,
   type SmsProvisioningProvider,
 } from "./provider/types";
+
+
 
 export type ClaimResult =
   | "claimed"
@@ -85,6 +88,7 @@ export interface ProvisioningStore {
   }): Promise<boolean>;
 }
 
+
 export const AUTHORIZATION_REFUSALS = [
   "not_a_member",
   "not_owner",
@@ -94,6 +98,7 @@ export const AUTHORIZATION_REFUSALS = [
 export function isAuthorizationRefusal(result: ClaimResult): boolean {
   return (AUTHORIZATION_REFUSALS as readonly string[]).includes(result);
 }
+
 
 export type SearchOutcome =
   | { ok: true; candidates: AvailableNumberCandidate[] }
@@ -128,6 +133,7 @@ export async function searchAvailableSenderNumbers(input: {
   return { ok: true, candidates: result.candidates.slice(0, limit) };
 }
 
+
 export type ProvisionOutcome =
   | {
       ok: true;
@@ -140,7 +146,7 @@ export type ProvisionOutcome =
   | {
       ok: false;
       result: "refused";
-      reason: ClaimResult;
+      reason: ClaimResult | typeof STUDIO_NOT_ALLOWLISTED;
     }
   | {
       ok: false;
@@ -186,6 +192,10 @@ export async function provisionStudioSmsSender(
 
   if (!chosenNumber) {
     return { ok: false, result: "refused", reason: "invalid_input" };
+  }
+
+  if (!studioMaySendSms(input.studioId)) {
+    return { ok: false, result: "refused", reason: STUDIO_NOT_ALLOWLISTED };
   }
 
   const claim = await input.store.claim({
