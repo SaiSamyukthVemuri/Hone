@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
+import { Client } from "pg";
+import { adminQuery, asRole, asUser, closePool, resolveLocalDbUrl, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 
 let s: SeededStudio;
 let sessionId: string;
@@ -156,6 +157,52 @@ describe("0558: an edit after completion keeps the chart complete and is recorde
       "completed",
       "edited_after_completion",
     ]);
+  });
+
+  it("an edit whose transaction began before the completion is still marked against that completion", async () => {
+    const a = new Client({ connectionString: resolveLocalDbUrl() });
+    await a.connect();
+    try {
+      await a.query("begin");
+      await a.query("select now()");
+      await new Promise((r) => setTimeout(r, 50));
+      await complete(s.userId);
+      await a.query(`update public.sessions set session_notes = 'late edit' where id = $1`, [sessionId]);
+      await a.query("commit");
+    } finally {
+      await a.end();
+    }
+    const r = await adminQuery(
+      `select count(*)::int n from public.session_chart_events e join public.sessions s on s.id = e.session_id
+        where e.session_id = $1 and e.kind = 'edited_after_completion'
+          and e.completion_at = s.chart_completed_at and e.created_at >= s.chart_completed_at`,
+      [sessionId],
+    );
+    expect(r.rows[0].n).toBe(1);
+  });
+
+  it("two concurrent edits of different areas of one completed chart write one mark", async () => {
+    const second = randomUUID();
+    await adminQuery(`insert into public.session_blocks (id, studio_id, session_id) values ($1,$2,$3)`, [second, s.studioId, sessionId]);
+    await complete(s.userId);
+    const a = new Client({ connectionString: resolveLocalDbUrl() });
+    const b = new Client({ connectionString: resolveLocalDbUrl() });
+    await a.connect();
+    await b.connect();
+    try {
+      await a.query("begin");
+      await b.query("begin");
+      await a.query(`update public.session_blocks set updated_at = now() where id = $1`, [blockId]);
+      const bEdit = b.query(`update public.session_blocks set updated_at = now() where id = $1`, [second]);
+      await new Promise((r) => setTimeout(r, 300));
+      await a.query("commit");
+      await bEdit;
+      await b.query("commit");
+    } finally {
+      await a.end();
+      await b.end();
+    }
+    expect((await events()).map((e) => e.kind)).toEqual(["completed", "edited_after_completion"]);
   });
 
   it("a price or appointment link change is not a clinical edit", async () => {

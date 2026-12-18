@@ -79,6 +79,18 @@ describe("0558 chart completion state", () => {
     }
   });
 
+  it("ties every event to the completion it belongs to, uses the wall clock, and marks an edit once per completion atomically", () => {
+    expect(sql).toContain("completion_at timestamptz not null,");
+    expect(sql).toMatch(/create unique index session_chart_events_one_edit_per_completion\s+on public\.session_chart_events \(session_id, completion_at\)\s+where kind = 'edited_after_completion';/);
+    const note = body("note_chart_edited_after_completion");
+    expect(note).toMatch(/on conflict \(session_id, completion_at\) where kind = 'edited_after_completion' do nothing/);
+    expect(note).not.toMatch(/\bnow\(\)/);
+    expect(note).toContain("clock_timestamp()");
+    const done = body("complete_session_chart");
+    expect(done).toContain("v_now timestamptz := clock_timestamp();");
+    expect(done).not.toMatch(/\bnow\(\)/);
+  });
+
   it("the rollback refuses while any chart is complete or any event exists, and removes only what 0558 added", () => {
     expect(down).toMatch(/raise exception '0558 rollback refused/);
     expect(down).toContain("drop table public.session_chart_events;");
