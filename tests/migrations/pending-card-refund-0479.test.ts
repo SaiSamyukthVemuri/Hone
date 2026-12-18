@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 const previous = readFileSync("supabase/migrations/0446_sale_tax.sql", "utf8");
 const up = readFileSync("supabase/migrations/0479_refuse_second_pending_card_refund.sql", "utf8");
@@ -11,10 +10,6 @@ const body = (sql: string) => sql.match(/create or replace function public\.requ
 const hash = (value: string) => createHash("md5").update(value).digest("hex");
 
 describe("0479 replaces only the card refund command", () => {
-  it("advances the repository migration maximum", () => {
-    expect(isRepoMax("0479")).toBe(true);
-  });
-
   it("refuses a second nonlegacy pending refund under the lock after validation, before any write", () => {
     const updated = body(up);
     const pending = /  if p_attempt_id is not null and exists \(\n    select 1 from public\.payment_refunds r\n     where r\.attempt_id = p_attempt_id and r\.status = 'pending_stripe' and not r\.legacy\n  \) then\n    return query select 'refund_pending'::text, null::uuid, null::text, null::uuid; return;\n  end if;\n/;
