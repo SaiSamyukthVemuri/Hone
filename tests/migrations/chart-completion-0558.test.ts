@@ -1,0 +1,89 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { isRepoMax } from "./helpers/migration-state";
+
+const sql = readFileSync(join(process.cwd(), "supabase/migrations/0558_chart_completion_state.sql"), "utf8");
+const down = readFileSync(join(process.cwd(), "supabase/rollbacks/0558_chart_completion_state.down.sql"), "utf8");
+const body = (name: string) => {
+  const m = sql.match(new RegExp(`create or replace function public\\.${name}\\([\\s\\S]*?\\n\\$\\$;`));
+  expect(m, name).not.toBeNull();
+  return m![0];
+};
+
+describe("0558 chart completion state", () => {
+  it("is the repository's newest migration", () => {
+    expect(isRepoMax("0558")).toBe(true);
+  });
+
+  it("opens its own transaction with a lock timeout and declares apply-first order", () => {
+    expect(sql.split("\n")[0]).toBe("-- ORDER: apply this BEFORE the application change ships");
+    expect(sql).toMatch(/^begin;$/m);
+    expect(sql).toMatch(/^set local lock_timeout = '5s';$/m);
+    expect(sql.trimEnd().endsWith("commit;")).toBe(true);
+    expect(down).toMatch(/^begin;$/m);
+    expect(down.trimEnd().endsWith("commit;")).toBe(true);
+  });
+
+  it("marks only new sessions as tracked: the column is added false, then defaults to true", () => {
+    const add = sql.indexOf("add column chart_completion_tracked boolean not null default false");
+    const flip = sql.indexOf("alter column chart_completion_tracked set default true");
+    expect(add).toBeGreaterThan(0);
+    expect(flip).toBeGreaterThan(add);
+    expect(sql).not.toMatch(/update public\.sessions\s+set chart_completion_tracked/);
+  });
+
+  it("grants: the two commands are authenticated-only; trigger functions are callable by no one", () => {
+    for (const sig of ["complete_session_chart(uuid)", "reopen_session_chart(uuid, text)"]) {
+      for (const role of ["public", "anon", "service_role", "authenticated"]) {
+        expect(sql).toContain(`revoke execute on function public.${sig} from ${role};`);
+      }
+      expect(sql).toContain(`grant execute on function public.${sig} to authenticated;`);
+    }
+    for (const sig of ["note_chart_edited_after_completion()", "refuse_session_chart_event_change()"]) {
+      for (const role of ["public", "anon", "service_role", "authenticated"]) {
+        expect(sql).toContain(`revoke execute on function public.${sig} from ${role};`);
+      }
+      expect(sql).not.toContain(`grant execute on function public.${sig}`);
+    }
+    expect(sql).toContain("revoke insert, update, delete, truncate on table public.session_chart_events from anon, authenticated, service_role;");
+    expect(sql).toContain("alter table public.session_chart_events enable row level security;");
+  });
+
+  it("chart completion never touches appointments, bills, settlements or payments", () => {
+    for (const name of ["complete_session_chart", "reopen_session_chart", "note_chart_edited_after_completion"]) {
+      const b = body(name);
+      for (const t of ["appointments", "visit_bills", "appointment_settlements", "payment_charge_attempts", "visit_payments"]) {
+        expect(b, `${name} must not read or write ${t}`).not.toMatch(new RegExp(`public\\.${t}\\b`));
+      }
+    }
+  });
+
+  it("both commands lock the session row and write exactly one audit event", () => {
+    for (const name of ["complete_session_chart", "reopen_session_chart"]) {
+      const b = body(name);
+      expect(b).toMatch(/for no key update/);
+      expect(b.match(/insert into public\.session_chart_events/g)).toHaveLength(1);
+      expect(b).toContain("public.assert_session_studio_for_actor(p_session_id)");
+      expect(b).toContain("public.session_actor_practitioner(");
+    }
+  });
+
+  it("an edit is noted on the session's clinical tables, and a session's own price and links are not clinical", () => {
+    for (const t of ["sessions", "session_blocks", "session_block_areas", "electrolysis_entries", "laser_entries", "treatment_images", "treatment_setup_readings"]) {
+      expect(sql).toMatch(new RegExp(`on public\\.${t}\\s[\\s\\S]{0,80}execute function public\\.note_chart_edited_after_completion\\(`));
+    }
+    const b = body("note_chart_edited_after_completion");
+    for (const col of ["chart_completed_at", "chart_completed_by", "chart_completion_tracked", "price_paid_cents", "appointment_id", "treatment_plan_id"]) {
+      expect(b).toContain(`'${col}'`);
+    }
+  });
+
+  it("the rollback refuses while any chart is complete or any event exists, and removes only what 0558 added", () => {
+    expect(down).toMatch(/raise exception '0558 rollback refused/);
+    expect(down).toContain("drop table public.session_chart_events;");
+    for (const col of ["chart_completed_at", "chart_completed_by", "chart_completion_tracked"]) {
+      expect(down).toContain(`drop column ${col}`);
+    }
+  });
+});
