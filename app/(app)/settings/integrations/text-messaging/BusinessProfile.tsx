@@ -1,10 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { refreshCustomerProfileAction, startCustomerProfileAction } from "./actions";
+import { hasVerificationDocument, subscribeToNothing, verificationPath } from "./verification-document";
 
 const TwilioComplianceEmbed = dynamic(
   () => import("@twilio/twilio-compliance-embed-react").then((m) => m.TwilioComplianceEmbed),
@@ -15,6 +16,7 @@ type Session = { sessionId: string; sessionToken: string };
 
 export function BusinessProfile({ statusLine, canSubmit }: { statusLine: string; canSubmit: boolean }) {
   const router = useRouter();
+  const direct = useSyncExternalStore(subscribeToNothing, hasVerificationDocument, () => true);
   const [session, setSession] = useState<Session | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -57,7 +59,9 @@ export function BusinessProfile({ statusLine, canSubmit }: { statusLine: string;
       </p>
       <p className="text-sm" role="status">{statusLine}</p>
       <div className="flex flex-wrap gap-2">
-        {canSubmit ? (
+        {canSubmit && !direct ? (
+          <a className="underline" href={verificationPath}>Open the secure verification page</a>
+        ) : canSubmit ? (
           <Button
             type="button"
             disabled={pending}
