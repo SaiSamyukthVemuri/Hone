@@ -210,6 +210,9 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "deleted_by", reason: "internal_state", note: "See deleted_at." },
       { column: "delete_reason", reason: "internal_state", note: "See deleted_at." },
       { column: "aftercare_and_risks_explained_by", reason: "pending_review", note: "Aftercare/risk disclosure attribution." },
+      { column: "chart_completed_at", reason: "pending_review", note: "Chart completion state (migration 0558). Not exported until its field review." },
+      { column: "chart_completed_by", reason: "pending_review", note: "Chart completion attribution (migration 0558)." },
+      { column: "chart_completion_tracked", reason: "internal_state", note: "False for sessions that existed before chart completion was tracked; workflow bookkeeping only." },
       { column: "record_status", reason: "retired_capability", note: "Signed/finalized clinical records were retired by migration 0159." },
       { column: "finalized_at", reason: "retired_capability", note: "Retired by 0159." },
       { column: "finalized_by", reason: "retired_capability", note: "Retired by 0159." },
@@ -1246,6 +1249,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     fieldReviewRequired: true,
     reason:
       "Migration 0244 routine clinical reading correction diffs and actor snapshots. PENDING field review, NOT EXPORTED: old/new values are clinical data; this registry entry grants no new export authority or retention policy. Retired signed-record ledgers and native setup captures remain separate.",
+  },
+  session_chart_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Migration 0558 chart completion history: completions, reopenings with the practitioner's reason, and edits after completion. PENDING field review, NOT EXPORTED: reopen reasons are free text written about a client's chart; this registry entry grants no new export authority or retention policy.",
   },
   imported_treatment_memories: {
     kind: "pending",
