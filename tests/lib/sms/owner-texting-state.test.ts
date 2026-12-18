@@ -78,6 +78,19 @@ describe("projectOwnerTextingState", () => {
     expect(seen.size).toBe(9);
   });
 
+  it.each(["provisioning", "error"] as const)("a sender in %s, with no number ready, is never told to submit a verification form", (status) => {
+    const out = projectOwnerTextingState(facts({ sender: { status, phoneNumber: null } }));
+    expect(out.state).toBe("setup_in_progress");
+    expect(out.instruction).not.toMatch(/submit|verification details/i);
+    expect(out.instruction).toMatch(/^[A-Z][^.]*\.$/);
+  });
+  it("a failed setup points at its recovery step or Hone support", () => {
+    expect(projectOwnerTextingState(facts({ sender: { status: "error", phoneNumber: null } })).instruction).toMatch(/Hone support/);
+  });
+  it("a held number whose verification is not filed is still told to submit it", () => {
+    expect(projectOwnerTextingState(facts()).instruction).toMatch(/submitting the verification details below/);
+  });
+
   it("rejected tells the owner to resubmit for the same number, never to buy another", () => {
     expect(projectOwnerTextingState(facts({ approval: "rejected" })).instruction).toMatch(/same number/);
   });
