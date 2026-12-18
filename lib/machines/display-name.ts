@@ -1,6 +1,5 @@
 import type { MachineProfile } from "./profile-contract";
 import { LEGACY_MACHINE_PROFILE_ID, UNSPECIFIED_XCELL_LABEL } from "./legacy-machine";
-import { STUDIO_MACHINE_MODELS } from "./studio-machine-settings";
 import { XCELL_PUR_PROFILE_ID } from "./xcell-pur";
 
 // Constraint: the name stored on an auto-registered xCell Pur unit; the unique index on it refuses a second one.
@@ -8,7 +7,14 @@ export const XCELL_ONE_CHOICE_LABEL = "Dectro xCell";
 
 type Named = Pick<MachineProfile, "profileId" | "manufacturer" | "model" | "variant">;
 
-const SETTINGS_NAMES: ReadonlyMap<string, string> = new Map(STUDIO_MACHINE_MODELS.map((m) => [m.modelId, m.name]));
+// Constraint: equal to the Settings names in studio-machine-settings.ts (pinned by model-names-match-settings.test.ts).
+// Not imported from there, so the client page does not reach the Settings module and keeps its extended browser run.
+const SETTINGS_NAMES: ReadonlyMap<string, string> = new Map([
+  [XCELL_PUR_PROFILE_ID, "Apilus XCell Pur"],
+  ["dectro-apilus:xcell-pro", "Apilus XCell Pro"],
+  ["dectro-apilus:senior-3g", "Apilus Senior 3G"],
+  ["dectro-apilus:junior-3g", "Apilus Junior 3G"],
+]);
 
 export function machineModelLabel(p: Named): string {
   const settingsName = SETTINGS_NAMES.get(p.profileId);
