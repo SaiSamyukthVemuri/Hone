@@ -55,6 +55,7 @@ export async function startOwnerTestVerification(a: {
   store: TestVerificationStore;
   provider: MobileVerificationProvider;
   studioMaySend: (studioId: string) => boolean | Promise<boolean>;
+  phoneSuppression: (e164: string) => Promise<{ ok: true; suppressed: boolean } | { ok: false }>;
   env: Env;
   studioId: string;
   ownerUserId: string;
@@ -63,6 +64,15 @@ export async function startOwnerTestVerification(a: {
   const e164 = normalizePhoneForSms(a.phone);
   if (!e164) return { ok: false, reason: "invalid_number" };
   if (!(await studioMay(a.studioMaySend, a.studioId))) return { ok: false, reason: "not_allowlisted" };
+  // Security: a phone that sent STOP gets no Verify code (Sam, 7 Dec); an unreadable STOP state fails closed.
+  let suppression: { ok: true; suppressed: boolean } | { ok: false };
+  try {
+    suppression = await a.phoneSuppression(e164);
+  } catch {
+    suppression = { ok: false };
+  }
+  if (!suppression.ok) return { ok: false, reason: "unavailable" };
+  if (suppression.suppressed) return { ok: false, reason: "send_failed" };
   const phone = testPhoneHash(a.env, e164);
   if (!phone) return { ok: false, reason: "unavailable" };
   const started = await a.store.start({ studioId: a.studioId, ownerUserId: a.ownerUserId, phoneHash: phone.hash, hashKeyId: phone.keyId });

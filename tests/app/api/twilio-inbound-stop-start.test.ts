@@ -84,23 +84,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           return b;
         }
         if (table === "new_client_waitlist_entries") {
-          const filters = new Map<string, unknown>();
-          let columns = "";
-          let after = "";
-          const b = {
-            select: (selected: string) => { columns = selected; return b; },
-            eq: (field: string, value: unknown) => { filters.set(field, value); return b; },
-            not: () => b,
-            order: () => b,
-            gt: (_field: string, value: string) => { after = value; return b; },
-            limit: (count: number) => {
-              const studio = filters.get("studio_id");
-              const phone = filters.get("phone");
-              h.waitlistDetailQueries.push({ studio, phone, columns });
-              const rows = h.waitlistRows.filter((row) => row.studio_id === studio && row.phone === phone && String(row.id) > after);
-              return Promise.resolve({ data: rows.slice(0, count), error: null });
-            },
-          };
+          // As in production: service_role holds no privilege on the table (0185), so a direct read is refused.
+          h.waitlistDetailQueries.push({ studio: null, phone: null, columns: "direct" });
+          const refused = Promise.resolve({ data: null, error: { code: "42501", message: "permission denied for table new_client_waitlist_entries" } });
+          const b: Record<string, unknown> = {};
+          for (const m of ["select", "eq", "not", "order", "gt"]) b[m] = () => b;
+          b.limit = () => refused;
+          b.then = (r: (v: unknown) => unknown) => refused.then(r);
           return b;
         }
         const b = table === "clients" ? { ...clientSource.query() } : page();
@@ -142,7 +132,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
         if (fn === "waitlist_start_reply_entries") {
           h.waitlistArgs.push(args);
-          return Promise.resolve(h.waitlistError ? { data: null, error: { code: "XX" } } : { data: h.waitlistRows, error: null });
+          return Promise.resolve(h.waitlistError ? { data: null, error: { code: "XX" } } : {
+            data: h.waitlistRows.map((row) => ({
+              studio_id: row.studio_id, phone: row.phone, sms_consent_at: row.sms_consent_at, sms_opted_out_at: row.sms_opted_out_at,
+              email_only: row.email_only === true, entry_id: row.id, sms_consent_text_version: row.sms_consent_text_version,
+            })),
+            error: null,
+          });
         }
         if (fn === "waitlist_sms_reconsent_entry") {
           const row = h.waitlistRows.find((r) => r.id === args.p_entry_id && r.studio_id === args.p_studio_id);
@@ -819,12 +815,7 @@ describe("START reply (Sam, 7 Dec 2026): it says exactly what the START turned b
   it("a legacy timestamp without wording does not qualify as consent", async () => {
     h.waitlistRows = [entry({ sms_consent_text_version: null })];
     expect(await reply()).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
-    expect(h.waitlistDetailQueries).not.toHaveLength(0);
-    for (const query of h.waitlistDetailQueries) {
-      expect(query).toEqual({
-        studio: "s1", phone: "(647) 555-1234", columns: "id, sms_consent_at, sms_opted_out_at, sms_consent_text_version",
-      });
-    }
+    expect(h.waitlistDetailQueries).toEqual([]);
   });
   it("when the waitlist text setting is off, START can restore appointments but not waitlist texts", async () => {
     h.waitlistRows = [entry()];
