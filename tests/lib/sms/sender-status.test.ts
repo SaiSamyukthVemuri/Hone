@@ -45,11 +45,11 @@ describe("the status vocabulary matches migration 0191, not a restatement", () =
   const migration = read(
     "supabase/migrations/0191_studio_sms_sender_provisioning.sql",
   );
-  it("covers exactly the eight statuses the CHECK constraint allows", () => {
-    const check = migration.match(
+  it("covers exactly the statuses the latest CHECK constraint allows (0463 adds awaiting_verification)", () => {
+    const check = read("supabase/migrations/0463_studio_sms_toll_free_awaiting_verification.sql").match(
       /studio_sms_senders_status_check[\s\S]*?check \(status in \(([\s\S]*?)\)\)/,
     );
-    expect(check, "status CHECK not found in 0191").not.toBeNull();
+    expect(check, "status CHECK not found in 0463").not.toBeNull();
     const fromSql = [...check![1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
     expect(fromSql.length).toBeGreaterThan(0);
     expect([...fromSql].sort()).toEqual([...SENDER_STATUSES].sort());
@@ -201,7 +201,7 @@ describe("#677 stays load-bearing: provider_configuration_required is not a dead
 describe("the status type stays aligned with the DB status domain", () => {
   it("SenderStatus accepts only migration statuses", () => {
     const statuses: SenderStatus[] = [...SENDER_STATUSES];
-    expect(statuses).toHaveLength(8);
+    expect(statuses).toHaveLength(9);
   });
 });
 describe("a route may not promise more than the orchestration allows (#749 review)", () => {
@@ -519,7 +519,7 @@ describe("approved, not merely active", () => {
   it("the setup page reads the lookup's answer for every readable view and passes approval and texting to the card", () => {
     const page = readFileSync(path.join(process.cwd(), "app/(app)/settings/integrations/text-messaging/page.tsx"), "utf8");
     expect(page).toMatch(/const admin = createAdminClient\(\);\s*const \[reading, recovery\] = await Promise\.all\(\[/);
-    expect(page).toMatch(/Promise\.all\(\[\s*smsRead\.ok\s*\?\s*readOwnSenderReading\(\s*admin,\s*studio\.id,\s*smsRead\.sender\?\.status === "active" \? smsRead\.sender\.phone_number : null\s*\)\s*:\s*\{ approval: "unknown" as const, texting: "none" as const, reason: null \},/);
+    expect(page).toMatch(/Promise\.all\(\[\s*smsRead\.ok\s*\?\s*readOwnSenderReading\(\s*admin,\s*studio\.id,\s*smsRead\.sender\?\.status === "active" \|\| smsRead\.sender\?\.status === "awaiting_verification" \? smsRead\.sender\.phone_number : null\s*\)\s*:\s*\{ approval: "unknown" as const, texting: "none" as const, reason: null \},/);
     expect(page).toMatch(/presentSenderStatus\(smsRead, reading\.approval, reading\.texting, reading\.reason\)/);
     const reader = readFileSync(path.join(process.cwd(), "lib/sms/sender-approval-read.ts"), "utf8");
     expect(reader).toContain("resolveStudioSmsSender(admin, studioId)");
@@ -631,5 +631,18 @@ describe("Sam 11 Dec 2026: the four verification labels, for a toll-free and a l
     for (const approval of ["paused", "unknown"] as const) {
       expect(Object.values(LABEL)).not.toContain(presentSenderStatus(active, approval, "none").headline);
     }
+  });
+});
+describe("a toll-free number waiting for verification (HON-219)", () => {
+  it("approved: the card says texting starts on its own, never that the owner must turn it on or send a test text", () => {
+    const view = presentSenderStatus(ok(row({ status: "awaiting_verification" })), "approved", "none", null);
+    expect(view.headline).toBe("Approved — texting starts shortly");
+    expect(view.detail).toContain("Texting starts automatically");
+    expect(`${view.headline} ${view.detail}`).not.toMatch(/turn texting on|test text/i);
+    expect(view.detail).toContain("email reminders still go out");
+  });
+  it.each(["pending", "needs_changes", "rejected", "not_filed"] as const)("%s: email reminders still go out", (approval) => {
+    const view = presentSenderStatus(ok(row({ status: "awaiting_verification" })), approval, "none", null);
+    expect(view.detail).toContain("email reminders still go out");
   });
 });

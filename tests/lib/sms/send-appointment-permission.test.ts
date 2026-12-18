@@ -26,6 +26,7 @@ function admin(facts: Facts | "error", senderRows: unknown[] | "error" = [{ mess
         return Promise.resolve({ data: { phone: "+16475550123", ...facts, keywords: withRowStampFacts(facts.keywords as never[], args?.p_row_stop_at) }, error: null });
       }
       void args;
+      if (fn === "sms_destination_blocked") return Promise.resolve({ data: false, error: null });
       return Promise.resolve({ data: true, error: null });
     },
   } as unknown as SupabaseClient;
@@ -71,7 +72,7 @@ describe("the booking confirmation asks the send-time verdict before any claim",
   it("control: a worded consent and no STOP sends", async () => {
     const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: true, messageSid: SID });
-    expect(rpcs.slice(0, 2)).toEqual(["sms_send_permission_facts", "claim_sms_send"]);
+    expect(rpcs.slice(0, 3)).toEqual(["sms_send_permission_facts", "sms_destination_blocked", "claim_sms_send"]);
   });
   it("a STOP on this sender: skipped 'stopped', no claim, no request", async () => {
     const { client, rpcs } = admin({

@@ -35,7 +35,7 @@ import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope
 
 type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
-import { isSmsDestinationBlocked, noteSmsSendDestination, platformSmsSender, smsSendingNumber, type SmsSenderIdentity } from "./destination-block";
+import { isSmsDestinationBlocked, noteSmsSendDestination } from "./destination-block";
 
 type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
 
@@ -380,8 +380,6 @@ async function sendReminder(
   smsType: "reminder_24h" | "reminder_2h",
   args: SendReminderInput,
 ): Promise<ReminderSmsResult> {
-  const sender = platformSmsSender();
-  if (!smsSendingNumber(sender)) return { ok: false, skipped: true, reason: "sender_unverifiable" };
   const gate = passesConsentGate({
     studio: args.studio,
     client: args.client,
@@ -460,7 +458,6 @@ async function sendReminder(
       smsType,
       to: gate.normalizedPhone,
       body,
-      sender,
       budget: args.ledgerBudget,
       mayDispatch: args.dispatchAllowed ? (nowMs) => args.dispatchAllowed!(nowMs, startsAt) : undefined,
     });
@@ -591,7 +588,6 @@ async function sendWithLedgerRow(args: {
   sender: ApprovedSender;
   budget?: LedgerBudget;
   mayDispatch?: (nowMs: number) => boolean;
-  sender: SmsSenderIdentity;
 }): Promise<LedgeredAttempt> {
   const messageId = await boundedLedgerStep(
     "begin",
@@ -649,8 +645,6 @@ type SendOneArgs = {
 };
 
 async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
-  const sender = platformSmsSender();
-  if (!smsSendingNumber(sender)) return { ok: false, skipped: true, reason: "sender_unverifiable" };
   const gate = passesConsentGate({
     studio: args.studio,
     client: args.client,
@@ -717,7 +711,6 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
       smsType: args.smsType,
       to,
       body,
-      sender,
     });
     const result = attempt.result;
     success = result.ok;

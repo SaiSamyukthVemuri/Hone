@@ -65,7 +65,7 @@ import type {
 } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { readClientEmailFailing, readOwnerSmsDeliveryFailures, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
-import { platformSmsSender } from "@/lib/sms/destination-block";
+import { loadStudioNoticeSender } from "@/lib/sms/notice-sender";
 import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 type ClientBriefing = Pick<
@@ -308,7 +308,7 @@ export default async function AppointmentDetailPage({
   }
 
   const activePlans = treatmentPlans.filter((p) => p.status === "active");
-  const smsFailure = (await smsFailuresRead).get(id) ?? usNumberSmsNotice({ studio, client: data.client ?? null, isOwner, sender: platformSmsSender() });
+  const smsFailure = (await smsFailuresRead).get(id) ?? usNumberSmsNotice({ studio, client: data.client ?? null, isOwner, sender: isOwner ? await loadStudioNoticeSender(studio.id) : null });
   const emailFailing = await emailFailingRead;
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);
 

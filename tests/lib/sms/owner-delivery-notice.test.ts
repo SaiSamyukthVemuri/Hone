@@ -267,7 +267,7 @@ describe("a US number while the sender is Canadian", () => {
   it("both pages fall back to the US-number notice when no delivery failure is recorded", async () => {
     const { readFileSync } = await import("node:fs");
     for (const page of ["app/(app)/calendar/[id]/page.tsx", "app/(app)/clients/[id]/page.tsx"]) {
-      expect(readFileSync(page, "utf8")).toMatch(/\?\? usNumberSmsNotice\(\{ studio, client(: [^,}]+)?, isOwner, sender: platformSmsSender\(\) \}\)/);
+      expect(readFileSync(page, "utf8")).toMatch(/\?\? usNumberSmsNotice\(\{ studio, client(: [^,}]+)?, isOwner, sender: (noticeSender|isOwner \? await loadStudioNoticeSender\(studio\.id\) : null) \}\)/);
     }
   });
 });

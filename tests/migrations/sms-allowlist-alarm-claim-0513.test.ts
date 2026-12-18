@@ -1,15 +1,11 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 const up = readFileSync("supabase/migrations/0513_sms_allowlist_alarm_daily_claim.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0513_sms_allowlist_alarm_daily_claim.down.sql", "utf8");
 const ALARM = readFileSync("lib/sms/allowlist-alarm.ts", "utf8");
 
 describe("0513 allowlist alarm daily claim", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0513")).toBe(true);
-  });
   it("wraps both directions in a transaction with a lock timeout", () => {
     for (const sql of [up, down]) {
       expect(sql).toMatch(/^begin;\s+set local lock_timeout = '5s';/m);

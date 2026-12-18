@@ -15,12 +15,6 @@ export function smsSendingNumber(sender: SmsSenderIdentity): string | null {
   return normalizePhoneForSms(sender.senderE164);
 }
 
-// Constraint: sendSmsSafely sends a Messaging Service with no From, so its number is unknown: fail closed.
-export function platformSmsSender(env: NodeJS.ProcessEnv = process.env): SmsSenderIdentity {
-  const messagingServiceSid = env.TWILIO_MESSAGING_SERVICE_SID?.trim() || null;
-  return { messagingServiceSid, senderE164: messagingServiceSid ? null : normalizePhoneForSms(env.TWILIO_FROM_NUMBER ?? null) };
-}
-
 function smsSenderReachesUs(number: string): boolean {
   return isUsSmsNumber(number) || NANP_TOLL_FREE.test(number);
 }

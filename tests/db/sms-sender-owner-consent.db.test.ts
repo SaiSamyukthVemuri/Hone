@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
+import { pickerConsentFor } from "@/lib/sms/sender-picker-copy";
 const asService = <T>(fn: (q: UserQuery) => Promise<T>): Promise<T> =>
   adminTx(async (q) => {
     await q("set local role service_role");
@@ -60,6 +61,35 @@ describe("the one writer", () => {
     });
     expect(row.consented_at).toBeInstanceOf(Date);
     expect(Object.keys(row).filter((k) => /phone|e164|destination/i.test(k))).toEqual([]);
+  });
+  it("HON-250: a v3 (toll-free) consent round-trips with its version and exact wording, distinct from a v2 consent on the same studio", async () => {
+    const T = await seedStudio("hon250-owner-consent-v3");
+    try {
+      const write = (tollFree: boolean) => {
+        const { version, wording } = pickerConsentFor(tollFree);
+        return asService((q) =>
+          q(`select * from ${FN}`, [T.studioId, T.userId, version, wording.testText, wording.clientsOptIn, true, true, tollFree ? "connect" : "select", "Other Studio", "help@other.example"]),
+        ).then((r) => r.rows[0] as { result: string; consent_id: string | null });
+      };
+      const v2 = await write(false);
+      const v3 = await write(true);
+      expect([v2.result, v3.result]).toEqual(["recorded", "recorded"]);
+      const byId = new Map((await rows(T.studioId)).map((r) => [r.id, r]));
+      for (const [id, tollFree] of [[v2.consent_id, false], [v3.consent_id, true]] as const) {
+        const { version, wording } = pickerConsentFor(tollFree);
+        expect(byId.get(id)).toMatchObject({
+          consent_version: version,
+          text_test_text: wording.testText,
+          text_clients_opt_in: wording.clientsOptIn,
+          accepted_test_text: true,
+          accepted_clients_opt_in: true,
+        });
+      }
+      expect(byId.get(v3.consent_id)!.consent_version).toBe("sms_sender_owner_consent_v3");
+      expect(byId.get(v3.consent_id)!.text_test_text).not.toBe(byId.get(v2.consent_id)!.text_test_text);
+    } finally {
+      await adminQuery(`delete from public.studios where id = $1`, [T.studioId]);
+    }
   });
   it("refuses a member who is not the owner, and an owner of another studio", async () => {
     expect((await record(S.studioId, staffUserId)).result).toBe("not_owner");

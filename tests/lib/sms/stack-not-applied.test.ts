@@ -65,6 +65,7 @@ function admin(facts: "absent" | "signature" | "other" | "timeout" | "throws", r
       if (fn === "claim_reminder_sms_send") return Promise.resolve({ data: [{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }], error: null });
       if (fn === "begin_appointment_sms_message") return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
       if (fn === "settle_sms_message") return Promise.resolve({ data: "settled", error: null });
+      if (fn === "sms_destination_blocked") return Promise.resolve({ data: false, error: null });
       return Promise.resolve({ data: true, error: null });
     },
   } as unknown as SupabaseClient;

@@ -37,6 +37,9 @@ const ctx = (provider: FakeSmsProvisioningProvider): PickerContext => ({
   store,
   consents: new InMemoryOwnerConsentRecorder(),
   testVerifications: verifications,
+  confirmedCountry: "CA" as const,
+  holdsClaim: store.rows.some((r) => r.status !== "released"),
+  rateLimit: async () => ({ allowed: true as const }),
 });
 async function verified(): Promise<string> {
   verifications.advance(3601);
@@ -52,8 +55,8 @@ function asState(row: Row): StudioSmsSenderState {
     studio_id: row.studioId,
     provider: "twilio",
     status: row.status,
-    country: "US",
-    requested_area_code: "212",
+    country: "CA",
+    requested_area_code: "416",
     phone_number: row.phoneNumber,
     provisioned_at: row.provisionedAt,
     last_test_ok_at: row.lastTestOkAt,
@@ -70,8 +73,8 @@ const card = (row: Row | undefined, approval: SenderApproval = "unknown") => {
 };
 async function chooseAndProvision(script: FakeProviderScript = {}) {
   const provider = new FakeSmsProvisioningProvider(script);
-  const found = await pickerSearch(ctx(provider), { country: "US", areaCode: "212" });
-  return { provider, found, select: async (phoneNumber: string) => pickerSelect(ctx(provider), { country: "US", areaCode: "212", phoneNumber, testDestination: OWNER_PHONE, testVerificationId: await verified(), identity: IDENTITY, consent: CONSENT }) };
+  const found = await pickerSearch(ctx(provider), { country: "CA", areaCode: "416" });
+  return { provider, found, select: async (phoneNumber: string) => pickerSelect(ctx(provider), { country: "CA", areaCode: "416", phoneNumber, testDestination: OWNER_PHONE, testVerificationId: await verified(), identity: IDENTITY, consent: CONSENT }) };
 }
 describe("before anything: no sender, the picker is offered, and the card does not say setup is unavailable", () => {
   it("no sender: 'No sender configured', picker shown", () => {

@@ -169,6 +169,8 @@ const EXPECTED: Record<string, Record<string, number>> = {
     session_block_areas: 1,
     // HON-214 / HON-299: the owner's delivery notice is one client-scoped read (0551). No follow-up appointments read.
     "rpc/owner_client_delivery_failures": 1,
+    // Composed onto the per-studio sender chain: the US-number notice names the studio's own sender, overview only.
+    "rpc/resolve_approved_studio_sms_sender": 1,
   },
   sessions: {
     ...ALWAYS,

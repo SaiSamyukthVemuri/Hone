@@ -8,6 +8,12 @@ export type ServiceRoleAllowlistEntry = {
 };
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
+    path: "lib/sms/notice-sender.ts",
+    purpose: "HON-214 owner notice: name the sender this studio texts from, so the US-number notice matches what the send path does.",
+    why: "resolve_approved_studio_sms_sender is EXECUTE-granted to service_role alone. The pages call it only for the owner (isOwner) and only for the server-resolved studio id. Returns a Messaging Service id and the studio's sending number, both already shown to the owner on the Texting settings card; never a client field. No table DML.",
+    scopeGuard: "resolveStudioSmsSender(createAdminClient(), studioId)",
+  },
+  {
     path: "lib/sms/client-consent-state.ts",
     purpose: "HON-93 chart: show whether a client's texts are paused for want of a current agreement, with a Request text consent button.",
     why: "0426's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadClientTextConsentState creates the admin client only for a client with a textable number and passes it only to resolveStudioSmsSender and readSmsPermissionFacts for the server-resolved studio and the phone of a client the member already read through their own RLS-scoped client. Returns one of two state names and, while the legacy-consent grace keeps the client's reminders going, the grace end date; never a phone. No table DML.",
@@ -71,14 +77,14 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/(app)/settings/integrations/text-messaging/actions.ts",
     purpose:
       "HON-93 (e) owner number picker: the sole application caller of 0191's claim / lease / finalize / fail commands, through createProvisioningStore.",
-    why: "0191 grants provisioning commands to service_role only. Every action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The claim re-derives the active owner and keeps one live sender per studio. A saved setup retry rereads the matching sender through the owner's session and the service-only registration snapshot. It uses the stored service ID server-side and runs the existing adoption checks and test text. The same studio scope applies to 0429 consent and verification. Successful live setup runs the campaign check, which uses checked_at-guarded campaign evidence or the updated_at-guarded toll-free registration write. This file performs no table DML.",
+    why: "0191 grants provisioning commands to service_role only. Every action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The claim re-derives the active owner and keeps one live sender per studio. A saved setup retry rereads the matching sender through the owner's session and the service-only registration snapshot. It uses the stored service ID server-side and runs the existing adoption checks and test text. The same studio scope applies to 0429 consent and verification. Successful live setup runs the campaign check, which uses checked_at-guarded campaign evidence or the updated_at-guarded toll-free registration write. Toll-free verification checks the owner and reads the sender through that session before requesting a verification session. This file performs no table DML. The owner-only customer profile flow uses the studio from the session and service-only profile storage.",
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
     path: "app/(app)/settings/integrations/text-messaging/page.tsx",
     purpose:
       "HON-93 slice 4: whether the owner's active number is APPROVED, from 0423's resolve_approved_studio_sms_sender, so the card never says a number is sending while its carrier campaign is pending.",
-    why: "The page calls requirePractitionerWithStudio() and refuses non-owners before reading the sender through the owner's session. The admin reader uses the server-derived studio for the approval verdict and reconciles recovery with the same sender row. The 0226 read rechecks the owner and returns the bound number of an unfinished claim. The page passes the safe recovery fields to the picker and keeps the service ID server-side. The admin client executes only definer reads.",
+    why: "The page calls requirePractitionerWithStudio() and refuses non-owners before reading the sender through the owner's session. The admin reader uses the server-derived studio for the approval verdict and reconciles recovery with the same sender row. The 0226 read rechecks the owner and returns the bound number of an unfinished claim. The page passes the safe recovery fields to the picker and keeps the service ID server-side. The admin client executes only definer reads. The owner-only customer profile flow uses the studio from the session and service-only profile storage.",
     scopeGuard: "requirePractitionerWithStudio",
   },
   {
