@@ -230,6 +230,9 @@ describe("handover: a service that lists no practitioners follows the shared val
        values ($1,$2,'Unlisted',60,0,true) returning id`,
       [randomUUID(), S.studioId],
     );
+    // services_default_eligibility_trg lists every active practitioner on a new service; empty it.
+    await adminQuery(`delete from public.service_practitioners where service_id = $1`, [svc.rows[0].id]);
+    expect((await adminQuery(`select count(*)::int n from public.service_practitioners where service_id = $1`, [svc.rows[0].id])).rows[0].n).toBe(0);
     const a = await seedAppt(p1().practitionerId);
     await adminQuery(`update public.appointments set service_id = $2 where id = $1`, [a, svc.rows[0].id]);
     return a;
@@ -240,7 +243,7 @@ describe("handover: a service that lists no practitioners follows the shared val
     await expectNothingWritten(a, p1().practitionerId);
   });
   it("capacity off: no service restriction, so the handover goes through", async () => {
-    await adminQuery(`update public.studios set practitioner_capacity_enabled = false where id = $1`, [S.studioId]);
+    await adminQuery(`update public.studios set practitioner_capacity_enabled = false, practitioner_capacity_booking_enabled = false where id = $1`, [S.studioId]);
     const a = await emptyServiceAppt();
     expect((await handOver(p1().userId, a, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");
     expect(await assigneeOf(a)).toBe(p2().practitionerId);
