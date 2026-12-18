@@ -8,10 +8,14 @@
 --     date. Every caller (bills, settlements, card payments, the checkout rate) goes through it.
 --   - The link is NO ACTION: a studio's erasure removes every version in one statement, and withdrawing a rate that a
 --     later version replaces is refused rather than removing that version with it.
---   - studio_tax_service_history records, from 0546 on, each named tax a service is given (backfilled with today's
---     choices). An owner who stops a tax and creates a replacement by hand (Sam, 17 Dec) gets the same result as a
+--   - studio_tax_service_history records, from 0546 on, each named tax a service is given and each time it is marked
+--     Not taxed (backfilled with today's choices). An owner who stops a tax and creates a replacement by hand (Sam, 17 Dec) gets the same result as a
 --     rate change: a visit from before the service's current tax started is taxed at the one tax this service was
 --     given that was in effect on the visit date.
+--   - A service given a rate that a scheduled change has already replaced follows that change: the lookup starts from
+--     the latest version of the tax it was given, never only from the version it names.
+--   - A service recorded as Not taxed at some point cannot have its visit-date tax established from the history, so a
+--     visit that would be taxed from the history is refused ('tax_history_unknown') rather than charged.
 --   - Never a silent zero (Sam, 17 Dec): when a visit predates the service's current tax, a studio tax was in effect on
 --     the visit date, and the history does not name exactly one tax this service had then, the result is
 --     'tax_history_unknown'. Every writer already refuses any result other than 'off' or 'assessed' and writes nothing.
@@ -55,8 +59,10 @@ create table public.studio_tax_service_history (
   id             bigint generated always as identity primary key,
   studio_id      uuid not null references public.studios (id) on delete cascade,
   service_id     uuid not null,
-  studio_tax_id  uuid not null,
+  choice         text not null check (choice in ('exempt', 'named_tax')),
+  studio_tax_id  uuid,
   recorded_at    timestamptz not null default now(),
+  constraint studio_tax_service_history_choice_shape_check check ((choice = 'named_tax') = (studio_tax_id is not null)),
   constraint studio_tax_service_history_service_fk foreign key (service_id, studio_id)
     references public.services (id, studio_id) on delete cascade,
   constraint studio_tax_service_history_tax_fk foreign key (studio_tax_id, studio_id)
@@ -80,24 +86,20 @@ create function public.record_studio_tax_service_history() returns trigger
 language plpgsql volatile set search_path = pg_catalog, pg_temp
 as $$
 begin
-  if new.choice <> 'named_tax' or new.studio_tax_id is null then
-    return null;
-  end if;
   if tg_op = 'UPDATE' and old.choice = new.choice and old.studio_tax_id is not distinct from new.studio_tax_id then
     return null;
   end if;
-  insert into public.studio_tax_service_history (studio_id, service_id, studio_tax_id)
-  values (new.studio_id, new.service_id, new.studio_tax_id);
+  insert into public.studio_tax_service_history (studio_id, service_id, choice, studio_tax_id)
+  values (new.studio_id, new.service_id, new.choice, case when new.choice = 'named_tax' then new.studio_tax_id end);
   return null;
 end;
 $$;
 create trigger studio_tax_services_history_trg after insert or update on public.studio_tax_services
   for each row execute function public.record_studio_tax_service_history();
 
-insert into public.studio_tax_service_history (studio_id, service_id, studio_tax_id, recorded_at)
-select t.studio_id, t.service_id, t.studio_tax_id, t.set_at
-  from public.studio_tax_services t
- where t.choice = 'named_tax' and t.studio_tax_id is not null;
+insert into public.studio_tax_service_history (studio_id, service_id, choice, studio_tax_id, recorded_at)
+select t.studio_id, t.service_id, t.choice, case when t.choice = 'named_tax' then t.studio_tax_id end, t.set_at
+  from public.studio_tax_services t;
 
 revoke all privileges on function public.studio_tax_service_history_guard() from public, anon, authenticated, service_role;
 revoke all privileges on function public.record_studio_tax_service_history() from public, anon, authenticated, service_role;
@@ -151,6 +153,7 @@ declare
   v_rate integer;
   v_mode text;
   v_current uuid;
+  v_head uuid;
   v_first date;
   v_found integer;
 begin
@@ -181,12 +184,22 @@ begin
     from public.studio_tax_services t
    where t.studio_id = p_studio_id and t.service_id = v_service and t.choice = 'named_tax';
   if v_current is not null then
+    -- A service given a rate that a scheduled change already replaced starts from the latest version of that tax.
+    with recursive later as (
+      select x.id, 0 as depth from public.studio_taxes x where x.id = v_current and x.studio_id = p_studio_id
+      union all
+      select n.id, l.depth + 1
+        from later l
+        join public.studio_taxes n on n.replaces_studio_tax_id = l.id and n.studio_id = p_studio_id
+       where l.depth < 1000
+    )
+    select l.id into v_head from later l order by l.depth desc limit 1;
     -- 0546: the service's tax, or the earlier version of it in effect on the tax date (HON-137: a rate change is a new
     -- version). A tax with no earlier version is the only row, so the result is exactly 0446's.
     with recursive versions as (
       select x.id, x.label, x.rate_milli_pct, x.effective_from, x.effective_to, x.replaces_studio_tax_id, 0 as depth
         from public.studio_taxes x
-       where x.id = v_current and x.studio_id = p_studio_id
+       where x.id = v_head and x.studio_id = p_studio_id
       union all
       select p.id, p.label, p.rate_milli_pct, p.effective_from, p.effective_to, p.replaces_studio_tax_id, v.depth + 1
         from versions v
@@ -200,11 +213,20 @@ begin
     -- Constraint (Sam, 17 Dec): a visit from before the service's current tax started is taxed from the service's
     -- recorded history, or refused; never assessed at $0 while a studio tax was in effect on its date.
     if v_tax_id is null and v_date < v_first then
-      with recursive versions as (
-        select x.id, x.effective_from, x.effective_to, x.replaces_studio_tax_id, 0 as depth
+      with recursive given as (
+        select x.id, 0 as depth
           from public.studio_tax_service_history h
           join public.studio_taxes x on x.id = h.studio_tax_id and x.studio_id = h.studio_id
          where h.studio_id = p_studio_id and h.service_id = v_service
+        union all
+        select n.id, g.depth + 1
+          from given g
+          join public.studio_taxes n on n.replaces_studio_tax_id = g.id and n.studio_id = p_studio_id
+         where g.depth < 1000
+      ), versions as (
+        select x.id, x.effective_from, x.effective_to, x.replaces_studio_tax_id, 0 as depth
+          from given g
+          join public.studio_taxes x on x.id = g.id
         union all
         select p.id, p.effective_from, p.effective_to, p.replaces_studio_tax_id, v.depth + 1
           from versions v
@@ -214,7 +236,11 @@ begin
       select count(distinct v.id), min(v.id::text)::uuid into v_found, v_tax_id
         from versions v
        where v.effective_from <= v_date and (v.effective_to is null or v.effective_to >= v_date);
-      if v_found > 1 or (v_found = 0 and exists (
+      -- An exempt period in the history means the service's choice on the visit date cannot be established.
+      if v_found > 1
+         or (v_found = 1 and exists (select 1 from public.studio_tax_service_history h
+                                      where h.studio_id = p_studio_id and h.service_id = v_service and h.choice = 'exempt'))
+         or (v_found = 0 and exists (
            select 1 from public.studio_taxes x
             where x.studio_id = p_studio_id and x.effective_from <= v_date and (x.effective_to is null or x.effective_to >= v_date))) then
         return query select 'tax_history_unknown'::text, null::uuid, null::date, null::uuid, null::integer, null::integer, null::uuid, null::text, null::integer, null::text;

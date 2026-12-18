@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0546_tax_rate_versions.sql",
-    "sha256": "824cb702b6210edad9604dd2df593058d9baf4982978d5f1bfc1de69695dcd06"
+    "sha256": "3cf7f87d025ac79c3717662da45fe95d1cb79b72c7e09fdc9cd7a310d553f9a1"
   },
   "public": {
     "tables": [
