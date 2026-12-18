@@ -343,6 +343,7 @@ export async function requestIntakeUpdateAction(
         clientEmail: auth.client.email,
         studioName: studioRes.studio.name,
         studioContact: studioRes.studio.contact,
+        recipient: { clientId: auth.client.id, storedName: auth.client.name, nameReader: createAdminClient() },
         intakeUrl: created.url,
       });
       emailSent = result.ok;
@@ -488,6 +489,7 @@ export async function resendIntakeEmailAction(
     clientEmail: auth.client.email,
     studioName: studioRes.studio.name,
     studioContact: studioRes.studio.contact,
+    recipient: { clientId: auth.client.id, storedName: auth.client.name, nameReader: createAdminClient() },
     intakeUrl: url,
   });
   if (!result.ok) {
