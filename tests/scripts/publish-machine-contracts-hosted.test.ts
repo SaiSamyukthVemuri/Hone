@@ -1,9 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the runner is driven by hand-written fakes whose shapes are the point of each case */
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // HON-8 D4: the hosted publication runner, against FAKES. Nothing here reaches a network, a key or a real ledger. Design:
 // machines/HON8-D4-HOSTED-RUNNER-DESIGN.md v2.
@@ -292,7 +292,7 @@ describe("single use, write-ahead intent, and partial runs", () => {
 
 describe("exclusive intent claim and uncertain outcomes", () => {
   it("two runs of one token over a REAL ledger directory: exactly one publishes, the other is refused", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ledger-race-"));
+    const dir = makeTmpDir("ledger-race-");
     try {
       const ledger = makeFsLedger(dir);
       const a = deps({ ledger }); const b = deps({ ledger });
@@ -308,7 +308,7 @@ describe("exclusive intent claim and uncertain outcomes", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   it("the real createExclusive refuses an existing name (EEXIST) and leaves the first body in place", () => {
-    const dir = mkdtempSync(join(tmpdir(), "ledger-ex-"));
+    const dir = makeTmpDir("ledger-ex-");
     try {
       const l = makeFsLedger(dir);
       l.createExclusive("i.json", "first");

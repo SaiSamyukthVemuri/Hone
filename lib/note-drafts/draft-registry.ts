@@ -52,6 +52,7 @@ function enterScope(scope: string): void {
 function createEntry(key: NoteDraftKey, restored: StoredNoteDraft | null, actions: DraftActions): DraftEntry {
   const entry: DraftEntry = { key, writer: crypto.randomUUID(), scope: actions.scope, actions, saver: undefined as unknown as DraftSaver, busy: false, busyListeners: new Set(), discardRun: null };
   entry.saver = new DraftSaver({
+    kind: key.kind,
     initialRevision: restored?.revision ?? 0,
     generation: restored?.generation,
     onState: () => undefined,

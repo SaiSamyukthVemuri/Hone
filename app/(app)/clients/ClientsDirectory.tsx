@@ -3,6 +3,7 @@ import Link from "next/link";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PendingLink } from "@/components/pending-link";
 import { UnarchiveRowControl } from "./UnarchiveRowControl";
+import { ClientPhone } from "./ClientPhone";
 import { OverviewFrame } from "./OverviewFrame";
 import { formatStudioDate, formatStudioDateTime } from "@/lib/clients/last-visit";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
@@ -360,7 +361,7 @@ export function ClientOverview({
         </div>
         <div>
           <dt className="text-xs text-neutral-500">Phone</dt>
-          <dd>{row.phone ? <a className="underline" href={`tel:${row.phone}`}>{row.phone}</a> : "None on file"}</dd>
+          <dd>{row.phone ? <ClientPhone phone={row.phone} /> : "None on file"}</dd>
         </div>
         {!archived && (
           <>
