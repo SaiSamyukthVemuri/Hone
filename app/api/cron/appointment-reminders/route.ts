@@ -36,6 +36,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { createUpstashReminderScanCoordinator, runReminderScanBatch, ReminderScanReadFailure, type ReminderScanPass, type ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
+import { reminderWindowIso } from "@/lib/cron/reminder-schedule";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
 import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { safeLog } from "@/lib/logging/safe-log";
@@ -474,13 +475,63 @@ async function handOverToEmail(admin: ReturnType<typeof createAdminClient>, appt
 
 const FALLBACK_MAX_PAGES = 4;
 
+function fallbackRow(raw: Record<string, unknown>): Joined {
+  return { ...(raw as unknown as Appointment), service: pickRel(raw.service as Joined["service"]), studio: pickRel(raw.studio as Studio | null),
+    client: pickRel(raw.client as Joined["client"]), practitioner: pickRel(raw.practitioner as Joined["practitioner"]) } as Joined;
+}
+
+// Constraint: an email held for a text whose window has closed goes by email once the client can no longer get the text.
+async function stampPendingHandovers(admin: ReturnType<typeof createAdminClient>, kind: "24h" | "2h", scopes: SmsDueScope[] | undefined): Promise<void> {
+  if (!scopes?.length) return;
+  const now = Date.now();
+  const emailWindowStartIso = reminderWindowIso(kind, now).startIso;
+  let after: ReminderScanCursor | null = null;
+  for (let page = 0; page < FALLBACK_MAX_PAGES; page += 1) {
+    const due = scopedDueFilter(scopes, after);
+    if (!due) break;
+    const { data, error } = await admin
+      .from("appointments")
+      .select(REMINDER_FALLBACK_SELECT)
+      .eq("status", "confirmed")
+      .eq(`studio.reminder_${kind}_email_fallback`, true)
+      .is("client.archived_at", null)
+      .not("client.email", "is", null)
+      .is(`reminder_${kind}_sent_at`, null)
+      .lt(`reminder_${kind}_send_attempts`, MAX_ATTEMPTS)
+      .is(`sms_reminder_${kind}_sent_at`, null)
+      .eq(`sms_reminder_${kind}_send_attempts`, 0)
+      .gt("starts_at", new Date(now).toISOString())
+      .lt("starts_at", emailWindowStartIso)
+      .or(due)
+      .order("starts_at", { ascending: true })
+      .order("id", { ascending: true })
+      .limit(PER_RUN_LIMIT);
+    if (error) {
+      safeLog.warn(JSON.stringify({ event: "reminder_email_handover_read_failed", reminder_kind: kind }));
+      return;
+    }
+    const rows = (data ?? []) as unknown as Array<Record<string, unknown>>;
+    for (const raw of rows) {
+      const appt = fallbackRow(raw);
+      after = { startsAt: appt.starts_at, id: appt.id };
+      if (!reminderFallbackOn(appt.studio, kind) || fallbackStampCurrent(appt, kind)) continue;
+      const choices = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
+      if (!choices || reminderEmailHeldForText(appt.studio, appt, kind, choices[`sms_${kind}`])) continue;
+      await handOverToEmail(admin, appt, kind);
+    }
+    if (rows.length < PER_RUN_LIMIT) return;
+  }
+}
+
 async function sendFallbackEmails(
   admin: ReturnType<typeof createAdminClient>,
   emailAuthority: () => Promise<ReminderAuthorityMode>,
   statsFor: (kind: "24h" | "2h") => EmailRunStats,
   appOrigin: string,
+  smsDueScopes: Record<"24h" | "2h", SmsDueScope[] | undefined>,
 ): Promise<void> {
   for (const kind of ["24h", "2h"] as const) {
+    await stampPendingHandovers(admin, kind, smsDueScopes[kind]);
     const nowIso = new Date().toISOString();
     let after: { startsAt: string; id: string } | null = null;
     for (let page = 0; page < FALLBACK_MAX_PAGES; page += 1) {
@@ -510,8 +561,7 @@ async function sendFallbackEmails(
       }
       const rows = (data ?? []) as unknown as Array<Record<string, unknown>>;
       for (const raw of rows) {
-        const appt = { ...(raw as unknown as Appointment), service: pickRel(raw.service as Joined["service"]), studio: pickRel(raw.studio as Studio | null),
-          client: pickRel(raw.client as Joined["client"]), practitioner: pickRel(raw.practitioner as Joined["practitioner"]) } as Joined;
+        const appt = fallbackRow(raw);
         after = { startsAt: appt.starts_at, id: appt.id };
         if (!reminderFallbackOn(appt.studio, kind) || !fallbackStampCurrent(appt, kind)) continue;
         const mode = await emailAuthority();
@@ -779,7 +829,7 @@ export async function GET(req: Request) {
       },
     });
     try {
-      await sendFallbackEmails(admin, emailAuthority, (kind) => (kind === "24h" ? reminder_24h : reminder_2h), appOrigin);
+      await sendFallbackEmails(admin, emailAuthority, (kind) => (kind === "24h" ? reminder_24h : reminder_2h), appOrigin, smsDueScopes);
     } catch {
       safeLog.warn(JSON.stringify({ event: "reminder_email_fallback_pass_failed" }));
     }

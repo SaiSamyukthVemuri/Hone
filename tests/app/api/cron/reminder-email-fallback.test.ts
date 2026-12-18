@@ -594,6 +594,16 @@ describe("Codex finding: a text opt-out after the email window closed", () => {
     expect(h.state.emailSends).toEqual([]);
   });
 
+  it("control: a client without text consent whose text is due before the email window opens waits for the normal email", async () => {
+    h.APPT.starts_at = "2026-10-10T05:00:00.000Z";
+    vi.setSystemTime(new Date("2026-10-09T02:00:00.000Z"));
+    h.state.client.sms_consent_at = null;
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.rpcs).not.toContain("mark_reminder_email_fallback_due");
+    expect(h.state.emailSends).toEqual([]);
+  });
+
   it("control: a client who opted out of texts and turned email reminders off gets nothing", async () => {
     closedWindow();
     h.state.client.sms_opted_out_at = "2026-10-08T15:15:00.000Z";
