@@ -130,6 +130,7 @@ export async function notifyAppointmentMoved(
     studioId: string;
     appOrigin: string;
     resultKind?: MoveNotificationKind;
+    previousStartsAt?: string | null;
   },
 ): Promise<MoveNotificationStatus> {
   try {
@@ -203,7 +204,7 @@ export async function notifyAppointmentMoved(
               practitionerName,
             },
             bookingReference,
-            change: { previousStartsAt: null, cancelledBy: null },
+            change: { previousStartsAt: input.previousStartsAt ? new Date(input.previousStartsAt) : null, cancelledBy: null },
             actions: { manage: manageUrl, reschedule: rescheduleUrl },
             addToCalendar: true,
           }),
