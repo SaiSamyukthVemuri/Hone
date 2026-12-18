@@ -20,6 +20,7 @@ import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/prefer
 import { VisitShell, StepCard } from "../VisitShell";
 import { FinishSign } from "./FinishSign";
 import { prefillIntakeFromBooking } from "@/lib/intake/booking-prefill";
+import { questionnaireForRow } from "@/lib/intake/questionnaire";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -100,7 +101,7 @@ export default async function FinishPage({
   const prefill = intake?.ok
     ? prefillIntakeFromBooking(intake.initialResponses, {
       name: client?.name ?? null, email: client?.email ?? null, pendingEmail: client?.pending_email ?? null, phone: client?.phone ?? null,
-    }, { firstBooking })
+    }, { firstBooking, steps: questionnaireForRow(intake.questionnaireSnapshot).steps })
     : null;
   if (intake?.ok && prefill) intake = { ...intake, initialResponses: prefill.responses };
   const bookedEmail = client?.email ?? client?.pending_email ?? null;
@@ -131,6 +132,7 @@ export default async function FinishPage({
         scopedFirstVisit={scoped}
         hiddenIntakeKeys={prefill?.hiddenKeys}
         askReferral={prefill ? prefill.askReferral : firstBooking}
+        referral={prefill ? prefill.referral : undefined}
         portal={!portalEnabled ? null : !scoped ? { kind: "session" } : bookedEmail ? { kind: "email", email: bookedEmail, studioSlug: slug } : null}
         reminders={
           firstBooking || scoped ? null : <Suspense fallback={<p className="text-sm text-fg-muted">Loading your reminder choices…</p>}>

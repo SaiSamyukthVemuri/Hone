@@ -11,6 +11,7 @@ import { REFERRAL_SOURCE_OPTIONS } from "@/lib/booking/referral-source";
 import { revealField, revealFirstInvalid } from "@/lib/forms/reveal-first-invalid";
 import type { PortalRebookResult } from "@/app/portal/rebook-actions";
 import { IntakeWizard } from "@/app/intake/[token]/IntakeWizard";
+import type { ReferralQuestion } from "@/lib/intake/booking-prefill";
 import type { IntakeLoadResult } from "@/lib/intake/load-for-token";
 import { finishBookingAction } from "./actions";
 import { StepCard } from "../VisitShell";
@@ -22,6 +23,7 @@ type HeldVisit = { slug: string; title: string; when: string; expiresAt: string 
 
 const fieldId = (key: string) => `finish-${key}`;
 const NO_KEYS: readonly string[] = [];
+const STANDARD_REFERRAL: ReferralQuestion = { label: "How did you hear about us?", required: false };
 
 function Tick({ id, name, label, checked, onChange, error }: {
   id: string;
@@ -64,6 +66,7 @@ export function FinishSign({
   scopedFirstVisit = false,
   hiddenIntakeKeys = NO_KEYS,
   askReferral = firstBooking !== null,
+  referral = STANDARD_REFERRAL,
   portal = scopedFirstVisit ? null : { kind: "session" },
 }: {
   holdId: string;
@@ -78,6 +81,7 @@ export function FinishSign({
   scopedFirstVisit?: boolean;
   hiddenIntakeKeys?: readonly string[];
   askReferral?: boolean;
+  referral?: ReferralQuestion | null;
   portal?: ConfirmedPortalAccess;
 }) {
   const needsIntake = intake !== null;
@@ -96,6 +100,7 @@ export function FinishSign({
   const [booked, setBooked] = useState<Extract<PortalRebookResult, { ok: true }> | null>(null);
   const [pending, startPending] = useTransition();
 
+  const referralAsked = firstBooking !== null && askReferral && referral !== null ? referral : null;
   const accuracyFromIntake = intakeReady?.responses.ack_accurate === true;
   const showReview = phase === "review" && (!needsIntake || intakeReady !== null);
 
@@ -113,6 +118,7 @@ export function FinishSign({
     if (!accuracyFromIntake && !accuracy) errors.accuracy = "Check the box to confirm your health information is accurate.";
     for (const c of consents) if (!agreed[c.id]) errors[`agree-${c.id}`] = `Check the box to agree to “${c.title}”.`;
     if (!policyOk) errors.policy = "Check the box to accept the booking policy.";
+    if (referralAsked?.required && !referralSource) errors.referral_source = "Choose how you heard about us.";
     if (signature.trim().length < 2) errors.signature = "Type your full name to sign.";
     return errors;
   }
@@ -146,12 +152,12 @@ export function FinishSign({
     if (firstBooking) {
       if (smsConsent && firstBooking.smsFingerprint) fd.set("sms_phone_fingerprint", firstBooking.smsFingerprint);
       fd.set(MARKETING_CONSENT_FIELD, String(marketingConsent));
-      if (askReferral && referralSource) fd.set("referral_source", referralSource);
+      if (referralAsked && referralSource) fd.set("referral_source", referralSource);
     }
     if (intakeReady && intake?.ok) {
       const responses = { ...intakeReady.responses };
       const referralLabel = REFERRAL_SOURCE_OPTIONS.find((o) => o.value === referralSource)?.label;
-      if (askReferral && referralLabel && hiddenIntakeKeys.includes("referral_source")) responses.referral_source = referralLabel;
+      if (referralAsked && referralLabel && hiddenIntakeKeys.includes("referral_source")) responses.referral_source = referralLabel;
       fd.set("intake_responses", JSON.stringify(responses));
       if (intakeReady.expectedRevision) fd.set("intake_revision", intakeReady.expectedRevision);
       fd.set("intake_token", intake.token);
@@ -260,14 +266,26 @@ export function FinishSign({
                 {firstBooking ? <BookingMarketingConsent checked={marketingConsent} onChange={setMarketingConsent} /> : null}
               </fieldset>
             ) : null}
-            {firstBooking && askReferral ? (
-              <label className="border-t border-line pt-3 text-[13px] font-semibold">
-                How did you hear about us? (optional)
-                <select name="referral_source" className={fieldControlClass({ className: "mt-1.5 font-normal" })} value={referralSource} onChange={(event) => setReferralSource(event.target.value)}>
-                  <option value="">Select an option</option>
-                  {REFERRAL_SOURCE_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </label>
+            {referralAsked ? (
+              <div className="border-t border-line pt-3">
+                <label className="text-[13px] font-semibold">
+                  {referralAsked.required ? referralAsked.label : `${referralAsked.label} (optional)`}
+                  <select
+                    id={fieldId("referral_source")}
+                    name="referral_source"
+                    required={referralAsked.required}
+                    className={fieldControlClass({ className: "mt-1.5 font-normal" })}
+                    value={referralSource}
+                    aria-invalid={fieldErrors.referral_source ? true : undefined}
+                    aria-describedby={fieldErrors.referral_source ? "finish-referral-error" : undefined}
+                    onChange={(event) => { setReferralSource(event.target.value); clearError("referral_source"); }}
+                  >
+                    <option value="">Select an option</option>
+                    {REFERRAL_SOURCE_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
+                {fieldErrors.referral_source ? <p id="finish-referral-error" className="mt-1 text-[13px] text-danger-fg">{fieldErrors.referral_source}</p> : null}
+              </div>
             ) : null}
             <label className="text-[13px] font-semibold">
               Note for your practitioner (optional)
