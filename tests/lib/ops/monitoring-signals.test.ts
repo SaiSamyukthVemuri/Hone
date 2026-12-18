@@ -65,6 +65,20 @@ describe("Sentry cron check-ins", () => {
     await expect(monitorCron("lead-alerts", authorized(), async () => { throw new Error("synthetic"); })).rejects.toThrow("synthetic");
     expect(sentry.checkIns.filter((c) => c.checkIn.status !== "in_progress").map((c) => c.checkIn.status)).toEqual(["error", "error"]);
   });
+  it("a run that answers 2xx but reports ok: false in its body checks in as an error", async () => {
+    vi.stubEnv("HONE_SENTRY_CRON_MONITORS", "1");
+    const json = (body: unknown, status = 200) => async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    await monitorCron("calendar-reconcile", authorized(), json({ ok: false, outcome: "degraded" }));
+    await monitorCron("materialize-recurring-breaks", authorized(), json({ ok: false, failures: [] }));
+    await monitorCron("calendar-reconcile", authorized(), json({ ok: true, outcome: "skipped_held" }, 202));
+    await monitorCron("lead-alerts", authorized(), async () => new Response("not json", { status: 200 }));
+    expect(sentry.checkIns.filter((c) => c.checkIn.status !== "in_progress").map((c) => c.checkIn.status)).toEqual(["error", "error", "ok", "ok"]);
+  });
+  it("the body is still readable by the caller after the monitor inspects it", async () => {
+    vi.stubEnv("HONE_SENTRY_CRON_MONITORS", "1");
+    const res = await monitorCron("lead-alerts", authorized(), async () => new Response(JSON.stringify({ ok: false }), { status: 200, headers: { "content-type": "application/json" } }));
+    expect(await res.json()).toEqual({ ok: false });
+  });
   it("an unauthorized request never checks in, so outsiders cannot mark a job healthy or failed", async () => {
     vi.stubEnv("HONE_SENTRY_CRON_MONITORS", "1");
     const run = vi.fn(async () => new Response(null, { status: 401 }));
