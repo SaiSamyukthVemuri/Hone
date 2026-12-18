@@ -27,7 +27,7 @@ const T1 = "2026-12-01T00:00:00.123456+00:00";
 type Registration = { sender_id: string; phone_number: string; kind: string; status: string; missing_information: string | null; provider_reference: string | null; updated_at: string };
 type Sender = { id: string; status: string; phone_number: string | null; messaging_service_sid: string | null };
 
-function db(init: { senders?: Sender[]; registration?: Registration | null; writeFails?: boolean; orderRefused?: boolean } = {}) {
+function db(init: { senders?: Sender[]; registration?: Registration | null; writeFails?: boolean; orderRefused?: boolean; binding?: { checked_at: string } } = {}) {
   const senders: Sender[] = init.senders ?? [{ id: SENDER_ID, status: "active", phone_number: TOLL_FREE, messaging_service_sid: MG }];
   let registration: Registration | null = init.registration ?? null;
   const writes: Array<Record<string, unknown>> = [];
@@ -40,7 +40,7 @@ function db(init: { senders?: Sender[]; registration?: Registration | null; writ
           data: {
             senders: senders.map((s) => ({ ...s, studio_id: STUDIO })),
             registrations: registration ? [{ ...registration, studio_id: STUDIO }] : [],
-            campaign_bindings: [],
+            campaign_bindings: init.binding ? [{ sender_id: SENDER_ID, studio_id: STUDIO, campaign_status: "verified", checked_at: init.binding.checked_at }] : [],
           },
           error: null,
         });
@@ -158,6 +158,24 @@ describe("the sweep checks a toll-free number's verification, not an A2P campaig
     ]);
     expect(provider.calls.campaignRead).toBe(0);
     expect(d.campaignWrites).toEqual([]);
+  });
+  it("review P2: a toll-free number with an A2P binding from before 0458 keeps that binding current, so a lapsed campaign stops counting", async () => {
+    provider.script.tollfreeVerifications = { [TOLL_FREE]: reading("TWILIO_REJECTED", true, [30485]) };
+    provider.script.campaigns = { [MG]: { campaignSid: `QE${"e".repeat(32)}`, status: "SUSPENDED" } };
+    const d = db({ binding: { checked_at: T1 } });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "requires_information" });
+    expect(d.campaignWrites).toEqual([
+      expect.objectContaining({ p_expected_sender_id: SENDER_ID, p_expected_phone: TOLL_FREE, p_campaign_status: "suspended", p_expected_checked_at: T1 }),
+    ]);
+    expect(d.writes).toHaveLength(1);
+  });
+  it("review P2: when the old binding cannot be refreshed, the sweep reports the failure and still records the verification", async () => {
+    provider.script.tollfreeVerifications = { [TOLL_FREE]: reading("TWILIO_APPROVED") };
+    provider.script.campaigns = { [MG]: { campaignSid: "not-a-campaign", status: "VERIFIED" } };
+    const d = db({ binding: { checked_at: T1 } });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "failed", reason: "provider_read_failed" });
+    expect(d.campaignWrites).toEqual([]);
+    expect(d.writes).toHaveLength(1);
   });
   it("passes the updated_at it read, so a stale check is refused and nothing is overwritten", async () => {
     const existing: Registration = { sender_id: SENDER_ID, phone_number: TOLL_FREE, kind: "toll_free_verification", status: "pending", missing_information: null, provider_reference: HH, updated_at: T1 };

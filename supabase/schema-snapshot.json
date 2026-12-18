@@ -3,7 +3,7 @@
   "migrations": {
     "count": 336,
     "last": "0551_owner_client_delivery_failures.sql",
-    "sha256": "8a5857a053e99a37549cbbd558999d5bfe1a8cb7208472661f7dbdef650aa6d0"
+    "sha256": "1b78db20b63d668db2049492332a72a5cede671a7befb12db353d47cf8ec9e2c"
   },
   "public": {
     "tables": [
@@ -739,6 +739,7 @@
       "show_studio_service",
       "sms_carry_shared_stops",
       "sms_carry_shared_stops_on_approval",
+      "sms_carry_shared_stops_to_approved_senders",
       "sms_consent_events_guard",
       "sms_destination_blocked",
       "sms_destination_digest",

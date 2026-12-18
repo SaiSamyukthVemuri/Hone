@@ -40,7 +40,7 @@ const PICKER_ENV = {
 const verifications = new InMemoryTestVerificationStore([{ userId: OWNER, studioId: STUDIO }]);
 async function verified(phone = "+14165559999"): Promise<string> {
   verifications.advance(3601);
-  const started = await startOwnerTestVerification({ store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, env: PICKER_ENV, studioId: STUDIO, ownerUserId: OWNER, phone });
+  const started = await startOwnerTestVerification({ store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, phoneSuppression: async () => ({ ok: true, suppressed: false }), env: PICKER_ENV, studioId: STUDIO, ownerUserId: OWNER, phone });
   if (!started.ok) throw new Error(started.reason);
   await checkOwnerTestVerification({ store: verifications, env: PICKER_ENV, studioId: STUDIO, ownerUserId: OWNER, verificationId: started.verificationId, phone, code: "123456", provider: APPROVING_VERIFY });
   return started.verificationId;

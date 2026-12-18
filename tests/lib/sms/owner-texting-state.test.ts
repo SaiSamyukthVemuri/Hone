@@ -91,6 +91,14 @@ describe("projectOwnerTextingState", () => {
     expect(projectOwnerTextingState(facts()).instruction).toMatch(/submitting the verification details below/);
   });
 
+  it("review P2: an unreadable approval never claims the carrier is reviewing; it asks the owner to reload", () => {
+    const unknown = projectOwnerTextingState(facts({ approval: "unknown", sender: { status: "active", phoneNumber: NUMBER } }));
+    expect(unknown.instruction).not.toMatch(/reviewing|business days|Nothing to do/i);
+    expect(unknown.instruction).toMatch(/reload/i);
+    expect(unknown.instruction).toMatch(/^[A-Z][^.]*\.$/);
+    expect(projectOwnerTextingState(facts({ approval: "pending" })).instruction).toMatch(/carrier is reviewing/);
+  });
+
   it("rejected tells the owner to resubmit for the same number, never to buy another", () => {
     expect(projectOwnerTextingState(facts({ approval: "rejected" })).instruction).toMatch(/same number/);
   });
