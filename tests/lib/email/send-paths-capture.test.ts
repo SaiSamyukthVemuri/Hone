@@ -221,6 +221,19 @@ describe("published templates carry the real facts of each path", () => {
     expect(last().text).not.toContain("Hello Jordan");
   });
 
+  it.each([["24h", "send24hReminderToClient"], ["2h", "send2hReminderToClient"]] as const)("a published %s reminder greets the client by their preferred name", async (_kind, fn) => {
+    publishWith("appointment_reminder", "Hello ", ["client.firstName"]);
+    const q: Record<string, unknown> = {};
+    q.select = () => q;
+    q.eq = () => q;
+    q.maybeSingle = async () => ({ data: { id: "client-1", studio_id: STUDIO_ID, name: "Jordan Sample", preferred_name: "Fern" }, error: null });
+    const appointment = { id: APPT_ID, client_id: "client-1", studio_id: STUDIO_ID, starts_at: start.toISOString(), ends_at: new Date(start.getTime() + 3_600_000).toISOString(), duration_minutes: 60 };
+    await appt[fn]({ appointment, service: null, studio, practitionerDisplayName: null, clientName: "Jordan Sample", clientEmail: "client@harness.local", cancellationUrl: `${ORIGIN}/cancel/t`, rescheduleUrl: null, treatmentTimeLine: null, nameReader: { from: () => q } } as never);
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain("Hello Fern");
+    expect(last().text).not.toContain("Hello Jordan");
+  });
+
   it("a missed-appointment email can name the appointment it is about", async () => {
     publishWith("appointment_missed", "You missed: ", ["appointment.service"]);
     await appt.sendNoShowFollowupToClient({ clientName: "Jordan Sample", clientEmail: "client@harness.local", studio, rebookUrl: `${ORIGIN}/book/sample-studio`, appointmentId: APPT_ID, appointment: { startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery" } });

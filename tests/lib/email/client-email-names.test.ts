@@ -201,6 +201,10 @@ describe("every caller hands its existing admin client to the sender", () => {
     ["app/(app)/calendar/actions.ts", "sendCancellationEmail", 1], ["app/(app)/calendar/actions.ts", "sendBookingConfirmationToClient", 1], ["app/(app)/calendar/actions.ts", "sendBookingNotificationToPractitioner", 1],
     ["app/cancel/[token]/actions.ts", "sendCancellationEmail", 1], ["app/reschedule/[token]/actions.ts", "sendBookingConfirmationToClient", 1],
   ];
+  it("the reminder cron hands its admin client to the reminder sender", () => {
+    const src = code2("app/api/cron/appointment-reminders/route.ts");
+    expect([...src.matchAll(/result = await sendFn\(\{\s*nameReader: admin,/g)].length).toBe(1);
+  });
   for (const [file, fn, n] of CALLERS) {
     it(`${file}: ${fn}(...) passes nameReader`, () => {
       const src = code2(file);
