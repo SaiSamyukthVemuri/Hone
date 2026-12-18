@@ -236,6 +236,37 @@ describe("0546 never a silent zero when the visit date needs a tax Hone cannot d
   });
 });
 
+describe("0546 a service given a superseded rate still follows the scheduled change", () => {
+  it("a service set to the old rate after a future change was scheduled is taxed at the new rate once it starts", async () => {
+    const s = await visit({ at: "2027-03-15T16:00:00Z" });
+    const old = await collecting(s);
+    const next = (await changeRate(s, old, 15000, "2027-03-01")).studio_tax_id as string;
+    expect(await choose(s, old)).toBe("saved");
+    const b = await billOf(s);
+    expect(b).toMatchObject({ subtotal_cents: 8000, tax_cents: 1200, total_cents: 9200 });
+    expect(b.lines).toEqual([{ studio_tax_id: next, label: "HST", rate_milli_pct: 15000, tax_cents: 1200 }]);
+  });
+  it("a visit before the change on that service still takes the old rate", async () => {
+    const s = await visit({ at: "2027-02-15T17:00:00Z" });
+    const old = await collecting(s);
+    await changeRate(s, old, 15000, "2027-03-01");
+    expect(await choose(s, old)).toBe("saved");
+    expect(await billOf(s)).toMatchObject({ tax_cents: 1040, lines: [{ studio_tax_id: old, rate_milli_pct: 13000 }] });
+  });
+});
+
+describe("0546 an exempt period is never billed at a tax the service had before it", () => {
+  it("taxed, then Not taxed, then a new tax that starts after the visit: refuses rather than charging the first tax", async () => {
+    const s = await visit({ at: "2024-12-30T17:00:00Z" });
+    await collecting(s);
+    expect((await one(s, `select * from public.set_studio_tax_service_choice($1,$2,'exempt',null,null)`, [s.studioId, s.serviceId])).result).toBe("saved");
+    expect(await choose(s, await createTax(s, 15000, "2025-01-01", "Later"))).toBe("saved");
+    expect((await billAttempt(s)).result).toBe("tax_unavailable");
+    expect(await billCount(s)).toBe(0);
+    expect((await shownRate(s)).result).toBe("tax_history_unknown");
+  });
+});
+
 describe("0546 the service tax history", () => {
   it("records each named tax a service is given, including a rate change, and is never edited", async () => {
     const s = await visit({ at: "2027-01-15T17:00:00Z" });
