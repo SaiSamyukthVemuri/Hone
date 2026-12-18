@@ -371,11 +371,11 @@ describe("editAppointmentAction soft buffer conflict", () => {
 
   it("offers the owner the override when the change only breaks the studio's gap", async () => {
     state.rpcResult = buffer;
-    expect(await editAppointmentAction(input)).toMatchObject({ ok: false, code: "outside_availability" });
+    expect(await editAppointmentAction(input)).toMatchObject({ ok: false, code: "buffer_gap" });
   });
   it("offers the owner the override when the buffer trigger refuses at save time", async () => {
     state.rpcResult = { data: null, error: { code: "HB001", message: "appointment_buffer_conflict" } };
-    expect(await editAppointmentAction(input)).toMatchObject({ ok: false, code: "outside_availability" });
+    expect(await editAppointmentAction(input)).toMatchObject({ ok: false, code: "buffer_gap" });
   });
   it("gives a practitioner the plain conflict for a gap", async () => {
     state.role = "practitioner";

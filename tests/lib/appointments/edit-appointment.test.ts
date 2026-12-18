@@ -136,6 +136,7 @@ describe("editRefusal", () => {
     expect(editRefusal("stale_appointment").code).toBe("stale");
     expect(editRefusal("buffer_conflict").code).toBe("conflict");
     expect(editRefusal("outside_availability").code).toBe("outside_availability");
+    expect(editRefusal("buffer_gap").code).toBe("buffer_gap");
     expect(editRefusal("protected_linked_session").code).toBe("protected");
     expect(editRefusal("no_change").code).toBe("no_change");
   });
