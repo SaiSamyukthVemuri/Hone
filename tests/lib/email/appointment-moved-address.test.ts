@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { emailBookingReference } from "@/lib/email/booking-reference";
 import { TEMPLATES } from "@/lib/email/render/registry";
 import { plainTextPreview, simulatedPreview } from "./helpers/email-preview";
@@ -168,6 +169,17 @@ describe("notifyAppointmentMoved: published wording", () => {
     await notifyAppointmentMoved(admin(ADDRESS, { client: { preferred_name: "Fern" } }), { appointmentId: "appt", studioId: "studio", appOrigin: "https://hone.care" });
     expect(sent[0]!.text).toContain("Hello Fern");
   });
+  it("shows the time the appointment had before the move", async () => {
+    snapshot.published = { activated: true, version: 3, content: null, override: null, branding: null, logoUrl: null };
+    await notifyAppointmentMoved(admin(ADDRESS), { appointmentId: "appt", studioId: "studio", appOrigin: "https://hone.care", previousStartsAt: "2031-03-02T15:00:00Z" });
+    expect(sent[0]!.text).toMatch(/Previously: Sunday, March 2, 2031 at 10:00\s?AM/);
+  });
+
+  it("the move action hands the notifier the time it moved the appointment from", () => {
+    const source = readFileSync("app/(app)/calendar/move-appointment-actions.ts", "utf8");
+    expect(source).toMatch(/notifyAppointmentMoved\(admin, \{[^}]*previousStartsAt: expectedStartsAt,[^}]*\}\)/);
+  });
+
   it("keeps a booking-page-only address out of the moved email", async () => {
     publish("Address: ", "studio.address");
     await notifyAppointmentMoved(admin(ADDRESS, { studio: { address_visibility: "booking_page" } }), { appointmentId: "appt", studioId: "studio", appOrigin: "https://hone.care" });
