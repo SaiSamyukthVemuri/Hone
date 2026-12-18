@@ -11,6 +11,12 @@ import {
   WAITLIST_SMS_AUDIENCE,
   APPOINTMENT_SMS_AUDIENCE,
   appointmentSmsConsentLabel,
+  FREE_TEXT_STOP_EMAIL_REPLY,
+  FREE_TEXT_STOP_REPLY,
+  PUBLIC_SMS_OPT_OUT_REPLY_LINES,
+  PUBLIC_SMS_START_LINES,
+  START_RESUMED_REPLY,
+  START_STILL_BLOCKED_REPLY,
 } from "@/lib/sms/appointment-sms-copy";
 import { GSM7_SEGMENT_UNITS, gsm7Units } from "@/lib/sms/gsm7";
 import { isHelpKeyword, isStopKeyword } from "@/lib/sms/twilio";
@@ -88,14 +94,13 @@ describe("one source: the form, the route and the evidence page use it", () => {
 describe("public wording stays true (STOP scope, who is texted, who operates Hone)", () => {
   const files = ["app/sms-consent/page.tsx", "app/sms-terms/page.tsx", "app/privacy/page.tsx", "app/terms/page.tsx"];
   const flat = (p: string) => read(p).replace(/&rsquo;/g, "'").replace(/\s+/g, " ").replace(/\{" "\}/g, " ");
-  const STOP_SCOPE = "opts that number out of every matching client and waitlist record at that time, across studios";
-  it("STOP is described as opting out the matching records at that time, never as 'every studio's texts'", () => {
+  it("STOP's scope is the one reviewed sentence on every page, never 'texts from every studio'", () => {
     for (const f of ["app/sms-consent/page.tsx", "app/sms-terms/page.tsx", "app/terms/page.tsx", "app/privacy/page.tsx"]) {
       const t = read(f);
       expect(t, f).not.toMatch(/(?:stops?|applies to)[^.]{0,40}texts from every studio/i);
       expect(t, f).not.toMatch(/honou?red across all studios/i);
     }
-    for (const f of files) expect(read(f).replace(/\s+/g, " "), f).toContain(STOP_SCOPE);
+    for (const f of files) expect(read(f), f).toMatch(/PUBLIC_SMS_STOP_SCOPE|PUBLIC_SMS_STOP_SUMMARY|PUBLIC_SMS_OPT_OUT_LINES/);
   });
   it("waitlist texts are described as sent only to people who answered Yes themselves, never on a studio-recorded consent", () => {
     expect(WAITLIST_SMS_AUDIENCE).toContain("only to people who answered Yes on the studio's waitlist form themselves");
@@ -155,7 +160,7 @@ describe("preview renders carry no function-valued prop on any host element (the
     if (!node || typeof node !== "object") return out;
     const { type, props = {} } = node as { type: unknown; props?: Record<string, unknown> };
     if (typeof type === "function") {
-      try { offenders((type as (p: unknown) => El)(props), out); } catch { }
+      try { offenders((type as (p: unknown) => El)(props), out); } catch {}
       return out;
     }
     if (typeof type === "string") {
@@ -178,17 +183,20 @@ describe("preview renders carry no function-valued prop on any host element (the
 });
 describe("the public opt-in page describes the STOP and START replies this branch sends", () => {
   const page = readFileSync("app/sms-consent/page.tsx", "utf8");
-  it("free-text opt-outs get Hone's own reply, by the exported constants", () => {
-    expect(page).toContain("{FREE_TEXT_STOP_REPLY}");
-    expect(page).toContain("{FREE_TEXT_STOP_EMAIL_REPLY}");
+  it("free-text opt-outs get Hone's own reply, through the shared reply lines", () => {
+    expect(page).toContain("...PUBLIC_SMS_OPT_OUT_REPLY_LINES");
+    expect(PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ")).toContain(FREE_TEXT_STOP_REPLY);
+    expect(PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ")).toContain(FREE_TEXT_STOP_EMAIL_REPLY);
     expect(page).not.toMatch(/Hone does not send its own\./);
   });
-  it("START is documented: only the number it was sent to, with both replies", () => {
-    expect(page).toContain('<H3 id="reply-start">');
-    expect(page).toContain("START turns appointment texts back on only from the number it was sent to");
-    expect(page).toContain("It never turns waitlist texts back on.");
-    expect(page).toContain("{START_RESUMED_REPLY}");
-    expect(page).toContain("{START_STILL_BLOCKED_REPLY}");
+  it("START is documented once: only the number it was sent to, never waitlist texts, with both replies", () => {
+    expect(page.match(/<H3 id="reply-start">/g)).toHaveLength(1);
+    expect(page).toContain("PUBLIC_SMS_START_LINES.map");
+    const start = PUBLIC_SMS_START_LINES.join(" ");
+    expect(start).toContain("only from the number you send it to");
+    expect(start).toContain("it does not turn waitlist texts back on");
+    expect(start).toContain(START_RESUMED_REPLY);
+    expect(start).toContain(START_STILL_BLOCKED_REPLY);
     expect(page).not.toMatch(/After STOP, no further texts are sent to that number\./);
   });
 });

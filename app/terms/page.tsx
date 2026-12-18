@@ -6,6 +6,7 @@ import {
   UL,
   PolicyLayout,
 } from "@/app/_components/PolicyLayout";
+import { PUBLIC_SMS_STOP_SUMMARY } from "@/lib/sms/appointment-sms-copy";
 
 export const metadata: Metadata = {
   title: { absolute: "Terms of Service | Hone" },
@@ -59,8 +60,8 @@ export default function TermsOfServicePage() {
         behalf. Usually this is up to 3 messages per booking (a confirmation
         and two reminders); a rescheduled booking starts again, and the
         number depends on a person&rsquo;s appointments and waitlist activity. Message and data rates
-        may apply. Reply HELP for help (or email support@hone.care) and STOP to
-        opt out; STOP opts that number out of every matching client and waitlist record at that time, across studios.
+        may apply. Reply HELP for help (or email support@hone.care).{" "}
+        {PUBLIC_SMS_STOP_SUMMARY}{" "}
         Consent is not a condition of booking. Hone does not use these texts
         for marketing, and does not sell or share mobile numbers or text-message
         consent for marketing. See the{" "}

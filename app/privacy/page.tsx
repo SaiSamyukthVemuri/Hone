@@ -6,6 +6,7 @@ import {
   UL,
   PolicyLayout,
 } from "@/app/_components/PolicyLayout";
+import { PUBLIC_SMS_STOP_SCOPE } from "@/lib/sms/appointment-sms-copy";
 
 export const metadata: Metadata = {
   title: { absolute: "Privacy Policy | Hone" },
@@ -263,8 +264,10 @@ export default function PrivacyPolicyPage() {
         <li>
           <strong>Help and opting out:</strong> reply <strong>HELP</strong> for
           help, or email support@hone.care. Reply <strong>STOP</strong> at any
-          time to opt out; this opts that number out of every matching client and waitlist record at that time, across studios, and email may still be used for
-          appointment messages.
+          time to opt out. {PUBLIC_SMS_STOP_SCOPE} Email may still be used for
+          appointment messages. See section 9 for what we keep so that we can
+          honour it. If Hone records your opt-out only on a client or waitlist
+          record, the block lasts only while a matching opt-out remains on file.
         </li>
         <li>
           <strong>Not a condition of booking:</strong> the box is optional and
@@ -547,6 +550,60 @@ export default function PrivacyPolicyPage() {
         Requests for permanent deletion are handled case by case through the
         process above, or through your practitioner where they are the
         controller of the record.
+      </P>
+      <P>
+        <strong>Opt-outs on existing records.</strong> When you
+        reply STOP or ask us to stop texting in your own words, Hone marks
+        existing client and waitlist records that match your phone number.
+        If all matching records are permanently deleted, the block can be lost.
+        Before Hone saves replies separately, replying START does not restore
+        texts in Hone.
+      </P>
+      <P>
+        The following opt-out rules apply only to replies saved in a separate
+        record.
+      </P>
+      <P>
+        <strong>Text-message opt-outs.</strong> When you reply STOP to a text
+        from Hone, or send a clear request such as &ldquo;stop texting
+        me&rdquo;, we keep a short record so that we keep honouring it: your
+        phone number, the Hone number you replied to (when we can tell which),
+        whether you sent STOP or START, the time, and the text provider&rsquo;s
+        message ID. We do not keep the words of your reply. This record is not
+        held in any one studio&rsquo;s or client&rsquo;s file. It stays when a
+        studio archives or deletes a client record, when a client record is
+        erased, and when a studio closes, because it is what stops us texting
+        you again, at any studio and including if your number is later added
+        to a new client or waitlist record. Replying START to the same Hone
+        number lifts the block for texts you have already agreed to receive; it
+        does not delete the record, and it does not give consent you did not
+        give.
+      </P>
+      <P>
+        We keep this record for as long as Hone sends text messages and do not
+        set a fixed deletion date.
+      </P>
+      <P>
+        Because this record is what keeps us from texting you again, we keep it
+        even when you ask us to delete your information. You can still email
+        privacy@hone.care with questions about it. We keep only what we need to
+        honour your opt-out.
+      </P>
+      <P>
+        <strong>Booking consent recorded by date only.</strong>
+        Your client record shows when you agreed to texts. It does not include
+        the exact wording or version of the question. The following description
+        applies only when Hone saves the wording with your agreement.
+      </P>
+      <P>
+        <strong>Text-message consent.</strong> If you agree to appointment
+        texts on a booking form, we keep a record of your agreement for that
+        studio: your phone number, which texts you agreed to, the exact wording
+        you saw and its version, and the time. It is kept with the client
+        record, so it is archived with it and removed if that record is
+        permanently deleted. A log entry for each STOP we act on is kept in the
+        studio&rsquo;s activity log, showing the time and a partly hidden form
+        of your number.
       </P>
       <P>
         A <strong>stored new-client waitlist entry</strong>, one held for
