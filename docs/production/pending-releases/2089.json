@@ -1,0 +1,10 @@
+{
+  "pr": 2089,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0434_receptionist_desk_checkout.sql"
+  ],
+  "release_receipt": "01-ops/2089-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The desk's visit panel calls receptionist_visit_checkout and receptionist_record_appointment_settlement, which only 0434 creates, so the app shipped first would fail every desk checkout."
+}

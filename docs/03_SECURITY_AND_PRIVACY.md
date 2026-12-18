@@ -83,6 +83,25 @@ Not covered by this rule and unchanged: clinical-record edits and the "risks exp
 
 Accountability expected of all four (who acted, which appointment, when, what changed, plus the reason for cancel and no-show, previous note versions, and aftercare delivery outcome): the audit already records actor, appointment, time and (for cancel) the reason; note versions, the no-show reason and the aftercare audit are a held migration, not applied. Until it is applied, an overwritten note's previous text is **not** recoverable.
 
+### Receptionist desk checkout (0434, not applied)
+
+An active receptionist can check a client out from the desk (`/desk`, visit details): record that a **completed** visit in her studio was paid by cash, e-transfer (Canada) or another way, at exactly the server's quote. Two `receptionist_*` functions carry it (`receptionist_visit_checkout`, `receptionist_record_appointment_settlement`); both derive membership from the session and refuse everyone else with 42501. The settlement row records `recorded_by_receptionist_id` (exactly one recorder per row, fenced to the studio), so a receptionist's record is never attributed to the owner.
+
+| Action | Receptionist (desk) | Owner |
+|---|---|---|
+| See a visit's checkout state (status, quote, paid or not) | allowed, own studio | allowed |
+| Record cash / e-transfer / other at the quote | allowed, completed visits only | allowed |
+| Change the price, or record a different amount | refused (`fee_changed`) | allowed (adjusted checkout) |
+| Waive, or record "still owes" | refused (`owner_only`) | allowed |
+| Correct or supersede a recorded outcome | refused | allowed |
+| Run, void or retire a prepared card charge; charge a saved card | refused (`card_attempt_open`, no card path) | allowed |
+| Refund (card or recorded) | refused | allowed |
+| Split payments (bills, partial payments) | refused (`visit_billed`) | allowed (pilot) |
+| Manual no-show or late-cancellation fee | not offered | allowed |
+| Any payment for a studio collecting tax (held; none does today) | refused (`tax_owner_only`): the desk never writes an untaxed sale | allowed |
+
+Receptionists still read no payment table directly (no policy was added) and still cannot open any practitioner route. The refund/recharge rule is unchanged: the desk has no card path, and recording cash after a fully refunded card follows the owner's existing rule. Pinned by `tests/db/receptionist-desk-checkout.db.test.ts`, `tests/desk/desk-checkout-actions.test.ts` and `e2e/desk-checkout.spec.ts`.
+
 ### A stale tab cannot save into another studio (HON-185, 9 Dec 2026)
 
 A person who works in two studios has one selected studio per browser: the `hone_selected_studio` cookie, shared by every tab. Row-level security cannot tell which studio a tab meant, because the person is a member of both. Before this change, a tab opened for studio A could save into studio B after another tab switched to B.
@@ -350,7 +369,7 @@ This is the honest list. Do not hide gaps.
 |---|---|
 | Email reminder outbox / claim discipline | **Resolved (PR #189, migration 0080).** The 24h / 2h reminder cron claims each row atomically via `claim_email_send` before sending (mirror of the SMS claim from 0049: conditional UPDATE on sent-is-null + attempts cap + 5-minute stale-claim window). Overlapping cron runs can no longer double-send. |
 | Hashed `calendar_feed_token` storage | **Partially resolved (PR #182, phase 1).** Migration 0079 added `practitioners.calendar_feed_token_hash` (SHA-256 hex, backfilled); the feed route looks up by hash only and no longer SELECTs the raw column. The raw column is kept for rollout compatibility until phase 2 (settings UI shows the URL only at rotation time, then the raw value is nulled). Phase 2 is not started; do not proceed until real Google/Apple calendar subscriptions are confirmed still polling cleanly after phase 1. |
-| Comprehensive automated coverage | **Substantial.** Vitest suite (~1,990 tests as of PR #225) plus the GitHub Actions CI job (PR #154) run typecheck, lint, build, `npm test`, `git diff --check`, and `npm run check:stripe-gates` on every PR; the separate `db-integration` job (PR #220/#221) applies the full migration chain to a local Supabase Postgres and runs real RLS/trigger/claim-RPC behavior tests plus the generated types drift check (Supabase CLI pinned to 2.102.0 for grants parity; bumps require re-verification). **CORRECTION (2026-07-27): browser E2E is NOT deferred** — `playwright.config.ts` plus 196 specs under `e2e/` exist in this tree (the count tracks this branch, not deployed production coverage) and run as the `browser-e2e` CI job. Manual smoke (docs/12) remains a complement for real provider sends, real Stripe Elements and real webhook delivery, not the only browser check. |
+| Comprehensive automated coverage | **Substantial.** Vitest suite (~1,990 tests as of PR #225) plus the GitHub Actions CI job (PR #154) run typecheck, lint, build, `npm test`, `git diff --check`, and `npm run check:stripe-gates` on every PR; the separate `db-integration` job (PR #220/#221) applies the full migration chain to a local Supabase Postgres and runs real RLS/trigger/claim-RPC behavior tests plus the generated types drift check (Supabase CLI pinned to 2.102.0 for grants parity; bumps require re-verification). **CORRECTION (2026-07-27): browser E2E is NOT deferred** — `playwright.config.ts` plus 197 specs under `e2e/` exist in this tree (the count tracks this branch, not deployed production coverage) and run as the `browser-e2e` CI job. Manual smoke (docs/12) remains a complement for real provider sends, real Stripe Elements and real webhook delivery, not the only browser check. |
 | Real legal review of consent / cancellation / card-authorization wording | **Required before live payment.** Drafts exist in code (`docs/05_CONSENT_AND_FORMS.md`). Enforceability under Ontario law depends on lawyer-reviewed wording. |
 | Stripe metadata search for stale pending recovery | **Test mode acceptable today.** PR #146 reconciles within a 60-minute window with the deterministic idempotency key; older pending attempts surface "needs manual review." A live-mode PR must add `paymentIntents.search` by metadata before any blind retry. |
 | Receipts / charge notice email | **Built in test mode (PR #175)** for session payments on `payment_charge_attempts`: a receipt email is sent on a successful test charge. Still open for live: content/legal review of the template and a charge notice for the legacy manual-fee path. |

@@ -87,6 +87,9 @@ describe("legal identity has exactly one writer and no receptionist reader (R4, 
       "app/(desk)/desk/booking-actions.ts:receptionist_booking_options",
       "app/(desk)/desk/booking-actions.ts:receptionist_find_openings_v2",
       "app/(desk)/desk/booking-actions.ts:receptionist_studio_timezone",
+      // 0434 desk checkout: reads and writes no client name, only the visit's status, quote and settlement.
+      "app/(desk)/desk/checkout-actions.ts:receptionist_record_appointment_settlement",
+      "app/(desk)/desk/checkout-actions.ts:receptionist_visit_checkout",
       "app/(desk)/desk/contact-actions.ts:receptionist_appointment_contact",
       "lib/desk/read.ts:receptionist_calendar_v3",
     ]);

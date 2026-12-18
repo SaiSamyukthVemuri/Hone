@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
+    "count": 323,
     "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "sha256": "87400374a6945f079fb06d660b9a004c6c25ed99a934ca645ba4f11e41545871"
   },
   "public": {
     "tables": [
@@ -540,7 +540,9 @@
       "receptionist_find_openings",
       "receptionist_find_openings_v2",
       "receptionist_move_appointment",
+      "receptionist_record_appointment_settlement",
       "receptionist_studio_timezone",
+      "receptionist_visit_checkout",
       "reconcile_bound_payment_event",
       "reconcile_card_payment_succeeded",
       "reconcile_dispute_closed",
