@@ -480,7 +480,7 @@ export const LEDGER_STEP_BOUND_MS = 5_000;
 
 export const LEDGER_RUN_BUDGET_MS = 5_000;
 
-export type LedgerBudget = { remainingMs: number };
+export type LedgerBudget = { remainingMs: number; textsWithoutRecord?: number };
 
 export function createLedgerBudget(): LedgerBudget {
   return { remainingMs: LEDGER_RUN_BUDGET_MS };
@@ -563,6 +563,7 @@ async function sendWithLedgerRow(args: {
     body: args.body,
     statusCallbackUrl: messageId ? smsStatusCallbackUrl(messageId) : null,
   });
+  if (!messageId && result.ok && args.budget) args.budget.textsWithoutRecord = (args.budget.textsWithoutRecord ?? 0) + 1;
   return { result, messageId };
 }
 

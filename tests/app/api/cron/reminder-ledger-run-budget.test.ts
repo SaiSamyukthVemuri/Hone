@@ -8,10 +8,12 @@ const h = vi.hoisted(() => {
   const state = {
     rows: { "24h": 2, "2h": 2 } as Record<"24h" | "2h", number>,
     beginDelay: (() => 0) as (call: number) => Delay,
+    beginFails: false,
     settleDelay: (() => 0) as (call: number) => Delay,
     calls: { begin: 0, settle: 0 },
     rpcs: [] as Array<{ fn: string; args: Record<string, unknown> }>,
     heartbeat: [] as Array<Record<string, unknown>>,
+    alerts: [] as Array<{ event: string; safeDetails?: Record<string, unknown> }>,
   };
   const appt = (id: string) => ({
     id: `00000000-0000-4000-8000-${String(Number(id.split("-")[1]) || 1).padStart(12, "0")}`,
@@ -80,6 +82,7 @@ const h = vi.hoisted(() => {
       if (fn === "begin_appointment_sms_message") {
         const call = state.calls.begin++;
         const row = `0b8f1c1e-6a52-4c0e-9f3e-${(call + 1).toString(16).padStart(12, "0")}`;
+        if (state.beginFails) return Promise.resolve({ data: null, error: { code: "XX000", message: "synthetic" } });
         return after(state.beginDelay(call), { data: row, error: null });
       }
       if (fn === "settle_sms_message") {
@@ -106,7 +109,7 @@ vi.mock("@/lib/cron/reminder-heartbeat", () => ({
     return Promise.resolve();
   },
 }));
-vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: (a: { event: string; safeDetails?: Record<string, unknown> }) => { h.state.alerts.push(a); return Promise.resolve(); } }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
 import { GET } from "@/app/api/cron/appointment-reminders/route";
 import { LEDGER_RUN_BUDGET_MS, LEDGER_STEP_BOUND_MS } from "@/lib/sms/send-appointment";
@@ -130,10 +133,12 @@ beforeEach(() => {
   process.env.TWILIO_WEBHOOK_BASE_URL = "https://hone.care";
   h.state.rows = { "24h": 2, "2h": 2 };
   h.state.beginDelay = () => 0;
+  h.state.beginFails = false;
   h.state.settleDelay = () => 0;
   h.state.calls = { begin: 0, settle: 0 };
   h.state.rpcs = [];
   h.state.heartbeat = [];
+  h.state.alerts = [];
   fetchMock = vi.fn(() =>
     Promise.resolve(new Response(JSON.stringify({ sid: `SM${"3c".repeat(16)}` }), { status: 201 })),
   );
@@ -215,6 +220,41 @@ describe("the reminder cron holds ONE five-second ledger budget per run", () => 
     ]);
     expect(fns("settle_sms_message"), "only the 24h reminder's row came back in time").toHaveLength(1);
     expect(statusCallbacks()).toEqual([true, false]);
+  });
+});
+describe("texts sent without a delivery record are signalled", () => {
+  it("with the signal flag on, a run whose ledger never answers reports how many texts went out without a delivery record", async () => {
+    vi.stubEnv("HONE_SILENT_FAILURE_SIGNALS", "1");
+    h.state.beginDelay = () => "hang";
+    await runTimed();
+    expect(h.state.alerts.filter((a) => a.event === "sms_sent_without_delivery_record").map((a) => a.safeDetails)).toEqual([{ texts_without_delivery_record: 4 }]);
+    vi.unstubAllEnvs();
+  });
+  it("a ledger that refuses at once, without a timeout, still counts every text sent without a record", async () => {
+    vi.stubEnv("HONE_SILENT_FAILURE_SIGNALS", "1");
+    h.state.beginFails = true;
+    try {
+      await runTimed();
+      expect(h.state.alerts.filter((a) => a.event === "sms_sent_without_delivery_record").map((a) => a.safeDetails)).toEqual([{ texts_without_delivery_record: 4 }]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  it("a text the provider refused is not counted as sent without a record", async () => {
+    vi.stubEnv("HONE_SILENT_FAILURE_SIGNALS", "1");
+    h.state.beginFails = true;
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ code: 21211, message: "invalid" }), { status: 400 })));
+    try {
+      await runTimed();
+      expect(h.state.alerts.map((a) => a.event)).not.toContain("sms_sent_without_delivery_record");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  it("off by default", async () => {
+    h.state.beginDelay = () => "hang";
+    await runTimed();
+    expect(h.state.alerts.map((a) => a.event)).not.toContain("sms_sent_without_delivery_record");
   });
 });
 describe("a ledger answer that arrives LATE changes nothing", () => {

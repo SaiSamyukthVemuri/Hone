@@ -1,3 +1,4 @@
+import { monitorCron } from "@/lib/ops/cron-monitor";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
@@ -36,27 +37,103 @@ function horizonEndInTz(tz: string): string {
 }
 
 export async function GET(req: Request) {
-  if (!isAuthorizedCronRequest(req)) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+  return monitorCron("materialize-recurring-breaks", req, async () => {
+    if (!isAuthorizedCronRequest(req)) {
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    }
 
-  const startedAt = Date.now();
-  try {
-    const admin = createAdminClient();
-    const { data, error } = await admin
-      .from("studio_recurring_break_rules")
-      .select("id, studio_id, studio:studios(timezone)")
-      .eq("active", true);
+    const startedAt = Date.now();
+    try {
+      const admin = createAdminClient();
+      const { data, error } = await admin
+        .from("studio_recurring_break_rules")
+        .select("id, studio_id, studio:studios(timezone)")
+        .eq("active", true);
 
-    if (error) {
+      if (error) {
+        await recordOpsAlert({
+          severity: "critical",
+          event: "cron_route_failed",
+          message: error.message,
+          route: "/api/cron/materialize-recurring-breaks",
+          safeDetails: {
+            stage: "rule_lookup",
+            code: error.code ?? null,
+            duration_ms: Date.now() - startedAt,
+          },
+        });
+        return NextResponse.json(
+          { ok: false, error: "cron_failed" },
+          { status: 500 },
+        );
+      }
+
+      const rules = (data ?? []) as RuleRow[];
+      const failures: Failure[] = [];
+      let succeeded = 0;
+
+      for (const r of rules) {
+        const studio = Array.isArray(r.studio) ? (r.studio[0] ?? null) : r.studio;
+        const tz = studio?.timezone ?? "America/Toronto";
+        const horizonEnd = horizonEndInTz(tz);
+        const { error: rpcErr } = await admin.rpc(
+          "materialize_recurring_break_rule",
+          { p_rule_id: r.id, p_horizon_end: horizonEnd },
+        );
+        if (rpcErr) {
+          const event =
+            rpcErr.code === "23P01"
+              ? "recurring_break_materialization_conflict"
+              : "recurring_break_materialization_error";
+          console.error(
+            JSON.stringify({
+              event,
+              rule_id: r.id,
+              studio_id: r.studio_id,
+              code: dbErrorCode(rpcErr),
+              timestamp: new Date().toISOString(),
+            }),
+          );
+          failures.push({
+            rule_id: r.id,
+            studio_id: r.studio_id,
+            error: dbErrorCode(rpcErr),
+            code: dbErrorCode(rpcErr),
+          });
+          continue;
+        }
+        succeeded += 1;
+      }
+
+      if (failures.length > 0) {
+        await recordOpsAlert({
+          severity: "warning",
+          event: "recurring_break_materialization_failures",
+          message: `${failures.length}/${rules.length} recurring-break rules failed materialization.`,
+          route: "/api/cron/materialize-recurring-breaks",
+          safeDetails: {
+            rules_processed: rules.length,
+            failures_count: failures.length,
+            succeeded,
+            failure_codes: failures.map((f) => f.code ?? "unknown").slice(0, 50),
+          },
+        });
+      }
+
+      return NextResponse.json({
+        ok: failures.length === 0,
+        rules_processed: rules.length,
+        succeeded,
+        failures,
+      });
+    } catch (err) {
       await recordOpsAlert({
         severity: "critical",
         event: "cron_route_failed",
-        message: error.message,
+        message:
+          err instanceof Error ? err.message : String(err ?? "unknown error"),
         route: "/api/cron/materialize-recurring-breaks",
         safeDetails: {
-          stage: "rule_lookup",
-          code: error.code ?? null,
           duration_ms: Date.now() - startedAt,
         },
       });
@@ -64,95 +141,21 @@ export async function GET(req: Request) {
         { ok: false, error: "cron_failed" },
         { status: 500 },
       );
-    }
-
-    const rules = (data ?? []) as RuleRow[];
-    const failures: Failure[] = [];
-    let succeeded = 0;
-
-    for (const r of rules) {
-      const studio = Array.isArray(r.studio) ? (r.studio[0] ?? null) : r.studio;
-      const tz = studio?.timezone ?? "America/Toronto";
-      const horizonEnd = horizonEndInTz(tz);
-      const { error: rpcErr } = await admin.rpc(
-        "materialize_recurring_break_rule",
-        { p_rule_id: r.id, p_horizon_end: horizonEnd },
-      );
-      if (rpcErr) {
-        const event =
-          rpcErr.code === "23P01"
-            ? "recurring_break_materialization_conflict"
-            : "recurring_break_materialization_error";
+    } finally {
+      try {
+        await recordReminderSchedulerHealthAlert();
+      } catch (healthErr) {
         console.error(
           JSON.stringify({
-            event,
-            rule_id: r.id,
-            studio_id: r.studio_id,
-            code: dbErrorCode(rpcErr),
+            event: "reminder_scheduler_health_check_threw",
+            route: "/api/cron/materialize-recurring-breaks",
+            err_class: thrownErrorClass(healthErr),
             timestamp: new Date().toISOString(),
           }),
         );
-        failures.push({
-          rule_id: r.id,
-          studio_id: r.studio_id,
-          error: dbErrorCode(rpcErr),
-          code: dbErrorCode(rpcErr),
-        });
-        continue;
       }
-      succeeded += 1;
-    }
 
-    if (failures.length > 0) {
-      await recordOpsAlert({
-        severity: "warning",
-        event: "recurring_break_materialization_failures",
-        message: `${failures.length}/${rules.length} recurring-break rules failed materialization.`,
-        route: "/api/cron/materialize-recurring-breaks",
-        safeDetails: {
-          rules_processed: rules.length,
-          failures_count: failures.length,
-          succeeded,
-          failure_codes: failures.map((f) => f.code ?? "unknown").slice(0, 50),
-        },
-      });
+      await checkRetentionHealthForCron("/api/cron/materialize-recurring-breaks");
     }
-
-    return NextResponse.json({
-      ok: failures.length === 0,
-      rules_processed: rules.length,
-      succeeded,
-      failures,
-    });
-  } catch (err) {
-    await recordOpsAlert({
-      severity: "critical",
-      event: "cron_route_failed",
-      message:
-        err instanceof Error ? err.message : String(err ?? "unknown error"),
-      route: "/api/cron/materialize-recurring-breaks",
-      safeDetails: {
-        duration_ms: Date.now() - startedAt,
-      },
-    });
-    return NextResponse.json(
-      { ok: false, error: "cron_failed" },
-      { status: 500 },
-    );
-  } finally {
-    try {
-      await recordReminderSchedulerHealthAlert();
-    } catch (healthErr) {
-      console.error(
-        JSON.stringify({
-          event: "reminder_scheduler_health_check_threw",
-          route: "/api/cron/materialize-recurring-breaks",
-          err_class: thrownErrorClass(healthErr),
-          timestamp: new Date().toISOString(),
-        }),
-      );
-    }
-
-    await checkRetentionHealthForCron("/api/cron/materialize-recurring-breaks");
-  }
+  });
 }
