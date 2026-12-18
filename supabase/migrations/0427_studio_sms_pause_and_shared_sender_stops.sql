@@ -318,6 +318,10 @@ begin
   values (case when v_phone_new then p_phone_e164 end, case when v_service_new then v_mg end, btrim(p_actor));
   if v_phone_new then v_added := array_append(v_added, 'phone'::text); end if;
   if v_service_new then v_added := array_append(v_added, 'messaging_service'::text); end if;
+  -- A number approved before 0427 (deploy-first) had no approval trigger; a newly listed shared number carries its STOPs to it now.
+  if v_phone_new then
+    perform public.sms_carry_shared_stops_to_approved_senders();
+  end if;
   -- Registered even when a studio sender already holds it, and reported, so the launch gate fails until that studio's sender is released.
   return jsonb_build_object(
     'result', case when v_held then 'registered_held_by_studio' else 'registered' end,
@@ -421,6 +425,8 @@ begin
    where k.sender_e164 is null and k.kind = 'stop' and k.source = 'legacy_row_opt_out';
   get diagnostics v_rows = row_count;
   perform pg_catalog.set_config('hone.sms_legacy_attribution', 'off', true);
+  -- The attributed STOPs now stand on the shared number only, so every number approved before 0427 takes them over here.
+  perform public.sms_carry_shared_stops_to_approved_senders();
   if v_named is null then
     insert into public.sms_legacy_stop_attribution (sender_e164, rows_updated, actor) values (p_phone_e164, v_rows, btrim(p_actor));
     return jsonb_build_object('result', 'attributed', 'rows', v_rows);
@@ -590,6 +596,30 @@ begin
 end;
 $$;
 revoke all privileges on function public.sms_carry_shared_stops(uuid) from public, anon, authenticated, service_role;
+
+-- Review P2: an approval that predates 0427 never fired the triggers below, so its carry runs when the shared number is listed or
+-- its pre-stack STOPs are named. While a pre-stack STOP has no sender it blocks every number already, and nothing is carried yet.
+create or replace function public.sms_carry_shared_stops_to_approved_senders()
+returns integer
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_id    uuid;
+  v_total integer := 0;
+begin
+  if exists (select 1 from public.sms_keyword_events k
+              where k.sender_e164 is null and k.kind = 'stop' and k.source = 'legacy_row_opt_out') then
+    return 0;
+  end if;
+  for v_id in select s.id from public.studio_sms_senders s where s.status = 'active' order by s.id loop
+    v_total := v_total + public.sms_carry_shared_stops(v_id);
+  end loop;
+  return v_total;
+end;
+$$;
+revoke all privileges on function public.sms_carry_shared_stops_to_approved_senders() from public, anon, authenticated, service_role;
 
 create or replace function public.sms_carry_shared_stops_on_approval()
 returns trigger
