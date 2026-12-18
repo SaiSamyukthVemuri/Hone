@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { adminQuery, asUser, closePool, resolveLocalDbUrl } from "./helpers/harness";
+import { adminQuery, asUser, closePool, resolveLocalDbUrl, type UserQuery } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 const created: string[] = [];
 async function visit(opts: { completed?: boolean; on?: boolean } = {}): Promise<PaymentScenario> {
@@ -23,7 +23,7 @@ afterAll(async () => {
   await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'split_payments' and studio_id = any($1::uuid[])`, [created]).catch(() => undefined);
   await closePool();
 });
-const asOwner = <T,>(s: PaymentScenario, fn: (q: (t: string, p?: unknown[]) => Promise<{ rows: any[] }>) => Promise<T>) => asUser(s.practitionerUserId, fn);
+const asOwner = <T,>(s: PaymentScenario, fn: (q: UserQuery) => Promise<T>) => asUser(s.practitionerUserId, fn);
 const ensure = (s: PaymentScenario, final: number | null = null, reason: string | null = null) =>
   asOwner(s, (q) => q(`select * from public.ensure_visit_bill($1,$2,$3,$4,false)`, [s.studioId, s.appointmentId, final, reason])).then((r) => r.rows[0]);
 const pay = (s: PaymentScenario, method: string, cents: number, submission = randomUUID()) =>
@@ -31,7 +31,7 @@ const pay = (s: PaymentScenario, method: string, cents: number, submission = ran
 const confirm = (s: PaymentScenario, id: string) => asOwner(s, (q) => q(`select * from public.confirm_visit_external_payment($1,$2)`, [s.studioId, id])).then((r) => r.rows[0]);
 const voidIt = (s: PaymentScenario, id: string, reason = "synthetic void") =>
   asOwner(s, (q) => q(`select * from public.void_visit_external_payment($1,$2,$3)`, [s.studioId, id, reason])).then((r) => r.rows[0]);
-const refund = (s: PaymentScenario, target: { attempt?: string; external?: string }, cents: number, kind = "payment_reversal", submission = randomUUID()) =>
+const refund = (s: PaymentScenario, target: { attempt?: string; external?: string }, cents: number | null, kind = "payment_reversal", submission = randomUUID()) =>
   asOwner(s, (q) =>
     q(`select * from public.request_payment_refund($1,$2,$3,$4,$5,$6,'synthetic refund',$7)`, [s.studioId, s.appointmentId, target.attempt ?? null, target.external ?? null, cents, kind, submission]),
   ).then((r) => r.rows[0]);
@@ -300,6 +300,36 @@ describe("0394 refunds against a selected payment", () => {
     expect((await adminQuery(`select status, platform_fee_returned_cents from public.payment_refunds where id=$1`, [r.refund_id])).rows[0]).toEqual({ status: "succeeded", platform_fee_returned_cents: 20 });
     expect(await adminQuery(`select public.payment_refundable_cents($1, null) as n`, [a]).then((x) => x.rows[0].n)).toBe(6000);
     expect((await refund(s, { attempt: a }, 6001)).result).toBe("exceeds_refundable");
+  });
+  it("0479 blocks a second pending card refund before a price reduction can change the bill", async () => {
+    const s = await visit();
+    const originalBill = await ensure(s);
+    const attempt = await card(s, 10000);
+    const firstSubmission = randomUUID();
+    const first = await refund(s, { attempt }, 4000, "payment_reversal", firstSubmission);
+    expect(first).toMatchObject({ result: "requested", status: "pending_stripe" });
+    expect(await refund(s, { attempt }, 4000, "payment_reversal", firstSubmission)).toMatchObject({ result: "already_requested", refund_id: first.refund_id });
+    for (const invalid of [null, -1, 0, 200001]) {
+      expect((await refund(s, { attempt }, invalid)).result).toBe("invalid_input");
+    }
+    expect((await refund(s, { attempt }, 6001)).result).toBe("exceeds_refundable");
+
+    const reductionSubmission = randomUUID();
+    expect(await refund(s, { attempt }, 500, "price_reduction", reductionSubmission)).toEqual({ result: "refund_pending", refund_id: null, status: null, bill_id: null });
+    expect((await adminQuery(`select id,total_cents from public.visit_bills where studio_id=$1`, [s.studioId])).rows).toEqual([{ id: originalBill.bill_id, total_cents: 22500 }]);
+    expect((await adminQuery(`select id,status from public.payment_refunds where studio_id=$1 and not legacy`, [s.studioId])).rows).toEqual([{ id: first.refund_id, status: "pending_stripe" }]);
+
+    expect((await adminQuery(`select * from public.finish_payment_refund($1,'succeeded',$2,'succeeded',null,null,null)`, [first.refund_id, `re_${token()}`])).rows[0].result).toBe("succeeded");
+    expect(await refund(s, { attempt }, 500, "price_reduction", reductionSubmission)).toMatchObject({ result: "requested", status: "pending_stripe" });
+    expect((await position(s)).total_cents).toBe(22000);
+  });
+  it("0479 serializes different submissions of a second card refund into a typed refusal", async () => {
+    const s = await visit();
+    await ensure(s);
+    const attempt = await card(s, 10000);
+    const answers = await Promise.all([refund(s, { attempt }, 4000), refund(s, { attempt }, 500)]);
+    expect(answers.map((answer) => answer.result).sort()).toEqual(["refund_pending", "requested"]);
+    expect((await adminQuery(`select id from public.payment_refunds where studio_id=$1 and status='pending_stripe' and not legacy`, [s.studioId])).rows).toEqual([{ id: answers.find((answer) => answer.result === "requested").refund_id }]);
   });
   it("a failed card refund consumes nothing and is retried as a NEW row; a failed price reduction gives the price back", async () => {
     const s = await visit();

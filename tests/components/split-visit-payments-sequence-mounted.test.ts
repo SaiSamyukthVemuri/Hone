@@ -124,6 +124,46 @@ describe("the $50 + $50 sequence after an unknown outcome", () => {
     expect(S.prepareIds).toHaveLength(1);
   });
 });
+
+it("keeps other payments refundable while an existing Stripe refund pauses its card", async () => {
+  const ledger: VisitLedger = {
+    ...ledgerOf([card("att-pending", "succeeded"), card("att-other", "succeeded")]),
+    refunds: [{ id: "refund-1", attemptId: "att-pending", externalPaymentId: null, amountCents: 1000,
+      kind: "payment_reversal", status: "pending_stripe", reason: "Synthetic refund", at: "2026-11-27T00:00:00Z", platformFeeReturnedCents: null }],
+  };
+  mount(stateOf(ledger));
+  await act(async () => { button(/Refund or reduce a payment/).click(); });
+  const options = () => [...host!.querySelectorAll<HTMLOptionElement>('[data-testid="split-refund-form"] option')].map((option) => option.value);
+  const fields = () => [...host!.querySelectorAll<HTMLInputElement>('[data-testid="split-refund-form"] input:not([type="radio"])')];
+  expect(options()).toEqual(["att-other"]);
+  const [amount, reason] = fields();
+  type(amount, "5.00");
+  type(reason, "Synthetic refund");
+  const [, reduction] = host!.querySelectorAll<HTMLInputElement>('[data-testid="split-refund-form"] input[type="radio"]');
+  act(() => reduction.click());
+
+  act(() => setState!(stateOf({ ...ledger, refunds: [{ ...ledger.refunds[0], status: "succeeded" }] })));
+  expect(options()).toEqual(["att-pending", "att-other"]);
+  expect(host!.querySelector<HTMLSelectElement>('[data-testid="split-refund-form"] select')?.value).toBe("att-other");
+  expect(fields().map((field) => field.value)).toEqual(["5.00", "Synthetic refund"]);
+  expect(button(/Record .* price reduction/).disabled).toBe(false);
+});
+
+it("clears a refund draft if its payment becomes ineligible while the form is open", async () => {
+  const ledger = ledgerOf([card("att-pending", "succeeded"), card("att-other", "succeeded")]);
+  mount(stateOf(ledger));
+  await act(async () => { button(/Refund or reduce a payment/).click(); });
+  const fields = () => [...host!.querySelectorAll<HTMLInputElement>('[data-testid="split-refund-form"] input:not([type="radio"])')];
+  const [amount, reason] = fields();
+  type(amount, "5.00");
+  type(reason, "Synthetic refund");
+  act(() => setState!(stateOf({ ...ledger, refunds: [{ id: "refund-1", attemptId: "att-pending", externalPaymentId: null,
+    amountCents: 1000, kind: "payment_reversal", status: "pending_stripe", reason: "Synthetic refund", at: "2026-11-27T00:00:00Z", platformFeeReturnedCents: null }] })));
+  expect(host!.querySelector('[data-testid="split-refund-form"]')).toBeNull();
+  await act(async () => { button(/Refund or reduce a payment/).click(); });
+  expect(fields().map((field) => field.value)).toEqual(["", ""]);
+});
+
 describe("a lost answer after the commit keeps the id: exactly one row", () => {
   const click = async (el: Element) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await flush(); };
   const pick = async (label: RegExp) => { const l = [...host!.querySelectorAll("label")].find((x) => label.test(x.textContent ?? ""))!; await click(l.querySelector("input")!); };

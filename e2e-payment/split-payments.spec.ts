@@ -1,5 +1,7 @@
 import { test, expect, type Page, type Route, type Locator } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import { loginAsOwner } from "../e2e/helpers/flows";
+import { asUser } from "../tests/db/helpers/harness";
 import { seedEligiblePaymentWithLogin, cleanupPaymentScenario, adminQuery, closePool, type PaymentSeed } from "./helpers/payment-fixture";
 import { resetFakeStripeLedger, clearFakeStripeOutcome, callsForAccount, cleanupFakeStripeLedger } from "./helpers/fake-stripe-ledger-e2e";
 import { openCheckout } from "./helpers/checkout-flow";
@@ -280,6 +282,35 @@ test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still
   expect(refundsAtStripe()).toHaveLength(1);
   expect(refundsAtStripe()[0].amountCents).toBe(4000);
   expect((await refunds()).map((r) => [r.amount_cents, r.status])).toEqual([[4000, "succeeded"]]);
+});
+
+test("0479 a pending Stripe refund removes its card until the refund settles", async ({ page }) => {
+  const panel = await openSplit(page);
+  await amount(panel, "100.00");
+  await panel.getByRole("button", { name: `Charge card ${money(10000)}`, exact: true }).click();
+  await expect.poll(async () => (await attempts()).map((a) => a.status), { timeout: 30_000 }).toEqual(["succeeded"]);
+  const [{ id: attemptId }] = await attempts();
+  const { rows: [owner] } = await adminQuery(`select user_id from public.practitioners where id=$1`, [seed.scenario.practitionerId]);
+  const { rows: [pendingRefund] } = await asUser(owner.user_id, (query) => query(
+    `select * from public.request_payment_refund($1,$2,$3,null,4000,'payment_reversal','Synthetic pending refund',$4)`,
+    [seed.studioId, seed.appointmentId, attemptId, randomUUID()],
+  ));
+  expect(pendingRefund).toMatchObject({ result: "requested", status: "pending_stripe" });
+
+  const pendingPanel = await reopenPanel(page);
+  await expect(pendingPanel.getByRole("button", { name: "Check refund status" })).toBeVisible();
+  await expect(pendingPanel.getByRole("button", { name: "Refund or reduce a payment" })).toHaveCount(0);
+  expect(refundsAtStripe()).toHaveLength(0);
+
+  const { rows: [finished] } = await adminQuery(
+    `select * from public.finish_payment_refund($1,'succeeded',$2,'succeeded',null,null,null)`,
+    [pendingRefund.refund_id, `re_test_e2e_${seed.scenario.runId}_settled`],
+  );
+  expect(finished.result).toBe("succeeded");
+  const settledPanel = await reopenPanel(page);
+  await settledPanel.getByRole("button", { name: "Refund or reduce a payment" }).click();
+  await expect(settledPanel.getByRole("combobox")).toContainText(`up to ${money(6000)} refundable`);
+  expect(await refunds()).toHaveLength(1);
 });
 
 test("click order 2: a transfer and a card for the same $75 submitted at the same moment never both hold it", async ({ page, browser }) => {

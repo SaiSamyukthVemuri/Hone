@@ -302,6 +302,16 @@ describe("partial card refund", () => {
     expect(S.refundCalls).toHaveLength(1);
     expect(S.refundCalls[0]).toMatchObject({ row: { id: "refund-row-1", studioId: "11111111-1111-4111-8111-111111111111", amountCents: 4000 } });
   });
+  it("a stale card refund request explains the pending refund without asking Stripe again", async () => {
+    S.command = { result: "refund_pending", id: null, state: null };
+    expect(await refundCardPaymentAction(f())).toMatchObject({
+      ok: false,
+      code: "refund_pending",
+      note: { tone: "blocked", message: "Stripe is still processing an earlier refund on this card. Wait for it to finish before continuing." },
+    });
+    expect(S.refundCalls).toEqual([]);
+    expect(S.stripeCalls).toBe(0);
+  });
   it("a lost Stripe answer says Checking refund status, is not an error, and offers no second refund", async () => {
     S.command = { result: "requested", id: "refund-row-1", state: "pending_stripe" };
     S.refundOutcome = { outcome: "unknown", message: "Checking refund status" };

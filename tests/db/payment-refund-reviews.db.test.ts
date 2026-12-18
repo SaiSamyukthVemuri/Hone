@@ -326,7 +326,7 @@ describe("the review table: closed fields, owner-only, append-only, grants", () 
     expect((await asUser(mate.userId, (q) => q(`select * from public.get_visit_payment_positions($1,$2::uuid[])`, [s.studioId, [s.appointmentId]]))).rows).toHaveLength(0);
     await expect(owner(s, (q) => q(`select * from public.get_visit_payment_positions($1,$2::uuid[])`, [s.studioId, Array.from({ length: 201 }, () => randomUUID())]))).rejects.toThrow(/at most 200/);
   });
-  it("record_refund_sent stores the Stripe id once; a different id conflicts; a second pending refund on one attempt is refused by the index", async () => {
+  it("records the Stripe id once and refuses a second pending refund through both the command and index", async () => {
     const { s, a } = await billed();
     const r = await refund(s, a, 2000);
     const id = `re_${tok()}`;
@@ -334,7 +334,17 @@ describe("the review table: closed fields, owner-only, append-only, grants", () 
     expect((await adminQuery(`select * from public.record_refund_sent($1,$2)`, [r.refund_id, id])).rows[0].result).toBe("already_recorded");
     expect((await adminQuery(`select * from public.record_refund_sent($1,$2)`, [r.refund_id, `re_${tok()}`])).rows[0].result).toBe("conflict");
     expect((await adminQuery(`select * from public.record_refund_sent($1,'bad')`, [r.refund_id])).rows[0].result).toBe("invalid_input");
-    await expect(refund(s, a, 1000)).rejects.toThrow(/one_pending_per_attempt/);
+    expect(await refund(s, a, 1000)).toEqual({ result: "refund_pending", refund_id: null, status: null, bill_id: null });
+    expect(await refundable(a)).toBe(8000);
+    await expect(adminQuery(
+      `insert into public.payment_refunds
+         (studio_id, appointment_id, attempt_id, amount_cents, currency, kind, reason, status, submission_id, requested_by_practitioner_id)
+       select studio_id, appointment_id, attempt_id, 1000, currency, kind, reason, status, $2, requested_by_practitioner_id
+         from public.payment_refunds where id = $1`,
+      [r.refund_id, randomUUID()],
+    )).rejects.toMatchObject({ code: "23505", constraint: "payment_refunds_one_pending_per_attempt" });
+    expect((await adminQuery(`select id, status from public.payment_refunds where attempt_id = $1`, [a])).rows)
+      .toEqual([{ id: r.refund_id, status: "pending_stripe" }]);
   });
 });
 describe("deterministic lock tests (the two paths that used to be probabilistic)", () => {

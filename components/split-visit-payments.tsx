@@ -49,7 +49,8 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   const boundRef = useRef<AttemptBindings>({});
   const releaseAttempt = (attemptId: string) => { const r = releaseCardAttempt(subsRef.current, boundRef.current, attemptId); subsRef.current = r.subs; boundRef.current = r.bound; };
   const awaitingRef = useRef<Awaiting>([]);
-  const pendingRefundIds = ledger.refunds.filter((r) => r.status === "pending_stripe").map((r) => r.id).sort().join(",");
+  const pendingRefunds = ledger.refunds.filter((r) => r.status === "pending_stripe");
+  const pendingRefundIds = pendingRefunds.map((r) => r.id).sort().join(",");
   useEffect(() => {
     const r = settleFromLedger(subsRef.current, awaitingRef.current, pendingRefundIds ? pendingRefundIds.split(",") : []);
     subsRef.current = r.subs; awaitingRef.current = r.awaiting;
@@ -160,10 +161,11 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   const cents = parseDollarsToCents(amount);
   const unknown = showCheckingStatus(phase);
   const transfers = ledger.externals.filter((e) => e.state === "pending_confirmation");
+  const cardsWithPendingRefund = new Set(pendingRefunds.map((refund) => refund.attemptId));
   const stillRefundable = (match: (r: (typeof ledger.refunds)[number]) => boolean, total: number) =>
     total - ledger.refunds.filter((r) => r.status !== "failed" && match(r)).reduce((n, r) => n + r.amountCents, 0);
   const refundable = [
-    ...ledger.cards.filter((c) => c.status === "succeeded" && !(ledger.cardAssumesLive === true && c.test === true)).map((c) => ({ key: `card:${c.id}`, label: "Card", cents: stillRefundable((r) => r.attemptId === c.id, c.amountCents), id: c.id, card: true })),
+    ...ledger.cards.filter((c) => c.status === "succeeded" && !cardsWithPendingRefund.has(c.id) && !(ledger.cardAssumesLive === true && c.test === true)).map((c) => ({ key: `card:${c.id}`, label: "Card", cents: stillRefundable((r) => r.attemptId === c.id, c.amountCents), id: c.id, card: true })),
     ...ledger.externals.filter((e) => e.state === "confirmed").map((e) => ({ key: `ext:${e.id}`, label: methodLabel(e.method), cents: stillRefundable((r) => r.externalPaymentId === e.id, e.amountCents), id: e.id, card: false })),
   ].filter((r) => r.cents > 0 && !ledger.reviewOpen);
   const tenderLabel = tender === "card" ? "Charge card" : tender === "paid_cash" ? "Record cash received" : "Record transfer";
@@ -391,6 +393,13 @@ function RefundForm(props: {
   const [amount, setAmount] = useState("");
   const [kind, setKind] = useState<"price_reduction" | "payment_reversal">("payment_reversal");
   const [reason, setReason] = useState("");
+  if (picked !== paymentId) {
+    setOpen(false);
+    setPicked(paymentId);
+    setAmount("");
+    setKind("payment_reversal");
+    setReason("");
+  }
   if (props.received.length === 0) return null;
   const cents = parseDollarsToCents(amount);
   const taxLine = taxedRefundLine(kind, cents, props.billTax ?? null, props.fmt);
