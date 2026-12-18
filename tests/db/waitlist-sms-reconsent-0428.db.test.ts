@@ -375,7 +375,10 @@ describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happe
       expect(byPhone[PHONE]).toMatchObject({ email_only: false });
       expect(agreed(byPhone[PHONE]!)).toBe(true);
       expect(agreed(byPhone["+16045550612"]!)).toBe(true);
-      expect(Object.keys(byPhone["+16045550612"]!).sort()).toEqual(["email_only", "phone", "sms_consent_at", "sms_opted_out_at", "studio_id"]);
+      expect(Object.keys(byPhone["+16045550612"]!).sort()).toEqual([
+        "email_only", "entry_id", "phone", "sms_consent_at", "sms_consent_text_version", "sms_opted_out_at", "studio_id",
+      ]);
+      expect(byPhone["+16045550612"]).toMatchObject({ entry_id: unverified, sms_consent_text_version: expect.any(String) });
       expect(agreed(byPhone["+16045550613"]!)).toBe(false);
       expect(byPhone["+16045550614"]).toBeUndefined();
       expect(unverified).toBeTruthy();
@@ -415,6 +418,18 @@ describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happe
       await entry(q, A);
       expect(await read(q, SHARED)).toEqual([]);
       expect(await read(q, "+15555550698")).toEqual([]);
+    });
+  });
+  it("review P2: service_role reads the entry ids and consent wording through the function, never the table it cannot select", async () => {
+    await rolledBack(async (q) => {
+      const id = await entry(q, A);
+      await q(`set local role service_role`);
+      await q(`savepoint direct`);
+      await expect(q(`select id from public.new_client_waitlist_entries where id = $1`, [id])).rejects.toMatchObject({ code: "42501" });
+      await q(`rollback to savepoint direct`);
+      const rows = (await q(`select entry_id, sms_consent_text_version from public.waitlist_start_reply_entries($1, $2)`, [OWN_SENDER.A, PHONE])).rows;
+      expect(rows).toEqual([{ entry_id: id, sms_consent_text_version: expect.any(String) }]);
+      await q(`reset role`);
     });
   });
   it("service_role only", async () => {
