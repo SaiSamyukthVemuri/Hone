@@ -400,6 +400,7 @@ async function sendReminderPass(opts: {
     const sendFn =
       opts.kind === "24h" ? send24hReminderToClient : send2hReminderToClient;
     result = await sendFn({
+      nameReader: admin,
       appointment: appt,
       service: appt.service,
       studio: appt.studio,

@@ -607,6 +607,7 @@ type ReminderInput = {
   rescheduleUrl: string | null;
   treatmentTimeLine: string | null;
   intakeUrl?: string | null;
+  nameReader?: unknown;
 };
 
 function resolveReminder(
@@ -641,7 +642,8 @@ export async function send24hReminderToClient(
   if (!p.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
   }
-  p = { ...p, studio: forAppointmentEmail(p.studio) };
+  const clientName = await communicationNameAtSendBoundary(p.nameReader, p.studio.id, p.appointment.client_id, p.clientName);
+  p = { ...p, clientName, studio: forAppointmentEmail(p.studio) };
 
   const start = new Date(p.appointment.starts_at);
   const end = new Date(p.appointment.ends_at);
@@ -673,7 +675,8 @@ export async function send2hReminderToClient(
   if (!p.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
   }
-  p = { ...p, studio: forAppointmentEmail(p.studio) };
+  const clientName = await communicationNameAtSendBoundary(p.nameReader, p.studio.id, p.appointment.client_id, p.clientName);
+  p = { ...p, clientName, studio: forAppointmentEmail(p.studio) };
 
   const start = new Date(p.appointment.starts_at);
   const end = new Date(p.appointment.ends_at);
