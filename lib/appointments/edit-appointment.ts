@@ -30,8 +30,7 @@ export function editChanges(current: EditableAppointment, next: EditableAppointm
   return out;
 }
 
-// Rebuilding an unchanged local time from its wall clock picks the first of the two 01:30s when DST ends, which would
-// move a stored second-01:30 appointment an hour earlier on a notes-only edit.
+// Constraint: an unchanged wall-clock time keeps its stored instant, since the repeated DST hour has two.
 export function editStartInstant(originalStartsAt: string, localDate: string, localTime: string, timezone: string): Date {
   const original = new Date(originalStartsAt);
   if (localDateString(original, timezone) === localDate && localTimeString(original, timezone) === localTime) return original;

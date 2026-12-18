@@ -17,8 +17,7 @@ export async function studioDayBlockedOut(admin: SupabaseClient, studioId: strin
 
 export type StudioWideEditVerdict = "ok" | "studio_blocked" | "studio_closed" | "studio_outside_hours";
 
-// validate_appointment_availability checks working hours and full-day blockouts only in capacity mode, so a studio with
-// capacity off gets the same rules here against its studio-wide hours. A blockout is never overridable, as in the RPC.
+// Constraint: the RPC checks hours and blockouts only in capacity mode; blockouts are never overridable.
 export async function studioWideEditVerdict(
   admin: SupabaseClient,
   p: { studioId: string; timezone: string; start: Date; end: Date; allowOutsideAvailability: boolean },
