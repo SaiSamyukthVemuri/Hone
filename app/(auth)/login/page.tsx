@@ -1,6 +1,17 @@
 import { isGoogleSignInEnabled, isLoginCodeEntryEnabled } from "@/lib/auth/sign-in-options";
 import LoginForm from "./LoginForm";
 
-export default function LoginPage() {
-  return <LoginForm googleEnabled={isGoogleSignInEnabled()} codeEntryEnabled={isLoginCodeEntryEnabled()} />;
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string | string[] }>;
+}) {
+  const { error } = await searchParams;
+  return (
+    <LoginForm
+      googleEnabled={isGoogleSignInEnabled()}
+      codeEntryEnabled={isLoginCodeEntryEnabled()}
+      signInRefused={error === "auth"}
+    />
+  );
 }

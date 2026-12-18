@@ -54,8 +54,8 @@ describe("R5: one shared owner-input wording", () => {
     expect(OWNER_INPUT_REQUEST).toContain("Sending this starts a review; it does not add the model.");
     expect(OWNER_INPUT_REQUEST).toContain("Today only models that have passed their evidence review can be registered.");
   });
-  it("the Machines page renders the constant, not its own copy", () => {
-    expect(read("app/(app)/settings/machines/page.tsx")).toMatch(/\{OWNER_INPUT_REQUEST\}/);
+  it("the Machines page omits the registration instructions", () => {
+    expect(read("app/(app)/settings/machines/page.tsx")).not.toMatch(/\{OWNER_INPUT_REQUEST\}/);
   });
 });
 describe("R3: a non-owner gets the refusal and nothing else", () => {
@@ -88,11 +88,19 @@ describe("R3: a non-owner gets the refusal and nothing else", () => {
   });
 });
 describe("owner page state: reviewed-active models without a published contract are not offered", () => {
-  const load = async (published: string[] | null) => {
+  const load = async (published: string[] | null, switchesOn = false) => {
     vi.resetModules();
     const registerMachineAction = vi.fn();
     vi.doMock("@/lib/supabase/queries", () => ({
       requirePractitionerWithStudio: async () => ({ practitioner: { role: "owner" }, studio: { id: "studio-synthetic" } }),
+    }));
+    vi.doMock("@/lib/machines/studio-machine-rpc", () => ({
+      studioMachineRpc: async () => ({
+        error: null,
+        data: switchesOn
+          ? [{ studio_id: "studio-synthetic", model_id: "dectro-apilus:junior-3g", enabled: true, is_default: true }]
+          : [],
+      }),
     }));
     vi.doMock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
     vi.doMock("@/lib/machines/machine-queries", () => ({
@@ -107,6 +115,25 @@ describe("owner page state: reviewed-active models without a published contract 
     return renderToStaticMarkup(await Page());
   };
   const SENIOR_MODES = ["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"];
+  it("with the switches on, the machines that cannot be switched on yet are locked with the existing gate's reason", async () => {
+    const none = await load([], true);
+    expect(none).toMatch(/studio-machine-lock-dectro-apilus:xcell-pro"[^>]*>Not published yet\./);
+    expect(none).toMatch(/studio-machine-lock-dectro-apilus:senior-3g"[^>]*>Not published yet\./);
+    expect(none).not.toContain("studio-machine-lock-dectro-apilus:xcell-pur");
+    const failed = await load(null, true);
+    expect(failed).toMatch(/studio-machine-lock-dectro-apilus:senior-3g"[^>]*>Availability could not be checked\. Reload the page\./);
+    const senior = await load(SENIOR_MODES, true);
+    expect(senior).not.toContain("studio-machine-lock-dectro-apilus:senior-3g");
+  });
+  it("uses switches and the default picker without registration when the rollout is on", async () => {
+    const html = await load(null, true);
+    expect(html).toContain("Dectro");
+    expect(html).toContain("1 of 4 enabled");
+    expect(html).toContain("Default machine");
+    expect(html).not.toContain("Register a machine");
+    expect(html).not.toContain("Registered machines");
+    expect(html).not.toContain(OWNER_INPUT_REQUEST);
+  });
   it("a failed contract read says 'could not check, try again', not 'not available'", async () => {
     const html = await load(null);
     expect(html).toContain("machine-register-check-failed");
@@ -114,8 +141,8 @@ describe("owner page state: reviewed-active models without a published contract 
     expect(html).not.toContain("machine-register-none");
     expect(html).not.toContain("Senior 3G");
   });
-  it("a partly published model is not offered", async () => {
-    expect(await load(SENIOR_MODES.slice(1))).not.toContain("Senior 3G");
+  it("a partly published 3G model is still offered: the publication gate withholds only its unpublished modes when charting (lib/machines/published-offer.ts)", async () => {
+    expect(await load(SENIOR_MODES.slice(1))).toContain("Senior 3G");
   });
   it("fully published: only that model is offered (Junior stays absent)", async () => {
     const html = await load(SENIOR_MODES);

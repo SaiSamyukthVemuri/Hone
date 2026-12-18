@@ -305,6 +305,16 @@ export async function resolveRefundReviewAction(formData: FormData): Promise<Spl
   return finish(who.studioId, appointmentId, row.result);
 }
 
+export async function markRefundReviewedAction(formData: FormData): Promise<SplitActionResult> {
+  const who = await owner();
+  if (!who) return refuse("not_owner");
+  const appointmentId = str(formData.get("appointment_id"));
+  const refundId = str(formData.get("refund_id"));
+  if (!UUID.test(appointmentId) || !UUID.test(refundId)) return refuse("invalid_input");
+  const row = await callCommand("mark_payment_refund_reviewed", { p_studio_id: who.studioId, p_refund_id: refundId });
+  return finish(who.studioId, appointmentId, row.result);
+}
+
 import { sendPaymentChargeReceiptAction } from "@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions";
 
 export async function sendSplitCardReceiptAction(formData: FormData): Promise<SplitActionResult> {

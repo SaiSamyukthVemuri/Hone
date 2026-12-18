@@ -15,7 +15,8 @@ describe("personal-notes bullets — editor wiring", () => {
     expect(e).toMatch(/onKeyDown=\{onNotesKeyDown\}/);
   });
   it("1/7/8) keeps the textarea UNCONTROLLED (defaultValue) — no auto-conversion, no bullets on load", () => {
-    expect(e).toMatch(/name="personal_notes"[\s\S]*?defaultValue=\{initial\.personal_notes\}/);
+    expect(e).toMatch(/<textarea[\s\S]*?name="personal_notes"[\s\S]*?defaultValue=\{shownNotes\}/);
+    expect(e).toMatch(/const shownNotes = savedNotes \?\? initial\.personal_notes;/);
     expect(e).toMatch(/ref=\{notesRef\}/);
   });
   it("stores PLAIN TEXT only — no HTML / contenteditable / markdown / rich-text lib", () => {
@@ -26,7 +27,9 @@ describe("personal-notes bullets — editor wiring", () => {
     const i = e.indexOf('name="private_warnings"');
     const pw = e.slice(i - 200, i + 300);
     expect(pw).not.toMatch(/onNotesKeyDown|notesRef|addBullet|onKeyDown/);
-    expect(e).toMatch(/open=\{false\}/);
+    expect(e).toMatch(/const \[warningsOpen, setWarningsOpen\] = useState\(false\)/);
+    expect(e).toMatch(/open=\{warningsOpen\}/);
+    expect(e.slice(e.indexOf("{warningsOpen && ("), i)).toMatch(/^\{warningsOpen && \(/);
   });
   it("reuses the existing action + the 20000 max unchanged", () => {
     expect(e).toMatch(/const MAX_NOTE_LENGTH = 20000/);

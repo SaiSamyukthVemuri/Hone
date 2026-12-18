@@ -41,7 +41,7 @@ const SLUG = "durable-waitlist-studio";
 
 const CANARY_NAME = "PII_CANARY_NAME_44551";
 const CANARY_EMAIL = "pii_canary_44551@example.com";
-const CANARY_PHONE = "+1-555-44551";
+const CANARY_PHONE = "+1-604-555-0151";
 
 type Send = {
   namespace: string;

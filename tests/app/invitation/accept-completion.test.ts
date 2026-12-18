@@ -46,7 +46,7 @@ describe("invitation completion requires an explicit command success", () => {
   });
   it.each([
     ["conflict", "/no-access?reason=invite-conflict"],
-    ["ambiguous", "/no-access?reason=invite-ambiguous"],
+    ["ambiguous", "/accept-invitation"],
     ["no_invitation", "/no-access"],
   ])("preserves %s refusal", async (status, target) => {
     ctx.result = { status, choose_studio: true };

@@ -203,6 +203,7 @@ vi.mock("@/lib/supabase/server", () => ({
     ctx.clientBuilds++;
     return {
       auth: {
+        getSession: async () => ({ data: { session: ctx.user ? { access_token: "token", user: ctx.user } : null } }),
         getUser: async () => {
           ctx.getUserCalls++;
           return { data: { user: ctx.user } };

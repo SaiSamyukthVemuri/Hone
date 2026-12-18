@@ -71,4 +71,3 @@ export function modeChangeRefused(o: { storedMode: string | null; submittedMode:
   const b = (o.submittedMode ?? "") || null;
   return o.hasReadings && a !== b;
 }
-export const MODE_FROZEN_MESSAGE = "This area already has readings recorded, so its mode can't be changed. Add a new settings block for a different mode.";

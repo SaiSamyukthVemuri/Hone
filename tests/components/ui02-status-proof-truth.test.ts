@@ -1,16 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const SUITE = "tests/components/ui02-status-text-equivalent.test.ts";
 const CROSS_CHECK = "the pinned base sets still match real history, where history exists";
 const PINNED = "renders the SAME class set as before";
 const UNREACHABLE = "0".repeat(40);
 const REAL_BASE = "cec0234a9dbee31721df8e8978652f8b1b316cef";
 type Result = { title: string; status: string };
+// One nested vitest run per base ref: two tests below read the SAME missing-history
+// run (same suite, same argv, same env), so the second reuses the first's report
+// instead of starting vitest again.
+const suiteRuns = new Map<string, Result[]>();
 function runSuite(baseRef: string): Result[] {
-  const dir = mkdtempSync(path.join(tmpdir(), "ui02-proof-"));
+  let results = suiteRuns.get(baseRef);
+  if (results === undefined) {
+    results = runSuiteOnce(baseRef);
+    suiteRuns.set(baseRef, results);
+  }
+  return results;
+}
+function runSuiteOnce(baseRef: string): Result[] {
+  const dir = makeTmpDir("ui02-proof-");
   const out = path.join(dir, "r.json");
   try {
     try {

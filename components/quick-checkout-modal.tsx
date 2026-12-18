@@ -13,12 +13,16 @@ import {
   executeSessionPaymentChargeAction,
   sendPaymentChargeReceiptAction,
   refundPaymentChargeAttemptAction,
+  cancelReadySessionPaymentAction,
 } from "@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions";
 import {
   getQuickCheckoutContextAction,
+  openCheckoutChartAction,
   type QuickCheckoutContextResult,
 } from "@/app/(app)/quick-checkout-actions";
 import { SplitVisitPayments } from "@/components/split-visit-payments";
+import { ChargeAgainOffer } from "@/components/charge-again-offer";
+import { splitOfferFor } from "@/lib/billing/charge-again";
 import {
   getSplitStateAction, startSplitBillAction, type SplitState,
 } from "@/app/(app)/visit-payment-actions";
@@ -41,6 +45,7 @@ export function QuickCheckoutModal({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [split, setSplit] = useState<{ enabled: boolean; state: SplitState | null } | null>(null);
   const [splitNote, setSplitNote] = useState<string | null>(null);
+  const [waiverSelected, setWaiverSelected] = useState(false);
   const titleId = useId();
   const descId = useId();
   const { panelRef, initialFocusRef: closeRef } = useDialogKeyboard<HTMLDivElement, HTMLButtonElement>({
@@ -112,14 +117,47 @@ export function QuickCheckoutModal({
     [fetchContext],
   );
 
+  const [chartPending, setChartPending] = useState(false);
+  const [chartNote, setChartNote] = useState<string | null>(null);
+  const chartRequested = useRef(false);
+  useEffect(() => {
+    if (!open) { chartRequested.current = false; setChartNote(null); setWaiverSelected(false); }
+  }, [open]);
+  const openChartAndReview = useCallback((retry = false) => {
+    if (chartRequested.current && !retry) return;
+    chartRequested.current = true;
+    setChartPending(true);
+    setChartNote(null);
+    openCheckoutChartAction(appointmentId)
+      .then((r) => {
+        if (!openRef.current) return;
+        if (r.ok) return fetchContext();
+        setChartNote(r.reason);
+      })
+      .catch(() => {
+        if (openRef.current) setChartNote("The card charge could not be opened. Refresh and try again.");
+      })
+      .finally(() => setChartPending(false));
+  }, [appointmentId, fetchContext]);
+  const cardNeedsChart = !loading && ctx?.ok === false && ctx.noChart === true && ctx.isOwner
+    && !!ctx.settlement?.canRecord && (ctx.settlement.quotedAmountCents ?? 0) > 0
+    && (!ctx.settlement.settledMethod || ctx.settlement.settledMethod === "still_owes");
+  useEffect(() => {
+    if (cardNeedsChart && initialMethod === "stripe") openChartAndReview();
+  }, [cardNeedsChart, initialMethod, openChartAndReview]);
+
   if (!open) return null;
 
   const splitBill = split?.state?.ledger.bill ?? null;
   const splitActive = !loading && !!splitBill && !!split?.state;
-  const canOfferSplit =
-    !loading && !!ctx && !!split?.enabled && !splitBill && !!ctx.settlement?.canRecord && !ctx.settlement.settledMethod &&
-    (ctx.settlement.quotedAmountCents ?? 0) > 0 &&
-    !("eligibility" in ctx && ctx.eligibility.existingAttempts.some((a) => ["ready", "pending_stripe", "succeeded"].includes(a.status)));
+  const splitOffer = loading || !ctx || waiverSelected ? null : splitOfferFor({
+    splitEnabled: !!split?.enabled,
+    billed: !!splitBill,
+    canRecord: !!ctx.settlement?.canRecord,
+    settled: !!ctx.settlement?.settledMethod,
+    quotedAmountCents: ctx.settlement?.quotedAmountCents ?? null,
+    attempts: "eligibility" in ctx ? ctx.eligibility.existingAttempts : null,
+  });
   const chartHref = ctx?.ok === false && ctx.clientId && ctx.settlement?.canRecord
     && ctx.settlement.quotedAmountCents !== null && ctx.settlement.quotedAmountCents > 0
     && (!ctx.settlement.settledMethod || ctx.settlement.settledMethod === "still_owes")
@@ -164,7 +202,7 @@ export function QuickCheckoutModal({
           close this and finish charting later.
         </p>
 
-        {loading && (
+        {(loading || chartPending) && (
           <p
             className="mt-4 text-sm text-neutral-500"
             role="status"
@@ -180,12 +218,13 @@ export function QuickCheckoutModal({
           </p>
         )}
 
-        {!loading && !splitActive && ctx && ctx.ok === false && (
+        {!loading && !chartPending && !splitActive && ctx && ctx.ok === false && (
           <div className="mt-4 flex flex-col gap-3" data-testid="quick-checkout-ineligible">
 
             {ctx.settlement?.canRecord && (ctx.settlement.quotedAmountCents !== 0 || ctx.settlement.settledMethod) && (
               <AppointmentSettlementControls
                 initialFeeDraft={initialFeeDraft}
+                onWaiverSelected={setWaiverSelected}
                 onDraftObserved={(d) => { feeDraftRef.current = d; }}
                 initialMethod={initialMethod ?? (ctx.isOwner ? "paid_e_transfer" : undefined)}
                 currency={ctx.settlement.currency ?? null}
@@ -196,14 +235,23 @@ export function QuickCheckoutModal({
                 settledId={ctx.settlement.settledId}
                 settledAmountCents={ctx.settlement.settledAmountCents}
                 settledQuotedCents={ctx.settlement.settledQuotedCents}
+                settledSubtotalCents={ctx.settlement.settledSubtotalCents ?? null}
+                saleTax={ctx.settlement.saleTax ?? null}
                 defaultAmountCents={ctx.settlement.quotedAmountCents}
                 onRecorded={refetchAfterSettlement}
               />
             )}
+            {chartNote && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{chartNote}</p>}
+            {!waiverSelected && cardNeedsChart && ctx.cardChartOpenable && (
+              <button type="button" onClick={() => openChartAndReview(true)}
+                className="inline-flex min-h-[44px] items-center justify-center self-start rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900">
+                Charge the saved card
+              </button>
+            )}
             <p className="text-sm text-neutral-700 dark:text-neutral-300">
               {ctx.settlement?.canRecord && ctx.settlement.quotedAmountCents === 0 && !ctx.settlement.settledMethod ? "No payment due for this visit." : ctx.reason}
             </p>
-            {ctx.clientId && !ctx.retryable && (
+            {!waiverSelected && ctx.clientId && !ctx.retryable && (
               <Link
                 href={chartHref ?? `/clients/${ctx.clientId}?tab=sessions`}
                 className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
@@ -241,6 +289,7 @@ export function QuickCheckoutModal({
 
             <SessionPaymentPrepareCard
               initialFeeDraft={initialFeeDraft}
+              onWaiverSelected={setWaiverSelected}
               onDraftObserved={(d) => { feeDraftRef.current = d; }}
               initialMethod={initialMethod}
               sessionId={ctx.sessionId}
@@ -250,6 +299,8 @@ export function QuickCheckoutModal({
               settledId={ctx.settlement.settledId}
               settledAmountCents={ctx.settlement.settledAmountCents}
                 settledQuotedCents={ctx.settlement.settledQuotedCents}
+              settledSubtotalCents={ctx.settlement.settledSubtotalCents ?? null}
+              saleTax={ctx.settlement.saleTax ?? null}
               settlementQuotedAmountCents={ctx.settlement.quotedAmountCents}
               canRecordSettlement={ctx.settlement.canRecord}
               onSettlementRecorded={refetchAfterSettlement}
@@ -260,6 +311,7 @@ export function QuickCheckoutModal({
               executeAction={withRefresh(executeSessionPaymentChargeAction)}
               sendReceiptAction={withRefresh(sendPaymentChargeReceiptAction)}
               refundAction={withRefresh(refundPaymentChargeAttemptAction)}
+              cancelReadyAction={withRefresh(cancelReadySessionPaymentAction)}
             />
 
             <p className="border-t border-neutral-200 pt-3 text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
@@ -269,7 +321,16 @@ export function QuickCheckoutModal({
           </div>
         )}
 
-        {canOfferSplit && (
+        {splitOffer === "charge_again" && ctx?.settlement && (
+          <ChargeAgainOffer
+            appointmentId={appointmentId}
+            quotedCents={ctx.settlement.quotedAmountCents ?? 0}
+            currency={ctx.settlement.currency ?? null}
+            onStarted={(state) => setSplit({ enabled: true, state })}
+          />
+        )}
+
+        {splitOffer === "split" && (
           <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800" data-testid="split-offer">
             <p className="text-sm text-neutral-700 dark:text-neutral-300">Taking part of the payment now and the rest later?</p>
             <button

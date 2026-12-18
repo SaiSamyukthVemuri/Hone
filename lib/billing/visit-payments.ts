@@ -4,8 +4,10 @@ import { createClient } from "@/lib/supabase/server";
 import { readStudioLive } from "@/lib/billing/studio-live";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { aggregateRefundGaps, keepsRefundForBilledVisit, splitMoneyFound } from "@/lib/billing/visit-payments-core";
+import { readRefundFailureReviews } from "@/lib/billing/refund-failure-reviews";
+import type { BillTax } from "@/lib/billing/tax/refund-breakdown";
 import type {
-  ExternalMethod, LedgerBill, LedgerCard, LedgerExternal, LedgerRefund, LedgerReview, VisitCurrency, VisitLedger,
+  EarlierCardPayment, ExternalMethod, LedgerBill, LedgerCard, LedgerExternal, LedgerRefund, LedgerReview, VisitCurrency, VisitLedger,
 } from "@/lib/billing/visit-payments-core";
 
 export const SPLIT_PAYMENTS_KEY = "split_payments";
@@ -50,11 +52,55 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 
 export type LedgerLoad = { ok: true; ledger: VisitLedger } | { ok: false };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Constraint: a card charge from before the bill stays in history, outside the bill's money (HON-206).
+async function loadEarlierCardPayments(studioId: string, appointmentId: string): Promise<EarlierCardPayment[] | null> {
+  if (!UUID.test(appointmentId)) return [];
+  const admin = createAdminClient();
+  const sessions = await admin.from("sessions").select("id").eq("studio_id", studioId).eq("appointment_id", appointmentId);
+  if (sessions.error) return null;
+  const ids = ((sessions.data ?? []) as Record<string, unknown>[]).flatMap((r) => (typeof r.id === "string" && UUID.test(r.id) ? [r.id] : []));
+  const rows = await admin.from("payment_charge_attempts")
+    .select("id, amount_cents, charged_at, created_at, refund_status, refund_amount_cents, refunded_at, stripe_livemode")
+    .eq("studio_id", studioId).eq("charge_reason", "session_payment").eq("status", "succeeded").is("visit_bill_id", null)
+    .or(ids.length > 0 ? `appointment_id.eq.${appointmentId},session_id.in.(${ids.join(",")})` : `appointment_id.eq.${appointmentId}`)
+    .order("created_at");
+  if (rows.error) return null;
+  const out: EarlierCardPayment[] = [];
+  for (const r of (rows.data ?? []) as Record<string, unknown>[]) {
+    if (typeof r.id !== "string" || num(r.amount_cents) === null) return null;
+    out.push({
+      id: r.id, amountCents: r.amount_cents as number, chargedAt: String(r.charged_at ?? r.created_at),
+      refundStatus: typeof r.refund_status === "string" ? r.refund_status : null, refundAmountCents: num(r.refund_amount_cents),
+      refundedAt: typeof r.refunded_at === "string" ? r.refunded_at : null, ...(r.stripe_livemode !== true ? { test: true } : {}),
+    });
+  }
+  return out;
+}
+
+async function readBillTax(
+  supabase: Awaited<ReturnType<typeof createClient>>, studioId: string, appointmentId: string, liveTotalCents: number, liveTaxCents: number | null,
+): Promise<BillTax | null> {
+  if (liveTaxCents === null) return null;
+  const sale = await supabase.from("visit_bills").select("id, total_cents, tax_cents")
+    .eq("studio_id", studioId).eq("appointment_id", appointmentId).is("supersedes_id", null).maybeSingle();
+  const row = sale.data as Record<string, unknown> | null;
+  if (sale.error || !row || typeof row.id !== "string" || num(row.total_cents) === null || num(row.tax_cents) === null) return null;
+  const lines = await supabase.from("sale_tax_lines").select("label").eq("studio_id", studioId).eq("sale_kind", "visit_bill").eq("sale_id", row.id);
+  if (lines.error) return null;
+  const labels = ((lines.data ?? []) as Record<string, unknown>[]).map((l) => (typeof l.label === "string" ? l.label : null));
+  return {
+    saleTotalCents: row.total_cents as number, saleTaxCents: row.tax_cents as number, liveTotalCents, liveTaxCents,
+    label: labels.length === 1 ? labels[0] : null,
+  };
+}
+
 export async function loadVisitLedger(studioId: string, appointmentId: string): Promise<LedgerLoad> {
   try {
     const supabase = await createClient();
-    const [bills, externals, refunds, cards, position, openReviews, liveProbe] = await Promise.all([
-      supabase.from("visit_bills").select("id, total_cents, currency, reference_fee_cents, fee_adjustment_reason, created_at")
+    const [bills, externals, refunds, cards, position, openReviews, liveProbe, earlier] = await Promise.all([
+      supabase.from("visit_bills").select("id, total_cents, currency, reference_fee_cents, fee_adjustment_reason, created_at, tax_settings_id, tax_cents")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).is("superseded_at", null).maybeSingle(),
       supabase.from("visit_external_payments").select("id, method, amount_cents, state, recorded_at, note")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).order("recorded_at"),
@@ -66,8 +112,12 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
       supabase.from("payment_refund_reviews").select("id, amount_cents, stripe_refund_status")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).is("resolved_at", null).order("opened_at"),
       readStudioLive(createAdminClient(), studioId),
+      loadEarlierCardPayments(studioId, appointmentId),
     ]);
     if (bills.error || externals.error || refunds.error || cards.error || position.error || openReviews.error) return { ok: false };
+    const anyFailed = ((refunds.data ?? []) as Record<string, unknown>[]).some((r) => r.status === "failed");
+    const marks = await readRefundFailureReviews(supabase, studioId, anyFailed ? [appointmentId] : []);
+    if (!marks.ok) return { ok: false };
 
     let bill: LedgerBill | null = null;
     if (bills.data) {
@@ -78,6 +128,11 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
         id: b.id, totalCents: b.total_cents as number, currency: c, createdAt: String(b.created_at),
         referenceFeeCents: num(b.reference_fee_cents), feeAdjustmentReason: typeof b.fee_adjustment_reason === "string" ? b.fee_adjustment_reason : null,
       };
+      if (typeof b.tax_settings_id === "string") {
+        const tax = await readBillTax(supabase, studioId, appointmentId, bill.totalCents, num(b.tax_cents));
+        if (!tax) return { ok: false };
+        bill.tax = tax;
+      }
     }
     const ext: LedgerExternal[] = [];
     for (const r of (externals.data ?? []) as Record<string, unknown>[]) {
@@ -98,6 +153,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
         attemptId: typeof r.attempt_id === "string" ? r.attempt_id : null, externalPaymentId: typeof r.external_payment_id === "string" ? r.external_payment_id : null,
         reason: "", observed: r.source === "stripe_dashboard", at: String(r.requested_at), platformFeeReturnedCents: num(r.platform_fee_returned_cents),
         ...(typeof r.attempt_id === "string" && testAttempts.has(r.attempt_id) ? { test: true } : {}),
+        ...(marks.byRefund.has(r.id) ? { reviewed: marks.byRefund.get(r.id) } : {}),
       });
     }
     for (const c of (cards.data ?? []) as Record<string, unknown>[]) {
@@ -126,9 +182,9 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
       if (typeof r.id !== "string" || num(r.amount_cents) === null) return { ok: false };
       cds.push({ kind: "card", id: r.id, amountCents: r.amount_cents as number, status: String(r.status), at: String(r.created_at), platformFeeCents: null, receiptSent: typeof r.receipt_sent_at === "string", ...(r.stripe_livemode !== true ? { test: true } : {}) });
     }
-    if (liveProbe === null) return { ok: false };
+    if (liveProbe === null || earlier === null) return { ok: false };
     return { ok: true, ledger: {
-      studioLive: liveProbe, cardAssumesLive: inferStripeLivemode(), bill, cards: cds, externals: ext, refunds: refs, reviewOpen: pos?.review_open === true, reviews } };
+      studioLive: liveProbe, cardAssumesLive: inferStripeLivemode(), bill, cards: cds, externals: ext, refunds: refs, reviewOpen: pos?.review_open === true, reviews, earlier } };
   } catch {
     return { ok: false };
   }
@@ -136,7 +192,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
 
 export type CommandRow = { result: string; id: string | null; state: string | null };
 
-export type CommandName = "ensure_visit_bill" | "record_visit_external_payment" | "confirm_visit_external_payment" | "void_visit_external_payment" | "request_payment_refund" | "cancel_split_card_attempt" | "resolve_payment_refund_review";
+export type CommandName = "ensure_visit_bill" | "record_visit_external_payment" | "confirm_visit_external_payment" | "void_visit_external_payment" | "request_payment_refund" | "cancel_split_card_attempt" | "resolve_payment_refund_review" | "mark_payment_refund_reviewed";
 
 export async function callCommand(fn: CommandName, args: Record<string, unknown>): Promise<CommandRow> {
   try {
@@ -148,6 +204,7 @@ export async function callCommand(fn: CommandName, args: Record<string, unknown>
       : fn === "void_visit_external_payment" ? await supabase.rpc("void_visit_external_payment", args)
       : fn === "cancel_split_card_attempt" ? await supabase.rpc("cancel_split_card_attempt", args)
       : fn === "resolve_payment_refund_review" ? await supabase.rpc("resolve_payment_refund_review", args)
+      : fn === "mark_payment_refund_reviewed" ? await supabase.rpc("mark_payment_refund_reviewed", args)
       : await supabase.rpc("request_payment_refund", args);
     if (error) return { result: "unavailable", id: null, state: null };
     const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;

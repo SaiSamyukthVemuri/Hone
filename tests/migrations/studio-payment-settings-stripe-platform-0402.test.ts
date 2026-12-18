@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// 0402: studio_payment_settings.stripe_platform (#1821 / HON-90, Codex P1). Source contract; behaviour is proved in
+// 0402: studio_payment_settings.stripe_platform. Source contract; behaviour is proved in
 // tests/db/studio-payment-settings-stripe-platform-0402.db.test.ts.
 const UP = readFileSync("supabase/migrations/0402_studio_payment_settings_stripe_platform.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0402_studio_payment_settings_stripe_platform.down.sql", "utf8");

@@ -14,7 +14,7 @@ describe("setup guidance is owner-only", () => {
       const code = read(file);
       expect(code.match(ENTRY)?.length, "exactly one Getting Started entry").toBe(1);
       expect(code).toMatch(
-        /\.\.\.\(\s*role\s*===\s*"owner"\s*\?\s*\[\s*\{\s*href:\s*"\/getting-started",\s*label:\s*"Getting Started"\s*\}\s*\]\s*:\s*\[\s*\]\s*\)/,
+        /\.\.\.\(\s*role\s*===\s*"owner"\s*&&\s*!setupComplete\s*\?\s*\[\s*\{\s*href:\s*"\/getting-started",\s*label:\s*"Getting Started"\s*\}\s*\]\s*:\s*\[\s*\]\s*\)/,
       );
     });
     it(`${file}: Settings stays ungated, so an owner keeps the way to setup help and staff keep Settings`, () => {

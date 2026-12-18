@@ -60,6 +60,8 @@ test.describe("operator creates a studio + owner invitation", () => {
     await page.locator("#slug").fill(slug);
     await page.locator("#owner_display_name").fill(`E2E Wizard Owner ${runId}`);
     await page.locator("#owner_email").fill(ownerEmail);
+    await expect(page.locator("#timezone")).toHaveValue("");
+    await page.locator("#timezone").selectOption("Pacific/Auckland");
     await page.getByLabel("Payment country and currency").selectOption("US");
     await page
       .getByRole("button", { name: /create studio & owner invitation/i })
@@ -72,6 +74,7 @@ test.describe("operator creates a studio + owner invitation", () => {
     ).toBeVisible();
     await expect(page.getByText(ownerEmail)).toBeVisible();
     await expect(page.getByText("US · USD")).toBeVisible();
+    await expect(page.getByText("Pacific/Auckland", { exact: true })).toBeVisible();
     const [jurisdiction] = await sql<{ payment_country: string; payment_currency: string }>(
       `select j.payment_country, j.payment_currency
          from public.studio_payment_jurisdictions j
@@ -102,6 +105,7 @@ test.describe("operator creates a studio + owner invitation", () => {
     await page.locator("#slug").fill(slug);
     await page.locator("#owner_display_name").fill(`E2E Welcome Owner ${runId}`);
     await page.locator("#owner_email").fill(ownerEmail);
+    await page.locator("#timezone").selectOption("America/Toronto");
     await page.locator('input[name="enable_onboarding_v2"]').check();
     await page
       .getByRole("button", { name: /create studio & owner invitation/i })
@@ -113,6 +117,32 @@ test.describe("operator creates a studio + owner invitation", () => {
     await expect
       .poll(() => getWelcomeEmailStatusBySlug(slug), { timeout: 10_000 })
       .toBe("sent");
+  });
+  test("refuses to create a studio until a timezone is chosen (no default zone)", async ({
+    page,
+  }) => {
+    const { email: operatorEmail } = await seedOperatorAuthUser();
+    await loginViaMagicLink(page, operatorEmail);
+    await page.goto(WIZARD);
+    const runId = randomUUID().slice(0, 8);
+    const slug = `e2e-no-tz-${runId}`;
+    await page.locator("#name").fill(`No Timezone ${runId}`);
+    await page.locator("#slug").fill(slug);
+    await page.locator("#owner_display_name").fill("T Owner");
+    await page.locator("#owner_email").fill(`no-tz-${runId}@harness.local`);
+    await expect(page.locator("#timezone")).toHaveValue("");
+    await page.locator("#timezone").evaluate((el: HTMLSelectElement) => el.removeAttribute("required"));
+    await page
+      .getByRole("button", { name: /create studio & owner invitation/i })
+      .click();
+    await expect(page.getByText("Choose the studio timezone.")).toBeVisible({
+      timeout: 20_000,
+    });
+    const created = await sql<{ id: string }>(
+      `select id from public.studios where slug = $1`,
+      [slug],
+    );
+    expect(created).toHaveLength(0);
   });
   test("rejects a reserved / malformed slug with an inline error (no studio created)", async ({
     page,
@@ -129,6 +159,7 @@ test.describe("operator creates a studio + owner invitation", () => {
     await page.locator("#slug").fill("admin");
     await page.locator("#owner_display_name").fill("R Owner");
     await page.locator("#owner_email").fill(`reserved-${runId}@harness.local`);
+    await page.locator("#timezone").selectOption("Europe/London");
     await page
       .getByRole("button", { name: /create studio & owner invitation/i })
       .click();

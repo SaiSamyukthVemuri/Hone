@@ -194,7 +194,7 @@ describe("the templates cannot send, so these tests cannot either", () => {
         (m) => m[1],
       );
       expect(imports, `${rel} may only import pure siblings`).toEqual(
-        imports.filter((i) => i === "@/lib/email/studio-identity" || i === "@/lib/email/preheader" || i === "@/lib/email/subject-reference"),
+        imports.filter((i) => i === "@/lib/email/studio-identity" || i === "@/lib/email/preheader" || i === "@/lib/email/subject-reference" || i === "@/lib/email/escape-html"),
       );
       expect(code, `${rel} must not read env`).not.toMatch(/process\.env/);
       expect(code, `${rel} must not reach a provider`).not.toMatch(
@@ -205,7 +205,8 @@ describe("the templates cannot send, so these tests cannot either", () => {
       );
     }
     const preheaderSrc = readFileSync(join(process.cwd(), "lib/email/preheader.ts"), "utf8");
-    expect(preheaderSrc).not.toMatch(/^import\s/m);
+    expect([...preheaderSrc.matchAll(/^import\s[^;]*?from\s+"([^"]+)"/gm)].map((m) => m[1])).toEqual(["@/lib/email/escape-html"]);
+    expect(readFileSync(join(process.cwd(), "lib/email/escape-html.ts"), "utf8")).not.toMatch(/^import\s/m);
     expect(preheaderSrc).not.toMatch(/process\.env|Date\.now|new Date|Math\.random/);
     expect(readFileSync(join(process.cwd(), "lib/email/subject-reference.ts"), "utf8")).not.toMatch(/^import\s/m);
   });

@@ -503,11 +503,25 @@ describe("a number the sender cannot text is refused before anything runs", () =
     });
   }
 
-  for (const phone of ["604-555-0199", "+1 (416) 555-0100", "1 604 555 0199", "+44 7700 900123"]) {
+  for (const phone of ["604-555-0199", "+1 (416) 555-0100", "1 604 555 0199", "+1 212 555 0100"]) {
     it(`control: a textable number (${phone}) is checked and recorded as before`, async () => {
       h.entry = { phone };
       expect(await record()).toEqual({ ok: true });
       expect(commands).toHaveLength(1);
+    });
+  }
+
+  for (const phone of ["+44 7700 900123", "+1 876 555 0100", "+1 671 555 0100"]) {
+    it(`a number outside Canada and the US (${phone}) is refused before anything runs`, async () => {
+      h.entry = { phone };
+      expect(await record()).toEqual({
+        ok: false,
+        message: "Texts can go only to a Canadian or US mobile number. The number on file is not one, so consent can't be recorded.",
+      });
+      expect(adminReads).toEqual([]);
+      expect(commands).toEqual([]);
+      expect(JSON.parse(errors[0]!).outcome).toBe("phone_outside_ca_us");
+      expect(errors.join(" ")).not.toContain(phone);
     });
   }
 });

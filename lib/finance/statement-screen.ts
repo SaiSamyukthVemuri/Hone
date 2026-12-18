@@ -72,6 +72,8 @@ export function finderOptionLine(args: { monthLabel: string; monthVisitCount: nu
   return `${month} · ${detail}`;
 }
 
+export const PART_PAID_LABEL = "Part paid";
+
 export const VISIT_STATE_LABEL: Record<VisitState, string> = {
   paid: "Paid",
   unknown: "Payment not confirmed",
@@ -80,12 +82,12 @@ export const VISIT_STATE_LABEL: Record<VisitState, string> = {
   no_charge: "No charge",
 };
 
-export function visitFeeText(v: DocumentVisit | FeeItem, fmt: (cents: number) => string): string {
-  return v.fee.state === "recorded" ? fmt(v.fee.cents) : "Fee not recorded";
+export function visitStateLabel(state: VisitState, collectedCents: number | null): string {
+  return state === "confirmed_unpaid" && (collectedCents ?? 0) > 0 ? PART_PAID_LABEL : VISIT_STATE_LABEL[state];
 }
 
-export function visitFeeBasis(v: DocumentVisit | FeeItem): string | null {
-  return feeBasisLabel(v.fee);
+export function visitFeeText(v: DocumentVisit | FeeItem, fmt: (cents: number) => string): string {
+  return v.fee.state === "recorded" ? fmt(v.fee.cents) : "Fee not recorded";
 }
 
 export function visitFeeWithBasis(v: DocumentVisit | FeeItem, fmt: (cents: number) => string): string {

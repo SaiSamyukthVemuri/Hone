@@ -748,7 +748,7 @@ export type ElectrolysisEntry = {
   mode: ElectrolysisMode | null;
   intensity: number | null;
   duration_seconds: number | null;
-  pulse_count: number;
+  pulse_count: number | null;
   pulse_delay_seconds: number | null;
   comments: string | null;
   observation_chips: string[];

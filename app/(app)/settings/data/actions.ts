@@ -12,6 +12,12 @@ import {
   buildClinicalNoteExportRows,
   type ClinicalNoteExportSource,
 } from "@/lib/export/clinical-notes";
+import {
+  buildIntakeExportRows,
+  buildIntakeQuestionnaireCatalogue,
+  INTAKE_QUESTIONNAIRES_MANIFEST_KEY,
+  type IntakeExportSource,
+} from "@/lib/export/intake-forms";
 import { fetchAllRows, EXPORT_PAGE_SIZE } from "@/lib/export/paginate";
 import { padDecimalText } from "@/lib/export/decimal-text";
 import { exportDeclineAnswersPage } from "@/lib/waitlist/followups-owner";
@@ -45,7 +51,7 @@ import {
 import { mergeReactionIntoChips } from "@/lib/observation-chips";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import {
-  blockAreasLabel,
+  exportBlockAreaColumns,
   type BlockArea,
   type Laterality,
 } from "@/lib/sessions/block-areas";
@@ -119,6 +125,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
     servicePractitionersRes,
     treatmentGoalsRes,
     budgetContextRes,
+    intakeFormsRes,
   ] = await Promise.all([
     fetchExportRows("clients", (from, to) =>
       supabase
@@ -368,6 +375,18 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
           .range(from, to),
       { rowKey: (row) => row.client_id },
     ),
+    fetchExportRows("client_intake_forms", (from, to) =>
+      supabase
+        .from("client_intake_forms")
+        .select(
+          "id, client_id, status, current_step, questionnaire_snapshot, responses, started_at, submitted_at, reviewed_at, practitioner_notes, requested_at, revision, created_at, updated_at",
+        )
+        .eq("studio_id", studio.id)
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: true })
+        .range(from, to),
+    ),
   ]);
 
   for (const r of [
@@ -393,6 +412,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
     treatmentSetupReadingsRes,
     servicePractitionersRes,
     treatmentGoalsRes,
+    intakeFormsRes,
   ]) {
     if (r.error) {
       return { ok: false, error: exportReadFailure(r.error) };
@@ -442,6 +462,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
     servicePractitionersRes,
     treatmentGoalsRes,
     budgetContextRes,
+    intakeFormsRes,
   ];
   const selected = auditSelectedColumns(selectedColumnsByResource(exportReads));
   if (!selected.ok) {
@@ -601,6 +622,9 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
   const electRows = mapExportRows(filteredElectrolysis, (rows) =>
     (rows as unknown as ElectRow[]).map((e) => {
       const b = e.block_id ? blocksById.get(e.block_id) : undefined;
+      const blockAreas = b
+        ? exportBlockAreaColumns(areasByBlock.get(b.id) ?? null, { primary_area: b.primary_area, side: b.side })
+        : { block_areas: null, block_areas_label: null };
       return {
         ...e,
         pulse_count: isNativeMachineBlock(b) ? null : e.pulse_count,
@@ -611,12 +635,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
         ).join("; "),
         block_primary_area: b?.primary_area ?? null,
         block_side: b?.side ?? null,
-        block_areas: b
-          ? blockAreasLabel(areasByBlock.get(b.id) ?? null, {
-              primary_area: b.primary_area,
-              side: b.side,
-            })?.replace(/ · /g, "; ") ?? null
-          : null,
+        block_areas: blockAreas.block_areas,
         block_custom_area_detail: b?.custom_area_detail ?? null,
         probe_key: b?.probe_key ?? null,
         probe_brand: b?.probe_brand ?? null,
@@ -626,6 +645,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
         probe_size_value: b?.probe_size_value ?? null,
         probe_length: b?.probe_length ?? null,
         probe_label: b?.probe_label ?? null,
+        block_areas_label: blockAreas.block_areas_label,
       };
     }),
   );
@@ -739,6 +759,14 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
   writeCsv("services", servicesRes);
 
   writeCsv("client_consent_signatures", consentSignaturesRes);
+
+  const intakeSources = (intakeFormsRes.data ?? []) as unknown as IntakeExportSource[];
+  writeCsv(
+    "client_intake_forms",
+    mapExportRows(intakeFormsRes, (rows) =>
+      buildIntakeExportRows(rows as unknown as IntakeExportSource[]),
+    ),
+  );
 
   writeCsv("probe_lots", probeLotsRes);
 
@@ -944,6 +972,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
         "completeness follows its parent's check; `not_checked` means no count query is " +
         "issued for it today and its row count is therefore recorded but unverified.",
     },
+    [INTAKE_QUESTIONNAIRES_MANIFEST_KEY]: buildIntakeQuestionnaireCatalogue(intakeSources),
     not_exported: pendingResources().map(({ resource, disposition }) => ({
       resource,
       tier: disposition.tier,
@@ -1027,7 +1056,7 @@ while the export runs may appear in some files and not others. It does not
 replace Hone's or our infrastructure provider's disaster-recovery backups.
 
 FILES INCLUDED
-- manifest.json: Export format/version, generation time, studio, the number of rows actually exported to each CSV, the per-file source-count status, and the machine-readable list of what is NOT included. It records what was exported; it is not by itself proof that the export matches the database at any single instant.
+- manifest.json: Export format/version, generation time, studio, the number of rows actually exported to each CSV, the per-file source-count status, every intake questionnaire that client_intake_forms.csv refers to (under intake_questionnaires), and the machine-readable list of what is NOT included. It records what was exported; it is not by itself proof that the export matches the database at any single instant.
 ${includedLines}
 
 NOT INCLUDED - studio-owned records this export does not yet carry
