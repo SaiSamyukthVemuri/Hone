@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatTimeForStudio, localDateString, localLongDate, localTimeString, utcInstantFromLocal } from "@/lib/booking/tz";
+import { formatTimeForStudio, localDateString, localLongDate, localTimeString } from "@/lib/booking/tz";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, NAV_ROW_FEEDBACK, cx } from "@/components/ui/control-base";
@@ -9,6 +9,7 @@ import {
   EDIT_NOTES_MAX,
   editChanges,
   editDurationOptions,
+  editStartInstant,
   normalizeEditNotes,
 } from "@/lib/appointments/edit-appointment";
 import { actionFailureMessage } from "@/lib/actions/action-result";
@@ -147,7 +148,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
 
   const start = useMemo(() => {
     if (!ctx || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !TIME_RE.test(time)) return null;
-    const d = utcInstantFromLocal(date, time, tz);
+    const d = editStartInstant(ctx.appointment.startsAt, date, time, tz);
     return Number.isNaN(d.getTime()) ? null : d;
   }, [ctx, date, time, tz]);
   const end = start ? new Date(start.getTime() + duration * 60_000) : null;

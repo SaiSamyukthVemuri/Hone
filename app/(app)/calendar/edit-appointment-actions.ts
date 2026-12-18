@@ -5,7 +5,7 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { observePermission } from "@/lib/permissions/observe-permission";
 import { getAvailableSlots, filterFutureSlots, INTERNAL_SLOT_PACKING } from "@/lib/booking/slots";
-import { resolveTimeFormat, todayInTz, utcInstantFromLocal, type TimeFormat } from "@/lib/booking/tz";
+import { resolveTimeFormat, todayInTz, type TimeFormat } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
 import { dbErrorCode } from "@/lib/logging/error-class";
@@ -14,6 +14,7 @@ import {
   editNotificationPlan,
   editRefusal,
   editSameDayCheckNeeded,
+  editStartInstant,
   type EditField,
   type EditRefusalCode,
 } from "@/lib/appointments/edit-appointment";
@@ -340,7 +341,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
     observePermission(observeDb, studio.id, practitioner.role, { key: "appt.reassign" });
   }
 
-  const newStart = utcInstantFromLocal(input.localDate, input.localTime, studio.timezone);
+  const newStart = editStartInstant(e.startsAt, input.localDate, input.localTime, studio.timezone);
   if (Number.isNaN(newStart.getTime())) return { ok: false, ...editRefusal("invalid_time") };
 
   let appOrigin: string;

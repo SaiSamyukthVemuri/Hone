@@ -1,4 +1,4 @@
-import { localDateString } from "@/lib/booking/tz";
+import { localDateString, localTimeString, utcInstantFromLocal } from "@/lib/booking/tz";
 
 export type EditField = "time" | "duration" | "service" | "practitioner" | "notes";
 
@@ -28,6 +28,14 @@ export function editChanges(current: EditableAppointment, next: EditableAppointm
   if ((current.practitionerId ?? null) !== (next.practitionerId ?? null)) out.push("practitioner");
   if (normalizeEditNotes(current.notes) !== normalizeEditNotes(next.notes)) out.push("notes");
   return out;
+}
+
+// Rebuilding an unchanged local time from its wall clock picks the first of the two 01:30s when DST ends, which would
+// move a stored second-01:30 appointment an hour earlier on a notes-only edit.
+export function editStartInstant(originalStartsAt: string, localDate: string, localTime: string, timezone: string): Date {
+  const original = new Date(originalStartsAt);
+  if (localDateString(original, timezone) === localDate && localTimeString(original, timezone) === localTime) return original;
+  return utcInstantFromLocal(localDate, localTime, timezone);
 }
 
 export function editDurationOptions(p: { current: number; serviceDefault: number | null; canOverride: boolean }): number[] {
