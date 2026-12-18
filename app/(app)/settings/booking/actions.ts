@@ -15,6 +15,7 @@ import { BUFFER_PRESET_MINUTES } from "@/lib/booking/buffer-presets";
 import { PUBLIC_BOOKING_HORIZON_MONTHS_VALUES } from "@/lib/booking/horizon";
 import { STUDIO_SLUG_RE, isReservedStudioSlug } from "@/lib/studios/reserved-identity";
 import { parseStudioTimezone } from "@/lib/studios/studio-timezone";
+import { BOOKING_INTAKE_POLICIES } from "@/lib/booking/card-slot-contract";
 
 function trimmed(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value.trim() : "";
@@ -117,6 +118,24 @@ export async function updateStudioBookingPrefsAction(
       }
       update.slug = slugRaw;
     }
+    if (formData.has("booking_card_policy")) {
+      const policy = trimmed(formData.get("booking_card_policy"));
+      if (policy !== "disabled" && policy !== "optional" && policy !== "required") {
+        throw new BookingSettingsError("card_policy_unavailable");
+      }
+      if (policy !== "disabled") {
+        const { isFirstVisitCardReady } = await import("@/lib/booking/first-visit-card");
+        if (!(await isFirstVisitCardReady(studioId))) throw new BookingSettingsError("card_policy_unavailable");
+      }
+      update.booking_card_policy = policy;
+    }
+    if (formData.has("booking_intake_policy")) {
+      const policy = trimmed(formData.get("booking_intake_policy"));
+      if (!(BOOKING_INTAKE_POLICIES as readonly string[]).includes(policy)) {
+        throw new BookingSettingsError("intake_policy_invalid");
+      }
+      update.booking_intake_policy = policy;
+    }
     if (formData.has("address")) update.address = nullable(formData.get("address"));
     if (formData.has("booking_description")) {
       update.booking_description = nullable(formData.get("booking_description"));
@@ -194,6 +213,27 @@ export async function updateNewClientAdmissionModeAction(
     failureCode = "admission_save_failed";
   }
 
+  revalidatePath("/settings/booking", "layout");
+  redirect(failureCode ? bookingSettingsErrorUrl(failureCode, "link") : "/settings/booking/link?saved=1");
+}
+
+export async function updatePublicPractitionerChoiceAction(formData: FormData): Promise<void> {
+  let failureCode: BookingSettingsErrorCode | null = null;
+  try {
+    const { studioId } = await assertOwner();
+    const enabled = formData.get("public_practitioner_choice_enabled") === "on";
+    const supabase = await createClient();
+    const { error } = await supabase
+      .from("studios")
+      .update({ public_practitioner_choice_enabled: enabled })
+      .eq("id", studioId);
+    if (error) {
+      console.error(JSON.stringify({ event: "practitioner_choice_update_failed", code: dbErrorCode(error) }));
+      failureCode = "practitioner_choice_save_failed";
+    }
+  } catch (err) {
+    failureCode = err instanceof BookingSettingsError ? err.code : "practitioner_choice_save_failed";
+  }
   revalidatePath("/settings/booking", "layout");
   redirect(failureCode ? bookingSettingsErrorUrl(failureCode, "link") : "/settings/booking/link?saved=1");
 }

@@ -349,6 +349,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 330,
   },
   {
+    id: "settings-practitioner-choice",
+    title: "Let clients choose a practitioner",
+    category: "Settings",
+    href: "/settings/booking/link",
+    description: "Let new clients pick a practitioner or Any available when they book a first visit",
+    keywords: ["choose a practitioner", "pick a practitioner", "practitioner choice", "any available", "choose staff", "select practitioner"],
+    visibility: "owner",
+    priority: 333,
+  },
+  {
     id: "settings-buffer",
     title: "Time between appointments",
     category: "Settings",
@@ -620,6 +630,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["booking horizon", "horizon", "booking window", "advance booking", "advance booking window", "how far ahead", "how far ahead can clients book", "how far in advance", "months ahead", "future booking", "online booking horizon", "booking months", "booking range", "how far out", "book ahead", "lead time"],
     visibility: "owner",
     priority: 342,
+  },
+  {
+    id: "settings-booking-intake-policy",
+    title: "New-client intake form",
+    category: "Settings",
+    href: "/settings/booking/window",
+    description: "Choose when new clients complete the intake form during online booking",
+    keywords: ["new-client intake form", "intake form", "intake", "questionnaire", "health form", "new client form", "before confirmation", "after booking", "booking requirements"],
+    visibility: "owner",
+    priority: 343,
   },
   {
     id: "settings-public-address",

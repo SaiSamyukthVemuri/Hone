@@ -1,3 +1,9 @@
+import { Suspense } from "react";
+import { PortalProfile } from "./PortalProfile";
+import { PortalNotifications } from "./PortalNotifications";
+import { PortalOpenHoldNotice } from "./PortalOpenHoldNotice";
+import { PortalDocuments } from "./PortalDocuments";
+import { getRecentPortalVisits } from "@/lib/portal/visit-history";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -33,8 +39,12 @@ import {
   type PortalSignatureSummary,
   checkActiveConsentTemplatesForPortal,
   getLatestSignaturesByTemplateForPortal,
+  getLatestIntakeResponsesForPortal,
 } from "@/lib/consent/queries";
+import { consentFormOutstanding, intakeConsentAcceptances } from "@/lib/consent/outstanding-forms";
+import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
 import { PortalConsentForms } from "./PortalConsentForms";
+import { TREATMENT_CONSENT_STATUS_LABEL, treatmentConsentState } from "@/lib/consent/signature-status";
 import { withRenderedTemplateHash } from "@/lib/consent/template-snapshot";
 import { readActiveCardForStudioClient } from "@/lib/payment-methods/queries";
 import { resolveStudioPublishableKey } from "@/lib/stripe/studio-publishable-key";
@@ -69,6 +79,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     replies,
     consentTemplatesCheck,
     signatureRead,
+    recentVisits,
+    intakeRead,
   ] = await Promise.all([
     getPublishedPortalPresentation(session.studioId),
     getPortalUpcomingAppointments(session.studioId, session.clientId),
@@ -81,25 +93,34 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
       session.studioId,
       session.clientId,
     ).catch(() => null),
+    getRecentPortalVisits(session.studioId, session.clientId),
+    getLatestIntakeResponsesForPortal(session.studioId, session.clientId).catch(() => null),
   ]);
-  const consentFormsUnavailable = consentTemplatesCheck.status === "unavailable" || signatureRead == null;
+  const consentFormsUnavailable =
+    consentTemplatesCheck.status === "unavailable" || signatureRead == null || intakeRead == null;
   const consentSignaturesByTemplate = signatureRead ?? new Map<string, PortalSignatureSummary>();
-  const consentTemplates = consentTemplatesCheck.status === "ok" && signatureRead != null
-    ? consentTemplatesCheck.templates : [];
-  const unsignedConsentTemplates = consentTemplates.filter((t) => {
-    const sig = consentSignaturesByTemplate.get(t.id);
-    if (!sig) return true;
-    if (
-      t.form_type === "card_authorization" &&
-      sig.template_version !== t.version
-    ) {
-      return true;
-    }
-    return false;
-  });
-  const signedConsentTemplates = consentTemplates.filter((t) =>
-    consentSignaturesByTemplate.has(t.id),
+  const consentTemplates = consentTemplatesCheck.status === "ok" && signatureRead != null && intakeRead != null
+    ? consentTemplatesCheck.templates.map((template) => ({
+        ...template,
+        treatmentState: template.form_type === "treatment_consent"
+          ? treatmentConsentState(template, consentSignaturesByTemplate.get(template.id))
+          : undefined,
+      })) : [];
+  const outstandingInput = {
+    signatures: [...consentSignaturesByTemplate.values()],
+    intakeConsents: intakeConsentAcceptances(intakeRead?.responses ?? null),
+  };
+  const outstandingById = new Map(
+    consentTemplates.map((t) => [
+      t.id,
+      consentFormOutstanding(
+        { ...t, templateHash: buildConsentTemplateSnapshot({ title: t.title, body: t.body, version: t.version }).templateHash },
+        outstandingInput,
+      ),
+    ]),
   );
+  const unsignedConsentTemplates = consentTemplates.filter((t) => outstandingById.get(t.id) === true);
+  const signedConsentTemplates = consentTemplates.filter((t) => outstandingById.get(t.id) === false);
 
   const activeCard = await readActiveCardForStudioClient(
     session.studioId,
@@ -179,6 +200,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     activeCard === null;
   const showCardAuthorizationOutOfDate =
     cardAuthOutOfDate && activeCard === null;
+  const hasCardTask = showAddCardInNeedsYou || showCardAuthorizationNeeded || showCardAuthorizationOutOfDate;
   const showNoPaymentTemplateNote =
     !consentFormsUnavailable && cardAuthTemplate == null && activeCard === null;
   const hasNeedsYou =
@@ -187,9 +209,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     || intake.kind === "unavailable"
     || consentFormsUnavailable
     || hasUnreviewedMessages
-    || showAddCardInNeedsYou
-    || showCardAuthorizationNeeded
-    || showCardAuthorizationOutOfDate;
+    || hasCardTask;
 
   const [rebookServices, bookingWindow, rebookBookable] = await Promise.all([
     getPortalBookableServices(session.studioId, session.clientId),
@@ -198,12 +218,16 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   ]);
   const rebookReadFailed =
     rebookServices == null || bookingWindow == null || rebookBookable == null;
+  const visitBookingHref = !rebookReadFailed && rebookBookable && rebookServices.length > 0
+    ? bookingWindow.visitBookingHref : null;
   const rebookTimezone = bookingWindow?.timezone ?? studio.timezone;
   const rebookHorizon = horizonRangeInStudioTz(
     rebookTimezone,
     bookingWindow?.publicBookingHorizonMonths ?? null,
   );
 
+  const lastServiceId = recentVisits?.find(visit => visit.status === "completed")?.serviceId;
+  const repeatService = rebookServices?.find(service => service.id === lastServiceId);
   const nextAppointment = upcoming?.[0] ?? null;
   const laterAppointments = upcoming?.slice(1) ?? [];
 
@@ -265,9 +289,13 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
           {studio.name} isn&rsquo;t taking online bookings at the moment.
           Please contact the studio directly.
         </p>
+      ) : visitBookingHref ? (
+        <Link prefetch={false} href={visitBookingHref} className="inline-flex min-h-11 w-fit items-center font-semibold underline underline-offset-4">
+          Find a time
+        </Link>
       ) : (
         <PortalRebookCard
-          services={rebookServices}
+          services={repeatService ? [repeatService, ...rebookServices.filter(service => service.id !== repeatService.id)] : rebookServices}
           timezone={rebookTimezone}
           minDate={todayInTz(rebookTimezone)}
           maxDate={rebookHorizon.maxDateStr}
@@ -749,7 +777,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
 
   const records = (
     <>
-      {(reviewedMessages.length > 0 || signedConsentTemplates.length > 0) && (
+      {reviewedMessages.length > 0 && (
         <section className="flex flex-col gap-5">
           <h2
             className="text-[12px] font-medium uppercase"
@@ -808,53 +836,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
           </section>
         )}
 
-          {signedConsentTemplates.length > 0 && (
-            <section className="flex flex-col gap-2">
-              <h3
-                className="text-[11px] font-medium uppercase"
-                style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
-              >
-                Completed forms
-              </h3>
-              <ul className="flex flex-col">
-                {signedConsentTemplates.map((t) => {
-                  const sig = consentSignaturesByTemplate.get(t.id)!;
-                  const isPhoto = t.form_type === "photo_consent";
-                  const captionPrefix = isPhoto
-                    ? sig.response === "denied"
-                      ? "Consent denied · "
-                      : "Consent granted · "
-                    : "Completed ";
-                  return (
-                    <li
-                      key={t.id}
-                      className="flex flex-wrap items-baseline justify-between gap-2 border-t py-3"
-                      style={{ borderColor: "#E5E2D9" }}
-                    >
-                      <p className="text-[14px] text-[#0A0A0A]">
-                        {t.title}
-                      </p>
-                      <p
-                        className="text-[12px]"
-                        style={{ color: "#6B6B6B" }}
-                      >
-                        {captionPrefix}
-                        <FormattedDateTime iso={sig.signed_at} />
-                        {" · "}
-                        v{sig.template_version}
-                      </p>
-                    </li>
-                  );
-                })}
-              </ul>
-              <p
-                className="text-[12px]"
-                style={{ color: "#6B6B6B" }}
-              >
-                A viewable copy of signed forms is coming soon.
-              </p>
-            </section>
-          )}
         </section>
       )}
     </>
@@ -907,10 +888,42 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     </>
   );
 
+  const profile = <Suspense fallback={<p>Loading your profile…</p>}><PortalProfile session={session} /></Suspense>;
+  const openHold = <Suspense fallback={null}><PortalOpenHoldNotice studioId={session.studioId} clientId={session.clientId} /></Suspense>;
+  const notifications = <Suspense fallback={<p>Loading your reminders…</p>}><PortalNotifications studioId={session.studioId} clientId={session.clientId} /></Suspense>;
+  const documents = (kind: "forms" | "receipts") => (
+    <Suspense fallback={<p>Loading {kind}…</p>}>
+      <PortalDocuments kind={kind} studioId={session.studioId} clientId={session.clientId} />
+    </Suspense>
+  );
+  const signedTreatmentConsents = signedConsentTemplates.filter((t) => t.form_type === "treatment_consent");
+  const signedTreatmentConsentSummary = signedTreatmentConsents.length > 0 && (
+    <section className="rounded-xl border border-line bg-surface p-5">
+      <h3 className="font-serif text-xl">Current treatment consent</h3>
+      <ul className="mt-2 divide-y divide-line">
+        {signedTreatmentConsents.map((template) => (
+          <li key={template.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm">
+            <span>{template.title}</span>
+            <span>{TREATMENT_CONSENT_STATUS_LABEL.signed} · v{template.version}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
   if (presentation) {
     return (
       <PortalHomeLayout
         presentation={presentation}
+        profile={profile}
+        notifications={notifications}
+        openHold={openHold}
+        forms={<>{signedTreatmentConsentSummary}{documents("forms")}</>}
+        receipts={documents("receipts")}
+        recentVisits={recentVisits}
+        repeatService={repeatService}
+        intakeStatus={intake.kind === "not_requested" ? undefined : intake.kind}
+        paymentSummary={activeCard === undefined ? "We couldn’t check your saved card." : activeCard ? `${activeCard.brand} ending in ${activeCard.last4}` : "No card on file"}
+        cardReadFailed={activeCard === undefined}
         studioName={studio.name}
         timezone={studio.timezone}
         firstName={client.firstName}
@@ -918,17 +931,19 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         expiresAt={session.expiresAt}
         initialView={(await searchParams)?.view}
         upcoming={upcoming}
-        formsDue={unsignedConsentTemplates.length + Number(hasIntakeAction)}
+        formsDue={unsignedConsentTemplates.length}
         signedFormsCount={consentFormsUnavailable ? null : signedConsentTemplates.length}
         unreadCount={unreviewedMessages.length}
         hasTasks={hasNeedsYou}
+        hasCardTask={hasCardTask}
         hasCare={showCareSection}
         hasPayment={activeCard === undefined || Boolean(activeCard || cardAuthTemplate)}
         paymentUnavailable={Boolean(cardAuthTemplate && cardAuthSignedCurrent && activeCard === null && !publishableKeyResolution.ok)}
-        hasHistory={Boolean(reviewedMessages.length || signedConsentTemplates.length)}
+        hasHistory={reviewedMessages.length > 0}
         preCare={preCareEntries}
         postCare={postcareSections}
         canBook={rebookReadFailed ? null : Boolean(rebookBookable && rebookServices.length)}
+        visitBookingHref={visitBookingHref}
         booking={booking}
         tasks={tasks}
         records={records}
@@ -952,12 +967,18 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
       <section className="px-6 py-16 md:px-12 lg:px-16">
         <div className="mx-auto max-w-[760px] flex flex-col gap-10">
           {classicHeader}
+          {openHold}
           {booking}
           {tasks}
           {classicAppointments}
           {care}
           {records}
           {payment}
+          {signedTreatmentConsentSummary}
+          {documents("forms")}
+          {documents("receipts")}
+          {profile}
+          {notifications}
           <p className="text-[12px]" style={{ color: "#6B6B6B" }}>
             Session expires{" "}
             <FormattedDateTime iso={session.expiresAt} />. Sign out at

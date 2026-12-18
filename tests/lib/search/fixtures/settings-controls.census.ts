@@ -163,6 +163,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
   },
   {
     page: "/settings/booking/link",
+    label: "Let clients choose a practitioner",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-practitioner-choice",
+  },
+  {
+    page: "/settings/booking/link",
     label: "Your booking link",
     role: "owner",
     decision: "searchable",
@@ -205,6 +212,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     role: "owner",
     decision: "searchable",
     entryId: "settings-booking-horizon",
+  },
+  {
+    page: "/settings/booking/window",
+    label: "New-client intake form",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-booking-intake-policy",
   },
   {
     page: "/settings/booking/window",

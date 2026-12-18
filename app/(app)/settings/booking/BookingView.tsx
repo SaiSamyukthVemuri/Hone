@@ -8,6 +8,10 @@ import {
 import { getNewClientAdmissionMode } from "@/lib/booking/new-client-admission";
 import { BookingLinkCard } from "./BookingLinkCard";
 import { SaveButton } from "./SaveButton";
+import { PractitionerChoiceSetting } from "./PractitionerChoiceSetting";
+import FirstVisitCardPolicy from "@/components/booking/FirstVisitCardPolicy";
+import { isFirstVisitCardReady } from "@/lib/booking/first-visit-card";
+import { parseBookingCardPolicy, parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { bookingSettingsErrorSentence } from "@/lib/booking/settings-error-codes";
 import { FormDirtyGuard } from "@/components/settings/form-dirty-guard";
@@ -173,6 +177,30 @@ export async function BookingView({
           </span>
         </label>
 
+        <div id="booking-card-policy" className="max-w-md scroll-mt-24 text-sm">
+          <FirstVisitCardPolicy
+            value={parseBookingCardPolicy(studio.booking_card_policy)}
+            ready={await isFirstVisitCardReady(studio.id)}
+            disabled={false}
+          />
+        </div>
+
+        <label id="booking-intake-policy" className="flex max-w-md scroll-mt-24 flex-col gap-1.5">
+          <span className="text-sm font-medium">New-client intake form</span>
+          <select
+            name="booking_intake_policy"
+            defaultValue={parseBookingIntakePolicy(studio.booking_intake_policy)}
+            className={fieldControlClass({ fullWidth: false })}
+          >
+            <option value="before_confirmation">Complete before the visit is confirmed</option>
+            <option value="after_booking">Complete after booking</option>
+            <option value="not_requested">Don&rsquo;t ask online</option>
+          </select>
+          <span className="text-xs text-neutral-500">
+            Applies when the new booking flow is on. Each consent form has its own setting on the Consent forms page.
+          </span>
+        </label>
+
         <label
           id="public-address"
           className="flex scroll-mt-24 flex-col gap-1.5"
@@ -264,9 +292,9 @@ export async function BookingView({
                 },
                 {
                   value: "closed",
-                  label: "Not accepting new clients",
+                  label: "Returning clients only",
                   consequence:
-                    "Your booking page says you aren\u2019t taking new clients. They can\u2019t book and can\u2019t join a waitlist.",
+                    "Only existing clients can book. Your booking page tells new clients you aren\u2019t taking them, with no waitlist.",
                 },
               ] as const
             ).map((opt) => (
@@ -297,6 +325,13 @@ export async function BookingView({
           </form>
         )}
       </section>
+
+      <PractitionerChoiceSetting
+        enabled={studio.public_practitioner_choice_enabled === true}
+        capacityEnabled={studio.practitioner_capacity_enabled === true}
+        capacityBookingEnabled={studio.practitioner_capacity_booking_enabled === true}
+        bookingStepsEnabled={studio.booking_steps_v6_enabled === true}
+      />
 
       <form
         action={updateStudioBookingPrefsAction}

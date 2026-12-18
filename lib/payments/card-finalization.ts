@@ -13,7 +13,7 @@ export const CONFIRM_DEADLINE_MS = 20_000;
 
 export type PollOptions = {
   setupIntentId: string;
-  confirm: (setupIntentId: string) => Promise<CardConfirmResult>;
+  confirm: (setupIntentId: string) => Promise<CardConfirmResult | { ok: true; state: CardConfirmState }>;
   attempts?: number;
   intervalMs?: number;
   attemptTimeoutMs?: number;

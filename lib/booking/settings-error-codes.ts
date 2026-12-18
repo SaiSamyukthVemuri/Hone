@@ -5,6 +5,8 @@ export const BOOKING_SETTINGS_ERROR_SENTENCES = {
   not_owner: "Only studio owners can change booking preferences.",
   buffer_invalid: `Buffer must be one of: ${BUFFER_PRESET_MINUTES.join(", ")} minutes.`,
   horizon_invalid: `Booking horizon must be one of: ${PUBLIC_BOOKING_HORIZON_MONTHS_VALUES.join(", ")} months.`,
+  card_policy_unavailable: "Connect Stripe and publish a current card authorization before collecting cards.",
+  intake_policy_invalid: "Choose when new clients complete the intake form.",
   slug_invalid: "Slug must be lowercase letters, numbers, and dashes (1-64 chars).",
   slug_reserved: "That booking link is reserved. Please choose another.",
   duration_invalid: "Default duration must be between 5 and 480 minutes.",
@@ -17,6 +19,7 @@ export const BOOKING_SETTINGS_ERROR_SENTENCES = {
   admission_save_failed: "Could not save that just now. Please try again.",
   admission_not_owner: "Only the studio owner can change this.",
   admission_invalid_mode: "That is not a valid choice.",
+  practitioner_choice_save_failed: "Could not save the practitioner choice setting. Please try again.",
   admission_cutover_required:
     "This studio hasn't completed its new-client admission setup yet. " +
     "Choose Waitlist once to complete it, then Open and Closed become " +
