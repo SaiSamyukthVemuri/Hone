@@ -9,6 +9,11 @@ import {
 // Sessions and appointment links must stay out of downloadable browser artifacts.
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
+const SHOTS = process.env.HONE_E2E_SCREENSHOT_DIR;
+async function shot(page: Page, name: string) {
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
+}
+
 const WIDTHS = [
   { name: "desktop", width: 1440, height: 900 },
   { name: "iPad", width: 810, height: 1080 },
@@ -101,8 +106,9 @@ for (const size of WIDTHS) {
       if (await acknowledge.isVisible()) await acknowledge.check();
       await page.getByRole("button", { name: /confirm new time/i }).click();
       await expect(page.getByText(/You.re rescheduled\./i)).toBeVisible();
-      await page.getByRole("link", { name: /back to client portal/i }).click();
+      await page.getByRole("link", { name: "View my appointments" }).click();
       await expectSwitchScreen(page, a.appointmentId);
+      await shot(page, `identity-reschedule-success-switch-${size.width}`);
 
       // A crafted studio-scoped portal URL refuses the other studio's session too.
       await page.goto(`/portal?studio=${encodeURIComponent(studioY.slug)}`);
@@ -122,6 +128,15 @@ for (const size of WIDTHS) {
       await page.getByRole("link", { name: /back to client portal/i }).click();
       await expect(appointmentRow(page, confirmed[0].id)).toHaveCount(1);
       await expect(appointmentRow(page, a.appointmentId)).toHaveCount(0);
+      await shot(page, `identity-own-successor-${size.width}`);
+
+      // The rescheduled visit's old link can no longer act on it or on its successor.
+      await page.goto(`/reschedule/${tokenB}`);
+      await expect(page.getByLabel("Pick a new date")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /confirm new time/i })).toHaveCount(0);
+      await page.goto(`/cancel/${tokenB}`);
+      await expect(page.getByRole("button", { name: /cancel appointment/i })).toHaveCount(0);
+      expect(await sql(`select status from public.appointments where id = $1`, [confirmed[0].id])).toEqual([{ status: "confirmed" }]);
       await page.goto(`/portal?studio=${encodeURIComponent(studioY.slug)}&view=payments`);
       await expect(page.getByText(/visa ending in 4242/i)).toHaveCount(0);
 
@@ -134,6 +149,15 @@ for (const size of WIDTHS) {
       await expect(page.getByRole("heading", { name: "You’re signed in as someone else" })).toBeVisible();
       await expect(page.getByTestId("studio-portal")).toHaveCount(0);
       await expect(page.getByText(twin.name)).toHaveCount(0);
+      await shot(page, `identity-same-studio-switch-${size.width}`);
+
+      // The twin's own session shows none of B's visits, forms, payments or profile in any view.
+      for (const view of ["appointments", "records", "payments", "profile"]) {
+        await page.goto(`/portal?studio=${encodeURIComponent(studioY.slug)}&view=${view}`);
+        await expect(page.getByTestId("studio-portal")).toBeVisible();
+        await expect(appointmentRow(page, confirmed[0].id)).toHaveCount(0);
+        await expect(page.getByText(studioY.clientEmail)).toHaveCount(0);
+      }
 
       // B cancels from B's link while the twin is signed in: still no way into the twin's portal.
       await page.goto(`/cancel/${tokenNew}`);

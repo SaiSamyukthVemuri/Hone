@@ -6,6 +6,7 @@ import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { PortalSwitchAccount } from "@/app/portal/PortalSwitchAccount";
 import { PortalLoginForm } from "@/app/portal/login/LoginForm";
 import { portalEntryForManageToken } from "../actions";
+import { portalStudioPath } from "@/lib/portal/return-link";
 
 export const metadata: Metadata = {
   title: "Client portal",
@@ -14,14 +15,17 @@ export const metadata: Metadata = {
 
 export default async function ManagePortalEntryPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string }>;
+  searchParams: Promise<{ view?: string | string[] }>;
 }) {
   const { token } = await params;
+  const { view } = await searchParams;
   const entry = await portalEntryForManageToken(token);
 
   if (entry.kind === "render") {
-    redirect(`/portal?studio=${encodeURIComponent(entry.studio.slug)}`);
+    redirect(portalStudioPath(entry.studio.slug, view));
   }
   if (entry.kind === "switch") {
     return <PortalSwitchAccount studio={entry.studio} />;

@@ -37,7 +37,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/visit-payment-actions.ts": {
     getSplitStateAction: "owner?(owner)",
     startSplitBillAction: "owner?(owner)",
-    recordExternalPaymentAction: "owner?(owner)",
+    recordExternalPaymentAction: "owner?(owner)+admin",
     confirmTransferAction: "owner?(owner)",
     voidTransferAction: "owner?(owner)",
     cancelSplitCardAttemptAction: "owner?(owner)",
