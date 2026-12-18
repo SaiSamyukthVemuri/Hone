@@ -501,7 +501,6 @@ async function boundedLedgerStep<T>(
         timestamp: new Date().toISOString(),
       }),
     );
-    if (step === "begin") budget.textsWithoutRecord = (budget.textsWithoutRecord ?? 0) + 1;
     return onTimeout;
   }
   const boundMs = budget ? Math.min(LEDGER_STEP_BOUND_MS, budget.remainingMs) : LEDGER_STEP_BOUND_MS;
@@ -530,7 +529,6 @@ async function boundedLedgerStep<T>(
       budget.remainingMs = timedOut
         ? 0
         : Math.max(0, budget.remainingMs - (Date.now() - startedAt));
-      if (timedOut && step === "begin") budget.textsWithoutRecord = (budget.textsWithoutRecord ?? 0) + 1;
     }
   }
 }
@@ -565,6 +563,7 @@ async function sendWithLedgerRow(args: {
     body: args.body,
     statusCallbackUrl: messageId ? smsStatusCallbackUrl(messageId) : null,
   });
+  if (!messageId && result.ok && args.budget) args.budget.textsWithoutRecord = (args.budget.textsWithoutRecord ?? 0) + 1;
   return { result, messageId };
 }
 

@@ -19,6 +19,16 @@ export const CRON_MONITORS = {
 } as const satisfies Record<string, CronMonitor>;
 export type CronMonitorSlug = keyof typeof CRON_MONITORS;
 
+async function reportsFailure(response: Response): Promise<boolean> {
+  if (!response.headers.get("content-type")?.includes("application/json")) return false;
+  try {
+    const body: unknown = await response.clone().json();
+    return typeof body === "object" && body !== null && (body as { ok?: unknown }).ok === false;
+  } catch {
+    return false;
+  }
+}
+
 export async function monitorCron(slug: CronMonitorSlug, req: Request, run: () => Promise<Response>): Promise<Response> {
     if (!sentryCronMonitorsOn() || !isAuthorizedCronRequest(req)) return run();
     const monitor: CronMonitor = CRON_MONITORS[slug];
@@ -36,7 +46,7 @@ export async function monitorCron(slug: CronMonitorSlug, req: Request, run: () =
     let status: "ok" | "error" = "error";
     try {
       const response = await run();
-      status = response.status < 400 ? "ok" : "error";
+      status = response.status < 400 && !(await reportsFailure(response)) ? "ok" : "error";
       return response;
     } finally {
       try {
