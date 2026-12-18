@@ -23,6 +23,7 @@ const REVIEWED_READERS = [
   "lib/export/resource-registry.ts",
   "lib/notifications/owner-only-events.ts",
   "supabase/rollbacks/0560_practitioner_handover.down.sql",
+  "supabase/rollbacks/0568_owner_only_notifications.down.sql",
 ];
 const REVIEWED_INSERTING_MIGRATIONS = [
   "supabase/migrations/0325_waitlist_decline_followups.sql",
