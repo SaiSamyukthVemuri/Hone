@@ -44,6 +44,8 @@ import { calendarReturnHref } from "../calendar-return";
 import { PractitionerCancelForm } from "../PractitionerCancelForm";
 import { PostcareSendButton } from "../PostcareSendButton";
 import { PostcareSection } from "@/components/appointment/postcare-section";
+import { BookingHistory } from "@/components/appointment/booking-attribution";
+import { loadBookingAttribution } from "@/lib/appointments/booking-attribution-load";
 import { buildPostcareEmail } from "@/lib/email/templates/postcare";
 import { ManualFeeChargeCard } from "./ManualFeeChargeCard";
 import { projectFeeEligibility } from "@/lib/billing/manual-fee-card-view";
@@ -160,6 +162,12 @@ export default async function AppointmentDetailPage({
         return wave;
       })()
     : null;
+
+  const bookingAttributionTask = loadBookingAttribution(supabase, {
+    studioId: studio.id,
+    appointmentIds: [id],
+    viewer: { practitionerId: practitioner.id, role: practitioner.role },
+  }).then((map) => map?.get(id) ?? null);
 
   const isCancelled = data.status === "cancelled";
 
@@ -297,6 +305,7 @@ export default async function AppointmentDetailPage({
     }
   }
 
+  const bookingAttribution = await bookingAttributionTask;
   const activePlans = treatmentPlans.filter((p) => p.status === "active");
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);
 
@@ -396,6 +405,16 @@ export default async function AppointmentDetailPage({
         plans={activePlans}
         clientId={data.client?.id ?? null}
       />
+
+      {bookingAttribution && (
+        <div className="rounded-lg border border-line p-5">
+          <BookingHistory
+            attribution={bookingAttribution}
+            timeZone={studio.timezone}
+            timeFormat={resolveTimeFormat(studio)}
+          />
+        </div>
+      )}
 
       {typedStatus === "confirmed" && (
         <section className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
