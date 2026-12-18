@@ -340,7 +340,7 @@ export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
   const data = breadcrumb.data;
   if (isRecord(data)) {
     if (
-      (breadcrumb.category === "fetch" || breadcrumb.category === "xhr" || breadcrumb.category === "http") &&
+      (breadcrumb.category === "fetch" || breadcrumb.category === "xhr") &&
       typeof data.url === "string"
     ) {
       data.url = sanitizeUrlString(data.url);
