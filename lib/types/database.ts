@@ -673,6 +673,9 @@ export type Session = {
   next_session_note: string | null;
   aftercare_and_risks_explained_at: string | null;
   aftercare_and_risks_explained_by: string | null;
+  chart_completed_at: string | null;
+  chart_completed_by: string | null;
+  chart_completion_tracked: boolean;
 };
 
 export type TreatmentPlanStatus = "active" | "closed";

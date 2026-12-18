@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0558_chart_completion_state.sql",
+    "sha256": "d4d9e466c2c3353389cebbb7587d527aff02adba48c68772889bf2f977628db8"
   },
   "public": {
     "tables": [
@@ -101,6 +101,7 @@
       "session_audit",
       "session_block_areas",
       "session_blocks",
+      "session_chart_events",
       "session_copy_operations",
       "sessions",
       "sms_outbound_messages",
@@ -300,6 +301,7 @@
       "close_delivery_concern",
       "close_new_client_waitlist_admission_round",
       "close_unbooked_new_client_waitlist_invitation",
+      "complete_session_chart",
       "complete_stripe_account_provisioning",
       "complete_stripe_customer_provisioning",
       "complete_waitlist_invitation_proof",
@@ -475,6 +477,7 @@
       "new_client_waitlist_invitations_no_delete",
       "new_client_waitlist_invitations_server_timestamps",
       "new_client_waitlist_resolve_owner",
+      "note_chart_edited_after_completion",
       "on_practitioner_change_refan",
       "on_studio_capacity_flag_change",
       "open_new_client_waitlist_admission_round",
@@ -594,6 +597,7 @@
       "redeem_new_client_waitlist_invitation",
       "redeem_new_client_waitlist_invitation_verified",
       "redeem_waitlist_preference_grant",
+      "refuse_session_chart_event_change",
       "refuse_treatment_setup_capture_update",
       "refuse_treatment_setup_reading_update",
       "refuse_unspecified_machine_change",
@@ -610,6 +614,7 @@
       "remove_new_client_waitlist_entry",
       "remove_platform_rollout_studio",
       "renew_studio_sms_lease",
+      "reopen_session_chart",
       "reorder_studio_service",
       "repair_bump_appointment_sync_version",
       "repair_enqueue_orphan_link_delete",

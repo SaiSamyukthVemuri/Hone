@@ -1,0 +1,110 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+
+import { Button } from "@/components/ui/button";
+import { completeSessionChartAction, reopenSessionChartAction } from "./chart-completion-actions";
+
+type Props = {
+  sessionId: string;
+  clientId: string;
+  timezone: string;
+  completedAt: string | null;
+  editedAfterCompletion: boolean;
+  tracked?: boolean;
+};
+
+function formatCompleted(iso: string, timezone: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone: timezone, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+}
+
+export function ChartCompletionControl({ sessionId, clientId, timezone, completedAt, editedAfterCompletion, tracked = true }: Props) {
+  const router = useRouter();
+  const [reopening, setReopening] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  if (!tracked) return null;
+
+  function run(action: (fd: FormData) => Promise<{ ok: true } | { ok: false; error: string }>, extra: Record<string, string> = {}) {
+    const fd = new FormData();
+    fd.set("session_id", sessionId);
+    fd.set("client_id", clientId);
+    for (const [k, v] of Object.entries(extra)) fd.set(k, v);
+    setError(null);
+    startTransition(async () => {
+      const r = await action(fd);
+      if (!r.ok) {
+        setError(r.error);
+        return;
+      }
+      setReopening(false);
+      setReason("");
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded-md border border-line p-3 text-sm" data-testid="chart-completion">
+      {completedAt ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-fg">Chart complete</span>
+          <span className="text-fg-muted">{formatCompleted(completedAt, timezone)}</span>
+          {editedAfterCompletion && (
+            <span className="rounded-full bg-warning-surface px-2 py-[3px] text-[11px] font-medium text-warning-fg">
+              Edited after completion
+            </span>
+          )}
+          {!reopening && (
+            <Button type="button" variant="secondary" size="sm" className="ml-auto" onClick={() => setReopening(true)} disabled={pending}>
+              Reopen
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-fg">Chart open</span>
+          <span className="text-fg-muted">Finish it when the record is complete. Payment is separate.</span>
+          <Button type="button" variant="primary" size="sm" className="ml-auto" onClick={() => run(completeSessionChartAction)} disabled={pending}>
+            Finish chart
+          </Button>
+        </div>
+      )}
+      {completedAt && reopening && (
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            run(reopenSessionChartAction, { reason });
+          }}
+        >
+          <label className="text-fg" htmlFor={`reopen-reason-${sessionId}`}>
+            Why are you reopening this chart?
+          </label>
+          <input
+            id={`reopen-reason-${sessionId}`}
+            className="min-h-[44px] rounded-md border border-line-strong bg-surface px-3"
+            value={reason}
+            maxLength={500}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <div className="flex gap-2">
+            <Button type="submit" variant="primary" size="sm" disabled={pending}>
+              Reopen chart
+            </Button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setReopening(false)} disabled={pending}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+      {error && (
+        <p role="alert" className="text-danger">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -7,7 +7,7 @@ let sessionId: string;
 let blockId: string;
 
 async function complete(userId: string, id = sessionId) {
-  return asUser(userId, (q) => q(`select public.complete_session_chart($1) at`, [id]));
+  return asUser(userId, (q) => q(`select public.complete_session_chart($1) as completed_at`, [id]));
 }
 async function reopen(userId: string, reason: string | null, id = sessionId) {
   return asUser(userId, (q) => q(`select public.reopen_session_chart($1, $2)`, [id, reason]));
