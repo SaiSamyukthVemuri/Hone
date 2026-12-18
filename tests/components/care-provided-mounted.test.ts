@@ -99,3 +99,37 @@ describe("Care provided: a shortcut stays a suggestion until Save", () => {
     expect(q("care-save")).toBeNull();
   });
 });
+
+describe("Codex on #2404: in-flight edits and retried saves", () => {
+  it("the shortcut and removal controls are disabled while a save is in flight", async () => {
+    let finish!: (r: CareSaveResult) => void;
+    const action = vi.fn<SaveFn>(() => new Promise<CareSaveResult>((r) => (finish = r)));
+    await mount({ action, actions: [{ id: A1, shortcutId: S1, label: "Used HydraPlus post treatment", recordedAt: "2026-12-18T14:00:00Z" }] });
+    await act(async () => q("care-chip-Aloe applied")!.click());
+    await act(async () => q("care-save")!.click());
+    expect(q("care-chip-Aloe applied")!.disabled).toBe(true);
+    expect(q("care-remove-Used HydraPlus post treatment")!.disabled).toBe(true);
+    await act(async () => finish({ ok: true }));
+  });
+
+  it("each save carries the label the practitioner saw beside the shortcut id", async () => {
+    const action = await mount();
+    await act(async () => q("care-chip-Aloe applied")!.click());
+    await act(async () => q("care-save")!.click());
+    const fd = action.mock.calls[0][0] as FormData;
+    expect(JSON.parse(fd.get("add_labels") as string)).toEqual(["Aloe applied"]);
+  });
+
+  it("a retry after a lost answer reuses its request id only for the same choices", async () => {
+    const action = vi.fn<SaveFn>(async () => ({ ok: false, error: "Care provided did not save. Try again.", stale: false }));
+    await mount({ action });
+    await act(async () => q("care-chip-Aloe applied")!.click());
+    await act(async () => q("care-save")!.click());
+    await act(async () => q("care-save")!.click());
+    const id = (n: number) => (action.mock.calls[n][0] as FormData).get("request_id");
+    expect(id(1)).toBe(id(0));
+    await act(async () => q("care-chip-Used HydraPlus post treatment")!.click());
+    await act(async () => q("care-save")!.click());
+    expect(id(2)).not.toBe(id(0));
+  });
+});
