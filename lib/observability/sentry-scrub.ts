@@ -99,9 +99,13 @@ function replaceRecordIds(text: string): string {
     .join("");
 }
 const PHONE_RE = /(?<!\d)\+?\d[\d\s().-]{7,}\d(?!\d)/g;
+const URL_QUERY_RE = /((?:\bhttps?:\/\/|(?<![\w.~-])\/)[^\s?#"'<>]*)[?#][^\s"'<>]*/gi;
+const DB_KEY_DETAIL_RE = /\bKey \(([^()]*)\)=\((?:[^()]|\([^()]*\))*\)/g;
 
 export function redactString(input: string): string {
   return replaceRecordIds(canonicalizeTokenPaths(input))
+    .replace(DB_KEY_DETAIL_RE, (_m, columns: string) => `Key (${columns})=(${REDACTED})`)
+    .replace(URL_QUERY_RE, "$1")
     .replace(EMAIL_RE, REDACTED)
     .replace(JWT_RE, REDACTED)
     .replace(BEARER_RE, REDACTED)
@@ -336,7 +340,7 @@ export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
   const data = breadcrumb.data;
   if (isRecord(data)) {
     if (
-      (breadcrumb.category === "fetch" || breadcrumb.category === "xhr") &&
+      (breadcrumb.category === "fetch" || breadcrumb.category === "xhr" || breadcrumb.category === "http") &&
       typeof data.url === "string"
     ) {
       data.url = sanitizeUrlString(data.url);
