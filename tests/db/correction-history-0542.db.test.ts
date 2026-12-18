@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, asRole, closePool, seedMember, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
+import { assertMayMutateFrontDeskRollout } from "./helpers/rollout-mutation-guard";
 
 // PD-P16-01 edge cases beyond Duet's acceptance file: what must NOT be recorded,
 // what must be refused, and who may read a correction.
@@ -169,8 +170,11 @@ describe("0542 correction history: only the studio's clinical staff can read it"
     const desk = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [desk, `p16-desk-${desk.slice(0, 8)}@harness.local`]);
     let switchedOn = false;
+    let gated = false;
     try {
       if ((await adminQuery(`select to_regclass('public.studio_front_desk_seats') is not null as gated`)).rows[0].gated) {
+        gated = true;
+        await assertMayMutateFrontDeskRollout(); // refuses a rehearsal or non-pristine stack before the first write
         switchedOn = ((await adminQuery(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'front_desk' and mode = 'off'`)).rowCount ?? 0) > 0;
         await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [S.studioId]);
         await adminQuery(`insert into public.studio_front_desk_seats (studio_id, seats, source, reason, granted_by_admin)
@@ -179,6 +183,8 @@ describe("0542 correction history: only the studio's clinical staff can read it"
       await adminQuery(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1, $2, 'Front desk', true)`, [S.studioId, desk]);
     } finally {
       if (switchedOn) await adminQuery(`update public.platform_rollouts set mode = 'off', updated_at = now() where key = 'front_desk' and mode = 'pilot'`);
+      // The guard proved nobody was listed when this started, so everything listed now is this test's.
+      if (gated) await adminQuery("delete from public.platform_rollout_studios where rollout_key='front_desk'");
     }
     for (const [who, user] of [["front desk", desk], ["deactivated", inactive.userId], ["other studio", other.userId]] as const) {
       expect((await userQuery(user, ask, params)).rows[0].n, who).toBe(0);
