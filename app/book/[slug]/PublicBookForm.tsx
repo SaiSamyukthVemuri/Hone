@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { requestPortalMagicLinkAction } from "@/app/portal/login/actions";
 import { addDays } from "@/lib/booking/tz";
 import type { Service } from "@/lib/types/database";
+import type { PractitionerChoice } from "@/lib/booking/practitioner-choice";
 import {
   formatServiceLabel,
   groupServicesByModality,
@@ -47,6 +48,7 @@ type Props = {
   studioName: string;
   studioAddress: string | null;
   services: Service[];
+  practitionerChoices?: Record<string, PractitionerChoice[]>;
   defaultDate: string;
   minDate: string;
   maxDate: string;
@@ -111,6 +113,7 @@ export function PublicBookForm({
   studioName,
   studioAddress,
   services,
+  practitionerChoices,
   defaultDate,
   minDate,
   maxDate,
@@ -156,6 +159,11 @@ export function PublicBookForm({
   );
   const firstServiceId = groups[0]?.services[0]?.id ?? "";
   const [serviceId, setServiceId] = useState(firstServiceId);
+  const [practitionerPick, setPractitionerPick] = useState("");
+  const serviceChoices: PractitionerChoice[] = practitionerChoices?.[serviceId] ?? [];
+  const chosenPractitionerId = serviceChoices.some((c) => c.id === practitionerPick)
+    ? practitionerPick
+    : "";
   const [date, setDate] = useState(defaultDate);
   const [weekStart, setWeekStart] = useState(defaultDate);
   const [days, setDays] = useState<{ date: string; slots: Slot[] }[]>([]);
@@ -177,6 +185,7 @@ export function PublicBookForm({
   const [submitting, startSubmitting] = useTransition();
   const submitLockRef = useRef(false);
   const keepErrorOnRefetchRef = useRef(false);
+  const nextSearchRef = useRef(0);
   const [findingNext, startFindingNext] = useTransition();
   const [nextSearched, setNextSearched] = useState(false);
   const [noneInHorizon, setNoneInHorizon] = useState(false);
@@ -190,6 +199,7 @@ export function PublicBookForm({
   }, [clientType, visibleServices, serviceId]);
 
   useEffect(() => {
+    nextSearchRef.current += 1;
     if (done || submitLockRef.current) return;
     if (clientType !== "new" || newClientBlocked || !serviceId || !weekStart || !consultationServices.some((s) => s.id === serviceId)) {
       setDays([]);
@@ -208,7 +218,7 @@ export function PublicBookForm({
     setNextSearched(false);
     setNoneInHorizon(false);
     startLoading(async () => {
-      const r = await fetchPublicSlotsAction({ slug, serviceId, date: weekStart, week: true });
+      const r = await fetchPublicSlotsAction({ slug, serviceId, date: weekStart, week: true, practitionerId: chosenPractitionerId || null });
       if (cancelled) return;
       if (!r.ok) {
         setError(r.error);
@@ -221,7 +231,7 @@ export function PublicBookForm({
     return () => {
       cancelled = true;
     };
-  }, [slug, serviceId, weekStart, clientType, newClientBlocked, slotsRetry, consultationServices, done]);
+  }, [slug, serviceId, weekStart, clientType, newClientBlocked, slotsRetry, consultationServices, done, chosenPractitionerId]);
 
   useEffect(() => {
     setDateHistory([]);
@@ -247,12 +257,15 @@ export function PublicBookForm({
     setNextSearched(false);
     setNoneInHorizon(false);
     const startFrom = addOneDayLocal(date);
+    const search = ++nextSearchRef.current;
     startFindingNext(async () => {
       const r = await fetchNextAvailableDateAction({
         slug,
         serviceId,
         fromDate: startFrom,
+        practitionerId: chosenPractitionerId || null,
       });
+      if (search !== nextSearchRef.current) return;
       setNextSearched(true);
       if (!r.ok) {
         setError(r.error);
@@ -296,6 +309,7 @@ export function PublicBookForm({
     fd.set("slug", slug);
     fd.set("client_type", clientType);
     fd.set("service_id", serviceId);
+    fd.set("practitioner_id", chosenPractitionerId);
     fd.set("starts_at", picked.start);
     fd.set("name", name);
     fd.set("email", email);
@@ -660,6 +674,24 @@ export function PublicBookForm({
             )}
           </select>
         </Field>
+        {serviceChoices.length > 0 && (
+          <Field label="Practitioner">
+            <select
+              data-testid="practitioner-picker"
+              value={chosenPractitionerId}
+              onChange={(e) => setPractitionerPick(e.target.value)}
+              className="w-full bg-transparent py-2 text-[16px] outline-hidden focus-visible:ring-2 focus-visible:ring-[#0A0A0A] focus-visible:ring-offset-2"
+              style={{ borderBottom: "1px solid #0A0A0A" }}
+            >
+              <option value="">No preference</option>
+              {serviceChoices.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="Date" required>
           <input
             type="date"

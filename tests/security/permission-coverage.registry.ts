@@ -775,7 +775,7 @@ export const RPC_NAMES: readonly string[] = [
   "create_or_claim_stripe_customer_provisioning",
   "create_practitioner_waitlist_entry",
   "create_public_appointment",
-  "create_public_appointment_for_new_client",
+  "create_public_appointment_v2",
   "create_recurring_break_rule_as",
   "create_treatment_image_metadata",
   "create_waitlist_invitation_batch",
@@ -1029,7 +1029,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   create_or_claim_stripe_customer_provisioning: "--sD",
   create_practitioner_waitlist_entry: "--sD",
   create_public_appointment: "--sD",
-  create_public_appointment_for_new_client: "--sD",
+  create_public_appointment_v2: "--sD",
   create_recurring_break_rule_as: "--sD",
   create_treatment_image_metadata: "-u-D",
   create_waitlist_invitation_batch: "--sD",
@@ -1204,6 +1204,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
 export const DYNAMIC_RPC_FILES: readonly string[] = [
   "app/(app)/settings/payments/cancellation-fee-actions.ts",
   "app/(app)/settings/waitlist/actions.ts",
+  "app/book/[slug]/actions.ts",
   "lib/email/send-appointment.ts",
   // Read: runs as the SIGNED-IN user; the machine switches settings code (lib/machines/studio-machine-settings.ts) names get_studio_machine_choices / set_studio_machine_model / set_studio_machine_default through it, and the database re-checks an active owner (or practitioner for the read).
   "lib/machines/studio-machine-rpc.ts",

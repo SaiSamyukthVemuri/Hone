@@ -1,6 +1,7 @@
 import { getCurrentPortalSessionState } from "@/lib/portal/session";
 import { PortalLoginForm } from "@/app/portal/login/LoginForm";
 import { notFound, redirect } from "next/navigation";
+import { loadPractitionerChoices, type PractitionerChoice } from "@/lib/booking/practitioner-choice";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { clientSelfServicePolicyFromStudio, studioManagesAppointments, clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
@@ -92,6 +93,16 @@ export default async function PublicBookingPage({
     }
   }
 
+  const practitionerChoices: Record<string, PractitionerChoice[]> = {};
+  if (studio.public_practitioner_choice_enabled === true) {
+    const lists = await Promise.all(
+      services.map((svc) => loadPractitionerChoices(admin, studio.id, svc.id)),
+    );
+    services.forEach((svc, i) => {
+      if (lists[i].length > 0) practitionerChoices[svc.id] = lists[i];
+    });
+  }
+
   const today = todayInTz(studio.timezone);
   const horizon = horizonRangeInStudioTz(
     studio.timezone,
@@ -144,6 +155,7 @@ export default async function PublicBookingPage({
               firstVisitSetup={firstVisitSetup}
               studioAddress={studio.address ?? null}
               services={services}
+              practitionerChoices={practitionerChoices}
               defaultDate={today}
               minDate={horizon.minDateStr}
               maxDate={horizon.maxDateStr}
