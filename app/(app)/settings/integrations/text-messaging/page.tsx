@@ -18,6 +18,7 @@ import { TOLL_FREE_E164 } from "@/lib/sms/provider/types";
 import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
+import { tollFreeVerificationOpen } from "@/lib/sms/toll-free-verification-open";
 import {
   presentSenderStatus,
   readOwnStudioSmsSender,
@@ -51,8 +52,7 @@ export default async function TextMessagingSetupPage() {
   const verificationOpen =
     tollFree !== null &&
     pickerProviderKind(process.env) !== null &&
-    (tollFree.status === "awaiting_verification" ||
-      (tollFree.status === "active" && (reading.approval === "rejected" || reading.approval === "needs_changes" || reading.approval === "pending")));
+    tollFreeVerificationOpen(tollFree.status, reading.approval);
   const canSubmitVerification = ["not_filed", "needs_changes", "rejected", "unknown"].includes(reading.approval);
   const profile = verificationOpen ? await createCustomerProfileStore(admin).read(studio.id) : null;
   const profileStatus = profile && profile !== "error" ? profile.status : null;
