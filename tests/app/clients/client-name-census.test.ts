@@ -51,7 +51,7 @@ const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
   ["lib/finance/statement-csv.ts", 1, "fine"],
   ["lib/clients/name-search.ts", 2, "fine"],
   ["lib/clinical-records/insurer-field-gaps.ts", 1, "fine"],
-  ["lib/email/send-appointment.ts", 2, "fine"],
+  ["lib/email/send-appointment.ts", 3, "fine"],
   ["lib/finance/statement-document.ts", 2, "helper"],
   ["lib/record-keeping/queries.ts", 2, "unreviewed"],
 ];

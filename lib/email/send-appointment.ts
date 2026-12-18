@@ -40,7 +40,7 @@ import {
   type IntakeReminderKind,
 } from "@/lib/email/templates/intake-reminder";
 import { buildIcs } from "@/lib/booking/ical";
-import { resolveClientEmail, resolveClientEmailFromRead, startSnapshotRead, type SnapshotRead } from "@/lib/email/render/send-resolver";
+import { readPublishedSnapshot, resolveClientEmail, resolveClientEmailFromRead, startSnapshotRead, type SnapshotRead } from "@/lib/email/render/send-resolver";
 import { clientEmailData, sendStudioContact, type SendAppointment, type SendStudioContact } from "@/lib/email/render/send-data";
 import {
   clientSelfServicePolicyFromStudio,
@@ -642,8 +642,8 @@ export async function send24hReminderToClient(
   if (!p.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
   }
-  const clientName = await communicationNameAtSendBoundary(p.nameReader, p.studio.id, p.appointment.client_id, p.clientName);
-  p = { ...p, clientName, studio: forAppointmentEmail(p.studio) };
+  p = { ...p, clientName: await communicationNameAtSendBoundary(p.nameReader, p.studio.id, p.appointment.client_id, p.clientName) };
+  p = { ...p, studio: forAppointmentEmail(p.studio) };
 
   const start = new Date(p.appointment.starts_at);
   const end = new Date(p.appointment.ends_at);
@@ -675,8 +675,8 @@ export async function send2hReminderToClient(
   if (!p.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
   }
-  const clientName = await communicationNameAtSendBoundary(p.nameReader, p.studio.id, p.appointment.client_id, p.clientName);
-  p = { ...p, clientName, studio: forAppointmentEmail(p.studio) };
+  p = { ...p, clientName: await communicationNameAtSendBoundary(p.nameReader, p.studio.id, p.appointment.client_id, p.clientName) };
+  p = { ...p, studio: forAppointmentEmail(p.studio) };
 
   const start = new Date(p.appointment.starts_at);
   const end = new Date(p.appointment.ends_at);
@@ -953,7 +953,7 @@ export function buildAppointmentEmailOperationPayload(projection: EmailOperation
       { cancellationUrl: `${origin}/cancel/${token}`, rescheduleUrl: `${origin}/reschedule/${token}` },
     ),
     portalLoginUrl: p.studio.slug?.trim() ? portalLoginUrlForStudio({ slug: p.studio.slug.trim(), client_portal_enabled: portalEnabled }) : null,
-    treatmentTimeLine: p.treatmentTime ? buildTreatmentTimeLine({ enabled: true, client: nameFields ?? { name: storedName }, context: p.treatmentTime }) : null,
+    treatmentTimeLine: p.treatmentTime ? buildTreatmentTimeLine({ enabled: true, client: nameFields ?? { name: p.client.name }, context: p.treatmentTime }) : null,
     intakeUrl,
     bookingReference,
   });
@@ -1037,7 +1037,7 @@ export async function sendAppointmentReminderOperation(admin: SupabaseClient, st
     const intakeOnly = "kind" in render;
     if (intakeOnly ? p.composition !== "intake_only" : p.composition !== (render.intake ? "reminder_with_intake" : "reminder_only")) return held;
     const published: OperationPublished = {
-      read: await startSnapshotRead(studioId, intakeOnly ? "intake_reminder" : "appointment_reminder"),
+      read: await startSnapshotRead(studioId, intakeOnly ? "intake_reminder" : "appointment_reminder", (id, key) => readPublishedSnapshot(id, key, admin as never)),
       now: new Date(),
       studioContact: { ...sendStudioContact((selfServiceRead.data ?? {}) as Record<string, unknown>), address_visibility: addressVisibility },
       appointment: "kind" in render ? await loadOperationIntakeAppointment(admin, studioId, appointmentId, render.startsAt) : null,

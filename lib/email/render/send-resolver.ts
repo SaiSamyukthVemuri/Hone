@@ -5,17 +5,10 @@ import { TEMPLATES, type TemplateKey } from "./registry";
 import { shapeForTemplate } from "./sample-data";
 import type { BrandingOverrides, EmailData, RenderedEmail } from "./types";
 import { withReference } from "@/lib/email/subject-reference";
-import { createAdminClient } from "@/lib/supabase/admin-server";
+import { readPublishedSnapshot, type PublishedSnapshot } from "./published-snapshot";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 
-export type PublishedSnapshot = {
-  activated: boolean;
-  version: number | null;
-  content: unknown;
-  override: unknown;
-  branding: unknown;
-  logoUrl: string | null;
-};
+export { readPublishedSnapshot, type PublishedSnapshot };
 
 export type SnapshotReader = (studioId: string, templateKey: TemplateKey) => Promise<PublishedSnapshot>;
 
@@ -48,7 +41,6 @@ export function startSnapshotRead(studioId: string, templateKey: TemplateKey, re
   return Promise.race([work, bounded]).finally(() => clearTimeout(timer));
 }
 
-const INACTIVE: PublishedSnapshot = { activated: false, version: null, content: null, override: null, branding: null, logoUrl: null };
 
 function fallback(input: Pick<ResolveInput, "templateKey" | "fallback">, reason: FallbackReason): ResolvedEmail {
   log(input.templateKey, "fallback", reason, null);
@@ -59,32 +51,6 @@ function log(templateKey: TemplateKey, source: "published" | "fallback", reason:
   console.info(JSON.stringify({ event: "email_template_resolved", templateKey, source, reason, version }));
 }
 
-export async function readPublishedSnapshot(studioId: string, templateKey: TemplateKey): Promise<PublishedSnapshot> {
-  const db = createAdminClient();
-  const studio = await db.from("studios").select("email_templates_activated_at").eq("id", studioId).maybeSingle();
-  if (studio.error) throw new Error("activation read failed");
-  if (!studio.data?.email_templates_activated_at) return INACTIVE;
-  const [version, branding] = await Promise.all([
-    db
-      .from("studio_email_template_versions")
-      .select("version, content, branding_override")
-      .eq("studio_id", studioId)
-      .eq("template_key", templateKey)
-      .eq("state", "published")
-      .maybeSingle(),
-    db.from("studio_email_branding").select("settings, logo_path").eq("studio_id", studioId).maybeSingle(),
-  ]);
-  if (version.error || branding.error) throw new Error("published template read failed");
-  const { logoPublicUrl } = await import("@/lib/email/templates-store");
-  return {
-    activated: true,
-    version: version.data ? Number(version.data.version) : null,
-    content: version.data?.content ?? null,
-    override: version.data?.branding_override ?? null,
-    branding: branding.data?.settings ?? null,
-    logoUrl: logoPublicUrl(branding.data?.logo_path ?? null),
-  };
-}
 
 export function deliveredAssetOrigin(): string | null {
   try {
