@@ -29,9 +29,28 @@ let rpcLog: string[];
 let sent: Array<{ to: string; subject: string; text: string; html: string }>;
 let sendOk: boolean;
 
+// Like the real database: service_role holds nothing on payment_refunds or visit_external_payments (0393), so the email reads
+// them only through 0557's two service-role functions, which this fake mirrors (studio-scoped, no free text).
+const SERVICE_ROLE_DENIED = new Set(["payment_refunds", "visit_external_payments"]);
+function readForEmail(args: Record<string, unknown>): Row[] {
+  const r = (tables.payment_refunds ?? []).find((x) => x.id === args.p_refund_id && x.studio_id === args.p_studio_id);
+  if (!r) return [];
+  const e = (tables.visit_external_payments ?? []).find((x) => x.id === r.external_payment_id && x.studio_id === r.studio_id);
+  const a = (tables.payment_charge_attempts ?? []).find((x) => x.id === r.attempt_id && x.studio_id === r.studio_id);
+  if (!e && !a) return [];
+  return [{ id: r.id, studio_id: r.studio_id, appointment_id: r.appointment_id, attempt_id: r.attempt_id, external_payment_id: r.external_payment_id,
+    amount_cents: r.amount_cents, currency: r.currency, status: r.status, settled_at: r.settled_at ?? null,
+    external_method: e?.method ?? null, external_appointment_id: e?.appointment_id ?? null }];
+}
+
 function fakeAdmin() {
   return {
     from(table: string) {
+      if (SERVICE_ROLE_DENIED.has(table)) {
+        const denied = { data: null, error: { code: "42501", message: `permission denied for table ${table}` } };
+        const q = { select: () => q, eq: () => q, in: () => Promise.resolve(denied), maybeSingle: () => Promise.resolve(denied) };
+        return q;
+      }
       const filters: Array<[string, unknown]> = [];
       let inFilter: [string, unknown[]] | null = null;
       const rows = () => (tables[table] ?? []).filter((r) =>
@@ -45,6 +64,13 @@ function fakeAdmin() {
       return q;
     },
     rpc(name: string, args: Record<string, unknown>) {
+      if (name === "read_payment_refund_for_email") return Promise.resolve({ data: readForEmail(args), error: null });
+      if (name === "read_payment_refund_ids_for_email") {
+        const ids = args.p_stripe_refund_ids as string[];
+        const data = (tables.payment_refunds ?? []).filter((x) => x.studio_id === args.p_studio_id && ids.includes(x.stripe_refund_id as string))
+          .map((x) => ({ id: x.id }));
+        return Promise.resolve({ data, error: null });
+      }
       rpcLog.push(name);
       const key = `${args.p_studio_id}/${args.p_template_key}/${args.p_dedupe_key}`;
       if (name === "claim_client_email_send") {
@@ -76,7 +102,7 @@ function refundRow(over: Row = {}): Row {
   return {
     id: REFUND, studio_id: STUDIO, appointment_id: APPT, attempt_id: ATTEMPT, external_payment_id: null,
     amount_cents: 3000, currency: "cad", status: "succeeded", requested_at: "2026-12-17T11:00:00.000Z",
-    confirmed_at: null, stripe_refund_id: "re_synthetic1", ...over,
+    settled_at: "2026-12-17T11:00:00.000Z", stripe_refund_id: "re_synthetic1", ...over,
   };
 }
 
@@ -145,13 +171,13 @@ describe("refund confirmation: amounts, currency and full vs partial", () => {
   });
 
   it("a cash refund recorded by the studio (external payment) is confirmed, full or partial, with how it was returned", async () => {
-    tables.payment_refunds = [refundRow({ attempt_id: null, external_payment_id: CASH, amount_cents: 5000, stripe_refund_id: null, confirmed_at: "2026-12-17T11:30:00.000Z" })];
+    tables.payment_refunds = [refundRow({ attempt_id: null, external_payment_id: CASH, amount_cents: 5000, stripe_refund_id: null, settled_at: "2026-12-17T11:30:00.000Z" })];
     await notify();
     expect(sent[0].text).toContain("refunded your payment of $50.00 CAD in full.");
     expect(sent[0].text).toContain("returned it to you in cash");
     sent = [];
     claims.clear();
-    tables.payment_refunds = [refundRow({ attempt_id: null, external_payment_id: CASH, amount_cents: 1250, stripe_refund_id: null, confirmed_at: "2026-12-17T11:30:00.000Z" })];
+    tables.payment_refunds = [refundRow({ attempt_id: null, external_payment_id: CASH, amount_cents: 1250, stripe_refund_id: null, settled_at: "2026-12-17T11:30:00.000Z" })];
     tables.visit_external_payments[0].method = "paid_e_transfer";
     await notify();
     expect(sent[0].text).toContain("$12.50 CAD of your $50.00 CAD payment");
@@ -216,7 +242,18 @@ describe("refund confirmation: only a settled refund, only once", () => {
   });
 
   it("an old refund (for example one backfilled before the ledger existed) never triggers an email", async () => {
-    tables.payment_refunds = [refundRow({ requested_at: "2026-10-01T00:00:00.000Z" })];
+    tables.payment_refunds = [refundRow({ requested_at: "2026-10-01T00:00:00.000Z", settled_at: "2026-10-01T00:00:00.000Z" })];
+    expect(await notify()).toBe("too_old");
+    expect(rpcLog).toEqual([]);
+  });
+
+  it("a card refund requested weeks ago that settled an hour ago is confirmed: the age runs from settlement", async () => {
+    tables.payment_refunds = [refundRow({ requested_at: "2026-11-20T00:00:00.000Z", settled_at: "2026-12-17T11:00:00.000Z" })];
+    expect(await notify()).toBe("sent");
+  });
+
+  it("a refund with no settlement time (settled before 0557 was applied) never sends, by design", async () => {
+    tables.payment_refunds = [refundRow({ settled_at: null })];
     expect(await notify()).toBe("too_old");
     expect(rpcLog).toEqual([]);
   });
