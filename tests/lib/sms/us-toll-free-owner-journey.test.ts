@@ -125,7 +125,7 @@ const ctx = () => ({
 
 async function verifiedTestPhone(): Promise<string> {
   verifications.advance(3601);
-  const started = await startOwnerTestVerification({ store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: OWNER_PHONE });
+  const started = await startOwnerTestVerification({ store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, phoneSuppression: async () => ({ ok: true, suppressed: false }), env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: OWNER_PHONE });
   if (!started.ok) throw new Error(started.reason);
   const checked = await checkOwnerTestVerification({ store: verifications, env: ENV, studioId: STUDIO, ownerUserId: OWNER, verificationId: started.verificationId, phone: OWNER_PHONE, code: "123456", provider: APPROVING_VERIFY });
   if (!checked.ok) throw new Error(checked.reason);
