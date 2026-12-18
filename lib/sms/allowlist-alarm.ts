@@ -35,7 +35,6 @@ export async function alarmActiveStudioNotAllowlisted(
   if (!input.textingEnabled) return "texting_disabled";
   try {
     const admin = createAdminClient();
-    // Constraint: an operator pause also hides the studio's own number; that stop is intended, so it raises no outage alert.
     if ((await readStudioSmsPauseState(admin, input.studioId)) === "paused") return "studio_paused";
     const since = new Date(now.getTime() - RECENT_SEND_DAYS * 86_400_000).toISOString();
     const sent = await admin
