@@ -644,6 +644,10 @@ async function sendSmsReminderPass(opts: {
   } else if (result.skipped) {
     if (result.reason === "reminder_claim_unavailable") return "claim_unavailable";
     if (REMINDER_TEXT_REFUSALS.has(result.reason)) await handOverToEmail(admin, appt, opts.kind);
+    // Constraint: this deferred claim never reached the provider; hand over only once the text has no allowed time left.
+    else if (result.reason === "quiet_hours_deferred" && decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now()).action === "skip") {
+      await handOverToEmail(admin, appt, opts.kind);
+    }
     stats.skipped += 1;
   } else {
     stats.attempted += 1;
