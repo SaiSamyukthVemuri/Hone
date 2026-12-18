@@ -4,7 +4,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { CONTACT_EMAIL } from "@/lib/marketing/content";
-const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;|&rsquo;/g, "'").replace(/\s+/g, " ");
+function text(html: string): string {
+  let out = html;
+  for (let prev = ""; prev !== out; ) {
+    prev = out;
+    out = out.replace(/<[^>]+>/g, "");
+  }
+  return out.replace(/&#x27;|&rsquo;/g, "'").replace(/\s+/g, " ");
+}
 describe("the reduced footer on pages a text links to", () => {
   const html = renderToStaticMarkup(createElement(MarketingFooter, { variant: "studio-link" }));
   it("says booking software by Hone, the website-support address, and Privacy and Terms only", () => {

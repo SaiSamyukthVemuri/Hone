@@ -527,7 +527,7 @@ describe("approved, not merely active", () => {
     expect(reader).toContain('senderApproval(resolution, phoneNumber, evidence, pause === "paused")');
     expect(reader).toContain("isTollFreeNumber(phoneNumber) ? (verification?.status ?? null) : campaignStatusForSender(state, phoneNumber)");
     expect(reader).toContain("isTollFreeNumber(phoneNumber) ? verificationForSender(state, phoneNumber) : null");
-    expect(reader).toContain('texting: senderTexting(resolution, pause === "paused")');
+    expect(reader).toContain('texting: senderTexting(resolution, pause === "paused", outboundSmsFence().allowed)');
   });
 });
 describe("what the owner is told matches what actually sends: shared versus none versus approved", () => {
@@ -548,6 +548,11 @@ describe("what the owner is told matches what actually sends: shared versus none
     expect(senderTexting(NONE)).toBe("none");
     expect(senderTexting(STUDIO)).toBe("none");
     expect(senderTexting({ ok: false, reason: "read_failed" })).toBe("none");
+  });
+  it("a deployment whose outbound fence refuses every send is never told texts go from the shared number", () => {
+    expect(senderTexting(SHARED, false, false)).toBe("none");
+    expect(senderTexting(SHARED, true, false)).toBe("paused");
+    expect(senderTexting(SHARED, false, true)).toBe("shared");
   });
   it("shared: the no-number, released and waiting views say texts leave from Hone's shared number, never that none are sent", () => {
     for (const v of views) {
