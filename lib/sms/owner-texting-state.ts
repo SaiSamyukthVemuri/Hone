@@ -54,6 +54,11 @@ const APPROVED_INSTRUCTION: Record<keyof OwnerTextingGates, string> = {
   productionAuthorized: "Nothing to do: texting starts automatically from your approved number once Hone switches on live texting.",
 };
 
+const UNFINISHED_SETUP_INSTRUCTION: Partial<Record<SenderStatus, string>> = {
+  provisioning: "Nothing to do yet: Hone is still setting up your number, and the next step appears here when it is ready.",
+  error: "Setup stopped before your number was ready, so follow the step shown below or contact Hone support.",
+};
+
 const GATE_ORDER: ReadonlyArray<keyof OwnerTextingGates> = ["eligible", "consent", "configured", "productionAuthorized"];
 
 const SETUP_NOT_STARTED: ReadonlySet<SenderStatus> = new Set(["off", "selecting", "releasing", "released"]);
@@ -91,7 +96,9 @@ export function projectOwnerTextingState(facts: OwnerTextingFacts): OwnerTexting
   const instruction =
     state === "approved"
       ? APPROVED_INSTRUCTION[unmetGate ?? "configured"]
-      : INSTRUCTION[state];
+      : sender && UNFINISHED_SETUP_INSTRUCTION[sender.status]
+        ? UNFINISHED_SETUP_INSTRUCTION[sender.status]!
+        : INSTRUCTION[state];
   return { state, label: OWNER_TEXTING_LABEL[state], instruction, unmetGate };
 }
 
