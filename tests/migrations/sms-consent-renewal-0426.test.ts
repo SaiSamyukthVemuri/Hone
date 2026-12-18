@@ -74,7 +74,7 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     for (const fn of [FACTS, RECORD7, RECORD6]) {
       for (const role of ["public", "anon", "authenticated", "service_role"]) expect(s, `${fn} ${role}`).toContain(`revoke execute on function ${fn} from ${role};`);
       expect(s).toContain(`grant execute on function ${fn} to service_role;`);
-      expect(s).not.toMatch(new RegExp(`grant execute on function ${fn.replace(/[()[\]]/g, "\\$&")} to (anon|authenticated|public)`));
+      expect(s).not.toMatch(new RegExp(`grant execute on function ${fn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} to (anon|authenticated|public)`));
     }
     expect(s).toContain("0426 self-check");
     expect(s).toContain(`'${RECORD6}'`);
