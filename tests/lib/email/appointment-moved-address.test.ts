@@ -1,8 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { emailBookingReference } from "@/lib/email/booking-reference";
+import { TEMPLATES } from "@/lib/email/render/registry";
 import { plainTextPreview, simulatedPreview } from "./helpers/email-preview";
 const sent = vi.hoisted(() => [] as Array<{ subject: string; html: string; text: string }>);
 const selects = vi.hoisted(() => [] as string[]);
+const snapshot = vi.hoisted(() => ({ published: null as unknown }));
+vi.mock("@/lib/email/render/published-snapshot", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/email/render/published-snapshot")>();
+  return { ...real, readPublishedSnapshot: async () => snapshot.published ?? real.INACTIVE_SNAPSHOT };
+});
 vi.mock("@/lib/email/send-appointment", () => ({
   sendEmailSafely: async (opts: { subject: string; html: string; text: string }) => {
     sent.push({ subject: opts.subject, html: opts.html, text: opts.text });
@@ -66,11 +72,11 @@ describe.each(KINDS.slice(0, 1))("appointment moved email (%s): the studio addre
     expect(build(kind, `  ${ADDRESS}  `)).toEqual(build(kind, ADDRESS));
   });
 });
-function admin(address: string | null) {
+function admin(address: string | null, over: { client?: Record<string, unknown>; studio?: Record<string, unknown> } = {}) {
   const row = {
     id: "appt",
     starts_at: "2031-03-04T20:45:00Z",
-    client: { name: "Synthetic Client", email: "client@synthetic.invalid" },
+    client: { name: "Synthetic Client", email: "client@synthetic.invalid", ...over.client },
     service: { name: "Synthetic Consultation" },
     studio: {
       name: "Synthetic Studio",
@@ -78,6 +84,7 @@ function admin(address: string | null) {
       address,
       owner_email: null,
       postcare_contact_email: null,
+      ...over.studio,
     },
     practitioner: { display_name: "Synthetic Practitioner" },
   };
@@ -95,6 +102,7 @@ describe("notifyAppointmentMoved: the sender reads and passes the studio address
   beforeEach(() => {
     sent.length = 0;
     selects.length = 0;
+    snapshot.published = null;
   });
   it("selects studios.address with the moved appointment", async () => {
     await notifyAppointmentMoved(admin(ADDRESS), {
@@ -137,3 +145,27 @@ describe("notifyAppointmentMoved: the sender reads and passes the studio address
     expect(withNone.html).toBe(expected.html);
   });
 });
+describe("notifyAppointmentMoved: published wording", () => {
+  beforeEach(() => {
+    sent.length = 0;
+    selects.length = 0;
+  });
+  function publish(body: string, field: string) {
+    const content = TEMPLATES.appointment_rescheduled.defaultContent();
+    const [hero, ...rest] = content.sections;
+    content.sections = [hero!, { id: "facts", kind: "text", title: [], body: [{ type: "paragraph", children: [{ type: "text", text: body }, { type: "field", key: field as never }] }] } as never, ...rest];
+    snapshot.published = { activated: true, version: 3, content, override: null, branding: null, logoUrl: null };
+  }
+  it("greets the client by their preferred name", async () => {
+    publish("Hello ", "client.firstName");
+    await notifyAppointmentMoved(admin(ADDRESS, { client: { preferred_name: "Fern" } }), { appointmentId: "appt", studioId: "studio", appOrigin: "https://hone.care" });
+    expect(sent[0]!.text).toContain("Hello Fern");
+  });
+  it("keeps a booking-page-only address out of the moved email", async () => {
+    publish("Address: ", "studio.address");
+    await notifyAppointmentMoved(admin(ADDRESS, { studio: { address_visibility: "booking_page" } }), { appointmentId: "appt", studioId: "studio", appOrigin: "https://hone.care" });
+    expect(selects.join(" ")).toMatch(/studio:studios\([^)]*\baddress_visibility\b[^)]*\)/);
+    expect(sent[0]!.text).not.toContain("Synthetic Avenue");
+  });
+});
+
