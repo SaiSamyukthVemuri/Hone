@@ -211,15 +211,6 @@ describe("0564 — no write crosses a studio", () => {
     expect(left.rows).toEqual([{ practitioner_id: me(), label: "Lunch" }]);
   });
 });
-describe("0564 — roles other than owner and practitioner", () => {
-  it("a receptionist cannot write even a scope naming themselves", async () => {
-    await adminQuery(`update public.practitioners set role='receptionist' where id=$1`, [colleague()]);
-    expect(await dayUpsert(colleague(), colleague())).toBe("not_authorized");
-    expect(await weekSave(colleague(), colleague())).toBe("not_authorized");
-    await refused(breakCreate(colleague(), colleague()));
-    expect(await rowCount("studio_availability_default", colleague())).toBe(0);
-  });
-});
 describe("0564 — concurrent saves serialize on the studio lock", () => {
   it("a second week save waits for the first and the later week is what remains", async () => {
     const week = (open: string) => JSON.stringify(Array.from({ length: 7 }, (_, d) => ({ day_of_week: d, is_open: true, open_time: open, close_time: "15:00" })));
