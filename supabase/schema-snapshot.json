@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 334,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "ee1fc0427573a32943e1df29ed7c4ff467afedfe3158a74f213b93198c554f13"
+    "count": 335,
+    "last": "0555_invitation_expiry_final.sql",
+    "sha256": "2e318bdbce48260aa23a05b01b1222a4f0c4a2c75bcd5853d2cb758d6162eb0e"
   },
   "public": {
     "tables": [
@@ -559,6 +559,7 @@
       "payment_refunds_mirror_attempt",
       "payment_refunds_tax_guard",
       "pending_client_id_photo_object_deletions",
+      "pending_invitations_expiry_final",
       "pending_invitations_final_status_guard",
       "pending_invitations_front_desk_guard",
       "platform_lead_alerts_guard",

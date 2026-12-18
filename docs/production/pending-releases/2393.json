@@ -1,0 +1,10 @@
+{
+  "pr": 2393,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0555_invitation_expiry_final.sql"
+  ],
+  "release_receipt": "01-ops/2393-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "0555 applies after 0447 and 0481 and before the #2185 and #2186 application changes ship, as its ORDER header states; this PR carries no application change itself."
+}
