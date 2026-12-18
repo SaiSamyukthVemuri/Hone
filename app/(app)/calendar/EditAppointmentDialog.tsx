@@ -104,9 +104,10 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !submitting) {
+      if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        e.stopPropagation();
+        if (!submitting) onClose();
         return;
       }
       if (e.key === "Tab" && panelRef.current) {
