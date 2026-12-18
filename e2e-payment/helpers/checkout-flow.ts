@@ -89,7 +89,7 @@ export async function armReady(page: Page): Promise<{ modal: Locator; confirm: L
   const runCharge = modal.getByRole("button", { name: /^run charge$/i });
   await expect(runCharge).toBeVisible();
   await runCharge.click(); // arm the two-click confirm
-  const confirm = modal.getByRole("button", { name: /^confirm Stripe charge · /i });
+  const confirm = modal.getByRole("button", { name: /^confirm card charge · /i });
   await expect(confirm).toBeVisible();
   return { modal, confirm };
 }

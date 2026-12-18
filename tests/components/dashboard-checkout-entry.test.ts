@@ -127,6 +127,18 @@ describe("checkout for a confirmed dashboard visit", () => {
     });
     expect(checkout()).toBeNull();
   });
+  it.each(["E-transfer", "Cash", "Still owes"])("with split payments on, %s completes the visit and opens the full checkout instead of recording", async label => {
+    loadQuote.mockResolvedValue({ referenceCents: 9000, currency: "cad", splitEnabled: true });
+    complete.mockResolvedValue({ ok: true });
+    await render("confirmed", past, "chargeable", "no_card");
+    await click("Checkout");
+    await click(label);
+    expect([...host.querySelectorAll("button")].some(b => b.textContent?.startsWith("Record"))).toBe(false);
+    await click("Complete appointment");
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(record).not.toHaveBeenCalled();
+    expect(checkout()).not.toBeNull();
+  });
   it.each(["explicit waiver", "zero final fee"] as const)("finishes and waives in one action for %s", async outcome => {
     loadQuote.mockResolvedValue({ referenceCents: 9000, currency: "cad" });
     await render("confirmed", past, "chargeable", "no_card");
