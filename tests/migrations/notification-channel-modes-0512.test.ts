@@ -36,19 +36,26 @@ describe("0512 notification channel modes", () => {
   it("adds one service-role command, and no policy", () => {
     expect([...up.matchAll(/create (?:or replace )?function public\.([a-z_]+)/g)].map((m) => m[1])).toEqual(["mark_reminder_email_fallback_due"]);
     expect(up).toContain("security definer\nset search_path = pg_catalog, pg_temp");
-    expect(up).toContain("revoke execute on function public.mark_reminder_email_fallback_due(uuid, text) from public, anon, authenticated, service_role;");
+    expect(up).toContain("revoke execute on function public.mark_reminder_email_fallback_due(uuid, text, timestamptz) from public, anon, authenticated, service_role;");
     expect([...up.matchAll(/^grant [^;]+;$/gm)].map((m) => m[0])).toEqual([
-      "grant execute on function public.mark_reminder_email_fallback_due(uuid, text) to service_role;",
+      "grant execute on function public.mark_reminder_email_fallback_due(uuid, text, timestamptz) to service_role;",
     ]);
     expect(up).not.toMatch(/create policy/i);
   });
   it("stamps a fallback only for a confirmed appointment whose studio chose it, once per start time", () => {
     for (const k of ["24h", "2h"]) {
       expect(up).toContain(`and s.reminder_${k}_email_fallback`);
-      expect(up).toContain(`sms_reminder_${k}_fallback_starts_at = a.starts_at`);
-      expect(up).toContain(`and a.sms_reminder_${k}_fallback_starts_at is distinct from a.starts_at;`);
+      expect(up).toContain(`sms_reminder_${k}_fallback_starts_at = p_starts_at`);
+      expect(up).toContain(`and a.sms_reminder_${k}_fallback_starts_at is distinct from p_starts_at;`);
     }
     expect(up.match(/and a\.status = 'confirmed'/g)).toHaveLength(2);
+  });
+  it("stamps only while the appointment still starts at the time the caller evaluated", () => {
+    expect(up).toContain("p_starts_at      timestamptz");
+    expect(up).toContain("or p_starts_at is null");
+    expect(up.match(/and a\.starts_at = p_starts_at/g)).toHaveLength(2);
+    expect(up).not.toMatch(/fallback_starts_at = a\.starts_at/);
+    expect(down).toContain("drop function public.mark_reminder_email_fallback_due(uuid, text, timestamptz);");
   });
   it("rollback refuses while any studio uses a fallback", () => {
     expect(down.indexOf("raise exception")).toBeLessThan(down.indexOf("drop column"));

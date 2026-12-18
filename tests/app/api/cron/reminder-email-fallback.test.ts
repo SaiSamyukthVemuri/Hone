@@ -33,6 +33,7 @@ const h = vi.hoisted(() => {
     emailReleases: [] as Array<{ id: string; ok: boolean }>,
     emailResults: [] as Array<{ id: string; ok: boolean }>,
     rpcs: [] as string[],
+    markArgs: [] as Array<Record<string, unknown> | undefined>,
     due24: null as string | null,
     due24For: null as string | null,
     lostClaims: new Set<string>(),
@@ -203,6 +204,7 @@ const h = vi.hoisted(() => {
         return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
       }
       if (fn === "mark_reminder_email_fallback_due") {
+        state.markArgs.push(args);
         const fresh = state.due24For !== START;
         if (fresh) {
           state.due24 = new Date().toISOString();
@@ -304,6 +306,7 @@ beforeEach(() => {
   s.emailReleases = [];
   s.emailResults = [];
   s.rpcs = [];
+  s.markArgs = [];
   s.due24 = null;
   s.due24For = null;
   s.lostClaims = new Set();
@@ -397,6 +400,12 @@ describe("Codex findings on #2330", () => {
     for (const c of h.state.crowd) h.state.lostClaims.add(c.id);
     await run();
     expect(h.state.emailSent.has(h.APPT.id)).toBe(true);
+  });
+
+  it("the fallback stamp is bound to the start time the run evaluated", async () => {
+    h.state.client.phone = NO_COUNTRY_CODE;
+    await run();
+    expect(h.state.markArgs).toEqual([{ p_appointment_id: h.APPT.id, p_kind: "24h", p_starts_at: h.APPT.starts_at }]);
   });
 
   it("a text refused for an unsupported destination falls back to email", async () => {

@@ -83,25 +83,31 @@ describe("0512 notification channel modes", () => {
       );
       return id;
     };
-    const mark = (id: string, kind: string) =>
-      asRole("service_role", (q) => q(`select public.mark_reminder_email_fallback_due($1,$2) as marked`, [id, kind])).then((r) => r.rows[0].marked);
-    const markTwiceThenRead = (id: string, kinds: string[]) =>
-      asRole("service_role", async (q) => {
+    const startOf = async (id: string): Promise<string> =>
+      (await adminQuery(`select starts_at::text as s from public.appointments where id=$1`, [id])).rows[0].s;
+    const mark = async (id: string, kind: string, startsAt?: string) => {
+      const at = startsAt ?? (await startOf(id));
+      return asRole("service_role", (q) => q(`select public.mark_reminder_email_fallback_due($1,$2,$3) as marked`, [id, kind, at])).then((r) => r.rows[0].marked);
+    };
+    const markTwiceThenRead = async (id: string, kinds: string[]) => {
+      const at = await startOf(id);
+      return asRole("service_role", async (q) => {
         const marked: boolean[] = [];
         const stamps: Array<{ d24: string | null; d2: string | null }> = [];
         for (const k of kinds) {
-          marked.push((await q(`select public.mark_reminder_email_fallback_due($1,$2) as marked`, [id, k])).rows[0].marked);
+          marked.push((await q(`select public.mark_reminder_email_fallback_due($1,$2,$3) as marked`, [id, k, at])).rows[0].marked);
           stamps.push((await q(`select sms_reminder_24h_fallback_due_at::text as d24, sms_reminder_2h_fallback_due_at::text as d2 from public.appointments where id=$1`, [id])).rows[0]);
         }
         return { marked, stamps };
       });
+    };
     const due = async (id: string) =>
       (await adminQuery(`select sms_reminder_24h_fallback_due_at as d24, sms_reminder_2h_fallback_due_at as d2 from public.appointments where id=$1`, [id])).rows[0];
 
     it("is callable by the service role only", async () => {
       const id = await seedAppointment();
-      await expect(asRole("anon", (q) => q(`select public.mark_reminder_email_fallback_due($1,'24h')`, [id]))).rejects.toMatchObject({ code: "42501" });
-      await expect(asUser(studio.userId, (q) => q(`select public.mark_reminder_email_fallback_due($1,'24h')`, [id]))).rejects.toMatchObject({ code: "42501" });
+      await expect(asRole("anon", (q) => q(`select public.mark_reminder_email_fallback_due($1,'24h',now())`, [id]))).rejects.toMatchObject({ code: "42501" });
+      await expect(asUser(studio.userId, (q) => q(`select public.mark_reminder_email_fallback_due($1,'24h',now())`, [id]))).rejects.toMatchObject({ code: "42501" });
     });
 
     it("stamps nothing while the studio has not chosen the fallback", async () => {
@@ -133,7 +139,7 @@ describe("0512 notification channel modes", () => {
       );
       const id = await seedAppointment();
       const markAsOwner = async () =>
-        (await adminQuery(`select public.mark_reminder_email_fallback_due($1,'24h') as marked`, [id])).rows[0].marked;
+        (await adminQuery(`select public.mark_reminder_email_fallback_due($1,'24h',$2) as marked`, [id, await startOf(id)])).rows[0].marked;
       const stampedFor = async () =>
         (await adminQuery(
           `select sms_reminder_24h_fallback_starts_at = starts_at as current, sms_reminder_24h_fallback_starts_at::text as for_start from public.appointments where id=$1`,
@@ -158,6 +164,29 @@ describe("0512 notification channel modes", () => {
       expect(await stampedFor()).toEqual({ current: true, for_start: original.for_start });
       expect(await markAsOwner()).toBe(false);
       await adminQuery(`update public.studios set reminder_24h_email_fallback = false where id=$1`, [studio.studioId]);
+    });
+
+    it("stamps nothing when the appointment moved after the caller evaluated it, for either timing", async () => {
+      await adminQuery(
+        `update public.studios set send_24h_reminders = true, send_24h_sms_reminders = true, reminder_24h_email_fallback = true,
+                send_2h_reminders = true, send_2h_sms_reminders = true, reminder_2h_email_fallback = true where id=$1`,
+        [studio.studioId],
+      );
+      const id = await seedAppointment();
+      const evaluated = await startOf(id);
+      await adminQuery(
+        `update public.appointments set starts_at = starts_at + interval '3 days', ends_at = ends_at + interval '3 days' where id=$1`,
+        [id],
+      );
+      expect(await mark(id, "24h", evaluated)).toBe(false);
+      expect(await mark(id, "2h", evaluated)).toBe(false);
+      expect(await due(id)).toEqual({ d24: null, d2: null });
+      expect(await mark(id, "24h")).toBe(true);
+      expect(await mark(id, "2h")).toBe(true);
+      await adminQuery(
+        `update public.studios set reminder_24h_email_fallback = false, reminder_2h_email_fallback = false where id=$1`,
+        [studio.studioId],
+      );
     });
   });
 });
