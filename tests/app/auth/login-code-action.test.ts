@@ -13,7 +13,11 @@ const h = vi.hoisted(() => ({
   set: [] as string[],
 }));
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({ auth: { verifyOtp: h.verifyOtp }, rpc: h.reconcile, from: h.from }),
+  createClient: async () => ({
+    auth: { verifyOtp: h.verifyOtp },
+    rpc: (fn: string, ...args: unknown[]) => (fn === "front_desk_access" ? Promise.resolve({ data: ["s1"], error: null }) : h.reconcile(fn, ...args)),
+    from: h.from,
+  }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: h.redirect }));
@@ -87,7 +91,7 @@ describe("success lands where the emailed link would", () => {
     expect(await landing("twin-practitioner-1@twin.example.com")).toBe("/dashboard");
   });
   it("receptionist only (active receptionist row, no practitioner row) lands on /desk", async () => {
-    h.rows.mockResolvedValue({ data: [{ id: "r1" }], error: null });
+    h.rows.mockResolvedValue({ data: [{ id: "r1", studio_id: "s1" }], error: null });
     h.practitioners.mockResolvedValue({ data: [], error: null });
     expect(await landing("twin-receptionist-1@twin.example.com")).toBe("/desk");
   });

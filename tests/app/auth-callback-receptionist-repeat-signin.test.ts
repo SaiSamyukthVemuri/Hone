@@ -42,9 +42,10 @@ describe("repeat sign-in routing for an active receptionist", () => {
     expect(await loc()).toBe(`${ORIGIN}/desk`);
     expect(h.from).toHaveBeenCalledWith("studio_receptionists");
   });
-  it("ignores an errored reconciliation result and still checks existing desk access", async () => {
+  it("an errored reconciliation result is not 'no pending invitation': the default landing, never the desk", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
     h.reconcile.mockResolvedValue({ data: { status: "conflict" }, error: { message: "read failed" } });
-    expect(await loc()).toBe(`${ORIGIN}/desk`);
+    expect(await loc()).toBe(`${ORIGIN}/dashboard`);
     expect(await loc("/settings/team")).toBe(`${ORIGIN}/settings/team`);
   });
   it("an explicit same-origin next is kept (the receptionist asked for that page)", async () => {

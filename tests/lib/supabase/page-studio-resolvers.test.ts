@@ -43,6 +43,7 @@ vi.mock("@/lib/supabase/server", () => ({
       getSession: async () => ({ data: { session: { access_token: "t", user: { id: "u1" } } } }),
       getUser: async () => ({ data: { user: { id: "u1" } } }),
     },
+    rpc: async () => ({ data: (state.receptionistRows as { studio_id: string }[]).map((row) => row.studio_id), error: null }),
     from: (table: string) => {
       state.tables.push(table);
       const q: Record<string, unknown> = {};

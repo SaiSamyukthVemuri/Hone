@@ -17,7 +17,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => S.revalidated.push(p) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user: S.user } }) } }) }));
-vi.mock("@/lib/admin", () => ({ isAdmin: (e: string | null | undefined) => !!e && S.admins.includes(e) }));
+vi.mock("@/lib/admin", () => ({ isAdmin: (u: { email?: string | null } | null | undefined) => !!u?.email && S.admins.includes(u.email) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ rpc: async (...a: unknown[]) => { S.rpc.push(a); return S.answer; } }),
 }));
