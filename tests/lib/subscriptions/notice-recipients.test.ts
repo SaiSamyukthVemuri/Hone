@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/cron/subscription-emails/route";
-import { subscriptionNoticesToOwners } from "@/lib/subscriptions/plans";
+import { subscriptionNoticesToOwners, subscriptionTestInboxAllowed } from "@/lib/subscriptions/plans";
 import { ENV_ON, SOLO_PRICE } from "./helpers/fake-billing-client";
 
 // Sam (18 Dec): once live billing is explicitly enabled, billing emails reach each studio's verified billing contact (the
@@ -14,7 +14,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc 
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: () => ({ readNoticeInvoice: readInvoice }) }));
 vi.mock("@/lib/email/client", () => ({ FROM_ADDRESS: "Hone <billing@example.test>", getResendTransport: () => ({ emails: { send } }) }));
 
-const TEST_INBOX = "billing-test@example.test";
+const TEST_INBOX = "delivered+billing@resend.dev";
 const request = () => new Request("http://localhost/api/cron/subscription-emails", { headers: { authorization: "Bearer sandbox-cron" } });
 const notice = (id: string, recipient: string) => ({
   id, kind: "receipt", lease: `lease-${id}`, recipient, invoice_id: `in_${id}`, customer_id: "cus_x", subscription_id: "sub_x",
@@ -90,5 +90,37 @@ describe("who a subscription notice may reach", () => {
       expect(names()).not.toContain("claim_hone_subscription_notice_for_owner");
       vi.resetAllMocks();
     }
+  });
+
+  it("the test inbox fails closed: a resend.dev test address, or an exact address on HONE_BILLING_TEST_RECIPIENT_ALLOWLIST", () => {
+    expect(subscriptionTestInboxAllowed({}, "delivered@resend.dev")).toBe(true);
+    expect(subscriptionTestInboxAllowed({}, "Delivered+X@Resend.Dev")).toBe(true);
+    expect(subscriptionTestInboxAllowed({}, "owner@example.test")).toBe(false);
+    expect(subscriptionTestInboxAllowed({}, "someone@resend.dev.example.test")).toBe(false);
+    expect(subscriptionTestInboxAllowed({}, "a@resend.dev,b@example.test")).toBe(false);
+    expect(subscriptionTestInboxAllowed({}, "")).toBe(false);
+    const allow = { HONE_BILLING_TEST_RECIPIENT_ALLOWLIST: " qa@example.test , ops@example.test " };
+    expect(subscriptionTestInboxAllowed(allow, "qa@example.test")).toBe(true);
+    expect(subscriptionTestInboxAllowed(allow, "QA@example.test")).toBe(true);
+    expect(subscriptionTestInboxAllowed(allow, "qa2@example.test")).toBe(false);
+    expect(subscriptionTestInboxAllowed(allow, "delivered@resend.dev")).toBe(true);
+  });
+
+  for (const key of ["sk_test_fixture", "sk_live_fixture"] as const) {
+    it(`${key}: a test inbox outside resend.dev and the allowlist claims and sends nothing`, async () => {
+      setup(key, "https://staging.example.test", "owner@example.test");
+      rpc.mockResolvedValue({ data: null });
+      expect(await (await GET(request())).json()).toMatchObject({ enabled: false });
+      expect(names()).toEqual(["claim_hone_paid_signup_alert"]);
+      expect(send).not.toHaveBeenCalled();
+    });
+  }
+
+  it("the same address is used once Sam lists it on the allowlist", async () => {
+    setup("sk_test_fixture", "https://staging.example.test", "owner@example.test");
+    vi.stubEnv("HONE_BILLING_TEST_RECIPIENT_ALLOWLIST", "owner@example.test");
+    rpc.mockResolvedValue({ data: null });
+    await GET(request());
+    expect(rpc.mock.calls.find((c) => c[0] === "claim_hone_subscription_notice")?.[1]).toEqual({ p_recipient: "owner@example.test" });
   });
 });
