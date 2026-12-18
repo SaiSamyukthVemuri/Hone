@@ -106,11 +106,13 @@ describe("cancellation rule owner commands", () => {
     );
   });
   it("stale, malformed and failed results never report success", async () => {
-    h.rpc.mockResolvedValue({ data: null, error: { code: "40001" } });
-    expect(await save(input)).toMatchObject({
-      ok: false,
-      error: expect.stringContaining("changed elsewhere"),
-    });
+    for (const code of ["40001", "HN409"]) {
+      h.rpc.mockResolvedValue({ data: null, error: { code } });
+      expect(await save(input)).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("changed elsewhere"),
+      });
+    }
     h.rpc.mockResolvedValue({ data: {}, error: null });
     expect((await save(input)).ok).toBe(false);
     expect(h.revalidate).not.toHaveBeenCalled();

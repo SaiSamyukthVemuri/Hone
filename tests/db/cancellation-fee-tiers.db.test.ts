@@ -73,7 +73,7 @@ describe("owner-configured cancellation fees on the full migrated chain", () => 
   it("requires the exact current policy and valid amounts; saves OFF without modifying policy or no-show", async () => {
     await expect(
       save(0, undefined, 5000, "b".repeat(64)),
-    ).rejects.toMatchObject({ code: "40001" });
+    ).rejects.toMatchObject({ code: "HN409" });
     await expect(save(0, undefined, 10001)).rejects.toMatchObject({
       code: "23514",
     });
@@ -129,7 +129,10 @@ describe("owner-configured cancellation fees on the full migrated chain", () => 
     const results = await Promise.allSettled([save(revision), save(revision)]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((r) => r.status === "rejected")).toHaveLength(1);
+    expect(results.find((r) => r.status === "rejected")).toMatchObject({ reason: { code: "HN409" } });
     expect(Number((await current()).revision)).toBe(revision + 1);
+    expect((await current()).enabled).toBe(false);
+    await expect(enabled(revision, true), "a stale activation is refused with HN409").rejects.toMatchObject({ code: "HN409" });
     expect((await current()).enabled).toBe(false);
   });
   it("activation is a separate owner command, saving again turns it off and records both changes", async () => {

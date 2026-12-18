@@ -129,8 +129,8 @@ describe("settings: service reorder and team invite", () => {
     expect(r).toMatchObject({ ok: false, error: expect.stringContaining("reorder the services") });
     expectNoLeak(r);
   });
-  it("moveServiceAction: the stale-position signal keeps its meaning", async () => {
-    world.script = (t) => (t === "rpc:reorder_studio_service" ? { data: null, error: { code: "40001", message: HOSTILE } } : { data: null, error: null });
+  it.each(["40001", "HN409"])("moveServiceAction: the stale-position signal %s keeps its meaning", async (code) => {
+    world.script = (t) => (t === "rpc:reorder_studio_service" ? { data: null, error: { code, message: HOSTILE } } : { data: null, error: null });
     const { moveServiceAction } = await import("@/app/(app)/settings/services/actions");
     const r = await moveServiceAction({ id: "svc1", move: "up", expectedPosition: 1 });
     expect(r).toMatchObject({ ok: false, error: expect.stringContaining("The service order changed") });
