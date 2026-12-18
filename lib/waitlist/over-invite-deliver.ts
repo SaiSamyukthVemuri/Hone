@@ -5,6 +5,7 @@ import type { IssuedInvitation } from "@/lib/waitlist/over-invite-port";
 import type { DeliveryState } from "@/lib/waitlist/over-invite-worker";
 import type { Reader } from "@/lib/waitlist/over-invite-shown";
 import { deliveryStudio } from "@/lib/waitlist/delivery/studio";
+import { readWithOptionalColumn } from "@/lib/db/missing-column";
 
 async function storedAddress(reader: Reader | undefined, studioId: string, entryId: string): Promise<string | null> {
   if (!reader) return null;
@@ -16,11 +17,13 @@ async function storedAddress(reader: Reader | undefined, studioId: string, entry
 
 export async function deliverIssued(studioId: string, issued: IssuedInvitation, entryId: string, reader?: Reader): Promise<DeliveryState> {
   const admin = createAdminClient();
-  const { data: studio } = await admin
-    .from("studios")
-    .select("id,name,postcare_contact_email,owner_email,address,address_visibility")
-    .eq("id", studioId)
-    .maybeSingle();
+  const { data: studio } = await readWithOptionalColumn("address_visibility", (include) =>
+    admin
+      .from("studios")
+      .select(`id,name,postcare_contact_email,owner_email,address${include ? ",address_visibility" : ""}`)
+      .eq("id", studioId)
+      .maybeSingle(),
+  );
   if (!studio) return "unknown";
   const recipientEmail = issued.deliveryEmail ?? (await storedAddress(reader, studioId, entryId));
   if (!recipientEmail) return "refused";

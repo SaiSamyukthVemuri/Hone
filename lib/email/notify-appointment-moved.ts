@@ -14,6 +14,7 @@ import { appointmentEmailAddress } from "@/lib/booking/studio-location";
 import { resolveClientEmail } from "@/lib/email/render/send-resolver";
 import { clientEmailData } from "@/lib/email/render/send-data";
 import { clientCommunicationName } from "@/lib/clients/identity";
+import { readWithOptionalColumn } from "@/lib/db/missing-column";
 
 export type MoveNotificationStatus = "sent" | "skipped" | "degraded";
 
@@ -132,14 +133,16 @@ export async function notifyAppointmentMoved(
   },
 ): Promise<MoveNotificationStatus> {
   try {
-    const { data } = await admin
-      .from("appointments")
-      .select(
-        "id, starts_at, ends_at, duration_minutes, client:clients(name, preferred_name, email), service:services(name), studio:studios(name, timezone, address, address_visibility, owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)",
-      )
-      .eq("id", input.appointmentId)
-      .eq("studio_id", input.studioId)
-      .maybeSingle();
+    const { data } = await readWithOptionalColumn("address_visibility", (include) =>
+      admin
+        .from("appointments")
+        .select(
+          `id, starts_at, ends_at, duration_minutes, client:clients(name, preferred_name, email), service:services(name), studio:studios(name, timezone, address, ${include ? "address_visibility, " : ""}owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)`,
+        )
+        .eq("id", input.appointmentId)
+        .eq("studio_id", input.studioId)
+        .maybeSingle(),
+    );
     if (!data) return "degraded";
     const row = data as unknown as {
       id: string;
