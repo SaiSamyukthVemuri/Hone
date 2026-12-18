@@ -30,7 +30,7 @@ describe("the Business menu's destinations", () => {
 describe("who sees the menu (presentation only)", () => {
   it("the desktop shell renders it for the owner role only, from the role it already resolved", () => {
     const layout = read("app/(app)/layout.tsx");
-    expect(layout).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu \/>\}/);
+    expect(layout).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu showOutstanding=\{showOutstanding\} \/>\}/);
     expect(layout.match(/<BusinessMenu/g)).toHaveLength(1);
   });
   it("the page's own server-side owner check is untouched and still comes before any read", () => {

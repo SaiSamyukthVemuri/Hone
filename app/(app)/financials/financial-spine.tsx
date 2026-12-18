@@ -109,7 +109,7 @@ function Row({ label, fact }: { label: string; fact: Fact<number> }) {
   );
 }
 
-export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
+export function FinancialSpine({ briefing, showOutstanding = false }: { briefing: FinancialBriefing; showOutstanding?: boolean }) {
   const { calendar } = briefing;
   return (
     <div className="flex w-full max-w-[920px] flex-col gap-8">
@@ -181,6 +181,18 @@ export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
         <Unknown cause="not_yet_supported" />
         <p className="text-sm text-fg">{DISPOSITION_CHAIN_NOT_YET}</p>
       </section>
+
+      {showOutstanding ? (
+        <section className="flex flex-col gap-2">
+          <SectionLabel as="h2">Outstanding balances</SectionLabel>
+          <Link
+            href="/financials/outstanding"
+            className="inline-flex min-h-[44px] items-center text-sm underline underline-offset-2"
+          >
+            See every client who owes for a finished visit
+          </Link>
+        </section>
+      ) : null}
 
       <section className="flex flex-col gap-3">
         <SectionLabel as="h2">Money in this period</SectionLabel>

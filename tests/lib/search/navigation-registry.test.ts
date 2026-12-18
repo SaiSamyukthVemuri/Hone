@@ -244,8 +244,9 @@ describe("permissions — search advertises only what the caller can already ope
     const flagged = NAV_ENTRIES.filter((e) => e.requiresFlag !== undefined);
     expect(flagged.length).toBeGreaterThan(0);
     for (const entry of flagged) {
-      const off = { isOwner: false, googleCalendarEnabled: false };
-      const on = { isOwner: false, googleCalendarEnabled: true };
+      const isOwner = entry.visibility === "owner";
+      const off = { isOwner, googleCalendarEnabled: false, unpaidBalancesEnabled: false };
+      const on = { isOwner, googleCalendarEnabled: true, unpaidBalancesEnabled: true };
       expect(
         matchNavEntries(entry.title, off).map((m) => m.entry.id),
       ).not.toContain(entry.id);
