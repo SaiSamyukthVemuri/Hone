@@ -287,7 +287,9 @@ function section(s: Section, ctx: Ctx): Out {
         : by === "studio"
           ? `${data.studio.name} cancelled this appointment. If you have questions, please contact ${data.studio.name}.`
           : "This appointment is cancelled.";
-      return { html: row(P(ctx, escapeHtml(line))), text: line };
+      const reason = data.change?.reason?.trim();
+      if (!reason) return { html: row(P(ctx, escapeHtml(line))), text: line };
+      return { html: row(`${P(ctx, escapeHtml(line))}${P(ctx, escapeHtml(`Reason: ${reason}`))}`), text: `${line}\n\nReason: ${reason}` };
     }
     case "bookAgain": {
       const url = actionHref(data, "bookAgain");

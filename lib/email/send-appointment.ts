@@ -577,7 +577,7 @@ export async function sendCancellationEmail(params: {
             practitionerName: null,
           },
           bookingReference,
-          change: { previousStartsAt: null, cancelledBy: "studio" },
+          change: { previousStartsAt: null, cancelledBy: "studio", reason: params.reason?.trim() || null },
           actions: { bookAgain: rebookUrlFor(params.studio, params.rebookUrl) },
         }),
       })
