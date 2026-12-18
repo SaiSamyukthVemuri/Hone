@@ -30,11 +30,18 @@ class FakeVerify implements MobileVerificationProvider {
 let store: InMemoryTestVerificationStore;
 let verify: FakeVerify;
 let allowed: boolean;
+let suppression: { ok: true; suppressed: boolean } | { ok: false } | "throws";
+let suppressionReads: string[];
 const start = (over: { phone?: string; studioId?: string; env?: Record<string, string | undefined> } = {}) =>
   startOwnerTestVerification({
     store,
     provider: verify,
     studioMaySend: () => allowed,
+    phoneSuppression: async (e164: string) => {
+      suppressionReads.push(e164);
+      if (suppression === "throws") throw new Error("read failed");
+      return suppression;
+    },
     env: over.env ?? ENV,
     studioId: over.studioId ?? STUDIO,
     ownerUserId: OWNER,
@@ -49,8 +56,26 @@ beforeEach(() => {
   store = new InMemoryTestVerificationStore([{ userId: OWNER, studioId: STUDIO }]);
   verify = new FakeVerify();
   allowed = true;
+  suppression = { ok: true, suppressed: false };
+  suppressionReads = [];
 });
 describe("start: Verify sends the code; Hone stores only the number's HMAC", () => {
+  it("review P2: a number that sent STOP gets no code, and nothing is stored or counted", async () => {
+    suppression = { ok: true, suppressed: true };
+    expect(await start()).toEqual({ ok: false, reason: "send_failed" });
+    expect(suppressionReads).toEqual([PHONE]);
+    expect(verify.starts).toEqual([]);
+    expect(store.rows).toEqual([]);
+  });
+  it.each([["unreadable", { ok: false } as const], ["throws", "throws" as const]])(
+    "review P2: when STOP state is %s, no code is sent (fail closed)",
+    async (_n, answer) => {
+      suppression = answer;
+      expect(await start()).toEqual({ ok: false, reason: "unavailable" });
+      expect(verify.starts).toEqual([]);
+      expect(store.rows).toEqual([]);
+    },
+  );
   it("asks Verify to start for the typed number and stores no number and no code", async () => {
     const r = await start({ phone: "+1 (416) 555-9999" });
     expect(r.ok).toBe(true);
