@@ -223,6 +223,29 @@ describe("handover: who may hand over, and to whom", () => {
     expect(await logRows(a)).toHaveLength(1);
   });
 });
+describe("handover: a service that lists no practitioners follows the shared validator", () => {
+  async function emptyServiceAppt(): Promise<string> {
+    const svc = await adminQuery(
+      `insert into public.services (id, studio_id, name, default_duration_minutes, price_cents, active)
+       values ($1,$2,'Unlisted',60,0,true) returning id`,
+      [randomUUID(), S.studioId],
+    );
+    const a = await seedAppt(p1().practitionerId);
+    await adminQuery(`update public.appointments set service_id = $2 where id = $1`, [a, svc.rows[0].id]);
+    return a;
+  }
+  it("capacity on: nobody is eligible, so the handover is refused as not_eligible and nothing changes", async () => {
+    const a = await emptyServiceAppt();
+    expect((await handOver(p1().userId, a, p2().practitionerId, p1().practitionerId)).result).toBe("not_eligible");
+    await expectNothingWritten(a, p1().practitionerId);
+  });
+  it("capacity off: no service restriction, so the handover goes through", async () => {
+    await adminQuery(`update public.studios set practitioner_capacity_enabled = false where id = $1`, [S.studioId]);
+    const a = await emptyServiceAppt();
+    expect((await handOver(p1().userId, a, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");
+    expect(await assigneeOf(a)).toBe(p2().practitionerId);
+  });
+});
 describe("handover: atomicity, retries and concurrency", () => {
   it("two handovers of different appointments onto one teammate at the same time: the capacity lock and the validator let exactly one through", async () => {
     const a = await seedAppt(p1().practitionerId);
@@ -316,6 +339,32 @@ describe("privileges and the owner-only log", () => {
     expect(await count(other.practitioners[0].userId, NOTE)).toBe(0);
     expect(await count(owner().userId, LOG)).toBe(1);
     expect(await count(owner().userId, NOTE)).toBe(1);
+  });
+  it("same-studio teammates who are not owners cannot read or mark read the owner's handover notification", async () => {
+    const a = await seedAppt(p1().practitionerId);
+    expect((await handOver(p1().userId, a, p2().practitionerId, p1().practitionerId)).result).toBe("handed_over");
+    const NOTE = `select count(*)::int n from public.practitioner_notifications where appointment_id = $1 and event_type = 'appointment_handed_over'`;
+    const MARK = `with u as (update public.practitioner_notifications set read_at = now()
+                   where appointment_id = $1 and event_type = 'appointment_handed_over' returning 1) select count(*)::int n from u`;
+    const count = async (userId: string, sql: string) => (await asUser(userId, (q) => q(sql, [a]))).rows[0].n as number;
+    for (const u of [p1().userId, p2().userId]) {
+      expect(await count(u, NOTE)).toBe(0);
+      expect(await count(u, MARK)).toBe(0);
+    }
+    expect((await handoverNotifications(a))[0].read_at).toBeNull();
+    expect(await count(owner().userId, NOTE)).toBe(1);
+    expect(await count(owner().userId, MARK)).toBe(1);
+  });
+  it("other notifications stay readable by every studio member", async () => {
+    await adminQuery(
+      `insert into public.practitioner_notifications (studio_id, practitioner_id, event_type, title, body, href, dedupe_key)
+       values ($1, null, 'new_booking', 'New booking', 'A synthetic booking.', '/calendar', $2)`,
+      [S.studioId, `handover-test:${randomUUID()}`],
+    );
+    const n = (await asUser(p2().userId, (q) =>
+      q(`select count(*)::int n from public.practitioner_notifications where studio_id = $1 and event_type = 'new_booking'`, [S.studioId]),
+    )).rows[0].n as number;
+    expect(n).toBeGreaterThanOrEqual(1);
   });
   it("only owners read the handover log", async () => {
     const a = await seedAppt(p1().practitionerId);

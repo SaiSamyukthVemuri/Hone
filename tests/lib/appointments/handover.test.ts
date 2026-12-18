@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canHandOverAppointment, handoverOutcome, isMissingCommand } from "@/lib/appointments/handover";
+import { canHandOverAppointment, handoverOutcome, isMissingCommand, handoverEligibleTargets } from "@/lib/appointments/handover";
 describe("canHandOverAppointment", () => {
   it("the assignee or an owner, on a confirmed appointment only", () => {
     expect(canHandOverAppointment({ id: "p", role: "practitioner" }, { practitionerId: "p", status: "confirmed" })).toBe(true);
@@ -40,5 +40,20 @@ describe("isMissingCommand: the app may deploy before 0560 is applied", () => {
     expect(isMissingCommand({ code: "42P01" })).toBe(true);
     expect(isMissingCommand({ code: "23P01" })).toBe(false);
     expect(isMissingCommand(null)).toBe(false);
+  });
+});
+
+describe("handoverEligibleTargets: the same rule the database validator applies", () => {
+  it("capacity on and a service set: only the practitioners the service lists, and nobody when it lists none", () => {
+    expect(handoverEligibleTargets({ capacityEnabled: true, serviceId: "svc", servicePractitionerIds: ["a"] })).toEqual(new Set(["a"]));
+    expect(handoverEligibleTargets({ capacityEnabled: true, serviceId: "svc", servicePractitionerIds: [] })).toEqual(new Set());
+  });
+  it("capacity off: a service that lists practitioners limits targets; one that lists none leaves everyone", () => {
+    expect(handoverEligibleTargets({ capacityEnabled: false, serviceId: "svc", servicePractitionerIds: ["a"] })).toEqual(new Set(["a"]));
+    expect(handoverEligibleTargets({ capacityEnabled: false, serviceId: "svc", servicePractitionerIds: [] })).toBeNull();
+  });
+  it("no service: no service restriction in either mode", () => {
+    expect(handoverEligibleTargets({ capacityEnabled: true, serviceId: null, servicePractitionerIds: [] })).toBeNull();
+    expect(handoverEligibleTargets({ capacityEnabled: false, serviceId: null, servicePractitionerIds: [] })).toBeNull();
   });
 });
