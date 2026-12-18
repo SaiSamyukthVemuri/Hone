@@ -1,0 +1,10 @@
+{
+  "pr": 2392,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0545_revoke_client_role_table_ddl_privileges.sql"
+  ],
+  "release_receipt": "01-ops/2392-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "0545 carries no application code and only removes privileges the app never uses; it is applied first per its ORDER header."
+}
