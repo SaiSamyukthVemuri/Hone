@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 334,
+    "count": 335,
     "last": "0499_atomic_tax_availability.sql",
-    "sha256": "ee1fc0427573a32943e1df29ed7c4ff467afedfe3158a74f213b93198c554f13"
+    "sha256": "c3b578bdf23a32dcfd323ca14c6c28e0544a6a0b3ee3e96a82dfc3c8bc39e90e"
   },
   "public": {
     "tables": [
@@ -469,6 +469,7 @@
       "hone_set_cancel_schedule",
       "hone_signup_currency",
       "hone_stamp_signup_consent",
+      "hone_stuck_email_counts",
       "hone_studio_name_is_reserved",
       "hone_studio_slug_is_reserved",
       "hone_sync_included_desk",
