@@ -221,6 +221,21 @@ describe("published templates carry the real facts of each path", () => {
     expect(last().text).not.toContain("Hello Jordan");
   });
 
+  it("a published cancellation carries the reason staff gave, escaped", async () => {
+    publishWith("appointment_cancelled", "Hello ", ["client.firstName"]);
+    await appt.sendCancellationEmail({ to: "client@harness.local", recipientName: "Jordan Sample", clientName: "Jordan Sample", studio: studio as never, serviceName: "Electrolysis", durationMinutes: 60, startsAt: start, actorName: "Avery", actorRole: "owner", reason: "Closed for <snow>", isClient: true, appointmentId: APPT_ID });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain("Reason: Closed for <snow>");
+    expect(last().html).toContain("Reason: Closed for &lt;snow&gt;");
+  });
+
+  it("a published cancellation with no reason shows no reason line", async () => {
+    publishWith("appointment_cancelled", "Hello ", ["client.firstName"]);
+    await appt.sendCancellationEmail({ to: "client@harness.local", recipientName: "Jordan Sample", clientName: "Jordan Sample", studio: studio as never, serviceName: "Electrolysis", durationMinutes: 60, startsAt: start, actorName: "Avery", actorRole: "owner", reason: "   ", isClient: true, appointmentId: APPT_ID });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).not.toContain("Reason:");
+  });
+
   it.each([["24h", "send24hReminderToClient"], ["2h", "send2hReminderToClient"]] as const)("a published %s reminder greets the client by their preferred name", async (_kind, fn) => {
     publishWith("appointment_reminder", "Hello ", ["client.firstName"]);
     const q: Record<string, unknown> = {};
