@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
@@ -143,6 +144,7 @@ export default async function RolloutsPage({ searchParams }: { searchParams: Pro
   return (
     <main className="mx-auto max-w-3xl px-5 py-8 md:px-8">
       <h1 className="text-2xl font-semibold">Rollouts</h1>
+      <p className="mt-2 text-sm">Also: <Link href="/admin/rollouts/split-payments" className="underline">Split payments pilot</Link></p>
       {sp.notice ? <p role="status" className={`mt-4 rounded border px-3 py-2 text-sm ${sp.ok === "1" ? "border-green-600" : "border-red-600"}`}>{sp.notice.slice(0, 200)}</p> : null}
       {studiosFailed ? <p role="alert" data-testid="rollout-studios-error" className="mt-4 rounded border border-red-600 px-3 py-2 text-sm">The studio list could not be read, so no studio can be added right now. Reload to try again.</p> : null}
       {ADMIN_ROLLOUTS.map((rollout, i) => (

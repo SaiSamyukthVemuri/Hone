@@ -966,6 +966,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Platform rollout control, cross-studio.",
   },
   {
+    route: "/admin/rollouts/split-payments",
+    reason: "Platform split-payments pilot enrolment, cross-studio and platform-admin only.",
+  },
+  {
     route: "/admin/studios/new",
     reason: "Platform studio provisioning, cross-studio.",
   },
