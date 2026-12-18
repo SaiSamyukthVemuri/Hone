@@ -75,26 +75,33 @@ end;
 $$;
 
 -- What the desk needs to check a visit out, for this studio's receptionist only. No processor ids, card details or amounts paid by card.
--- payment: 'none' | 'paid' | 'still_owes' | 'waived' | 'card' | 'billed'. The live settlement's real outcome, never collapsed to one
+-- payment: 'none' | 'paid' | 'partial' | 'still_owes' | 'waived' | 'card' | 'billed'. The live settlement's real outcome, never collapsed to one
 -- "settled": a visit the owner recorded as still owing or waived must not look paid at the desk. A visit with a live card payment or a
--- split bill is the owner's to handle.
+-- split bill is the owner's to handle. 'partial' is an owner-recorded external payment that covers less than the quote it was recorded
+-- against (by its pre-tax subtotal when taxed, as settlementCoverage reads it); remaining_cents is what is still owed, null otherwise.
 create function public.receptionist_visit_checkout(p_studio_id uuid, p_appointment_id uuid)
-returns table (appointment_status text, quoted_amount_cents integer, currency text, payment_country text, payment text, settled_method text)
+returns table (appointment_status text, quoted_amount_cents integer, currency text, payment_country text, payment text, settled_method text,
+               remaining_cents integer)
 language plpgsql
 stable
 security definer
 set search_path = pg_catalog, pg_temp
 as $$
 declare
-  v_status text;
-  v_method text;
+  v_status    text;
+  v_method    text;
+  v_remaining integer;
 begin
   if auth.uid() is null or public.receptionist_actor_id(p_studio_id) is null then
     raise exception 'not_authorized' using errcode = '42501';
   end if;
   select a.status into v_status from public.appointments a where a.studio_id = p_studio_id and a.id = p_appointment_id;
   if not found then return; end if;
-  select t.method into v_method
+  select t.method,
+         case when t.method in ('paid_cash', 'paid_e_transfer', 'paid_other_external') and t.quoted_amount_cents is not null
+                   and coalesce(t.subtotal_cents, t.amount_cents) < t.quoted_amount_cents
+              then t.quoted_amount_cents - coalesce(t.subtotal_cents, t.amount_cents) end
+    into v_method, v_remaining
     from public.appointment_settlements t
    where t.studio_id = p_studio_id and t.appointment_id = p_appointment_id and t.superseded_at is null
    limit 1;
@@ -105,13 +112,17 @@ begin
            j.payment_country,
            case
              when exists (select 1 from public.visit_bills b where b.studio_id = p_studio_id and b.appointment_id = p_appointment_id) then 'billed'
+             when v_method in ('paid_cash', 'paid_e_transfer', 'paid_other_external') and v_remaining is not null then 'partial'
              when v_method in ('paid_cash', 'paid_e_transfer', 'paid_other_external') then 'paid'
              when public.appointment_has_live_card_money(p_studio_id, p_appointment_id, false) then 'card'
              -- After card: "still owes" then paid by card is the ordinary progression of a debt (0187), and the card money ranks higher.
              when v_method in ('still_owes', 'waived') then v_method
              else 'none'
            end,
-           v_method
+           v_method,
+           case when v_method in ('paid_cash', 'paid_e_transfer', 'paid_other_external')
+                     and not exists (select 1 from public.visit_bills b where b.studio_id = p_studio_id and b.appointment_id = p_appointment_id)
+                then v_remaining end
       from (select 1) one
       left join public.studio_payment_jurisdictions j on j.studio_id = p_studio_id;
 end;
@@ -165,6 +176,12 @@ begin
   end if;
 
   perform pg_advisory_xact_lock(public.appointment_settlement_lock_key(p_appointment_id));
+  -- Security: re-read the status under a row lock. revert_appointment_outcome locks this row before reopening the visit, so FOR SHARE
+  -- waits for it and then sees its result; a visit reopened between the first read and here is not checked out.
+  select a.status into v_status from public.appointments a where a.id = p_appointment_id and a.studio_id = p_studio_id for share;
+  if v_status is distinct from 'completed' then
+    return query select 'not_completed'::text, null::uuid, null::timestamptz; return;
+  end if;
 
   -- Every refusal is decided before anything is written.
   -- A live record the owner made as still owing or waived is the owner's: the desk neither overwrites it nor reports it as paid. Only a

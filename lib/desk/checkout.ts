@@ -14,11 +14,10 @@ export type DeskCheckout = {
   methods: DeskPaymentMethod[];
   payment: DeskPaymentState;
   settledMethod: string | null;
+  remainingCents: number | null;
 };
 
-// The visit's real settlement as the database reports it: "paid" is a live paid record only. A visit the owner recorded as still owing or
-// waived is shown as exactly that, never as paid, and the desk offers no payment form for it.
-export const DESK_PAYMENT_STATES = ["none", "paid", "still_owes", "waived", "card", "billed"] as const;
+export const DESK_PAYMENT_STATES = ["none", "paid", "partial", "still_owes", "waived", "card", "billed"] as const;
 export type DeskPaymentState = (typeof DESK_PAYMENT_STATES)[number];
 
 export const DESK_OWNER_SETTLED_TEXT: Partial<Record<DeskPaymentState, string>> = {
@@ -43,6 +42,9 @@ export function parseDeskCheckout(row: unknown): DeskCheckout | null {
   const amount = r.quoted_amount_cents;
   const amountCents = Number.isInteger(amount) && (amount as number) >= 0 ? (amount as number) : null;
   const currency = r.currency === "cad" || r.currency === "usd" ? r.currency : null;
+  const remaining = r.remaining_cents;
+  const remainingCents = Number.isInteger(remaining) && (remaining as number) > 0 ? (remaining as number) : null;
+  if (payment === "partial" && remainingCents === null) return null;
   return {
     appointmentStatus: r.appointment_status,
     amountCents,
@@ -50,6 +52,7 @@ export function parseDeskCheckout(row: unknown): DeskCheckout | null {
     methods: deskMethodsFor(r.payment_country),
     payment: payment as DeskPaymentState,
     settledMethod: typeof r.settled_method === "string" ? r.settled_method : null,
+    remainingCents: payment === "partial" ? remainingCents : null,
   };
 }
 

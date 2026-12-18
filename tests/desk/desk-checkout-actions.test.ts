@@ -24,7 +24,7 @@ describe("reading a visit's checkout", () => {
     rpc.mockResolvedValue({ data: [READ_ROW], error: null });
     expect(await getDeskCheckoutAction({ studioId, appointmentId })).toEqual({
       ok: true,
-      checkout: { appointmentStatus: "completed", amountCents: 22500, currency: "cad", methods: ["paid_cash", "paid_e_transfer", "paid_other_external"], payment: "none", settledMethod: null },
+      checkout: { appointmentStatus: "completed", amountCents: 22500, currency: "cad", methods: ["paid_cash", "paid_e_transfer", "paid_other_external"], payment: "none", settledMethod: null, remainingCents: null },
     });
     expect(rpc).toHaveBeenCalledExactlyOnceWith("receptionist_visit_checkout", { p_studio_id: studioId, p_appointment_id: appointmentId });
   });
