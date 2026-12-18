@@ -247,7 +247,7 @@ describe("a downgrade stops sends through 0423", () => {
 describe("the sweep", () => {
   it("checks each studio with an active sender and counts outcomes", async () => {
     const d = db();
-    expect(await syncCampaignBindings({ admin: d.admin, provider })).toEqual({ checked: 1, recorded: 1, refused: 0, skipped: 0, failed: 0, read_failed: false, stopped_early: false });
+    expect(await syncCampaignBindings({ admin: d.admin, provider })).toEqual({ checked: 1, recorded: 1, refused: 0, skipped: 0, failed: 0, read_failed: false, stopped_early: false, deferred: 0 });
   });
   it("lists studios through 0429's definer only (0191 revoked the senders table from service_role); a failed list is read_failed", async () => {
     const calls: Array<[string, Record<string, unknown>]> = [];
@@ -260,7 +260,7 @@ describe("the sweep", () => {
         throw new Error(`no direct table read (${t})`);
       },
     } as unknown as SupabaseClient;
-    expect(await syncCampaignBindings({ admin, provider })).toEqual({ checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: true, stopped_early: false });
+    expect(await syncCampaignBindings({ admin, provider })).toEqual({ checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: true, stopped_early: false, deferred: 0 });
     expect(calls).toEqual([["studio_sms_campaign_sweep_batch", { p_limit: 1 }]]);
   });
   it("rotates by last ATTEMPT (never attempted first, ties by studio id): 250 permanently failing and 200 healthy senders are all attempted in three runs", async () => {

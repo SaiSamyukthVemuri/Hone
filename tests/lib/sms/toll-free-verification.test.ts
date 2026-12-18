@@ -289,7 +289,7 @@ describe("the sweep checks a toll-free number's verification, not an A2P campaig
   it("the sweep counts a toll-free check like any other", async () => {
     provider.script.tollfreeVerifications = { [TOLL_FREE]: reading("TWILIO_APPROVED") };
     const d = db();
-    expect(await syncCampaignBindings({ admin: d.admin, provider })).toEqual({ checked: 1, recorded: 1, refused: 0, skipped: 0, failed: 0, read_failed: false, stopped_early: false });
+    expect(await syncCampaignBindings({ admin: d.admin, provider })).toEqual({ checked: 1, recorded: 1, refused: 0, skipped: 0, failed: 0, read_failed: false, stopped_early: false, deferred: 0 });
   });
 });
 
