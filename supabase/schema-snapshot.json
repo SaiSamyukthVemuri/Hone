@@ -3,7 +3,7 @@
   "migrations": {
     "count": 323,
     "last": "0558_chart_completion_state.sql",
-    "sha256": "55a46f90d2653eeb1c124591211fc2407422d66a29ba085e08330edfa5e11d42"
+    "sha256": "0f596d3e49b6a0fc86a8bf0ef54fb7e835ad320e83eb59d3b624ae19fe96ad0f"
   },
   "public": {
     "tables": [

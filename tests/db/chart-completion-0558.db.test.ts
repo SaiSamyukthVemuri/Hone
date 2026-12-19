@@ -50,6 +50,17 @@ afterAll(async () => {
 });
 
 describe("0558: completing and reopening a chart", () => {
+  it("refuses attribution to another studio even on a direct write", async () => {
+    const other = await seedStudio("chart-other");
+    await complete(s.userId);
+    const before = await state();
+    await expect(adminQuery(
+      "update public.sessions set chart_completed_by = $1 where id = $2",
+      [other.practitionerId, sessionId],
+    )).rejects.toMatchObject({ code: "23503", constraint: "sessions_chart_completed_by_same_studio_fk" });
+    expect(await state()).toEqual(before);
+  });
+
   it("a new session starts open and tracked; completing records who and when, once", async () => {
     expect(await state()).toMatchObject({ chart_completed_at: null, chart_completed_by: null, chart_completion_tracked: true });
     await complete(s.userId);

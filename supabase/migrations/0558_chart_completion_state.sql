@@ -27,8 +27,11 @@ set local lock_timeout = '5s';
 
 alter table public.sessions
   add column chart_completed_at timestamptz,
-  add column chart_completed_by uuid references public.practitioners(id) on delete set null,
-  add column chart_completion_tracked boolean not null default false;
+  add column chart_completed_by uuid,
+  add column chart_completion_tracked boolean not null default false,
+  add constraint sessions_chart_completed_by_same_studio_fk
+    foreign key (chart_completed_by, studio_id)
+    references public.practitioners (id, studio_id) on delete set null (chart_completed_by);
 alter table public.sessions alter column chart_completion_tracked set default true;
 
 create table public.session_chart_events (
