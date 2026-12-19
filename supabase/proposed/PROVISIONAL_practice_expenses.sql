@@ -186,9 +186,9 @@ begin
             array['image/jpeg','image/png','image/webp','image/gif','image/heic','image/heif','application/pdf'])
     on conflict (id) do nothing;
     execute $p$create policy practice_receipts_owner_read on storage.objects for select to authenticated
-      using (bucket_id = 'practice-receipts' and public.is_studio_owner(((storage.foldername(name))[1])::uuid))$p$;
+      using (bucket_id = 'practice-receipts' and public.is_studio_owner(case when (storage.foldername(name))[1] ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then ((storage.foldername(name))[1])::uuid end))$p$;
     execute $p$create policy practice_receipts_owner_write on storage.objects for insert to authenticated
-      with check (bucket_id = 'practice-receipts' and public.is_studio_owner(((storage.foldername(name))[1])::uuid))$p$;
+      with check (bucket_id = 'practice-receipts' and public.is_studio_owner(case when (storage.foldername(name))[1] ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then ((storage.foldername(name))[1])::uuid end))$p$;
   end if;
 end;
 $$;

@@ -266,7 +266,7 @@ do $$
 begin
   if to_regclass('storage.objects') is not null then
     execute $p$create policy practice_receipts_owner_delete on storage.objects for delete to authenticated
-      using (bucket_id = 'practice-receipts' and public.is_studio_owner(((storage.foldername(name))[1])::uuid))$p$;
+      using (bucket_id = 'practice-receipts' and public.is_studio_owner(case when (storage.foldername(name))[1] ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then ((storage.foldername(name))[1])::uuid end))$p$;
   end if;
 end;
 $$;
