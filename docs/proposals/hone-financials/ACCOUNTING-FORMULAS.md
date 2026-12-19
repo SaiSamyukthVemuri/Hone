@@ -68,7 +68,7 @@ separate lines. Average visit = treatment net ÷ visits, with fees left out of b
   skipped, needs fixing); the outcomes must add up to the file's total and row count before anything is saved.
   Duplicates: same date, amount and vendor (or receipt name) as a live expense, or an earlier row in the file.
   One import is one batch; undo voids every row in it and nothing else.
-- Willow's Notion columns are recognised: Name, Date, Month (must agree with Date), Total Cost and Expense
+- Willow's Notion columns are recognised: Name, Date, Month (optional; when given it must be a real month, such as January 2026, Jan 2026 or 2026-01, and agree with Date, or the row is refused), Total Cost and Expense
   Categories (expenses), Total Amount and Income Categories (income), Invoice (kept as the receipt reference).
   A row in another currency waits for the bank amount ("Needs bank amount") and is listed separately, so
   totals never mix currencies. A retried import must carry the same rows (a fingerprint is stored with the

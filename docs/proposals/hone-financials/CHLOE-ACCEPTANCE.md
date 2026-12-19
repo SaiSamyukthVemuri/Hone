@@ -29,6 +29,7 @@ Use the V7 preview (synthetic studio, nothing is saved). Tick each one that work
 
 ## Moving from Notion
 - [ ] Upload the sample Notion export (link at the top of the preview). It uses your Notion columns (Total Cost, Expense Categories, Total Amount, Income Categories, Invoice, Month). Every row is accounted for and the totals match.
+- [ ] The row with Month 2026-13 is refused as not a real month, and the import still accounts for it.
 - [ ] The US-dollar row asks for what your bank charged in CAD, and imports once you enter it.
 - [ ] Refund rows (shown with a minus sign) lower spending or money in, instead of adding to it.
 - [ ] Treatment income from after you started Hone is left out, so nothing is counted twice.

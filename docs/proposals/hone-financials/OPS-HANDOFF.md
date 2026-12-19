@@ -7,7 +7,7 @@ Patches: `patches/*.patch` in the package (`git am` onto main `4b00287`).
 
 | Area | Status | Where |
 |---|---|---|
-| Books page (Overview, Profitability, Expenses, Profit and loss, Budgets, Export for accountant), owner-only, V6 design in Hone components | Working code, typecheck + lint clean, mounted in jsdom tests. Not run against a real Supabase stack or a real browser. | `app/(app)/financials/books/*`, `components/practice-finance/*` |
+| Books page (Overview, Profitability, Expenses, Profit and loss, Budgets, Export for accountant), owner-only, V6 design in Hone components | Working code, typecheck + lint clean. V7.2: run on a local Supabase stack (CLI 2.102.0, all migrations plus the two proposed files) in desktop Chrome and Firefox, iPad and iPhone WebKit, with axe WCAG 2.1 AA and contrast clean. Not run on hosted Supabase or physical devices. | `app/(app)/financials/books/*`, `components/practice-finance/*` |
 | V7 additions | Working code: per-studio categories (create, rename, reorder, archive, restore, merge, inline create), split receipts, refundable deposits, receipt inbox and discard, missing-receipt filter, bulk categorize, income outside Hone, monthly budgets and revenue target, eight profitability metrics, drill-down, Notion CSV import with reversible batches, audit log | `lib/practice-finance/{categories,expense,income,budgets,profitability,drill,notion-import}.ts`, `components/practice-finance/*` |
 | Appointment facts for profitability | Working code: reads appointments (times, status, practitioner only; never notes or cancellation reasons), treatment entry modes, and no-show/late-cancel fee charges | `repository.ts#readActivity` |
 | Expenses: add, edit, remove (void), search, filter, categories, business-use %, recoverable tax, CSV import with duplicate check, CSV download | Working code | `lib/practice-finance/expense.ts`, `expenses-panel.tsx`, `expense-form.tsx` |
@@ -34,8 +34,9 @@ Patches: `patches/*.patch` in the package (`git am` onto main `4b00287`).
    income that Hone records refused at the database, split lines must sum, import batches studio-bound and
    reversible, audit actor must be the signed-in practitioner, rollback refuses with data, refunds and foreign
    originals (V7.1), currency changes only with the original kept, and no rows join an undone import.
-3. Confirm `storage.foldername` policy text against the pinned Supabase CLI (the bucket block is
-   skipped on the stub harness, so it is untested).
+3. Receipt storage policies are now tested on the pinned Supabase CLI (2.102.0) by
+   `tests/practice-finance-db/books-supabase.local.test.ts` (step 17). V7.2 changed them: the owner check casts
+   the first folder to uuid only when it is uuid-shaped, so a stray key is a policy denial, not a 400 error.
 4. Rebase over #2399 (Outstanding). Expected conflicts: `lib/nav/business-menu.ts`,
    `tests/components/business-menu.test.ts`, `tests/components/business-menu-mounted.test.ts`
    (both add a menu item; keep both). Then set `outstandingHref: "/financials/outstanding"` in
@@ -82,6 +83,23 @@ Patches: `patches/*.patch` in the package (`git am` onto main `4b00287`).
    `reconcileCurrencyAction` (owner, inline check, audited), listed in the permission registry.
 16. Profitability now needs `appointments.practitioner_id` for matching (already selected) and treats Statement
    visits whose lines are only `collected_card_fee` / `refunded_card_fee` as fees, not visits.
+
+17. V7.2 local acceptance (loopback only, synthetic data, nothing hosted). From a worktree with the two proposed
+   files copied into `supabase/migrations/` under throwaway numbers (we used 9990 and 9991; never commit them):
+   `supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector,supavisor,postgres-meta` with CLI
+   2.102.0 (set `SUPABASE_INTERNAL_IMAGE_REGISTRY=docker.io` if ECR is unreachable). Then
+   `PF_SUPABASE=1 npx vitest run --config vitest.practice-finance-db.config.ts` (9 cases: schema, owner-only
+   RLS on every Books table, audit spoofing, currency guard, receipt read, write, type, size and delete) and
+   `npx playwright test -c playwright.books.config.ts` (in `mcr.microsoft.com/playwright:v1.60.0-noble` with
+   `--network host` where browsers can't be downloaded). The spec seeds two synthetic studios, CAD (Ontario,
+   registered) and USD (California, not registered), and skips itself if the Books tables are absent. It is
+   `e2e/books-acceptance.local.ts`, so `browser-e2e` never collects it; once the migrations are numbered, rename
+   it to `.spec.ts`, map it to a group in the browser selection and bump the spec count in `docs/00`.
+18. V7.2 fix found by that run: `readInbox` selected `practice_expense_receipts.created_at`, which doesn't exist,
+   so the real Books page failed to load. It now uses `uploaded_at`. `readTaxRegistration` returns `null` with
+   no tax settings rows, so a studio without settings is "not known", never "not registered".
+19. V7.2 Notion rule: a supplied Month that isn't a real month (2026-13) is refused with its own message, a Month
+   that disagrees with the Date is refused, and an empty Month is allowed.
 
 ## Decisions left to Sam
 

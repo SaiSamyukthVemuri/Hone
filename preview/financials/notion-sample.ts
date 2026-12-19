@@ -13,4 +13,5 @@ export const NOTION_SAMPLE_CSV = [
   "Two currencies,\"January 9, 2025\",January 2025,US$10.00 CAD,Administration,,,",
   "Comma cents,\"January 10, 2025\",January 2025,\"\u20ac97,61\",Studio Decor,,,",
   "Both amounts,\"January 11, 2025\",January 2025,CA$10.00,Administration,,CA$10.00,Retail",
+  "Bad month,\"January 12, 2025\",2026-13,CA$12.00,Administration,,,",
 ].join("\r\n");
