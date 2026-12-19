@@ -222,8 +222,8 @@ async function syncTollfreeVerification(args: {
 
 const SWEEP_MAX_PER_RUN = 200;
 export const SWEEP_ROUTE_MAX_DURATION_SECONDS = 60;
-export const MAX_PROVIDER_REQUESTS_PER_STUDIO = 2;
-export const BOUND_TOLL_FREE_PROVIDER_REQUESTS = 3;
+// Constraint: Reserve all three requests before the RPC stamps a studio as swept.
+export const MAX_PROVIDER_REQUESTS_PER_STUDIO = 3;
 export const SWEEP_DATABASE_RESERVE_MS = 10_000;
 export const SWEEP_BUDGET_MS =
   SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000 - MAX_PROVIDER_REQUESTS_PER_STUDIO * PROVIDER_REQUEST_TIMEOUT_MS - SWEEP_DATABASE_RESERVE_MS;
@@ -247,9 +247,7 @@ export async function syncCampaignBindings(args: {
 }): Promise<CampaignSweepSummary> {
   const now = args.now ?? Date.now;
   const started = now();
-  const deadline = started + (args.budgetMs ?? SWEEP_BUDGET_MS);
-  const hardEnd = started + SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000 - SWEEP_DATABASE_RESERVE_MS;
-  const bindingRefreshFits = () => now() + BOUND_TOLL_FREE_PROVIDER_REQUESTS * PROVIDER_REQUEST_TIMEOUT_MS <= hardEnd;
+  const deadline = started + Math.min(args.budgetMs ?? SWEEP_BUDGET_MS, SWEEP_BUDGET_MS);
   const summary: CampaignSweepSummary = { checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: false, stopped_early: false, deferred: 0 };
   const seen = new Set<string>();
   while (summary.checked < SWEEP_MAX_PER_RUN) {
@@ -267,7 +265,7 @@ export async function syncCampaignBindings(args: {
     if (!studioId || seen.has(studioId)) break;
     seen.add(studioId);
     summary.checked += 1;
-    const out = await syncStudioCampaignBinding({ admin: args.admin, provider: args.provider, studioId, bindingRefreshFits });
+    const out = await syncStudioCampaignBinding({ admin: args.admin, provider: args.provider, studioId });
     if (out.bindingRefreshDeferred) summary.deferred += 1;
     if (out.result === "recorded") summary.recorded += 1;
     else if (out.result === "refused") summary.refused += 1;
