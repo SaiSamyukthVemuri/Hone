@@ -9,5 +9,5 @@ export default defineConfig({
     include: ["tests/practice-finance-db/**/*.local.test.ts"],
     fileParallelism: false,
   },
-  resolve: { alias: { "@": path.resolve(__dirname, ".") } },
+  resolve: { alias: { "@": path.resolve(__dirname, "."), "server-only": path.resolve(__dirname, "./tests/stubs/server-only.ts") } },
 });
