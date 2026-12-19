@@ -32,6 +32,7 @@ export type PickerContext = {
   env: PickerEnv;
   provider: SmsProvisioningProvider | null;
   store: ProvisioningStore;
+  recoverLocal?: () => Promise<{ senderId: string; phoneNumber: string; areaCode: string | null } | null>;
   consents: OwnerConsentRecorder;
   testVerifications: TestVerificationStore;
 };
@@ -143,7 +144,7 @@ export async function pickerSearch(
   if (refused) return { ok: false, reason: refused };
   const country = input.country.trim().toUpperCase();
   if (!isCountry(country)) return { ok: false, reason: "invalid_input" };
-  return searchAvailableSenderNumbers({ provider: ctx.provider!, country, areaCode: input.areaCode, numberType: senderNumberTypeFor(country) });
+  return searchAvailableSenderNumbers({ provider: ctx.provider!, country, areaCode: country === "US" ? null : input.areaCode, numberType: senderNumberTypeFor(country) });
 }
 
 export async function pickerSelect(
@@ -158,7 +159,9 @@ export async function pickerSelect(
   const testDestination = normalizePhoneForSms(input.testDestination);
   if (!isCountry(country) || !testDestination) return { ok: false, result: "refused", reason: "invalid_input" };
   const chosen = normalizePhoneForSms(input.phoneNumber);
-  if (!chosen || (senderNumberTypeFor(country) === "toll_free") !== TOLL_FREE_E164.test(chosen)) {
+  const legacy = country === "US" && chosen && !TOLL_FREE_E164.test(chosen);
+  const retry = legacy ? await ctx.recoverLocal?.() : null;
+  if (!chosen || (legacy ? retry?.phoneNumber !== chosen : (country === "US") !== TOLL_FREE_E164.test(chosen))) {
     return { ok: false, result: "refused", reason: "invalid_input" };
   }
   const noConsent = await preClaimGate(ctx, input.consent, "select", { destination: testDestination, verificationId: input.testVerificationId }, input.identity);
@@ -169,7 +172,8 @@ export async function pickerSelect(
     studioId: ctx.actor.studioId,
     actorUserId: ctx.actor.userId,
     country,
-    areaCode: input.areaCode,
+    areaCode: country === "US" ? retry?.areaCode ?? null : input.areaCode,
+    recoverySenderId: retry?.senderId,
     phoneNumber: input.phoneNumber,
     inboundWebhookUrl: urls.inbound,
     statusCallbackUrl: urls.status,
