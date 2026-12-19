@@ -11,7 +11,7 @@ import { canRecoverTax, expenseParts, validateExpense, type ExpenseFormInput } f
 import { validateIncome, type ExternalIncome } from "@/lib/practice-finance/income";
 import { parseMoneyText } from "@/lib/practice-finance/money-text";
 import { buildOverview } from "@/lib/practice-finance/overview";
-import { columnsReady, guessCategoryMap, guessColumns, incomeSourceCategories, planImport, sourceCategories } from "@/lib/practice-finance/notion-import";
+import { columnsReady, guessCategoryMap, parseSourceMonth, guessColumns, incomeSourceCategories, planImport, sourceCategories } from "@/lib/practice-finance/notion-import";
 import { buildProfitability, cancellationFacts, type AppointmentFact } from "@/lib/practice-finance/profitability";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { revenueForPeriod, sumEntries, type RevenueBook, type RevenueEntry } from "@/lib/practice-finance/revenue";
@@ -55,14 +55,14 @@ describe("issue 1: Willow's own Notion columns", () => {
     });
   };
 
-  it("classifies all 13 rows and reconciles to the cent, counting refunds as negatives", () => {
+  it("classifies all 14 rows and reconciles to the cent, counting refunds as negatives", () => {
     const p = plan();
     expect(p.totals).toEqual({
       ready: { count: 7, cents: 21570 + 209050 + 8500 - 4520 + 812000 + 14000 - 2500 },
       duplicate: { count: 0, cents: 0 }, covered_by_hone: { count: 1, cents: 940000 },
-      needs_bank_amount: { count: 1, cents: 0 }, skipped: { count: 0, cents: 0 }, error: { count: 4, cents: 5000 + 1000 },
+      needs_bank_amount: { count: 1, cents: 0 }, skipped: { count: 0, cents: 0 }, error: { count: 5, cents: 5000 + 1000 + 1200 },
     });
-    expect(p.sourceCents).toBe(2004100);
+    expect(p.sourceCents).toBe(2005300);
     expect(p.otherCurrencies).toEqual({ USD: 2900 });
     expect(p.balanced).toBe(true);
     const by = (line: number) => p.rows.find((r) => r.line === line)!;
@@ -74,6 +74,7 @@ describe("issue 1: Willow's own Notion columns", () => {
     expect(by(12).reason).toMatch(/two different currencies/);
     expect(by(13).reason).toMatch(/dot for cents/);
     expect(by(14).reason).toMatch(/both a cost and an income amount/);
+    expect(by(15).reason).toMatch(/Month \(2026-13\) isn't a real month/);
   });
 
   it("a foreign row imports only with the bank amount, keeping the original", () => {
@@ -86,6 +87,28 @@ describe("issue 1: Willow's own Notion columns", () => {
     const v = validateExpense({ ...row.expense!, receiptId: null, receiptSha256: null }, "CAD", "2026-12-19");
     expect(v.ok && v.draft).toMatchObject({ currency: "CAD", totalCents: 3912, originalCurrency: "USD", originalAmountCents: 2900 });
     expect(plan({ 5: "US$39.12" }).rows.find((r) => r.line === 5)!.status).toBe("needs_bank_amount");
+  });
+});
+
+describe("V7.2: the optional Month column", () => {
+  const one = (month: string) => planImport({
+    rows: [{ Date: "January 8, 2025", Month: month, "Total Cost": "CA$10.00", "Expense Categories": "Insurance" }],
+    columns: { date: "Date", month: "Month", amount: "Total Cost", category: "Expense Categories" }, categoryMap: { Insurance: { kind: "expense", key: "insurance" } },
+    currency: "CAD", todayLocal: "2026-12-19", honeRevenueFrom: null, categories: DEFAULT_EXPENSE_CATEGORIES, existingExpenses: [], existingIncome: [],
+  }).rows[0]!;
+  it.each(["", "   ", "January 2025", "Jan 2025", "january 2025", "2025-01", "2025-1", "January 8, 2025"])("accepts %j", (m) => {
+    expect(one(m).status).toBe("ready");
+  });
+  it.each(["2026-13", "2025-00", "Janxyz 2025", "Smarch 2025", "13/2025", "2025", "next month"])("rejects the unreadable month %j", (m) => {
+    expect(one(m)).toMatchObject({ status: "error", reason: expect.stringContaining("isn't a real month") });
+  });
+  it.each(["February 2025", "2025-02", "December 2024"])("rejects the mismatched month %j", (m) => {
+    expect(one(m)).toMatchObject({ status: "error", reason: expect.stringContaining("don't agree") });
+  });
+  it("reads month names strictly", () => {
+    expect(parseSourceMonth("Sept 2025")).toBe("2025-09");
+    expect(parseSourceMonth("Septembre 2025")).toBeNull();
+    expect(parseSourceMonth("2026-13")).toBeNull();
   });
 });
 

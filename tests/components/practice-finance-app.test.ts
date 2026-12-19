@@ -244,7 +244,7 @@ describe("Books V7.1 corrections, mounted", () => {
     expect(text()).toContain("Not in CAD: US$29.00");
     expect(text()).toContain("Already in your income.");
     setValue(host!.querySelector('input[aria-label="Bank amount in CAD for row 5"]') as HTMLInputElement, "39.12");
-    expect(text()).toContain("All 13 rows, $20,080.12 in the file, are accounted for.");
+    expect(text()).toContain("All 14 rows, $20,092.12 in the file, are accounted for.");
     expect(text()).not.toContain("Not in CAD");
     await click(buttons().find((b) => b.textContent === "Import 7 rows")!);
     expect(text()).toMatch(/Imported 5 expenses and 2 income rows/);

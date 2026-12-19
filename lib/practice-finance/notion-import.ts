@@ -82,7 +82,8 @@ export function parseSourceMonth(text: string): string | null {
   if (hit) return +hit[2]! >= 1 && +hit[2]! <= 12 ? `${hit[1]}-${hit[2]!.padStart(2, "0")}` : null;
   hit = MONTH_NAME.exec(t);
   if (hit) {
-    const m = MONTHS.findIndex((x) => x.startsWith(hit![1]!.toLowerCase().slice(0, 3))) + 1;
+    const name = hit[1]!.toLowerCase();
+    const m = MONTHS.findIndex((x) => x === name || x.slice(0, 3) === name || (name === "sept" && x === "september")) + 1;
     return m > 0 ? `${hit[2]}-${String(m).padStart(2, "0")}` : null;
   }
   const d = parseSourceDate(t);
@@ -172,7 +173,8 @@ export function planImport(input: {
     if (!date) return fail("The date couldn't be read. Use a date like 2026-12-03 or December 3, 2026.");
     const monthText = col(r, "month");
     const month = monthText ? parseSourceMonth(monthText) : null;
-    if (monthText && month !== null && month !== date.slice(0, 7)) return fail(`The Date (${date}) and Month (${monthText}) don't agree.`);
+    if (monthText && month === null) return fail(`The Month (${monthText}) isn't a real month. Use one like January 2026 or 2026-01, or leave it empty.`);
+    if (month !== null && month !== date.slice(0, 7)) return fail(`The Date (${date}) and Month (${monthText}) don't agree.`);
     if (!parsed.ok) return fail(parsed.reason);
     if (parsed.cents === 0) return fail("The amount is zero.");
     if (date > input.todayLocal) return fail("The date is in the future.");
