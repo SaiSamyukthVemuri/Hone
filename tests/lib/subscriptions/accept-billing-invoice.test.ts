@@ -60,7 +60,7 @@ function setup(plan: Plan = "solo") {
       metadata: {},
     },
   };
-  const apply = vi.fn(async (command: PaidInvoiceCommand) => (command.p_event ? "provisioned" : "refused"));
+  const apply = vi.fn(async (command: PaidInvoiceCommand): Promise<"provisioned" | "refused" | "held"> => (command.p_event ? "provisioned" : "refused"));
   const client = {
     constructEvent: (raw: string, sig: string) => {
       if (raw !== "raw" || sig !== "sig") throw new Error("bad signature");
