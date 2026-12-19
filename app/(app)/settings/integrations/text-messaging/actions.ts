@@ -132,7 +132,16 @@ export async function searchSenderNumbersAction(_prev: PickerActionState, form: 
 export async function selectSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
   const ctx = await context();
   if (!("actor" in ctx)) return ctx;
-  const out = await pickerSelect(ctx, {
+  const out = await pickerSelect({ ...ctx, recoverLocal: async () => {
+    const { studioId, userId } = ctx.actor;
+    const read = await readOwnStudioSmsSender(await createClient(), studioId);
+    if (!read.ok || !read.sender) return null;
+    const recovery = await readOwnSenderRecovery(ctx.admin, read, studioId, userId);
+    const attempt = recovery?.attempt;
+    return attempt?.method === "claimed" && attempt.country === "US"
+      ? { senderId: read.sender.id, phoneNumber: attempt.phoneNumber, areaCode: attempt.areaCode }
+      : null;
+  } }, {
     country: text(form, "country"),
     areaCode: text(form, "areaCode").trim() || null,
     phoneNumber: text(form, "phoneNumber"),

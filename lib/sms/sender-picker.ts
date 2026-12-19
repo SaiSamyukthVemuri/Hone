@@ -33,6 +33,7 @@ export type PickerContext = {
   env: PickerEnv;
   provider: SmsProvisioningProvider | null;
   store: ProvisioningStore;
+  recoverLocal?: () => Promise<{ senderId: string; phoneNumber: string; areaCode: string | null } | null>;
   consents: OwnerConsentRecorder;
   testVerifications: TestVerificationStore;
   confirmedCountry: SenderPickerCountry | null;
@@ -210,7 +211,9 @@ export async function pickerSelect(
   const country = confirmedCountry(ctx, input.country);
   if (country === "country_not_confirmed" || country === "invalid_input") return { ok: false, result: "refused", reason: country };
   const chosen = normalizePhoneForSms(input.phoneNumber);
-  if (!chosen || (senderNumberTypeFor(country) === "toll_free") !== TOLL_FREE_E164.test(chosen)) {
+  const legacy = country === "US" && chosen && !TOLL_FREE_E164.test(chosen);
+  const retry = legacy ? await ctx.recoverLocal?.() : null;
+  if (!chosen || (legacy ? retry?.phoneNumber !== chosen : (country === "US") !== TOLL_FREE_E164.test(chosen))) {
     return { ok: false, result: "refused", reason: "invalid_input" };
   }
   if (TOLL_FREE_E164.test(chosen) && input.areaCode) return { ok: false, result: "refused", reason: "invalid_input" };
@@ -233,7 +236,8 @@ export async function pickerSelect(
     studioId: ctx.actor.studioId,
     actorUserId: ctx.actor.userId,
     country,
-    areaCode: input.areaCode,
+    areaCode: country === "US" ? retry?.areaCode ?? null : input.areaCode,
+    recoverySenderId: retry?.senderId,
     phoneNumber: input.phoneNumber,
     inboundWebhookUrl: urls.inbound,
     statusCallbackUrl: urls.status,

@@ -269,6 +269,35 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(provider.calls.testSend).toBe(0);
   });
 
+  it("rejects US geographic filters and sends only unfiltered searches", async () => {
+    const search = vi.spyOn(provider, "searchAvailableNumbers");
+    expect(await pickerSearch(ctx(), { country: "US", areaCode: "212" })).toMatchObject({ ok: false, reason: "invalid_input" });
+    expect(search).not.toHaveBeenCalled();
+    await pickerSearch(ctx(), { country: "US", areaCode: null });
+    expect(search).toHaveBeenCalledWith(expect.objectContaining({ areaCode: null, numberType: "toll_free" }));
+  });
+
+  it.each([true, false])("reconciles an expired local claim without buying again (purchased=%s)", async (purchased) => {
+    const phoneNumber = "+12125550100";
+    const claim = await store.claim({ studioId: STUDIO, actorUserId: OWNER, country: "US", areaCode: "212", phoneNumber });
+    if (!claim.senderId || !claim.claimKey) throw new Error("expected initial local claim");
+    if (purchased) expect((await provider.purchaseNumber({ claimKey: claim.claimKey, phoneNumber })).ok).toBe(true);
+    store.now += store.leaseMs + 1;
+    const recoverLocal = async () => ({ senderId: claim.senderId!, phoneNumber, areaCode: "212" });
+    const out = await pickerSelect({ ...ctx(), recoverLocal }, { country: "US", areaCode: null, phoneNumber, testDestination: OWNER_PHONE, testVerificationId: await verifiedTestPhone(), identity: IDENTITY, consent: CONSENT });
+    expect(provider.calls.lookup).toBe(1);
+    expect(provider.calls.purchase).toBe(purchased ? 1 : 0);
+    if (purchased) expect(out).toMatchObject({ ok: true, adopted: true, phoneNumber });
+    else expect(out).toMatchObject({ ok: false, result: "failed" });
+  });
+
+  it("does not extend recovery to a different US number", async () => {
+    const recoverLocal = async () => ({ senderId: "old", phoneNumber: "+12125550101", areaCode: "212" });
+    const out = await pickerSelect({ ...ctx(), recoverLocal }, { country: "US", areaCode: "212", phoneNumber: "+12125550100", testDestination: OWNER_PHONE, testVerificationId: await verifiedTestPhone(), identity: IDENTITY, consent: CONSENT });
+    expect(out).toMatchObject({ ok: false, reason: "invalid_input" });
+    expect(store.live(STUDIO)).toBeUndefined();
+  });
+
   it("a US local number is refused: US local numbers wait for 10DLC", async () => {
     const out = await pickerSelect(ctx(), { country: "US", areaCode: "212", phoneNumber: "+12125550100", testDestination: OWNER_PHONE, testVerificationId: await verifiedTestPhone(), identity: IDENTITY, consent: CONSENT });
     expect(out).toMatchObject({ ok: false, result: "refused", reason: "invalid_input" });
