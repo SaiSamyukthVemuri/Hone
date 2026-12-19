@@ -46,13 +46,13 @@ describe("every sendSmsSafely caller sends only from the sender the resolver app
     const readers = (pattern: RegExp) =>
       [...walk("app"), ...walk("lib"), ...walk("components")].filter((f) => pattern.test(read(f))).sort();
     expect(readers(/\bcurrentSmsSender\s*\(/)).toEqual([path.join("lib", "sms", "consent-ledger.ts"), path.join("lib", "sms", "studio-sender.ts")]);
-    expect(readers(/TWILIO_FROM_NUMBER/)).toEqual([path.join("lib", "sms", "consent-ledger.ts")]);
+    expect(readers(/TWILIO_FROM_NUMBER/)).toEqual([path.join("lib", "sms", "consent-ledger.ts"), path.join("lib", "sms", "studio-sender.ts")]);
     for (const f of [...CALLERS, "lib/sms/consent-gate.ts"]) {
       expect(read(f), f).not.toContain("studioMaySendSms");
       expect(read(f), f).not.toContain("sharedSenderPermission");
     }
     expect(readers(/\bsharedSenderPermission\s*\(/)).toEqual(
-      [path.join("lib", "sms", "studio-allowlist.ts"), path.join("lib", "sms", "studio-sender.ts"), path.join("lib", "waitlist", "mobile-verification-flow.ts")].sort(),
+      [path.join("lib", "sms", "allowlist-alarm.ts"), path.join("lib", "sms", "studio-allowlist.ts"), path.join("lib", "sms", "studio-sender.ts"), path.join("lib", "waitlist", "mobile-verification-flow.ts")].sort(),
     );
     expect(read("tests/setup/sms-studio-allowlist-open.ts")).not.toContain("sharedSenderPermission");
     const resolver = read("lib/sms/studio-sender.ts");
@@ -61,9 +61,18 @@ describe("every sendSmsSafely caller sends only from the sender the resolver app
     expect(resolver).toContain("if (!approved.ok && approved.notApplied) return sharedSenderFor(admin, studioId, env);");
     expect(resolver.match(/sharedSenderFor\(/g)).toHaveLength(3);
   });
+  it("HON-93: every provider call carries the destination scope of the sender the resolver approved", () => {
+    for (const f of CALLERS) {
+      const src = read(f);
+      const calls = [...src.matchAll(/sendSmsSafely\(\{[^}]*\}\)/g)].map((m) => m[0]);
+      expect(calls.length, f).toBeGreaterThan(0);
+      for (const call of calls) expect(call, f).toMatch(/destinations: smsDestinationScope\((args\.)?sender\)/);
+    }
+  });
   it("the test-only open gate is never imported by application code", () => {
     for (const f of [...walk("app"), ...walk("lib"), ...walk("components")]) {
       expect(read(f), f).not.toContain("sms-studio-allowlist-open");
+      expect(read(f), f).not.toContain("sms-studio-country-canada");
     }
   });
 });

@@ -31,7 +31,7 @@ import {
   type ConsentGateInput,
 } from "./consent-gate";
 import { checkAppointmentSmsPermission, noteProviderOptOut } from "./consent-ledger-store";
-import { resolveStudioSmsSender, skipReasonForSenderRefusal, type StudioSenderResolution } from "./studio-sender";
+import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderRefusal, type StudioSenderResolution } from "./studio-sender";
 
 type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
@@ -50,6 +50,15 @@ async function phoneWideStopSkip(
 }
 
 
+
+// Constraint: the alarm never changes the refusal; the consent gate already passed, so texting is on.
+async function alarmIfAllowlistRefused(studioId: string, refusal: StudioSenderRefusal): Promise<void> {
+  if (refusal !== "no_active_sender") return;
+  try {
+    const { alarmActiveStudioNotAllowlisted } = await import("./allowlist-alarm");
+    await alarmActiveStudioNotAllowlisted({ studioId, textingEnabled: true });
+  } catch {}
+}
 
 export type SmsSendResult =
   | { ok: true; messageSid: string }
@@ -80,7 +89,7 @@ function smsAttemptForLog(value: unknown): number | null {
 const SMS_LOG_FAILURES = new Set([
   "twilio_timeout", "twilio_network", "twilio_unreachable", "twilio_unreadable_success",
   "twilio_not_configured", "twilio_missing_sender", "twilio_invalid_sender",
-  "sms_fenced_non_production", "sms_destination_unsupported", "sms_render_failed", "reminder_claim_unavailable",
+  "sms_fenced_non_production", "sms_destination_unsupported", "sms_destination_outside_sender_scope", "sms_render_failed", "reminder_claim_unavailable",
   "sms_send_unknown", "sms_send_exception",
 ]);
 function smsFailureForLog(value: unknown): string {
@@ -386,6 +395,7 @@ async function sendReminder(
 
   const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
   if (!sender.ok) {
+    await alarmIfAllowlistRefused(args.studio.id, sender.reason);
     return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
   }
 
@@ -594,6 +604,7 @@ async function sendWithLedgerRow(args: {
     body: args.body,
     messagingServiceSid: args.sender.messagingServiceSid,
     from: args.sender.senderE164,
+    destinations: smsDestinationScope(args.sender),
     statusCallbackUrl: messageId ? smsStatusCallbackUrl(messageId) : null,
   });
   await noteProviderOptOut(args.admin, args.to, result, args.sender.senderE164);
@@ -645,6 +656,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
 
   const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
   if (!sender.ok) {
+    await alarmIfAllowlistRefused(args.studio.id, sender.reason);
     return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
   }
 

@@ -82,7 +82,12 @@ describe("a Verify code is never sent for a paused studio", () => {
   });
   it("not paused: the code is sent", async () => {
     starts.length = 0;
-    expect(await run()).toEqual({ ok: true });
+    process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO;
+    try {
+      expect(await run()).toEqual({ ok: true });
+    } finally {
+      delete process.env.HONE_SMS_STUDIO_ALLOWLIST;
+    }
     expect(starts).toHaveLength(1);
   });
 });

@@ -22,10 +22,10 @@ describe("the suspension runbook's shared-number stop", () => {
     expect(sharedSenderPermission(STUDIO, env)).toBe("not_listed");
     expect(studioMaySendSms(STUDIO, env)).toBe(false);
   });
-  it("says what unset means for each gate, and never that unset lists no studio for the shared number", () => {
+  it("says what unset means for each gate: with the shared-sender change (HON-93) unset refuses every studio for the shared number", () => {
     const flat = RUNBOOK.replace(/\s+/g, " ");
     expect(flat).not.toMatch(/unset or malformed means no studio is on the list/i);
-    expect(flat).toContain("unset or empty keeps every studio on the shared number");
+    expect(flat).toContain("since the shared-sender change (HON-93), unset, empty or malformed refuses every studio.");
     expect(flat).toContain("unset, empty or malformed means no studio is on the list");
   });
   it("waitlist STOP is per number, like every other text", () => {
@@ -33,8 +33,9 @@ describe("the suspension runbook's shared-number stop", () => {
     expect(flat).not.toMatch(/stops? (them|waitlist texts) from every studio/i);
     expect(flat).toContain("Waitlist texts follow the same rule: a STOP stops them from that number only");
   });
-  it("why the runbook avoids empty: today unset or empty keeps every studio on the shared number", () => {
-    expect(sharedSenderPermission(STUDIO, {})).toBe("allowed");
-    expect(sharedSenderPermission(STUDIO, { HONE_SMS_STUDIO_ALLOWLIST: "" })).toBe("allowed");
+  it("why the runbook avoids empty: with the shared-sender change (HON-93) unset or empty lists nobody, but fails the production build", () => {
+    expect(sharedSenderPermission(STUDIO, {})).toBe("unset");
+    expect(sharedSenderPermission(STUDIO, { HONE_SMS_STUDIO_ALLOWLIST: "" })).toBe("unset");
+    expect(RUNBOOK.replace(/\s+/g, " ")).toContain("the production build gate (`shared-sms-number-env` in `scripts/check-production-env-gates.mjs`) then fails the next production build");
   });
 });
