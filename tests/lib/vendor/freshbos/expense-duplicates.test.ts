@@ -5,7 +5,6 @@
  * See lib/vendor/freshbos/LICENSE. Changes from upstream: test runner import vite-plus/test changed to vitest; module paths point at lib/vendor/freshbos.
  * Duplicate expense detection (#301).
  */
-/* eslint-disable hone-comments/no-comments -- upstream source kept verbatim; see lib/vendor/freshbos/UPSTREAM.md */
 import { describe, expect, it } from "vitest";
 import {
   duplicateHeadline,

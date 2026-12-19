@@ -4,7 +4,6 @@
  * file src/shared/money.test.ts. MIT License, Copyright (c) 2026 Freshbos contributors.
  * See lib/vendor/freshbos/LICENSE. Changes from upstream: test runner import vite-plus/test changed to vitest; module paths point at lib/vendor/freshbos.
  */
-/* eslint-disable hone-comments/no-comments -- upstream source kept verbatim; see lib/vendor/freshbos/UPSTREAM.md */
 import { describe, expect, it } from "vitest";
 import {
   moneyAmountProblem,
