@@ -10,6 +10,8 @@ import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { checkReceiptUpload, fixtureReceiptReader, sha256Hex } from "@/lib/practice-finance/receipt-capture";
 import { planRecurring, recurringFrequencyValid } from "@/lib/practice-finance/recurring";
 
+import { parseMoneyText } from "@/lib/practice-finance/money-text";
+
 import { paymentsFrom, type SyntheticVisit } from "./synthetic";
 
 const SAMPLE_READ = { vendor: "Sanis Health Inc.", date: "2026-12-12", total: "96.05", tax: "11.05", taxName: "HST", currency: "CAD" };
@@ -58,15 +60,17 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
       log(`Simulated: repeating expense set up, ${plan.due.length} created up to today`);
       return { ok: true, recurring: { ...recurring, nextDate: plan.nextDate, occurrences: plan.occurrences }, created: plan.due.map((d) => make(d.draft)) };
     },
-    async importExpenses(forms) {
-      const created: PracticeExpense[] = [];
-      for (const [i, f] of forms.entries()) {
-        const v = validateExpense(f, data.studio.currency, data.todayLocal);
-        if (!v.ok) return { ok: false, message: `Row ${i + 2}: ${Object.values(v.errors)[0]}` };
-        created.push(make(v.draft));
+    async reconcileCurrency({ kind, id, amount }) {
+      const money = parseMoneyText(amount, data.studio.currency);
+      if (!money.ok || money.currency !== data.studio.currency || money.cents <= 0) return { ok: false, message: `Enter the amount in ${data.studio.currency}, for example 97.61.` };
+      if (kind === "expense") {
+        const e = getExpenses().find((x) => x.id === id);
+        if (!e) return { ok: false, message: "It couldn't be found." };
+        log(`Simulated: ${e.currency} ${e.totalCents / 100} recorded as ${data.studio.currency} ${money.cents / 100}; both kept`);
+        return { ok: true, expense: { ...e, currency: data.studio.currency, originalCurrency: e.currency, originalAmountCents: e.totalCents, totalCents: Math.sign(e.totalCents) * money.cents, taxCents: 0, taxRecoverable: false, lines: null } };
       }
-      log(`Simulated: imported ${created.length} expenses`);
-      return { ok: true, created };
+      log("Simulated: amount recorded in the studio's currency; the original is kept");
+      return { ok: true };
     },
     async discardReceipt() { log("Simulated: receipt file deleted from private storage"); return { ok: true }; },
     async bulkCategorize(ids, key) {
@@ -110,7 +114,7 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
       for (const e of expenses) if (e.receiptId && e.voidedAt === null) receiptFiles.set(e.id, `receipts/${e.incurredOn}-${(e.vendor ?? "receipt").replace(/[^A-Za-z0-9]+/g, "-")}-${e.id.slice(5, 9)}.txt`);
       const built = buildAccountantExport({
         studioName: data.studio.name, currency: data.studio.currency, taxLabel: data.studio.taxLabel, pnl, expenses, categories: live.categories(), income: live.income(),
-        payments: paymentsFrom(visits, from, to),
+        payments: paymentsFrom(visits, from, to, data.activity.status === "available" ? data.activity.appointments : []),
         receiptFiles,
         outstanding: { status: "not_available", reason: "The Outstanding list (#2399) is not on Hone main yet." },
       });

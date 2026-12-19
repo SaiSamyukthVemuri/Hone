@@ -28,9 +28,16 @@ Use the V7 preview (synthetic studio, nothing is saved). Tick each one that work
 - [ ] While HST isn't separated, the result says "Cash surplus" and never "profit".
 
 ## Moving from Notion
-- [ ] Upload the sample Notion export (link at the top of the preview). Every row is accounted for and the totals match.
+- [ ] Upload the sample Notion export (link at the top of the preview). It uses your Notion columns (Total Cost, Expense Categories, Total Amount, Income Categories, Invoice, Month). Every row is accounted for and the totals match.
+- [ ] The US-dollar row asks for what your bank charged in CAD, and imports once you enter it.
+- [ ] Refund rows (shown with a minus sign) lower spending or money in, instead of adding to it.
 - [ ] Treatment income from after you started Hone is left out, so nothing is counted twice.
 - [ ] Undo the import, and its rows leave your books.
+
+## Currency
+- [ ] The header says "Amounts in CAD" and you never choose a currency for an ordinary purchase.
+- [ ] Add an expense, tick "Bought in another currency", enter the US$ amount and what your bank charged in CAD. The list shows both.
+- [ ] Profitability: a cancelled hour refilled by a short visit counts only the minutes actually filled.
 
 ## Accountant
 - [ ] Export for accountant downloads one ZIP, or tells you exactly what is missing.

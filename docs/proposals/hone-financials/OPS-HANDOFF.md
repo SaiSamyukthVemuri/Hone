@@ -28,11 +28,12 @@ Patches: `patches/*.patch` in the package (`git am` onto main `4b00287`).
    `hone.books_rollback_confirmed = 'yes'` is set after an export. Receipt files in the bucket are emptied with
    the storage API, not SQL.
 2. Port `tests/practice-finance-db/*.local.test.ts` into `tests/db/` on the real harness (they run on a stub of
-   the Supabase auth pieces). 19 cases: cross-studio read/write on every table, staff and anon denied,
+   the Supabase auth pieces). 21 cases: cross-studio read/write on every table, staff and anon denied,
    idempotent request ids, recurring once per date, void-not-delete, frozen voided rows, append-only audits,
    whole cents, receipt path prefix, categories never deleted and keep their kind, merges permanent, treatment
    income that Hone records refused at the database, split lines must sum, import batches studio-bound and
-   reversible, audit actor must be the signed-in practitioner, rollback refuses with data.
+   reversible, audit actor must be the signed-in practitioner, rollback refuses with data, refunds and foreign
+   originals (V7.1), currency changes only with the original kept, and no rows join an undone import.
 3. Confirm `storage.foldername` policy text against the pinned Supabase CLI (the bucket block is
    skipped on the stub harness, so it is untested).
 4. Rebase over #2399 (Outstanding). Expected conflicts: `lib/nav/business-menu.ts`,
@@ -67,6 +68,20 @@ Patches: `patches/*.patch` in the package (`git am` onto main `4b00287`).
    the payment date, change `revenueMonthFromStatement` in the same PR.
 10. Run the full unit suite on a non-shallow clone. In this sandbox the only failures were git-history
    tests that need full history (see the package's `evidence/full-suite.txt`).
+
+13. V7.1 schema changes are in the same two proposed files (neither is applied anywhere): expenses and external
+   income allow negative refunds with matching tax sign and gain `original_currency` / `original_amount_cents`;
+   a trigger keeps the original when a currency changes; import batches gain a required `fingerprint`; a
+   trigger refuses rows for an undone batch; `practice_finance_settings.budget_currency` records the budgets'
+   currency.
+14. Books now reads `studio_tax_settings.registration_number` (latest version, owner client) to decide whether
+   tax can be marked recoverable. It reads no other tax column. If the studio-taxes rollout should gate this,
+   wire `studioTaxesEnabled` in `readTaxRegistration`; unreadable settings leave the owner's choice in place.
+15. Removed `importExpensesAction` (unused by the screens; it inserted with random request ids, so a retry
+   duplicated rows). The Notion import (`importBatchAction`) is the only import path. Added
+   `reconcileCurrencyAction` (owner, inline check, audited), listed in the permission registry.
+16. Profitability now needs `appointments.practitioner_id` for matching (already selected) and treats Statement
+   visits whose lines are only `collected_card_fee` / `refunded_card_fee` as fees, not visits.
 
 ## Decisions left to Sam
 

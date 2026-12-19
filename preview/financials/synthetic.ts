@@ -73,9 +73,11 @@ function visits(multi: boolean): SyntheticVisit[] {
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+const pid = (name: string) => `prac-${name.toLowerCase().replace(/[^a-z]+/g, "-")}`;
+
 export function activityFrom(list: readonly SyntheticVisit[]): AppointmentFact[] {
   const r = rng(11);
-  const done: AppointmentFact[] = list.map((v) => ({ id: v.id, localDate: v.date, status: "completed", practitioner: v.practitioner, startsAt: v.startsAt, endsAt: v.endsAt, createdAt: new Date(Date.parse(v.startsAt) - 9 * 86_400_000).toISOString(), cancelledAt: null, treatments: v.modes, feeCollectedCents: 0 }));
+  const done: AppointmentFact[] = list.map((v) => ({ id: v.id, localDate: v.date, status: "completed", practitionerId: pid(v.practitioner), practitioner: v.practitioner, startsAt: v.startsAt, endsAt: v.endsAt, createdAt: new Date(Date.parse(v.startsAt) - 9 * 86_400_000).toISOString(), cancelledAt: null, treatments: v.modes, feeChargedCents: 0 }));
   const missed: AppointmentFact[] = [];
   MONTHS.forEach((m) => {
     if (`${m}-01` < HONE_FROM) return;
@@ -90,29 +92,37 @@ export function activityFrom(list: readonly SyntheticVisit[]): AppointmentFact[]
         const h = done.find((d) => d.id === host.id)!;
         Object.assign(h, { createdAt: new Date(Date.parse(startsAt) - 10 * 3_600_000).toISOString() });
       }
-      missed.push({ id: `miss-${m}-${i}`, localDate: host.date, status: kind, practitioner: host.practitioner, startsAt, endsAt: new Date(Date.parse(startsAt) + 30 * 60_000).toISOString(), createdAt: new Date(Date.parse(startsAt) - 14 * 86_400_000).toISOString(), cancelledAt, treatments: [], feeCollectedCents: kind === "no_show" ? 3750 : 0 });
+      missed.push({ id: `miss-${m}-${i}`, localDate: host.date, status: kind, practitionerId: pid(host.practitioner), practitioner: host.practitioner, startsAt, endsAt: new Date(Date.parse(startsAt) + 30 * 60_000).toISOString(), createdAt: new Date(Date.parse(startsAt) - 14 * 86_400_000).toISOString(), cancelledAt, treatments: [], feeChargedCents: kind === "no_show" ? 3750 : 0 });
     }
   });
   return [...done, ...missed];
 }
 
-export function revenueFrom(list: readonly SyntheticVisit[], taxKnown: boolean): RevenueBook {
-  const entries: RevenueEntry[] = list.map((v) => {
+export function revenueFrom(list: readonly SyntheticVisit[], taxKnown: boolean, activity: readonly AppointmentFact[] = []): RevenueBook {
+  const fees: RevenueEntry[] = activity.filter((a) => a.feeChargedCents > 0).map((a) => ({
+    appointmentId: a.id, practitionerId: a.practitionerId, feeOnly: true, date: a.localDate, practitioner: a.practitioner, grossCollectedCents: a.feeChargedCents, refundsCents: 0, netCollectedCents: a.feeChargedCents,
+    waivedCents: 0, unresolvedCount: 0, treatmentMinutes: null, taxCollectedCents: taxKnown ? 0 : null,
+  }));
+  const visits: RevenueEntry[] = list.map((v) => {
     const net = v.cents - v.refund;
     return {
-      appointmentId: v.id, date: v.date, practitioner: v.practitioner, grossCollectedCents: v.cents, refundsCents: v.refund, netCollectedCents: net,
+      appointmentId: v.id, practitionerId: pid(v.practitioner), date: v.date, practitioner: v.practitioner, grossCollectedCents: v.cents, refundsCents: v.refund, netCollectedCents: net,
       waivedCents: 0, unresolvedCount: 0, treatmentMinutes: v.minutes,
       taxCollectedCents: taxKnown ? inclusiveTaxMinor(v.cents, 13) - inclusiveTaxMinor(v.refund, 13) : null,
     };
   });
+  const entries = [...visits, ...fees].sort((a, b) => a.date.localeCompare(b.date));
   return {
     entries,
     months: MONTHS.map((month) => ({ month, status: "exact" as const, totals: sumEntries(entries.filter((e) => e.date.startsWith(month))) })),
   };
 }
 
-export function paymentsFrom(list: readonly SyntheticVisit[], from: string, to: string): QuickbooksRow[] {
+export function paymentsFrom(list: readonly SyntheticVisit[], from: string, to: string, activity: readonly AppointmentFact[] = []): QuickbooksRow[] {
   const rows: QuickbooksRow[] = [];
+  activity.filter((a) => a.feeChargedCents > 0 && a.localDate >= from && a.localDate <= to).forEach((a, i) => {
+    rows.push({ localDate: a.localDate, type: "Payment", cents: a.feeChargedCents, clientName: `Client F${i + 1}`, serviceName: a.status === "no_show" ? "No-show fee" : "Late cancellation fee", method: "card", reference: `pi_demo_fee_${i}` });
+  });
   list.filter((v) => v.date >= from && v.date <= to).forEach((v, i) => {
     rows.push({ localDate: v.date, type: "Payment", cents: v.cents, clientName: `Client ${i + 1}`, serviceName: v.service, method: v.method, reference: v.method === "card" ? `pi_demo_${i}` : null });
     if (v.refund) rows.push({ localDate: v.date, type: "Refund", cents: -v.refund, clientName: `Client ${i + 1}`, serviceName: v.service, method: v.method, reference: null });
@@ -178,6 +188,8 @@ function expenses(list: readonly SyntheticVisit[], multi: boolean): PracticeExpe
   out.push(e("2026-07-08", "machine_maintenance", "Dectro International", mm, mmTax));
   const [ph, phTax] = hst(9000);
   out.push(e("2026-05-04", "utilities", "Rogers", ph, phTax, { businessUsePercent: 60, notes: "Phone, part personal" }));
+  out.push(e("2026-10-14", "probes", "Ballet Needles (US)", 30142, 0, { originalCurrency: "USD", originalAmountCents: 21570, description: "Probes bought in US dollars; amount is what the bank charged" }));
+  out.push(e("2026-11-03", "supplies", "Medline Canada", -4520, -520, { description: "Refund for returned gloves" }));
   return out;
 }
 
@@ -208,11 +220,12 @@ function recurring(multi: boolean): RecurringExpense[] {
 export function syntheticStudio(opts: { multi: boolean; taxKnown: boolean }): { data: PracticeFinanceData; visits: SyntheticVisit[] } {
   seq = opts.multi ? 5000 : 0;
   const v = visits(opts.multi);
-  const revenue = revenueFrom(v, opts.taxKnown);
+  const appointments = activityFrom(v);
+  const revenue = revenueFrom(v, opts.taxKnown, appointments);
   return {
     visits: v,
     data: {
-      studio: { name: opts.multi ? "Maple Street Electrolysis (2 practitioners)" : "Maple Street Electrolysis", currency: "CAD", country: "CA", timezone: "America/Toronto", taxLabel: "HST", practitionerCount: opts.multi ? 2 : 1 },
+      studio: { name: opts.multi ? "Maple Street Electrolysis (2 practitioners)" : "Maple Street Electrolysis", currency: "CAD", country: "CA", timezone: "America/Toronto", taxLabel: "HST", taxRegistered: true, practitionerCount: opts.multi ? 2 : 1 },
       todayLocal: TODAY,
       expenses: expenses(v, opts.multi),
       recurring: recurring(opts.multi),
@@ -222,8 +235,8 @@ export function syntheticStudio(opts: { multi: boolean; taxKnown: boolean }): { 
       outstandingHref: null,
       categories: DEFAULT_EXPENSE_CATEGORIES,
       income: income(),
-      budgets: { monthly: [{ categoryKey: "probes", cents: 30000 }, { categoryKey: "utilities", cents: 14000 }, { categoryKey: "software", cents: 6000 }, { categoryKey: "supplies", cents: 15000 }, { categoryKey: "marketing", cents: 20000 }], revenueTargetMonthlyCents: opts.multi ? 1600000 : 1100000 },
-      activity: { status: "available", appointments: activityFrom(v) },
+      budgets: { monthly: [{ categoryKey: "probes", cents: 30000 }, { categoryKey: "utilities", cents: 14000 }, { categoryKey: "software", cents: 6000 }, { categoryKey: "supplies", cents: 15000 }, { categoryKey: "marketing", cents: 20000 }], revenueTargetMonthlyCents: opts.multi ? 1600000 : 1100000, currency: "CAD" },
+      activity: { status: "available", appointments },
       honeRevenueFrom: HONE_FROM,
       inbox: [{ id: "inbox-0001-0000-4000-8000-000000000000", uploadedAt: "2026-12-16T18:20:00Z", contentType: "image/jpeg", byteSize: 182_000 }, { id: "inbox-0002-0000-4000-8000-000000000000", uploadedAt: "2026-12-17T21:05:00Z", contentType: "application/pdf", byteSize: 64_000 }],
       importBatches: [{ id: IMPORT_ID, createdAt: "2026-12-10T20:00:00Z", source: "Notion: Willow Bookkeeping (synthetic sample).csv", expenseCount: 0, incomeCount: 2, reversedAt: null }],
