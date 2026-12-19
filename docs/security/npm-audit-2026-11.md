@@ -234,3 +234,17 @@ Still listed after this change, all build-only:
 - `postcss` 8.4.31 nested under `next`: four advisories, two high (R18, R19).
   - `next` 15.5.31, the latest 15.5 release, still pins 8.4.31.
   - `next` 16.3.0 and later pin 8.5.23, which clears all four. That is the Next 16 major upgrade.
+
+### 2026-12-19 · Combined candidate for #2369
+
+The earlier audit results describe the lockfile before integrating #2142.
+The combined lock keeps Vite 8.3.8 and Semver 7.8.6 / 6.3.2.
+Next 15.5.29 pins PostCSS 8.4.31, so the Next-only override resolves to the
+existing PostCSS 8.5.32. The two Sentry bundler packages request Glob 13.
+Their overrides select Glob 14.0.8, whose own Minimatch range starts at
+11.0.8. Both paths resolve to 11.0.11 without a Minimatch override.
+ESLint retains Minimatch 3.1.5 and typescript-estree retains 11.0.10.
+
+Recheck these three overrides when upgrading Next or the Sentry plugins.
+Remove each once the upstream range admits the fixed versions. Verify with
+a clean install, npm audit, the CSS tests, and a Next production build.
