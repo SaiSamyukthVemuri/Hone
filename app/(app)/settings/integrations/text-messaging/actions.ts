@@ -96,7 +96,7 @@ export async function searchSenderNumbersAction(_prev: PickerActionState, form: 
   if (!out.ok) return { ok: false, message: pickerMessage(out) };
   return {
     ok: true,
-    message: out.candidates.length ? null : "No numbers are available for that area code. Try another.",
+    message: out.candidates.length ? null : text(form, "country") === "US" ? "No toll-free numbers are available right now." : "No numbers are available for that area code. Try another.",
     candidates: out.candidates.map((c) => ({ phoneNumber: c.phoneNumber, formatted: c.formatted, locality: c.locality, region: c.region })),
     country: text(form, "country").trim().toUpperCase(),
     areaCode: text(form, "areaCode").trim() || null,
@@ -106,7 +106,16 @@ export async function searchSenderNumbersAction(_prev: PickerActionState, form: 
 export async function selectSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
   const ctx = await context();
   if (!("actor" in ctx)) return ctx;
-  const out = await pickerSelect(ctx, {
+  const out = await pickerSelect({ ...ctx, recoverLocal: async () => {
+    const { studioId, userId } = ctx.actor;
+    const read = await readOwnStudioSmsSender(await createClient(), studioId);
+    if (!read.ok || !read.sender) return null;
+    const recovery = await readOwnSenderRecovery(ctx.admin, read, studioId, userId);
+    const attempt = recovery?.attempt;
+    return attempt?.method === "claimed" && attempt.country === "US"
+      ? { senderId: read.sender.id, phoneNumber: attempt.phoneNumber, areaCode: attempt.areaCode }
+      : null;
+  } }, {
     country: text(form, "country"),
     areaCode: text(form, "areaCode").trim() || null,
     phoneNumber: text(form, "phoneNumber"),
