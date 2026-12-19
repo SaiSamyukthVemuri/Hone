@@ -15,16 +15,16 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REFUSED = { ok: false as const, message: "Only the studio owner can change the books." };
 
-async function owner() {
-  const who = await getCurrentPractitionerWithStudio();
-  if (who.practitioner.role !== "owner") return null;
+async function studioBooks(who: Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>) {
   const j = await getStudioPaymentJurisdiction(who.studio.id);
   if (!j.ok) return null;
   return { ...who, currency: j.jurisdiction.currency.toUpperCase(), today: localDateString(new Date(), who.studio.timezone) };
 }
 
 export async function saveExpenseAction(input: { id?: string; clientRequestId: string; form: ExpenseFormInput }): Promise<SaveExpenseResult> {
-  const who = await owner();
+  const signedIn = await getCurrentPractitionerWithStudio();
+  if (signedIn.practitioner.role !== "owner") return REFUSED;
+  const who = await studioBooks(signedIn);
   if (!who) return REFUSED;
   if (!UUID.test(input.clientRequestId) || (input.id !== undefined && !UUID.test(input.id))) return { ok: false, message: "That request wasn't valid. Refresh and try again." };
   const v = validateExpense(input.form, who.currency, who.today);
@@ -37,7 +37,9 @@ export async function saveExpenseAction(input: { id?: string; clientRequestId: s
 }
 
 export async function voidExpenseAction(id: string): Promise<{ ok: boolean }> {
-  const who = await owner();
+  const signedIn = await getCurrentPractitionerWithStudio();
+  if (signedIn.practitioner.role !== "owner") return { ok: false };
+  const who = await studioBooks(signedIn);
   if (!who || !UUID.test(id)) return { ok: false };
   const ok = await voidExpense(await createClient(), who, id);
   if (ok) revalidatePath("/financials/books");
@@ -45,7 +47,9 @@ export async function voidExpenseAction(id: string): Promise<{ ok: boolean }> {
 }
 
 export async function importExpensesAction(forms: ExpenseFormInput[]): Promise<{ ok: true; created: PracticeExpense[] } | { ok: false; message: string }> {
-  const who = await owner();
+  const signedIn = await getCurrentPractitionerWithStudio();
+  if (signedIn.practitioner.role !== "owner") return REFUSED;
+  const who = await studioBooks(signedIn);
   if (!who) return REFUSED;
   if (!Array.isArray(forms) || forms.length === 0 || forms.length > 2000) return { ok: false, message: "Import between 1 and 2,000 rows at a time." };
   const drafts = [];
@@ -66,7 +70,9 @@ export async function importExpensesAction(forms: ExpenseFormInput[]): Promise<{
 }
 
 export async function saveRecurringAction(input: SaveRecurringInput): Promise<{ ok: true; recurring: RecurringExpense; created: PracticeExpense[] } | { ok: false; message: string }> {
-  const who = await owner();
+  const signedIn = await getCurrentPractitionerWithStudio();
+  if (signedIn.practitioner.role !== "owner") return REFUSED;
+  const who = await studioBooks(signedIn);
   if (!who) return REFUSED;
   if (!recurringFrequencyValid(input.frequency)) return { ok: false, message: "Choose how often it repeats." };
   const v = validateExpense(input.form, who.currency, who.today);
@@ -91,7 +97,9 @@ export async function saveRecurringAction(input: SaveRecurringInput): Promise<{ 
 }
 
 export async function uploadReceiptAction(fd: FormData): Promise<Exclude<UploadReceiptResult, { previewUrl: unknown }> | (Omit<Extract<UploadReceiptResult, { ok: true }>, "previewUrl">)> {
-  const who = await owner();
+  const signedIn = await getCurrentPractitionerWithStudio();
+  if (signedIn.practitioner.role !== "owner") return REFUSED;
+  const who = await studioBooks(signedIn);
   if (!who) return REFUSED;
   const file = fd.get("file");
   if (!(file instanceof File)) return { ok: false, message: "Choose a photo or PDF." };

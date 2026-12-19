@@ -258,6 +258,16 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/financials/analytics/sources/export.csv/route.ts": {
     GET: "owner(self)",
   },
+  "app/(app)/financials/books/actions.ts": {
+    importExpensesAction: "owner(self)",
+    saveExpenseAction: "owner(self)",
+    saveRecurringAction: "owner(self)",
+    uploadReceiptAction: "owner(self)",
+    voidExpenseAction: "owner(self)",
+  },
+  "app/(app)/financials/books/export.zip/route.ts": {
+    GET: "owner(self)",
+  },
   "app/(app)/financials/statement/export.csv/route.ts": {
     GET: "owner(self)",
   },

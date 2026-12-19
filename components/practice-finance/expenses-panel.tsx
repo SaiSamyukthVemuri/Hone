@@ -80,7 +80,7 @@ export function ExpensesPanel({
   async function startImport(file: File) {
     const text = await file.text();
     let records: Array<Record<string, string>>;
-    try { records = parseCsv(text); } catch (e) { setMessage(e instanceof Error ? e.message : "That file couldn't be read."); return; }
+    try { records = parseCsv(text); } catch { setMessage("That file couldn't be read. Use a CSV under 10 MB."); return; }
     if (records.length === 0) { setMessage("That file is empty."); return; }
     const pick = (r: Record<string, string>, names: string[]) => {
       const key = Object.keys(r).find((k) => names.includes(k.trim().toLowerCase()));

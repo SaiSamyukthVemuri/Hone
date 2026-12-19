@@ -1,0 +1,50 @@
+import { StrictMode, useMemo, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+
+import { PracticeFinanceApp } from "@/components/practice-finance/practice-finance-app";
+import type { PracticeExpense } from "@/lib/practice-finance/expense";
+
+import { memoryApi } from "./memory-api";
+import { syntheticStudio } from "./synthetic";
+import "./preview.css";
+
+const WIDTHS = { Desktop: "100%", iPad: "820px", Phone: "390px" } as const;
+
+function Toggle<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly T[]; onChange: (v: T) => void }) {
+  return (
+    <div role="group" aria-label={label} className="flex items-center gap-1">
+      <span className="mr-1 text-xs text-fg-muted">{label}</span>
+      {options.map((o) => (
+        <button key={o} type="button" aria-pressed={value === o} onClick={() => onChange(o)} className={`rounded-md border px-3 py-1.5 text-xs ${value === o ? "border-accent bg-accent text-on-accent" : "border-line-strong bg-surface text-fg"}`}>{o}</button>
+      ))}
+    </div>
+  );
+}
+
+function Preview() {
+  const [studio, setStudio] = useState<"Solo" | "Two practitioners">("Solo");
+  const [tax, setTax] = useState<"Not separated yet" | "Separated">("Not separated yet");
+  const [width, setWidth] = useState<keyof typeof WIDTHS>("Desktop");
+  const [log, setLog] = useState<string[]>([]);
+  const expensesRef = useRef<readonly PracticeExpense[]>([]);
+  const { data, visits } = useMemo(() => syntheticStudio({ multi: studio !== "Solo", taxKnown: tax === "Separated" }), [studio, tax]);
+  expensesRef.current = data.expenses;
+  const api = useMemo(() => memoryApi(data, visits, () => expensesRef.current, (s) => setLog((l) => [s, ...l].slice(0, 4))), [data, visits]);
+  return (
+    <div className="min-h-screen bg-surface-sunken">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-4 border-b border-line bg-surface px-4 py-2">
+        <strong className="text-sm">Hone Books preview</strong>
+        <span className="rounded-full bg-warning-surface px-2 py-0.5 text-xs text-warning-fg">Synthetic data · nothing is saved or sent</span>
+        <Toggle label="Studio" value={studio} options={["Solo", "Two practitioners"] as const} onChange={setStudio} />
+        <Toggle label="Screen" value={width} options={["Desktop", "iPad", "Phone"] as const} onChange={setWidth} />
+        <Toggle label="HST" value={tax} options={["Not separated yet", "Separated"] as const} onChange={setTax} />
+      </div>
+      {log.length > 0 ? <div aria-live="polite" className="px-4 pt-2 text-xs text-fg-muted">{log[0]}</div> : null}
+      <div className="mx-auto my-4 rounded-xl border border-line bg-surface p-4 shadow-sm sm:p-6" style={{ maxWidth: WIDTHS[width] }}>
+        <PracticeFinanceApp key={`${studio}-${tax}`} data={data} api={api} />
+      </div>
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<StrictMode><Preview /></StrictMode>);
