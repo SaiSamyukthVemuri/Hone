@@ -14,6 +14,7 @@ import { RECURRING_FREQUENCIES } from "@/lib/practice-finance/recurring";
 import type { PracticeFinanceApi } from "./api";
 import { Notice } from "./bits";
 import { CameraCaptureButton } from "./vendor/camera-capture";
+import { DecimalInput } from "./vendor/decimal-input";
 
 export function blankForm(todayLocal: string): ExpenseFormInput {
   return { incurredOn: todayLocal, vendor: "", categoryKey: "disposables", total: "", tax: "", taxRecoverable: true, businessUsePercent: "100", paymentMethod: "card", notes: "", receiptId: null, receiptSha256: null };
@@ -151,11 +152,11 @@ export function ExpenseForm({
           </select>
         </FieldLabel>
         <FieldLabel label={`Total paid (${currency})`} required>
-          <input inputMode="decimal" value={form.total} onChange={(e) => set("total", e.target.value)} placeholder="0.00" className={fieldControlClass({ className: mark("total") })} aria-invalid={!!errors.total} />
+          <DecimalInput value={form.total} onValueChange={(_n, text) => set("total", text)} placeholder="0.00" className={fieldControlClass({ className: mark("total") })} aria-invalid={!!errors.total} />
           {err("total")}
         </FieldLabel>
         <FieldLabel label={`${taxLabel} on the receipt`} hint="Part of the total. Leave blank if none.">
-          <input inputMode="decimal" value={form.tax} onChange={(e) => set("tax", e.target.value)} placeholder="0.00" className={fieldControlClass({ className: mark("tax") })} aria-invalid={!!errors.tax} />
+          <DecimalInput value={form.tax} onValueChange={(_n, text) => set("tax", text)} placeholder="0.00" className={fieldControlClass({ className: mark("tax") })} aria-invalid={!!errors.tax} />
           {err("tax")}
         </FieldLabel>
       </div>

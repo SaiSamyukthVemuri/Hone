@@ -83,7 +83,8 @@ describe("Books, mounted with the synthetic Toronto studio", () => {
     mount();
     await click(button("Expenses"));
     await click(button("Add expense"));
-    setValue(labelled("Total paid"), "12.345");
+    setValue(labelled("Total paid"), "abc");
+    expect(labelled("Total paid").value).toBe("");
     await act(async () => { (host!.querySelector('form[aria-label="Add expense"]') as HTMLFormElement).requestSubmit(); });
     expect(text()).toContain("Enter the total you paid");
   });
