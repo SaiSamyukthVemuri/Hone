@@ -78,13 +78,27 @@ test.describe("US studio owner sets up texting with Hone's toll-free number (fak
     await picker.getByRole("button", { name: "Find numbers" }).click();
     const candidates = picker.locator("[data-picker-candidate] input[type=radio]");
     await expect(candidates.first()).toBeVisible();
-    for (const value of await candidates.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))) {
-      expect(value, "a US search offers toll-free numbers only").toMatch(TOLL_FREE);
-    }
     const used = new Set(
       (await sql<{ n: string }>(`select claimed_phone_number as n from public.studio_sms_senders where claimed_phone_number is not null`)).map((r) => r.n),
     );
-    const chosen = (await candidates.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).find((n) => !used.has(n));
+    const pages = new Set<string>();
+    const numbers = () => candidates.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+    let chosen: string | undefined;
+    while (!chosen) {
+      const values = await numbers();
+      expect(values.length).toBeGreaterThan(0);
+      for (const value of values) expect(value, "US inventory must be toll-free").toMatch(TOLL_FREE);
+      const key = values.join(",");
+      expect(pages.has(key), "inventory pagination must advance").toBe(false);
+      pages.add(key);
+      chosen = values.find((value) => !used.has(value));
+      if (chosen) break;
+      const more = picker.getByRole("button", { name: "Show more numbers" });
+      await expect(more, "all available test numbers have been claimed").toBeVisible();
+      await more.click();
+      await expect.poll(async () => (await numbers()).join(",")).not.toBe(key);
+      await expect(candidates.first()).toBeVisible();
+    }
     expect(chosen, "a rerun on the same stack picks a number no earlier run held").toBeTruthy();
     await picker.locator(`[data-picker-candidate] input[value="${chosen}"]`).check();
     await picker.getByRole("button", { name: "Review this number" }).click();
