@@ -184,6 +184,7 @@ export function SettingsShell({ sections, reachable = [], studioName, roleLabel,
             <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
               <PendingLink pendingLabel="Loading settings…" href="/settings" className="hover:underline">Settings</PendingLink>
               <span aria-hidden>/</span><span>{isOverview ? "Studio workspace" : section?.name ?? reachableHere?.label ?? "Settings"}</span>
+              {!isOverview && section && current && current.label !== section.name && <><span aria-hidden>/</span><span>{current.label}</span></>}
             </nav>
             <div className="flex flex-wrap gap-2">
               <button type="button" aria-label="Settings menu" aria-haspopup="dialog" aria-controls={dialogId} aria-expanded={open && panel === "menu"} onClick={() => openPanel("menu")} className={cx(shellControl, "rounded-md border border-line-strong px-3 text-sm min-[911px]:hidden")}>Settings menu</button>

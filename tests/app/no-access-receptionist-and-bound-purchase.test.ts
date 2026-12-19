@@ -95,7 +95,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-describe("with self-serve checkout on, a receptionist never sees the paid-signup form", () => {
+describe("with self-serve checkout on, an active receptionist never sees the paid-signup form", () => {
   it("an active receptionist with the desk on: no form, and the way into the desk", async () => {
     S.rows = [row(true)];
     const html = await render({ plan: "solo" });
@@ -111,13 +111,15 @@ describe("with self-serve checkout on, a receptionist never sees the paid-signup
     expect(html).toContain("front desk account");
   });
 
-  it("a receptionist whose row has ended: no form", async () => {
+  it("a former receptionist can buy their own studio without regaining front-desk access", async () => {
     S.rows = [row(false)];
-    expect(await render()).not.toMatch(PURCHASE);
+    const html = await render({ plan: "solo" });
+    expect(html).toMatch(PURCHASE);
+    expect(html).not.toContain('href="/desk"');
   });
 
   // Sam, 7 Dec (AUD1878-06): a pending invitation does not block a purchase; buying cancels it (0437). Any owner can
-  // invite any address, so an invitation alone is not proof the person is a receptionist. A receptionist ROW still is.
+  // invite any address, so an invitation alone is not proof of an active receptionist membership.
   it("a pending receptionist invitation: the form, with a note that buying cancels the invitation", async () => {
     S.invitation = { status: "ok", role: "receptionist", studio_name: "Twin Studio" };
     const html = await render({ plan: "solo" });
@@ -278,5 +280,40 @@ describe("a purchase refused because the account may not buy a new studio (reaso
     const html = await render({ plan: "solo", reason: "another-ineligible" });
     expect(html).toContain('<p role="alert">This account can’t start a new studio. Email hello@hone.care.</p>');
     expect(html).not.toContain('href="/accept-invitation"');
+  });
+});
+
+// Controlled live acceptance: with public signup off, the signed-in user's own email decides. A listed buyer gets the
+// purchase form with the mandatory Canada/United States choice; anyone else gets today's invite-only page, byte for byte.
+describe("with public signup off and a buyer list", () => {
+  const offToday = async () => {
+    vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false");
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "");
+    return render({ plan: "solo" });
+  };
+
+  it("a listed buyer (any case) gets the purchase form with the country choice", async () => {
+    vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false");
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "Owner-1@Example.test");
+    const html = await render({ plan: "solo" });
+    expect(html).toMatch(PURCHASE);
+    expect(html).toContain('name="country" value="CA"');
+    expect(html).toContain('name="country" value="US"');
+  });
+
+  it.each([
+    ["an unlisted buyer", "someone-else@example.test"],
+    ["a malformed list", "owner-1@example.test,*"],
+  ])("%s sees today's invite-only page unchanged", async (_label, list) => {
+    const today = await offToday();
+    expect(today).toContain("Hone is currently invite-only");
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", list);
+    expect(await render({ plan: "solo" })).toBe(today);
+  });
+
+  it("with only the billing runtime flag on, a buyer sees today's invite-only page unchanged", async () => {
+    const today = await offToday();
+    vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+    expect(await render({ plan: "solo" })).toBe(today);
   });
 });

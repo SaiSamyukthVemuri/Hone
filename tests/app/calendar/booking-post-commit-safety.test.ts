@@ -21,7 +21,8 @@ const booking = vi.hoisted(() => ({
   emptySlots: false,
   onSlotsRead: null as null | (() => void),
   rpcResult: "created",
-  rpcError: null as null | { code: string },
+  rpcError: null as null | { code: string; message?: string },
+  role: "owner",
   clientEmail: vi.fn(async () => ({ ok: true })),
   practitionerEmail: vi.fn(async () => ({ ok: true })),
   rpc: vi.fn(async () => ({ data: [{ result: booking.rpcResult, appointment_id: "appointment" }], error: booking.rpcError })),
@@ -29,7 +30,7 @@ const booking = vi.hoisted(() => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({
-  practitioner: { id: "A", role: "owner", active: true, display_name: "Owner A", email: "a@example.test" },
+  practitioner: { id: "A", role: booking.role, active: true, display_name: "Owner A", email: "a@example.test" },
   studio: { studio_managed_appointments: booking.managed, id: "studio", timezone: "America/Toronto", practitioner_capacity_enabled: booking.capacityEnabled,
     default_appointment_duration_minutes: 60, buffer_minutes: 0, send_confirmation_emails: true },
 }) }));
@@ -79,7 +80,7 @@ beforeEach(() => {
   booking.onSlotsRead = null;
   booking.capacityEnabled = true;
   booking.slotError = null; booking.emptySlots = false; booking.rpcResult = "created"; booking.rpcError = null;
-  vi.clearAllMocks(); booking.assignedId = "B"; booking.lookupError = false;
+  vi.clearAllMocks(); booking.assignedId = "B"; booking.lookupError = false; booking.role = "owner";
   booking.assigned = { id: "B", studio_id: "studio", active: true, display_name: "Assigned B", email: "b@example.test" };
 });
 
@@ -136,6 +137,29 @@ describe("booking action — post-commit + safe-error hardening (Item 8)", () =>
 
 });
 
+// A booking refused by the billing pause returns its message as text. The owner is told why and where to fix it; staff get
+// the neutral wording. The role comes from the server's practitioner, never from the form.
+describe("a booking refused while the studio is paused", () => {
+  const OWNER_UNPAID = "New bookings and chart entries are paused until your Hone subscription is paid. Open Settings, Subscription to pay.";
+  const OWNER_CANCELED = "New bookings and chart entries are paused because your Hone subscription was canceled. Open Settings, Subscription to restart it.";
+  const STAFF = "Hone can't add new records right now. Please ask the studio owner.";
+  it.each([
+    ["owner", "subscription_payment_required", OWNER_UNPAID],
+    ["owner", "ERROR: subscription_payment_required (P0001)", OWNER_UNPAID],
+    ["owner", "subscription_canceled", OWNER_CANCELED],
+    ["practitioner", "subscription_payment_required", STAFF],
+    ["practitioner", "subscription_canceled", STAFF],
+  ])("the %s refused with %s gets the pause message, never a generic error", async (role, message, text) => {
+    booking.role = role;
+    booking.rpcError = { code: "P0001", message };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await bookFor("A")).toEqual({ ok: false, error: text });
+      expect(JSON.stringify(log.mock.calls)).not.toContain(message);
+    } finally { log.mockRestore(); }
+  });
+});
+
 describe("SCH-002 internal submit advisory availability failures", () => {
   it.each(["blockouts", "reservations", "window", "defaults"])("refuses a failed %s preflight even when the ON pre-read command would accept", async (stage) => {
     booking.slotError = new Error(`availability_read_failed:${stage}:PRIVATE_SENTINEL`);
@@ -156,6 +180,20 @@ describe("SCH-002 internal submit advisory availability failures", () => {
     booking.rpcError = { code };
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try { expect(await bookFor()).toMatchObject({ ok: false }); expect(booking.rpc).toHaveBeenCalledTimes(1); expect(booking.clientEmail).not.toHaveBeenCalled(); }
+    finally { log.mockRestore(); }
+  });
+  it("tells the user a 23P01 refusal overlaps another appointment or a block", async () => {
+    booking.rpcError = { code: "23P01" };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await bookFor()).toEqual({ ok: false, code: "slot_taken", error: "This time overlaps another appointment or a block. Choose a different time." });
+      expect(JSON.stringify(log.mock.calls)).toContain("booking_slot_collision");
+    } finally { log.mockRestore(); }
+  });
+  it("keeps the generic copy for a command error that is not 23P01", async () => {
+    booking.rpcError = { code: "23514" };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try { expect(await bookFor()).toEqual({ ok: false, error: "Could not create the appointment. Please try again." }); }
     finally { log.mockRestore(); }
   });
   it("refuses successfully read empty slots without calling the command", async () => {

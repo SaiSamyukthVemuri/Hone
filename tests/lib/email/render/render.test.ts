@@ -14,7 +14,12 @@ function render(content: TemplateContent, data: EmailData, branding = {}) {
 }
 
 function visibleText(html: string): string {
-  return html.replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ");
+  let out = html;
+  for (let prev = ""; prev !== out; ) {
+    prev = out;
+    out = out.replace(/<style[\s\S]*?<\/style\s*>/gi, "").replace(/<[^>]*>/g, " ");
+  }
+  return out.replace(/[<>]/g, " ");
 }
 
 describe("renderEmail across every template, design and sample studio", () => {
@@ -37,7 +42,7 @@ describe("renderEmail across every template, design and sample studio", () => {
   }
 });
 
-describe("subject and inbox preview reveal nothing about the visit", () => {
+describe("subject and inbox preview reveal nothing about the visit, and the booking reference stays in the body only", () => {
   const client = "Zephyrine";
   for (const key of TEMPLATE_KEYS) {
     it(key, () => {
@@ -46,10 +51,12 @@ describe("subject and inbox preview reveal nothing about the visit", () => {
       const a = render(TEMPLATES[key].defaultContent(), data);
       const b = render(TEMPLATES[key].defaultContent(), { ...data, bookingReference: "HN-OTHER" });
       expect(a.subject).not.toMatch(/Zephyrine|Electrolysis|Upper Lip|\b\d{1,2}:\d{2}\b|\b(AM|PM)\b|day\b|December|2026/);
-      expect(a.subject).not.toBe(b.subject);
+      expect(a.subject).toBe(b.subject);
+      expect(b.subject).not.toContain("HN-OTHER");
       for (const preview of [simulatedPreview(a.html), plainTextPreview(a.text)]) {
         expect(previewLeaks(a.subject, preview).concat(/Zephyrine|Upper Lip/.test(preview) ? ["leak"] : [])).toEqual([]);
       }
+      if (key === "booking_confirmation" || key === "appointment_reminder") expect(b.text).toContain("Booking reference HN-OTHER");
     });
   }
 
@@ -201,5 +208,43 @@ describe("branding", () => {
         expect(contrastRatio(th.text, th.card)).toBeGreaterThanOrEqual(4.5);
       }
     }
+  });
+});
+
+describe("appointment moved and cancelled", () => {
+  const theme = () => resolveTheme({ studioName: "Northside Electrolysis" });
+  it("a moved appointment shows the new time in the hero and the old one crossed out", () => {
+    const s = sampleScenario("default", NOW);
+    const r = renderEmail({ content: TEMPLATES.appointment_rescheduled.defaultContent(), theme: theme(), data: s.data, now: NOW });
+    const before = s.data.change!.previousStartsAt!;
+    expect(r.html).toMatch(/<s>[^<]+<\/s>/);
+    expect(r.text).toContain("Previously: ");
+    expect(r.text).toContain(before.getUTCFullYear().toString());
+    expect(r.subject).toContain("has moved");
+  });
+  it("without a previous time the section is left out, not left blank", () => {
+    const s = sampleScenario("default", NOW);
+    const r = renderEmail({ content: TEMPLATES.appointment_rescheduled.defaultContent(), theme: theme(), data: { ...s.data, change: null }, now: NOW });
+    expect(r.html).not.toContain("<s>");
+    expect(r.html).not.toContain(">Previously<");
+  });
+  it.each([
+    ["client", "You cancelled this appointment."],
+    ["studio", "Northside Electrolysis cancelled this appointment."],
+    [null, "This appointment is cancelled."],
+  ] as const)("says who cancelled (%s)", (by, line) => {
+    const s = sampleScenario("default", NOW);
+    const data = { ...s.data, studio: { ...s.data.studio, name: "Northside Electrolysis" }, change: { previousStartsAt: null, cancelledBy: by } };
+    const r = renderEmail({ content: TEMPLATES.appointment_cancelled.defaultContent(), theme: theme(), data, now: NOW });
+    expect(r.text).toContain(line);
+  });
+  it("a cancelled email never offers to manage, reschedule or cancel, even when those links exist", () => {
+    const s = sampleScenario("default", NOW);
+    const data = { ...s.data, actions: { ...s.data.actions, manage: "https://example.com/m", reschedule: "https://example.com/r", cancel: "https://example.com/c" } };
+    const r = renderEmail({ content: TEMPLATES.appointment_cancelled.defaultContent(), theme: theme(), data, now: NOW });
+    expect(r.html).not.toContain("https://example.com/m");
+    expect(r.html).not.toContain("https://example.com/r");
+    expect(r.html).not.toContain("https://example.com/c");
+    expect(r.html).toContain("Book a new appointment");
   });
 });

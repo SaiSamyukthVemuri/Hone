@@ -688,7 +688,7 @@ describe("public reschedule — the success UI is truthful", () => {
 
   it("keeps the client-portal link as a SECONDARY exit", () => {
     const manage = FORM_CODE.indexOf("Manage new appointment");
-    const portal = FORM_CODE.indexOf("Back to client portal");
+    const portal = FORM_CODE.indexOf("View my appointments");
     expect(manage).toBeGreaterThan(-1);
     expect(portal).toBeGreaterThan(manage);
   });

@@ -1,7 +1,7 @@
-import { mkdtempSync, readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { readFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 import {
   createFakeResendTransport,
   fakeResendLedgerPath,
@@ -11,7 +11,7 @@ let dir: string;
 let file: string;
 const saved = { ...process.env };
 beforeEach(() => {
-  dir = mkdtempSync(path.join(os.tmpdir(), "hone-resend-ledger-test-"));
+  dir = makeTmpDir("hone-resend-ledger-test-");
   file = path.join(dir, "ledger.jsonl");
 });
 afterEach(() => {
@@ -45,6 +45,7 @@ describe("fakeResendLedgerPath gate", () => {
     expect(fakeResendLedgerPath(env({ ...base, HONE_E2E_FAKE_RESEND_LEDGER: path.join(dir, "ledger.txt") }))).toBeNull();
     expect(fakeResendLedgerPath(env({ ...base, HONE_E2E_FAKE_RESEND_LEDGER: `${dir}/../../etc/x.jsonl` }))).toBeNull();
     expect(fakeResendLedgerPath(env({ ...base, HONE_E2E_FAKE_RESEND_LEDGER: "relative/ledger.jsonl" }))).toBeNull();
+    expect(fakeResendLedgerPath(env({ ...base, HONE_E2E_FAKE_RESEND_LEDGER: `${dir}/nested/../ledger.jsonl` }))).toBeNull();
   });
 });
 describe("the fake transport records who was emailed", () => {

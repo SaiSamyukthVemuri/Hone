@@ -27,6 +27,7 @@ export const PINNED_CALLERS: Record<string, string[]> = {
     "lib/billing/quick-checkout.ts",
   ],
   getAppointmentPaymentStates: [
+    "app/(app)/appointment-settlement-actions.ts",
     "app/(app)/calendar/[id]/page.tsx",
     "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", // chart Checkout buttons: shown only for an owner on a completed visit that still owes; decides nothing
     "app/(app)/dashboard/page.tsx",

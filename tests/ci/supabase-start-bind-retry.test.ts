@@ -1,15 +1,15 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const ROOT = path.resolve(__dirname, "../..");
 const SCRIPT = path.join(ROOT, "scripts/ci/supabase-start-bind-retry.sh");
 const BIND_ERROR =
   'failed to start docker container "supabase_inbucket_x": Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint supabase_inbucket_x (abc): failed to bind host port for 0.0.0.0:54324:172.18.0.5:8025/tcp: address already in use';
 type Attempt = { out: string; rc: number };
 function run(attempts: Attempt[], args = ["supabase", "start", "-x", "studio"]) {
-  const dir = mkdtempSync(path.join(tmpdir(), "bind-retry-"));
+  const dir = makeTmpDir("bind-retry-");
   const calls = path.join(dir, "calls");
   writeFileSync(calls, "");
   attempts.forEach((a, i) => {
@@ -94,7 +94,7 @@ describe("supabase start bind-collision retry", () => {
 });
 describe("--after-failed-start: the retry decision from a prior start's log", () => {
   function prior(text: string) {
-    const f = path.join(mkdtempSync(path.join(tmpdir(), "bind-prior-")), "start.log");
+    const f = path.join(makeTmpDir("bind-prior-"), "start.log");
     writeFileSync(f, text);
     return f;
   }

@@ -4,13 +4,13 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 // @ts-expect-error plain .mjs utility without type declarations
 import * as order from "../../scripts/deploy-before-apply.mjs";
-import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync, mkdirSync } from "node:fs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const { checkDeployFields, declaresApplyFirst, declaresAppIndependent, ORDER_RULE_CUTOFF } = order;
 const ROOT = path.resolve(__dirname, "../..");
 const RECORD_ONLY = /^docs\/production\//;
 const MIGRATION = /^supabase\/migrations\//;
-const KEYS = new Set(["pr", "runtime", "migrations", "release_receipt", "deploy_before_apply", "deploy_before_apply_reason", "deploy_first_compatible_proofs"]);
+const KEYS = new Set(["pr", "runtime", "migrations", "release_receipt", "deploy_before_apply", "deploy_before_apply_reason", "deploy_first_compatible_proofs", "deploy_first_rollback_order"]);
 export type Verdict = { ok: true } | { ok: false; reason: string };
 type MigrationText = (p: string) => string | null;
 export function isRecordOnly(changed: string[]): boolean {
@@ -187,7 +187,7 @@ describe("G1: PR-time pending-release receipt", () => {
       });
     });
     it("records pre-flight wiring: a new header-less 0448 in a real git diff is refused", () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const dir = makeTmpDir("preflight-");
       const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
       g("init", "-q"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
       const base = g("rev-parse", "HEAD").trim();
@@ -201,7 +201,7 @@ describe("G1: PR-time pending-release receipt", () => {
       expect(v.ok === false && v.reason).toMatch(/0448_late_slot\.sql has no ORDER header/);
     });
     it("records pre-flight wiring: a header-less migration above the cutoff in a real git diff is refused", () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const dir = makeTmpDir("preflight-");
       const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
       g("init", "-q"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
       const base = g("rev-parse", "HEAD").trim();
@@ -254,10 +254,10 @@ describe("G1: PR-time pending-release receipt", () => {
     ])("header: %s -> %s", (_n, sql, want) => {
       expect(declaresApplyFirst(sql)).toBe(want);
     });
-    it("the header rule matches exactly 0213, 0386, 0404, 0437, 0444, 0445 and 0454 among the repository's migrations", () => {
+    it("the header rule matches exactly 0213, 0386, 0404, 0437, 0444, 0445, 0449 and 0454 among the repository's migrations", () => {
       const dir = path.join(ROOT, "supabase/migrations");
       const hits = readdirSync(dir).filter((f) => f.endsWith(".sql") && declaresApplyFirst(readFileSync(path.join(dir, f), "utf8"))).map((f) => f.slice(0, 4));
-      expect(hits.filter((v) => v <= "0454")).toEqual(["0213", "0386", "0404", "0437", "0444", "0445", "0454"]);
+      expect(hits.filter((v) => v <= "0454")).toEqual(["0213", "0386", "0404", "0437", "0444", "0445", "0449", "0454"]);
     });
     it("every receipt in this checkout that declares deploy_before_apply agrees with its migration headers", () => {
       const dir = path.join(ROOT, "docs/production/pending-releases");
@@ -269,6 +269,41 @@ describe("G1: PR-time pending-release receipt", () => {
         const v = checkPrReceipt(o.pr, o.migrations, t, files, () => false, { fileAt: files });
         expect(v.ok ? "ok" : v.reason, f).toBe("ok");
       }
+    });
+  });
+  describe("deploy-first: records pre-flight", () => {
+    const HEADER = "-- ORDER: deploy-first (deploy the application, then apply; the old application on this schema is NOT supported, so an application rollback after the apply runs this migration's rollback first)";
+    const M509 = "supabase/migrations/0509_one_open_intake.sql";
+    const SQL = `${HEADER}\n-- One open intake per client.\nbegin;\ncreate unique index one_open on public.client_intake_forms (client_id);\ncommit;\n`;
+    const ORDER_LINE = "Roll back 0509 with its down file before any application rollback.";
+    const df = (over: Record<string, unknown> = {}) =>
+      good({ migrations: [M509], deploy_before_apply: "deploy_first", deploy_before_apply_reason: "The new app reuses the open intake on 23505; the old app does not.", deploy_first_rollback_order: ORDER_LINE, ...over });
+    const run = (receipt: string, base: string | null = null, sql = SQL) =>
+      checkPrReceipt(7, [M509, "lib/intake/open-intake.ts"], receipt, (p) => (p === M509 ? sql : null), () => base === null, { baseText: () => base });
+    const reason = (v: Verdict) => (v.ok ? "ok" : v.reason);
+
+    it("the header is pinned and reads as deploy-first, never apply-first or app-independent", () => {
+      expect(order.DEPLOY_THEN_APPLY_HEADER).toBe(HEADER);
+      expect(order.orderClass(SQL)).toBe("deploy_first");
+      expect([declaresApplyFirst(SQL), declaresAppIndependent(SQL)]).toEqual([false, false]);
+      expect(order.orderClass(`begin;\n${HEADER}\n`)).toBe(null);
+    });
+    it("passes with the receipt value and a rollback-order line naming the version", () => {
+      expect(reason(run(df()))).toBe("ok");
+    });
+    it("refuses without the rollback-order line, or with one that does not put the rollback before the app rollback or name the version", () => {
+      expect(reason(run(df({ deploy_first_rollback_order: undefined })))).toMatch(/deploy_first_rollback_order must say that 0509/);
+      expect(reason(run(df({ deploy_first_rollback_order: "Roll the application back, then 0509." })))).toMatch(/deploy_first_rollback_order must say/);
+      expect(reason(run(df({ deploy_first_rollback_order: "Roll back the migration before any application rollback." })))).toMatch(/must say that 0509/);
+    });
+    it("refuses the header under any other receipt value, and the value or the field without the header", () => {
+      expect(reason(run(df({ deploy_before_apply: "safe", deploy_first_rollback_order: undefined })))).toMatch(/is deploy-first, so deploy_before_apply must be "deploy_first"/);
+      expect(reason(run(df(), null, "-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)\nbegin;\ncommit;\n"))).toMatch(/must say so in its header/);
+      expect(reason(run(df({ deploy_before_apply: "safe" })))).toMatch(/deploy_first_rollback_order belongs only/);
+    });
+    it("only a new migration can be deploy-first", () => {
+      expect(reason(run(df(), "-- ORDER: apply this BEFORE the application change ships\nbegin;\ncommit;\n"))).toMatch(/keeps that order/);
+      expect(reason(run(df(), "begin;\ncommit;\n"))).toMatch(/only a NEW migration can be deploy-first/);
     });
   });
   describe("deploy-first-compatible: records pre-flight", () => {
@@ -447,7 +482,7 @@ describe("G1: PR-time pending-release receipt", () => {
       expect(named.filter((f) => !order.touchesSmsOrConsent(readFileSync(path.join(dir, f), "utf8")))).toEqual([]);
     });
     it("records pre-flight wiring: an apply-first migration on main re-headed deploy-first-compatible in a real git diff is refused", () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const dir = makeTmpDir("preflight-");
       const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
       const commit = (m: string) => { g("add", "-A"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", m); };
       g("init", "-q");
@@ -465,7 +500,7 @@ describe("G1: PR-time pending-release receipt", () => {
       expect(reason(v)).toMatch(/already exists.*keeps that order/);
     });
     it("records pre-flight wiring: an apply-first migration renamed and re-headed deploy-first-compatible in a real git diff is refused", () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const dir = makeTmpDir("preflight-");
       const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
       const commit = (m: string) => { g("add", "-A"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", m); };
       g("init", "-q");
@@ -486,7 +521,7 @@ describe("G1: PR-time pending-release receipt", () => {
       expect(reason(v)).toMatch(/0460_sms_send_window_v2\.sql already exists at the merge base as apply-first and keeps that order/);
     });
     it("records pre-flight wiring: a new deploy-first-compatible migration reads its proofs from the head tree", () => {
-      const dir = mkdtempSync(path.join(tmpdir(), "preflight-"));
+      const dir = makeTmpDir("preflight-");
       const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
       const commit = (m: string) => { g("add", "-A"); g("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", m); };
       g("init", "-q");

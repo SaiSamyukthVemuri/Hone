@@ -18,6 +18,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { createClient } from "@/lib/supabase/server";
 
 const SOURCES = ["settlement", "visit_external_payment"] as const;
+const SETTLEMENT_RECEIPT_METHODS = [...EXTERNALLY_COLLECTED_METHODS, "waived"] as const;
 const RECENT_LIMIT = 10;
 const MAX_ROWS = 10_000;
 const PAGE_SIZE = 500;
@@ -33,7 +34,7 @@ type PaymentRow = {
   id: string;
   studio_id: string;
   appointment_id: string;
-  appointment: { id: string; studio_id: string; client_id: string } | null;
+  appointment: { id: string; studio_id: string; client_id: string; service?: { name: string | null } | null } | null;
   method: string;
   amount_cents: number;
   currency: string;
@@ -79,9 +80,10 @@ function paymentQuery(
   const sourceColumns = isLegacy ? "superseded_at" : "confirmed_at, state, voided_at";
   const sourcesForDetails = isLegacy ? `${TAX_COLUMNS}, receipt_settings:studio_tax_settings!appointment_settlements_tax_settings_fk(id,studio_id,registration_number)`
     : `bill_id, bill:visit_bills!visit_external_payments_bill_id_fkey!inner(id, studio_id, appointment_id, supersedes_id, total_cents, currency, ${TAX_COLUMNS}, receipt_settings:studio_tax_settings!visit_bills_tax_settings_fk(id,studio_id,registration_number))`;
+  const service = options.details ? ", service:services!appointments_service_same_studio_fk(name)" : "";
   const columns = [
     "id, studio_id, appointment_id, method, amount_cents, currency, recorded_at",
-    `appointment:appointments!${appointmentFk}!inner(id, studio_id, client_id)`,
+    `appointment:appointments!${appointmentFk}!inner(id, studio_id, client_id${service})`,
     sourceColumns,
     ...(options.details ? [sourcesForDetails] : []),
   ].join(", ");
@@ -90,11 +92,11 @@ function paymentQuery(
     .select(columns, options.count ? { count: "exact" } : undefined)
     .eq("studio_id", scope.studioId)
     .eq("appointment.studio_id", scope.studioId)
-    .eq("appointment.client_id", scope.clientId)
-    .in("method", EXTERNALLY_COLLECTED_METHODS)
-    .gt("amount_cents", 0);
-  if (isLegacy) return query.is("superseded_at", null);
-  const confirmed = query.eq("state", "confirmed").is("voided_at", null).not("confirmed_at", "is", null);
+    .eq("appointment.client_id", scope.clientId);
+  // Constraint: a waiver records the amount forgiven, and a $0 waiver of a $0 service is a truthful record.
+  if (isLegacy) return query.in("method", SETTLEMENT_RECEIPT_METHODS).or("amount_cents.gt.0,method.eq.waived").is("superseded_at", null);
+  const confirmed = query.in("method", EXTERNALLY_COLLECTED_METHODS).gt("amount_cents", 0)
+    .eq("state", "confirmed").is("voided_at", null).not("confirmed_at", "is", null);
   return options.details ? confirmed.eq("bill.studio_id", scope.studioId) : confirmed;
 }
 
@@ -107,11 +109,12 @@ function validCents(value: number | null): value is number {
 }
 
 function toSummary(scope: Scope, source: RecordedPaymentSource, row: PaymentRow): RecordedPaymentSummary | null {
-  const method = EXTERNALLY_COLLECTED_METHODS.find((item) => item === row.method);
+  const methods = source === "settlement" ? SETTLEMENT_RECEIPT_METHODS : EXTERNALLY_COLLECTED_METHODS;
+  const method = methods.find((item) => item === row.method);
   if (!method || !isReceiptRouteId(row.id) || !isReceiptRouteId(row.appointment_id)
     || row.studio_id !== scope.studioId || row.appointment?.studio_id !== scope.studioId
     || row.appointment?.client_id !== scope.clientId || row.appointment?.id !== row.appointment_id
-    || !validCents(row.amount_cents) || row.amount_cents === 0 || !timestamp(row.recorded_at)
+    || !validCents(row.amount_cents) || (row.amount_cents === 0 && method !== "waived") || !timestamp(row.recorded_at)
     || (row.currency !== "cad" && row.currency !== "usd")) {
     return null;
   }
@@ -217,12 +220,14 @@ async function readRecordedPayment(supabase: SignedInClient, scope: Scope, { sou
   if (error) return readFailed(dbErrorCode(error));
   if (!data) return { ok: false, reason: "not_found" };
   const row = data as unknown as PaymentRow & TaxRow & { bill?: BillRow; bill_id?: string };
-  const summary = toSummary(scope, source, row);
-  if (!summary || summary.id !== id) return { ok: false, reason: "not_viewable" };
+  const found = toSummary(scope, source, row);
+  if (!found || found.id !== id) return { ok: false, reason: "not_viewable" };
+  const summary = { ...found, serviceName: row.appointment?.service?.name ?? null };
 
   if (source === "settlement") {
     const result = await readTax(supabase, scope.studioId, source, id, row, summary.amountCents);
     if (!result.ok) return result;
+    if (summary.method === "waived" && result.tax !== null) return { ok: false, reason: "not_viewable" };
     return { ok: true, payment: { ...summary, tax: result.tax, visitBill: null, refunds: [], refundedCents: 0, netCents: summary.amountCents } };
   }
 

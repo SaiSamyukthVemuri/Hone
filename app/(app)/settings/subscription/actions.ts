@@ -10,13 +10,13 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { hostedInvoiceUrl } from "@/lib/subscriptions/hosted-invoice-url";
 import { readOwnerBilling, readOwnerProviderIds } from "@/lib/subscriptions/owner-billing";
-import { isSelfServeCheckoutEnabled, parsePlanKey } from "@/lib/subscriptions/plans";
+import { billingRuntimeEnabled, parsePlanKey } from "@/lib/subscriptions/plans";
 import { matchesBillingMode } from "@/lib/subscriptions/billing-mode";
 
 const billingPath = "/settings/subscription";
 
 async function requireOwnerBilling(expectedStudio: string) {
-  if (!isSelfServeCheckoutEnabled(process.env)) redirect("/settings");
+  if (!billingRuntimeEnabled(process.env)) redirect("/settings");
   const { studio, practitioner } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner" || studio.id !== expectedStudio) redirect("/settings");
   const { billing, error } = await readOwnerBilling(studio.id);

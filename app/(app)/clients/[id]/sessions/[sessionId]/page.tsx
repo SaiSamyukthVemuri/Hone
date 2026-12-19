@@ -1,15 +1,17 @@
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
-import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartFinishCheckout, ChartPaymentDetails, ChartPaymentDue, ChartUnlinkedCheckout, type ChartComplete } from "./ChartWorkspace";
+import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartFinishCheckout, ChartPaymentDetails, ChartPaymentDue, ChartUnlinkedCheckout, FinishChartButton, VisitStateStrip, type ChartFinish } from "./ChartWorkspace";
+import { paymentDueSummary, visitStates } from "./visit-states";
 import { FocusActionRow } from "./FocusActionRow";
-import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import { chartCheckoutEntry, chartPaymentBadge } from "./chart-checkout-entry";
 import { getAppointmentPaymentStates } from "@/lib/billing/appointment-payment-state";
 import styles from "./workspace.module.css";
 import Link from "next/link";
+import { finishPostcareSettings, loadVisitAftercareView } from "@/lib/postcare/visit-aftercare";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { FromLastVisitBand } from "@/components/from-last-visit-band";
 import { notFound } from "next/navigation";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
+import { loadTodaysLinkableVisits } from "@/lib/sessions/link-chart-candidates";
 import {
   getClientById,
   sessionPerformerName,
@@ -33,8 +35,7 @@ import { visitMoneySummary } from "@/lib/billing/visit-money";
 import { getSessionPaymentEligibility } from "@/lib/billing/session-payment-eligibility";
 import { AftercareExplainedToggle } from "@/app/(app)/records/record-forms";
 import { markAftercareExplainedAction } from "@/app/(app)/records/actions";
-import { DoneChartingButton } from "./DoneChartingButton";
-import { todayInTz } from "@/lib/booking/tz";
+import { resolveTimeFormat, todayInTz } from "@/lib/booking/tz";
 import { getAuthoritativeSessionPaymentAmount } from "@/lib/billing/authoritative-session-payment";
 import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
 import {
@@ -117,6 +118,9 @@ import { SessionPhotos } from "./SessionPhotos";
 import { SessionPhotoUpload } from "./SessionPhotoUpload";
 import { signedSessionPhotos } from "./session-photos";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { chartEditedAfterCompletion } from "@/lib/sessions/chart-completion";
+import { completeSessionChartAction } from "./chart-completion-actions";
+import { ChartCompletionControl } from "./ChartCompletionControl";
 
 export default async function SessionDetailPage({
   params,
@@ -225,6 +229,7 @@ export default async function SessionDetailPage({
     lastTreatment,
     copyDescriptorResult,
     checkoutSaleTax,
+    chartEdited,
   ] = await Promise.all([
     timed("session-chart.photos", () =>
       signedSessionPhotos({ studioId: studio.id, clientId: id, sessionId: session.id }),
@@ -289,6 +294,9 @@ export default async function SessionDetailPage({
     isOwner
       ? timed("session-chart.sale-tax", () => getAppointmentSaleTax(studio.id, linkedAppointmentId))
       : Promise.resolve(null),
+    timed("session-chart.chart-edited", () =>
+      chartEditedAfterCompletion(session.id, session.chart_completed_at ?? null),
+    ),
   ]);
 
   const sessionEntryIds = new Set([
@@ -376,6 +384,10 @@ export default async function SessionDetailPage({
     } | null;
   }
 
+  const visitAftercare = linkedAppointmentId
+    ? await loadVisitAftercareView(await createClient(), linkedAppointmentId, studio)
+    : null;
+  const finishPostcare = finishPostcareSettings(studio, visitAftercare);
   const blockData = electrolysisContext?.blockChain.blockData ?? null;
   const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = electrolysisContext?.blockChain.nativeReadings ?? {};
   const nativeUnitNames: Record<string, string> = electrolysisContext?.blockChain.nativeUnitNames ?? {};
@@ -404,9 +416,7 @@ export default async function SessionDetailPage({
         }
       : null,
     clientEmail: clientData.client.email ?? null,
-    postcareConfigured:
-      !!studio.postcare_aftercare_text &&
-      studio.postcare_aftercare_text.trim().length > 0,
+    postcareConfigured: finishPostcare.configured,
     isOwner: practitioner.role === "owner",
     postcareSentAt: finishAppt?.postcareSentAt ?? null,
     postcareFailedAt: finishAppt?.postcareFailedAt ?? null,
@@ -491,6 +501,16 @@ export default async function SessionDetailPage({
 
   const isFinalized =
     session.record_status === "finalized" || session.record_status === "void";
+  const linkableVisits =
+    isOwner && !linkedAppointmentId && !isFinalized
+      ? await loadTodaysLinkableVisits(await createClient(), {
+          studioId: studio.id,
+          clientId: id,
+          practitionerId: session.practitioner_id,
+          timezone: studio.timezone,
+          timeFormat: resolveTimeFormat(studio),
+        })
+      : [];
 
   const [chartingInitialView, pinned, chartPaymentState] = await Promise.all([
     chartingViewForPage(async () => {
@@ -511,17 +531,27 @@ export default async function SessionDetailPage({
   const savedBlocks = (blockData?.blocks ?? []).filter(b => b.deleted_at == null);
   const paymentBadge = chartPaymentBadge(chartPaymentState);
   const chartBlockCount = session.modality === "electrolysis" ? savedBlocks.length : session.laser_entries.length;
-  const completion = finishState.completion;
-  const chartComplete: ChartComplete | null = completion.kind === "completed"
-    ? { kind: "done", href: `/clients/${id}?tab=sessions` }
-    : linkedAppointmentId && (completion.kind === "ready" || completion.kind === "before_start")
-      ? chartBlockCount === 0
-        ? { kind: "needs_block" }
-        : { kind: "ready", appointmentId: linkedAppointmentId, startsAt: completion.startsAt }
-      : null;
-  const dueCents = visitBilled ? billedStillToCollectCents : chartPaymentState === "settled_owing" ? null : settlementQuotedAmountCents;
   const dueCurrency = billedCurrency ?? sessionPaymentEligibility?.jurisdiction?.currency ?? null;
-  const dueAmount = dueCents != null && dueCents > 0 && dueCurrency ? formatMoney(dueCents, dueCurrency) : null;
+  const dueSummary = !dueCurrency ? null
+    : visitBilled ? (billedStillToCollectCents != null ? paymentDueSummary({ billedOwedCents: billedStillToCollectCents, currency: dueCurrency }) : null)
+    : chartPaymentState === "settled_owing" || settlementQuotedAmountCents == null ? null
+    : paymentDueSummary({ subtotalCents: settlementQuotedAmountCents, saleTax: checkoutSaleTax, currency: dueCurrency });
+  const states = visitStates({
+    appointmentStatus: linkedAppointmentId ? (finishAppt?.status ?? null) : null,
+    chartedCount: chartBlockCount,
+    chartComplete: session.chart_completion_tracked ? session.chart_completed_at != null : undefined,
+    chartUnit: session.modality === "electrolysis" ? "block" : "entry",
+    paymentBadge,
+    amountDue: dueSummary?.total ?? null,
+  });
+  const chartFinish: ChartFinish = {
+    completion: session.chart_completion_tracked && !session.chart_completed_at
+      ? { clientId: id, action: completeSessionChartAction }
+      : undefined,
+    sessionId: session.id,
+    doneHref: `/clients/${id}?tab=sessions`,
+    aftercareExplained: session.aftercare_and_risks_explained_at != null,
+  };
   const paymentNeedsAttention = sessionPaymentEligibility?.existingAttempts.some((attempt) =>
     attempt.receiptStatus === "sending" || attempt.receiptStatus === "failed" ||
     attempt.refundStatus === "pending_stripe" || attempt.stripeRefundStatus === "requires_action",
@@ -568,8 +598,7 @@ export default async function SessionDetailPage({
             <ChartingViewToggle />
           </div>
           <div className={`${styles.status} flex flex-wrap items-center gap-3`}>
-            <span className={`${styles.badgeGroup} ${styles.chartingBadge}`}><small>Charting</small><span className={styles.badge}>{chartingLabel(finishState.charting)}</span></span>
-            {paymentBadge && <span className={styles.badgeGroup}><small>Payment</small><span className={styles.badge}>{paymentBadge}</span></span>}
+            <VisitStateStrip states={states} placement="header" />
             <ChartCheckoutButton />
           </div>
           <div className={styles.started}>
@@ -587,6 +616,7 @@ export default async function SessionDetailPage({
           initialPerformerId={
             session.performed_by_practitioner_id ?? session.practitioner_id
           }
+          storedPerformerId={session.performed_by_practitioner_id}
           performerName={sessionPerformerName(session, clientData.attributionRoster)}
           recordedByName={sessionRecordedByName(session, clientData.attributionRoster)}
           updatePerformerAction={updateSessionPerformerAction}
@@ -610,6 +640,7 @@ export default async function SessionDetailPage({
                   name: attachedPlan.name,
                   status: attachedPlan.status,
                 }}
+                storedPlanId={session.treatment_plan_id}
                 activePlans={[]}
                 attachAction={attachChartEntryToPlanAction}
                 detachAction={detachChartEntryFromPlanAction}
@@ -621,6 +652,7 @@ export default async function SessionDetailPage({
             sessionId={session.id}
             clientId={id}
             attachedPlan={null}
+            storedPlanId={session.treatment_plan_id}
             activePlans={activePlansForClient.map((p) => ({
               id: p.id,
               name: p.name,
@@ -860,13 +892,13 @@ export default async function SessionDetailPage({
           </span>
           {(() => {
             const eligibility = shouldAutoSendPostcare({
-              deliveryMode: studio.postcare_delivery_mode,
+              deliveryMode: finishPostcare.deliveryMode,
               status: "completed",
               serviceModality: finishAppt?.serviceModality ?? null,
               clientEmail: clientData.client.email ?? null,
-              aftercareText: studio.postcare_aftercare_text,
+              aftercareText: finishPostcare.aftercareText,
             });
-            const note = autoPostcareNote(studio.postcare_delivery_mode, finishState.completion.kind, eligibility);
+            const note = autoPostcareNote(finishPostcare.deliveryMode, finishState.completion.kind, eligibility);
             return note ? (
               <p
                 data-testid="finish-auto-postcare-note"
@@ -884,7 +916,8 @@ export default async function SessionDetailPage({
               <MarkAppointmentCompleteControl
                 appointmentId={linkedAppointmentId}
                 startsAt={finishState.completion.startsAt}
-                notStartedHint="You can mark it completed once the appointment start time passes: this updates on its own."
+                notStartedHint="You can complete it once the appointment start time passes: this updates on its own."
+                label="Complete appointment"
                 block
               />
             )}
@@ -916,7 +949,8 @@ export default async function SessionDetailPage({
                     studio.owner_email) ?? null
                 }
                 studioTimezone={studio.timezone}
-                aftercareText={studio.postcare_aftercare_text}
+                aftercareText={visitAftercare?.aftercareText ?? studio.postcare_aftercare_text}
+                visit={visitAftercare}
                 warningSignsText={studio.postcare_warning_signs_text}
                 productRecommendationsText={
                   studio.postcare_product_recommendations_text
@@ -940,6 +974,16 @@ export default async function SessionDetailPage({
           )}
         </div>
 
+        <ChartCompletionControl
+          sessionId={session.id}
+          clientId={id}
+          timezone={studio.timezone}
+          completedAt={session.chart_completed_at ?? null}
+          editedAfterCompletion={chartEdited}
+          finishInWorkspace={!isFinalized}
+          tracked={session.chart_completion_tracked === true}
+        />
+
         <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 sm:flex-row sm:items-center dark:border-neutral-800">
           {isFinalized ? (
             <Link
@@ -949,23 +993,17 @@ export default async function SessionDetailPage({
               Back to sessions
             </Link>
           ) : (
-            <DoneChartingButton
-              sessionId={session.id}
-              doneHref={`/clients/${id}?tab=sessions`}
-              aftercareExplained={
-                session.aftercare_and_risks_explained_at != null
-              }
-              markAction={markAftercareExplainedAction}
-              label="Done, back to client"
-            />
+            <FinishChartButton finish={chartFinish} view="classic" />
           )}
         </div>
       </section>
 
-      <ChartPaymentDue amount={dueAmount} />
+      <ChartPaymentDue due={dueSummary} />
       <ChartFinishCheckout />
-      {isOwner && !linkedAppointmentId && !isFinalized && <ChartUnlinkedCheckout />}
-      <ChartActionBar blocks={chartBlockCount} complete={chartComplete} paymentLabel={paymentBadge} />
+      {isOwner && !linkedAppointmentId && !isFinalized && (
+        <ChartUnlinkedCheckout sessionId={session.id} clientId={id} visits={linkableVisits} />
+      )}
+      {!isFinalized && <ChartActionBar states={states} finish={chartFinish} />}
       </div>
       {isOwner && sessionPaymentEligibility && (
       <div id="session-payment">

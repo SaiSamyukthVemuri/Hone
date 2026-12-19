@@ -1,5 +1,6 @@
 "use server";
 
+import { noShowEmailFlagOn } from "@/lib/email/no-show-email-flag";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -9,6 +10,7 @@ import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { parseClientSelfServiceForm } from "@/lib/booking/client-self-service-form";
 import { RESERVED_STUDIO_NAME_MESSAGE, isReservedStudioName } from "@/lib/studios/reserved-identity";
+import { fallbacksClearedBy } from "@/lib/messages/channel-mode";
 
 function nullableString(value: FormDataEntryValue | null): string | null {
   if (typeof value !== "string") return null;
@@ -123,10 +125,7 @@ export async function setStudioEmailSettingsAction(
     };
   }
 
-  const supabase = await createClient();
-  const { error } = await supabase
-    .from("studios")
-    .update({
+  const next = {
       send_confirmation_emails: readBool(formData, "send_confirmation_emails"),
       notify_practitioner_on_new_booking: readBool(
         formData,
@@ -136,12 +135,16 @@ export async function setStudioEmailSettingsAction(
       send_2h_reminders: readBool(formData, "send_2h_reminders"),
       send_intake_reminders: readBool(formData, "send_intake_reminders"),
       auto_mark_no_shows: false,
-      send_no_show_followup: false,
+      send_no_show_followup: noShowEmailFlagOn() && readBool(formData, "send_no_show_followup"),
       show_treatment_time_to_clients: readBool(
         formData,
         "show_treatment_time_to_clients",
       ),
-    })
+  };
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("studios")
+    .update({ ...next, ...fallbacksClearedBy(next) })
     .eq("id", studio.id);
   if (error) {
     console.error(

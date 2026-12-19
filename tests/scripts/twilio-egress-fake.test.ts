@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import os from "node:os";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 let E2E_WEB_SERVER_ENV: Record<string, string>;
 let PAYMENT_WEB_SERVER_ENV: Record<string, string>;
 let GOOGLE_WEB_SERVER_ENV: Record<string, string>;
@@ -56,7 +56,7 @@ function cleanEnv(): NodeJS.ProcessEnv {
   return env;
 }
 function run(preloads: string[], script: string, extraEnv: Record<string, string> = {}): Probe {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "twilio-egress-fake-"));
+  const dir = makeTmpDir("twilio-egress-fake-");
   const log = path.join(dir, "twilio.jsonl");
   try {
     const res = spawnSync(
@@ -109,7 +109,7 @@ describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", (
     for (const name of ["VERCEL", "VERCEL_ENV", "AWS_REGION", "AWS_EXECUTION_ENV", "KUBERNETES_SERVICE_HOST", "TWILIO_MESSAGING_SERVICE_SID"]) {
       vi.stubEnv(name, "");
     }
-    logDir = mkdtempSync(path.join(os.tmpdir(), "twilio-egress-fake-inproc-"));
+    logDir = makeTmpDir("twilio-egress-fake-inproc-");
     logFile = path.join(logDir, "twilio.jsonl");
     vi.stubEnv("HONE_E2E_TWILIO_EGRESS_LOG", logFile);
     vi.stubEnv("TWILIO_ACCOUNT_SID", "AC00000000000000000000000000000000");
@@ -126,7 +126,7 @@ describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", (
   });
   it("DEFAULT: a refusal before connecting is twilio_unreachable, retryable, attempt 'refused' (a definite non-send)", async () => {
     const from = logSize();
-    expect(await sendSmsSafely({ to: "+16045550199", body: "probe" })).toEqual({
+    expect(await sendSmsSafely({ to: "+16045550199", body: "probe", messagingServiceSid: `MG${"3".repeat(32)}`, from: "+16045550100", destinations: new Set(["CA", "US"] as const) })).toEqual({
       ok: false,
       error: "twilio_unreachable",
       retryable: true,
@@ -146,7 +146,7 @@ describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", (
   });
   it("...0153: a 503 is retryable but 'ambiguous' (the control: the message may exist)", async () => {
     const from = logSize();
-    expect(await sendSmsSafely({ to: `+1604555${config.TWILIO_FAKE_AMBIGUOUS_503_LAST4}`, body: "probe" })).toMatchObject({
+    expect(await sendSmsSafely({ to: `+1604555${config.TWILIO_FAKE_AMBIGUOUS_503_LAST4}`, body: "probe", messagingServiceSid: `MG${"3".repeat(32)}`, from: "+16045550100", destinations: new Set(["CA", "US"] as const) })).toMatchObject({
       ok: false,
       error: "twilio_http_503",
       retryable: true,
@@ -157,7 +157,7 @@ describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", (
   });
   it("...0150: accepted, with a well-formed message SID", async () => {
     const from = logSize();
-    expect(await sendSmsSafely({ to: `+1604555${config.TWILIO_FAKE_ACCEPT_LAST4}`, body: "probe" })).toEqual({
+    expect(await sendSmsSafely({ to: `+1604555${config.TWILIO_FAKE_ACCEPT_LAST4}`, body: "probe", messagingServiceSid: `MG${"3".repeat(32)}`, from: "+16045550100", destinations: new Set(["CA", "US"] as const) })).toEqual({
       ok: true,
       messageSid: expect.stringMatching(/^SM[0-9a-f]{32}$/),
     });
@@ -351,7 +351,7 @@ describe("runs on CI's Node, and survives Next's NODE_OPTIONS re-formatting (#11
   });
   it("a worker started with Next's re-formatted options arms BOTH preloads on this Node", async () => {
     const formatted = await nextWorkerNodeOptions(E2E_WEB_SERVER_ENV.NODE_OPTIONS);
-    const dir = mkdtempSync(path.join(os.tmpdir(), "twilio-egress-worker-"));
+    const dir = makeTmpDir("twilio-egress-worker-");
     try {
       const res = spawnSync(
         process.execPath,

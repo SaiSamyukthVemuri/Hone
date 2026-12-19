@@ -3,6 +3,7 @@ import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/s
 import { loginAsOwner } from "./helpers/flows";
 import { MACHINE_CATALOGUE } from "../lib/machines/catalogue";
 import { modeFields } from "../lib/machines/profile-contract";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { planContractPublication } from "../lib/machines/contract-publication";
 import { LEGACY_MACHINE_OPTION_VALUE } from "../lib/machines/legacy-machine";
 const T = 30_000;
@@ -29,7 +30,7 @@ test("owner enables Senior 3G, makes it the default, charts and reopens it, then
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   for (const c of planContractPublication().publish.filter((c) => !isNewJunior(c))) {
-    await sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [c.p_machine_profile_id, c.p_machine_profile_version, c.p_mode_key, c.p_channels_max, c.p_requires_installed_option, JSON.stringify(c.p_fields)]);
+    await publishMachineContractFixture(c);
   }
   await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'machine_switches' and mode = 'off'`);
   await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('machine_switches', $1) on conflict do nothing`, [seed.studioId]);
@@ -114,10 +115,8 @@ test("Junior 3G: the new modes appear only once published, Junior and Senior swi
   expect(JUNIOR?.availability, "the Junior 3G v3 profile is active").toBe("active");
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
-  const sync = (c: ReturnType<typeof planContractPublication>["publish"][number]) =>
-    sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [c.p_machine_profile_id, c.p_machine_profile_version, c.p_mode_key, c.p_channels_max, c.p_requires_installed_option, JSON.stringify(c.p_fields)]);
   const plan = planContractPublication().publish;
-  for (const c of plan.filter((c) => !isNewJunior(c))) await sync(c);
+  for (const c of plan.filter((c) => !isNewJunior(c))) await publishMachineContractFixture(c);
   const published = await sql<{ n: string }>(`select count(*)::text as n from public.machine_profile_mode_contract where machine_profile_id=$1 and machine_profile_version=3 and mode_key = any($2)`, [JUN, NEW_JUNIOR]);
   const beforeShown = published[0]!.n === "0";
   if (!beforeShown) test.info().annotations.push({ type: "note", description: "the two new Junior rows were already published on this stack; the before-publication half was not shown" });
@@ -157,7 +156,7 @@ test("Junior 3G: the new modes appear only once published, Junior and Senior swi
   await expect(page.getByTestId("machine-mode-flash")).toHaveText(/Flash Thermo/, { timeout: T });
   if (beforeShown) expect(await modeButtons(), "before publication: no Thermolysis or OmniBlend").toEqual(["flash", "blend", "electrolysis"]);
   const older = await saveArea("flash", {}, "6a-junior-flash-before-publication");
-  for (const c of plan.filter(isNewJunior)) await sync(c);
+  for (const c of plan.filter(isNewJunior)) await publishMachineContractFixture(c);
   await openNewArea(page, clientId, sessionId);
   await expect(page.getByTestId("machine-chosen")).toContainText("Apilus Junior 3G", { timeout: T });
   await expect.poll(modeButtons, { timeout: T }).toEqual(["thermolysis", "flash", "blend", "omniblend", "electrolysis"]);

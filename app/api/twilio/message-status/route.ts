@@ -9,6 +9,10 @@ import {
   recordSmsDeliveryStatus,
 } from "@/lib/sms/delivery-ledger";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import {
+  US_CARRIER_BLOCK_ERROR_CODE,
+  recordSmsDestinationBlock,
+} from "@/lib/sms/destination-block";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -102,6 +106,15 @@ export async function POST(req: Request): Promise<Response> {
     result: recorded.result,
     providerErrorCode,
   });
+
+  if (
+    providerErrorCode === US_CARRIER_BLOCK_ERROR_CODE &&
+    isFailedDeliveryStatus(status) &&
+    (recorded.result === "updated" || recorded.result === "stale")
+  ) {
+    const block = await recordSmsDestinationBlock(createAdminClient(), { messageId });
+    logEvent("twilio_status_destination_block", { result: block ?? "unavailable" });
+  }
 
   if (recorded.result === "updated" && isFailedDeliveryStatus(status)) {
     await recordOpsAlert({

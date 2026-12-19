@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 const h = vi.hoisted(() => ({
   studio: {} as Record<string, unknown>,
   client: {} as Record<string, unknown>,
@@ -16,7 +17,8 @@ vi.mock("@/lib/supabase/queries", () => ({
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
-    rpc: async () => ({ data: [{ result: "created", appointment_id: "appointment" }], error: null }),
+    rpc: async (fn: string, args?: Record<string, unknown>) =>
+      permissionRpc(fn, args) ?? { data: [{ result: "created", appointment_id: "appointment" }], error: null },
   }),
 }));
 vi.mock("@/lib/supabase/server", () => ({

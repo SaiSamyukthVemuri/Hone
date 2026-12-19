@@ -9,6 +9,7 @@ import {
   getPractitionersForStudio,
 } from "@/lib/supabase/queries";
 import { todayInTz } from "@/lib/booking/tz";
+import { disinfectantBatchReference } from "@/lib/record-keeping/disinfectant-batch-line";
 import {
   disinfectantDueStatus,
   disinfectantStatusLabel,
@@ -44,7 +45,9 @@ import {
   updateDisinfectantRecordAction,
   updateExposureIncidentRecordAction,
   updateSterileItemRecordAction,
+  setSterileItemUsedUpAction,
 } from "./actions";
+import { SterileUsedUpControl } from "./sterile-used-up-control";
 import {
   AddDisinfectantForm,
   AddExposureIncidentForm,
@@ -366,8 +369,8 @@ function StockFilters({ section, currentLabel, stock }: {
   );
 }
 
-function stockMatches(discarded: boolean, stock?: string) {
-  if (stock === "current") return !discarded;
+function stockMatches(discarded: boolean, stock?: string, usedUp = false) {
+  if (stock === "current") return !discarded && !usedUp;
   if (stock === "discarded") return discarded;
   return true;
 }
@@ -422,7 +425,7 @@ async function SterileItemsSection({
       </section>
     );
   }
-  const visible = records.filter((r) => stockMatches(isSupplyDiscarded(r.date_discarded), stock));
+  const visible = records.filter((r) => stockMatches(isSupplyDiscarded(r.date_discarded), stock, r.used_up_on != null));
   const today = todayInTz(timezone);
   const expirySummary = summarizeSupplyExpiry(records, today);
   const trace = lotSearch
@@ -517,7 +520,8 @@ async function SterileItemsSection({
             <ul className="divide-y divide-line">
               {visible.map((r) => {
                 const discarded = isSupplyDiscarded(r.date_discarded);
-                const expiry = discarded ? "neutral" : supplyExpiryState(r.expiry_date, today);
+                const usedUp = r.used_up_on != null;
+                const expiry = discarded || usedUp ? "neutral" : supplyExpiryState(r.expiry_date, today);
                 const expiryLabel = supplyExpiryLabel(expiry);
                 const rowCls = expiry === "expired" ? "bg-red-50 dark:bg-red-950/30"
                   : expiry === "today" || expiry === "expiring" ? "bg-amber-50 dark:bg-amber-950/20" : "";
@@ -536,7 +540,7 @@ async function SterileItemsSection({
                         <span><span className="text-fg-muted lg:sr-only">Expiry: </span>{dateOnly(r.expiry_date) ?? "Not recorded"}</span>
                         <span>
                           {expiryLabel ? <span className={`rounded px-2 py-1 text-xs font-medium ${badgeCls}`}>{expiryLabel}</span>
-                            : <span className="rounded bg-surface-sunken px-2 py-1 text-xs font-medium">{discarded ? "Discarded" : "In stock"}</span>}
+                            : <span className="rounded bg-surface-sunken px-2 py-1 text-xs font-medium">{discarded ? "Discarded" : usedUp ? "Used up" : "In stock"}</span>}
                         </span>
                         <span className="flex flex-col items-start gap-1 text-xs font-medium">
                           {r.lot_number && (
@@ -547,6 +551,7 @@ async function SterileItemsSection({
                       </summary>
                       <div className="space-y-2 border-t border-line bg-surface-sunken px-4 py-4 text-sm">
                         {discarded && <p>Discarded: {dateOnly(r.date_discarded)}</p>}
+                        {!discarded && <SterileUsedUpControl itemId={r.id} usedUpOn={dateOnly(r.used_up_on) ?? null} action={setSterileItemUsedUpAction} />}
                         {r.amount_purchased && <p>Amount purchased: {r.amount_purchased}</p>}
                         {r.notes && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{r.notes}</p>}
                         <RowTools
@@ -588,11 +593,21 @@ async function DisinfectantsSection({
     name: p.display_name?.trim() || p.email,
   }));
   if (adding) {
+    const openBatches = (await getDisinfectantRecords(studioId).catch(() => []))
+      .filter((r) => r.date_discarded == null)
+      .map((r) => ({
+        id: r.id,
+        disinfectant_name: r.disinfectant_name,
+        concentration: r.concentration,
+        date_prepared: r.date_prepared,
+        date_discarded: r.date_discarded,
+        reference: disinfectantBatchReference(r, timezone),
+      }));
     domain.end();
     return (
       <section className="rounded-xl border border-line p-4 sm:p-6">
         <p className="mb-5 text-sm text-fg-muted">Record the preparation and replacement dates. Add the actual discard date when the batch is discarded.</p>
-        <AddDisinfectantForm action={addDisinfectantRecordAction} staff={staff} currentPractitionerId={currentPractitionerId} />
+        <AddDisinfectantForm action={addDisinfectantRecordAction} staff={staff} currentPractitionerId={currentPractitionerId} openBatches={openBatches} />
       </section>
     );
   }

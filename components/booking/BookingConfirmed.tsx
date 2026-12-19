@@ -6,7 +6,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { requestPortalMagicLinkAction } from "@/app/portal/login/actions";
 
 // Security: a booking session never opens the portal; a first visit gets the usual one-time email link.
-export type ConfirmedPortalAccess = { kind: "session" } | { kind: "email"; email: string; studioSlug: string } | null;
+export type ConfirmedPortalAccess = { kind: "session"; studioSlug: string } | { kind: "email"; email: string; studioSlug: string } | null;
 
 export function BookingConfirmed({
   serviceName,
@@ -48,13 +48,21 @@ export function BookingConfirmed({
       </div>
       <p className="text-sm">{detail}</p>
       {portal?.kind === "email" && sent ? (
-        <p role="status" className="text-sm">
-          We sent a secure link to {portal.email}. Open it on this device to see your visit and forms in your client portal.
-        </p>
+        <div className="flex flex-col gap-2 text-sm">
+          <p role="status">
+            We&apos;ve asked for a secure link to be sent to {portal.email}. Open it on this device to see your visit and forms in your client portal.
+          </p>
+          <p className="text-fg-muted">
+            No email after a few minutes? Check your spam folder, then{" "}
+            <button type="button" className="font-medium underline" disabled={pending} onClick={sendPortalLink}>Send the link again</button>
+            {" "}or{" "}
+            <Link href={`/portal/login?studio=${encodeURIComponent(portal.studioSlug)}`} className="font-medium underline">Sign in to the client portal</Link>.
+          </p>
+        </div>
       ) : null}
       <div className="flex flex-wrap gap-3">
         {portal?.kind === "session" ? (
-          <Link href="/portal" className={buttonClasses({ variant: "primary" })}>Go to client portal</Link>
+          <Link href={`/portal?studio=${encodeURIComponent(portal.studioSlug)}`} className={buttonClasses({ variant: "primary" })}>Go to client portal</Link>
         ) : portal?.kind === "email" && !sent ? (
           <Button type="button" variant="primary" pending={pending} onClick={sendPortalLink}>Go to client portal</Button>
         ) : null}

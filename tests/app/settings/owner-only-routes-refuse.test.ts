@@ -64,6 +64,7 @@ const loaders: Record<string, () => Promise<PageModule>> = {
   "payments/setup/page.tsx": () => import("@/app/(app)/settings/payments/setup/page"),
   "payments/card-on-file/page.tsx": () => import("@/app/(app)/settings/payments/card-on-file/page"),
   "payments/fees/page.tsx": () => import("@/app/(app)/settings/payments/fees/page"),
+  "payments/taxes/page.tsx": () => import("@/app/(app)/settings/payments/taxes/page"),
   "payments/country/page.tsx": () => import("@/app/(app)/settings/payments/country/page"),
   "payments/refresh/page.tsx": () => import("@/app/(app)/settings/payments/refresh/page"),
   "payments/return/page.tsx": () => import("@/app/(app)/settings/payments/return/page"),
@@ -76,6 +77,7 @@ const loaders: Record<string, () => Promise<PageModule>> = {
   "data/page.tsx": () => import("@/app/(app)/settings/data/page"),
   "calendar/display/page.tsx": () => import("@/app/(app)/settings/calendar/display/page"),
   "messages/email-templates/page.tsx": () => import("@/app/(app)/settings/messages/email-templates/page"),
+  "messages/page.tsx": () => import("@/app/(app)/settings/messages/page"),
 };
 const ROOT = path.join(process.cwd(), "app/(app)/settings");
 const OWNER_ONLY_ROUTES: Record<string, string> = {
@@ -110,6 +112,7 @@ const OWNER_ONLY_ROUTES: Record<string, string> = {
   "/settings/payments/setup": "payments/setup/page.tsx",
   "/settings/payments/card-on-file": "payments/card-on-file/page.tsx",
   "/settings/payments/fees": "payments/fees/page.tsx",
+  "/settings/payments/taxes": "payments/taxes/page.tsx",
   "/settings/payments/country": "payments/country/page.tsx",
   "/settings/payments/refresh": "payments/refresh/page.tsx",
   "/settings/payments/return": "payments/return/page.tsx",
@@ -122,6 +125,7 @@ const OWNER_ONLY_ROUTES: Record<string, string> = {
   "/settings/data": "data/page.tsx",
   "/settings/calendar/display": "calendar/display/page.tsx",
   "/settings/messages/email-templates": "messages/email-templates/page.tsx",
+  "/settings/messages": "messages/page.tsx",
 };
 const PRACTITIONER_ROUTES = [
   "settings/page.tsx",

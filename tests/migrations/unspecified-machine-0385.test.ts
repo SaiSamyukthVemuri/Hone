@@ -121,7 +121,18 @@ describe("every table that references studio_machines is in the down's guard (de
       for (const m of sql.matchAll(/alter table (?:only )?public\.(\w+)[\s\S]{0,300}?references public\.studio_machines/g)) tables.add(m[1]);
     }
     expect([...tables].length).toBeGreaterThan(3);
-    for (const t of tables) expect(DOWN, t).toContain(`public.${t} `);
+    // A table added after 0385 shipped, whose rows can never name the placeholder (its only writer refuses it, and it
+    // cascades when the placeholder row is deleted), is listed here with its migration instead of in the frozen down.
+    const placeholderProof: Record<string, string> = {
+      studio_default_machine: "0520_studio_default_machine_unit.sql",
+    };
+    for (const [t, file] of Object.entries(placeholderProof)) {
+      const sql = readFileSync(`supabase/migrations/${file}`, "utf8");
+      expect(sql, t).toMatch(/m\.retired_at is null and not m\.is_unspecified\n\s+for share;/);
+      expect(sql, t).toMatch(/references public\.studio_machines \(studio_id, id\) on delete cascade/);
+      expect(sql, t).toContain(`revoke all on public.${t} from public, anon, authenticated, service_role;`);
+    }
+    for (const t of tables) if (!(t in placeholderProof)) expect(DOWN, t).toContain(`public.${t} `);
   });
 });
 

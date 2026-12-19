@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@/lib/billing/prepared-charge-expiry", async (actual) => ({ ...(await actual<object>()), isPreparedChargeExpired: () => false, expireStalePreparedCharges: async () => ({ ok: true, expired: 0 }) }));
 
 // PAY-READ-01 PR D - MONEY-SAFETY BOUNDARY.
 //
@@ -126,6 +127,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       return q;
     },
     rpc: (name: string) => {
+      if (name === "studio_tax_active") return Promise.resolve({ data: false, error: null });
       h.rpcs.push(name);
       throw new Tripwire(`RPC ${name}`);
     },

@@ -30,6 +30,9 @@ vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.ex
 vi.mock("@/lib/subscriptions/plans", async (orig) => ({
   ...(await orig<typeof import("@/lib/subscriptions/plans")>()),
   isSelfServeCheckoutEnabled: () => true,
+  // #2312 admits a typed email through checkoutAllowedFor, which calls the real isSelfServeCheckoutEnabled inside
+  // the module, so the gate is opened at this boundary too; the admission order is pinned in billing-acceptance-signup.
+  checkoutAllowedFor: () => true,
 }));
 vi.mock("@/lib/supabase/invitation-destination", () => ({
   invitationDestination: async (_db: unknown, next: string) => ({ dest: next, clearSelection: false }),

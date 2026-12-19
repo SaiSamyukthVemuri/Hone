@@ -26,9 +26,9 @@ afterEach(async () => {
 });
 
 it("leads with the client portal and keeps Manage appointment second", async () => {
-  await act(async () => root.render(createElement(BookingConfirmed, { ...base, portal: { kind: "session" } })));
+  await act(async () => root.render(createElement(BookingConfirmed, { ...base, portal: { kind: "session", studioSlug: "glow studio" } })));
   expect(actionsInOrder()).toEqual(["Go to client portal", "Manage appointment"]);
-  expect(host.querySelector("a")?.getAttribute("href")).toBe("/portal");
+  expect(host.querySelector("a")?.getAttribute("href")).toBe("/portal?studio=glow%20studio");
   expect(host.querySelector('[data-testid="booking-confirmed-visit"]')?.textContent).toContain("Tue, Jan 12");
 });
 
@@ -44,6 +44,20 @@ it("sends the existing one-time portal link to the booked address without asking
   expect(sent.get("email")).toBe("client@example.test");
   expect(sent.get("studio_slug")).toBe("synthetic-studio");
   expect(host.querySelector('[role="status"]')?.textContent).toContain("client@example.test");
+});
+
+it("keeps a way to resend or sign in after the generic sent response, which does not prove delivery", async () => {
+  login.request.mockResolvedValue({ ok: true, message: "If that email is on file, we sent a secure link." });
+  await act(async () => root.render(createElement(BookingConfirmed, {
+    ...base, portal: { kind: "email", email: "client@example.test", studioSlug: "synthetic-studio" },
+  })));
+  const button = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+  await act(async () => button("Go to client portal")!.click());
+  expect(button("Send the link again")).toBeTruthy();
+  const signIn = [...host.querySelectorAll("a")].find((a) => a.textContent?.trim() === "Sign in to the client portal");
+  expect(signIn?.getAttribute("href")).toBe("/portal/login?studio=synthetic-studio");
+  await act(async () => button("Send the link again")!.click());
+  expect(login.request).toHaveBeenCalledTimes(2);
 });
 
 it("says why the link was not sent instead of leaving a dead button", async () => {

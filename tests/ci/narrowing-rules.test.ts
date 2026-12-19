@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { classify } from "../../scripts/classify-changes.mjs";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { dbHelperReach } from "../../scripts/import-graph.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 type R = { full_matrix_required: boolean; database: boolean; payment: boolean; mobile: boolean; google_calendar: boolean; ci_workflows: boolean; browser_core: boolean };
 const c = (...f: string[]) => classify(f) as R;
 describe("R1: a DB test helper selects the lanes that can run it, not the full matrix", () => {
@@ -35,7 +35,7 @@ describe("R1: a DB test helper selects the lanes that can run it, not the full m
     expect(c("tests/db/helpers/no-such-helper.ts").full_matrix_required).toBe(true);
   });
   const fixture = (files: Record<string, string>) => {
-    const root = mkdtempSync(path.join(tmpdir(), "helper-"));
+    const root = makeTmpDir("helper-");
     for (const [f, src] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
       writeFileSync(path.join(root, f), src);

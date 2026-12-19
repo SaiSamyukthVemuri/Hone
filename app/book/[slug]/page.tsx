@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getCurrentPortalSessionState } from "@/lib/portal/session";
 import { PortalLoginForm } from "@/app/portal/login/LoginForm";
 import { notFound, redirect } from "next/navigation";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { clientSelfServicePolicyFromStudio, studioManagesAppointments, clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
@@ -11,6 +12,7 @@ import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { PublicBookForm } from "./PublicBookForm";
+import { SignedInChoice } from "./SignedInChoice";
 import {
   getNewClientAdmissionMode,
   publicNewClientSurface,
@@ -24,7 +26,6 @@ import {
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { loadFirstVisitCardConfig } from "@/lib/booking/first-visit-card";
 import { loadFirstVisitSetup } from "@/lib/booking/first-visit-setup";
-
 import { AWAITING_REVIEW_ROBOTS, bookingPageAwaitingReview } from "@/lib/booking/page-review";
 
 export async function generateMetadata({
@@ -35,6 +36,7 @@ export async function generateMetadata({
   const { slug } = await params;
   return (await bookingPageAwaitingReview(slug)) ? { robots: AWAITING_REVIEW_ROBOTS } : {};
 }
+
 
 export default async function PublicBookingPage({
   params,
@@ -80,6 +82,7 @@ export default async function PublicBookingPage({
   ).length;
 
   const publicAdmission = await getNewClientAdmissionMode(studio);
+  const smsStudioName = await resolveStudioSmsName(admin, studio);
 
   const bookable = isPubliclyBookable({
     activeServicesCount: services.length,
@@ -98,7 +101,8 @@ export default async function PublicBookingPage({
   if (canSignIn) {
     const access = await getCurrentPortalSessionState({ recordVisit: false });
     if (access.kind === "active" && access.session.studioId === studio.id) {
-      redirect(studio.booking_steps_v6_enabled === true ? `/book/${studio.slug}/visit` : "/portal?view=booking");
+      if (studio.booking_steps_v6_enabled !== true) redirect(`/portal?studio=${encodeURIComponent(studio.slug)}&view=booking`);
+      return <SignedInChoice slug={studio.slug} studioName={studio.name} />;
     }
   }
 
@@ -155,6 +159,7 @@ export default async function PublicBookingPage({
             <PublicBookForm
               slug={studio.slug}
               studioName={studio.name}
+              smsStudioName={smsStudioName}
               structurallyBookable={bookable}
               newClientAdmission={admissionMode}
               clientPortalEnabled={portalEnabled}

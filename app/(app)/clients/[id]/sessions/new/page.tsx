@@ -23,7 +23,9 @@ import {
 } from "@/components/last-session-summary";
 import { createClient } from "@/lib/supabase/server";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
 import {
+  type BillingPauseOwnerReason,
   type SessionStartRefusal,
   sessionStartRefusalCopy,
   classifyAppointmentForStart,
@@ -74,17 +76,23 @@ export default async function NewSessionPage({
       assigneeInactive = decided.assigneeInactive;
     }
   }
-  // Security: only the neutral billing pause is read from the link; appointment refusals are recomputed.
-  if (!refusal && sp.refused === "billing_paused") refusal = "billing_paused";
   // Constraint: one chart per visit, or a second chart could take a second card payment.
   const linkedChart = appointmentId && !refusal
     ? data.sessions.find((s) => s.appointment_id === appointmentId && !s.deleted_at)
     : undefined;
   if (linkedChart) redirect(`/clients/${encodeURIComponent(id)}/sessions/${encodeURIComponent(linkedChart.id)}`);
+  // Security: only the neutral billing pause is read from the link; appointment refusals are recomputed.
+  if (!refusal && sp.refused === "billing_paused") refusal = "billing_paused";
+  // Security: the owner's role and the pause reason come from the server, never from the link.
+  let billingOwnerReason: BillingPauseOwnerReason | null = null;
+  if (refusal === "billing_paused" && practitioner.role === "owner") {
+    const { billing } = await readOwnerBilling(studio.id);
+    billingOwnerReason = billing?.canceled_at ? "canceled" : "unpaid";
+  }
 
   const appointmentLinkable =
     !!appointmentId && refusal !== "appointment_missing";
-  const refusalCopy = refusal ? sessionStartRefusalCopy(refusal, assignedName, { assigneeInactive }) : null;
+  const refusalCopy = refusal ? sessionStartRefusalCopy(refusal, assignedName, { assigneeInactive, billingOwnerReason }) : null;
   const offerUnlinkedStart =
     refusal === "appointment_missing" || (refusal === "assigned_elsewhere" && assigneeInactive);
 
@@ -161,6 +169,11 @@ export default async function NewSessionPage({
             ) : (
               <Link href="/calendar" className="inline-flex min-h-[44px] items-center font-medium hover:underline">
                 Open the calendar
+              </Link>
+            )}
+            {billingOwnerReason && (
+              <Link href="/settings/subscription" className="inline-flex min-h-[44px] items-center font-medium hover:underline">
+                Open Settings, Subscription
               </Link>
             )}
             {refusal === "check_failed" && appointmentId && (

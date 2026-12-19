@@ -19,7 +19,7 @@ import {
   type ReservationExclusion,
   type Slot,
 } from "@/lib/booking/slots";
-import { addDays, localTimeString12h, todayInTz } from "@/lib/booking/tz";
+import { addDays, localDateString, localTimeString12h, todayInTz } from "@/lib/booking/tz";
 import { recordPractitionerNotification } from "@/lib/notifications/practitioner-notifications";
 import { buildRescheduledText } from "@/lib/notifications/notification-text";
 import {
@@ -48,6 +48,8 @@ import {
 } from "@/lib/booking/client-self-service-policy";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
+import { checkSameDay, sameDayAckFrom, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
+import { getCurrentPortalSessionState } from "@/lib/portal/session";
 
 const POLICY_ACK_REQUIRED_ERROR =
   "Please review and acknowledge the appointment policies before rescheduling.";
@@ -64,12 +66,14 @@ const PAYMENT_STATE_ERROR =
 const PRACTITIONER_UNAVAILABLE_ERROR =
   "This appointment can't be changed online right now. Please contact the studio and they'll help you reschedule.";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { deliverConfirmation } from "@/lib/messages/channel-mode";
+import { ensureIntakeForClient, stampIntakeLinkEmailed } from "@/lib/intake/queries";
 import {
   buildTreatmentTimeLine,
   getTreatmentTimeContextForEmail,
 } from "@/lib/treatment-time/queries";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { portalLinkForAppointment } from "@/lib/portal/return-link";
 
 type RescheduleClientRow = {
   name: string;
@@ -78,6 +82,7 @@ type RescheduleClientRow = {
   phone: string | null;
   sms_consent_at: string | null;
   sms_opted_out_at: string | null;
+  sms_opt_out_source?: string | null;
 };
 
 const PUBLIC_RESCHEDULE_GENERIC_ERROR =
@@ -139,6 +144,8 @@ type ReschedulableOriginal = {
   rpc_token_hash: string;
   duration_minutes: number;
   practitioner_id: string | null;
+  portal_enabled: boolean;
+  starts_at: string;
 };
 
 export type RescheduleRefusal = {
@@ -230,6 +237,8 @@ async function assertReschedulableOriginal(
       rpc_token_hash: resolved.rpc_token_hash,
       duration_minutes: data.duration_minutes,
       practitioner_id: data.practitioner_id ?? null,
+      portal_enabled: selfService.policy.portal,
+      starts_at: data.starts_at,
     },
   };
 }
@@ -444,6 +453,7 @@ export async function fetchRescheduleSlotsAction(params: {
   }
 }
 
+
 const MAX_NEXT_AVAILABLE_SCAN_DAYS = maxPublicBookingHorizonDays() + 14;
 
 export async function fetchNextAvailableDateForRescheduleAction(params: {
@@ -510,13 +520,29 @@ export type RescheduleResult =
       ok: true;
       newAppointmentId: string;
       manageUrl: string;
+      portalUrl: string | null;
       confirmationEmailStatus: ConfirmationEmailStatus;
     }
   | {
       ok: false;
       error: string;
       code?: "slot_taken" | FreeConsultWaitlistOnlyCode | ClientRescheduleDisabledCode;
-    };
+    }
+  | { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
+
+// Security: a forwarded link is not identity; only the signed-in portal client sees other visits.
+async function signedInAsAppointmentClient(original: ReschedulableOriginal): Promise<boolean> {
+  try {
+    const state = await getCurrentPortalSessionState({ recordVisit: false });
+    return (
+      state.kind === "active" &&
+      state.session.clientId === original.client_id &&
+      state.session.studioId === original.studio_id
+    );
+  } catch {
+    return false;
+  }
+}
 
 export async function rescheduleAppointmentViaTokenAction(formData: FormData): Promise<
   RescheduleResult
@@ -566,7 +592,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}name, email, phone, sms_consent_at, sms_opted_out_at`)
+      .select(`${preferredNameColumn(includePreferred)}name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source`)
       .eq("id", asserted.original.client_id)
       .eq("studio_id", asserted.original.studio_id)
       .maybeSingle(),
@@ -592,6 +618,27 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       errorName: err instanceof Error ? err.name : "unknown",
     });
     return { ok: false, error: PUBLIC_RESCHEDULE_GENERIC_ERROR };
+  }
+
+  const timezone = (studioRow as { timezone?: string | null }).timezone;
+  if (
+    timezone &&
+    localDateString(new Date(asserted.original.starts_at), timezone) !== localDateString(start, timezone) &&
+    (await signedInAsAppointmentClient(asserted.original))
+  ) {
+    const sameDay = await checkSameDay(admin, {
+      studioId: asserted.original.studio_id,
+      clientId: asserted.original.client_id,
+      timezone,
+      proposedStart: start,
+      durationMinutes: asserted.original.duration_minutes,
+      excludeAppointmentId: asserted.original.appointment_id,
+      ack: sameDayAckFrom(formData),
+      audience: "client",
+    });
+    if (sameDay.kind === "warn") {
+      return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
+    }
   }
 
   const newToken = generateAppointmentToken();
@@ -701,6 +748,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       ok: true,
       newAppointmentId: salvagedId,
       manageUrl,
+      portalUrl: portalLinkForAppointment(newToken, asserted.original.portal_enabled, "appointments"),
       confirmationEmailStatus: "failed",
     };
   }
@@ -779,7 +827,8 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       )
     : null;
 
-  const intake = await attempt<{ url: string } | null>(
+  const fallback = studioRow.confirmation_email_fallback === true;
+  const intake = await attempt<{ id: string; url: string } | null>(
     "public_reschedule_intake_failed",
     null,
     async () =>
@@ -787,7 +836,8 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
         studioId: asserted.original.studio_id,
         clientId: asserted.original.client_id,
         appOrigin,
-      })) as { url: string } | null,
+        emailed: !fallback,
+      })) as { id: string; url: string } | null,
   );
 
   const treatmentTimeLine = studioRow.show_treatment_time_to_clients
@@ -806,44 +856,50 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       )
     : null;
 
-  let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
-  if (studioRow.send_confirmation_emails) {
-    const result = await attempt<{ ok: boolean; error?: string; retryable?: boolean }>(
-      "public_reschedule_confirmation_email_threw",
-      { ok: false, error: "confirmation sender threw", retryable: false },
-      async () =>
-        sendBookingConfirmationToClient({
-      nameReader: admin,
-          appointment: created,
-          service: serviceRow,
-          studio: studioRow,
-          practitionerDisplayName,
-          clientName: clientRow.name,
-          clientEmail: clientRow.email,
-          cancellationUrl,
-          rescheduleUrl,
-          intakeUrl: intake?.url ?? null,
-          treatmentTimeLine,
-          appBaseUrl: appOrigin,
-        }),
-    );
-    confirmationEmailStatus = result.ok ? "sent" : "failed";
+  let confirmationEmailStatus: ConfirmationEmailStatus = "disabled" as ConfirmationEmailStatus;
+  const sendEmail = async () => {
+    if (studioRow.send_confirmation_emails) {
+      const result = await attempt<{ ok: boolean; error?: string; retryable?: boolean }>(
+        "public_reschedule_confirmation_email_threw",
+        { ok: false, error: "confirmation sender threw", retryable: false },
+        async () =>
+          sendBookingConfirmationToClient({
+        nameReader: admin,
+            appointment: created,
+            service: serviceRow,
+            studio: studioRow,
+            practitionerDisplayName,
+            clientName: clientRow.name,
+            clientEmail: clientRow.email,
+            cancellationUrl,
+            rescheduleUrl,
+            intakeUrl: intake?.url ?? null,
+            treatmentTimeLine,
+            appBaseUrl: appOrigin,
+          }),
+      );
+      confirmationEmailStatus = result.ok ? "sent" : "failed";
 
-    await attempt("public_reschedule_email_attempt_write_failed", undefined, () =>
-      recordEmailAttempt(admin, created.id, "confirmation", result.ok),
-    );
-    if (!result.ok) {
-      logEmailFailure({
-        appointmentId: created.id,
-        emailType: "confirmation",
-        error: result.error ?? "unknown",
-        retryable: result.retryable ?? false,
-        attemptNumber: 1,
-      });
+      await attempt("public_reschedule_email_attempt_write_failed", undefined, () =>
+        recordEmailAttempt(admin, created.id, "confirmation", result.ok),
+      );
+      if (result.ok && fallback && intake) {
+        await attempt("public_reschedule_intake_emailed_stamp_failed", undefined, () => stampIntakeLinkEmailed(admin, intake.id));
+      }
+      if (!result.ok) {
+        logEmailFailure({
+          appointmentId: created.id,
+          emailType: "confirmation",
+          error: result.error ?? "unknown",
+          retryable: result.retryable ?? false,
+          attemptNumber: 1,
+        });
+      }
     }
-  }
 
-  await attempt("public_reschedule_sms_failed", undefined, () =>
+  };
+
+  const sendSms = () => attempt("public_reschedule_sms_failed", undefined, () =>
     sendBookingConfirmationSmsToClient({
       admin,
       appointmentId: created.id,
@@ -854,11 +910,13 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
         phone: clientRow.phone,
         sms_consent_at: clientRow.sms_consent_at ?? null,
         sms_opted_out_at: clientRow.sms_opted_out_at ?? null,
+        sms_opt_out_source: clientRow.sms_opt_out_source ?? null,
       },
       intakeUrl: intake?.url ?? null,
       manageUrl,
     }),
   );
+  await deliverConfirmation({ fallback, sendEmail, sendSms });
 
   const notificationName = notificationClientName(clientRow);
   await attempt("public_reschedule_notification_failed", undefined, () => {
@@ -883,9 +941,11 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
     ok: true,
     newAppointmentId,
     manageUrl,
+    portalUrl: portalLinkForAppointment(newToken, asserted.original.portal_enabled, "appointments"),
     confirmationEmailStatus,
   };
 }
+
 
 const REQUIRED_SUCCESS_FIELDS = [
   "new_appointment_id",

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
+import { SAME_DAY_ACK_FIELD, type SameDayWarning } from "@/lib/booking/same-day-shared";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Service } from "@/lib/types/database";
 import {
@@ -58,6 +60,7 @@ export function BookAppointment({
   const [error, setError] = useState<string | null>(null);
   const [loading, startLoading] = useTransition();
   const [booking, startBooking] = useTransition();
+  const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
   const [overrideEnabled, setOverrideEnabled] = useState(false);
   const [overrideTime, setOverrideTime] = useState("");
   const [overrideConfirmed, setOverrideConfirmed] = useState(false);
@@ -170,7 +173,7 @@ export function BookAppointment({
     ? (eligible.find((p) => p.id === target)?.displayName ?? "")
     : currentPractitionerName;
 
-  function handleConfirm() {
+  function handleConfirm(sameDayAck: string | null = null) {
     if (!serviceId || !canConfirm) return;
     setError(null);
     const fd = new FormData();
@@ -186,8 +189,14 @@ export function BookAppointment({
       if (!pickedSlot) return;
       fd.set("starts_at", pickedSlot.start);
     }
+    if (sameDayAck) fd.set(SAME_DAY_ACK_FIELD, sameDayAck);
     startBooking(async () => {
       const r = await bookAppointmentForClientAction(fd);
+      if (!r.ok && "sameDay" in r) {
+        setSameDay(r.sameDay);
+        return;
+      }
+      setSameDay(null);
       if (!r.ok) {
         setError(r.error);
         return;
@@ -405,7 +414,7 @@ export function BookAppointment({
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={handleConfirm}
+            onClick={() => handleConfirm()}
             disabled={!canConfirm || booking}
             className="rounded-md bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
           >
@@ -416,6 +425,16 @@ export function BookAppointment({
           )}
         </div>
       </div>
+      <SameDayWarningDialog
+        warning={sameDay}
+        audience="staff"
+        pending={booking}
+        onKeepBoth={(ack) => handleConfirm(ack)}
+        onChooseAnother={() => {
+          setSameDay(null);
+          setPickedSlot(null);
+        }}
+      />
     </div>
   );
 }

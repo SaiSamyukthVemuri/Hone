@@ -1,0 +1,10 @@
+{
+  "pr": 2297,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0515_atomic_tax_setup_confirmation.sql"
+  ],
+  "release_receipt": "01-ops/2297-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The guided tax setup confirms through the 0515 owner command, which must exist before the application ships."
+}

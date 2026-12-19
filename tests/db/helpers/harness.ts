@@ -524,3 +524,11 @@ export async function seedSession(
   );
   return { sessionId, blockId };
 }
+
+export async function retireOpenIntakes(studioId: string, clientId: string): Promise<void> {
+  await adminQuery(
+    `update public.client_intake_forms set deleted_at = now()
+      where studio_id = $1 and client_id = $2 and status = 'in_progress' and deleted_at is null`,
+    [studioId, clientId],
+  );
+}

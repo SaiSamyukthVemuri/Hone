@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { isSelfServeCheckoutEnabled } from "@/lib/subscriptions/plans";
+import { checkoutAllowedFor, isSelfServeCheckoutEnabled, signupPageOpen } from "@/lib/subscriptions/plans";
 import { selectedPlanFromQuery } from "@/lib/subscriptions/plan-selection";
 import { createClient } from "@/lib/supabase/server";
 import { listActiveStudioMemberships } from "@/lib/supabase/queries";
@@ -21,7 +21,7 @@ export default async function SignupPage({
 }: {
   searchParams: Promise<{ plan?: string | string[]; returning?: string; reason?: string | string[] }>;
 }) {
-  if (!isSelfServeCheckoutEnabled(process.env)) notFound();
+  if (!signupPageOpen(process.env)) notFound();
   const query = await searchParams;
   const plan = selectedPlanFromQuery(query.plan);
   const returning = query.returning === "1";
@@ -30,6 +30,7 @@ export default async function SignupPage({
     data: { user },
   } = await db.auth.getUser();
   if (user) {
+    if (!checkoutAllowedFor(process.env, user.email)) notFound();
     if (returning) redirect("/dashboard");
     if (!plan) redirect("/pricing");
     const owned = (await listActiveStudioMemberships()).filter((m) => m.role === "owner");
@@ -37,5 +38,11 @@ export default async function SignupPage({
     const reason = typeof query.reason === "string" ? query.reason : undefined;
     return await ExistingStudioChoice({ plan, studios: owned, reason });
   }
-  return <SignupForm plan={returning ? null : plan} mode={returning ? "signin" : "start"} />;
+  return (
+    <SignupForm
+      plan={returning ? null : plan}
+      mode={returning ? "signin" : "start"}
+      google={isSelfServeCheckoutEnabled(process.env)}
+    />
+  );
 }

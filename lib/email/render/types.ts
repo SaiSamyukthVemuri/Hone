@@ -60,8 +60,17 @@ export const ACTION_KEYS = [
   "openPortal",
   "managePreferences",
   "directions",
+  "bookAgain",
+  "claimOpening",
 ] as const;
+
+export const NOTICE_KEYS = ["waitlistSecurity", "waitlistOptOut", "waitlistNoBooking", "intakeIgnore", "portalPrivacy", "careDisclaimer"] as const;
+export type NoticeKey = (typeof NOTICE_KEYS)[number];
+export type ButtonAction = "claimOpening" | "completeIntake" | "openPortal";
 export type ActionKey = (typeof ACTION_KEYS)[number];
+
+export const CARE_SOURCES = ["aftercare", "warningSigns", "products"] as const;
+export type CareSource = (typeof CARE_SOURCES)[number];
 
 export type Inline =
   | { type: "text"; text: string; bold?: boolean; italic?: boolean }
@@ -88,6 +97,14 @@ export type Section =
   | { id: string; kind: "formsOutstanding"; hidden?: boolean; title: Inline[]; body: RichText; label: Inline[] }
   | { id: string; kind: "policy"; hidden?: boolean; title: Inline[]; body: RichText }
   | { id: string; kind: "portal"; hidden?: boolean; body: RichText; label: Inline[] }
+  | { id: string; kind: "previousTime"; hidden?: boolean; title: Inline[] }
+  | { id: string; kind: "cancellationNotice"; hidden?: boolean }
+  | { id: string; kind: "bookAgain"; hidden?: boolean; body: RichText; label: Inline[] }
+  | { id: string; kind: "actionButton"; hidden?: boolean; action: ButtonAction; label: Inline[] }
+  | { id: string; kind: "notice"; hidden?: boolean; notice: NoticeKey }
+  | { id: string; kind: "expiry"; hidden?: boolean }
+  | { id: string; kind: "careText"; hidden?: boolean; source: CareSource; title: Inline[] }
+  | { id: string; kind: "review"; hidden?: boolean; label: Inline[] }
   | { id: string; kind: "closing"; hidden?: boolean };
 
 export type SectionKind = Section["kind"];
@@ -121,6 +138,20 @@ export type PolicyFacts = {
   noShowFee: string | null;
 };
 
+export type ConsentFormsOutstanding = {
+  link: "intake" | "portal";
+  forms: ReadonlyArray<{ title: string; updated: boolean }>;
+};
+
+// Constraint: already resolved for the visit: visit text, then service, then studio.
+export type PostcareFacts = {
+  aftercare: string | null;
+  warningSigns: string | null;
+  products: string | null;
+  reviewUrl: string | null;
+  reviewPrompt: string | null;
+};
+
 export type EmailData = {
   client: { firstName: string | null; fullName: string | null };
   appointment: AppointmentFacts | null;
@@ -128,7 +159,11 @@ export type EmailData = {
   policy: PolicyFacts | null;
   preparation: string | null;
   intakeOutstanding: boolean;
+  consentForms?: ConsentFormsOutstanding | null;
   bookingReference: string | null;
+  change: { previousStartsAt: Date | null; cancelledBy: "client" | "studio" | null } | null;
+  expiresLabel?: string | null;
+  postcare?: PostcareFacts | null;
   actions: Partial<Record<ActionKey, string>>;
   test: boolean;
 };

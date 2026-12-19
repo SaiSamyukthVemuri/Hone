@@ -8,7 +8,7 @@ import {
   noticeBillingUrl,
   type Notice,
 } from "@/lib/subscriptions/notice-email";
-import { isSelfServeCheckoutEnabled } from "@/lib/subscriptions/plans";
+import { billingRuntimeEnabled } from "@/lib/subscriptions/plans";
 import { subscriptionNoticeMode } from "@/lib/subscriptions/notice-mode";
 import { drainPaidSignupAlertWith } from "@/lib/subscriptions/paid-studio-alert-server";
 import { drainStudioWelcomes, studioWelcomeDeps } from "@/lib/email/send-studio-welcome";
@@ -22,7 +22,7 @@ export async function GET(req: Request) {
     welcomes = await drainStudioWelcomes(studioWelcomeDeps(createAdminClient(), getRequiredAppOrigin()));
   } catch {
   }
-  if (!isSelfServeCheckoutEnabled(process.env)) return Response.json({ enabled: false, welcomes });
+  if (!billingRuntimeEnabled(process.env)) return Response.json({ enabled: false, welcomes });
   let alerts = 0;
   try {
     const drain = drainPaidSignupAlertWith(createAdminClient());

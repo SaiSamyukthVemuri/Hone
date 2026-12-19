@@ -5,6 +5,8 @@ import {
 } from "@/lib/email/new-client-waitlist-send";
 import { studioEmailIdentity } from "@/lib/email/studio-identity";
 import { buildWaitlistInvitationEmail } from "@/lib/email/templates/waitlist-invitation";
+import { resolveClientEmail } from "@/lib/email/render/send-resolver";
+import { clientEmailData } from "@/lib/email/render/send-data";
 import { emailWaitlistReference } from "@/lib/email/waitlist-reference";
 import { buildWaitlistRecipientProofEmail } from "@/lib/email/templates/waitlist-recipient-proof";
 import {
@@ -20,18 +22,15 @@ import {
 } from "./policy";
 import { buildDeliveryLogRecord, type DeliveryLogRecord } from "./log-safety";
 
+
+
 export type DeliveryResult = {
   disposition: DeliveryDisposition;
   log: DeliveryLogRecord;
 };
 
-export type DeliveryStudio = {
-  id: string;
-  name?: string | null;
-  timezone?: string | null;
-  postcare_contact_email?: string | null;
-  owner_email?: string | null;
-};
+import type { DeliveryStudio } from "./studio";
+export type { DeliveryStudio };
 
 export async function sendWaitlistInvitationEmail(args: {
   studio: DeliveryStudio;
@@ -40,6 +39,7 @@ export async function sendWaitlistInvitationEmail(args: {
   invitationUrl: string;
   issuedAt: Date;
   expiresAt: Date;
+  textsReconsentUrl?: string | null;
   now?: Date;
   transport?: IdempotentEmailTransport | null;
 }): Promise<DeliveryResult> {
@@ -75,12 +75,31 @@ export async function sendWaitlistInvitationEmail(args: {
     };
   }
 
-  const email = buildWaitlistInvitationEmail({
-    studioName: args.studio.name ?? "",
+  const expiresAtLabel = invitationExpiryLabel(args.expiresAt, args.studio.timezone);
+  const invitationReference = emailWaitlistReference(args.invitationId);
+  const studioName = args.studio.name?.trim() ?? "";
+  const fallbackEmail = buildWaitlistInvitationEmail({
+    studioName,
     invitationUrl: args.invitationUrl,
-    expiresAtLabel: invitationExpiryLabel(args.expiresAt, args.studio.timezone),
-    invitationReference: emailWaitlistReference(args.invitationId),
+    expiresAtLabel,
+    invitationReference,
+    textsReconsentUrl: args.textsReconsentUrl ?? null,
   });
+  const email = studioName
+    ? await resolveClientEmail({
+        studioId: args.studio.id,
+        templateKey: "waitlist_invitation",
+        fallback: fallbackEmail,
+        subjectReference: invitationReference,
+        now,
+        data: () => clientEmailData({
+          studio: { ...args.studio, name: studioName, timezone: args.studio.timezone ?? "UTC" },
+          clientName: null,
+          expiresLabel: expiresAtLabel,
+          actions: { claimOpening: args.invitationUrl },
+        }),
+      })
+    : fallbackEmail;
 
   const outcome = await sendWaitlistEmailIdempotent({
     namespace: "client",

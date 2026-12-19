@@ -45,9 +45,20 @@ describe("portal text reminder eligibility", () => {
 
   it("is the only portal module that reads text consent", () => {
     const owner = join("lib", "portal", "text-reminder-eligibility.ts");
-    const consentModule = /from "@\/lib\/(cron\/sms-reminder-eligibility|sms\/(phone-suppression-lookup|consent-[\w-]+|client-consent-state))"/;
+    const consentImport = /(?:import|export)\s+([^;]*?)\s*from\s*"@\/lib\/(cron\/sms-reminder-eligibility|sms\/(?:phone-suppression-lookup|consent-[\w-]+|client-consent-state))"/g;
+    // Security: only the booking's consent-ledger WRITE and its purpose list are exempt; any other name from these modules is a read.
+    const writesOnly: Record<string, ReadonlySet<string>> = {
+      "sms/consent-ledger-store": new Set(["recordSmsConsent"]),
+      "sms/consent-ledger": new Set(["SMS_CONSENT_PURPOSES"]),
+    };
+    const readsConsent = (text: string) => [...text.matchAll(consentImport)].some(([, clause, path]) => {
+      const named = /^\{([^}]*)\}$/.exec(clause.trim());
+      if (!named) return true;
+      const names = named[1].split(",").map((n) => n.trim().split(/\s+as\s+/)[0]).filter(Boolean);
+      return names.some((n) => !writesOnly[path]?.has(n));
+    });
     const readers = [...sources("app/portal"), ...sources("lib/portal")]
-      .filter((file) => consentModule.test(readFileSync(file, "utf8")));
+      .filter((file) => readsConsent(readFileSync(file, "utf8")));
     expect(readers).toEqual([owner]);
   });
 });

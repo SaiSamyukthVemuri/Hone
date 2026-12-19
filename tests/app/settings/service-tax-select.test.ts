@@ -20,7 +20,10 @@ import { ServiceTaxSelect } from "@/app/(app)/settings/payments/TaxForms";
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
-const TAXES = [{ id: "t-hst", label: "HST" }];
+const TAXES = [
+  { id: "t-hst", label: "HST", rate: "13%", rateMilliPct: 13000, effectiveFrom: "2026-01-01", starts: null, withdrawable: false },
+  { id: "future", label: "HST", rate: "12%", rateMilliPct: 12000, effectiveFrom: "2027-01-01", starts: "Starts Jan 1, 2027", withdrawable: true },
+];
 
 function mount(props: { taxId: string | null; decided: boolean }) {
   act(() => root!.render(createElement(ServiceTaxSelect, { serviceId: "svc-1", name: "Facial", taxes: TAXES, ...props })));
@@ -49,6 +52,15 @@ afterEach(() => {
 });
 
 describe("ServiceTaxSelect", () => {
+  it("distinguishes saved rates with the same name and submits the selected id", async () => {
+    const select = mount({ taxId: null, decided: false });
+    expect(select.options[2].text).toBe("HST (13%)");
+    expect(select.options[3].text).toBe("HST (12%) · Starts Jan 1, 2027");
+    await choose(select, "t-hst");
+    expect(h.posted).toEqual([{ service_id: "svc-1", studio_tax_id: "t-hst" }]);
+    expect(select.value).toBe("t-hst");
+  });
+
   it("after a failed save, returns to the stored choice and shows the error (review P3)", async () => {
     h.result = { ok: false, error: "That tax has ended. Choose another." };
     const select = mount({ taxId: null, decided: true });

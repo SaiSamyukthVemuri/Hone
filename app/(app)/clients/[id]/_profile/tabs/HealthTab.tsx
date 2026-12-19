@@ -28,6 +28,7 @@ export type HealthTabProps = {
   consentTemplates: ConsentTemplateLite[];
   latestSignatures: PractitionerSignatureSummary[];
   consentUnavailable: boolean;
+  canAskToSign?: boolean;
   nowMs: number;
 };
 
@@ -52,6 +53,7 @@ export function HealthTab({
   consentTemplates,
   latestSignatures,
   consentUnavailable,
+  canAskToSign = false,
   nowMs,
 }: HealthTabProps) {
   const date = (iso: string | null | undefined) => (iso ? formatStudioDate(iso, timeZone) : "");
@@ -120,6 +122,7 @@ export function HealthTab({
               latestSignatures={latestSignatures}
               unavailable={consentUnavailable}
               timeZone={timeZone}
+              askToSignClientId={canAskToSign ? clientId : null}
             />
 
             <ProfilePanel title="Intake history" description="Previous submissions and reviews" testId="health-intake-history">

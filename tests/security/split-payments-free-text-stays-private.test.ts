@@ -48,6 +48,7 @@ const HANDLERS = [
   "lib/billing/owner-recorded-payment-receipts.ts",
   "lib/billing/payment-receipt-view.ts",
   "lib/finance/statement-money-read.ts",
+  "lib/portal/receipts.ts",
   SESSION_TIMELINE_DATA,
 ];
 

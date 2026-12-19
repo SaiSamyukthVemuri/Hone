@@ -1,4 +1,5 @@
 import { PendingLink } from "@/components/pending-link";
+import type { VisitReceiptLink, VisitReceiptLinks } from "@/lib/billing/owner-visit-receipt-links";
 import { MONEY_LABELS, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, cx } from "@/components/ui/control-base";
 import {
@@ -56,6 +57,7 @@ export type ClientStatementViewProps = {
   finder?: ClientsViewProps["finder"];
   studioName?: string | null;
   receipts?: ReactNode;
+  receiptLinks?: VisitReceiptLinks | null;
 };
 
 const TAG = "inline-block rounded-[20px] px-[9px] py-0.5 text-xs max-[540px]:px-[5px] max-[540px]:text-[11px]";
@@ -68,7 +70,23 @@ function dateText(localDate: string, view: ClientView): string {
   return view === "month" ? full.replace(/,\s*\d{4}$/, "") : full;
 }
 
-function VisitRow({ v, view, format }: { v: DocumentVisit; view: ClientView; format: (c: number) => string }) {
+function ReceiptLinks({ links }: { links: readonly VisitReceiptLink[] }) {
+  if (links.length === 0) return null;
+  return (
+    <div className="flex gap-2">
+      <dt className="w-24 shrink-0 text-fg-muted">Receipts</dt>
+      <dd className="flex flex-col">
+        {links.map((link) => (
+          <PendingLink key={link.key} href={link.href} pendingLabel="Opening the receipt…" data-testid="statement-visit-receipt" className={cx("inline-flex min-h-[44px] items-center underline underline-offset-4", FOCUS_RING)}>
+            {link.label}
+          </PendingLink>
+        ))}
+      </dd>
+    </div>
+  );
+}
+
+function VisitRow({ v, view, format, receipts }: { v: DocumentVisit; view: ClientView; format: (c: number) => string; receipts: readonly VisitReceiptLink[] }) {
   const lines = moneyLineTexts(v, format);
   const collected = visitCollectedCents(v.lines);
   const methods = v.lines.filter((l) => COLLECTED_KINDS.includes(l.kind) && l.cents !== null);
@@ -103,12 +121,13 @@ function VisitRow({ v, view, format }: { v: DocumentVisit; view: ClientView; for
           <dt className="w-24 shrink-0 text-fg-muted">Payment</dt>
           <dd>{lines.length === 0 ? "No payment recorded" : lines.map((t, i) => <div key={i}>{t}</div>)}</dd>
         </div>
+        <ReceiptLinks links={receipts} />
       </dl>
     </details>
   );
 }
 
-export function ClientStatementView({ document: doc, month, monthLabel, maxMonth, view, notice, offDocumentWithMoney, format, tabs, finder, studioName, receipts }: ClientStatementViewProps) {
+export function ClientStatementView({ document: doc, month, monthLabel, maxMonth, view, notice, offDocumentWithMoney, format, tabs, finder, studioName, receipts, receiptLinks }: ClientStatementViewProps) {
   const balance = balanceText(doc.balanceDue, format);
   const off = offDocumentMoneyNotice(offDocumentWithMoney);
   const byId = new Map(doc.visits.map((v) => [v.appointmentId, v]));
@@ -235,7 +254,7 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
             <div className={cx(LINE_GRID, "bg-surface-sunken !text-xs font-semibold text-fg-muted")} aria-hidden="true">
               <span>Date</span><span>Visit</span><span>Payment</span><span className="text-right">Collected</span><span />
             </div>
-            {visits.map((v) => <VisitRow key={v.appointmentId} v={v} view={view} format={format} />)}
+            {visits.map((v) => <VisitRow key={v.appointmentId} v={v} view={view} format={format} receipts={receiptLinks?.get(v.appointmentId) ?? []} />)}
           </div>
         ) : null}
       </section>
@@ -248,6 +267,11 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
               <li key={f.appointmentId} className="px-4 py-3">
                 {formatLocalDate(f.localDate)} · {FEE_REASON_COPY[f.reason]} · {visitFeeWithBasis(f, format)} · {FEE_ITEM_STATE_LABEL[f.state]}
                 {moneyLineTexts(f, format).length > 0 ? ` · ${moneyLineTexts(f, format).join(" · ")}` : ""}
+                {(receiptLinks?.get(f.appointmentId) ?? []).map((link) => (
+                  <PendingLink key={link.key} href={link.href} pendingLabel="Opening the receipt…" data-testid="statement-fee-receipt" className={cx("ml-2 inline-flex min-h-[44px] items-center underline underline-offset-4", FOCUS_RING)}>
+                    {link.label}
+                  </PendingLink>
+                ))}
               </li>
             ))}
           </ul>

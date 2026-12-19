@@ -398,6 +398,7 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
       "create_public_appointment_for_new_client_v2",
       "find_or_create_client_for_booking",
       "find_or_create_client_for_booking_payment_strict",
+      "start_first_visit_booking",
     ]);
     const s = await seedStudio("m1-insert-paths");
     const BAD = ["", "   ", "x".repeat(201)];
@@ -414,6 +415,16 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
       const g = await adminQuery(`select * from public.${fn}($1, $2, $3, $4)`, [s.studioId, `${fn}-ok@example.test`, "Valid Synthetic", null]);
       expect(g.rows[0].client_created_during_call).toBe(true);
     }
+    const clientCount = async () => (await adminQuery(`select count(*)::int as n from public.clients where studio_id = $1`, [s.studioId])).rows[0].n as number;
+    const before = await clientCount();
+    for (const name of BAD) {
+      const r = await adminQuery(
+        `select * from public.start_first_visit_booking($1, $2, null, now() + interval '2 days', $3, 'fv-bad@example.test', '+14165550100', $4, now() + interval '2 hours', null)`,
+        [s.studioId, randomUUID(), name, "a".repeat(64)],
+      );
+      expect(r.rows[0].result, `start_first_visit_booking ${JSON.stringify(name.slice(0, 5))}`).toBe("invalid_details");
+    }
+    expect(await clientCount()).toBe(before);
   });
   it("a Portal signup link refuses invalid names and creates a client with the verified name", async () => {
     const studio = await seedStudio("m1-portal-signup-name");

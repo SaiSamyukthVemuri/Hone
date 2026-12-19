@@ -31,6 +31,15 @@ describe("readClientLastMachine", () => {
     results = [{ data: [{ machine_profile_id: "p", studio_machine_id: "u1", machine_mode_key: "flash", mode: null }], error: null }];
     expect(await readClientLastMachine("c1")).toEqual({ profileId: "p", deviceId: "u1", modeKey: "flash" });
   });
+  it("scoped to one session, both queries read only that session's areas (carry-forward, HON-129)", async () => {
+    results = [{ data: [{ machine_profile_id: "p", studio_machine_id: "u1", machine_mode_key: "flash", mode: null }], error: null }];
+    await readClientLastMachine("c1", { sessionId: "s1" });
+    expect(calls).toContain("eq:session_id,s1");
+    calls.length = 0;
+    results = [{ data: null, error: { code: "42703" } }, { data: [], error: null }];
+    await readClientLastMachine("c1", { sessionId: "s1" });
+    expect(calls.filter((c) => c === "eq:session_id,s1")).toHaveLength(2);
+  });
   it("no block at all is null (NEGATIVE CONTROL: nothing is invented)", async () => {
     results = [{ data: [], error: null }];
     expect(await readClientLastMachine("c1")).toBeNull();

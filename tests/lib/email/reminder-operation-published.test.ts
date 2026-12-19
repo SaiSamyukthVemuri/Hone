@@ -1,0 +1,68 @@
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TEMPLATES } from "@/lib/email/render/registry";
+import type { PublishedSnapshot } from "@/lib/email/render/send-resolver";
+import type { TemplateContent } from "@/lib/email/render/types";
+
+const NOW = new Date("2026-10-22T12:00:00.000Z");
+const studio = { id: "studio", name: "Sample Studio", address: "1 Sample Street, Toronto, ON", slug: "sample-studio", timezone: "America/Toronto", owner_email: "owner@harness.local", postcare_contact_email: null, show_treatment_time_to_clients: false, send_24h_reminders: true, send_2h_reminders: true, send_intake_reminders: true, client_cancellation_enabled: true, client_reschedule_enabled: true };
+const reminder = {
+  appointment: { id: "appointment", studio_id: "studio", client_id: "client", status: "confirmed", starts_at: "2026-10-23T12:00:00.000Z", ends_at: "2026-10-23T13:00:00.000Z", duration_minutes: 60, service_id: null, practitioner_id: null },
+  client: { id: "client", name: "Jordan Sample", email: "client@harness.local" },
+  studio, service: null, practitioner: null, treatmentTime: null, intake: null, attachments: null,
+};
+const intakeOnly = { kind: "reminder_24h", clientEmail: "client@harness.local", studioName: "Sample Studio", timezone: "America/Toronto", startsAt: "2026-10-23T12:00:00.000Z", intake: { id: "intake", status: "in_progress" }, replyTo: null, attachments: null };
+
+function published(key: "appointment_reminder" | "intake_reminder", subject: string): PublishedSnapshot {
+  const content: TemplateContent = { ...TEMPLATES[key].defaultContent(), subject: [{ type: "text", text: subject }] };
+  return { activated: true, version: 3, content, override: null, branding: null, logoUrl: null };
+}
+
+async function build(projection: unknown, snapshot: PublishedSnapshot | null, addressVisibility: unknown = "both") {
+  const { parseEmailOperationRender } = await import("@/lib/email/operation-state");
+  const { buildAppointmentEmailOperationPayload } = await import("@/lib/email/send-appointment");
+  const parsed = parseEmailOperationRender(projection);
+  expect(parsed).not.toBeNull();
+  const contact = { address: studio.address, address_visibility: addressVisibility, owner_email: studio.owner_email, postcare_contact_email: null };
+  return buildAppointmentEmailOperationPayload(parsed!, "reminder_24h", "appointment", addressVisibility, undefined, true, false,
+    snapshot ? { read: { ok: true, snapshot }, now: NOW, studioContact: contact, appointment: { startsAt: new Date("2026-10-23T12:00:00.000Z"), endsAt: new Date("2026-10-23T13:00:00.000Z"), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: null } } : undefined)!;
+}
+
+beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://example.invalid");
+  vi.stubEnv("APPOINTMENT_SIGNING_SECRET", "synthetic-appointment-secret-32-bytes");
+  vi.stubEnv("INTAKE_SIGNING_SECRET", "synthetic-intake-secret-32-bytes-xx");
+});
+afterEach(() => { vi.unstubAllEnvs(); });
+
+describe("operation reminders send the studio's published wording", () => {
+  it("an appointment reminder uses the published template", async () => {
+    const payload = await build(reminder, published("appointment_reminder", "See you soon"));
+    expect(payload.subject.startsWith("See you soon")).toBe(true);
+  });
+
+  it("an intake-only reminder uses the published template", async () => {
+    const payload = await build(intakeOnly, published("intake_reminder", "Your form is waiting"));
+    expect(payload.subject.startsWith("Your form is waiting")).toBe(true);
+  });
+
+  it("renders the same bytes every time, so the frozen request digest holds", async () => {
+    const a = await build(reminder, published("appointment_reminder", "See you soon"));
+    const b = await build(reminder, published("appointment_reminder", "See you soon"));
+    expect(a).toEqual(b);
+  });
+
+  it("keeps the code wording when nothing is published", async () => {
+    const code = await build(reminder, null);
+    const inactive = await build(reminder, { activated: false, version: null, content: null, override: null, branding: null, logoUrl: null });
+    expect(inactive).toEqual(code);
+  });
+
+  it("the operation sender reads the published snapshot before freezing the request", () => {
+    const src = readFileSync("lib/email/send-appointment.ts", "utf8");
+    const body = src.slice(src.indexOf("export async function sendAppointmentReminderOperation"));
+    const read = body.indexOf("startSnapshotRead(");
+    expect(read).toBeGreaterThan(-1);
+    expect(read).toBeLessThan(body.indexOf("adapter.freeze("));
+  });
+});

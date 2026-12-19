@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { permissionRpc, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
+import { claimRowV2 } from "../../../fixtures/reminder-claim-v2";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
   type ClientRow = {
     name: string;
     email: string | null;
+    pending_email?: string | null;
     phone: string | null;
     sms_consent_at: string | null;
     sms_opted_out_at: string | null;
+    sms_opt_out_source: "twilio_stop" | "practitioner" | null;
     archived_at: string | null;
   };
   const freshClient = (): ClientRow => ({
@@ -16,12 +20,14 @@ const h = vi.hoisted(() => {
     phone: "604-555-0199",
     sms_consent_at: "2026-09-01T00:00:00Z",
     sms_opted_out_at: null,
+    sms_opt_out_source: null,
     archived_at: null,
   });
   const state = {
     reminderPractitionerNames: [] as Array<string | null>,
     client: freshClient(),
     archiveAfterDiscovery: false,
+    stopAfterDiscovery: false,
     archiveAfterClaim: false,
     discovered: false,
     crowd: [] as Array<{ id: string; starts_at: string; archived: boolean }>,
@@ -33,6 +39,9 @@ const h = vi.hoisted(() => {
     emailReleases: [] as Array<{ id: string; ok: boolean }>,
     emailResults: [] as Array<{ id: string; ok: boolean }>,
     rpcs: [] as string[],
+    keywords: null as null | Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null }>,
+    factsReads: 0,
+    consents: null as null | Array<{ purpose: string; last_at: string; last_verified_at: string | null; last_version?: string }>,
     freshClient,
   };
   const APPT = {
@@ -116,7 +125,8 @@ const h = vi.hoisted(() => {
       limitN = n;
       return b;
     };
-    b.or = (c: string) => {
+    b.or = (c: string, opts?: { referencedTable?: string }) => {
+      if (opts?.referencedTable === "client") return b;
       orClause = c;
       return b;
     };
@@ -130,6 +140,12 @@ const h = vi.hoisted(() => {
       if (state.discovered && state.archiveAfterDiscovery) {
         state.client.archived_at = "2026-10-09T12:00:00Z";
         state.archiveAfterDiscovery = false;
+      }
+      if (state.discovered && state.stopAfterDiscovery) {
+        state.client.sms_opted_out_at = "2026-10-08T16:59:00Z";
+        state.client.sms_opt_out_source = "twilio_stop";
+        state.keywords = [{ sender: "+15550001111", last_stop_at: "2026-10-08T16:59:00Z", last_start_at: null }];
+        state.stopAfterDiscovery = false;
       }
       if (table === "clients" || table === "studios") {
         const src = (table === "clients" ? state.client : APPT.studio) as Record<string, unknown>;
@@ -160,9 +176,24 @@ const h = vi.hoisted(() => {
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args?: Record<string, unknown>) => {
+      if (fn === "sms_send_permission_facts") state.factsReads += 1;
+      if (fn === "sms_send_permission_facts" && (state.keywords || state.consents)) {
+        const base = permissionRpc(fn, args)!.data as Record<string, unknown>;
+        return Promise.resolve({
+          data: {
+            ...base,
+            keywords: withRowStampFacts(state.keywords ?? [], args?.p_row_stop_at),
+            ...(state.consents ? { consents: state.consents.map((c) => ({ last_version: "appointment_sms_consent_v3", ...c })) } : {}),
+          },
+          error: null,
+        }) as never;
+      }
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       state.rpcs.push(fn);
-      if (fn === "claim_reminder_sms_send") {
-        return Promise.resolve({ data: [{ result: "claimed", starts_at: START }], error: null });
+      if (fn === "appointment_reminder_claim_is_current") return Promise.resolve({ data: true, error: null });
+      if (fn === "claim_appointment_reminder_v2") {
+        return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: START })], error: null });
       }
       if (fn === "begin_appointment_sms_message") {
         return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
@@ -190,6 +221,7 @@ vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: () => Promise.resolve() }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
+vi.mock("@/lib/reminders/appointment-reminder-claim", async (importOriginal) => (await import("../../../fixtures/reminder-claim-v2")).legacyEmailClaimAdapter(importOriginal as never));
 vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/email/send-appointment")>();
   return {
@@ -233,7 +265,11 @@ beforeEach(() => {
   process.env.TWILIO_FROM_NUMBER = "+15550001111";
   const s = h.state;
   s.client = s.freshClient();
+  s.keywords = null;
+  s.factsReads = 0;
+  s.consents = null;
   s.archiveAfterDiscovery = false;
+  s.stopAfterDiscovery = false;
   s.archiveAfterClaim = false;
   s.discovered = false;
   s.crowd = [];
@@ -346,6 +382,101 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     await run();
     expect(h.state.emailSends).toEqual(["client@example.test"]);
   });
+  const SENDER = "+15550001111";
+  const twilioStop = (lastStartAt: string | null = null, sender: string | null = SENDER) => {
+    h.state.client.sms_opted_out_at = "2026-09-20T00:00:00Z";
+    h.state.client.sms_opt_out_source = "twilio_stop";
+    h.state.keywords = [{ sender, last_stop_at: "2026-09-20T00:00:00Z", last_start_at: lastStartAt }];
+  };
+  it("a reminder queued before the STOP: no SMS at send time, and the email reminder still goes, once", async () => {
+    twilioStop();
+    const body = await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.rpcs).not.toContain("claim_reminder_sms_send");
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(body.reminder_24h).toMatchObject({ succeeded: 1 });
+  });
+  it("a STOP only in the ledger (no row stamp yet) also blocks the SMS", async () => {
+    h.state.keywords = [{ sender: SENDER, last_stop_at: "2026-09-20T00:00:00Z", last_start_at: null }];
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+  it("required test (c): a reminder SELECTED before the STOP is suppressed at send time; the email still goes once", async () => {
+    h.state.stopAfterDiscovery = true;
+    const body = await run();
+    expect(h.state.stopAfterDiscovery).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.rpcs).not.toContain("claim_reminder_sms_send");
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(body.reminder_24h).toMatchObject({ succeeded: 1 });
+  });
+  it("required test (a), the deploy window: a row stamp with NO ledger event (a STOP the old route handled) blocks the SMS; email still goes", async () => {
+    h.state.client.sms_opted_out_at = "2026-09-20T00:00:00Z";
+    h.state.client.sms_opt_out_source = "twilio_stop";
+    h.state.keywords = [];
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+  it("a START from the same number EARLIER than the row stamp does not lift it", async () => {
+    twilioStop("2026-09-19T00:00:00Z");
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("#1941 after #2222: a Twilio STOP with no later START passes the early check and is refused by the per-number ledger; nothing is claimed or sent", async () => {
+    twilioStop();
+    await run();
+    expect(h.state.factsReads).toBeGreaterThan(0);
+    expect(h.state.rpcs).not.toContain("claim_reminder_sms_send");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+  it("START to the same number lifts it: the reminder SMS goes (the row stamp is not the authority)", async () => {
+    twilioStop("2026-09-21T00:00:00Z");
+    await run();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it("START to a different number lifts nothing", async () => {
+    twilioStop();
+    h.state.keywords!.push({ sender: "+15550002222", last_stop_at: null, last_start_at: "2026-09-21T00:00:00Z" });
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  const legacyStop = () => {
+    h.state.client.sms_opted_out_at = "2026-09-20T00:00:00Z";
+    h.state.client.sms_opt_out_source = "twilio_stop";
+    h.state.keywords = [{ sender: null, last_stop_at: "2026-09-20T00:00:00Z", last_start_at: null }];
+  };
+  it("legacy STOP + a LATER but UNVERIFIED booking-form consent: SMS stays suppressed, the email reminder is sent", async () => {
+    legacyStop();
+    h.state.consents = [{ purpose: "appointment_reminders", last_at: "2026-10-01T00:00:00Z", last_verified_at: null }];
+    const body = await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(body.reminder_24h).toMatchObject({ succeeded: 1 });
+  });
+  it("legacy STOP + a later VERIFIED consent for reminders lifts nothing (Sam, 7 Dec 2026: an unknown-sender STOP stays until its scope is resolved)", async () => {
+    legacyStop();
+    h.state.consents = [{ purpose: "appointment_reminders", last_at: "2026-10-01T00:00:00Z", last_verified_at: "2026-10-01T00:00:00Z" }];
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+  it("legacy STOP + a VERIFIED consent for ANOTHER purpose (confirmations) lifts nothing for reminders", async () => {
+    legacyStop();
+    h.state.consents = [{ purpose: "appointment_confirmations", last_at: "2026-10-01T00:00:00Z", last_verified_at: "2026-10-01T00:00:00Z" }];
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+  it("a practitioner's withdrawal is never lifted by the ledger", async () => {
+    h.state.client.sms_opted_out_at = "2026-09-20T00:00:00Z";
+    h.state.client.sms_opt_out_source = "practitioner";
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
 });
 describe("archived clients do not crowd out eligible ones in the scan budget (MSG-001 class)", () => {
   it("a page of archived appointments ahead of the window does not consume the candidate budget", async () => {
@@ -380,5 +511,20 @@ describe("HON-48 reminders: a client reminder never names the practitioner by em
     (h.APPT as { practitioner: unknown }).practitioner = { display_name: "Ana", email: PRACTITIONER_EMAIL };
     await run();
     expect(h.state.reminderPractitionerNames).toEqual(["Ana"]);
+  });
+});
+describe("HON-142: a first-visit client kept under pending_email is still reminded", () => {
+  it("the email reminder goes to the address typed at booking", async () => {
+    h.state.client.email = null;
+    h.state.client.pending_email = "booker@example.test";
+    const body = await run();
+    expect(h.state.emailSends).toEqual(["booker@example.test"]);
+    expect(body.reminder_24h).toMatchObject({ succeeded: 1 });
+  });
+  it("control: with no address at all, no email reminder is sent", async () => {
+    h.state.client.email = null;
+    h.state.client.pending_email = null;
+    await run();
+    expect(h.state.emailSends).toEqual([]);
   });
 });

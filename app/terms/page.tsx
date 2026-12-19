@@ -6,6 +6,7 @@ import {
   UL,
   PolicyLayout,
 } from "@/app/_components/PolicyLayout";
+import { PUBLIC_SMS_STOP_SUMMARY } from "@/lib/sms/appointment-sms-copy";
 
 export const metadata: Metadata = {
   title: { absolute: "Terms of Service | Hone" },
@@ -18,7 +19,7 @@ export default function TermsOfServicePage() {
     <PolicyLayout
       title="Hone Terms of Service"
       effectiveDate="May 22, 2026"
-      lastUpdated="December 10, 2026"
+      lastUpdated="November 22, 2026"
     >
       <H2 id="acceptance">1. Acceptance of these terms</H2>
       <P>
@@ -54,13 +55,14 @@ export default function TermsOfServicePage() {
       <H3 id="appointment-text-messages">Appointment text messages</H3>
       <P>
         Where a studio has turned this on and a client has opted in on the
-        studio&rsquo;s booking page, Hone sends that client appointment
-        confirmations and reminders by text message on the studio&rsquo;s
-        behalf. Usually this is up to 3 messages per booking (a confirmation
+        studio&rsquo;s booking page, the studio sends that client appointment
+        confirmations and reminders by text message, using Hone, from the
+        studio&rsquo;s own approved number, or from Hone&rsquo;s shared notification number for a
+        studio without one; each text names the studio. Usually this is up to 3 messages per booking (a confirmation
         and two reminders); a rescheduled booking starts again, and the
         number depends on a person&rsquo;s appointments and waitlist activity. Message and data rates
-        may apply. Reply HELP for help (or email support@hone.care) and STOP to
-        opt out; STOP opts that number out of every matching client and waitlist record at that time, across studios.
+        may apply. Reply HELP for help (or email support@hone.care).{" "}
+        {PUBLIC_SMS_STOP_SUMMARY}{" "}
         Consent is not a condition of booking. Hone does not use these texts
         for marketing, and does not sell or share mobile numbers or text-message
         consent for marketing. See the{" "}
@@ -70,10 +72,9 @@ export default function TermsOfServicePage() {
         . Appointment texts go to clients who opted in on that studio&rsquo;s
         booking form, and cover that client&rsquo;s appointments at that
         studio, including ones the studio books for them. Waitlist texts are
-        sent only to people who agreed: either by answering Yes on the
-        studio&rsquo;s waitlist form, or by telling the studio they agree,
-        which the studio then records in Hone for that studio&rsquo;s waitlist
-        only. See the{" "}
+        sent only to people who agreed by answering Yes on the
+        studio&rsquo;s waitlist form themselves; a consent a studio records on
+        someone&rsquo;s behalf is not enough on its own. See the{" "}
         <a className="underline" href="/sms-terms">
           SMS Terms
         </a>
@@ -207,30 +208,14 @@ export default function TermsOfServicePage() {
       </UL>
 
       <H3 id="dpa-subprocessors">7.4 Sub-processors</H3>
-      <P>
-        We use these sub-processors to provide Hone. They are listed by what
-        they do.
-      </P>
+      <P>We use the following sub-processors to provide Hone:</P>
       <UL>
-        <li>Web hosting and website analytics: Vercel</li>
-        <li>
-          Database, sign-in and file storage: Supabase, hosted on Amazon Web
-          Services in US-East-1 (United States)
-        </li>
-        <li>Email delivery: Resend</li>
-        <li>Text messages: Twilio, when a studio turns text messages on</li>
-        <li>
-          Payments: Stripe, for client payments when a studio turns them on.
-          When online plans launch, Stripe will also handle Hone&rsquo;s own
-          billing.
-        </li>
-        <li>Error monitoring: Sentry</li>
-        <li>Product analytics: PostHog</li>
-        <li>Rate limiting and background job coordination: Upstash</li>
-        <li>
-          Sign-in with Google, and Google Calendar sync when a studio connects
-          it: Google
-        </li>
+        <li>Supabase (database and authentication, AWS US-East-1)</li>
+        <li>Vercel (web hosting)</li>
+        <li>Resend (transactional email)</li>
+        <li>Twilio (SMS, when enabled)</li>
+        <li>Stripe (payment processing, when enabled)</li>
+        <li>Anthropic (AI features, when enabled)</li>
       </UL>
       <P>
         We will notify account holders by email at least 30 days before adding
@@ -303,96 +288,26 @@ export default function TermsOfServicePage() {
 
       <H2 id="payment-and-billing">8. Payment and billing</H2>
       <P>
-        <strong>This section is about what your studio pays Hone.</strong>
-      </P>
-
-      <H3 id="how-studios-pay-today">8.1 How studios pay today</H3>
-      <P>
+        Hone is currently operated as a supervised pilot.{" "}
         <strong>
           There is no automated Hone subscription billing system at this time.
         </strong>{" "}
-        Online plans and self-service checkout are not yet available. Today, a
-        studio subscribes to Hone by written agreement with us. Fees are
-        agreed directly with you as a participating studio, and that agreement
-        sets what you pay and how you pay it.
+        Any fees for your use of Hone are agreed directly with you as a
+        participating studio, and invoiced or collected by arrangement. We do
+        not currently charge studios on a recurring subscription, and no
+        Hone-to-studio subscription, plan, or entitlement is created,
+        enforced, or cancelled automatically by the product.
       </P>
-
-      <H3 id="plans-and-prices">8.2 Plans and prices</H3>
-      <P>Hone&rsquo;s published plans are:</P>
-      <UL>
-        <li>Solo: US$49/month, for one practitioner</li>
-        <li>Studio: US$99/month, for up to three practitioners</li>
-        <li>Larger studios: priced by agreement with us</li>
-      </UL>
       <P>
-        All prices are in US dollars (USD). If tax applies, it will be shown on
-        your invoice. Where your written agreement differs from this section,
-        the agreement applies.
+        Automated subscription billing may be introduced later. If it is, we
+        will publish the applicable pricing and give existing studios at least
+        30 days&rsquo; notice before it begins to apply to them, and these
+        Terms will be updated at the same time.
       </P>
-
-      <H3 id="online-plans">8.3 When online plans launch</H3>
       <P>
-        We plan to offer these plans online. Before we do, we will update these
-        Terms and tell existing studios. From then on, these rules will apply
-        to a plan bought online:
-      </P>
-      <UL>
-        <li>
-          You will pay by card through Stripe, our payment processor. We will
-          not store your full card number.
-        </li>
-        <li>
-          The plan will be billed monthly, in advance, and will continue each
-          month until you cancel it. You will authorize us to charge your card
-          for each month.
-        </li>
-        <li>
-          If a monthly payment fails, we will tell the studio owner. Your studio
-          will keep full use of Hone for 7 days after the payment fails, and
-          Stripe may retry the payment during that time.
-        </li>
-        <li>
-          If the invoice is still unpaid after those 7 days, your studio will
-          not be able to add new bookings or new chart entries. Chart entries
-          for appointments booked before that point will still be possible.
-          Your team will still see existing records, according to each
-          person&rsquo;s role. The studio owner will still reach billing, pay
-          the invoice and export the studio&rsquo;s data.
-        </li>
-        <li>
-          Once the invoice is paid, these limits will end. Your studio, staff
-          and records will stay as they were.
-        </li>
-        <li>
-          The studio owner will be able to cancel at any time. Cancellation
-          will take effect at the end of the period you have already paid for.
-          Until then, your studio will keep full use of Hone, and the owner will
-          be able to undo the cancellation.
-        </li>
-        <li>
-          Cancelling will not refund the current month, and we will not charge
-          you again after the cancellation takes effect.
-        </li>
-        <li>
-          After the paid period ends, your studio will not be able to add new
-          bookings or new chart entries. Your team will still see existing
-          records, and the owner will still be able to export the
-          studio&rsquo;s data and subscribe again. Your studio, staff and
-          records will be kept.
-        </li>
-      </UL>
-
-      <H3 id="price-changes">8.4 Price changes</H3>
-      <P>
-        We may change our prices. We will email the studio owner at least 30
-        days before a new price applies to your studio.
-      </P>
-
-      <H3 id="client-payments">8.5 Payments from your clients</H3>
-      <P>
-        This section is
-        separate from the payments your studio takes from its own clients
-        through Stripe. Those are governed by your own Stripe agreement and by
+        <strong>This section is about what your studio pays Hone.</strong> It
+        is separate from the payments your studio takes from its own clients
+        through Stripe, which are governed by your own Stripe agreement and by
         the policies you set for your clients. Nothing in this section changes
         how client payments, refunds, or fees work.
       </P>
@@ -405,17 +320,16 @@ export default function TermsOfServicePage() {
       <P>We may suspend or terminate your account if:</P>
       <UL>
         <li>You violate these Terms</li>
+        <li>
+          You fail to pay any fees separately agreed with us (see section{" "}
+          <a href="#payment-and-billing" className="underline">
+            8
+          </a>
+          )
+        </li>
         <li>Required by law</li>
         <li>We discontinue the service (with at least 90 days notice)</li>
       </UL>
-      <P>
-        Unpaid fees are handled under your written agreement or, for a plan
-        bought online, under section{" "}
-        <a href="#online-plans" className="underline">
-          8.3
-        </a>
-        . We do not suspend your account for unpaid fees.
-      </P>
       <P>
         On termination, you may export Your Data. After that, Your Data may be
         archived and removed from everyday use, subject to section{" "}
@@ -504,7 +418,7 @@ export default function TermsOfServicePage() {
       </P>
       <UL>
         <li>
-          <strong>US$100</strong>, or
+          <strong>$100 CAD</strong>, or
         </li>
         <li>
           The total amount you paid us for Hone in the 12 months preceding the
@@ -555,13 +469,14 @@ export default function TermsOfServicePage() {
 
       <H2 id="governing-law">13. Governing law and disputes</H2>
       <P>
-        These Terms are governed by the laws of the State of Delaware, United
-        States, without regard to its conflict of laws rules.
+        These Terms are governed by the laws of the Province of Ontario and
+        the federal laws of Canada applicable therein, without regard to
+        conflict of laws principles.
       </P>
       <P>
-        Any dispute arising from these Terms or your use of Hone will be
-        resolved in the state or federal courts located in the State of
-        Delaware. You consent to the exclusive jurisdiction of those courts.
+        Any dispute arising from these Terms or use of Hone will be resolved
+        in the courts of Ontario, Canada, and you consent to the exclusive
+        jurisdiction of these courts.
       </P>
       <P>
         You waive any right to participate in a class action or class
@@ -584,7 +499,8 @@ export default function TermsOfServicePage() {
         </li>
         <li>
           Failure or unavailability of third-party services (including but
-          not limited to Supabase, Vercel, AWS, Resend, Twilio and Stripe)
+          not limited to Supabase, Vercel, AWS, Resend, Twilio, Stripe,
+          Anthropic)
         </li>
         <li>
           Power outages, telecommunications failures, infrastructure failures
@@ -611,18 +527,15 @@ export default function TermsOfServicePage() {
 
       <H2 id="data-export">16. Data export and return on termination</H2>
       <P>
-        While your account is open, the studio owner can download the
-        studio&rsquo;s records at any time from Hone&rsquo;s data settings, as
-        a ZIP of CSV files. The export lists what it includes and what it does
-        not yet carry, such as photos.
+        On termination of your account, you may request a copy of Your Data
+        within 30 days of termination by emailing privacy@hone.care.
       </P>
       <P>
-        For anything the export leaves out, email privacy@hone.care, before
-        termination or within 30 days after it. We will provide that data in a
-        machine-readable format that we select. We are not obligated to provide
-        data in any specific proprietary format, in a format compatible with
-        any specific third-party software, or with any specific data
-        transformation or restructuring.
+        We will provide Your Data in a machine-readable format that we select
+        (typically CSV or JSON). We are not obligated to provide data in any
+        specific proprietary format, in a format compatible with any specific
+        third-party software, or with any specific data transformation or
+        restructuring.
       </P>
       <P>
         After termination we may archive Your Data and remove it from everyday

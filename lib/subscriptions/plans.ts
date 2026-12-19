@@ -84,11 +84,59 @@ function keyIsLive(env: SubscriptionEnv): boolean {
   }
 }
 
+// Security: AUD1878-01, test-mode billing never runs on Hone's production address.
+function testBillingAtProductionAddress(env: SubscriptionEnv): boolean {
+  return servesCanonicalProductionHost(env) && !keyIsLive(env);
+}
+
+// Constraint: public pages read only this flag, never the acceptance list.
 export function isSelfServeCheckoutEnabled(env: SubscriptionEnv): boolean {
   if (env.HONE_SELF_SERVE_CHECKOUT_ENABLED !== "true") return false;
-  // Security: AUD1878-01, test-mode billing never runs on Hone's production address.
-  if (servesCanonicalProductionHost(env) && !keyIsLive(env)) return false;
-  return true;
+  return !testBillingAtProductionAddress(env);
+}
+
+const ACCEPTANCE_EMAIL =
+  /^[a-z0-9._%+-]+@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
+
+// Security: one malformed entry voids the whole acceptance list, so a typo never widens access.
+export function parseBillingAcceptanceEmails(raw: string | undefined): ReadonlySet<string> {
+  const emails = new Set<string>();
+  for (const part of (raw ?? "").split(",")) {
+    const email = part.trim().toLowerCase();
+    if (email === "") continue;
+    if (email.length > 254 || !ACCEPTANCE_EMAIL.test(email)) return new Set();
+    emails.add(email);
+  }
+  return emails;
+}
+
+function acceptanceEmails(env: SubscriptionEnv): ReadonlySet<string> {
+  // Security: a Vercel deployment other than Production never honours the acceptance list.
+  if (env.VERCEL_ENV !== undefined && env.VERCEL_ENV !== "production") return new Set();
+  if (testBillingAtProductionAddress(env)) return new Set();
+  return parseBillingAcceptanceEmails(env.HONE_BILLING_ACCEPTANCE_EMAILS);
+}
+
+export function acceptanceListActive(env: SubscriptionEnv): boolean {
+  return acceptanceEmails(env).size > 0;
+}
+
+export function signupPageOpen(env: SubscriptionEnv): boolean {
+  return isSelfServeCheckoutEnabled(env) || acceptanceListActive(env);
+}
+
+export function billingRuntimeEnabled(env: SubscriptionEnv): boolean {
+  return signupPageOpen(env) || env.HONE_BILLING_RUNTIME_ENABLED === "true";
+}
+
+export function restartCheckoutAllowed(env: SubscriptionEnv): boolean {
+  return billingRuntimeEnabled(env) && !testBillingAtProductionAddress(env);
+}
+
+export function checkoutAllowedFor(env: SubscriptionEnv, email: string | null | undefined): boolean {
+  if (isSelfServeCheckoutEnabled(env)) return true;
+  const normalized = (email ?? "").trim().toLowerCase();
+  return normalized !== "" && acceptanceEmails(env).has(normalized);
 }
 
 export function parsePlanKey(value: unknown): PlanKey | null {

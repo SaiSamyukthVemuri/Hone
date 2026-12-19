@@ -9,7 +9,8 @@ const h = vi.hoisted(() => ({
   tables: {} as Record<string, { data: unknown; error: unknown }>,
   reads: [] as Array<{ table: string; columns: string; filters: Array<[string, string, unknown]> }>,
 }));
-vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+const revalidate = vi.hoisted(() => vi.fn());
+vi.mock("next/cache", () => ({ revalidatePath: revalidate }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({ practitioner: { id: "p1", role: h.role }, studio: { id: "s1", timezone: "America/Toronto" } }),
 }));
@@ -36,7 +37,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-const { createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction, setServiceTaxAction } = await import("@/app/(app)/settings/payments/tax-actions");
+const { disableTaxCollectionAction, createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction, setServiceTaxAction } = await import("@/app/(app)/settings/payments/tax-actions");
 const { taxCardRows } = await import("@/lib/billing/tax/settings-card");
 
 function form(fields: Record<string, string>): FormData {
@@ -62,6 +63,7 @@ afterEach(() => vi.useRealTimers());
 describe("createStudioTaxAction", () => {
   it("creates the tax through create_studio_tax with the parsed rate", async () => {
     expect(await createStudioTaxAction(form({ ...VALID, rate: "9.975" }))).toEqual({ ok: true });
+    expect(revalidate).toHaveBeenCalledWith("/settings/payments/taxes");
     expect(h.calls).toEqual([{ fn: "create_studio_tax", args: { p_studio_id: "s1", p_label: "HST", p_rate_milli_pct: 9975, p_effective_from: "2027-01-01", p_rate_confirmed: true } }]);
   });
 
@@ -69,14 +71,14 @@ describe("createStudioTaxAction", () => {
     const unconfirmed: Record<string, string> = { ...VALID };
     delete unconfirmed.rate_confirmed;
     for (const fields of [unconfirmed, { ...VALID, rate_confirmed: "" }, { ...VALID, rate_confirmed: "off" }]) {
-      expect(await createStudioTaxAction(form(fields))).toEqual({ ok: false, error: "Confirm this rate with your accountant, then tick the box." });
+      expect(await createStudioTaxAction(form(fields))).toEqual({ ok: false, error: "Confirm that the rate is correct before saving." });
     }
     expect(h.calls).toEqual([]);
   });
 
   it("shows the confirmation message when the command answers not_confirmed", async () => {
     h.result = [{ result: "not_confirmed", studio_tax_id: null }];
-    expect(await createStudioTaxAction(form(VALID))).toEqual({ ok: false, error: "Confirm this rate with your accountant, then tick the box." });
+    expect(await createStudioTaxAction(form(VALID))).toEqual({ ok: false, error: "Confirm that the rate is correct before saving." });
   });
 
   it("refuses a practitioner who is not the owner, on the server, without calling the command", async () => {
@@ -272,5 +274,26 @@ describe("setServiceTaxAction (Sam, 7 Dec: taxed on top, or not taxed)", () => {
   it("explains a tax that has ended", async () => {
     h.result = [{ result: "tax_ended" }];
     expect(await setServiceTaxAction(form({ service_id: "svc-1", studio_tax_id: "t1" }))).toEqual({ ok: false, error: "That tax has ended. Choose another." });
+  });
+});
+
+describe("Owner responsibility for studio tax", () => {
+  it("disables only the current studio at its expected version, even during a platform stop", async () => {
+    h.rollout.data = false;
+    h.result = [{ result: "off" }];
+    expect(await disableTaxCollectionAction(form({ version: "3", disable: "on", studio_id: "other" }))).toEqual({ ok: true });
+    expect(h.calls).toEqual([{ fn: "set_studio_tax_collection", args: {
+      p_studio_id: "s1", p_expected_version: 3, p_on: false,
+    } }]);
+  });
+  it("rejects unconfirmed, stale or non-owner disable requests", async () => {
+    const fields = { version: "3", disable: "on" };
+    expect((await disableTaxCollectionAction(form({ version: "3" }))).ok).toBe(false);
+    h.role = "practitioner";
+    expect((await disableTaxCollectionAction(form(fields))).ok).toBe(false);
+    expect(h.calls).toEqual([]);
+    h.role = "owner";
+    h.result = [{ result: "stale" }];
+    expect((await disableTaxCollectionAction(form(fields))).ok).toBe(false);
   });
 });

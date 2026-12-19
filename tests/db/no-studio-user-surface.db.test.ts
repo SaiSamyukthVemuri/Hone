@@ -810,10 +810,18 @@ describe("no-studio authenticated user: what can be reached", () => {
 const PINNED: string[] = [
   "fn graphql_public.graphql(\"operationName\" text, query text, variables jsonb, extensions jsonb)",
   "fn public.appointment_transition_allowed(p_old_status text, p_new_status text)",
+  // 0519 (HON-306 staff name at the time). appointment_audit_actor_names: GATED READ, CONSTANT EMPTY ANSWER. It returns before any
+  // read unless is_studio_member(p_studio_id), so a no-studio user always gets zero rows.
+  "fn public.appointment_audit_actor_names(p_studio_id uuid, p_appointment_ids uuid[])",
   "fn public.archive_treatment_image(p_image_id uuid, p_client_id uuid)",
   "fn public.audit_actor_is_caller(target_actor_id uuid, target_studio_id uuid)",
   "fn public.can_read_client_legal_identity(target_studio_id uuid)",
   "fn public.can_use_client_legal_identity(target_studio_id uuid)",
+  // 0520 (studio default physical machine, HON-129). clear_/set_studio_default_machine: GATED COMMAND, CONSTANT REFUSAL. Each answers
+  // not_found unless the caller is an ACTIVE OWNER of the given studio, before any read or write; a user with no studio is never one.
+  // get_studio_default_machine(): GATED READ, CONSTANT EMPTY ANSWER (only studios where the caller is an active owner or practitioner).
+  // Per-actor proofs: tests/db/studio-default-machine-unit.db.test.ts.
+  "fn public.clear_studio_default_machine(p_studio uuid)",
   // 0375 (client identification photo store). Classification: GATED HELPER, CONSTANT REFUSAL. Each is gated on
   // client_id_photo_actor(studio), an ACTIVE owner or practitioner of THAT studio, and answers the same refusal for everyone else, in
   // every studio state (tests/db/client-id-photo.db.test.ts pins it per actor): can_read (the RLS predicate) is false, enabled is false,
@@ -832,11 +840,16 @@ const PINNED: string[] = [
   // empty read is pinned in payment-refund-failure-reviews-0443). mark_payment_refund_reviewed resolves session_actor_practitioner first,
   // which raises for a no-studio user, so it is not listed.
   "fn public.get_payment_refund_failure_reviews(p_studio_id uuid, p_appointment_ids uuid[])",
+  "fn public.get_studio_default_machine()",
   // 0435 (machine switches). get_studio_machine_choices(): GATED READ, CONSTANT EMPTY ANSWER. It selects only the models of studios where the
   // caller is an ACTIVE owner or practitioner (a user with no studio, a receptionist and a stranger match none, so zero rows), and only while the
   // platform rollout is on. Pinned per actor in tests/db/machine-switches.db.test.ts ("a caller with no studio ..."). The two commands
   // (set_studio_machine_model, set_studio_machine_default) both refuse a no-studio user with 42501 and are not listed.
   "fn public.get_studio_machine_choices()",
+  // 0500 (HON-90): GATED READ, CONSTANT EMPTY ANSWER. Returns no row unless is_studio_owner(studio), checked before any data
+  // access, so a no-studio user reaches an empty read, nothing more. The owner's save (set_studio_payment_country_as_owner)
+  // raises for a no-studio user in session_actor_practitioner and is not listed.
+  "fn public.get_studio_payment_country_display(p_studio_id uuid)",
   // 0394 (HON-123): returns ZERO rows for anyone who is not the studio owner (proved in visit-payment-hardening F1), so a no-studio user reaches an empty read, nothing more.
   "fn public.get_visit_payment_position(p_studio_id uuid, p_appointment_id uuid)",
   // 0394 (r4): the batch read and the review acknowledgement are owner-only inside the database: a no-studio user gets zero rows / not_found (proved in payment-refund-reviews).
@@ -844,6 +857,9 @@ const PINNED: string[] = [
   "fn public.is_studio_member(target_studio_id uuid)",
   "fn public.is_studio_owner(target_studio_id uuid)",
   "fn public.latest_setup_for_client(p_studio_id uuid, p_client_id uuid, p_exclude_session_id uuid)",
+  // 0516 (HON-129): GATED COMMAND, CONSTANT REFUSAL. Answers the text not_owner unless the caller is an active owner of the studio,
+  // checked before any read or write, so a no-studio user gets that one word and nothing else.
+  "fn public.link_chart_to_appointment(p_studio_id uuid, p_session_id uuid, p_appointment_id uuid)",
   "fn public.list_dismissed_attention(p_studio uuid)",
   "fn public.member_owns_scoped_timed_block(p_studio_id uuid, p_practitioner_id uuid)",
   // Paid studio signup (0387-0389). Each is executable by any signed-in account, and a stranger with no studio gets nothing back: null, or false for the
@@ -874,8 +890,13 @@ const PINNED: string[] = [
   "fn public.set_own_calendar_feed_token_hash(p_studio_id uuid, p_token_hash text)",
   "fn public.set_own_default_machine(p_studio_id uuid, p_machine_id uuid, p_mode_key text)",
   "fn public.set_own_default_machine_frequency(p_studio_id uuid, p_frequency text)",
+  // 0518 (HON-307): GATED COMMAND, CONSTANT REFUSAL. is_studio_member is checked before any read or write, so a no-studio user
+  // gets the row (not_member, null) and nothing else.
+  "fn public.set_sterile_item_used_up(p_studio_id uuid, p_item_id uuid, p_used_up boolean)",
+  "fn public.set_studio_default_machine(p_studio uuid, p_machine uuid)",
   "fn public.set_treatment_image_details(p_image_id uuid, p_client_id uuid, p_title text, p_note text, p_area text, p_side text, p_taken_on date, ",
   "fn public.set_treatment_image_note(p_image_id uuid, p_client_id uuid, p_note text)",
+  "fn public.set_treatment_image_note(p_image_id uuid, p_client_id uuid, p_note text, p_expected_note text)",
   "fn public.setup_capture_history_for_block(p_block_id uuid)",
   "fn public.sms_normalized_phone(p_phone text)",
   "fn public.sms_trimmable_whitespace()",

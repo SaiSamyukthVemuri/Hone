@@ -10,10 +10,11 @@ import {
   filterFutureSlots,
   INTERNAL_SLOT_PACKING,
 } from "@/lib/booking/slots";
-import { utcInstantFromLocal, localTimeString } from "@/lib/booking/tz";
+import { utcInstantFromLocal, localTimeString, localDateString } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { checkSameDay, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
 
 const UUID_RE = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -183,7 +184,8 @@ export type MoveAppointmentResult =
       notificationStatus: MoveNotificationStatus;
       message: string;
     }
-  | { ok: false; error: string; code?: "conflict" | "stale" | "no_change" };
+  | { ok: false; error: string; code?: "conflict" | "stale" | "no_change" }
+  | { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
 
 export type MoveMode = "available_slot" | "custom_time";
 
@@ -196,6 +198,7 @@ export async function moveAppointmentAction(input: {
   mode: MoveMode;
   outsideAvailabilityConfirmed: boolean;
   targetPractitionerId?: string | null;
+  sameDayAck?: string | null;
 }): Promise<MoveAppointmentResult> {
   const appointmentId = typeof input?.appointmentId === "string" ? input.appointmentId : "";
   const { expectedStartsAt, expectedEndsAt, localDate, localTime } = input ?? {};
@@ -310,6 +313,25 @@ export async function moveAppointmentAction(input: {
     }
   }
 
+  if (appt.client_id && localDateString(new Date(appt.starts_at), studio.timezone) !== localDate) {
+    const rls = await observeDb().catch(() => null);
+    const sameDay = rls
+      ? await checkSameDay(rls, {
+          studioId: studio.id,
+          clientId: appt.client_id,
+          timezone: studio.timezone,
+          proposedStart: newStart,
+          durationMinutes: appt.duration_minutes,
+          excludeAppointmentId: appointmentId,
+          ack: typeof input.sameDayAck === "string" ? input.sameDayAck : null,
+          audience: "staff",
+        })
+      : { kind: "proceed" as const };
+    if (sameDay.kind === "warn") {
+      return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
+    }
+  }
+
   const { data: rows, error } = await admin.rpc("move_or_reassign_appointment", {
     p_appointment_id: appointmentId,
     p_studio_id: studio.id,
@@ -322,10 +344,10 @@ export async function moveAppointmentAction(input: {
   });
 
   if (error) {
-    if (
-      (error as { code?: string }).code === "23P01" ||
-      (error as { code?: string }).code === "HB001"
-    ) {
+    if ((error as { code?: string }).code === "23P01") {
+      return { ok: false, code: "conflict", error: "This time overlaps another appointment or a block. Choose a different time." };
+    }
+    if ((error as { code?: string }).code === "HB001") {
       return { ok: false, code: "conflict", error: "That time is no longer available. Choose another time." };
     }
     console.error(JSON.stringify({ event: "move_appointment_rpc_error", code: dbErrorCode(error) }));

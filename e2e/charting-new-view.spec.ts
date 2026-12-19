@@ -18,6 +18,7 @@ import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { sessionPaymentRegion } from "../e2e-payment/helpers/checkout-flow";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { planContractPublication } from "../lib/machines/contract-publication";
 const T = 20_000;
 const root = (page: Page) => page.getByTestId("charting-view-root");
@@ -47,8 +48,7 @@ async function setView(page: Page, view: "current" | "new") {
   await toggle.click();
   await expect(root(page)).toHaveAttribute("data-charting-view", view, { timeout: T });
 }
-async function addBlock(page: Page, area: string, note: string) {
-  await page.getByTestId("add-settings-block-cta").click();
+async function saveBlock(page: Page, area: string, note: string) {
   await page.getByRole("button", { name: area, exact: true }).click();
   await page.getByTestId("additional-notes").fill(note);
   await page.getByTestId("save-treatment-area").click();
@@ -132,7 +132,12 @@ test("an owner outside the machine rollout can switch, keep drafts and remember 
     for (const n of [1, 2, 3, 4]) await expect(page.getByTestId(`new-view-step-${n}`)).toBeVisible();
     await expect(page.getByTestId("charting-view-summary")).toHaveCount(0);
     await expect(page.getByTestId("focus-action-row")).toBeVisible();
-    await expect(page.getByTestId("session-photo-upload").getByText("Upload photos", { exact: true })).toBeVisible();
+    const upload = page.getByTestId("session-photo-upload");
+    await expect(upload).toBeVisible();
+    await expect(upload.locator("label")).toBeVisible();
+    const photoInput = upload.locator('input[type="file"]');
+    await expect(photoInput).toHaveAccessibleName("Upload photos");
+    await expect(photoInput).toBeEnabled();
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     const paymentDetails = page.locator("#session-payment details").first();
     const paymentSummary = paymentDetails.locator("summary").first();
@@ -181,12 +186,15 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
+  await expect(page.getByTestId("charting-view-toggle")).toBeVisible({ timeout: T });
   await test.step("save two blocks with different areas and notes from New", async () => {
     await setView(page, "new");
-    await addBlock(page, "Chin", "chin note A");
+    await expect(page.getByRole("heading", { name: "New treatment area" })).toBeVisible();
+    await saveBlock(page, "Chin", "chin note A");
     await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(1);
-    await addBlock(page, "Upper lip", "lip note B");
+    await expect(page.getByRole("heading", { name: "New treatment area" })).toHaveCount(0, { timeout: T });
+    await page.getByTestId("focus-action-row").getByRole("button", { name: /New settings block/ }).click();
+    await saveBlock(page, "Upper lip", "lip note B");
     await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(2);
     await expectTouchFloorAndNoOverflow(page, "new, two blocks saved");
   });
@@ -230,14 +238,14 @@ test("Focus reuses native settings for another area and the exact machine and re
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const profile = "dectro-apilus:junior-3g";
   const version = 3;
-  const mode = "thermolysis";
-  const contract = planContractPublication().publish.find((row) => row.p_machine_profile_id === profile && row.p_mode_key === mode);
-  expect(contract).toBeDefined();
-  const publication = contract!;
-  await sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [
-    publication.p_machine_profile_id, publication.p_machine_profile_version, publication.p_mode_key,
-    publication.p_channels_max, publication.p_requires_installed_option, JSON.stringify(publication.p_fields),
-  ]);
+  const mode = "flash";
+  const contracts = planContractPublication().publish.filter((row) =>
+    row.p_machine_profile_id === profile && row.p_machine_profile_version === version
+    && ["thermolysis", mode].includes(row.p_mode_key));
+  expect(contracts.map((row) => row.p_mode_key).sort()).toEqual([mode, "thermolysis"]);
+  for (const publication of contracts) {
+    await publishMachineContractFixture(publication);
+  }
   const machineName = "Focus treatment room Junior";
   const machines = await sql<{ id: string; display_name: string }>(
     `insert into public.studio_machines (studio_id, machine_profile_id, machine_profile_version, display_name)
@@ -268,7 +276,9 @@ test("Focus reuses native settings for another area and the exact machine and re
   await expect(select.or(open)).toBeVisible({ timeout: T });
   if (await open.isVisible()) await open.click();
   await select.selectOption(deviceId);
+  await expect(page.getByTestId("machine-mode-thermolysis")).toHaveAttribute("aria-pressed", "true");
   await page.getByTestId(`machine-mode-${mode}`).click();
+  await expect(page.getByTestId(`machine-mode-${mode}`)).toHaveAttribute("aria-pressed", "true");
   const values = { hf_pulse_time: "0.3", hf_intensity: "42", pulse_count: "1", program_identifier: "007" };
   for (const [field, value] of Object.entries(values)) await page.getByTestId(`reading-${field}`).fill(value);
   await page.getByTestId("additional-notes").fill("Synthetic note on the source treatment");
@@ -277,6 +287,8 @@ test("Focus reuses native settings for another area and the exact machine and re
   const [original] = await readAreas();
   const sourceSettings = await readSettings(original.id);
   expect(sourceSettings).toHaveLength(4);
+  expect(original).toMatchObject({ primary_area: "Chin", studio_machine_id: deviceId, machine_profile_id: profile, machine_mode_key: mode });
+  await expect(page.getByRole("heading", { name: "New treatment area" })).toHaveCount(0, { timeout: T });
 
   await page.getByRole("button", { name: "Reuse for another area", exact: true }).click();
   await expect(select).toHaveValue(deviceId, { timeout: T });
@@ -307,33 +319,45 @@ test("history: sessions saved before the machine-first model, and an older machi
   const seed = await seedE2eStudio();
   await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
-  await seedE2eLegacyBlock(seed, sessionId, { primaryArea: "Chin", sortOrder: 0 });
-  await seedE2eChartedThermolysisBlock(seed, sessionId, {
+  const { blockId: legacyId } = await seedE2eLegacyBlock(seed, sessionId, { primaryArea: "Chin", sortOrder: 0 });
+  const { blockId: thermoId } = await seedE2eChartedThermolysisBlock(seed, sessionId, {
     primaryArea: "Upper lip", energyLevel: 3, machineFrequency: "13.56 MHz", thermolysisIntensityPercent: 40, thermolysisDurationSeconds: 2, pulseCount: 1, minutesPerformed: 7,
   });
+  const readStoredHistory = () => sql(
+    `select b.id, b.primary_area, b.mode, b.machine_frequency, trim_scale(b.energy_level)::text as energy_level,
+            b.minutes_performed, e.id as entry_id, trim_scale(e.thermolysis_intensity_percent)::text as intensity,
+            trim_scale(e.thermolysis_duration_seconds)::text as duration, e.pulse_count
+     from public.session_blocks b
+     left join public.electrolysis_entries e on e.block_id = b.id and e.deleted_at is null
+     where b.session_id = $1 and b.deleted_at is null
+     order by b.sort_order`, [sessionId],
+  );
+  const storedHistory = await readStoredHistory();
+  expect(storedHistory).toMatchObject([
+    { id: legacyId, primary_area: "Chin", mode: null, machine_frequency: null },
+    {
+      id: thermoId, primary_area: "Upper lip", mode: "thermo", machine_frequency: "13.56 MHz",
+      energy_level: "3", minutes_performed: 7, intensity: "40", duration: "2", pulse_count: 1,
+    },
+  ]);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
-  const read = async () => {
-    const sections = page.getByTestId(/^edit-area-/).locator("xpath=ancestor::section[1]");
-    return {
-      edits: await page.getByTestId(/^edit-area-/).count(),
-      sections: (await sections.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()),
-      body: (await page.locator("main").innerText()).includes("Application error"),
-    };
-  };
-  await setView(page, "current");
-  const current = await read();
-  await setView(page, "new");
-  const next = await read();
-  expect(current.edits).toBe(2);
-  expect(next.edits, "New view lists the same saved blocks as Current").toBe(current.edits);
-  expect(current.sections.length, "block sections were found").toBeGreaterThan(0);
-  expect(current.sections.join(" "), "the old-style area is shown").toContain("Chin");
-  expect(current.sections.join(" "), "the older machine block's area and frequency are shown").toMatch(/Upper lip[\s\S]*13\.56|13\.56[\s\S]*Upper lip/);
-  expect(next.sections, "each block's text (areas, machine, settings) is identical in New and Current").toEqual(current.sections);
-  expect(current.body || next.body, "neither view shows an error screen").toBe(false);
+  await expect(page.getByTestId("charting-view-toggle")).toBeVisible({ timeout: T });
+  const legacyArea = page.getByTestId(`area-section-${legacyId}`);
+  const thermoArea = page.getByTestId(`area-section-${thermoId}`);
+  for (const view of ["current", "new"] as const) {
+    await setView(page, view);
+    await expect(page.getByTestId(/^edit-area-/)).toHaveCount(2);
+    await expect(legacyArea.getByRole("heading", { name: "Chin", exact: true })).toBeVisible();
+    await expect(thermoArea.getByRole("heading", { name: "Upper lip", exact: true })).toBeVisible();
+    await expect(thermoArea).toContainText(/Thermolysis.*EL 3.*7 min/);
+    await expect(thermoArea).toContainText(/Thermolysis:\s*2 seconds\s*·\s*40%\s*·\s*1 pulse/);
+    if (view === "current") await expect(thermoArea).toContainText("13.56 MHz");
+    else await expect(thermoArea).not.toContainText("13.56 MHz");
+    await expect(page.locator("main")).not.toContainText("Application error");
+    expect(await readStoredHistory()).toEqual(storedHistory);
+  }
   expect(await getSessionBlockCount(sessionId)).toBe(2);
   await expectTouchFloorAndNoOverflow(page, "new, historical blocks");
 });
@@ -417,7 +441,7 @@ test("outside the machine rollout, practitioners have their own view preference 
   for (const view of ["current", "new"] as const) {
     await setView(page, view);
     await expect(sessionPaymentRegion(page), `${view}: no payment region for a practitioner (the owner positive control is in the payment-lane spec)`).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /checkout with stripe|run charge/i }), `${view}: no charge controls`).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /review card charge|run charge/i }), `${view}: no charge controls`).toHaveCount(0);
     expect(await page.getByTestId("charting-view-root").innerText(), `${view}: no price shown`).not.toMatch(/\$\s?\d/);
     await expectTouchFloorAndNoOverflow(page, `${view}, practitioner`);
   }

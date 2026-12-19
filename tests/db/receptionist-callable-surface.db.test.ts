@@ -228,10 +228,32 @@ beforeAll(async () => {
      values ($1, encode(sha256(gen_random_uuid()::text::bytea), 'hex'), $2, 'Synthetic Portal Signup', now() + interval '20 minutes')`,
     [A.studioId, `portal-signup-${A.studioId}@harness.local`],
   );
-  await adminQuery(
+  const hold = await adminQuery(
     `insert into public.public_booking_holds (studio_id, client_id, service_id, practitioner_id, starts_at, ends_at, expires_at)
-     values ($1, $2, $3, $4, now() + interval '5 days', now() + interval '5 days 30 minutes', now() + interval '20 minutes')`,
+     values ($1, $2, $3, $4, now() + interval '5 days', now() + interval '5 days 30 minutes', now() + interval '20 minutes') returning id`,
     [A.studioId, A.clientId, serviceId, A.practitionerId],
+  );
+  // Exercise actual read and mutation denial for an occupied card binding.
+  const template = await adminQuery(
+    `insert into public.consent_form_templates (studio_id,title,body,form_type,version,status,is_live)
+     values ($1,'Test','Body','card_authorization',1,'active',true) returning id`, [A.studioId],
+  );
+  const signature = await adminQuery(
+    `insert into public.client_consent_signatures
+     (studio_id,client_id,template_id,template_title_snapshot,template_body_snapshot,template_version,template_hash,signature_name,response)
+     values ($1,$2,$3,'Test','Body',1,encode(sha256(convert_to($4,'UTF8')),'hex'),'Test Client','accepted') returning id`,
+    [A.studioId, A.clientId, template.rows[0].id, "Test\n---\nBody\n---\n1"],
+  );
+  const account = "acct_" + randomUUID().replaceAll("-", "");
+  const settings = await adminQuery(
+    `insert into public.studio_payment_settings
+     (studio_id,stripe_account_id,stripe_account_status,stripe_charges_enabled,stripe_payouts_enabled,stripe_livemode)
+     values ($1,$2,'enabled',true,true,false) returning id`, [A.studioId, account],
+  );
+  await adminQuery(
+    `insert into public.first_visit_card_attempts (hold_id,studio_id,client_id,signature_id,settings_id,account_digest,stripe_livemode)
+     values ($1,$2,$3,$4,$5,sha256(convert_to($6,'UTF8')),false)`,
+    [hold.rows[0].id, A.studioId, A.clientId, signature.rows[0].id, settings.rows[0].id, account],
   );
   await adminQuery(
     `insert into public.appointments (id, studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, status, cancellation_token_hash)
@@ -248,6 +270,17 @@ beforeAll(async () => {
      values ($1,$2,$3,1000,'cad','payment_reversal','synthetic','succeeded',$4,now(),$5,$5)`, [A.studioId, apptId, extId, randomUUID(), A.practitionerId]);
   imageId = randomUUID();
   await adminQuery(`insert into public.treatment_images (id, studio_id, client_id, session_id, session_block_id, storage_path, content_type, size_bytes) values ($1,$2,$3,$4,$5,$6,'image/jpeg',1024)`, [imageId, A.studioId, A.clientId, sessionId, blockId, `${A.studioId}/${A.clientId}/${imageId}.jpg`]);
+  await adminQuery(
+    `insert into public.client_profile_changes (studio_id, client_id, fields, changed_by, portal_session_id)
+     values ($1,$2,array['preferred_name'],'client_portal',$3)`, [A.studioId, A.clientId, randomUUID()],
+  );
+  await adminQuery(
+    `insert into public.client_reminder_preferences (studio_id, client_id, reminder, enabled)
+     values ($1,$2,'email_24h',false)`, [A.studioId, A.clientId],
+  );
+  await adminQuery(
+    `insert into public.studio_intake_questions (studio_id, questions) values ($1,'[]'::jsonb)`, [A.studioId],
+  );
   await adminQuery("insert into public.treatment_photo_gallery_details (image_id, photo_title) values ($1, 'Photo gallery role probe')", [imageId]);
   // The Hone subscription record (0387-0389) for studio A, so the owner-only commands have a real paid row to reach and the four tables below hold a row.
   const attemptId = randomUUID();
@@ -261,17 +294,6 @@ beforeAll(async () => {
   await adminQuery(`insert into public.hone_subscription_notices (attempt_id, invoice_id, kind) values ($1,$2,'receipt')`, [attemptId, `in_surf_${attemptId.slice(0, 8)}`]);
   // 0430: studio A's owed Welcome to Hone email, so a receptionist's read, update and delete refusal is SHOWN on a real row.
   await adminQuery(`insert into public.studio_welcome_emails (studio_id, plan, source) values ($1,'studio','paid') on conflict (studio_id) do nothing`, [A.studioId]);
-  await adminQuery(
-    `insert into public.client_profile_changes (studio_id, client_id, fields, changed_by, portal_session_id)
-     values ($1,$2,array['preferred_name'],'client_portal',$3)`, [A.studioId, A.clientId, randomUUID()],
-  );
-  await adminQuery(
-    `insert into public.client_reminder_preferences (studio_id, client_id, reminder, enabled)
-     values ($1,$2,'email_24h',false)`, [A.studioId, A.clientId],
-  );
-  await adminQuery(
-    `insert into public.studio_intake_questions (studio_id, questions) values ($1,'[]'::jsonb)`, [A.studioId],
-  );
   ids.recA = await authUser("surf-rec-a");
   ids.recB = await authUser("surf-rec-b");
   ids.inactive = await authUser("surf-rec-off");
@@ -438,7 +460,7 @@ describe("F3: tables that hold a row are tried for read, update and delete; empt
     );
     const tables = await publicTables();
     expect(tables.length, "the catalog lists the public tables").toBeGreaterThan(40);
-    const withRows = (await Promise.all(["clients", "appointments", "sessions", "practitioners", "services"].map(async (t) => Number((await adminQuery(`select count(*)::int as n from public."${t}" where studio_id = $1`, [A.studioId])).rows[0].n)))).every((n) => n > 0);
+    const withRows = (await Promise.all(["clients", "appointments", "sessions", "practitioners", "services", "first_visit_card_attempts", "client_consent_signatures", "consent_form_templates", "studio_payment_settings"].map(async (t) => Number((await adminQuery(`select count(*)::int as n from public."${t}" where studio_id = $1`, [A.studioId])).rows[0].n)))).every((n) => n > 0);
     expect(withRows, "non-vacuity: the studio has rows in the core tables").toBe(true);
     const findings: string[] = [];
     const insertCols = new Map<string, string[]>();

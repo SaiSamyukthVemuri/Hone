@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
+import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
+import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
 import { addDays, todayInTz } from "@/lib/booking/tz";
 import {
   PORTAL_REBOOK_GENERIC_REFUSAL,
@@ -23,8 +25,9 @@ const SLUG = "waitlisted-studio";
 const FREE_CONSULT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const PAID_CONSULT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const NAMED_FREE_CONSULT_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-const START = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
-START.setUTCSeconds(0, 0);
+// Constraint: noon UTC ten days out, so START - 2h and START + 1h stay on START's day (the studio is UTC) whatever the clock.
+const TODAY = new Date();
+const START = new Date(Date.UTC(TODAY.getUTCFullYear(), TODAY.getUTCMonth(), TODAY.getUTCDate() + 10, 12));
 const START_ISO = START.toISOString();
 type Session = { id: string; studioId: string; clientId: string; expiresAt: string };
 type Read = { table: string; filters: Record<string, unknown> };
@@ -33,7 +36,8 @@ const reads: Read[] = [];
 const rpcs: Rpc[] = [];
 const emails: Array<{ kind: string; to: string }> = [];
 const practitionerRow: { display_name: string | null; email: string } = { display_name: "Chloe", email: "chloe@studio.test" };
-const confirmationPayloads: Array<{ practitionerDisplayName: string | null }> = [];
+const confirmationPayloads: Array<{ practitionerDisplayName: string | null; intakeUrl?: string | null }> = [];
+let intakesIssued = 0;
 const notifications: Array<{ clientId: string; appointmentId: string }> = [];
 const slotCalls: Array<{ dateStr: string; durationMinutes: number }> = [];
 const smsCalls: Array<{
@@ -46,7 +50,13 @@ const throwIn = new Set<string>();
 const revalidated: string[] = [];
 const postResponse: Array<() => void | Promise<void>> = [];
 let scannedDates: string[] = [];
-const rangeCalls: Array<{ dates: string[]; durationMinutes: number }> = [];
+const rangeCalls: Array<{ dates: string[]; durationMinutes: number; capacity?: boolean; anyAvailableServiceId?: string | null }> = [];
+const fallbackIntake = {
+  row: { id: "intake-1", url: "https://intake.example.test/intake/t" } as { id: string; url: string } | null,
+  ensures: [] as Array<Record<string, unknown>>,
+  emailed: [] as string[],
+  smsResult: undefined as unknown,
+};
 const scenario = {
   session: {
     id: "session-1",
@@ -69,11 +79,14 @@ const scenario = {
   studioReadError: null as { code: string } | null,
   studioMissing: false,
   sendConfirmationEmails: true,
-  policyFlags: {} as Record<string, boolean>,
+  policyFlags: {} as Record<string, boolean | string>,
   admissionMode: null as string | null,
   admissionSetAt: null as string | null,
   admissionReadError: null as { code: string } | null,
-  visits: [] as Array<{ id: string; status: string; starts_at: string }>,
+  visits: [] as Array<{ id: string; status: string; starts_at: string; duration_minutes?: number }>,
+  capability: null as { studioId: string; clientId: string; holdId: string } | null,
+  holdServiceId: null as string | null,
+  stepsComplete: false,
   historyReadError: null as { code: string } | null,
   notifyPractitioner: true,
   serviceReadError: null as { code: string } | null,
@@ -226,7 +239,7 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
     return {
       data: {
         id: HOLD_ID, studio_id: SESSION_STUDIO, client_id: SESSION_CLIENT,
-        service_id: SERVICE_ID, practitioner_id: PRACTITIONER_ID,
+        service_id: scenario.holdServiceId ?? SERVICE_ID, practitioner_id: PRACTITIONER_ID,
         starts_at: START_ISO, ends_at: new Date(START.getTime() + 45 * 60_000).toISOString(),
         expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
       },
@@ -303,6 +316,10 @@ function makeChain(table: string) {
       return chain;
     },
     gt: self,
+    gte: (col: string, val: unknown) => {
+      filters[`${col} >=`] = val;
+      return chain;
+    },
     lte: (col: string, val: unknown) => {
       filters[`${col} <=`] = val;
       return chain;
@@ -346,7 +363,7 @@ const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string, args: Record<string, unknown>) => {
     rpcs.push({ fn, args });
-    if (fn !== "create_public_appointment" && fn !== "confirm_public_booking_hold") return { data: null, error: null };
+    if (fn !== "create_public_appointment" && fn !== "confirm_public_booking_hold_with_policy") return { data: null, error: null };
     if (scenario.commandError) return { data: null, error: scenario.commandError };
     const created = scenario.commandResult === "created";
     return {
@@ -360,6 +377,7 @@ const admin = {
           duration_minutes: 45,
           practitioner_id: PRACTITIONER_ID,
           created_at: new Date().toISOString(),
+          first_visit_sms_consent_at: created && args.p_first_visit_sms_phone ? new Date().toISOString() : null,
         },
       ],
       error: null,
@@ -367,6 +385,26 @@ const admin = {
   },
 };
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
+vi.mock("@/lib/booking/required-steps", async (orig) => {
+  const real = await orig<typeof import("@/lib/booking/required-steps")>();
+  return {
+    ...real,
+    loadPendingBookingSteps: (studioId: string, clientId: string) =>
+      scenario.stepsComplete
+        ? Promise.resolve({ ok: true as const, steps: { complete: true, intake: false, consents: [], card: false } as never })
+        : real.loadPendingBookingSteps(studioId, clientId),
+  };
+});
+vi.mock("@/lib/booking/first-visit-capability", () => ({ getFirstVisitCapability: async () => scenario.capability }));
+const smsConsentLedger = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>> }));
+vi.mock("@/lib/booking/first-booking-sms", () => ({ firstBookingSmsFingerprint: async () => "synthetic-sms-fingerprint" }));
+vi.mock("@/lib/sms/consent-ledger-store", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/sms/consent-ledger-store")>()),
+  recordSmsConsent: async (_admin: unknown, input: Record<string, unknown>) => {
+    smsConsentLedger.calls.push(input);
+    return { ok: true, rows: 1 };
+  },
+}));
 vi.mock("@/lib/portal/session", () => ({
   getCurrentPortalSession: async () => scenario.session,
   requirePortalSessionForAction: async (expired: string) => {
@@ -375,6 +413,9 @@ vi.mock("@/lib/portal/session", () => ({
       ? { ok: true as const, session: s }
       : { ok: false as const, code: "session_expired" as const, error: expired };
   },
+}));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-forwarded-for": "203.0.113.7, 10.0.0.1", "user-agent": "Synthetic/1.0" }),
 }));
 vi.mock("next/server", () => ({
   after: (task: () => void | Promise<void>) => { postResponse.push(task); },
@@ -413,18 +454,22 @@ vi.mock("@/lib/booking/slots", async (importOriginal) => {
     },
   };
 });
-vi.mock("@/lib/booking/public-slot-range", async () => {
+vi.mock("@/lib/booking/public-slot-range", async (importOriginal) => {
   const { filterFutureSlots } = await import("@/lib/booking/slots");
+  const actual = await importOriginal<typeof import("@/lib/booking/public-slot-range")>();
   return {
+    anyAvailableUnionServiceId: actual.anyAvailableUnionServiceId,
     loadPublicSlotsByDate: async (
       _admin: unknown,
-      ctx: { serviceDurationMinutes: number },
+      ctx: { serviceDurationMinutes: number; practitionerCapacityEnabled?: boolean; anyAvailableServiceId?: string | null },
       dates: readonly string[],
     ) => {
       scannedDates = [...dates];
       rangeCalls.push({
         dates: [...dates],
         durationMinutes: ctx.serviceDurationMinutes,
+        capacity: ctx.practitionerCapacityEnabled,
+        anyAvailableServiceId: ctx.anyAvailableServiceId,
       });
       if (scenario.rangeReadFails) {
         return { ok: false, error: "Availability could not be read." };
@@ -459,13 +504,18 @@ vi.mock("@/lib/sms/send-appointment", () => ({
       consentAt: p.client.sms_consent_at,
       optedOutAt: p.client.sms_opted_out_at,
     });
-    return { ok: true };
+    return fallbackIntake.smsResult ?? { ok: true };
   },
 }));
 vi.mock("@/lib/intake/queries", () => ({
-  ensureIntakeForClient: async () => {
+  ensureIntakeForClient: async (p: Record<string, unknown>) => {
     if (throwIn.has("intake")) throw new TypeError("intake blew up");
+    intakesIssued += 1;
+    fallbackIntake.ensures.push(p);
     return { id: "intake-1", url: "https://studio.example.test/intake/abc" };
+  },
+  stampIntakeLinkEmailed: async (_admin: unknown, intakeId: string) => {
+    fallbackIntake.emailed.push(intakeId);
   },
 }));
 vi.mock("@/lib/treatment-time/queries", () => ({
@@ -473,9 +523,9 @@ vi.mock("@/lib/treatment-time/queries", () => ({
   getTreatmentTimeContextForEmail: async () => ({ sessionCount: 0, totalMinutes: 0 }),
 }));
 vi.mock("@/lib/email/send-appointment", () => ({
-  sendBookingConfirmationToClient: async (p: { clientEmail: string; practitionerDisplayName: string | null }) => {
+  sendBookingConfirmationToClient: async (p: { clientEmail: string; practitionerDisplayName: string | null; intakeUrl: string | null }) => {
     if (throwIn.has("confirmation_email")) throw new TypeError("sender blew up");
-    confirmationPayloads.push({ practitionerDisplayName: p.practitionerDisplayName });
+    confirmationPayloads.push({ practitionerDisplayName: p.practitionerDisplayName, intakeUrl: p.intakeUrl });
     emails.push({ kind: "client_confirmation", to: p.clientEmail });
     return scenario.confirmationEmailOk
       ? { ok: true }
@@ -527,6 +577,7 @@ const commits = () => rpcs.filter((r) => r.fn === "create_public_appointment");
 beforeEach(() => {
   reads.length = 0;
   confirmationPayloads.length = 0;
+  intakesIssued = 0;
   practitionerRow.display_name = "Chloe";
   practitionerRow.email = "chloe@studio.test";
   rpcs.length = 0;
@@ -536,6 +587,9 @@ beforeEach(() => {
   rangeCalls.length = 0;
   scannedDates = [];
   smsCalls.length = 0;
+  fallbackIntake.ensures.length = 0;
+  fallbackIntake.emailed.length = 0;
+  fallbackIntake.smsResult = undefined;
   revalidated.length = 0;
   postResponse.length = 0;
   throwIn.clear();
@@ -567,6 +621,9 @@ beforeEach(() => {
     admissionSetAt: null,
     admissionReadError: null,
     visits: [],
+    capability: null,
+    holdServiceId: null,
+    stepsComplete: false,
     historyReadError: null,
     notifyPractitioner: true,
     serviceReadError: null,
@@ -994,9 +1051,9 @@ describe("booking confirmation route revalidation", () => {
   it("returns a held booking and its management link before revalidating the now-consumed finish page", async () => {
     scenario.policyFlags = { booking_steps_v6_enabled: true };
     const out = await bookAnotherAppointmentAction(form({ holdId: HOLD_ID, notes: "Synthetic proof" }));
-    expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID, manageUrl: expect.stringMatching(/\/manage\//) });
-    expect(rpcs.filter((rpc) => rpc.fn === "confirm_public_booking_hold")).toEqual([expect.objectContaining({
-      args: expect.objectContaining({ p_hold_id: HOLD_ID, p_client_id: SESSION_CLIENT, p_notes: "Synthetic proof" }),
+    expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID, manageUrl: expect.stringMatching(/\/manage\//), refreshPage: false });
+    expect(rpcs.filter((rpc) => rpc.fn === "confirm_public_booking_hold_with_policy")).toEqual([expect.objectContaining({
+      args: expect.objectContaining({ p_hold_id: HOLD_ID, p_client_id: SESSION_CLIENT, p_notes: "Synthetic proof", p_policy_hash: null }),
     })]);
     expect(revalidated).toEqual([]);
     expect(postResponse).toHaveLength(1);
@@ -1004,7 +1061,7 @@ describe("booking confirmation route revalidation", () => {
     expect(revalidated).toEqual(paths);
   });
 
-  it("does not revalidate failed held bookings and keeps the existing immediate legacy refresh", async () => {
+  it("does not revalidate failed held bookings, and a legacy booking revalidates after the response and asks the page to refresh", async () => {
     scenario.policyFlags = { booking_steps_v6_enabled: true };
     scenario.commandResult = "time_unavailable";
     expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }))).toMatchObject({ ok: false, code: "slot_taken" });
@@ -1013,8 +1070,48 @@ describe("booking confirmation route revalidation", () => {
 
     scenario.policyFlags = {};
     scenario.commandResult = "created";
-    expect(await bookAnotherAppointmentAction(form())).toMatchObject({ ok: true });
+    expect(await bookAnotherAppointmentAction(form())).toMatchObject({ ok: true, refreshPage: true });
+    expect(revalidated).toEqual([]);
+    expect(postResponse).toHaveLength(1);
+    await postResponse[0]();
     expect(revalidated).toEqual(paths);
+  });
+});
+
+describe("booking policy acceptance is sent with the held booking", () => {
+  const POLICY_HASH = "a".repeat(64);
+  const confirmArgs = () => rpcs.filter((rpc) => rpc.fn === "confirm_public_booking_hold_with_policy").map((rpc) => rpc.args);
+
+  it("sends the shown policy hash, the typed name and hashed device details only when the client accepted", async () => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    const out = await bookAnotherAppointmentAction(form({
+      holdId: HOLD_ID, policy_accepted: "true", policy_hash: POLICY_HASH, signature_name: "  Synthetic Signer ",
+    }));
+    expect(out).toMatchObject({ ok: true });
+    const [args] = confirmArgs();
+    expect(args).toMatchObject({ p_policy_hash: POLICY_HASH, p_typed_name: "Synthetic Signer" });
+    expect(args?.p_ip_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(args?.p_user_agent_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(args)).not.toContain("203.0.113.7");
+  });
+
+  it.each([
+    ["no tick", { policy_hash: POLICY_HASH }],
+    ["a tick without a hash", { policy_accepted: "true" }],
+    ["a malformed hash", { policy_accepted: "true", policy_hash: "not-a-hash" }],
+  ])("sends no acceptance for %s", async (_label, fields) => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    await bookAnotherAppointmentAction(form({ holdId: HOLD_ID, signature_name: "Synthetic Signer", ...fields }));
+    expect(confirmArgs()).toEqual([expect.objectContaining({
+      p_policy_hash: null, p_typed_name: null, p_ip_hash: null, p_user_agent_hash: null,
+    })]);
+  });
+
+  it("asks the client to reload when the studio changed its policy", async () => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    scenario.commandResult = "policy_changed";
+    expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID, policy_accepted: "true", policy_hash: POLICY_HASH })))
+      .toMatchObject({ ok: false, code: "policy_changed", error: expect.stringMatching(/updated its booking policy/) });
     expect(postResponse).toHaveLength(0);
   });
 });
@@ -1167,6 +1264,7 @@ describe("N. a successful booking runs the normal booking side effects", () => {
       to: "chloe@studio.test",
     });
     expect(notifications).toHaveLength(1);
+    for (const task of postResponse) await task();
     expect(revalidated).toContain("/portal");
     expect(revalidated).toContain("/calendar");
     expect(revalidated).toContain("/calendar/upcoming");
@@ -1234,6 +1332,47 @@ describe("the bounded next-available scan reaches the end of the horizon", () =>
       fromDate: addDays(today, -30),
     });
     expect(scannedDates[0]).toBe(today);
+  });
+});
+describe("studio-managed appointments close portal booking", () => {
+  it("refuses the booking before the command is reached", async () => {
+    scenario.policyFlags = { studio_managed_appointments: true };
+    const out = await bookAnotherAppointmentAction(form());
+    expect(out).toMatchObject({ ok: false, code: "portal_disabled" });
+    expect(commits()).toHaveLength(0);
+  });
+  it("refuses slot discovery for the same studio", async () => {
+    scenario.policyFlags = { studio_managed_appointments: true };
+    const out = await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
+    expect(out).toMatchObject({ ok: false, code: "portal_disabled" });
+    expect(rangeCalls).toHaveLength(0);
+  });
+});
+describe("portal slots at a capacity studio come from eligible practitioners", () => {
+  it("asks the shared loader for the Any available union where the hold confirms it", async () => {
+    scenario.policyFlags = { practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: true, booking_steps_v6_enabled: true };
+    const out = await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
+    expect(out.ok).toBe(true);
+    expect(rangeCalls.at(-1)).toMatchObject({ capacity: true, anyAvailableServiceId: SERVICE_ID });
+    await loadPortalRebookNextAvailableAction({ serviceId: SERVICE_ID, fromDate: todayInTz(scenario.timezone) });
+    expect(rangeCalls.at(-1)).toMatchObject({ capacity: true, anyAvailableServiceId: SERVICE_ID });
+  });
+  it("keeps studio-wide slots while capacity booking is off, because the hold then validates studio-wide", async () => {
+    scenario.policyFlags = { practitioner_capacity_enabled: true, booking_steps_v6_enabled: true };
+    await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
+    expect(rangeCalls.at(-1)?.anyAvailableServiceId).toBeNull();
+  });
+  it("keeps studio-wide slots for the legacy flow, whose confirmation rechecks studio-wide", async () => {
+    scenario.policyFlags = { practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: true };
+    const out = await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
+    expect(out.ok).toBe(true);
+    expect(rangeCalls.at(-1)?.anyAvailableServiceId).toBeNull();
+    await loadPortalRebookNextAvailableAction({ serviceId: SERVICE_ID, fromDate: todayInTz(scenario.timezone) });
+    expect(rangeCalls.at(-1)?.anyAvailableServiceId).toBeNull();
+  });
+  it("keeps studio-wide hours when capacity is off", async () => {
+    await loadPortalRebookSlotsAction({ serviceId: SERVICE_ID, date: todayInTz(scenario.timezone) });
+    expect(rangeCalls.at(-1)?.capacity).toBe(false);
   });
 });
 describe("the public-readiness gate applies to every portal action", () => {
@@ -1395,5 +1534,181 @@ describe("Portal V6 visit pricing", () => {
   it("keeps time selection available and suppresses the list price when custom pricing cannot be checked", async () => {
     scenario.pricingReadError = { code: "XX000" };
     expect(await week()).toMatchObject({ ok: true, dueLine: "$0 due today" });
+  });
+});
+describe("HON-142: a studio that does not ask for the intake online", () => {
+  it("issues no intake and sends no intake link in the confirmation", async () => {
+    scenario.policyFlags = { booking_intake_policy: "not_requested" };
+    const out = await bookAnotherAppointmentAction(form());
+    expect(out.ok).toBe(true);
+    expect(intakesIssued).toBe(0);
+    expect(confirmationPayloads.map((p) => p.intakeUrl)).toEqual([null]);
+  });
+  it("control: after booking still issues the intake link", async () => {
+    scenario.policyFlags = { booking_intake_policy: "after_booking" };
+    await bookAnotherAppointmentAction(form());
+    expect(intakesIssued).toBe(1);
+    expect(confirmationPayloads.map((p) => p.intakeUrl)).toEqual(["https://studio.example.test/intake/abc"]);
+  });
+});
+
+describe("HON-301: a second same-day appointment warns before booking", () => {
+  const SAME_DAY_EARLIER = new Date(START.getTime() - 2 * 3_600_000).toISOString();
+  const OTHER_DAY = new Date(START.getTime() + 26 * 3_600_000).toISOString();
+  const existing = (id: string, startsAt: string, status = "confirmed") => ({ id, status, starts_at: startsAt, duration_minutes: 60 });
+  const holdCommits = () => rpcs.filter((r) => r.fn === "confirm_public_booking_hold" || r.fn === "confirm_public_booking_hold_with_policy");
+
+  it("portal booking: returns the warning with both times and durations and does not book", async () => {
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    const out = await bookAnotherAppointmentAction(form());
+    expect(out).toMatchObject({ ok: false, code: "same_day" });
+    if (out.ok || out.code !== "same_day") throw new Error("unreachable");
+    expect(out.sameDay.proposed).toEqual({ startsAt: START_ISO, durationMinutes: 45 });
+    expect(out.sameDay.existing).toEqual([{ startsAt: SAME_DAY_EARLIER, durationMinutes: 60 }]);
+    expect(commits()).toHaveLength(0);
+  });
+
+  it("Keep both books with the acknowledgement the warning issued", async () => {
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    const warned = await bookAnotherAppointmentAction(form());
+    if (warned.ok || warned.code !== "same_day") throw new Error("expected a warning");
+    const out = await bookAnotherAppointmentAction(form({ same_day_ack: warned.sameDay.ack }));
+    expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID });
+    expect(commits()).toHaveLength(1);
+  });
+
+  it("a same-day appointment booked concurrently after Keep both warns again instead of booking", async () => {
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    const warned = await bookAnotherAppointmentAction(form());
+    if (warned.ok || warned.code !== "same_day") throw new Error("expected a warning");
+    scenario.visits.push(existing("e2222222-2222-4222-8222-222222222222", new Date(START.getTime() + 3_600_000).toISOString()));
+    const out = await bookAnotherAppointmentAction(form({ same_day_ack: warned.sameDay.ack }));
+    expect(out).toMatchObject({ ok: false, code: "same_day" });
+    if (out.ok || out.code !== "same_day") throw new Error("unreachable");
+    expect(out.sameDay.existing).toHaveLength(2);
+    expect(commits()).toHaveLength(0);
+  });
+
+  it("cancelled appointments and other days never warn", async () => {
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER, "cancelled"), existing("e3333333-3333-4333-8333-333333333333", OTHER_DAY)];
+    expect(await bookAnotherAppointmentAction(form())).toMatchObject({ ok: true });
+  });
+
+  it("held V6 booking: warns before confirming the hold, and Keep both confirms it", async () => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    const warned = await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }));
+    if (warned.ok || warned.code !== "same_day") throw new Error("expected a warning");
+    expect(holdCommits()).toHaveLength(0);
+    expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID, same_day_ack: warned.sameDay.ack }))).toMatchObject({ ok: true });
+    expect(holdCommits()).toHaveLength(1);
+  });
+
+  it("the slot check still runs first: a taken slot is refused as before, without a warning", async () => {
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    scenario.slotOffered = false;
+    expect(await bookAnotherAppointmentAction(form())).toMatchObject({ ok: false, code: "slot_taken" });
+  });
+
+  it("a first-visit booking capability gets no check at all: no read of appointments, no warning", async () => {
+    scenario.session = null;
+    scenario.firstVisit = true;
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    scenario.capability = { studioId: SESSION_STUDIO, clientId: SESSION_CLIENT, holdId: HOLD_ID };
+    scenario.holdServiceId = FREE_CONSULT_ID;
+    scenario.stepsComplete = true;
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    const out = await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }));
+    expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID });
+    expect(reads.some((r) => r.table === "appointments" && r.filters["starts_at >="] !== undefined)).toBe(false);
+  });
+
+  it("reads only the signed-in client's appointments in the signed-in studio", async () => {
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    await bookAnotherAppointmentAction(form({ clientId: FORGED_CLIENT, studioId: OTHER_STUDIO }));
+    const read = reads.find((r) => r.table === "appointments" && r.filters["starts_at >="] !== undefined);
+    expect(read?.filters).toMatchObject({ studio_id: SESSION_STUDIO, client_id: SESSION_CLIENT, status: "confirmed" });
+  });
+});
+
+describe("V6 verifyFirst: text consent ticked after email verification is recorded with its wording version", () => {
+  const firstVisitHold = () => {
+    scenario.session = null;
+    scenario.firstVisit = true;
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    scenario.capability = { studioId: SESSION_STUDIO, clientId: SESSION_CLIENT, holdId: HOLD_ID };
+    scenario.holdServiceId = FREE_CONSULT_ID;
+    scenario.stepsComplete = true;
+    scenario.clientPhone = "+16045550199";
+    smsConsentLedger.calls.length = 0;
+  };
+
+  it("the stamp and the consent ledger row both happen, the row naming the current wording version and the agreed number", async () => {
+    firstVisitHold();
+    const out = await bookAnotherAppointmentAction(form({
+      holdId: HOLD_ID,
+      sms_phone_fingerprint: "synthetic-sms-fingerprint",
+      [APPOINTMENT_SMS_CONSENT_VERSION_FIELD]: APPOINTMENT_SMS_CONSENT_VERSION,
+    }));
+    expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID });
+    expect(rpcs.filter((r) => r.fn === "confirm_public_booking_hold_with_policy").map((r) => r.args.p_first_visit_sms_phone)).toEqual(["+16045550199"]);
+    for (const run of postResponse.splice(0)) await run();
+    expect(smsConsentLedger.calls).toEqual([
+      expect.objectContaining({
+        studioId: SESSION_STUDIO,
+        clientId: SESSION_CLIENT,
+        agreedPhone: "+16045550199",
+        purposes: SMS_CONSENT_PURPOSES,
+        wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
+        source: "public_booking",
+      }),
+    ]);
+  });
+
+  it("a ticked box sent with another wording version stamps nothing and records nothing", async () => {
+    firstVisitHold();
+    await bookAnotherAppointmentAction(form({
+      holdId: HOLD_ID,
+      sms_phone_fingerprint: "synthetic-sms-fingerprint",
+      [APPOINTMENT_SMS_CONSENT_VERSION_FIELD]: "appointment_sms_consent_v0",
+    }));
+    for (const run of postResponse.splice(0)) await run();
+    expect(rpcs.filter((r) => r.fn === "confirm_public_booking_hold_with_policy").map((r) => r.args.p_first_visit_sms_phone ?? null)).toEqual([null]);
+    expect(smsConsentLedger.calls).toEqual([]);
+  });
+
+  it("control: an unticked box stamps nothing and records nothing", async () => {
+    firstVisitHold();
+    await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }));
+    for (const run of postResponse.splice(0)) await run();
+    expect(rpcs.filter((r) => r.fn === "confirm_public_booking_hold_with_policy").map((r) => r.args.p_first_visit_sms_phone ?? null)).toEqual([null]);
+    expect(smsConsentLedger.calls).toEqual([]);
+  });
+});
+
+describe("confirmation fallback mode keeps intake email metadata truthful (portal rebook)", () => {
+  const FALLBACK = { send_confirmation_sms: true, confirmation_email_fallback: true };
+
+  it("a confirmation that went by text does not mark the intake link emailed", async () => {
+    scenario.policyFlags = FALLBACK;
+    expect((await bookAnotherAppointmentAction(form())).ok).toBe(true);
+    expect(confirmationPayloads).toHaveLength(0);
+    expect(fallbackIntake.ensures).toEqual([expect.objectContaining({ emailed: false })]);
+    expect(fallbackIntake.emailed).toEqual([]);
+  });
+
+  it("a confirmation that fell back to email marks the link emailed once the email went", async () => {
+    scenario.policyFlags = FALLBACK;
+    fallbackIntake.smsResult = { ok: false, skipped: true, reason: "client_no_consent" };
+    expect((await bookAnotherAppointmentAction(form())).ok).toBe(true);
+    expect(confirmationPayloads).toHaveLength(1);
+    expect(fallbackIntake.ensures).toEqual([expect.objectContaining({ emailed: false })]);
+    expect(fallbackIntake.emailed).toEqual(["intake-1"]);
+  });
+
+  it("control: outside fallback mode the link is issued as emailed, as today", async () => {
+    await bookAnotherAppointmentAction(form());
+    expect(fallbackIntake.ensures[0]?.emailed).not.toBe(false);
+    expect(fallbackIntake.emailed).toEqual([]);
   });
 });

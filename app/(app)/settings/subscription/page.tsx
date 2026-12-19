@@ -6,7 +6,7 @@ import { SubscriptionControls } from "./subscription-controls";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { readOwnerBilling, readOwnerProviderIds, readSoloImpact } from "@/lib/subscriptions/owner-billing";
-import { isSelfServeCheckoutEnabled, parsePlanKey, PLANS, teamAllowance } from "@/lib/subscriptions/plans";
+import { billingRuntimeEnabled, parsePlanKey, PLANS, teamAllowance } from "@/lib/subscriptions/plans";
 import { changeSubscription, openOwnerBilling, payOutstandingInvoice, restartSubscription, updateBillingCard } from "./actions";
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { InvoiceHistory } from "./invoice-history";
@@ -49,7 +49,7 @@ export default async function SubscriptionPage({ searchParams }: {
   searchParams: Promise<{ error?: string; notice?: string; plan?: string }>;
 }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
-  if (!isSelfServeCheckoutEnabled(process.env)) notFound();
+  if (!billingRuntimeEnabled(process.env)) notFound();
   if (practitioner.role !== "owner") return <OwnerOnlyNotice>Only studio owners can manage billing.</OwnerOnlyNotice>;
   const { billing, error } = await readOwnerBilling(studio.id);
   if (!error && !billing) notFound();

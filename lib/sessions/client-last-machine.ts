@@ -12,19 +12,21 @@ export type ClientLastMachine = {
   modeKey: string | null;
 };
 
-export async function readClientLastMachine(clientId: string): Promise<ClientLastMachine | null> {
+export async function readClientLastMachine(clientId: string, scope: Scope = {}): Promise<ClientLastMachine | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("session_blocks")
     .select("machine_profile_id, studio_machine_id, machine_mode_key, mode, sessions!inner(client_id)")
-    .eq("sessions.client_id", clientId)
+    .eq("sessions.client_id", clientId);
+  if (scope.sessionId) query = query.eq("session_id", scope.sessionId);
+  const { data, error } = await query
     .is("sessions.deleted_at", null)
     .neq("sessions.record_status", "void")
     .is("deleted_at", null)
     .or(`machine_profile_id.not.is.null,mode.in.(${LEGACY_MODES})`)
     .order("created_at", { ascending: false })
     .limit(1);
-  if (error) return error.code === "42703" ? readLegacyOnlyLastMachine(clientId) : null;
+  if (error) return error.code === "42703" ? readLegacyOnlyLastMachine(clientId, scope) : null;
   if (!Array.isArray(data) || data.length === 0) return null;
   const r = data[0] as {
     machine_profile_id: string | null;
@@ -40,12 +42,16 @@ function legacyLast(): ClientLastMachine {
   return { profileId: LEGACY_MACHINE_PROFILE_ID, deviceId: null, modeKey: null };
 }
 
-async function readLegacyOnlyLastMachine(clientId: string): Promise<ClientLastMachine | null> {
+type Scope = { sessionId?: string };
+
+async function readLegacyOnlyLastMachine(clientId: string, scope: Scope): Promise<ClientLastMachine | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("session_blocks")
     .select("mode, sessions!inner(client_id)")
-    .eq("sessions.client_id", clientId)
+    .eq("sessions.client_id", clientId);
+  if (scope.sessionId) query = query.eq("session_id", scope.sessionId);
+  const { data, error } = await query
     .is("sessions.deleted_at", null)
     .neq("sessions.record_status", "void")
     .is("deleted_at", null)

@@ -1,0 +1,8 @@
+{
+  "pr": 2400,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0558_chart_completion_state.sql"],
+  "release_receipt": "01-ops/2400-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The session page and the dashboard read the chart completion columns that 0558 adds, and 0558 is held for operator approval and applied first."
+}

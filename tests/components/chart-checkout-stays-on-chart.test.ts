@@ -13,6 +13,7 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions", () => (
   prepareSessionPaymentChargeAction: vi.fn(), executeSessionPaymentChargeAction: vi.fn(),
   sendPaymentChargeReceiptAction: vi.fn(), refundPaymentChargeAttemptAction: vi.fn(), cancelReadySessionPaymentAction: vi.fn(),
 }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/link-visit-actions", () => ({ linkChartToVisitAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 vi.mock("@/app/(app)/calendar/actions", () => ({ markAppointmentCompleteAction: vi.fn() }));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
@@ -21,6 +22,7 @@ vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import { ChartingViewContext } from "@/components/charting-view-context";
 import { ChartActionBar, ChartUnlinkedCheckout } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
+import { visitStates } from "@/app/(app)/clients/[id]/sessions/[sessionId]/visit-states";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement;
@@ -51,18 +53,20 @@ const inNewView = (child: React.ReactNode) =>
 describe("chart bottom bar and standalone charts", () => {
   it("does not call an empty chart complete when checkout finished the visit", () => {
     const el = document.createElement("div");
-    el.innerHTML = renderToStaticMarkup(inNewView(h(ChartActionBar, { blocks: 0, complete: { kind: "done", href: "/x" }, paymentLabel: "Paid" })));
+    const finish = { sessionId: "s", doneHref: "/x", aftercareExplained: true };
+    const states = (blocks: number) => visitStates({ appointmentStatus: "completed", chartedCount: blocks, chartUnit: "block", paymentBadge: "Paid", amountDue: null });
+    el.innerHTML = renderToStaticMarkup(inNewView(h(ChartActionBar, { states: states(0), finish })));
     expect(el.textContent).not.toContain("Chart complete");
-    expect(el.textContent).toContain("Visit finished. Save a settings block to chart it.");
-    el.innerHTML = renderToStaticMarkup(inNewView(h(ChartActionBar, { blocks: 2, complete: { kind: "done", href: "/x" }, paymentLabel: "Paid" })));
-    expect(el.textContent).toContain("Chart complete");
+    expect(el.textContent).toContain("Not charted yet");
+    el.innerHTML = renderToStaticMarkup(inNewView(h(ChartActionBar, { states: states(2), finish })));
+    expect(el.textContent).toContain("Charted · 2 blocks");
   });
 
   it("tells the owner of a standalone chart where to check out, in plain words", () => {
     const el = document.createElement("div");
-    el.innerHTML = renderToStaticMarkup(inNewView(h(ChartUnlinkedCheckout)));
-    expect(el.querySelector("h2")?.textContent).toBe("Not linked to an appointment");
-    expect(el.querySelector("a")?.getAttribute("href")).toBe("/calendar");
+    el.innerHTML = renderToStaticMarkup(inNewView(h(ChartUnlinkedCheckout, { sessionId: "s", clientId: "client", visits: [] })));
+    expect(el.querySelector("h2")?.textContent).toBe("Not linked to a visit");
+    expect(el.querySelector("a")?.getAttribute("href")).toBe("/clients/client?book=1");
     expect(el.textContent).not.toMatch(/—|_/);
   });
 });

@@ -242,6 +242,9 @@ describe("the shipped column comments are what the catalog actually holds", () =
   // has now spoken. 55 tests passed on that stack; the shared stack's census
   // was unchanged across the run.
   const COMMENT_INVENTORY: Readonly<Record<string, string>> = {
+    // HON-302 (0517): the owner switch for the service-or-length change notice.
+    appointment_edit_notice_enabled:
+      "3e117ec94035c54934511710c0296b3e0313cd20db9669e11f7b6f051f0c3dd2",
     client_cancellation_enabled:
       "c6cd2ae72320a7a98f58950cea9556614703294df8439225a448b3d755477673",
     client_reschedule_enabled:
@@ -273,6 +276,9 @@ describe("the shipped column comments are what the catalog actually holds", () =
       "5e70664789cc588e33701109d5207987be65b259fb353def5be192f6340f5f6f",
     postcare_delivery_mode:
       "d857913bed26e5c61ec91162bf59d1a8680edd88605ba179861df3bcf0e0af56",
+    // HON-285 (0514): the operator-controlled switch for the declined fee-charge client email.
+    send_card_declined_email:
+      "27a864249f70cfe31aa8436896127531faba00c1b280eb17cc3c577d3e84951d",
     send_intake_reminders:
       "8b925c11f89dd93809b01711a25199fa3526ee61ac9ffeeb2c38d6fe5d616cf6",
     time_format_preference:

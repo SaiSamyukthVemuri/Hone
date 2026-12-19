@@ -130,6 +130,7 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
     const REVIEWED_IMPORTERS = [
       "app/(app)/calendar/actions.ts",
       "app/(app)/clients/[id]/sessions/new/actions.ts",
+      "app/(app)/clients/[id]/sessions/new/page.tsx",
       "app/(app)/layout.tsx",
       "app/(app)/settings/subscription/actions.ts",
       "app/(app)/settings/subscription/invoice-history.tsx",

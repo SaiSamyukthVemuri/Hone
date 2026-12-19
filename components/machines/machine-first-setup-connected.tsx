@@ -1,6 +1,5 @@
 "use client";
 
-import { isUnspecifiedDeviceId } from "@/lib/machines/unspecified-machine";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -8,8 +7,7 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { MachineFirstSetupPanel } from "./machine-first-setup-panel";
 import { NO_PERSISTENCE } from "@/lib/machines/selection-store";
 import { selectableDevices } from "@/lib/machines/selection";
-import { preselectOnlyChoice } from "@/lib/machines/preselect";
-import { useChartingView } from "@/components/charting-view-context";
+import { newAreaPreselect, preselectOnlyChoice } from "@/lib/machines/preselect";
 import type { MachineSetupContext } from "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions";
 import type { ReusedMachineSetup } from "@/lib/machines/pending-setup";
 
@@ -18,7 +16,6 @@ export const RECORD_UNAVAILABLE_AFTER_SAVE_NOTICE =
 export const ACCESS_REFUSED_AFTER_SAVE_NOTICE =
   "Saved. You no longer have access to this treatment record, so its readings are not shown.";
 export const SAVED_REFRESH_FAILED_NOTE = "Saved. The latest readings couldn't be refreshed; reload to see them.";
-export const PREFERENCE_NOT_REMEMBERED = "That machine was not remembered for your next visit.";
 export const SAVED_MACHINE_CANNOT_BE_CLEARED =
   "Choose another machine to change this one. A saved machine cannot be cleared.";
 
@@ -155,7 +152,6 @@ export function MachineFirstSetupConnected({
   const [refreshFailedAfterSave, setRefreshFailedAfterSave] = useState(false);
   const [refusedAfterSave, setRefusedAfterSave] = useState<"access" | "unavailable" | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
-  const isNewView = useChartingView() === "new";
 
   type LoadResult = "ok" | "no_route" | "error";
   const inflightRef = useRef<Promise<LoadResult> | null>(null);
@@ -391,24 +387,7 @@ export function MachineFirstSetupConnected({
         return revertedTo(IDENTITY_SETTLED_DIFFERENTLY);
       }
     }
-    let pref: { ok: boolean; error?: string } = { ok: true };
-    const choseUnspecified =
-      choice.deviceId !== null &&
-      (isUnspecifiedDeviceId(choice.deviceId) || ctx.devices.some((d) => d.deviceId === choice.deviceId && d.isUnspecified === true));
-    if (!choice.legacy && !choseUnspecified) {
-      try {
-        const out =
-          choice.deviceId === null
-            ? await mod.clearMachineSelectionAction()
-            : await mod.rememberMachineSelectionAction({
-                deviceId: choice.deviceId,
-                modeKey: choice.modeKey,
-              });
-        pref = out.ok ? { ok: true } : { ok: false, error: out.error };
-      } catch {
-        pref = { ok: false, error: PREFERENCE_NOT_REMEMBERED };
-      }
-    }
+    const pref: { ok: boolean; error?: string } = { ok: true };
     if (!blockId) {
       onIdentityDraft?.(chosen, true);
       return pref;
@@ -438,9 +417,10 @@ export function MachineFirstSetupConnected({
   const freshArea = !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered;
   const onlyChoice =
     freshArea && ctx.scope
-      ? ((isNewView ? preselectOnlyChoice(selectableDevices(ctx.scope, ctx.devices, ctx.catalogue.length > 0 ? ctx.catalogue : undefined), ctx.legacyMachine !== null, ctx.multiplexRoute !== null && ctx.legacyMachine !== null) : null) ??
-        ctx.defaultMachine ??
-        null)
+      ? newAreaPreselect(
+          ctx.defaultMachine,
+          preselectOnlyChoice(selectableDevices(ctx.scope, ctx.devices, ctx.catalogue.length > 0 ? ctx.catalogue : undefined), ctx.legacyMachine !== null, ctx.multiplexRoute !== null && ctx.legacyMachine !== null),
+        )
       : null;
 
   if (refusedAfterSave) {

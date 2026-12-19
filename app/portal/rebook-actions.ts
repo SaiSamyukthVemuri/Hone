@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { notificationClientName } from "@/lib/notifications/client-name";
@@ -17,6 +18,7 @@ import {
   type PortalBookableService,
 } from "@/lib/portal/queries";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { deliverConfirmation } from "@/lib/messages/channel-mode";
 import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
 import { anyAvailableUnionServiceId, loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
 import {
@@ -32,7 +34,7 @@ import {
 import type { ConfirmationEmailStatus } from "@/lib/booking/confirmation-presentation";
 import { clientOnlineBookingDisabledMessage, clientSelfServicePolicyFromStudio, studioManagesAppointments } from "@/lib/booking/client-self-service-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { ensureIntakeForClient, stampIntakeLinkEmailed } from "@/lib/intake/queries";
 import {
   logEmailFailure,
   recordEmailAttempt,
@@ -55,6 +57,7 @@ import {
   PORTAL_BOOKING_HOLD_EXPIRED,
   PORTAL_BOOKING_NEW_CLIENTS_CLOSED,
   PORTAL_BOOKING_STEPS_PENDING,
+  PORTAL_BOOKING_POLICY_CHANGED,
   type PortalRebookRefusalCode,
 } from "@/lib/portal/rebook-copy";
 import type { Studio } from "@/lib/types/database";
@@ -65,8 +68,16 @@ import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
 import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
+import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
+import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
+import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
+import { normalizePhoneForSms } from "@/lib/sms/phone";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { MARKETING_CONSENT_FIELD, parseMarketingConsent } from "@/lib/booking/marketing-consent";
 import { parseReferralSource, type ReferralSourceValue } from "@/lib/booking/referral-source";
+import { bookingPolicyAcceptance } from "@/lib/booking/policy-acceptance";
+import { checkSameDay, sameDayAckFrom, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
+
 
 type Refusal = { ok: false; error: string; code: PortalRebookRefusalCode };
 
@@ -95,8 +106,12 @@ export type PortalRebookResult =
       confirmationEmailStatus: ConfirmationEmailStatus;
       confirmationEmailQueued?: boolean;
       selfService: { cancellation: boolean; reschedule: boolean };
+      refreshPage?: boolean;
     }
-  | Refusal;
+  | Refusal
+  | SameDayRefusal;
+
+export type SameDayRefusal = { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
 
 export type PortalVisitWeekResult =
   | { ok: true; days: { date: string; slots: Slot[] }[]; dueLine: string }
@@ -136,6 +151,7 @@ type PortalBookingContext = {
   firstVisit: boolean;
   scopedFirstVisit: boolean;
   firstVisitHoldId: string | null;
+  clientSmsOptOutSource: string | null;
 };
 
 async function resolvePortalBookingContext(allowFirstVisit = false, holdId: string | null = null): Promise<
@@ -157,7 +173,7 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at, awaiting_first_booking${scoped ? ", pending_email, first_visit_match_client_id" : ""}`)
+      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source, archived_at, awaiting_first_booking${scoped ? ", pending_email, first_visit_match_client_id" : ""}`)
       .eq("id", clientId)
       .eq("studio_id", studioId)
       .maybeSingle(),
@@ -170,6 +186,7 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
     phone: string | null;
     sms_consent_at: string | null;
     sms_opted_out_at: string | null;
+    sms_opt_out_source?: string | null;
     archived_at: string | null;
     awaiting_first_booking?: boolean | null;
     pending_email?: string | null;
@@ -230,6 +247,7 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
       firstVisit: clientRow.awaiting_first_booking === true,
       scopedFirstVisit: scoped,
       firstVisitHoldId,
+      clientSmsOptOutSource: clientRow.sms_opt_out_source ?? null,
     },
   };
 }
@@ -489,6 +507,7 @@ export async function bookAnotherAppointmentAction(
     clientPhone,
     clientSmsConsentAt,
     clientSmsOptedOutAt,
+    clientSmsOptOutSource,
   } = resolved.ctx;
 
   const stepsRequired = studio.booking_steps_v6_enabled === true || resolved.ctx.scopedFirstVisit;
@@ -550,7 +569,12 @@ export async function bookAnotherAppointmentAction(
       marketingConsent = parseMarketingConsent(marketing);
     }
     const smsFingerprint = formData.get("sms_phone_fingerprint");
-    if (smsFingerprint !== null) {
+    // Security: consent counts only for the wording shown now; another version records nothing.
+    const smsWordingShown = formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD) === APPOINTMENT_SMS_CONSENT_VERSION;
+    if (smsFingerprint !== null && !smsWordingShown) {
+      logRebookError("portal_rebook_sms_consent_version_mismatch", { studioId: studio.id });
+    }
+    if (smsFingerprint !== null && smsWordingShown) {
       const currentFingerprint = await firstBookingSmsFingerprint(admin, {
         phone: clientPhone,
         sms_consent_at: clientSmsConsentAt,
@@ -579,6 +603,22 @@ export async function bookAnotherAppointmentAction(
     logRebookError("portal_rebook_advisory_read_failed", { studioId: studio.id });
   }
 
+  // Security: only a signed-in portal client is warned; a first-visit capability is not checked.
+  if (!resolved.ctx.scopedFirstVisit) {
+    const sameDay = await checkSameDay(admin, {
+      studioId: studio.id,
+      clientId,
+      timezone: studio.timezone,
+      proposedStart: start,
+      durationMinutes: service.service.default_duration_minutes,
+      ack: sameDayAckFrom(formData),
+      audience: "client",
+    });
+    if (sameDay.kind === "warn") {
+      return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
+    }
+  }
+
   let appOrigin: string;
   try {
     appOrigin = getRequiredAppOrigin();
@@ -592,7 +632,7 @@ export async function bookAnotherAppointmentAction(
 
   const appointmentToken = generateAppointmentToken();
   const { data: rpcRows, error: rpcErr } = stepsRequired
-    ? await admin.rpc("confirm_public_booking_hold", {
+    ? await admin.rpc("confirm_public_booking_hold_with_policy", {
         p_hold_id: holdId,
         p_client_id: clientId,
         p_cancellation_token_hash: hashAppointmentToken(appointmentToken),
@@ -600,6 +640,7 @@ export async function bookAnotherAppointmentAction(
         p_referral_source: referralSource,
         p_first_visit_sms_phone: smsPhone,
         p_first_visit_marketing_consent: marketingConsent,
+        ...bookingPolicyAcceptance(formData, await headers()),
       })
     : await admin.rpc("create_public_appointment", {
         p_studio_id: studio.id,
@@ -639,6 +680,9 @@ export async function bookAnotherAppointmentAction(
     }
     if (commandResult === "hold_expired" || commandResult === "hold_released" || commandResult === "hold_consumed" || commandResult === "hold_not_found") {
       return refuse("hold_expired", PORTAL_BOOKING_HOLD_EXPIRED);
+    }
+    if (commandResult === "policy_changed") {
+      return refuse("policy_changed", PORTAL_BOOKING_POLICY_CHANGED);
     }
     if (commandResult === "outside_horizon") {
       return refuse("outside_window", PORTAL_REBOOK_OUTSIDE_WINDOW);
@@ -742,13 +786,15 @@ export async function bookAnotherAppointmentAction(
     });
   }
 
+  const fallback = studio.confirmation_email_fallback === true;
+
   // Constraint: a studio that does not ask for the intake online gets no intake link or request.
   const intake = parseBookingIntakePolicy(studio.booking_intake_policy) === "not_requested"
     ? null
     : await postCommit<{ id: string; url: string } | null>(
         "portal_rebook_intake_threw",
         null,
-        () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin }),
+        () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin, emailed: !fallback }),
       );
 
   const sendClientConfirmation = async (): Promise<ConfirmationEmailStatus> => {
@@ -800,6 +846,9 @@ export async function bookAnotherAppointmentAction(
       await postCommit("portal_rebook_email_attempt_write_threw", undefined, () =>
         recordEmailAttempt(admin, createdId, "confirmation", result.ok),
       );
+      if (result.ok && fallback && intake) {
+        await postCommit("portal_rebook_intake_emailed_stamp_threw", undefined, () => stampIntakeLinkEmailed(admin, intake.id));
+      }
       if (!result.ok) {
         await postCommit("portal_rebook_email_failure_log_threw", undefined, () =>
           logEmailFailure({
@@ -817,11 +866,33 @@ export async function bookAnotherAppointmentAction(
   };
   const confirmationEmailQueued = resolved.ctx.scopedFirstVisit && studio.send_confirmation_emails === true && clientEmail !== null;
   let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
-  // Constraint: a first-visit booking confirms at once; its confirmation email follows after.
-  if (confirmationEmailQueued) after(() => postCommit("portal_rebook_background_email_threw", undefined, sendClientConfirmation));
-  else confirmationEmailStatus = await sendClientConfirmation();
+  const sendEmail = async () => {
+    // Constraint: a first-visit booking confirms at once; its confirmation email follows after.
+    if (confirmationEmailQueued) after(() => postCommit("portal_rebook_background_email_threw", undefined, sendClientConfirmation));
+    else confirmationEmailStatus = await sendClientConfirmation();
+  };
 
-  await postCommit("portal_rebook_confirmation_sms_threw", undefined, () =>
+  const firstVisitSmsConsentAt = (commandRow?.first_visit_sms_consent_at as string | null | undefined) ?? null;
+  if (smsPhone && firstVisitSmsConsentAt) {
+    const agreedPhone = smsPhone;
+    await postCommit("portal_rebook_sms_consent_ledger_threw", undefined, async () => {
+      const recorded = await recordSmsConsent(admin, {
+        studioId: studio.id,
+        clientId,
+        agreedPhone: normalizePhoneForSms(agreedPhone) ?? "",
+        purposes: SMS_CONSENT_PURPOSES,
+        wordingText: appointmentSmsConsentWording(await resolveStudioSmsName(admin, studio)),
+        wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
+        source: "public_booking",
+      });
+      // Constraint: before 0409 is applied the stamped client row is the consent record, as on the booking page.
+      if (!recorded.ok && !recorded.notApplied) {
+        logRebookError("portal_rebook_sms_consent_ledger_failed", { studioId: studio.id, code: recorded.code });
+      }
+    });
+  }
+
+  const sendSms = () => postCommit("portal_rebook_confirmation_sms_threw", undefined, () =>
     sendBookingConfirmationSmsToClient({
       admin,
       appointmentId: createdId,
@@ -832,11 +903,13 @@ export async function bookAnotherAppointmentAction(
         phone: clientPhone,
         sms_consent_at: (commandRow?.first_visit_sms_consent_at as string | null | undefined) ?? clientSmsConsentAt,
         sms_opted_out_at: clientSmsOptedOutAt,
+        sms_opt_out_source: clientSmsOptOutSource,
       },
       intakeUrl: intake?.url ?? null,
       manageUrl,
     }),
   );
+  await deliverConfirmation({ fallback, sendEmail, sendSms });
 
   if (
     assignedPractitioner?.email &&
@@ -864,14 +937,11 @@ export async function bookAnotherAppointmentAction(
   }
 
   await postCommit("portal_rebook_revalidate_threw", undefined, () => {
-    const revalidateBookingViews = () => {
+    after(() => {
       revalidatePath("/portal");
       revalidatePath("/calendar");
       revalidatePath("/calendar/upcoming");
-    };
-    // Constraint: A same-response refresh sees the consumed hold and unmounts the confirmation.
-    if (stepsRequired) after(revalidateBookingViews);
-    else revalidateBookingViews();
+    });
   });
 
   const selfServicePolicy = clientSelfServicePolicyFromStudio(studio);
@@ -888,6 +958,8 @@ export async function bookAnotherAppointmentAction(
       cancellation: selfServicePolicy.cancellation,
       reschedule: selfServicePolicy.reschedule,
     },
+    // Constraint: a refresh sees a held booking's consumed hold and unmounts its confirmation.
+    refreshPage: !stepsRequired,
   };
 }
 

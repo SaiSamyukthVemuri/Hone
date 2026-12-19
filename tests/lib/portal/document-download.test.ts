@@ -24,7 +24,7 @@ beforeEach(() => {
   mocks.query.mockResolvedValue({data:null});
 });
 
-it.each(["consent","intake","receipt"])("scopes %s to session and record",async kind=>{
+it.each(["consent","intake"])("scopes %s to session and record",async kind=>{
   expect((await get(kind)).status).toBe(404);
   expect(mocks.eq).toHaveBeenCalledWith("studio_id","studio");
   expect(mocks.eq).toHaveBeenCalledWith("client_id","client");
@@ -32,8 +32,13 @@ it.each(["consent","intake","receipt"])("scopes %s to session and record",async 
 });
 it("rejects missing sessions and malformed ids before reading documents",async()=>{
   mocks.auth.mockResolvedValue({ok:false});
-  for(const kind of ["intake","receipt","consent"]) expect((await get(kind)).status).toBe(404);
+  for(const kind of ["intake","consent"]) expect((await get(kind)).status).toBe(404);
   expect((await get("intake","bad")).status).toBe(404);
+  expect(mocks.from).not.toHaveBeenCalled();
+});
+it("C4: card receipts moved to /portal/receipts, so this route no longer serves one",async()=>{
+  expect((await get("receipt")).status).toBe(404);
+  expect(mocks.auth).not.toHaveBeenCalled();
   expect(mocks.from).not.toHaveBeenCalled();
 });
 it("prints known questions only and refuses unknown snapshots",()=>{
@@ -55,7 +60,7 @@ it("paginates long answers",async()=>{
 });
 it("never lets a shared cache keep a document or a refusal",async()=>{
   const cached = async (kind: string) => (await get(kind)).headers.get("Cache-Control");
-  for (const kind of ["intake","consent","receipt"]) expect(await cached(kind)).toBe("private, no-store");
+  for (const kind of ["intake","consent"]) expect(await cached(kind)).toBe("private, no-store");
   mocks.auth.mockResolvedValue({ok:false});
   expect(await cached("consent")).toBe("private, no-store");
   mocks.auth.mockResolvedValue({ok:true,session:{studioId:"studio",clientId:"client"}});

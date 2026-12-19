@@ -82,6 +82,7 @@ vi.mock("@/lib/cron/reminder-heartbeat", () => ({
 }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
+vi.mock("@/lib/reminders/appointment-reminder-claim", async (importOriginal) => (await import("../../fixtures/reminder-claim-v2")).legacyEmailClaimAdapter(importOriginal as never));
 vi.mock("@/lib/email/send-appointment", () => ({
   claimEmailSendOutcome: async () => "claimed",
   recordEmailResult: async (_a: unknown, _id: unknown, _t: unknown, ok: boolean) => {

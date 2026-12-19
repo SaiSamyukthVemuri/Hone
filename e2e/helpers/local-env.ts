@@ -25,10 +25,12 @@
 // See scripts/worktree-resources.mjs.
 // @ts-expect-error - .mjs utility ships without type declarations
 import { resolveResources } from "../../scripts/worktree-resources.mjs";
+import { randomBytes } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { resendLedgerPath } from "./resend-ledger-config";
 import { twilioEgressLogPath, withTwilioEgressFake } from "./twilio-egress-config";
+import { SMS_HASH_TEST_ENV } from "../../tests/stubs/sms-hash-test-env";
 
 const LOCAL_SUPABASE_URL = "http://127.0.0.1:54321";
 const LOCAL_DB_URL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
@@ -194,14 +196,48 @@ export function withSentryEgressGuard(existing: string | undefined): string {
 // LOCAL stack. Nothing here is a real secret.
 // HON-130: autosaved note drafts are OFF everywhere except this ONE synthetic studio id, in the disposable local browser stack only.
 export const E2E_NOTE_DRAFTS_STUDIO_ID = "d0d0d0d0-1300-4130-8130-000000000130";
+export const E2E_SMS_STUDIO_IDS = [
+  "d0d0d0d0-0930-4930-8930-000000000931",
+  "d0d0d0d0-0930-4930-8930-000000000932",
+  // HON-93 shared notification number: a Canadian studio with no number of its own, and a US studio, both listed.
+  "d0d0d0d0-0930-4930-8930-000000000933",
+  "d0d0d0d0-0930-4930-8930-000000000934",
+] as const;
+
+// HON-70: the paid signup purchase proof (e2e/paid-signup-purchase.spec.ts) in Stripe TEST mode. Forwarded only when the
+// outer process sets HONE_E2E_PAID_SIGNUP_STRIPE_TEST=1 for a dedicated run, so every ordinary run keeps self-serve
+// checkout OFF. The billing key must be a test key. The webhook secret is generated for this run, never a real
+// endpoint's, and the spec signs the real test-mode events with it. Run that spec on its own: the armed server has
+// checkout ON, and other specs (e2e/invite-only.spec.ts) assert the default OFF.
+export const PAID_SIGNUP_STRIPE_TEST = process.env.HONE_E2E_PAID_SIGNUP_STRIPE_TEST === "1";
+
+function paidSignupStripeTestEnv(): Record<string, string> {
+  if (!PAID_SIGNUP_STRIPE_TEST) return {};
+  if (!(process.env.HONE_BILLING_STRIPE_SECRET_KEY ?? "").startsWith("sk_test_")) {
+    throw new Error("e2e refuses to run: the paid signup run needs a Stripe test key (sk_test_) in HONE_BILLING_STRIPE_SECRET_KEY.");
+  }
+  const forwarded = ["HONE_BILLING_STRIPE_SECRET_KEY", "HONE_BILLING_ACCOUNT_ID", "HONE_STRIPE_PRICE_SOLO", "HONE_STRIPE_PRICE_STUDIO"];
+  const missing = forwarded.filter((name) => !process.env[name]);
+  if (missing.length > 0) throw new Error(`e2e refuses to run: the paid signup run needs ${missing.join(", ")}.`);
+  process.env.HONE_E2E_BILLING_WEBHOOK_SECRET ||= `whsec_e2e${randomBytes(24).toString("hex")}`;
+  return {
+    ...Object.fromEntries(forwarded.map((name) => [name, process.env[name] as string])),
+    HONE_SELF_SERVE_CHECKOUT_ENABLED: "true",
+    HONE_BILLING_WEBHOOK_SECRET: process.env.HONE_E2E_BILLING_WEBHOOK_SECRET,
+  };
+}
 
 export const E2E_WEB_SERVER_ENV: Record<string, string> = {
+  ...paidSignupStripeTestEnv(),
   HONE_NOTE_DRAFTS_STUDIO_IDS: E2E_NOTE_DRAFTS_STUDIO_ID,
+  HONE_SMS_STUDIO_ALLOWLIST: E2E_SMS_STUDIO_IDS.join(","),
   // Exercise the receptionist route in the disposable local browser stack.
   HONE_RECEPTIONIST_DESK_ENABLED: "true",
   // HELD portrait policy: OFF unless the outer process explicitly enables it
   // for a dedicated server run (e2e/fett-client-portrait.spec.ts).
   ...(process.env.HONE_CLIENT_PORTRAIT_ENABLED === "true" ? { HONE_CLIENT_PORTRAIT_ENABLED: "true" } : {}),
+  // HON-286: the staff "Ask to sign" email is OFF unless the outer process enables it (e2e/consent-ask-to-sign.spec.ts).
+  ...(process.env.HONE_CONSENT_REQUEST_EMAIL_ENABLED === "true" ? { HONE_CONSENT_REQUEST_EMAIL_ENABLED: "true" } : {}),
   // RESCHEDULE-E2E-01: THE FAKE EMAIL TRANSPORT IS ARMED FOR EVERY RUN OF THIS
   // LANE, not only when the outer job opts in.
   //
@@ -331,6 +367,7 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000",
   TWILIO_AUTH_TOKEN: "dummy-twilio-token",
   TWILIO_FROM_NUMBER: "+15555550100",
+  ...SMS_HASH_TEST_ENV,
   STRIPE_SECRET_KEY: "sk_test_dummy",
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_dummy",
   STRIPE_WEBHOOK_SECRET: "whsec_dummy",

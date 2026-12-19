@@ -79,6 +79,7 @@ import { upsertTreatmentGoalAction } from "./treatment-time-actions";
 import { ProfileTabBar } from "@/components/profile-tab-bar";
 import { sanitizeAppointmentReturnTo } from "@/lib/nav/appointment-return";
 import { BookAppointment } from "./BookAppointment";
+import { ProfilePortalLinkButton } from "./ProfilePortalLinkButton";
 import { sanitizeDirectoryReturnTo } from "@/lib/nav/directory-return";
 import {
   addClientPricingAction,
@@ -125,6 +126,8 @@ import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { clientDisplayName } from "@/lib/clients/identity";
+import { loadClientTextConsentState } from "@/lib/sms/client-consent-state";
+import { TextConsentRequestCard } from "./TextConsentRequestCard";
 import { getOverviewVisitAppointments } from "@/lib/clients/profile-appointments";
 import { pickLastVisit, pickNextAppointment } from "@/lib/clients/profile-visits";
 import { VisitSummary } from "./_profile/VisitSummary";
@@ -138,15 +141,20 @@ import { HealthTab } from "./_profile/tabs/HealthTab";
 import { MessagesTab } from "./_profile/tabs/MessagesTab";
 import { SessionsTab } from "./_profile/tabs/SessionsTab";
 import { loadTimelineAttachments, planSessionTimeline } from "./_profile/tabs/session-timeline-data";
+import { loadBookingAttribution } from "@/lib/appointments/booking-attribution-load";
 import { readMachineSetups } from "@/lib/machines/profile-machine-setups";
 import type { MachineDb } from "@/lib/machines/machine-queries";
 import { loadPhotosTabData } from "./_profile/tabs/photos-data";
 import { ProfileKeyValue, ProfilePanel, PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import { summarizeConsent } from "@/lib/consent/signature-status";
+import { canAskClientToSign } from "@/lib/consent/consent-request-email";
+import { consentRequestEmailEnabled } from "@/lib/consent/consent-request-gate";
 import { NeedsAttention } from "./_profile/NeedsAttention";
 import { buttonClasses } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
 import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
+import { readClientDeliveryNotice, readOwnerNoticeSender, usNumberSmsNotice } from "@/lib/sms/owner-delivery-notice";
+import { SmsDeliveryNotice } from "@/components/sms/SmsDeliveryNotice";
 
 function parseStudioToday(yyyymmdd: string): { month: number; day: number } {
   const parts = yyyymmdd.split("-");
@@ -235,6 +243,13 @@ export default async function ClientCheatSheetPage({
   const today = todayInTz(studio.timezone);
 
   const isOverview = activeTab === "overview";
+  const noticeSenderRead = isOverview ? readOwnerNoticeSender(studio.id, isOwner) : Promise.resolve(null);
+  const deliveryNoticeRead =
+    isOverview && isOwner
+      ? Promise.all([readClientDeliveryNotice({ studioId: studio.id, clientId: client.id, isOwner }), noticeSenderRead]).then(
+          ([notice, sender]) => ({ ...notice, sender }),
+        )
+      : Promise.resolve({ sms: null, emailFailing: false, sender: null });
   const needsIntake = isOverview || activeTab === "health" || activeTab === "messages";
   const isMessages = activeTab === "messages";
   const needsPortalMessages = isMessages;
@@ -278,6 +293,8 @@ export default async function ClientCheatSheetPage({
     receipts,
     photosData,
     portalChanges,
+    textConsent,
+    deliveryNotice,
   ] = await Promise.all([
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
@@ -352,6 +369,8 @@ export default async function ClientCheatSheetPage({
       : Promise.resolve(null),
     loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone, photoSession: sp.photo_session }),
     isOverview ? renderClientPortalChanges({ studioId: studio.id, clientId: client.id, timeZone: studio.timezone }) : null,
+    activeTab === "messages" ? loadClientTextConsentState(studio, client) : Promise.resolve({ state: null }),
+    deliveryNoticeRead,
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -403,6 +422,16 @@ export default async function ClientCheatSheetPage({
   const summarySessionIds = [...new Set([...recentSessions.map((session) => session.id), ...visibleTimelineSessionIds])];
   const timelineAttachmentsTask = sessionTimeline
     ? loadTimelineAttachments({ studioId: studio.id, clientId: client.id, viewerRole: practitioner.role, rows: sessionTimeline.rows })
+    : Promise.resolve(null);
+  const bookingAttributionTask = sessionTimeline
+    ? createClient().then((db) => loadBookingAttribution(db, {
+        studioId: studio.id,
+        appointmentIds: [
+          ...sessionTimeline.rows.flatMap((row) => row.session?.appointment_id ?? row.appointment?.id ?? []),
+          ...sessionTimeline.otherAppointments.map((row) => row.id),
+        ],
+        viewer: { practitionerId: practitioner.id, role: practitioner.role },
+      })).catch(() => null)
     : Promise.resolve(null);
   let lastTreatment: (typeof sessions)[number] | null = null;
   let lastTreatmentSummary: LastSessionSummary | null = null;
@@ -606,7 +635,7 @@ export default async function ClientCheatSheetPage({
     });
   }
 
-  const [machineSetups, timelineAttachments] = await Promise.all([
+  const [machineSetups, timelineAttachments, bookingAttribution] = await Promise.all([
     readMachineSetups(
       isOverview || needsSessionsData
         ? [
@@ -619,6 +648,7 @@ export default async function ClientCheatSheetPage({
       async () => (await createClient()) as unknown as MachineDb,
     ),
     timelineAttachmentsTask,
+    bookingAttributionTask,
   ]);
   if (machineSetups.size > 0) {
     if (lastTreatment) {
@@ -780,7 +810,7 @@ export default async function ClientCheatSheetPage({
                 <p data-testid="client-first-visit-match" className="mt-1 text-xs text-fg-muted">
                   {firstVisitMatch.linked
                     ? "This first-visit booking moved to the client who signed in with its email. "
-                    : "Possible existing client: this first-visit booking used an email that belongs to another client. It moves there when they sign in to the portal. "}
+                    : "Possible existing client: this first-visit booking used an email that belongs to another client. The records stay separate until the client confirms it is them. "}
                   <PendingLink
                     href={`/clients/${firstVisitMatch.clientId}`}
                     pendingLabel="Opening the matching client…"
@@ -834,6 +864,13 @@ export default async function ClientCheatSheetPage({
                 View statement
               </PendingLink>
             )}
+            {practitioner.active && (
+              <ProfilePortalLinkButton
+                clientId={client.id}
+                clientHasEmail={!!client.email?.trim()}
+                portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
+              />
+            )}
             <PendingLink
               href={`/clients/${client.id}/edit`}
               pendingLabel="Opening the client editor…"
@@ -845,10 +882,19 @@ export default async function ClientCheatSheetPage({
             </PendingLink>
           </div>
         </div>
-        <p className="mt-3 text-[11px] leading-snug text-fg-muted md:text-xs">
-          Log session is for walk-ins. For booked appointments, chart from the
-          appointment row in Sessions.
-        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3">
+          <p className="min-w-0 flex-1 text-[11px] leading-snug text-fg-muted md:text-xs">
+            Log session is for walk-ins. For booked appointments, chart from the
+            appointment row in Sessions.
+          </p>
+          <PendingLink
+            href={`/clients/${client.id}/edit#client-archive`}
+            pendingLabel="Opening client archive settings…"
+            className={PROFILE_TEXT_ACTION}
+          >
+            {client.archived_at ? "Unarchive client" : "Archive client"}
+          </PendingLink>
+        </div>
       </section>
 
       <div className="mt-4 md:mt-[18px]">
@@ -875,6 +921,10 @@ export default async function ClientCheatSheetPage({
       <ProfileTabBar active={activeTab} tabs={profileTabsFor({ isOwner })} />
 
       <div data-testid="profile-tab-content" className="mt-[17px] flex min-w-0 flex-col gap-5 md:mt-[23px]">
+
+      {activeTab === "overview" && (
+        <SmsDeliveryNotice failure={deliveryNotice.sms ?? usNumberSmsNotice({ studio, client, isOwner, sender: deliveryNotice.sender })} emailFailing={deliveryNotice.emailFailing} />
+      )}
 
       {activeTab === "overview" && (
         <div data-testid="profile-overview-grid" className="grid gap-[15px] lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:items-start lg:gap-[22px]">
@@ -986,6 +1036,13 @@ export default async function ClientCheatSheetPage({
           email={client.email}
           phone={client.phone}
           intakeStatus={intake ? intake.status : "none"}
+          textConsentCard={
+            <TextConsentRequestCard
+              clientId={client.id}
+              state={textConsent.state}
+              clientHasEmail={!!client.email && client.email.length > 0}
+            />
+          }
           portalAccess={{
             clientId: client.id,
             portalLoginUrl,
@@ -1061,6 +1118,7 @@ export default async function ClientCheatSheetPage({
             }))}
           latestSignatures={consentLatestSignatures}
           consentUnavailable={consentTemplatesUnavailable}
+          canAskToSign={consentRequestEmailEnabled() && canAskClientToSign({ role: practitioner.role, active: practitioner.active })}
           nowMs={visitNowMs}
         />
       )}
@@ -1086,6 +1144,7 @@ export default async function ClientCheatSheetPage({
           blocksBySession={blocksBySession}
           machineSetups={machineSetups}
           attributionRoster={attributionRoster}
+          bookingAttribution={bookingAttribution}
         />
       )}
 

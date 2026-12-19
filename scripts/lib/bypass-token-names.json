@@ -1,0 +1,6 @@
+{
+  "params": ["x-vercel-protection-bypass"],
+  "envNames": ["VERCEL_BYPASS_TOKEN", "VERCEL_AUTOMATION_BYPASS_SECRET", "VERCEL_PROTECTION_BYPASS"],
+  "separator": "\\\\?[\"']?(?:\\s|\\+)*(?:=|:|%3[dD]|&#61;|&#[xX]3[dD];)(?:\\s|\\+)*\\\\?[\"']?",
+  "value": "(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*[0-9])[A-Za-z0-9]{24,}"
+}

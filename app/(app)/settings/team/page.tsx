@@ -35,6 +35,7 @@ async function getReceptionists(studioId: string): Promise<ReceptionistRow[]> {
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { shouldShowReviewLink } from "@/lib/appointments/review-link";
+import { countUpcomingByPractitioner } from "@/lib/appointments/upcoming-count";
 import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
 
 function relativeTime(iso: string): string {
@@ -84,7 +85,11 @@ export default async function TeamSettingsPage() {
     readReceptionistInvites(studio.id),
   ]);
 
-  const showReviewLink = await shouldShowReviewLink(studio.id);
+  const removableIds = practitioners.filter((p) => p.role !== "owner" && p.id !== practitioner.id).map((p) => p.id);
+  const [showReviewLink, upcoming] = await Promise.all([
+    shouldShowReviewLink(studio.id),
+    countUpcomingByPractitioner(studio.id, removableIds),
+  ]);
 
   return (
     <div className="flex flex-col gap-12">
@@ -93,6 +98,7 @@ export default async function TeamSettingsPage() {
         practitioners={practitioners}
         currentPractitionerId={practitioner.id}
         showReviewLink={showReviewLink}
+        upcoming={upcoming}
       />
 
       <section className="flex flex-col gap-4">
@@ -182,8 +188,10 @@ function CurrentPractitioners({
   practitioners,
   currentPractitionerId,
   showReviewLink,
+  upcoming,
 }: {
   showReviewLink: boolean;
+  upcoming: Map<string, number | null>;
   practitioners: Practitioner[];
   currentPractitionerId: string;
 }) {
@@ -244,14 +252,30 @@ function CurrentPractitioners({
                   {p.email}
                 </div>
               </div>
-              {p.role !== "owner" && !isSelf && (
+              {p.role !== "owner" && !isSelf && (upcoming.get(p.id) ?? 0) > 0 && (
+                <div className="flex w-full flex-col gap-1 sm:w-auto sm:items-end">
+                  <p data-testid="team-upcoming-count" className="text-sm">
+                    {`${upcoming.get(p.id)} upcoming appointment${upcoming.get(p.id) === 1 ? "" : "s"}`}
+                  </p>
+                  <Link
+                    href={`/calendar/check-practitioner?practitioner=${p.id}`}
+                    data-testid="team-upcoming-review"
+                    aria-label={`Review and reassign ${p.display_name}'s upcoming appointments`}
+                    className="inline-flex min-h-[44px] items-center text-sm font-medium underline underline-offset-2"
+                  >
+                    Review and reassign
+                  </Link>
+                  <p className="text-xs text-neutral-500">Reassign or cancel them before removing {p.display_name}.</p>
+                </div>
+              )}
+              {p.role !== "owner" && !isSelf && (upcoming.get(p.id) ?? 0) === 0 && (
                 <ConfirmActionForm
                   action={removePractitionerAction}
                   fields={{ id: p.id }}
                   triggerLabel="Remove"
                   triggerAriaLabel={`Remove ${p.display_name}`}
                   title={`Remove ${p.display_name} from the team?`}
-                  description={`${p.display_name} will be deactivated and lose access to this studio. Their existing appointments and records are kept.`}
+                  description={`${p.display_name} will be deactivated and lose access to this studio. ${upcoming.get(p.id) === 0 ? "They have no upcoming appointments. " : ""}Past appointments and treatment records keep their name.`}
                   confirmLabel="Remove"
                   busyLabel="Removing…"
                   afterSuccess={{ focusId: "practitioners", announceId: "team-live", message: `${p.display_name} was removed from the team.` }}

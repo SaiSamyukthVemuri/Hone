@@ -9,7 +9,7 @@ const MANAGER = "TreatmentImagesManager.tsx";
 const UPLOAD = "PhotoUploadForm.tsx";
 const NOTE = "PhotoNoteEditor.tsx";
 describe("UI-01J: short controls are on the primitive", () => {
-  it.each([[MANAGER, 2], ["DeletePhotoButton.tsx", 3], [UPLOAD, 2], [NOTE, 3]] as const)("%s uses the shared button for all %i controls", (file, count) => {
+  it.each([[MANAGER, 2], ["DeletePhotoButton.tsx", 3], [UPLOAD, 2], [NOTE, 4]] as const)("%s uses the shared button for all %i controls", (file, count) => {
     const src = read(file);
     expect((src.match(/<Button\b/g) ?? []).length).toBe(count);
     expect((src.match(/<\/Button>/g) ?? []).length).toBe(count);

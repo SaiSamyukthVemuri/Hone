@@ -10,7 +10,7 @@ function layoutAt(pathname: string) {
   return { width: /data-width="([^"]+)"/.exec(html)?.[1], wideColumn: html.includes("max-w-[86rem]") };
 }
 describe("AppMain: which pages get the wider contained column", () => {
-  const CONTAINED = ["/dashboard", "/records", WAITLIST_PATH];
+  const CONTAINED = ["/dashboard", "/records", WAITLIST_PATH, "/settings/messages/email-templates"];
   for (const path of CONTAINED) {
     it(`${path} is contained and wide-columned (also with a trailing slash)`, () => {
       expect(layoutAt(path)).toEqual({ width: "contained", wideColumn: true });

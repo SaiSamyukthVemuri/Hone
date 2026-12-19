@@ -30,6 +30,7 @@ export type Studio = {
   google_calendar_inbound_busy_enabled?: boolean;
   google_calendar_two_way_updates_enabled?: boolean;
   practitioner_capacity_enabled?: boolean;
+  appointment_edit_notice_enabled?: boolean;
   practitioner_capacity_booking_enabled?: boolean;
   onboarding_v2_enabled?: boolean;
   new_client_admission_mode?: string;
@@ -41,6 +42,7 @@ export type Studio = {
   send_intake_reminders?: boolean;
   auto_mark_no_shows: boolean;
   send_no_show_followup: boolean;
+  send_card_declined_email: boolean;
   show_treatment_time_to_clients: boolean;
   public_booking_horizon_months:
     | 1
@@ -83,6 +85,9 @@ export type Studio = {
   send_confirmation_sms: boolean;
   send_24h_sms_reminders: boolean;
   send_2h_sms_reminders: boolean;
+  confirmation_email_fallback?: boolean;
+  reminder_24h_email_fallback?: boolean;
+  reminder_2h_email_fallback?: boolean;
   send_waitlist_invitation_sms?: boolean;
 
   client_cancellation_enabled: boolean;
@@ -302,6 +307,7 @@ export type Appointment = {
   confirmation_send_attempts: number;
   reminder_24h_send_attempts: number;
   reminder_2h_send_attempts: number;
+  reminder_generation: number;
   no_show_email_send_attempts: number;
   postcare_email_sent_at: string | null;
   postcare_email_send_attempts: number;
@@ -322,6 +328,10 @@ export type Appointment = {
   sms_reminder_2h_sent_at: string | null;
   sms_reminder_2h_send_attempts: number;
   sms_reminder_2h_claimed_at: string | null;
+  sms_reminder_24h_fallback_due_at?: string | null;
+  sms_reminder_2h_fallback_due_at?: string | null;
+  sms_reminder_24h_fallback_starts_at?: string | null;
+  sms_reminder_2h_fallback_starts_at?: string | null;
   confirmation_claimed_at: string | null;
   reminder_24h_claimed_at: string | null;
   reminder_2h_claimed_at: string | null;
@@ -683,6 +693,9 @@ export type Session = {
   next_session_note: string | null;
   aftercare_and_risks_explained_at: string | null;
   aftercare_and_risks_explained_by: string | null;
+  chart_completed_at: string | null;
+  chart_completed_by: string | null;
+  chart_completion_tracked: boolean;
 };
 
 export type TreatmentPlanStatus = "active" | "closed";
@@ -1043,6 +1056,8 @@ export type RecordKeepingSterileItem = {
   updated_at: string;
   probe_key: string | null;
   date_discarded: string | null;
+  used_up_on: string | null;
+  used_up_by_practitioner_id: string | null;
 };
 
 export type RecordKeepingDisinfectant = {

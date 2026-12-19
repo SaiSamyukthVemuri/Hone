@@ -41,6 +41,8 @@ describe("the registry is the single source for both consumers", () => {
       "/portal/signup",
       "/portal/verify",
       "/reschedule",
+      "/text-consent",
+      "/waitlist-texts",
     ]);
   });
 });

@@ -11,7 +11,7 @@ import { newClientWaitlistCommitIsDurable } from "@/lib/booking/new-client-waitl
 import { createClient } from "@/lib/supabase/server";
 import { hasActiveWaitlistEntries } from "@/lib/waitlist/operator-queue-presence";
 import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
-import { isSelfServeCheckoutEnabled } from "@/lib/subscriptions/plans";
+import { billingRuntimeEnabled } from "@/lib/subscriptions/plans";
 import type { SettingsNavContext, SettingsNavEntry } from "./nav";
 
 const BOTH = ["owner", "practitioner"] as const;
@@ -83,6 +83,8 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     ],
     order: 20,
   },
+  { id: "messages-overview", group: "studio", label: "Client messages", href: "/settings/messages", roles: OWNER, order: 24 },
+  { id: "studio-email-templates", group: "studio", label: "Email templates", href: "/settings/messages/email-templates", roles: OWNER, order: 25 },
   { id: "team", group: "studio", label: "Team", href: "/settings/team", roles: OWNER, order: 30 },
   {
     id: "booking",
@@ -137,7 +139,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     href: "/settings/subscription",
     roles: OWNER,
     visibleWhen: async ({ studio }) => {
-      if (!isSelfServeCheckoutEnabled(process.env)) return false;
+      if (!billingRuntimeEnabled(process.env)) return false;
       const { billing, error } = await readOwnerBilling(studio.id);
       return Boolean(billing || error);
     },
@@ -152,7 +154,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     roles: OWNER,
     children: [
       { id: "integrations-google", label: "Google Calendar", href: "/settings/integrations/google-calendar" },
-      { id: "integrations-sms", label: "Text-message setup", href: "/settings/integrations/text-messaging" },
+      { id: "integrations-sms", label: "Text messages", href: "/settings/integrations/text-messaging" },
       { id: "integrations-marketing", label: "Marketing & analytics", href: "/settings/integrations/marketing" },
     ],
     order: 110,

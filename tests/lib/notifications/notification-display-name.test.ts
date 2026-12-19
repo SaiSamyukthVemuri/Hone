@@ -102,7 +102,7 @@ describe("the public-flow writers take the preferred name from the client row th
   const read = (f: string) => readFileSync(f, "utf8");
   it("book: an existing client's preferred name comes from the lookup row; the bounded loader runs ONLY when the row was not read here", () => {
     const src = read("app/book/[slug]/actions.ts");
-    expect(src).toMatch(/\.select\(`\$\{preferredNameColumn\(includePreferred\)\}id, name, email, phone, sms_consent_at, sms_opted_out_at`\)\s*\.eq\("studio_id", studio\.id\)\s*\.eq\("normalized_email", normalizedEmail\)/);
+    expect(src).toMatch(/\.select\(`\$\{preferredNameColumn\(includePreferred\)\}id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source`\)\s*\.eq\("studio_id", studio\.id\)\s*\.eq\("normalized_email", normalizedEmail\)/);
     expect(src).toContain("clientPreferredName = existingClient.preferred_name ?? null;");
     expect(src).toMatch(/clientPreferredName === undefined\s*\?\s*await loadCommunicationName\(admin, studio\.id, clientId, clientName\)\s*:\s*notificationClientName\(\{ name: clientName, preferred_name: clientPreferredName \}\)/);
     expect(src.match(/loadCommunicationName\(/g)?.length).toBe(1);

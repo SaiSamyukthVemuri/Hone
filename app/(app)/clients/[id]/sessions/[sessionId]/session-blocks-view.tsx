@@ -127,11 +127,14 @@ export function SessionBlocksView({
   const railRequest = useChartRailRequest();
   const [seenRail, setSeenRail] = useState(railRequest?.n ?? 0);
   const [reuseFrom, setReuseFrom] = useState<SessionBlockWithEntries | null>(null);
+  const [reselectFrom, setReselectFrom] = useState(false);
   const [formKey, setFormKey] = useState(0);
   if (railRequest && railRequest.n !== seenRail) {
     setSeenRail(railRequest.n);
     if (!adding) {
-      setReuseFrom(railRequest.kind === "reuse" ? blocks.find((b) => b.id === railRequest.blockId) ?? null : null);
+      const copies = railRequest.kind === "reuse" || railRequest.kind === "reselect";
+      setReuseFrom(copies ? blocks.find((b) => b.id === railRequest.blockId) ?? null : null);
+      setReselectFrom(railRequest.kind === "reselect");
       setFormKey((k) => k + 1);
       setAdding(true);
     }
@@ -139,7 +142,10 @@ export function SessionBlocksView({
   const [wasAdding, setWasAdding] = useState(adding);
   if (wasAdding !== adding) {
     setWasAdding(adding);
-    if (!adding) setReuseFrom(null);
+    if (!adding) {
+      setReuseFrom(null);
+      setReselectFrom(false);
+    }
   }
   useEffect(() => {
     if (seenRail === 0) return;
@@ -177,6 +183,7 @@ export function SessionBlocksView({
           pendingTwinId={pendingConversions.get(block.id) ?? null}
           disabledInSettings={disabledInSettings(block, machineSwitches)}
           pendingTwin={blocks.find((b) => b.id === pendingConversions.get(block.id)) ?? null}
+          newAreaOpen={adding}
         />
       ))}
 
@@ -204,6 +211,7 @@ export function SessionBlocksView({
         <BlockSetupForm
           key={formKey}
           copyFrom={reuseFrom}
+          reselect={reselectFrom}
           copyFromSetup={reuseDeviceId ? {
             readings: reuseReadings?.readings ?? [],
             unavailable: reuseReadings?.unavailable ?? true,
@@ -252,7 +260,9 @@ function BlockSection({
   pendingTwinId = null,
   pendingTwin = null,
   disabledInSettings: markedDisabled = false,
+  newAreaOpen = false,
 }: {
+  newAreaOpen?: boolean;
   disabledInSettings?: boolean;
   pendingTwinId?: string | null;
   pendingTwin?: Props["blocks"][number] | null;
@@ -366,6 +376,7 @@ function BlockSection({
             side: block.side,
           })}
           multiplexConvertOffer={multiplexConvertOffer}
+          newAreaOpen={newAreaOpen}
           onCancel={() => setEditing(false)}
         />
       ) : (

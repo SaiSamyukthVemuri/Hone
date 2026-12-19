@@ -203,6 +203,16 @@ beforeEach(() => {
   h.reads = [];
   h.cardAuthKind = "signed_current";
 });
+it("keeps the tax snapshot on a ready card attempt and leaves an older one unknown", async () => {
+  healthySession();
+  rows("payment_charge_attempts", [
+    { id: "new", status: "ready", amount_cents: 9040, tax_cents: 1040, currency: "cad" },
+    { id: "old", status: "cancelled", amount_cents: 8000, tax_cents: null, currency: "cad" },
+  ]);
+  const result = await getSessionPaymentEligibility(sessionArgs());
+  expect(result.existingAttempts.map(a => a.taxCents)).toEqual([1040, null]);
+});
+
 describe("harness fidelity (guards every assertion below from vacuity)", () => {
   it("a query ERROR and a clean ZERO produce DIFFERENT answers", async () => {
     healthySession();
@@ -309,7 +319,7 @@ describe("SESSION PAYMENT: attempt history is load-bearing", () => {
         id: "att-1",
         status: "ready",
         amount_cents: 12000,
-        created_at: "2026-08-01T00:00:00.000Z",
+        created_at: new Date(Date.now() - 3_600_000).toISOString(),
       },
     ]);
     const { eligible, reasons } = await sessionReasons();
@@ -447,7 +457,7 @@ describe("MANUAL FEE: BOTH history sources are load-bearing", () => {
         status: "ready",
         amount_cents: 5000,
         currency: "cad",
-        created_at: "2026-08-01T00:00:00.000Z",
+        created_at: new Date(Date.now() - 3_600_000).toISOString(),
       },
     ]);
     const { eligible, reasons } = await feeReasons();
@@ -458,7 +468,7 @@ describe("MANUAL FEE: BOTH history sources are load-bearing", () => {
 describe("LEGACY failed rows: the provider facts decide whether the appointment is freed", () => {
   const legacy = (over: Record<string, unknown>) => ({
     id: "leg-1", charge_type: "no_show", status: "failed", amount_cents: 5000, currency: "cad",
-    created_at: "2026-08-01T00:00:00.000Z", stripe_payment_intent_id: "pi_leg", stripe_charge_id: null,
+    created_at: new Date(Date.now() - 3_600_000).toISOString(), stripe_payment_intent_id: "pi_leg", stripe_charge_id: null,
     stripe_status: null, charged_at: null, failed_at: "2026-08-01T00:01:00.000Z", failure_code: "card_declined",
     failure_message: null, cancelled_at: null, cancelled_reason: null, ...over,
   });
@@ -613,7 +623,7 @@ describe("MANUAL FEE currency comes from the verified jurisdiction", () => {
 });
 describe("SESSION PAYMENT: existing attempts carry the persisted currency", () => {
   const attemptRow = (currency: unknown) => ({
-    id: "att-1", status: "ready", amount_cents: 12000, currency, created_at: "2026-08-01T00:00:00.000Z",
+    id: "att-1", status: "ready", amount_cents: 12000, currency, created_at: new Date(Date.now() - 3_600_000).toISOString(),
   });
   it.each([["usd", "usd"], ["cad", "cad"], ["eur", null], ["USD", null], [null, null]] as const)(
     "stored %j -> card sees %j",

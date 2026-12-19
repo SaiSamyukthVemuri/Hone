@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { OBSERVED_KEY_CONTEXT } from "@/lib/permissions/observe-permission";
 import { NOT_STAFF_CLASSES, censusPaths, censusRpcs, decisionOf, notStaffClass, type PathEntry } from "./permission-census";
 import { DYNAMIC_RPC_FILES, FINDINGS, PATH_DECISIONS, RPC_NAMES } from "./permission-coverage.registry";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // Every path that can write or release protected data has an explicit decision, and each decision equals what the
 // code does. See permission-coverage.registry.ts for how to read it and what it does not claim. The census parses
@@ -142,11 +142,14 @@ describe("a receptionist cannot pass the staff helper (what 'staff' rests on)", 
     // lib/subscriptions/gate-account.ts (HON-70, Sam 6 Dec 2026) reads the signed-in user's OWN receptionist rows on the user-session client (the
     // self-select policy) only to keep a receptionist away from owner signup and payment: it can only REFUSE the paid-signup form and Checkout,
     // never authorizes anything, and does not feed the staff helper.
+    // HON-306 booking attribution reads receptionist display names on the user-session client, and only when the viewer is the owner
+    // (the owner-only read policy decides what comes back). It labels "Booked by" lines and never authorizes anyone.
     expect([...out].sort()).toEqual([
       "app/(app)/settings/team/actions.ts",
       "app/(app)/settings/team/page.tsx",
       "lib/admin/staff-sign-in.ts",
       "lib/admin/studio-list-sign-in.ts",
+      "lib/appointments/booking-attribution-load.ts",
       "lib/desk/entry.ts",
       "lib/desk/guard.ts",
       "lib/export/resource-registry.ts",
@@ -173,7 +176,7 @@ describe("the `desk` not-staff class names ONE file, so a new desk action is und
   });
 
   it("NEGATIVE CONTROL: a new server action under lib/desk is reported as unresolved, never as a decided desk path", () => {
-    const dir = mkdtempSync(join(tmpdir(), "permission-census-desk-"));
+    const dir = makeTmpDir("permission-census-desk-");
     try {
       for (const f of ["choose-actions.ts", "new-actions.ts"]) {
         mkdirSync(join(dir, "lib/desk"), { recursive: true });
@@ -192,7 +195,7 @@ describe("the `desk` not-staff class names ONE file, so a new desk action is und
 // The census itself, on fixtures: it must claim a gate only where there is one.
 // --------------------------------------------------------------------------------------------------------------
 describe("the census claims only what is there (fixtures)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "permission-census-"));
+  const dir = makeTmpDir("permission-census-");
   const put = (rel: string, text: string) => {
     mkdirSync(dirname(join(dir, rel)), { recursive: true });
     writeFileSync(join(dir, rel), text);

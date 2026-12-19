@@ -3,8 +3,9 @@ import { isBillingLive } from "./billing-mode";
 import {
   PLANS,
   type PlanKey,
-  isSelfServeCheckoutEnabled,
+  checkoutAllowedFor,
   parsePlanKey,
+  restartCheckoutAllowed,
   resolvePlanPriceId,
   type PlanDefinition,
   type SubscriptionEnv,
@@ -97,7 +98,10 @@ function cleanOrigin(origin: string): string | null {
 export async function createSubscriptionCheckout(
   req: CheckoutRequest,
 ): Promise<CheckoutResult> {
-  if (!isSelfServeCheckoutEnabled(req.env)) {
+  const enabled = req.restart
+    ? restartCheckoutAllowed(req.env)
+    : checkoutAllowedFor(req.env, req.user?.email);
+  if (!enabled) {
     return { ok: false, reason: "checkout_disabled" };
   }
   if (!req.user || req.user.id.length === 0) {

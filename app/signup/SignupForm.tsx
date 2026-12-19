@@ -7,9 +7,11 @@ import { PLAN_KEYS, PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptio
 export function SignupForm({
   plan: initialPlan,
   mode = initialPlan ? "start" : "signin",
+  google = true,
 }: {
   plan: PlanKey | null;
   mode?: "start" | "signin";
+  google?: boolean;
 }) {
   const starting = mode === "start";
   const [plan, setPlan] = useState<PlanKey | null>(starting ? initialPlan : null);
@@ -102,13 +104,15 @@ export function SignupForm({
           payment. Your subscription starts when you pay.
         </p>
       )}
-      <button
-        className="rounded border px-4 py-3"
-        disabled={busy}
-        onClick={() => submit("google")}
-      >
-        Continue with Google
-      </button>
+      {google && (
+        <button
+          className="rounded border px-4 py-3"
+          disabled={busy}
+          onClick={() => submit("google")}
+        >
+          Continue with Google
+        </button>
+      )}
       <form
         className="grid gap-3"
         onSubmit={(e) => {
