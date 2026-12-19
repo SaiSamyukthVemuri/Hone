@@ -27,7 +27,7 @@ export interface PracticeFinanceApi {
   discardReceipt(id: string): Promise<Done>;
   saveRecurring(input: SaveRecurringInput): Promise<{ ok: true; recurring: RecurringExpense; created: PracticeExpense[] } | { ok: false; message: string }>;
   exportForAccountant(range: { from: string; to: string }): Promise<{ ok: boolean; message?: string }>;
-  importExpenses(forms: ExpenseFormInput[]): Promise<{ ok: true; created: PracticeExpense[] } | { ok: false; message: string }>;
+  reconcileCurrency(input: { kind: "expense" | "income" | "recurring"; id: string; amount: string }): Promise<{ ok: true; expense?: PracticeExpense; income?: ExternalIncome } | { ok: false; message: string }>;
   bulkCategorize(ids: string[], categoryKey: string): Promise<{ ok: true; updated: PracticeExpense[] } | { ok: false; message: string }>;
   saveCategories(set: CategorySet): Promise<{ ok: true; set: CategorySet } | { ok: false; message: string }>;
   saveBudgets(plan: BudgetPlan): Promise<Done>;

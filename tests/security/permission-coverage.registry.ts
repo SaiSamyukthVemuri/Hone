@@ -262,7 +262,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     bulkCategorizeAction: "owner(self)",
     discardReceiptAction: "owner(self)",
     importBatchAction: "owner(self)",
-    importExpensesAction: "owner(self)",
+    reconcileCurrencyAction: "owner(self)",
     reverseBatchAction: "owner(self)",
     saveBudgetsAction: "owner(self)",
     saveCategoriesAction: "owner(self)",

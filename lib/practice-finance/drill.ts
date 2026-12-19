@@ -2,14 +2,14 @@ import type { CategorySet } from "./categories";
 import { categoryFor } from "./categories";
 import { expenseParts, isLive, type PracticeExpense } from "./expense";
 import type { ExternalIncome } from "./income";
-import { modalityOf, type ActivityBook, type ModalityKey } from "./profitability";
+import { entryModality, practitionerKey, type ActivityBook, type ModalityKey } from "./profitability";
 import type { RevenueEntry } from "./revenue";
 
 export type DrillRow = { readonly id: string; readonly date: string; readonly title: string; readonly detail: string; readonly cents: number; readonly expense?: PracticeExpense };
 
 export type DrillQuery =
   | { kind: "spending"; start: string; end: string; categoryKey?: string }
-  | { kind: "income"; start: string; end: string; practitioner?: string; modality?: ModalityKey; source?: "hone" | "external" };
+  | { kind: "income"; start: string; end: string; practitioner?: string; modality?: ModalityKey; source?: "hone" | "external"; treatmentsOnly?: boolean };
 
 // Constraint: drill-down rows add up to the figure they open, using the same split and business-use rules.
 export function drill(q: DrillQuery, data: { expenses: readonly PracticeExpense[]; entries: readonly RevenueEntry[]; income: readonly ExternalIncome[]; categories: CategorySet; activity: ActivityBook; currency: string; taxSeparated: boolean }): DrillRow[] {
@@ -30,10 +30,11 @@ export function drill(q: DrillQuery, data: { expenses: readonly PracticeExpense[
   if (q.source !== "external") {
     data.entries.forEach((e, i) => {
       if (e.date < q.start || e.date > q.end) return;
-      if (q.practitioner && e.practitioner !== q.practitioner) return;
-      if (q.modality && modalityOf(facts && e.appointmentId ? facts.get(e.appointmentId) : undefined).key !== q.modality) return;
+      if (q.treatmentsOnly && e.feeOnly) return;
+      if (q.practitioner && practitionerKey(e) !== q.practitioner) return;
+      if (q.modality && entryModality(e, facts).key !== q.modality) return;
       const cents = e.netCollectedCents - (data.taxSeparated ? e.taxCollectedCents ?? 0 : 0);
-      rows.push({ id: e.appointmentId ?? `visit-${i}`, date: e.date, title: "Visit", detail: `${e.practitioner}${e.refundsCents ? " · refund applied" : ""}`, cents });
+      rows.push({ id: e.appointmentId ?? `visit-${i}`, date: e.date, title: e.feeOnly ? "Cancellation or no-show fee" : "Visit", detail: `${e.practitioner}${e.refundsCents ? " · refund applied" : ""}`, cents });
     });
   }
   if (q.source !== "hone" && !q.practitioner && !q.modality) {

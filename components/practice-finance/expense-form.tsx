@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { fieldControlClass, FieldLabel } from "@/components/ui/field";
 import { createCategory, KIND_LABEL, PAYMENT_METHODS, pickableCategories, type CategorySet, type ExpenseKind } from "@/lib/practice-finance/categories";
 import { findExpenseDuplicates, type ExpenseDuplicateHit } from "@/lib/practice-finance/duplicates";
-import { validateExpense, type ExpenseFormInput, type LineInput, type PracticeExpense } from "@/lib/practice-finance/expense";
+import { canRecoverTax, validateExpense, type ExpenseFormInput, type LineInput, type PracticeExpense, type TaxPolicy } from "@/lib/practice-finance/expense";
 import { money, shortDate } from "@/lib/practice-finance/format";
+import { KNOWN_CURRENCIES } from "@/lib/practice-finance/money-text";
 import { reviewFromReceipt } from "@/lib/practice-finance/receipt-capture";
 import { RECURRING_FREQUENCIES } from "@/lib/practice-finance/recurring";
 
@@ -67,7 +68,8 @@ export function CategoryPicker({ value, onChange, categories, onCategories, api,
 
 export function formFromExpense(e: PracticeExpense): ExpenseFormInput {
   return {
-    incurredOn: e.incurredOn, vendor: e.vendor ?? "", categoryKey: e.categoryKey, total: d2(e.totalCents), tax: e.taxCents ? d2(e.taxCents) : "", taxRecoverable: e.taxRecoverable,
+    incurredOn: e.incurredOn, vendor: e.vendor ?? "", categoryKey: e.categoryKey, total: d2(Math.abs(e.totalCents)), tax: e.taxCents ? d2(Math.abs(e.taxCents)) : "", taxRecoverable: e.taxRecoverable,
+    refund: e.totalCents < 0, foreignCurrency: e.originalCurrency ?? "", foreignAmount: e.originalAmountCents ? d2(Math.abs(e.originalAmountCents)) : "",
     businessUsePercent: String(e.businessUsePercent), paymentMethod: e.paymentMethod, notes: e.notes ?? "", description: e.description ?? "",
     lines: (e.lines ?? []).map((l) => ({ categoryKey: l.categoryKey, amount: d2(l.amountCents), tax: l.taxCents ? d2(l.taxCents) : "" })),
     receiptReference: e.receiptReference, receiptId: e.receiptId, receiptSha256: e.receiptSha256,
@@ -91,7 +93,9 @@ export function ExpenseForm({
   onCategories,
   startWithReceipt,
   initialReceipt,
+  taxPolicy,
 }: {
+  taxPolicy?: TaxPolicy;
   api: PracticeFinanceApi;
   currency: string;
   taxLabel: string;
@@ -144,7 +148,7 @@ export function ExpenseForm({
   }
 
   async function save(skipDuplicateCheck: boolean) {
-    const v = validateExpense(form, currency, todayLocal, categories);
+    const v = validateExpense(form, currency, todayLocal, categories, taxPolicy);
     if (!v.ok) { setErrors(v.errors); setLineErrors(v.lineErrors ?? []); return; }
     setErrors({}); setLineErrors([]);
     if (!skipDuplicateCheck) {
@@ -218,7 +222,7 @@ export function ExpenseForm({
             {PAYMENT_METHODS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
           </select>
         </FieldLabel>
-        <FieldLabel label={`Total paid (${currency})`} required>
+        <FieldLabel label={form.foreignCurrency ? `Amount your bank ${form.refund ? "refunded" : "charged"} (${currency})` : `Total ${form.refund ? "refunded" : "paid"} (${currency})`} required>
           <DecimalInput value={form.total} onValueChange={(_n, text) => set("total", text)} placeholder="0.00" className={fieldControlClass({ className: mark("total") })} aria-invalid={!!errors.total} />
           {err("total")}
         </FieldLabel>
@@ -254,10 +258,38 @@ export function ExpenseForm({
       <details className="rounded-lg border border-line px-4 py-3">
         <summary className="cursor-pointer text-sm font-medium">More options</summary>
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {canRecoverTax(taxPolicy) ? (
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={form.taxRecoverable} onChange={(e) => set("taxRecoverable", e.target.checked)} className="mt-0.5 h-5 w-5" />
+              <span>I may be able to claim this {taxLabel} back<span className="block text-xs text-fg-muted">Your accountant confirms eligibility.</span></span>
+            </label>
+          ) : (
+            <p className="text-sm text-fg-muted">{taxPolicy?.country === "US" ? "Sales tax you pay is counted as part of the cost." : `Your studio's tax settings show no ${taxLabel} registration, so tax paid is counted as part of the cost.`}</p>
+          )}
           <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" checked={form.taxRecoverable} onChange={(e) => set("taxRecoverable", e.target.checked)} className="mt-0.5 h-5 w-5" />
-            <span>I may be able to claim this {taxLabel} back<span className="block text-xs text-fg-muted">Your accountant confirms eligibility.</span></span>
+            <input type="checkbox" checked={form.refund === true} onChange={(e) => setForm((f) => ({ ...f, refund: e.target.checked, lines: e.target.checked ? [] : f.lines }))} className="mt-0.5 h-5 w-5" />
+            <span>This is a refund or credit<span className="block text-xs text-fg-muted">It lowers spending in its category.</span></span>
           </label>
+          <div className="flex flex-col gap-2 sm:col-span-2">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={Boolean(form.foreignCurrency)} onChange={(e) => setForm((f) => ({ ...f, foreignCurrency: e.target.checked ? (currency === "USD" ? "CAD" : "USD") : "", foreignAmount: "" }))} className="h-5 w-5" />
+              Bought in another currency
+            </label>
+            {form.foreignCurrency ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <FieldLabel label="Currency on the receipt">
+                  <select value={form.foreignCurrency} onChange={(e) => set("foreignCurrency", e.target.value)} className={fieldControlClass()} aria-invalid={!!errors.foreignCurrency}>
+                    {KNOWN_CURRENCIES.filter((c) => c !== currency).map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                  {err("foreignCurrency")}
+                </FieldLabel>
+                <FieldLabel label={`Amount on the receipt (${form.foreignCurrency})`} hint={`Enter the ${currency} amount from your bank as the total. Both are kept.`}>
+                  <DecimalInput value={form.foreignAmount ?? ""} onValueChange={(_n, text) => set("foreignAmount", text)} placeholder="0.00" className={fieldControlClass()} aria-invalid={!!errors.foreignAmount} />
+                  {err("foreignAmount")}
+                </FieldLabel>
+              </div>
+            ) : null}
+          </div>
           <FieldLabel label="Business use (%)" hint="Lower it when part of this was personal.">
             <input inputMode="numeric" value={form.businessUsePercent} onChange={(e) => set("businessUsePercent", e.target.value)} className={fieldControlClass()} aria-invalid={!!errors.businessUsePercent} />
             {err("businessUsePercent")}

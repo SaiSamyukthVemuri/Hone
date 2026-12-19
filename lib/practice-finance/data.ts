@@ -17,6 +17,7 @@ export type PracticeFinanceData = {
     readonly country: "CA" | "US";
     readonly timezone: string;
     readonly taxLabel: string;
+    readonly taxRegistered?: boolean | null;
     readonly practitionerCount: number;
   };
   readonly todayLocal: string;

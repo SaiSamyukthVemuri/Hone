@@ -5,13 +5,13 @@ import { PracticeFinanceApp } from "@/components/practice-finance/practice-finan
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 
-import { bulkCategorizeAction, discardReceiptAction, importBatchAction, importExpensesAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
+import { bulkCategorizeAction, discardReceiptAction, importBatchAction, reconcileCurrencyAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
 
 export function BooksClient({ data, studioId }: { data: PracticeFinanceData; studioId: string }) {
   const api: PracticeFinanceApi = {
     saveExpense: (input) => saveExpenseAction(input),
     voidExpense: (id) => voidExpenseAction(id),
-    importExpenses: (forms) => importExpensesAction(forms),
+    reconcileCurrency: (input) => reconcileCurrencyAction(input),
     saveRecurring: (input) => saveRecurringAction(input),
     discardReceipt: (id) => discardReceiptAction(id),
     bulkCategorize: (ids, key) => bulkCategorizeAction(ids, key),

@@ -9,7 +9,7 @@ begin
   if coalesce(current_setting('hone.books_rollback_confirmed', true), '') <> 'yes' and (
        exists (select 1 from public.practice_external_income) or exists (select 1 from public.practice_import_batches)
     or exists (select 1 from public.practice_expense_categories) or exists (select 1 from public.practice_budgets)
-    or exists (select 1 from public.practice_expenses where lines is not null or description is not null or receipt_reference is not null)) then
+    or exists (select 1 from public.practice_expenses where lines is not null or description is not null or receipt_reference is not null or original_currency is not null)) then
     raise exception 'practice_books_v2 rollback: data exists; export it and set hone.books_rollback_confirmed = yes' using errcode = 'check_violation';
   end if;
 end;
@@ -17,9 +17,13 @@ $$;
 do $$ begin if to_regclass('storage.objects') is not null then execute 'drop policy if exists practice_receipts_owner_delete on storage.objects'; end if; end; $$;
 drop policy if exists practice_expense_receipts_owner_update on public.practice_expense_receipts;
 drop table if exists public.practice_finance_audit, public.practice_finance_settings, public.practice_budgets, public.practice_external_income cascade;
+drop trigger if exists practice_expense_currency_guard_trg on public.practice_expenses;
+drop trigger if exists practice_expenses_batch_open_trg on public.practice_expenses;
 alter table public.practice_expenses drop constraint if exists practice_expenses_lines_sum, drop constraint if exists practice_expenses_batch_fk,
+  drop constraint if exists practice_expenses_original_pair, drop constraint if exists practice_expenses_original_differs,
+  drop column if exists original_currency, drop column if exists original_amount_cents,
   drop column if exists description, drop column if exists lines, drop column if exists import_batch_id, drop column if exists receipt_reference;
 alter table public.practice_expense_receipts drop constraint if exists practice_expense_receipts_discard_pair, drop column if exists discarded_at, drop column if exists discarded_by;
 drop table if exists public.practice_import_batches, public.practice_expense_categories cascade;
-drop function if exists public.practice_finance_actor_is_me(uuid, uuid), public.practice_expense_lines_ok(jsonb, bigint, bigint), public.practice_external_income_guard(), public.practice_expense_categories_guard(), public.practice_finance_audit_append_only();
+drop function if exists public.practice_finance_actor_is_me(uuid, uuid), public.practice_expense_lines_ok(jsonb, bigint, bigint), public.practice_external_income_guard(), public.practice_expense_categories_guard(), public.practice_finance_audit_append_only(), public.practice_expense_currency_guard(), public.practice_import_batch_open();
 commit;

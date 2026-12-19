@@ -8,6 +8,7 @@ import { fieldControlClass, FieldLabel } from "@/components/ui/field";
 import { INCOME_CATEGORIES } from "@/lib/practice-finance/categories";
 import { money, shortDate } from "@/lib/practice-finance/format";
 import type { ExternalIncome, ExternalIncomeInput } from "@/lib/practice-finance/income";
+import { currencyLabel, KNOWN_CURRENCIES } from "@/lib/practice-finance/money-text";
 
 import type { PracticeFinanceApi } from "./api";
 import { Notice } from "./bits";
@@ -38,7 +39,17 @@ export function IncomePanel({ api, income, currency, taxLabel, todayLocal, honeR
           <select value={form.categoryKey} onChange={(e) => setForm({ ...form, categoryKey: e.target.value })} className={fieldControlClass()}>{INCOME_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select>
           {errors.categoryKey ? <span role="alert" className="text-xs text-danger-fg">{errors.categoryKey}</span> : null}
         </FieldLabel>
-        <FieldLabel label={`Amount received (${currency})`} required><input inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className={fieldControlClass()} />{errors.amount ? <span role="alert" className="text-xs text-danger-fg">{errors.amount}</span> : null}</FieldLabel>
+        <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={form.refund === true} onChange={(e) => setForm({ ...form, refund: e.target.checked })} className="h-5 w-5" />This is a refund I gave back</label>
+        <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={Boolean(form.foreignCurrency)} onChange={(e) => setForm({ ...form, foreignCurrency: e.target.checked ? (currency === "USD" ? "CAD" : "USD") : "", foreignAmount: "" })} className="h-5 w-5" />Paid in another currency</label>
+        {form.foreignCurrency ? (
+          <FieldLabel label="Amount in the other currency" hint="Kept with the record. Enter what reached your bank below.">
+            <span className="flex gap-2">
+              <select aria-label="Currency" value={form.foreignCurrency} onChange={(e) => setForm({ ...form, foreignCurrency: e.target.value })} className={fieldControlClass()}>{KNOWN_CURRENCIES.filter((c) => c !== currency).map((c) => <option key={c} value={c}>{c}</option>)}</select>
+              <input inputMode="decimal" aria-label="Amount in the other currency" value={form.foreignAmount ?? ""} onChange={(e) => setForm({ ...form, foreignAmount: e.target.value })} className={fieldControlClass()} />
+            </span>
+          </FieldLabel>
+        ) : null}
+        <FieldLabel label={form.foreignCurrency ? `Amount that reached your bank (${currency})` : `Amount ${form.refund ? "refunded" : "received"} (${currency})`} required><input inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className={fieldControlClass()} />{errors.amount ? <span role="alert" className="text-xs text-danger-fg">{errors.amount}</span> : null}</FieldLabel>
         <FieldLabel label={`${taxLabel} included`} hint="Leave blank if none."><input inputMode="decimal" value={form.tax} onChange={(e) => setForm({ ...form, tax: e.target.value })} className={fieldControlClass()} />{errors.tax ? <span role="alert" className="text-xs text-danger-fg">{errors.tax}</span> : null}</FieldLabel>
         <FieldLabel label="Description" className="sm:col-span-2"><input value={form.description} maxLength={300} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="For example, aftercare products" className={fieldControlClass()} /></FieldLabel>
         <div className="sm:col-span-2"><Button type="submit" variant="primary">Save income</Button></div>
@@ -50,7 +61,7 @@ export function IncomePanel({ api, income, currency, taxLabel, todayLocal, honeR
             <li key={i.id} className="flex items-center gap-3 border-t border-line px-4 py-2.5 text-sm first:border-t-0">
               <span className="w-[92px] shrink-0 text-xs tabular-nums text-fg-muted">{shortDate(i.receivedOn)}</span>
               <span className="min-w-0 flex-1"><span className="block truncate font-medium">{i.description ?? "Income"}</span><span className="block text-xs text-fg-muted">{INCOME_CATEGORIES.find((c) => c.key === i.categoryKey)?.label ?? i.categoryKey}{i.importBatchId ? " · imported" : ""}</span></span>
-              <span className="tabular-nums">{money(i.amountCents, i.currency)}</span>
+              <span className="text-right tabular-nums">{money(i.amountCents, i.currency)}{i.originalCurrency && i.originalAmountCents ? <span className="block text-xs text-fg-muted">{currencyLabel(i.originalCurrency)}{(Math.abs(i.originalAmountCents) / 100).toFixed(2)}</span> : null}</span>
               <Button size="sm" variant="quiet" aria-label={`Remove income on ${shortDate(i.receivedOn)}`} onClick={() => setRemoving(i)}>Remove</Button>
             </li>
           ))}

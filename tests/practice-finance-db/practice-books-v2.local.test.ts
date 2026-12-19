@@ -106,7 +106,7 @@ describe.skipIf(!PG_URL)("practice books v2: isolation, integrity and rollback (
 
   it("an import batch is studio-bound and reversible without deleting rows", async () => {
     await as(ids.ownerA, async () => {
-      await ins("practice_import_batches", { id: ids.batchA, studio_id: ids.studioA, source: "Notion: synthetic", expense_count: 1, income_count: 1, created_by: ids.pOwnerA });
+      await ins("practice_import_batches", { id: ids.batchA, studio_id: ids.studioA, source: "Notion: synthetic", expense_count: 1, income_count: 1, fingerprint: "a".repeat(64), created_by: ids.pOwnerA });
       await expense(ids.studioA, ids.pOwnerA, { import_batch_id: ids.batchA });
       await income(ids.studioA, ids.pOwnerA, { import_batch_id: ids.batchA });
     });
@@ -118,6 +118,33 @@ describe.skipIf(!PG_URL)("practice books v2: isolation, integrity and rollback (
     });
     const left = await as(ids.ownerA, async () => (await db.query("select count(*)::int n from public.practice_expenses where import_batch_id = $1 and voided_at is null", [ids.batchA])).rows[0].n);
     expect(left).toBe(0);
+    await expect(as(ids.ownerA, () => expense(ids.studioA, ids.pOwnerA, { import_batch_id: ids.batchA }))).rejects.toThrow(/import was undone/);
+    await expect(as(ids.ownerA, () => income(ids.studioA, ids.pOwnerA, { import_batch_id: ids.batchA }))).rejects.toThrow(/import was undone/);
+    await expect(as(ids.ownerA, () => ins("practice_import_batches", { id: crypto.randomUUID(), studio_id: ids.studioA, source: "x", expense_count: 0, income_count: 0, created_by: ids.pOwnerA }))).rejects.toThrow(/fingerprint/);
+  });
+
+  it("refunds are negative with matching tax, and a foreign amount keeps its own currency", async () => {
+    const refund = await as(ids.ownerA, () => expense(ids.studioA, ids.pOwnerA, { total_cents: -4520, tax_cents: -520 }));
+    expect(refund.rows[0].total_cents).toBe("-4520");
+    await expect(as(ids.ownerA, () => expense(ids.studioA, ids.pOwnerA, { total_cents: -4520, tax_cents: 520 }))).rejects.toThrow(/tax_lt_total/);
+    await expect(as(ids.ownerA, () => expense(ids.studioA, ids.pOwnerA, { total_cents: 0, tax_cents: 0, tax_recoverable: false }))).rejects.toThrow();
+    const foreign = await as(ids.ownerA, () => expense(ids.studioA, ids.pOwnerA, { total_cents: 30142, tax_cents: 0, tax_recoverable: false, original_currency: "USD", original_amount_cents: 21570 }));
+    expect(foreign.rows[0].original_currency).toBe("USD");
+    await expect(as(ids.ownerA, () => expense(ids.studioA, ids.pOwnerA, { total_cents: 100, tax_cents: 0, tax_recoverable: false, original_currency: "CAD", original_amount_cents: 100 }))).rejects.toThrow(/original_differs/);
+    await expect(as(ids.ownerA, () => income(ids.studioA, ids.pOwnerA, { amount_cents: -2500, tax_cents: -288 }))).resolves.toBeTruthy();
+  });
+
+  it("a record's currency changes only when the old amount is kept as the original", async () => {
+    const usd = await as(ids.ownerA, () => expense(ids.studioA, ids.pOwnerA, { total_cents: 2900, tax_cents: 0, tax_recoverable: false, currency: "USD" }));
+    const id = usd.rows[0].id;
+    await expect(as(ids.ownerA, () => db.query("update public.practice_expenses set currency = 'CAD', total_cents = 3912 where id = $1", [id]))).rejects.toThrow(/keep the original/);
+    await as(ids.ownerA, () => db.query("update public.practice_expenses set currency = 'CAD', total_cents = 3912, original_currency = 'USD', original_amount_cents = 2900 where id = $1", [id]));
+    const inc = await as(ids.ownerA, () => income(ids.studioA, ids.pOwnerA, { currency: "USD", amount_cents: 5000, tax_cents: 0 }));
+    const iid = inc.rows[0].id;
+    await expect(as(ids.ownerA, () => db.query("update public.practice_external_income set amount_cents = 6000 where id = $1", [iid]))).rejects.toThrow(/void and re-enter/);
+    await as(ids.ownerA, () => db.query("update public.practice_external_income set currency = 'CAD', amount_cents = 6800, tax_cents = 0, original_currency = 'USD', original_amount_cents = 5000 where id = $1", [iid]));
+    const after = await as(ids.ownerA, async () => (await db.query("select currency, amount_cents, original_currency, original_amount_cents from public.practice_external_income where id = $1", [iid])).rows[0]);
+    expect(after).toEqual({ currency: "CAD", amount_cents: "6800", original_currency: "USD", original_amount_cents: "5000" });
   });
 
   it("the audit log is append-only and an owner can only write as themselves", async () => {

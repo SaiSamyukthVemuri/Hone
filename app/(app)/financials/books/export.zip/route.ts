@@ -7,6 +7,7 @@ import { loadQuickbooksExport } from "@/lib/finance/quickbooks-read";
 import { buildAccountantExport } from "@/lib/practice-finance/accountant-export";
 import { monthSegments } from "@/lib/practice-finance/period";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
+import { checkCurrency, mismatchSummary } from "@/lib/practice-finance/currency";
 import { readCategories, readExpenses, readIncome, readRevenueBook } from "@/lib/practice-finance/repository";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { createClient } from "@/lib/supabase/server";
@@ -42,6 +43,8 @@ export async function GET(request: NextRequest) {
   if (!categories) return refuse(503, "incomplete", ["Categories couldn't be read."]);
   if (!incomeAll) return refuse(503, "incomplete", ["Income recorded outside Hone couldn't be read."]);
   const income = incomeAll.filter((x) => x.receivedOn <= to);
+  const check = checkCurrency({ currency, expenses, income });
+  if (check.status !== "ok") return refuse(409, "currency_mismatch", [mismatchSummary(check) ?? "Currencies don't match."]);
   const revenue = await readRevenueBook(who, j.jurisdiction.currency, monthSegments(period).map((s) => s.month), supabase);
   const pnl = buildProfitAndLoss({ currency, period, revenue, expenses, categories, income });
   if (!pnl.ok) {

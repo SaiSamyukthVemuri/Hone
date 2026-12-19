@@ -8,6 +8,7 @@ import type { PnlColumn } from "./profit-and-loss";
 export type BudgetPlan = {
   readonly monthly: ReadonlyArray<{ readonly categoryKey: string; readonly cents: number }>;
   readonly revenueTargetMonthlyCents: number | null;
+  readonly currency?: string | null;
 };
 
 export const EMPTY_PLAN: BudgetPlan = { monthly: [], revenueTargetMonthlyCents: null };
@@ -19,7 +20,7 @@ export const BUDGET_STATUS_TEXT: Record<BudgetStatus, string> = { on_track: "On 
 export type BudgetRow = { readonly categoryKey: string; readonly label: string; readonly limitCents: number; readonly spentCents: number; readonly status: BudgetStatus; readonly shareBp: number };
 
 export type BudgetView =
-  | { readonly ok: false; readonly reason: "partial_month" }
+  | { readonly ok: false; readonly reason: "partial_month" | "currency" }
   | { readonly ok: true; readonly months: number; readonly rows: readonly BudgetRow[]; readonly target: { readonly targetCents: number; readonly actualCents: number; readonly shareBp: number; readonly met: boolean } | null };
 
 export const NEAR_LIMIT_BP = 8_000;
@@ -30,7 +31,8 @@ export function budgetStatus(spent: number, limit: number): BudgetStatus {
 }
 
 // Constraint: monthly budgets compare with whole months only; merges roll into the target.
-export function budgetView(plan: BudgetPlan, column: PnlColumn, period: Period, set: CategorySet): BudgetView {
+export function budgetView(plan: BudgetPlan, column: PnlColumn, period: Period, set: CategorySet, currency?: string): BudgetView {
+  if (plan.currency && currency && plan.currency.toUpperCase() !== currency.toUpperCase()) return { ok: false, reason: "currency" };
   if (!isWholeMonths(period)) return { ok: false, reason: "partial_month" };
   const months = monthSegments(period).length;
   const spentBy = new Map<string, number>();

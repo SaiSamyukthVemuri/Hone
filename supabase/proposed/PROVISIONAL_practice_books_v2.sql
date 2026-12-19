@@ -67,6 +67,7 @@ create table public.practice_import_batches (
   created_at     timestamptz not null default now(),
   reversed_at    timestamptz,
   reversed_by    uuid,
+  fingerprint    text not null check (fingerprint ~ '^[0-9a-f]{64}$'),
   constraint practice_import_batches_id_studio_key unique (id, studio_id),
   constraint practice_import_batches_reverse_pair check ((reversed_at is null) = (reversed_by is null)),
   constraint practice_import_batches_creator_fk foreign key (created_by, studio_id) references public.practitioners (id, studio_id) on delete restrict
@@ -77,6 +78,10 @@ alter table public.practice_expenses
   add column lines             jsonb check (lines is null or (jsonb_typeof(lines) = 'array' and jsonb_array_length(lines) between 2 and 50)),
   add column import_batch_id   uuid,
   add column receipt_reference text check (receipt_reference is null or char_length(receipt_reference) <= 500),
+  add column original_currency     text check (original_currency is null or original_currency ~ '^[A-Z]{3}$'),
+  add column original_amount_cents bigint,
+  add constraint practice_expenses_original_pair check ((original_currency is null) = (original_amount_cents is null)),
+  add constraint practice_expenses_original_differs check (original_currency is null or (original_currency <> currency and original_amount_cents <> 0 and sign(original_amount_cents) = sign(total_cents))),
   add constraint practice_expenses_batch_fk foreign key (import_batch_id, studio_id) references public.practice_import_batches (id, studio_id) on delete restrict;
 create index practice_expenses_batch on public.practice_expenses (studio_id, import_batch_id) where import_batch_id is not null;
 
@@ -94,6 +99,36 @@ as $$
 $$;
 alter table public.practice_expenses add constraint practice_expenses_lines_sum check (public.practice_expense_lines_ok(lines, total_cents, tax_cents));
 
+-- Constraint: a stored currency changes only when the old amount and currency are kept as the original.
+create function public.practice_expense_currency_guard() returns trigger
+language plpgsql set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if new.currency is distinct from old.currency
+     and (new.original_currency is distinct from old.currency or new.original_amount_cents is distinct from old.total_cents) then
+    raise exception 'practice_expenses: keep the original amount and currency when changing currency' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+create trigger practice_expense_currency_guard_trg before update on public.practice_expenses
+  for each row execute function public.practice_expense_currency_guard();
+
+-- Constraint: nothing joins an import batch after it has been undone, so a late retry can't revive it.
+create function public.practice_import_batch_open() returns trigger
+language plpgsql security definer set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if new.import_batch_id is not null and exists (
+    select 1 from public.practice_import_batches b where b.id = new.import_batch_id and b.studio_id = new.studio_id and b.reversed_at is not null) then
+    raise exception 'practice import: this import was undone' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+create trigger practice_expenses_batch_open_trg before insert on public.practice_expenses
+  for each row execute function public.practice_import_batch_open();
+
 alter table public.practice_expense_receipts
   add column discarded_at timestamptz,
   add column discarded_by uuid,
@@ -105,16 +140,20 @@ create table public.practice_external_income (
   client_request_id  uuid not null,
   received_on        date not null,
   category_key       text not null check (category_key in ('electrolysis', 'retail')),
-  amount_cents       bigint not null check (amount_cents > 0 and amount_cents <= 99999999999),
-  tax_cents          bigint not null default 0 check (tax_cents >= 0),
+  amount_cents       bigint not null check (amount_cents <> 0 and abs(amount_cents) <= 99999999999),
+  tax_cents          bigint not null default 0,
   currency           text not null check (currency ~ '^[A-Z]{3}$'),
+  original_currency  text check (original_currency is null or original_currency ~ '^[A-Z]{3}$'),
+  original_amount_cents bigint,
   description        text check (description is null or char_length(description) <= 300),
   import_batch_id    uuid,
   voided_at          timestamptz,
   voided_by          uuid,
   created_by         uuid not null,
   created_at         timestamptz not null default now(),
-  constraint practice_external_income_tax_lt check (tax_cents < amount_cents),
+  constraint practice_external_income_tax_lt check (abs(tax_cents) < abs(amount_cents) and (tax_cents = 0 or sign(tax_cents) = sign(amount_cents))),
+  constraint practice_external_income_original_pair check ((original_currency is null) = (original_amount_cents is null)),
+  constraint practice_external_income_original_differs check (original_currency is null or (original_currency <> currency and original_amount_cents <> 0 and sign(original_amount_cents) = sign(amount_cents))),
   constraint practice_external_income_void_pair check ((voided_at is null) = (voided_by is null)),
   constraint practice_external_income_request_key unique (studio_id, client_request_id),
   constraint practice_external_income_batch_fk foreign key (import_batch_id, studio_id) references public.practice_import_batches (id, studio_id) on delete restrict,
@@ -135,11 +174,21 @@ begin
     if old.voided_at is not null then
       raise exception 'practice_external_income: voided income cannot change' using errcode = '23514';
     end if;
-    if row(new.studio_id, new.received_on, new.category_key, new.amount_cents, new.tax_cents, new.currency, new.client_request_id, new.import_batch_id)
-       is distinct from row(old.studio_id, old.received_on, old.category_key, old.amount_cents, old.tax_cents, old.currency, old.client_request_id, old.import_batch_id) then
+    if new.currency is distinct from old.currency
+       and new.original_currency is not distinct from old.currency and new.original_amount_cents is not distinct from old.amount_cents
+       and row(new.studio_id, new.received_on, new.category_key, new.client_request_id, new.import_batch_id, new.voided_at)
+           is not distinct from row(old.studio_id, old.received_on, old.category_key, old.client_request_id, old.import_batch_id, old.voided_at) then
+      return new;
+    end if;
+    if row(new.studio_id, new.received_on, new.category_key, new.amount_cents, new.tax_cents, new.currency, new.original_currency, new.original_amount_cents, new.client_request_id, new.import_batch_id)
+       is distinct from row(old.studio_id, old.received_on, old.category_key, old.amount_cents, old.tax_cents, old.currency, old.original_currency, old.original_amount_cents, old.client_request_id, old.import_batch_id) then
       raise exception 'practice_external_income: void and re-enter instead of editing amounts' using errcode = '23514';
     end if;
     return new;
+  end if;
+  if new.import_batch_id is not null and exists (
+    select 1 from public.practice_import_batches b where b.id = new.import_batch_id and b.studio_id = new.studio_id and b.reversed_at is not null) then
+    raise exception 'practice import: this import was undone' using errcode = '23514';
   end if;
   select (s.created_at at time zone coalesce(s.timezone, 'UTC'))::date into v_from from public.studios s where s.id = new.studio_id;
   if new.category_key = 'electrolysis' and v_from is not null and new.received_on >= v_from then
@@ -160,7 +209,8 @@ create table public.practice_budgets (
 
 create table public.practice_finance_settings (
   studio_id                    uuid primary key references public.studios (id) on delete cascade,
-  revenue_target_monthly_cents bigint check (revenue_target_monthly_cents is null or revenue_target_monthly_cents > 0)
+  revenue_target_monthly_cents bigint check (revenue_target_monthly_cents is null or revenue_target_monthly_cents > 0),
+  budget_currency              text check (budget_currency is null or budget_currency ~ '^[A-Z]{3}$')
 );
 
 create table public.practice_finance_audit (

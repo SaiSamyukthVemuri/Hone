@@ -17,8 +17,9 @@ let root: Root | null = null;
 let host: HTMLElement | null = null;
 const logs: string[] = [];
 
-function mount(multi = false, taxKnown = false) {
+function mount(multi = false, taxKnown = false, tweak?: (d: ReturnType<typeof syntheticStudio>["data"]) => void) {
   const { data, visits } = syntheticStudio({ multi, taxKnown });
+  tweak?.(data);
   const expenses: { current: readonly PracticeExpense[] } = { current: data.expenses };
   const api = memoryApi(data, visits, { expenses: () => expenses.current, categories: () => data.categories, income: () => data.income }, (s) => logs.push(s));
   host = document.createElement("div");
@@ -227,5 +228,47 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     await act(async () => { exportButtons[exportButtons.length - 1]!.click(); await new Promise((r) => setTimeout(r, 300)); });
     expect(clicked).toHaveBeenCalled();
     expect(text()).toContain("Your export is downloading.");
+  });
+});
+
+describe("Books V7.1 corrections, mounted", () => {
+  it("imports Willow's own Notion columns, asks for the bank amount on a US-dollar row, and skips income already recorded", async () => {
+    mount();
+    await tab("Expenses");
+    await section("Import from Notion");
+    const csv = readFileSync(path.join(__dirname, "../lib/practice-finance/fixtures/willow-notion-columns-synthetic.csv"), "utf8");
+    const input = host!.querySelector('input[type="file"][accept*="csv"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [Object.assign(new File([csv], "willow.csv", { type: "text/csv" }), { text: async () => csv })] });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); });
+    expect(text()).toContain("Needs bank amount");
+    expect(text()).toContain("Not in CAD: US$29.00");
+    expect(text()).toContain("Already in your income.");
+    setValue(host!.querySelector('input[aria-label="Bank amount in CAD for row 5"]') as HTMLInputElement, "39.12");
+    expect(text()).toContain("All 13 rows, $20,080.12 in the file, are accounted for.");
+    expect(text()).not.toContain("Not in CAD");
+    await click(buttons().find((b) => b.textContent === "Import 7 rows")!);
+    expect(text()).toMatch(/Imported 5 expenses and 2 income rows/);
+  });
+
+  it("pauses reports while a record is in another currency, then resumes once its CAD amount is entered", async () => {
+    mount(false, false, (d) => {
+      const first = d.expenses[0]!;
+      (d as { expenses: unknown }).expenses = [{ ...first, id: "usd-0001-0000-4000-8000-000000000000", currency: "USD", totalCents: 2900, taxCents: 0, taxRecoverable: false, vendor: "Booking software" }, ...d.expenses];
+    });
+    expect(text()).toContain("Reports are paused until these are in CAD");
+    expect(text()).not.toContain("Spending by category");
+    setValue(labelled("Amount in CAD"), "39.12");
+    await click(button("Save"));
+    expect(text()).not.toContain("Reports are paused");
+    expect(text()).toContain("Spending by category");
+    expect(logs.join(" ")).toContain("USD 29 recorded as CAD 39.12; both kept");
+  });
+
+  it("shows the studio's currency once in the header and offers refunds and foreign purchases on the form", async () => {
+    mount();
+    expect(text()).toContain("Amounts in CAD");
+    await click(button("Add expense"));
+    expect(text()).toContain("This is a refund or credit");
+    expect(text()).toContain("Bought in another currency");
   });
 });

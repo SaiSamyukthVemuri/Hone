@@ -147,13 +147,13 @@ describe("electrolysis profitability, with figures worked out by hand", () => {
     entry({ appointmentId: "v3", date: "2026-03-04", practitioner: "Jordan", grossCollectedCents: 6000, netCollectedCents: 6000, treatmentMinutes: 30 }),
     entry({ appointmentId: "v4", date: "2026-03-05", practitioner: "Jordan", grossCollectedCents: 4000, refundsCents: 1000, netCollectedCents: 3000, treatmentMinutes: 30 }),
   ];
-  const appt = (id: string, over: Partial<AppointmentFact>): AppointmentFact => ({ id, localDate: "2026-03-02", status: "completed", practitioner: "Avery", startsAt: "2026-03-02T14:00:00Z", endsAt: "2026-03-02T15:00:00Z", createdAt: "2026-02-20T00:00:00Z", cancelledAt: null, treatments: [], feeCollectedCents: 0, ...over });
+  const appt = (id: string, over: Partial<AppointmentFact>): AppointmentFact => ({ id, localDate: "2026-03-02", status: "completed", practitioner: "Avery", startsAt: "2026-03-02T14:00:00Z", endsAt: "2026-03-02T15:00:00Z", createdAt: "2026-02-20T00:00:00Z", cancelledAt: null, treatments: [], feeChargedCents: 0, ...over, practitionerId: over.practitionerId ?? `p-${over.practitioner ?? "Avery"}` });
   const appointments = [
     appt("v1", { treatments: [{ mode: "thermo", modality: "Picoflash" }] }),
     appt("v2", { treatments: [{ mode: "thermo", modality: "Multiplex" }] }),
     appt("v3", { practitioner: "Jordan", treatments: [{ mode: "thermo", modality: "Picoflash" }, { mode: "blend", modality: "Omniblend" }] }),
     appt("v4", { practitioner: "Jordan", treatments: [{ mode: "blend", modality: "Picoblend" }] }),
-    appt("a", { localDate: "2026-03-05", status: "no_show", startsAt: "2026-03-05T14:00:00Z", endsAt: "2026-03-05T15:00:00Z", feeCollectedCents: 2500 }),
+    appt("a", { localDate: "2026-03-05", status: "no_show", startsAt: "2026-03-05T14:00:00Z", endsAt: "2026-03-05T15:00:00Z", feeChargedCents: 2500 }),
     appt("b", { localDate: "2026-03-06", status: "cancelled", startsAt: "2026-03-06T14:00:00Z", endsAt: "2026-03-06T14:30:00Z", cancelledAt: "2026-03-05T20:00:00Z" }),
     appt("c", { localDate: "2026-03-06", startsAt: "2026-03-06T14:00:00Z", endsAt: "2026-03-06T14:45:00Z", createdAt: "2026-03-05T21:00:00Z" }),
     appt("d", { localDate: "2026-03-10", practitioner: "Jordan", status: "cancelled", startsAt: "2026-03-10T14:00:00Z", endsAt: "2026-03-10T14:30:00Z", cancelledAt: "2026-03-05T14:00:00Z" }),
@@ -205,8 +205,11 @@ describe("electrolysis profitability, with figures worked out by hand", () => {
     expect(p.equipment.explain).toMatch(/not what the machine itself earned/);
   });
 
-  it("cancellations: late ones and no-shows only, refills need a later booking, fees are subtracted", () => {
-    expect(p.cancellations.value).toEqual({ noShows: 1, lateCancels: 2, earlyCancels: 1, refilled: 1, unfilled: 2, feesCollectedCents: 2500, lostEstimateCents: 10327 });
+  it("cancellations: late ones and no-shows only, refills need a later booking, a fee missing from Statements is flagged", () => {
+    expect(p.cancellations.value).toEqual({
+      noShows: 1, lateCancels: 2, earlyCancels: 1, refilled: 1, partlyRefilled: 0, unfilled: 2, bookedMinutes: 120, recoveredMinutes: 30, unrecoveredMinutes: 90,
+      feesCollectedCents: 0, feesOnCountedCents: 0, feesChargedCents: 2500, feesSource: "statements", feesMatch: false, lostEstimateCents: 12655,
+    });
   });
 
   it("with tax recorded, hourly figures exclude the tax", () => {
@@ -266,7 +269,7 @@ describe("Notion migration, from the synthetic Willow export", () => {
 
   it("classifies every row and reconciles to the cent", () => {
     expect(plan.rows.map((r) => [r.line, r.status])).toEqual([[2, "ready"], [3, "ready"], [4, "ready"], [5, "duplicate"], [6, "ready"], [7, "ready"], [8, "duplicate"], [9, "ready"], [10, "ready"], [11, "covered_by_hone"], [12, "ready"], [13, "error"]]);
-    expect(plan.totals).toEqual({ ready: { count: 8, cents: 1445888 }, duplicate: { count: 2, cents: 30070 }, covered_by_hone: { count: 1, cents: 940000 }, skipped: { count: 0, cents: 0 }, error: { count: 1, cents: 1000 } });
+    expect(plan.totals).toEqual({ ready: { count: 8, cents: 1445888 }, duplicate: { count: 2, cents: 30070 }, covered_by_hone: { count: 1, cents: 940000 }, needs_bank_amount: { count: 0, cents: 0 }, skipped: { count: 0, cents: 0 }, error: { count: 1, cents: 1000 } });
     expect(plan.sourceCents).toBe(2416958);
     expect(plan.balanced).toBe(true);
   });

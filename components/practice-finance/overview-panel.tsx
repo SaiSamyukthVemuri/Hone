@@ -113,7 +113,7 @@ export function OverviewPanel({
           <ul className="flex flex-col gap-2">
             {o.income.map((x, i) => (
               <li key={x.key}>
-                <button type="button" onClick={() => onDrill({ kind: "income", ...period, source: x.key === "hone_statements" ? "hone" : "external" }, x.label, x.cents)} className={cx("flex w-full flex-col gap-1 rounded-md text-left hover:bg-surface-sunken", FOCUS_RING)}>
+                <button type="button" onClick={() => onDrill(x.key === "hone_statements" ? { kind: "income", ...period, source: "hone", treatmentsOnly: true } : x.key === "hone_fees" ? { kind: "income", ...period, source: "hone", modality: "fees" } : { kind: "income", ...period, source: "external" }, x.label, x.cents)} className={cx("flex w-full flex-col gap-1 rounded-md text-left hover:bg-surface-sunken", FOCUS_RING)}>
                   <span className="flex justify-between text-sm"><span>{x.label}</span><b className="tabular-nums">{m(x.cents)}</b></span>
                   <Progress shareBp={c.netRevenueCents > 0 ? (x.cents * 10_000) / c.netRevenueCents : 0} color={[COLOR.green, COLOR.blue, COLOR.purple][i % 3]!} label={`${x.label} share of money in`} />
                 </button>
@@ -127,7 +127,7 @@ export function OverviewPanel({
         </Panel>
 
         <Panel title="Budgets and target" aside={<button type="button" onClick={onGoBudgets} className={cx("underline underline-offset-4", FOCUS_RING)}>Edit</button>}>
-          {!budgets.ok ? <p className="text-sm text-fg-muted">Choose whole months to compare with monthly budgets.</p> : budgets.rows.length === 0 && !budgets.target ? <p className="text-sm text-fg-muted">No budgets yet. Set monthly limits for the categories you want to watch.</p> : (
+          {!budgets.ok ? <p className="text-sm text-fg-muted">{budgets.reason === "currency" ? "Your budgets were set in another currency. Set them again in Budget management." : "Choose whole months to compare with monthly budgets."}</p> : budgets.rows.length === 0 && !budgets.target ? <p className="text-sm text-fg-muted">No budgets yet. Set monthly limits for the categories you want to watch.</p> : (
             <ul className="flex flex-col gap-3">
               {budgets.target ? (
                 <li className="flex flex-col gap-1">
@@ -159,7 +159,7 @@ export function OverviewPanel({
           </dl>
           {multi && o.byPractitioner.length > 1 ? (
             <ul className="flex flex-col gap-1 border-t border-line pt-3 text-sm">
-              {o.byPractitioner.map((x) => <li key={x.name}><button type="button" onClick={() => onDrill({ kind: "income", ...period, practitioner: x.name, source: "hone" }, x.name, x.cents)} className={cx("flex w-full justify-between rounded-md hover:bg-surface-sunken", FOCUS_RING)}><span>{x.name}</span><b className="tabular-nums">{m(x.cents)}</b></button></li>)}
+              {o.byPractitioner.map((x) => <li key={x.key}><button type="button" onClick={() => onDrill({ kind: "income", ...period, practitioner: x.key, source: "hone" }, x.name, x.cents)} className={cx("flex w-full justify-between rounded-md hover:bg-surface-sunken", FOCUS_RING)}><span>{x.name}</span><b className="tabular-nums">{m(x.cents)}</b></button></li>)}
             </ul>
           ) : null}
         </Panel>

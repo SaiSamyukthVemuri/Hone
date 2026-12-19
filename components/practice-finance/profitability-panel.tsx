@@ -82,7 +82,7 @@ export function ProfitabilityPanel({ p, currency, assumptions, onAssumptions, on
           <Explain>{p.byModality.explain}</Explain>
         </Panel>
         <Panel title="By practitioner" aside={<BasisBadge basis="actual" />}>
-          {p.byPractitioner.value ? <RankBars rows={rank(p.byPractitioner.value)} format={m} unit={perHour ? " an hour" : ""} onPick={(key) => onDrill({ kind: "income", ...period, practitioner: key, source: "hone" }, key, p.byPractitioner.value!.find((r) => r.key === key)?.cents ?? 0)} /> : null}
+          {p.byPractitioner.value ? <RankBars rows={rank(p.byPractitioner.value)} format={m} unit={perHour ? " an hour" : ""} onPick={(key) => onDrill({ kind: "income", ...period, practitioner: key, source: "hone" }, p.byPractitioner.value!.find((r) => r.key === key)?.label ?? "Practitioner", p.byPractitioner.value!.find((r) => r.key === key)?.cents ?? 0)} /> : null}
           <Explain>{p.byPractitioner.explain}</Explain>
         </Panel>
       </div>
@@ -113,14 +113,16 @@ export function ProfitabilityPanel({ p, currency, assumptions, onAssumptions, on
           {cn ? (
             <>
               <b className="text-2xl tabular-nums">{m(cn.lostEstimateCents)}</b>
-              <p className="text-xs text-fg-muted">Estimated earnings lost from {cn.unfilled} unfilled slot{cn.unfilled === 1 ? "" : "s"}</p>
+              <p className="text-xs text-fg-muted">Estimated earnings lost from {cn.unrecoveredMinutes} booked minute{cn.unrecoveredMinutes === 1 ? "" : "s"} that weren&apos;t filled again</p>
               <dl className="grid grid-cols-2 gap-1 text-sm">
                 <dt className="text-fg-muted">No-shows</dt><dd className="text-right tabular-nums">{cn.noShows}</dd>
                 <dt className="text-fg-muted">Late cancellations</dt><dd className="text-right tabular-nums">{cn.lateCancels}</dd>
-                <dt className="text-fg-muted">Slots refilled</dt><dd className="text-right tabular-nums">{cn.refilled}</dd>
+                <dt className="text-fg-muted">Minutes filled again</dt><dd className="text-right tabular-nums">{cn.recoveredMinutes} of {cn.bookedMinutes}</dd>
+                <dt className="text-fg-muted">Fully, partly, not filled</dt><dd className="text-right tabular-nums">{cn.refilled}, {cn.partlyRefilled}, {cn.unfilled}</dd>
                 <dt className="text-fg-muted">Fees collected</dt><dd className="text-right tabular-nums">{m(cn.feesCollectedCents)}</dd>
                 <dt className="text-fg-muted">Earlier cancellations, not counted</dt><dd className="text-right tabular-nums">{cn.earlyCancels}</dd>
               </dl>
+              {!cn.feesMatch ? <p className="text-xs text-warning-fg">Fee charges ({m(cn.feesChargedCents)}) don&apos;t match the fees in Statements ({m(cn.feesCollectedCents)}). Statements are used, since they include refunds. Check Statements for a fee that was refunded or not recorded.</p> : null}
               <label className="flex items-center gap-2 text-xs">Count cancellations made less than
                 <select value={assumptions.lateCancelHours} onChange={(e) => onAssumptions({ ...assumptions, lateCancelHours: Number(e.target.value) })} className={fieldControlClass({ className: "w-auto" })} aria-label="Late cancellation window">
                   {[24, 48, 72].map((h) => <option key={h} value={h}>{h} hours</option>)}

@@ -1,5 +1,6 @@
 import { moneyAmountProblem, parseScaled, percentOfMinor } from "@/lib/vendor/freshbos/money";
 
+import { KNOWN_CURRENCIES } from "./money-text";
 import { categoryFor, DEFAULT_EXPENSE_CATEGORIES, isCategoryKey, PAYMENT_METHODS, type CategorySet, type ExpenseKind, type ExpensePaymentMethod } from "./categories";
 
 export type PracticeExpense = {
@@ -13,6 +14,8 @@ export type PracticeExpense = {
   readonly taxRecoverable: boolean;
   readonly businessUsePercent: number;
   readonly currency: string;
+  readonly originalCurrency?: string | null;
+  readonly originalAmountCents?: number | null;
   readonly paymentMethod: ExpensePaymentMethod;
   readonly notes: string | null;
   readonly description: string | null;
@@ -53,7 +56,18 @@ export type ExpenseFormInput = {
   receiptReference?: string | null;
   receiptId?: string | null;
   receiptSha256?: string | null;
+  refund?: boolean;
+  foreignCurrency?: string;
+  foreignAmount?: string;
 };
+
+export type TaxPolicy = { readonly country: "CA" | "US"; readonly registered: boolean | null };
+
+// Constraint: tax treatment follows the studio's country and registration, never the currency.
+export function canRecoverTax(policy: TaxPolicy | undefined): boolean {
+  if (!policy) return true;
+  return policy.country === "CA" && policy.registered !== false;
+}
 
 export type ExpenseValidation =
   | { ok: true; draft: ExpenseDraft }
@@ -79,7 +93,7 @@ function cents(text: string): number | null {
   return Number.isSafeInteger(n) ? n : null;
 }
 
-export function validateExpense(input: ExpenseFormInput, currency: string, todayLocal: string, set: CategorySet = DEFAULT_EXPENSE_CATEGORIES): ExpenseValidation {
+export function validateExpense(input: ExpenseFormInput, currency: string, todayLocal: string, set: CategorySet = DEFAULT_EXPENSE_CATEGORIES, policy?: TaxPolicy): ExpenseValidation {
   const errors: Partial<Record<keyof ExpenseFormInput, string>> = {};
   let lineErrorList: string[] | undefined;
   const incurredOn = input.incurredOn.trim();
@@ -88,16 +102,29 @@ export function validateExpense(input: ExpenseFormInput, currency: string, today
 
   const totalProblem = moneyAmountProblem(clean(input.total));
   const totalCents = cents(input.total);
-  if (totalProblem || totalCents === null || totalCents <= 0) errors.total = "Enter the total you paid, for example 42.50.";
+  const refund = input.refund === true;
+  if (totalProblem || totalCents === null || totalCents <= 0) errors.total = refund ? "Enter the amount refunded to you, for example 42.50." : "Enter the total you paid, for example 42.50.";
 
   const taxText = input.tax.trim() === "" ? "0" : input.tax;
   const taxCents = cents(taxText);
   if (moneyAmountProblem(clean(taxText)) || taxCents === null || taxCents < 0) errors.tax = "Enter the tax on the receipt, or leave it blank.";
   else if (totalCents !== null && taxCents >= totalCents) errors.tax = "Tax must be less than the total.";
 
+  const studio = currency.toUpperCase();
+  const foreign = (input.foreignCurrency ?? "").trim().toUpperCase();
+  let originalAmountCents: number | null = null;
+  if (foreign !== "") {
+    if (!(KNOWN_CURRENCIES as readonly string[]).includes(foreign)) errors.foreignCurrency = "Choose the currency on the receipt.";
+    else if (foreign === studio) errors.foreignCurrency = `This is already in ${studio}. Clear the other currency and enter the total.`;
+    const o = cents(input.foreignAmount ?? "");
+    if (moneyAmountProblem(clean(input.foreignAmount ?? "")) || o === null || o <= 0) errors.foreignAmount = `Enter the amount on the receipt in ${foreign || "its currency"}.`;
+    else originalAmountCents = o;
+  }
+
   const rawLines = (input.lines ?? []).filter((l) => l.amount.trim() !== "" || l.tax.trim() !== "");
   let lines: ExpenseLine[] | null = null;
-  if (rawLines.length >= 2) {
+  if (rawLines.length >= 2 && refund) errors.lines = "A refund goes to one category. Remove the extra parts.";
+  else if (rawLines.length >= 2) {
     const lineErrors: string[] = [];
     lines = rawLines.map((l, i) => {
       const a = cents(l.amount);
@@ -126,17 +153,20 @@ export function validateExpense(input: ExpenseFormInput, currency: string, today
   const notes = input.notes.trim().slice(0, 2000) || null;
 
   if (Object.keys(errors).length > 0) return { ok: false, errors, ...(lineErrorList ? { lineErrors: lineErrorList } : {}) };
+  const sign = refund ? -1 : 1;
   return {
     ok: true,
     draft: {
       incurredOn,
       vendor,
       categoryKey: mainCategory,
-      totalCents: totalCents as number,
-      taxCents: taxCents as number,
-      taxRecoverable: (taxCents as number) > 0 && input.taxRecoverable,
+      totalCents: sign * (totalCents as number),
+      taxCents: sign * (taxCents as number),
+      taxRecoverable: (taxCents as number) > 0 && input.taxRecoverable && canRecoverTax(policy),
       businessUsePercent: pct,
-      currency: currency.toUpperCase(),
+      currency: studio,
+      originalCurrency: originalAmountCents === null ? null : foreign,
+      originalAmountCents: originalAmountCents === null ? null : sign * originalAmountCents,
       paymentMethod: method!.key,
       notes,
       description: (input.description ?? "").replace(/\s+/g, " ").trim().slice(0, 300) || null,
@@ -154,7 +184,8 @@ export function expenseKind(e: Pick<PracticeExpense, "categoryKey">, set: Catego
 
 export function businessShare(amountCents: number, businessUsePercent: number): number {
   if (businessUsePercent >= 100) return amountCents;
-  return percentOfMinor(amountCents, businessUsePercent);
+  const share = percentOfMinor(Math.abs(amountCents), businessUsePercent);
+  return amountCents < 0 ? -share : share;
 }
 
 export function expenseCostCents(e: Pick<PracticeExpense, "totalCents" | "taxCents" | "taxRecoverable" | "businessUsePercent">): number {
@@ -172,7 +203,8 @@ export function isLive(e: Pick<PracticeExpense, "voidedAt">): boolean {
 
 export type ExpensePart = { readonly categoryKey: string; readonly kind: ExpenseKind; readonly costCents: number; readonly recoverableTaxCents: number; readonly paidCents: number };
 
-function allocate(total: number, weights: readonly number[]): number[] {
+function allocate(total: number, signedWeights: readonly number[]): number[] {
+  const weights = signedWeights.map(Math.abs);
   const sum = weights.reduce((a, w) => a + w, 0);
   if (sum <= 0) return weights.map((_, i) => (i === 0 ? total : 0));
   const raw = weights.map((w) => (total * w) / sum);

@@ -8,18 +8,22 @@ import { budgetView, type BudgetPlan } from "@/lib/practice-finance/budgets";
 import type { CategorySet } from "@/lib/practice-finance/categories";
 import type { ImportBatch, InboxReceipt, PracticeFinanceData } from "@/lib/practice-finance/data";
 import { drill, type DrillQuery, type DrillRow } from "@/lib/practice-finance/drill";
-import type { PracticeExpense } from "@/lib/practice-finance/expense";
+import { checkCurrency } from "@/lib/practice-finance/currency";
+import type { PracticeExpense, TaxPolicy } from "@/lib/practice-finance/expense";
 import type { ExternalIncome } from "@/lib/practice-finance/income";
+import { parseMoneyText } from "@/lib/practice-finance/money-text";
 import { buildOverview } from "@/lib/practice-finance/overview";
 import { monthEnd, monthStart, periodFor, sameLastYear, type PeriodPreset } from "@/lib/practice-finance/period";
 import { buildProfitability, DEFAULT_ASSUMPTIONS, type Assumptions } from "@/lib/practice-finance/profitability";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
+import type { RecurringExpense } from "@/lib/practice-finance/recurring";
 import { revenueForPeriod } from "@/lib/practice-finance/revenue";
 
 import type { PracticeFinanceApi, UploadReceiptResult } from "./api";
 import { Notice, PeriodPicker } from "./bits";
 import { BudgetsPanel } from "./budgets-panel";
 import { CategoriesPanel } from "./categories-panel";
+import { CurrencyReconcile } from "./currency-panel";
 import { ExpenseForm } from "./expense-form";
 import { ExpensesPanel } from "./expenses-panel";
 import { ExportPanel } from "./export-panel";
@@ -66,11 +70,15 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
   const [budgets, setBudgets] = useState<BudgetPlan>(data.budgets);
   const [inbox, setInbox] = useState<readonly InboxReceipt[]>(data.inbox);
   const [batches, setBatches] = useState<readonly ImportBatch[]>(data.importBatches);
+  const [recurring, setRecurring] = useState<readonly RecurringExpense[]>(data.recurring);
   const [assumptions, setAssumptions] = useState<Assumptions>(DEFAULT_ASSUMPTIONS);
   const [sheet, setSheet] = useState<SheetState>({ kind: "none" });
   const [toast, setToast] = useState<string | null>(null);
   const period = useMemo(() => periodFor(preset, data.todayLocal, custom), [preset, data.todayLocal, custom]);
   const { currency, taxLabel } = data.studio;
+  const taxPolicy = useMemo<TaxPolicy>(() => ({ country: data.studio.country, registered: data.studio.taxRegistered ?? null }), [data.studio.country, data.studio.taxRegistered]);
+  const currencyCheck = useMemo(() => checkCurrency({ currency, expenses, income, recurring, budgets }), [currency, expenses, income, recurring, budgets]);
+  const reportsPaused = currencyCheck.status !== "ok";
   const base = useMemo(() => ({ currency, revenue: data.revenue, expenses, categories, income }), [currency, data.revenue, expenses, categories, income]);
 
   const overview = useMemo(() => buildOverview({ ...base, period, trendMonths: data.months }), [base, period, data.months]);
@@ -87,7 +95,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
       sinceFirstEquipment: (start) => { const r = buildProfitAndLoss({ ...base, period: { start, end: period.end } }); return r.ok ? r.total : null; },
     });
   }, [data.revenue, data.activity, period, pnl, expenses, currency, categories, assumptions, base]);
-  const budgetStatus = useMemo(() => (pnl.ok ? budgetView(budgets, pnl.total, period, categories) : ({ ok: false, reason: "partial_month" } as const)), [pnl, budgets, period, categories]);
+  const budgetStatus = useMemo(() => (pnl.ok ? budgetView(budgets, pnl.total, period, categories, currency) : ({ ok: false, reason: "partial_month" } as const)), [pnl, budgets, period, categories]);
 
   const onDrill = useCallback((q: DrillQuery, title: string, total: number) => {
     const rev = revenueForPeriod(data.revenue, { start: q.start, end: q.end });
@@ -110,7 +118,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Books</h1>
-            <span className="text-xs text-fg-muted">{data.studio.name} · {currency} · only you can see this</span>
+            <span className="text-xs text-fg-muted">{data.studio.name} · Amounts in {currency} · only you can see this</span>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" onClick={() => setSheet({ kind: "expense", editing: null, receipt: null, startWithReceipt: false })}>Add expense</Button>
@@ -128,12 +136,17 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
         {tab !== "budgets" ? <PeriodPicker preset={preset} onPreset={setPreset} custom={custom} onCustom={setCustom} start={period.start} end={period.end} min={firstDay} max={lastDay} /> : null}
       </header>
       {toast ? <div aria-live="polite"><Notice>{toast}</Notice></div> : null}
+      {reportsPaused && tab !== "expenses" ? (
+        <CurrencyReconcile api={api} check={currencyCheck} onExpense={(e) => upsertExpenses([e])} onIncome={(i) => setIncome((prev) => [...prev.filter((x) => x.id !== i.id), i])}
+          onRecurring={(id, amount) => { const v = parseMoneyText(amount, currency); if (v.ok) setRecurring((prev) => prev.map((r) => (r.id === id ? { ...r, template: { ...r.template, currency, totalCents: v.cents, taxCents: 0, taxRecoverable: false } } : r))); }}
+          onGoBudgets={() => setTab("budgets")} />
+      ) : null}
 
-      {tab === "overview" ? (
+      {!reportsPaused && tab === "overview" ? (
         <OverviewPanel overview={overview} currency={currency} taxLabel={taxLabel} multi={data.studio.practitionerCount > 1} outstandingHref={data.outstandingHref}
           profitability={profitability} budgets={budgetStatus} onDrill={onDrill} onGoProfitability={() => setTab("profitability")} onGoBudgets={() => setTab("budgets")} period={period} />
       ) : null}
-      {tab === "profitability" ? (
+      {!reportsPaused && tab === "profitability" ? (
         profitability ? <ProfitabilityPanel p={profitability} currency={currency} assumptions={assumptions} onAssumptions={setAssumptions} onDrill={onDrill} period={period} />
           : !pnl.ok ? <PeriodRefused reason={pnl.reason} months={pnl.months} /> : null
       ) : null}
@@ -143,7 +156,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
             {SECTIONS.map((s) => <button key={s.key} type="button" aria-pressed={section === s.key} onClick={() => setSection(s.key)} className={cx("rounded-full border px-3 py-1.5 text-sm", FOCUS_RING, section === s.key ? "border-accent bg-accent text-on-accent" : "border-line-strong")}>{s.label}</button>)}
           </div>
           {section === "list" ? (
-            <ExpensesPanel api={api} currency={currency} expenses={expenses} recurring={data.recurring} categories={categories} start={period.start} end={period.end}
+            <ExpensesPanel api={api} currency={currency} expenses={expenses} recurring={recurring} categories={categories} start={period.start} end={period.end}
               onChange={({ upsert, voided }) => { if (upsert) upsertExpenses(upsert); if (voided) setExpenses((prev) => prev.map((e) => (e.id === voided ? { ...e, voidedAt: new Date().toISOString() } : e))); }}
               onEdit={(e) => setSheet({ kind: "expense", editing: e, receipt: null, startWithReceipt: false })}
               inbox={inbox}
@@ -153,20 +166,20 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
           {section === "income" ? <IncomePanel api={api} income={income} currency={currency} taxLabel={taxLabel} todayLocal={data.todayLocal} honeRevenueFrom={data.honeRevenueFrom} onChange={({ upsert, voided }) => setIncome((prev) => (upsert ? [...prev.filter((x) => x.id !== upsert.id), upsert] : prev.map((x) => (x.id === voided ? { ...x, voidedAt: new Date().toISOString() } : x))))} /> : null}
           {section === "categories" ? <CategoriesPanel api={api} categories={categories} onSaved={setCategories} /> : null}
           {section === "import" ? (
-            <ImportPanel api={api} categories={categories} currency={currency} todayLocal={data.todayLocal} honeRevenueFrom={data.honeRevenueFrom} expenses={expenses} income={income} batches={batches}
+            <ImportPanel api={api} taxPolicy={taxPolicy} categories={categories} currency={currency} todayLocal={data.todayLocal} honeRevenueFrom={data.honeRevenueFrom} expenses={expenses} income={income} batches={batches}
               onImported={(r) => { upsertExpenses(r.expenses); setIncome((prev) => [...prev, ...r.income]); setBatches((b) => [r.batch, ...b.filter((x) => x.id !== r.batch.id)]); }}
               onReversed={(id) => { const now = new Date().toISOString(); setExpenses((p) => p.map((e) => (e.importBatchId === id && !e.voidedAt ? { ...e, voidedAt: now } : e))); setIncome((p) => p.map((x) => (x.importBatchId === id && !x.voidedAt ? { ...x, voidedAt: now } : x))); setBatches((b) => b.map((x) => (x.id === id ? { ...x, reversedAt: now } : x))); }} />
           ) : null}
         </div>
       ) : null}
-      {tab === "pnl" ? <ProfitLossPanel result={pnl} lastYear={lastYear} taxLabel={taxLabel} onDrill={onDrill} /> : null}
-      {tab === "budgets" ? <BudgetsPanel api={api} plan={budgets} categories={categories} currency={currency} onSaved={setBudgets} /> : null}
-      {tab === "export" ? <ExportPanel api={api} start={period.start} end={period.end} /> : null}
+      {!reportsPaused && tab === "pnl" ? <ProfitLossPanel result={pnl} lastYear={lastYear} taxLabel={taxLabel} onDrill={onDrill} /> : null}
+      {tab === "budgets" ? <BudgetsPanel api={api} plan={budgets} categories={categories} currency={currency} onSaved={(p) => setBudgets({ ...p, currency })} /> : null}
+      {!reportsPaused && tab === "export" ? <ExportPanel api={api} start={period.start} end={period.end} /> : null}
 
       <Sheet open={sheet.kind === "expense"} title={sheet.kind === "expense" && sheet.editing ? "Edit expense" : "Add expense"} onClose={closeSheet} wide>
         {sheet.kind === "expense" ? (
           <ExpenseForm
-            api={api} currency={currency} taxLabel={taxLabel} todayLocal={data.todayLocal} existing={expenses}
+            api={api} currency={currency} taxLabel={taxLabel} taxPolicy={taxPolicy} todayLocal={data.todayLocal} existing={expenses}
             editing={sheet.editing} readingEnabled={data.receiptReadingEnabled} categories={categories} onCategories={setCategories}
             startWithReceipt={sheet.startWithReceipt} initialReceipt={sheet.receipt}
             onCancel={closeSheet}

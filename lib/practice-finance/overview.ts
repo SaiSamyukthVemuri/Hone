@@ -23,7 +23,7 @@ export type Overview =
       readonly revenuePerTreatmentHourCents: number | null;
       readonly spending: ReadonlyArray<{ key: string; label: string; cents: number }>;
       readonly income: ReadonlyArray<{ key: string; label: string; cents: number }>;
-      readonly byPractitioner: ReadonlyArray<{ name: string; cents: number }>;
+      readonly byPractitioner: ReadonlyArray<{ key: string; name: string; cents: number }>;
       readonly trend: readonly TrendPoint[];
       readonly unresolvedPayments: number;
     };
@@ -43,6 +43,10 @@ export function buildOverview(input: OverviewInput): Overview {
   const visits = cur.revenue.visits;
   const minutes = cur.revenue.treatmentMinutes;
   const statementNetExTax = c.statementNetCents - (cur.revenue.taxCollectedCents ?? 0);
+  const taxKnown = cur.revenue.taxCollectedCents !== null;
+  const feesNet = input.revenue.entries.filter((e) => e.feeOnly && e.date >= input.period.start && e.date <= input.period.end)
+    .reduce((a, e) => a + e.netCollectedCents - (taxKnown ? e.taxCollectedCents ?? 0 : 0), 0);
+  const treatmentNet = statementNetExTax - feesNet;
   const trend = input.trendMonths.map((m): TrendPoint => {
     const r = pnl({ start: monthStart(m), end: monthEnd(m) });
     const lyMonth = `${Number(m.slice(0, 4)) - 1}${m.slice(4)}`;
@@ -53,7 +57,8 @@ export function buildOverview(input: OverviewInput): Overview {
   });
   const spending = [...c.operating, ...(c.processingFeesCents > 0 ? [{ key: "processing_fees", label: "Payment processing fees", cents: c.processingFeesCents }] : [])].filter((x) => x.cents > 0).sort((a, b) => b.cents - a.cents);
   const income = [
-    ...(statementNetExTax !== 0 || c.externalIncomeCents === 0 ? [{ key: "hone_statements", label: "Electrolysis (Hone Statements)", cents: statementNetExTax }] : []),
+    ...(treatmentNet !== 0 || c.externalIncomeCents === 0 ? [{ key: "hone_statements", label: "Electrolysis (Hone Statements)", cents: treatmentNet }] : []),
+    ...(feesNet !== 0 ? [{ key: "hone_fees", label: "Cancellation and no-show fees (Hone Statements)", cents: feesNet }] : []),
     ...c.externalIncome.map((x) => ({ key: `external_${x.key}`, label: `${x.label} (recorded outside Hone)`, cents: x.cents })),
   ];
   return {
@@ -66,11 +71,11 @@ export function buildOverview(input: OverviewInput): Overview {
     bottomLineChangeBp: prev ? changeBp(c.bottomLineCents, prev.bottomLineCents) : null,
     revenueYoyBp: ly ? changeBp(net, ly.netRevenueCents) : null,
     visits,
-    averageVisitCents: visits > 0 ? Math.round(statementNetExTax / visits) : null,
-    revenuePerTreatmentHourCents: minutes !== null && minutes > 0 ? Math.round((statementNetExTax * 60) / minutes) : null,
+    averageVisitCents: visits > 0 ? Math.round(treatmentNet / visits) : null,
+    revenuePerTreatmentHourCents: minutes !== null && minutes > 0 ? Math.round((treatmentNet * 60) / minutes) : null,
     spending,
     income,
-    byPractitioner: [...cur.revenue.byPractitioner].sort((a, b) => b.netCollectedCents - a.netCollectedCents).map((p) => ({ name: p.name, cents: p.netCollectedCents })),
+    byPractitioner: [...cur.revenue.byPractitioner].sort((a, b) => b.netCollectedCents - a.netCollectedCents).map((p) => ({ key: p.id ?? `name:${p.name}`, name: p.name, cents: p.netCollectedCents })),
     trend,
     unresolvedPayments: c.unresolvedPayments,
   };

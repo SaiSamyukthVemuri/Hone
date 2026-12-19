@@ -12,6 +12,7 @@ import { categoryFor, pickableCategories, type CategorySet } from "@/lib/practic
 import type { InboxReceipt } from "@/lib/practice-finance/data";
 import { expenseParts, isLive, type PracticeExpense } from "@/lib/practice-finance/expense";
 import { money, shortDate } from "@/lib/practice-finance/format";
+import { currencyLabel } from "@/lib/practice-finance/money-text";
 import type { RecurringExpense } from "@/lib/practice-finance/recurring";
 import { RECURRING_FREQUENCIES } from "@/lib/practice-finance/recurring";
 
@@ -149,7 +150,11 @@ export function ExpensesPanel({
                     {e.receiptId ? <span>receipt kept</span> : <StatusPill tone="warning">No receipt</StatusPill>}
                   </span>
                 </span>
-                <span className="text-sm font-medium tabular-nums">{money(e.totalCents, currency)}</span>
+                <span className="text-right text-sm font-medium tabular-nums">
+                  {e.currency.toUpperCase() === currency.toUpperCase() ? money(e.totalCents, currency) : `${e.totalCents < 0 ? "-" : ""}${currencyLabel(e.currency)}${(Math.abs(e.totalCents) / 100).toFixed(2)}`}
+                  {e.totalCents < 0 ? <span className="block text-xs font-normal text-fg-muted">Refund</span> : null}
+                  {e.originalCurrency && e.originalAmountCents ? <span className="block text-xs font-normal text-fg-muted">Receipt: {currencyLabel(e.originalCurrency)}{(Math.abs(e.originalAmountCents) / 100).toFixed(2)}</span> : null}
+                </span>
               </button>
               <Button size="sm" variant="quiet" aria-label={`Remove ${e.vendor ?? "expense"} on ${shortDate(e.incurredOn)}`} onClick={() => setRemoving(e)}>Remove</Button>
             </li>

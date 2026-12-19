@@ -70,8 +70,8 @@ create table public.practice_expenses (
   incurred_on            date not null,
   vendor                 text check (vendor is null or char_length(vendor) <= 200),
   category_key           text not null check (char_length(category_key) between 1 and 60),
-  total_cents            bigint not null check (total_cents > 0 and total_cents <= 99999999999),
-  tax_cents              bigint not null default 0 check (tax_cents >= 0),
+  total_cents            bigint not null check (total_cents <> 0 and abs(total_cents) <= 99999999999),
+  tax_cents              bigint not null default 0,
   tax_recoverable        boolean not null default false,
   business_use_percent   smallint not null default 100 check (business_use_percent between 1 and 100),
   currency               text not null check (currency ~ '^[A-Z]{3}$'),
@@ -85,8 +85,9 @@ create table public.practice_expenses (
   created_by             uuid not null,
   created_at             timestamptz not null default now(),
   updated_at             timestamptz not null default now(),
-  constraint practice_expenses_tax_lt_total check (tax_cents < total_cents),
-  constraint practice_expenses_recoverable_needs_tax check (not tax_recoverable or tax_cents > 0),
+  -- Constraint: a refund is negative; its tax is negative too and smaller than the refund.
+  constraint practice_expenses_tax_lt_total check (abs(tax_cents) < abs(total_cents) and (tax_cents = 0 or sign(tax_cents) = sign(total_cents))),
+  constraint practice_expenses_recoverable_needs_tax check (not tax_recoverable or tax_cents <> 0),
   constraint practice_expenses_void_pair check ((voided_at is null) = (voided_by is null)),
   constraint practice_expenses_recurring_pair check ((recurring_template_id is null) = (recurring_date is null)),
   -- Idempotency: a retried save is the same row.
