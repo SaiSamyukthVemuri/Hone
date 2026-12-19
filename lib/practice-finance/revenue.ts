@@ -18,6 +18,7 @@ export type RevenueTotals = {
 };
 
 export type RevenueEntry = {
+  readonly appointmentId?: string;
   readonly date: string;
   readonly practitioner: string;
   readonly grossCollectedCents: number;
@@ -126,6 +127,7 @@ export function revenueMonthFromStatement(input: {
     const gross = collected + fullRefund;
     const refunds = fullRefund + partial;
     return {
+      appointmentId: v.appointmentId,
       date: localDateString(new Date(v.startsAt), input.timezone),
       practitioner: v.practitionerId ? input.practitionerNames[v.practitionerId] ?? "Practitioner" : "Unassigned",
       grossCollectedCents: gross,

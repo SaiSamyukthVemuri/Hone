@@ -1,8 +1,11 @@
-import { categoryFor } from "./categories";
-import { expenseCostCents, isLive, type PracticeExpense } from "./expense";
-import { monthEnd, monthStart, previousPeriod, type Period } from "./period";
-import { buildProfitAndLoss, changeBp, type PnlColumn, type ProfitAndLossResult } from "./profit-and-loss";
+import type { CategorySet } from "./categories";
+import type { PracticeExpense } from "./expense";
+import type { ExternalIncome } from "./income";
+import { monthEnd, monthStart, previousPeriod, sameLastYear, type Period } from "./period";
+import { buildProfitAndLoss, changeBp, spendingCents, type PnlColumn, type ProfitAndLossResult } from "./profit-and-loss";
 import type { RevenueBook } from "./revenue";
+
+export type TrendPoint = { readonly month: string; readonly revenueCents: number | null; readonly expensesCents: number; readonly bottomLineCents: number | null; readonly lastYearRevenueCents: number | null };
 
 export type Overview =
   | { readonly ok: false; readonly reason: "revenue_unavailable" | "partial_month_unsupported"; readonly months: readonly string[] }
@@ -10,51 +13,63 @@ export type Overview =
       readonly ok: true;
       readonly current: PnlColumn;
       readonly previous: PnlColumn | null;
+      readonly lastYear: PnlColumn | null;
       readonly revenueChangeBp: number | null;
       readonly expensesChangeBp: number | null;
       readonly bottomLineChangeBp: number | null;
+      readonly revenueYoyBp: number | null;
       readonly visits: number;
       readonly averageVisitCents: number | null;
       readonly revenuePerTreatmentHourCents: number | null;
-      readonly topCategories: ReadonlyArray<{ label: string; cents: number }>;
+      readonly spending: ReadonlyArray<{ key: string; label: string; cents: number }>;
+      readonly income: ReadonlyArray<{ key: string; label: string; cents: number }>;
       readonly byPractitioner: ReadonlyArray<{ name: string; cents: number }>;
-      readonly trend: ReadonlyArray<{ month: string; revenueCents: number | null; expensesCents: number }>;
+      readonly trend: readonly TrendPoint[];
       readonly unresolvedPayments: number;
     };
 
-const spend = (c: PnlColumn) => c.operatingTotalCents + c.processingFeesCents;
+export type OverviewInput = { currency: string; period: Period; revenue: RevenueBook; expenses: readonly PracticeExpense[]; trendMonths: readonly string[]; categories?: CategorySet; income?: readonly ExternalIncome[] };
 
-export function buildOverview(input: { currency: string; period: Period; revenue: RevenueBook; expenses: readonly PracticeExpense[]; trendMonths: readonly string[] }): Overview {
-  const pnl = (p: Period): ProfitAndLossResult => buildProfitAndLoss({ currency: input.currency, period: p, revenue: input.revenue, expenses: input.expenses });
+// Constraint: a comparison is shown only when both periods have the same bottom-line basis (tax separated or not).
+export function buildOverview(input: OverviewInput): Overview {
+  const pnl = (p: Period): ProfitAndLossResult => buildProfitAndLoss({ ...input, period: p });
   const cur = pnl(input.period);
   if (!cur.ok) return cur;
-  const prevResult = pnl(previousPeriod(input.period));
-  const prev = prevResult.ok && prevResult.total.bottomLineKind === cur.total.bottomLineKind ? prevResult.total : null;
   const c = cur.total;
+  const same = (r: ProfitAndLossResult) => (r.ok && r.total.bottomLineKind === c.bottomLineKind ? r.total : null);
+  const prev = same(pnl(previousPeriod(input.period)));
+  const ly = same(pnl(sameLastYear(input.period)));
   const net = c.netRevenueCents;
   const visits = cur.revenue.visits;
   const minutes = cur.revenue.treatmentMinutes;
-  const cats = new Map<string, number>();
-  for (const e of input.expenses) {
-    if (!isLive(e) || e.incurredOn < input.period.start || e.incurredOn > input.period.end || e.currency.toUpperCase() !== input.currency.toUpperCase()) continue;
-    const label = categoryFor(e.categoryKey).label;
-    cats.set(label, (cats.get(label) ?? 0) + expenseCostCents(e));
-  }
-  const trend = input.trendMonths.map((m) => {
+  const statementNetExTax = c.statementNetCents - (cur.revenue.taxCollectedCents ?? 0);
+  const trend = input.trendMonths.map((m): TrendPoint => {
     const r = pnl({ start: monthStart(m), end: monthEnd(m) });
-    return r.ok ? { month: m, revenueCents: r.total.netRevenueCents, expensesCents: spend(r.total) } : { month: m, revenueCents: null, expensesCents: 0 };
+    const lyMonth = `${Number(m.slice(0, 4)) - 1}${m.slice(4)}`;
+    const l = pnl({ start: monthStart(lyMonth), end: monthEnd(lyMonth) });
+    return r.ok
+      ? { month: m, revenueCents: r.total.netRevenueCents, expensesCents: spendingCents(r.total), bottomLineCents: r.total.bottomLineCents, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null }
+      : { month: m, revenueCents: null, expensesCents: 0, bottomLineCents: null, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null };
   });
+  const spending = [...c.operating, ...(c.processingFeesCents > 0 ? [{ key: "processing_fees", label: "Payment processing fees", cents: c.processingFeesCents }] : [])].filter((x) => x.cents > 0).sort((a, b) => b.cents - a.cents);
+  const income = [
+    ...(statementNetExTax !== 0 || c.externalIncomeCents === 0 ? [{ key: "hone_statements", label: "Electrolysis (Hone Statements)", cents: statementNetExTax }] : []),
+    ...c.externalIncome.map((x) => ({ key: `external_${x.key}`, label: `${x.label} (recorded outside Hone)`, cents: x.cents })),
+  ];
   return {
     ok: true,
     current: c,
     previous: prev,
+    lastYear: ly,
     revenueChangeBp: prev ? changeBp(net, prev.netRevenueCents) : null,
-    expensesChangeBp: prev ? changeBp(spend(c), spend(prev)) : null,
+    expensesChangeBp: prev ? changeBp(spendingCents(c), spendingCents(prev)) : null,
     bottomLineChangeBp: prev ? changeBp(c.bottomLineCents, prev.bottomLineCents) : null,
+    revenueYoyBp: ly ? changeBp(net, ly.netRevenueCents) : null,
     visits,
-    averageVisitCents: visits > 0 ? Math.round(net / visits) : null,
-    revenuePerTreatmentHourCents: minutes !== null && minutes > 0 ? Math.round((net * 60) / minutes) : null,
-    topCategories: [...cats.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([label, cents]) => ({ label, cents })),
+    averageVisitCents: visits > 0 ? Math.round(statementNetExTax / visits) : null,
+    revenuePerTreatmentHourCents: minutes !== null && minutes > 0 ? Math.round((statementNetExTax * 60) / minutes) : null,
+    spending,
+    income,
     byPractitioner: [...cur.revenue.byPractitioner].sort((a, b) => b.netCollectedCents - a.netCollectedCents).map((p) => ({ name: p.name, cents: p.netCollectedCents })),
     trend,
     unresolvedPayments: c.unresolvedPayments,

@@ -9,8 +9,12 @@ import { shiftYearMonth, yearMonthOf } from "@/lib/finance/statement-period";
 import { createClient } from "@/lib/supabase/server";
 import type { Studio } from "@/lib/types/database";
 
-import type { PracticeFinanceData } from "./data";
-import type { ExpenseDraft, PracticeExpense } from "./expense";
+import { EMPTY_PLAN, type BudgetPlan } from "./budgets";
+import { DEFAULT_EXPENSE_CATEGORIES, type CategorySet, type ExpenseCategory, type ExpenseKind } from "./categories";
+import type { ImportBatch, InboxReceipt, PracticeFinanceData } from "./data";
+import type { ExpenseDraft, ExpenseLine, PracticeExpense } from "./expense";
+import type { ExternalIncome } from "./income";
+import type { ActivityBook, AppointmentFact, EntryMode } from "./profitability";
 import { planRecurring, type RecurringExpense } from "./recurring";
 import { revenueMonthFromStatement, unavailableMonth, type RevenueBook, type RevenueEntry, type RevenueMonth } from "./revenue";
 import { taxEvidenceByVisit, type VisitTaxEvidence } from "./tax";
@@ -19,12 +23,13 @@ import { readInChunks } from "@/lib/dashboard/in-chunks";
 // Security: every query is scoped to the server-resolved studio, and RLS is owner-only.
 export type Who = { readonly practitioner: { readonly id: string; readonly role: string }; readonly studio: Pick<Studio, "id" | "timezone" | "name"> };
 
-const EXPENSE_COLUMNS = "id, studio_id, incurred_on, vendor, category_key, total_cents, tax_cents, tax_recoverable, business_use_percent, currency, payment_method, notes, receipt_id, recurring_template_id, voided_at, created_at, practice_expense_receipts(sha256)";
+const EXPENSE_COLUMNS = "id, studio_id, incurred_on, vendor, category_key, total_cents, tax_cents, tax_recoverable, business_use_percent, currency, payment_method, notes, description, lines, import_batch_id, receipt_reference, receipt_id, recurring_template_id, voided_at, created_at, practice_expense_receipts(sha256)";
 
 type ExpenseRow = {
   id: string; studio_id: string; incurred_on: string; vendor: string | null; category_key: string;
   total_cents: number | string; tax_cents: number | string; tax_recoverable: boolean; business_use_percent: number;
   currency: string; payment_method: string; notes: string | null; receipt_id: string | null;
+  description: string | null; lines: unknown; import_batch_id: string | null; receipt_reference: string | null;
   recurring_template_id: string | null; voided_at: string | null; created_at: string;
   practice_expense_receipts: { sha256: string } | { sha256: string }[] | null;
 };
@@ -43,7 +48,19 @@ export function expenseFromRow(r: ExpenseRow): PracticeExpense {
     businessUsePercent: r.business_use_percent, currency: r.currency,
     paymentMethod: r.payment_method as PracticeExpense["paymentMethod"], notes: r.notes, receiptId: r.receipt_id,
     receiptSha256: receipt?.sha256 ?? null, recurringTemplateId: r.recurring_template_id, voidedAt: r.voided_at, createdAt: r.created_at,
+    description: r.description ?? null, lines: linesFrom(r.lines, int(r.total_cents)), importBatchId: r.import_batch_id ?? null, receiptReference: r.receipt_reference ?? null,
   };
+}
+
+// Constraint: stored split lines are trusted only when they still add up to the expense total.
+export function linesFrom(raw: unknown, totalCents: number): ExpenseLine[] | null {
+  if (!Array.isArray(raw) || raw.length < 2) return null;
+  const lines: ExpenseLine[] = [];
+  for (const l of raw as Array<Record<string, unknown>>) {
+    if (typeof l?.categoryKey !== "string" || !Number.isSafeInteger(l.amountCents) || !Number.isSafeInteger(l.taxCents)) return null;
+    lines.push({ categoryKey: l.categoryKey, amountCents: l.amountCents as number, taxCents: l.taxCents as number });
+  }
+  return lines.reduce((a, l) => a + l.amountCents, 0) === totalCents ? lines : null;
 }
 
 function rowFromDraft(d: ExpenseDraft) {
@@ -51,6 +68,7 @@ function rowFromDraft(d: ExpenseDraft) {
     incurred_on: d.incurredOn, vendor: d.vendor, category_key: d.categoryKey, total_cents: d.totalCents,
     tax_cents: d.taxCents, tax_recoverable: d.taxRecoverable, business_use_percent: d.businessUsePercent,
     currency: d.currency, payment_method: d.paymentMethod, notes: d.notes, receipt_id: d.receiptId,
+    description: d.description ?? null, lines: d.lines ?? null, receipt_reference: d.receiptReference ?? null,
   };
 }
 
@@ -105,9 +123,9 @@ export async function materializeRecurring(supabase: SupabaseClient, who: Who, t
   return { created };
 }
 
-export async function insertExpense(supabase: SupabaseClient, who: Who, draft: ExpenseDraft, clientRequestId: string) {
+export async function insertExpense(supabase: SupabaseClient, who: Who, draft: ExpenseDraft, clientRequestId: string, importBatchId: string | null = null) {
   const { data, error } = await supabase.from("practice_expenses")
-    .insert({ ...rowFromDraft(draft), studio_id: who.studio.id, client_request_id: clientRequestId, created_by: who.practitioner.id })
+    .insert({ ...rowFromDraft(draft), studio_id: who.studio.id, client_request_id: clientRequestId, created_by: who.practitioner.id, import_batch_id: importBatchId })
     .select(EXPENSE_COLUMNS).single();
   if (error?.code === "23505") {
     const again = await supabase.from("practice_expenses").select(EXPENSE_COLUMNS).eq("studio_id", who.studio.id).eq("client_request_id", clientRequestId).single();
@@ -161,19 +179,102 @@ export async function readTaxEvidence(supabase: SupabaseClient, studioId: string
 }
 
 export async function readRevenueBook(who: Who, currency: string, months: readonly string[], supabase: SupabaseClient): Promise<RevenueBook> {
-  const out: RevenueMonth[] = [];
-  const entries: RevenueEntry[] = [];
-  for (const month of months) {
+  const one = async (month: string) => {
     const view = await loadStatementView(who.practitioner, who.studio, month, currency, supabase);
-    if (view.access !== "granted" || !view.ok) { out.push(unavailableMonth(month)); continue; }
+    if (view.access !== "granted" || !view.ok) return { month: unavailableMonth(month), entries: [] as RevenueEntry[] };
     const tax = await readTaxEvidence(supabase, who.studio.id, view.statement.visits.map((v) => v.appointmentId));
     const visitMinutes: Record<string, number | null> = {};
     for (const [id, info] of Object.entries(view.visitInfo)) visitMinutes[id] = info.minutes;
-    const r = revenueMonthFromStatement({ month, statement: view.statement, timezone: who.studio.timezone, practitionerNames: view.practitionerNames, visitMinutes, taxEvidence: tax });
-    out.push(r.month);
-    entries.push(...r.entries);
+    return revenueMonthFromStatement({ month, statement: view.statement, timezone: who.studio.timezone, practitionerNames: view.practitionerNames, visitMinutes, taxEvidence: tax });
+  };
+  const out: RevenueMonth[] = [];
+  const entries: RevenueEntry[] = [];
+  for (let i = 0; i < months.length; i += 4) {
+    for (const r of await Promise.all(months.slice(i, i + 4).map(one))) { out.push(r.month); entries.push(...r.entries); }
   }
   return { months: out, entries };
+}
+
+const KINDS: readonly ExpenseKind[] = ["operating", "equipment", "deposit"];
+
+export async function readCategories(supabase: SupabaseClient, studioId: string): Promise<CategorySet | null> {
+  const { data, error } = await supabase.from("practice_expense_categories").select("key, label, kind, consumable, sort_order, archived_at, merged_into").eq("studio_id", studioId).order("sort_order");
+  if (error) return null;
+  const stored = new Map((data ?? []).map((r: Record<string, unknown>) => [r.key as string, r]));
+  const out: Array<ExpenseCategory & { order: number }> = [];
+  DEFAULT_EXPENSE_CATEGORIES.forEach((d, i) => {
+    const r = stored.get(d.key);
+    out.push(r ? { ...d, label: r.label as string, consumable: r.consumable as boolean, archived: r.archived_at !== null, mergedInto: (r.merged_into as string | null) ?? null, order: r.sort_order as number } : { ...d, order: 1000 + i });
+  });
+  for (const [key, r] of stored) {
+    if (DEFAULT_EXPENSE_CATEGORIES.some((d) => d.key === key) || !KINDS.includes(r.kind as ExpenseKind)) continue;
+    out.push({ key, label: r.label as string, kind: r.kind as ExpenseKind, consumable: r.consumable as boolean, builtIn: false, archived: r.archived_at !== null, mergedInto: (r.merged_into as string | null) ?? null, order: r.sort_order as number });
+  }
+  return out.sort((a, b) => a.order - b.order).map(({ order: _order, ...c }) => c);
+}
+
+export async function readIncome(supabase: SupabaseClient, studioId: string, fromLocal: string): Promise<ExternalIncome[] | null> {
+  const { data, error } = await supabase.from("practice_external_income").select("id, received_on, category_key, amount_cents, tax_cents, currency, description, import_batch_id, voided_at").eq("studio_id", studioId).gte("received_on", fromLocal).order("received_on").limit(5000);
+  if (error) return null;
+  return (data ?? []).map((r: Record<string, unknown>) => ({ id: r.id as string, receivedOn: r.received_on as string, categoryKey: r.category_key as string, amountCents: int(r.amount_cents as number), taxCents: int(r.tax_cents as number), currency: r.currency as string, description: (r.description as string | null) ?? null, importBatchId: (r.import_batch_id as string | null) ?? null, voidedAt: (r.voided_at as string | null) ?? null }));
+}
+
+export async function readBudgets(supabase: SupabaseClient, studioId: string): Promise<BudgetPlan | null> {
+  const [b, s] = await Promise.all([
+    supabase.from("practice_budgets").select("category_key, monthly_cents").eq("studio_id", studioId),
+    supabase.from("practice_finance_settings").select("revenue_target_monthly_cents").eq("studio_id", studioId).maybeSingle(),
+  ]);
+  if (b.error || s.error) return null;
+  return { monthly: (b.data ?? []).map((r: Record<string, unknown>) => ({ categoryKey: r.category_key as string, cents: int(r.monthly_cents as number) })), revenueTargetMonthlyCents: (s.data?.revenue_target_monthly_cents as number | null | undefined) ?? null };
+}
+
+const MODES = new Set<EntryMode>(["thermo", "blend", "galv"]);
+
+// Security: appointment notes and cancellation reasons are never selected; only times, status and modes.
+export async function readActivity(supabase: SupabaseClient, studioId: string, timezone: string, fromLocal: string, practitionerNames: Record<string, string>): Promise<ActivityBook> {
+  const unavailable = { status: "unavailable" as const, reason: "Appointments couldn't be read just now." };
+  const { data, error } = await supabase.from("appointments").select("id, status, practitioner_id, starts_at, ends_at, created_at, cancelled_at").eq("studio_id", studioId).gte("starts_at", `${addDays(fromLocal, -1)}T00:00:00Z`).order("starts_at").limit(10_001);
+  if (error) return unavailable;
+  const appts = (data ?? []) as Array<{ id: string; status: string; practitioner_id: string | null; starts_at: string; ends_at: string; created_at: string; cancelled_at: string | null }>;
+  if (appts.length > 10_000) return { status: "unavailable", reason: "There are too many appointments in this range to analyse here." };
+  const ids = appts.map((a) => a.id);
+  const sessions = await readInChunks<{ id: string; appointment_id: string | null }>(ids, (chunk) => supabase.from("sessions").select("id, appointment_id").eq("studio_id", studioId).is("deleted_at", null).in("appointment_id", chunk));
+  if (!sessions.ok) return unavailable;
+  const sToA = new Map(sessions.rows.flatMap((r) => (r.appointment_id ? [[r.id, r.appointment_id] as const] : [])));
+  const entries = await readInChunks<{ session_id: string; mode: string | null; apilus_modality: string | null }>([...sToA.keys()], (chunk) => supabase.from("electrolysis_entries").select("session_id, mode, apilus_modality").is("deleted_at", null).in("session_id", chunk));
+  const fees = await readInChunks<{ appointment_id: string | null; amount_cents: number | null; status: string | null; stripe_livemode: boolean | null; charge_reason: string }>(ids, (chunk) => supabase.from("payment_charge_attempts").select("appointment_id, amount_cents, status, stripe_livemode, charge_reason").eq("studio_id", studioId).in("charge_reason", ["late_cancellation_fee", "no_show_fee"]).in("appointment_id", chunk));
+  if (!entries.ok || !fees.ok) return unavailable;
+  const treatments = new Map<string, Array<{ mode: EntryMode; modality: string | null }>>();
+  for (const e of entries.rows) {
+    const a = sToA.get(e.session_id);
+    const mode = (e.mode ?? "").trim() as EntryMode;
+    if (!a || !MODES.has(mode)) continue;
+    treatments.set(a, [...(treatments.get(a) ?? []), { mode, modality: e.apilus_modality }]);
+  }
+  const feeBy = new Map<string, number>();
+  for (const f of fees.rows) if (f.appointment_id && f.status === "succeeded" && f.stripe_livemode !== false && Number.isSafeInteger(f.amount_cents)) feeBy.set(f.appointment_id, (feeBy.get(f.appointment_id) ?? 0) + (f.amount_cents as number));
+  const appointments: AppointmentFact[] = appts.map((a) => ({
+    id: a.id, localDate: localDateString(new Date(a.starts_at), timezone), status: (["completed", "cancelled", "no_show"].includes(a.status) ? a.status : "confirmed") as AppointmentFact["status"],
+    practitioner: a.practitioner_id ? practitionerNames[a.practitioner_id] ?? "Practitioner" : "Unassigned", startsAt: a.starts_at, endsAt: a.ends_at, createdAt: a.created_at, cancelledAt: a.cancelled_at,
+    treatments: treatments.get(a.id) ?? [], feeCollectedCents: feeBy.get(a.id) ?? 0,
+  }));
+  return { status: "available", appointments };
+}
+
+export async function readInbox(supabase: SupabaseClient, studioId: string): Promise<InboxReceipt[] | null> {
+  const [receipts, used] = await Promise.all([
+    supabase.from("practice_expense_receipts").select("id, created_at, media_type, byte_size, discarded_at").eq("studio_id", studioId).is("discarded_at", null).order("created_at", { ascending: false }).limit(500),
+    supabase.from("practice_expenses").select("receipt_id").eq("studio_id", studioId).not("receipt_id", "is", null).limit(50_000),
+  ]);
+  if (receipts.error || used.error) return null;
+  const attached = new Set((used.data ?? []).map((r: { receipt_id: string | null }) => r.receipt_id));
+  return (receipts.data ?? []).filter((r: { id: string }) => !attached.has(r.id)).map((r: Record<string, unknown>) => ({ id: r.id as string, uploadedAt: r.created_at as string, contentType: r.media_type as string, byteSize: r.byte_size as number }));
+}
+
+export async function readImportBatches(supabase: SupabaseClient, studioId: string): Promise<ImportBatch[] | null> {
+  const { data, error } = await supabase.from("practice_import_batches").select("id, created_at, source, expense_count, income_count, reversed_at").eq("studio_id", studioId).order("created_at", { ascending: false }).limit(50);
+  if (error) return null;
+  return (data ?? []).map((r: Record<string, unknown>) => ({ id: r.id as string, createdAt: r.created_at as string, source: r.source as string, expenseCount: r.expense_count as number, incomeCount: r.income_count as number, reversedAt: (r.reversed_at as string | null) ?? null }));
 }
 
 export async function loadPracticeFinance(
@@ -187,23 +288,36 @@ export async function loadPracticeFinance(
   const todayLocal = localDateString(new Date(), who.studio.timezone);
   await materializeRecurring(supabase, who, todayLocal);
   const thisMonth = yearMonthOf(todayLocal);
-  const months = Array.from({ length: monthsBack }, (_, i) => shiftYearMonth(thisMonth, i - monthsBack + 1));
-  const fromLocal = `${months[0]}-01`;
+  const span = Math.max(monthsBack, 24);
+  const allMonths = Array.from({ length: span }, (_, i) => shiftYearMonth(thisMonth, i - span + 1));
+  const months = allMonths.slice(-monthsBack);
+  const fromLocal = `${allMonths[0]}-01`;
   const currency = jurisdiction.currency.toUpperCase();
-  const [expenses, recurring, revenue, team] = await Promise.all([
+  const [expenses, recurring, revenue, team, categories, income, budgets, inbox, batches, studioRow] = await Promise.all([
     readExpenses(supabase, who.studio.id, fromLocal, addDays(todayLocal, 0)),
     readRecurring(supabase, who.studio.id),
-    readRevenueBook(who, jurisdiction.currency, months, supabase),
-    supabase.from("practitioners").select("id", { count: "exact", head: true }).eq("studio_id", who.studio.id).eq("active", true),
+    readRevenueBook(who, jurisdiction.currency, allMonths, supabase),
+    supabase.from("practitioners").select("id, display_name, active").eq("studio_id", who.studio.id).limit(200),
+    readCategories(supabase, who.studio.id),
+    readIncome(supabase, who.studio.id, fromLocal),
+    readBudgets(supabase, who.studio.id),
+    readInbox(supabase, who.studio.id),
+    readImportBatches(supabase, who.studio.id),
+    supabase.from("studios").select("created_at").eq("id", who.studio.id).maybeSingle(),
   ]);
-  if (!expenses || !recurring) return { access: "granted", ok: false };
+  if (!expenses || !recurring || !categories || !income || !budgets || !inbox || !batches || team.error || studioRow.error) return { access: "granted", ok: false };
+  const names = Object.fromEntries((team.data ?? []).map((p: { id: string; display_name: string | null }) => [p.id, p.display_name ?? "Practitioner"]));
+  const activity = await readActivity(supabase, who.studio.id, who.studio.timezone, fromLocal, names);
+  const created = studioRow.data?.created_at as string | undefined;
   return {
     access: "granted",
     ok: true,
     data: {
-      studio: { name: who.studio.name, currency, country: jurisdiction.country, timezone: who.studio.timezone, taxLabel: jurisdiction.country === "CA" ? "GST/HST" : "Sales tax", practitionerCount: team.count ?? 1 },
+      studio: { name: who.studio.name, currency, country: jurisdiction.country, timezone: who.studio.timezone, taxLabel: jurisdiction.country === "CA" ? "GST/HST" : "Sales tax", practitionerCount: Math.max(1, (team.data ?? []).filter((p: { active: boolean }) => p.active).length) },
       todayLocal, expenses, recurring, revenue, months, receiptReadingEnabled: false,
       outstandingHref: null,
+      categories, income, budgets: budgets ?? EMPTY_PLAN, activity, inbox, importBatches: batches,
+      honeRevenueFrom: created ? localDateString(new Date(created), who.studio.timezone) : null,
     },
   };
 }

@@ -109,7 +109,7 @@ describe("issue 2: the accountant export refuses to be silently incomplete", () 
     const r = buildAccountantExport(base);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.files.map((f) => f.name)).toEqual(["README.txt", "export-checks.csv", "summary.csv", "profit-and-loss.csv", "expenses.csv", "payments.csv", "tax-summary.csv"]);
+    expect(r.files.map((f) => f.name)).toEqual(["README.txt", "export-checks.csv", "summary.csv", "profit-and-loss.csv", "expenses.csv", "payments.csv", "income-outside-hone.csv", "tax-summary.csv"]);
     const text = (n: string) => r.files.find((f) => f.name === n)!.text;
     expect(text("export-checks.csv")).toMatch(/Outstanding balances,Not included,The Outstanding list \(#2399\) is not on Hone main yet\./);
     expect(text("export-checks.csv")).toMatch(/Sales tax,Not separated/);
