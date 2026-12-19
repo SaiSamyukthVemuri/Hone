@@ -4,8 +4,15 @@ import { useState, type ReactNode } from "react";
 
 import { cx, FOCUS_RING } from "@/components/ui/control-base";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
-import { niceAxis } from "@/lib/business-analytics/chart-geometry";
 import type { Basis } from "@/lib/practice-finance/profitability";
+
+function axisTop(value: number, ticks: number): number {
+  if (!(value > 0)) return 1;
+  const raw = value / ticks;
+  const pow = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((x) => x >= raw - 1e-12) ?? 10 * pow;
+  return Math.ceil(value / step - 1e-12) * step;
+}
 
 export const COLOR = { green: "#138466", yellow: "#d99a1e", red: "#d6484b", blue: "#4f6fca", purple: "#7a5bc2", grey: "#9aa0a6" } as const;
 export const SERIES = [COLOR.blue, COLOR.green, COLOR.yellow, COLOR.purple, COLOR.red, COLOR.grey];
@@ -68,9 +75,9 @@ export type TrendDatum = { month: string; label: string; a: number | null; b: nu
 export function TrendChart({ data, series, format, onPick }: { data: readonly TrendDatum[]; series: ReadonlyArray<{ name: string; color: string; negativeColor?: string }>; format: (cents: number) => string; onPick?: (month: string) => void }) {
   const [focus, setFocus] = useState<number>(data.length - 1);
   const vals = data.flatMap((d) => [d.a, d.b]).filter((v): v is number => v !== null);
-  const top = niceAxis(Math.max(100, ...vals.map(Math.abs)), 4);
+  const top = { max: axisTop(Math.max(100, ...vals.map(Math.abs)), 4) };
   const low = Math.min(0, ...vals);
-  const bottom = low < 0 ? -niceAxis(-low, 2).max : 0;
+  const bottom = low < 0 ? -axisTop(-low, 2) : 0;
   const span = top.max - bottom || 1;
   const zero = (top.max / span) * 100;
   const f = data[focus] ?? data[data.length - 1];
