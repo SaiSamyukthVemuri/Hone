@@ -161,7 +161,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.1"
 
@@ -408,7 +408,7 @@ jobs:
 
       - name: Set up Node.js
         id: node_setup
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # No .nvmrc and no engines.node in package.json today.
           # Pin to patched Node 24.22.1 (CVE-2026-111497; Node 20 is EOL
@@ -487,7 +487,7 @@ jobs:
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-vitest-unit
           path: junit-results/
@@ -568,7 +568,7 @@ jobs:
 
       - name: Set up Node.js
         if: ${{ github.event_name == 'pull_request' }}
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.1"
           cache: "npm"
@@ -623,7 +623,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.1"
           cache: "npm"
@@ -883,7 +883,7 @@ jobs:
 
       - name: Upload post-merge proof record
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: postmerge-proof
           path: postmerge-proof.json
@@ -946,13 +946,13 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.1"
           cache: "npm"
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@ab058987d8d6c725971f6cf9d0b5c98467e30bd1 # v1.7.1
+        uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           # CI-HARDEN-01B. Pinned to a COMMIT, not to `v1`: `v1` is a BRANCH in
           # supabase/setup-cli (refs/heads/v1), not a tag - that repository's
@@ -980,7 +980,7 @@ jobs:
       # packages: read; nothing here can write. The ONE sanctioned credential use
       # in these workflows, pinned by tests/ci/ci-config.test.ts.
       - name: Log in to ghcr.io for Supabase images (D7b, read-only)
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -1178,7 +1178,7 @@ jobs:
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-vitest-db
           path: junit-results/
@@ -1300,13 +1300,13 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.1"
           cache: "npm"
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@ab058987d8d6c725971f6cf9d0b5c98467e30bd1 # v1.7.1
+        uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           # Same pin and rationale as db-integration (grants parity, v1 branch).
           version: 2.102.0
@@ -1329,7 +1329,7 @@ jobs:
       # packages: read; nothing here can write. The ONE sanctioned credential use
       # in these workflows, pinned by tests/ci/ci-config.test.ts.
       - name: Log in to ghcr.io for Supabase images (D7b, read-only)
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -1633,7 +1633,7 @@ jobs:
 
       - name: Upload Playwright traces on failure
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # Per-shard so two shards never clobber each other's artifact.
           name: playwright-traces-shard-${{ matrix.shard }}
@@ -1646,7 +1646,7 @@ jobs:
       # to its page and case instead of a minified count in the run log.
       - name: Upload refused Sentry envelopes
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sentry-egress-shard-${{ matrix.shard }}
           path: /tmp/hone-e2e-sentry-egress/*.jsonl
@@ -1681,7 +1681,7 @@ jobs:
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-playwright-shard-${{ matrix.shard }}
           path: junit-results/
@@ -1975,7 +1975,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.1"
           cache: "npm"
@@ -1989,7 +1989,7 @@ jobs:
           echo "HONE_E2E_FAKE_STRIPE=1" >> "$GITHUB_ENV"
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@ab058987d8d6c725971f6cf9d0b5c98467e30bd1 # v1.7.1
+        uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           # Same pin and rationale as db-integration / browser-e2e (grants parity, v1 branch).
           version: 2.102.0
@@ -2010,7 +2010,7 @@ jobs:
       # packages: read; nothing here can write. The ONE sanctioned credential use
       # in these workflows, pinned by tests/ci/ci-config.test.ts.
       - name: Log in to ghcr.io for Supabase images (D7b, read-only)
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -2195,7 +2195,7 @@ jobs:
 
       - name: Upload Playwright traces on failure
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: payment-playwright-traces
           path: test-results/
@@ -2204,7 +2204,7 @@ jobs:
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-playwright-payment
           path: junit-results/
@@ -2250,7 +2250,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.1"
           cache: "npm"
@@ -2264,7 +2264,7 @@ jobs:
           echo "HONE_E2E_FAKE_STRIPE=1" >> "$GITHUB_ENV"
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@ab058987d8d6c725971f6cf9d0b5c98467e30bd1 # v1.7.1
+        uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           # Same pin and rationale as the other browser lanes (grants parity, v1 branch).
           version: 2.102.0
@@ -2283,7 +2283,7 @@ jobs:
       # packages: read; nothing here can write. The ONE sanctioned credential use
       # in these workflows, pinned by tests/ci/ci-config.test.ts.
       - name: Log in to ghcr.io for Supabase images (D7b, read-only)
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -2465,7 +2465,7 @@ jobs:
 
       - name: Upload Playwright traces on failure
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mobile-completion-playwright-traces
           path: test-results/
@@ -2474,7 +2474,7 @@ jobs:
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-playwright-mobile
           path: junit-results/
@@ -2521,7 +2521,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.1"
           cache: "npm"
@@ -2535,7 +2535,7 @@ jobs:
           echo "HONE_E2E_FAKE_GOOGLE=1" >> "$GITHUB_ENV"
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@ab058987d8d6c725971f6cf9d0b5c98467e30bd1 # v1.7.1
+        uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           version: 2.102.0
 
@@ -2553,7 +2553,7 @@ jobs:
       # packages: read; nothing here can write. The ONE sanctioned credential use
       # in these workflows, pinned by tests/ci/ci-config.test.ts.
       - name: Log in to ghcr.io for Supabase images (D7b, read-only)
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -2738,7 +2738,7 @@ jobs:
 
       - name: Upload Playwright traces on failure
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: google-playwright-traces
           path: test-results/
@@ -2747,7 +2747,7 @@ jobs:
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-playwright-google
           path: junit-results/
@@ -2805,13 +2805,13 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.1"
           cache: "npm"
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@ab058987d8d6c725971f6cf9d0b5c98467e30bd1 # v1.7.1
+        uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           # Same pin and rationale as the other browser lanes (grants parity, v1 branch).
           version: 2.102.0
@@ -2827,7 +2827,7 @@ jobs:
       # login as the other Supabase-starting jobs, pinned by
       # tests/ci/ci-config.test.ts.
       - name: Log in to ghcr.io for Supabase images (D7b, read-only)
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -3010,7 +3010,7 @@ jobs:
 
       - name: Upload Playwright traces on failure
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: storage-photos-playwright-traces
           path: test-results/
@@ -3019,7 +3019,7 @@ jobs:
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-playwright-storage-photos
           path: junit-results/
@@ -3071,13 +3071,13 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.22.1"
           cache: "npm"
 
       - name: Set up Supabase CLI
-        uses: supabase/setup-cli@ab058987d8d6c725971f6cf9d0b5c98467e30bd1 # v1.7.1
+        uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1.7.3
         with:
           # Same pin and rationale as db-integration (grants parity, v1 branch).
           version: 2.102.0
@@ -3093,7 +3093,7 @@ jobs:
       # D7b: the same sanctioned, read-only ghcr.io login as browser-e2e-shard,
       # held across the direct Supabase start only.
       - name: Log in to ghcr.io for Supabase images (D7b, read-only)
-        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -3258,7 +3258,7 @@ jobs:
 
       - name: Upload Playwright traces on failure
         if: failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-traces-webkit-hon-62
           path: |
@@ -3269,7 +3269,7 @@ jobs:
       # HON-73 step 1: keep the per-test names and durations. Report only: it changes no test, shard or condition.
       - name: Upload test timing report (JUnit)
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-playwright-webkit
           path: junit-results/
