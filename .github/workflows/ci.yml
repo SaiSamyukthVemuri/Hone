@@ -1103,6 +1103,14 @@ jobs:
         if: steps.sb_start.outcome == 'failure'
         run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector,storage-api
 
+      - name: Rehearse pinned migrations on the disposable PR database
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 3
+        env:
+          QUALIFY_HEAD: ${{ github.event.pull_request.head.sha }}
+          QUALIFY_RUNNER: ${{ runner.environment }}
+        run: python3 -I -B scripts/ci/rehearse-local.py
+
       - name: Install dependencies
         run: npm ci
 
