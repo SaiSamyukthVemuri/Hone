@@ -1,125 +1,175 @@
 "use client";
 
-import { SectionLabel } from "@/components/ui/section-label";
+import { useState } from "react";
+
+import { cx, CONTROL_MIN_TOUCH, FOCUS_RING } from "@/components/ui/control-base";
+import { StatusPill } from "@/components/ui/status-pill";
+import { BUDGET_STATUS_TEXT, type BudgetView } from "@/lib/practice-finance/budgets";
+import type { DrillQuery } from "@/lib/practice-finance/drill";
 import { money, monthLabel, percentFromBp } from "@/lib/practice-finance/format";
 import type { Overview } from "@/lib/practice-finance/overview";
-import { BOTTOM_LINE_LABEL } from "@/lib/practice-finance/profit-and-loss";
+import { monthEnd } from "@/lib/practice-finance/period";
+import type { Profitability } from "@/lib/practice-finance/profitability";
+import { spendingCents } from "@/lib/practice-finance/profit-and-loss";
 
+import { Notice } from "./bits";
+import { COLOR, Donut, Explain, Panel, Progress, SERIES, Sparkline, Trend, TrendChart } from "./charts";
 import { PeriodRefused } from "./period-refused";
 
-import { Change, Figure, Notice } from "./bits";
+type Ok = Extract<Overview, { ok: true }>;
 
-type Trend = Extract<Overview, { ok: true }>["trend"];
+const BUDGET_COLOR = { on_track: COLOR.green, near_limit: COLOR.yellow, over: COLOR.red } as const;
+const BUDGET_TONE = { on_track: "success", near_limit: "warning", over: "danger" } as const;
 
-function TrendChart({ trend, currency }: { trend: Trend; currency: string }) {
-  const max = Math.max(1, ...trend.flatMap((t) => [t.revenueCents ?? 0, t.expensesCents]));
-  const w = 640;
-  const h = 180;
-  const slot = w / Math.max(1, trend.length);
-  const bar = Math.max(4, slot / 3 - 2);
+function Tile({ label, value, bp, goodWhenUp, series, color, onOpen }: { label: string; value: string; bp: number | null; goodWhenUp: boolean; series: ReadonlyArray<number | null>; color: string; onOpen?: () => void }) {
   return (
-    <figure className="flex flex-col gap-2">
-      <svg viewBox={`0 0 ${w} ${h + 24}`} role="img" aria-label="Net revenue and spending by month" className="w-full">
-        {trend.map((t, i) => {
-          const x = i * slot + slot / 2;
-          const rh = (Math.max(0, t.revenueCents ?? 0) / max) * h;
-          const eh = (Math.max(0, t.expensesCents) / max) * h;
-          return (
-            <g key={t.month}>
-              <rect x={x - bar - 1} y={h - rh} width={bar} height={rh} rx="2" className="fill-fg">
-                <title>{t.revenueCents === null ? `${monthLabel(t.month)}: revenue unavailable` : `${monthLabel(t.month)} money in ${money(t.revenueCents, currency)}`}</title>
-              </rect>
-              <rect x={x + 1} y={h - eh} width={bar} height={eh} rx="2" className="fill-line-strong">
-                <title>{`${monthLabel(t.month)} spending ${money(t.expensesCents, currency)}`}</title>
-              </rect>
-              <text x={x} y={h + 16} textAnchor="middle" className="fill-fg-muted" fontSize="11">{monthLabel(t.month).slice(0, 3)}</text>
-            </g>
-          );
-        })}
-      </svg>
-      <figcaption className="flex gap-4 text-xs text-fg-muted">
-        <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-fg" /> Net revenue</span>
-        <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm bg-line-strong" /> Spending</span>
-      </figcaption>
-    </figure>
+    <button type="button" onClick={onOpen} disabled={!onOpen} className={cx("flex min-w-0 flex-col gap-2 rounded-xl border border-line bg-surface p-4 text-left", onOpen ? "hover:bg-surface-sunken" : "", FOCUS_RING)}>
+      <span className="flex items-center gap-2 text-xs text-fg-muted"><i className="inline-block h-2 w-2 rounded-full" style={{ background: color }} />{label}</span>
+      <strong className="text-2xl font-semibold tabular-nums tracking-tight">{value}</strong>
+      <span className="flex items-end justify-between gap-2"><Trend bp={bp} goodWhenUp={goodWhenUp} /><Sparkline values={series} color={color} label={`${label} over the last 12 months`} /></span>
+    </button>
   );
 }
 
-export function OverviewPanel({ overview, currency, taxLabel, multi, outstandingHref }: { overview: Overview; currency: string; taxLabel: string; multi: boolean; outstandingHref: string | null }) {
+export function OverviewPanel({
+  overview, currency, taxLabel, multi, outstandingHref, profitability, budgets, onDrill, onGoProfitability, onGoBudgets, period,
+}: {
+  overview: Overview;
+  currency: string;
+  taxLabel: string;
+  multi: boolean;
+  outstandingHref: string | null;
+  profitability: Profitability | null;
+  budgets: BudgetView;
+  onDrill: (q: DrillQuery, title: string, total: number) => void;
+  onGoProfitability: () => void;
+  onGoBudgets: () => void;
+  period: { start: string; end: string };
+}) {
+  const [view, setView] = useState<"inout" | "net" | "yoy">("inout");
+  const [allCats, setAllCats] = useState(false);
   if (!overview.ok) return <PeriodRefused reason={overview.reason} months={overview.months} />;
-  const c = overview.current;
-  const taxInclusive = c.bottomLineKind === "cash_surplus_tax_inclusive";
-  const spend = c.operatingTotalCents + c.processingFeesCents;
+  const o: Ok = overview;
+  const c = o.current;
+  const m = (x: number) => money(x, currency);
+  const inclusive = c.bottomLineKind === "cash_surplus_tax_inclusive";
+  const bottomLabel = inclusive ? "Cash surplus" : "Est. operating profit";
+  const spend = spendingCents(c);
+  const top = o.spending.slice(0, 5);
+  const rest = o.spending.slice(5);
+  const parts = [...top.map((x, i) => ({ ...x, color: SERIES[i % SERIES.length]! })), ...(rest.length ? [{ key: "__rest", label: "Remaining categories", cents: rest.reduce((a, x) => a + x.cents, 0), color: COLOR.grey }] : [])];
+  const trendData = o.trend.map((t) => ({
+    month: t.month, label: monthLabel(t.month),
+    a: view === "net" ? t.bottomLineCents : t.revenueCents,
+    b: view === "inout" ? (t.revenueCents === null ? null : t.expensesCents) : view === "yoy" ? t.lastYearRevenueCents : null,
+  }));
+  const series = view === "inout" ? [{ name: "Money in", color: COLOR.green }, { name: "Spending", color: COLOR.yellow }] : view === "net" ? [{ name: bottomLabel, color: COLOR.blue, negativeColor: COLOR.red }] : [{ name: "This year", color: COLOR.green }, { name: "Last year", color: COLOR.purple }];
+  const p = profitability;
+  const cat = (key: string) => o.spending.find((x) => x.key === key);
+
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Figure label={taxInclusive ? "Money in, after refunds (tax included)" : `Money in, after refunds and ${taxLabel}`} value={money(c.netRevenueCents, currency)} note={<Change bp={overview.revenueChangeBp} />} />
-        <Figure label="Spending" value={money(spend, currency)} note={<Change bp={overview.expensesChangeBp} goodWhenUp={false} />} />
-        <Figure label={taxInclusive ? "Cash surplus (tax included)" : BOTTOM_LINE_LABEL[c.bottomLineKind]} value={money(c.bottomLineCents, currency)} tone={c.bottomLineCents < 0 ? "bad" : "default"} note={c.marginBp === null ? "No revenue yet" : `${percentFromBp(c.marginBp)} of money in`} />
+        <Tile label="Money in" value={m(c.netRevenueCents)} bp={o.revenueChangeBp} goodWhenUp series={o.trend.map((t) => t.revenueCents)} color={COLOR.green} onOpen={() => onDrill({ kind: "income", ...period }, "Money in", c.netRevenueCents)} />
+        <Tile label="Spending" value={m(spend)} bp={o.expensesChangeBp} goodWhenUp={false} series={o.trend.map((t) => (t.revenueCents === null ? null : t.expensesCents))} color={COLOR.yellow} onOpen={() => onDrill({ kind: "spending", ...period }, "Spending", spend)} />
+        <Tile label={bottomLabel} value={m(c.bottomLineCents)} bp={o.bottomLineChangeBp} goodWhenUp series={o.trend.map((t) => t.bottomLineCents)} color={c.bottomLineCents < 0 ? COLOR.red : COLOR.blue} />
       </div>
-      {taxInclusive ? (
-        <Notice>Hone hasn&apos;t recorded {taxLabel} on every payment in this period, so money in still includes any {taxLabel} you collected. That makes the last figure a cash surplus, not a profit.</Notice>
-      ) : null}
-      {overview.unresolvedPayments > 0 ? (
-        <Notice tone="warning">{overview.unresolvedPayments} payment{overview.unresolvedPayments === 1 ? " is" : "s are"} still settling, so {overview.unresolvedPayments === 1 ? "it isn't" : "they aren't"} counted yet.</Notice>
+      <p className="text-xs text-fg-muted">Changes compare with the period just before. Mini charts show the last 12 months. Equipment purchases and refundable deposits are kept out of spending.</p>
+      {inclusive ? <Notice tone="warning">Hone hasn&apos;t recorded {taxLabel} on every payment in this period, so money in and the cash surplus include any {taxLabel} collected. Nothing is estimated.</Notice> : null}
+      {o.unresolvedPayments > 0 ? <Notice tone="warning">{o.unresolvedPayments} payment{o.unresolvedPayments === 1 ? " is" : "s are"} still settling and not counted yet.</Notice> : null}
+
+      {p ? (
+        <div className="grid grid-cols-2 items-center gap-3 rounded-xl border border-line bg-surface-sunken p-4 sm:grid-cols-4">
+          <div><span className="block text-xs text-fg-muted">Revenue per treatment hour</span><b className="text-lg tabular-nums">{p.revenuePerTreatmentHour.value === null ? "Not available" : m(p.revenuePerTreatmentHour.value)}</b></div>
+          <div><span className="block text-xs text-fg-muted">{inclusive ? "Cash surplus" : "Profit"} per billable hour</span><b className="text-lg tabular-nums">{p.profitPerBillableHour.value === null ? "Not available" : m(p.profitPerBillableHour.value)}</b></div>
+          <div><span className="block text-xs text-fg-muted">Consumables bought per visit</span><b className="text-lg tabular-nums">{p.consumablesPerAppointment.value === null ? "Not available" : m(p.consumablesPerAppointment.value)}</b></div>
+          <button type="button" onClick={onGoProfitability} className={cx("justify-self-start rounded-md px-3 text-sm font-medium underline underline-offset-4 sm:justify-self-end", CONTROL_MIN_TOUCH, FOCUS_RING)}>See profitability</button>
+        </div>
       ) : null}
 
-      <section className="flex flex-col gap-3">
-        <SectionLabel as="h2">Last 12 months</SectionLabel>
-        <TrendChart trend={overview.trend} currency={currency} />
-      </section>
-
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <section className="flex flex-col gap-2">
-          <SectionLabel as="h2">Visits</SectionLabel>
-          <dl className="flex flex-col">
-            {[
-              ["Paid visits", overview.visits.toLocaleString()],
-              ["Average per visit", overview.averageVisitCents === null ? "Not enough data" : money(overview.averageVisitCents, currency)],
-              ["Per treatment hour", overview.revenuePerTreatmentHourCents === null ? "Not enough data" : money(overview.revenuePerTreatmentHourCents, currency)],
-              ["Refunds", money(c.refundsCents, currency)],
-            ].map(([k, v]) => (
-              <div key={k} className="flex items-baseline justify-between border-t border-line py-2 first:border-t-0">
-                <dt className="text-sm">{k}</dt>
-                <dd className="text-sm font-medium tabular-nums">{v}</dd>
-              </div>
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.4fr_1fr]">
+        <Panel title="Last 12 months" aside={
+          <span className="flex gap-1" role="group" aria-label="Chart view">
+            {([["inout", "In and out"], ["net", "Result"], ["yoy", "Year over year"]] as const).map(([k, l]) => (
+              <button key={k} type="button" aria-pressed={view === k} onClick={() => setView(k)} className={cx("rounded-md border px-2 py-1 text-xs", FOCUS_RING, view === k ? "border-accent bg-accent text-on-accent" : "border-line-strong text-fg")}>{l}</button>
             ))}
+          </span>
+        }>
+          <TrendChart data={trendData} series={series} format={m} onPick={(month) => onDrill({ kind: "income", start: `${month}-01`, end: monthEnd(month) }, `Money in, ${monthLabel(month)}`, o.trend.find((t) => t.month === month)?.revenueCents ?? 0)} />
+          {view === "yoy" ? <p className="flex items-center gap-2 text-xs text-fg-muted">This period against the same period last year: {o.revenueYoyBp === null ? "no figure to compare" : <Trend bp={o.revenueYoyBp} />}</p> : null}
+        </Panel>
+        <Panel title="Spending by category" aside={m(spend)}>
+          <Donut
+            parts={allCats ? o.spending.map((x, i) => ({ ...x, color: SERIES[i % SERIES.length]! })) : parts}
+            total={spend} format={m} centerLabel="Total"
+            onPick={(key) => (key === "__rest" ? setAllCats(true) : onDrill({ kind: "spending", ...period, categoryKey: key }, cat(key)?.label ?? "Spending", cat(key)?.cents ?? 0))}
+          />
+          {rest.length ? <button type="button" onClick={() => setAllCats(!allCats)} className={cx("self-start text-xs underline underline-offset-4", FOCUS_RING)}>{allCats ? "Show fewer" : `See all ${o.spending.length} categories`}</button> : null}
+        </Panel>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Panel title="Money in by category">
+          <ul className="flex flex-col gap-2">
+            {o.income.map((x, i) => (
+              <li key={x.key}>
+                <button type="button" onClick={() => onDrill({ kind: "income", ...period, source: x.key === "hone_statements" ? "hone" : "external" }, x.label, x.cents)} className={cx("flex w-full flex-col gap-1 rounded-md text-left hover:bg-surface-sunken", FOCUS_RING)}>
+                  <span className="flex justify-between text-sm"><span>{x.label}</span><b className="tabular-nums">{m(x.cents)}</b></span>
+                  <Progress shareBp={c.netRevenueCents > 0 ? (x.cents * 10_000) / c.netRevenueCents : 0} color={[COLOR.green, COLOR.blue, COLOR.purple][i % 3]!} label={`${x.label} share of money in`} />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <dl className="grid grid-cols-2 gap-2 border-t border-line pt-3 text-sm">
+            <dt className="text-fg-muted">Refunds</dt><dd className="text-right font-semibold tabular-nums">{m(c.refundsCents)}</dd>
+            <dt className="text-fg-muted">Processing fees</dt><dd className="text-right font-semibold tabular-nums">{m(c.processingFeesCents)}</dd>
           </dl>
-        </section>
-        <section className="flex flex-col gap-2">
-          <SectionLabel as="h2">Where the money went</SectionLabel>
-          {overview.topCategories.length === 0 ? (
-            <p className="text-sm text-fg-muted">No expenses in this period yet.</p>
-          ) : (
-            <ul className="flex flex-col">
-              {overview.topCategories.map((t) => (
-                <li key={t.label} className="flex items-baseline justify-between border-t border-line py-2 first:border-t-0">
-                  <span className="text-sm">{t.label}</span>
-                  <span className="text-sm font-medium tabular-nums">{money(t.cents, currency)}</span>
+        </Panel>
+
+        <Panel title="Budgets and target" aside={<button type="button" onClick={onGoBudgets} className={cx("underline underline-offset-4", FOCUS_RING)}>Edit</button>}>
+          {!budgets.ok ? <p className="text-sm text-fg-muted">Choose whole months to compare with monthly budgets.</p> : budgets.rows.length === 0 && !budgets.target ? <p className="text-sm text-fg-muted">No budgets yet. Set monthly limits for the categories you want to watch.</p> : (
+            <ul className="flex flex-col gap-3">
+              {budgets.target ? (
+                <li className="flex flex-col gap-1">
+                  <span className="flex items-baseline justify-between gap-2 text-sm"><b className="font-medium">Revenue target</b><StatusPill tone={budgets.target.met ? "success" : "info"}>{budgets.target.met ? "Reached" : `${percentFromBp(budgets.target.shareBp)} of target`}</StatusPill></span>
+                  <Progress shareBp={budgets.target.shareBp} color={budgets.target.met ? COLOR.green : COLOR.blue} label="Revenue target progress" />
+                  <span className="text-xs text-fg-muted">{m(budgets.target.actualCents)} of {m(budgets.target.targetCents)}</span>
+                </li>
+              ) : null}
+              {budgets.rows.map((b) => (
+                <li key={b.categoryKey} className="flex flex-col gap-1">
+                  <span className="flex items-baseline justify-between gap-2 text-sm"><b className="font-medium">{b.label}</b><StatusPill tone={BUDGET_TONE[b.status]}>{BUDGET_STATUS_TEXT[b.status]}</StatusPill></span>
+                  <Progress shareBp={b.shareBp} color={BUDGET_COLOR[b.status]} label={`${b.label} budget used`} />
+                  <span className="flex justify-between text-xs text-fg-muted"><span>{m(b.spentCents)} of {m(b.limitCents)}</span><span>{m(Math.abs(b.limitCents - b.spentCents))} {b.spentCents > b.limitCents ? "over" : "left"}</span></span>
                 </li>
               ))}
             </ul>
           )}
-        </section>
+        </Panel>
       </div>
 
-      {multi && overview.byPractitioner.length > 0 ? (
-        <section className="flex flex-col gap-2">
-          <SectionLabel as="h2">Money in by practitioner</SectionLabel>
-          <ul className="flex flex-col">
-            {overview.byPractitioner.map((p) => (
-              <li key={p.name} className="flex items-baseline justify-between border-t border-line py-2 first:border-t-0">
-                <span className="text-sm">{p.name}</span>
-                <span className="text-sm font-medium tabular-nums">{money(p.cents, currency)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      {outstandingHref ? (
-        <a href={outstandingHref} className="text-sm font-medium text-fg underline underline-offset-4">See what clients still owe</a>
-      ) : null}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <Panel title="Studio activity" aside="Selected period">
+          <dl className="grid grid-cols-2 gap-3 text-sm">
+            <div><dt className="text-xs text-fg-muted">Paid visits</dt><dd className="text-lg font-semibold tabular-nums">{o.visits}</dd></div>
+            <div><dt className="text-xs text-fg-muted">Average visit</dt><dd className="text-lg font-semibold tabular-nums">{o.averageVisitCents === null ? "Not available" : m(o.averageVisitCents)}</dd></div>
+            <div><dt className="text-xs text-fg-muted">Equipment bought</dt><dd className="text-lg font-semibold tabular-nums">{m(c.equipmentCents)}</dd></div>
+            <div><dt className="text-xs text-fg-muted">{inclusive ? "Surplus share" : "Operating margin"}</dt><dd className="text-lg font-semibold tabular-nums">{c.marginBp === null ? "Not available" : percentFromBp(c.marginBp)}</dd></div>
+            {c.depositsCents ? <div className="col-span-2"><dt className="text-xs text-fg-muted">Refundable deposits paid (not an expense)</dt><dd className="font-semibold tabular-nums">{m(c.depositsCents)}</dd></div> : null}
+          </dl>
+          {multi && o.byPractitioner.length > 1 ? (
+            <ul className="flex flex-col gap-1 border-t border-line pt-3 text-sm">
+              {o.byPractitioner.map((x) => <li key={x.name}><button type="button" onClick={() => onDrill({ kind: "income", ...period, practitioner: x.name, source: "hone" }, x.name, x.cents)} className={cx("flex w-full justify-between rounded-md hover:bg-surface-sunken", FOCUS_RING)}><span>{x.name}</span><b className="tabular-nums">{m(x.cents)}</b></button></li>)}
+            </ul>
+          ) : null}
+        </Panel>
+        <Panel title="Outstanding payments">
+          {outstandingHref ? <a href={outstandingHref} className="text-sm underline underline-offset-4">See balances still owed</a> : (
+            <p className="text-sm text-fg-muted">Balances still owed will show here once Hone&apos;s Outstanding list is available. Until then, unpaid visits are not counted as money in.</p>
+          )}
+          <Explain summary="Why aren't unpaid balances counted?">Books uses money received, the same as Statements. Money owed is listed separately so it is never counted twice.</Explain>
+        </Panel>
+      </div>
     </div>
   );
 }

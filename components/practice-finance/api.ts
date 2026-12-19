@@ -1,10 +1,14 @@
+import type { BudgetPlan } from "@/lib/practice-finance/budgets";
+import type { CategorySet } from "@/lib/practice-finance/categories";
+import type { ImportBatch } from "@/lib/practice-finance/data";
 import type { ExpenseFormInput, PracticeExpense } from "@/lib/practice-finance/expense";
-import type { ReceiptFields } from "@/lib/vendor/freshbos/receipt-normalize";
+import type { ExternalIncome, ExternalIncomeInput } from "@/lib/practice-finance/income";
 import type { RecurringExpense } from "@/lib/practice-finance/recurring";
+import type { ReceiptFields } from "@/lib/vendor/freshbos/receipt-normalize";
 
 export type SaveExpenseResult =
   | { ok: true; expense: PracticeExpense }
-  | { ok: false; errors?: Partial<Record<keyof ExpenseFormInput, string>>; message?: string };
+  | { ok: false; errors?: Partial<Record<keyof ExpenseFormInput, string>>; lineErrors?: string[]; message?: string };
 
 export type UploadReceiptResult =
   | { ok: true; receiptId: string; sha256: string; read: { status: "read"; fields: ReceiptFields } | { status: "off" } | { status: "failed" }; previewUrl: string | null }
@@ -12,11 +16,23 @@ export type UploadReceiptResult =
 
 export type SaveRecurringInput = { frequency: string; firstDate: string; endDate: string | null; form: ExpenseFormInput };
 
+export type ImportInput = { clientRequestId: string; source: string; expenses: ExpenseFormInput[]; income: ExternalIncomeInput[] };
+
+export type Done = { ok: true } | { ok: false; message: string };
+
 export interface PracticeFinanceApi {
   saveExpense(input: { id?: string; clientRequestId: string; form: ExpenseFormInput }): Promise<SaveExpenseResult>;
   voidExpense(id: string): Promise<{ ok: boolean }>;
   uploadReceipt(file: File): Promise<UploadReceiptResult>;
+  discardReceipt(id: string): Promise<Done>;
   saveRecurring(input: SaveRecurringInput): Promise<{ ok: true; recurring: RecurringExpense; created: PracticeExpense[] } | { ok: false; message: string }>;
   exportForAccountant(range: { from: string; to: string }): Promise<{ ok: boolean; message?: string }>;
   importExpenses(forms: ExpenseFormInput[]): Promise<{ ok: true; created: PracticeExpense[] } | { ok: false; message: string }>;
+  bulkCategorize(ids: string[], categoryKey: string): Promise<{ ok: true; updated: PracticeExpense[] } | { ok: false; message: string }>;
+  saveCategories(set: CategorySet): Promise<{ ok: true; set: CategorySet } | { ok: false; message: string }>;
+  saveBudgets(plan: BudgetPlan): Promise<Done>;
+  saveIncome(input: { clientRequestId: string; form: ExternalIncomeInput }): Promise<{ ok: true; income: ExternalIncome } | { ok: false; errors?: Partial<Record<keyof ExternalIncomeInput, string>>; message?: string }>;
+  voidIncome(id: string): Promise<Done>;
+  importBatch(input: ImportInput): Promise<{ ok: true; batch: ImportBatch; expenses: PracticeExpense[]; income: ExternalIncome[] } | { ok: false; message: string }>;
+  reverseBatch(batchId: string): Promise<Done>;
 }

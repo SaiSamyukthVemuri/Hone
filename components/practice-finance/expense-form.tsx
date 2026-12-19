@@ -4,9 +4,9 @@ import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { fieldControlClass, FieldLabel } from "@/components/ui/field";
-import { DEFAULT_EXPENSE_CATEGORIES, PAYMENT_METHODS } from "@/lib/practice-finance/categories";
+import { createCategory, KIND_LABEL, PAYMENT_METHODS, pickableCategories, type CategorySet, type ExpenseKind } from "@/lib/practice-finance/categories";
 import { findExpenseDuplicates, type ExpenseDuplicateHit } from "@/lib/practice-finance/duplicates";
-import { validateExpense, type ExpenseFormInput, type PracticeExpense } from "@/lib/practice-finance/expense";
+import { validateExpense, type ExpenseFormInput, type LineInput, type PracticeExpense } from "@/lib/practice-finance/expense";
 import { money, shortDate } from "@/lib/practice-finance/format";
 import { reviewFromReceipt } from "@/lib/practice-finance/receipt-capture";
 import { RECURRING_FREQUENCIES } from "@/lib/practice-finance/recurring";
@@ -16,13 +16,62 @@ import { Notice } from "./bits";
 import { CameraCaptureButton } from "./vendor/camera-capture";
 import { DecimalInput } from "./vendor/decimal-input";
 
-export function blankForm(todayLocal: string): ExpenseFormInput {
-  return { incurredOn: todayLocal, vendor: "", categoryKey: "disposables", total: "", tax: "", taxRecoverable: true, businessUsePercent: "100", paymentMethod: "card", notes: "", receiptId: null, receiptSha256: null };
+export function blankForm(todayLocal: string, categoryKey = "supplies"): ExpenseFormInput {
+  return { incurredOn: todayLocal, vendor: "", categoryKey, total: "", tax: "", taxRecoverable: true, businessUsePercent: "100", paymentMethod: "card", notes: "", description: "", lines: [], receiptId: null, receiptSha256: null };
+}
+
+const d2 = (c: number) => `${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")}`;
+
+export function CategoryPicker({ value, onChange, categories, onCategories, api, error, label = "Category" }: { value: string; onChange: (key: string) => void; categories: CategorySet; onCategories: (s: CategorySet) => void; api: PracticeFinanceApi; error?: string; label?: string }) {
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [kind, setKind] = useState<ExpenseKind>("operating");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const live = pickableCategories(categories);
+  async function create() {
+    const c = createCategory(categories, name, kind);
+    if (!c.ok) { setProblem(c.message); return; }
+    setBusy(true);
+    const r = await api.saveCategories(c.set);
+    setBusy(false);
+    if (!r.ok) { setProblem(r.message); return; }
+    onCategories(r.set);
+    onChange(c.key!);
+    setAdding(false); setName(""); setProblem(null);
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <FieldLabel label={label} required>
+        <select value={value} onChange={(e) => (e.target.value === "__new" ? setAdding(true) : onChange(e.target.value))} className={fieldControlClass()} aria-invalid={!!error}>
+          {live.map((c) => <option key={c.key} value={c.key}>{c.label}{c.kind !== "operating" ? ` (${KIND_LABEL[c.kind].toLowerCase()})` : ""}</option>)}
+          <option value="__new">+ New category</option>
+        </select>
+      </FieldLabel>
+      {value === "rent" ? <span className="text-xs text-fg-muted">For a deposit you get back, choose Refundable deposits so it isn&apos;t counted as an expense.</span> : null}
+      {value === "supplies" ? <span className="text-xs text-fg-muted">For a machine or treatment bed, choose an equipment category so it stays out of operating costs.</span> : null}
+      {adding ? (
+        <div className="flex flex-col gap-2 rounded-lg border border-line p-3">
+          <input aria-label="New category name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void create(); } }} placeholder="Category name" className={fieldControlClass()} />
+          <select aria-label="Reports as" value={kind} onChange={(e) => setKind(e.target.value as ExpenseKind)} className={fieldControlClass()}>
+            {(["operating", "equipment", "deposit"] as const).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+          </select>
+          {problem ? <span role="alert" className="text-xs text-danger-fg">{problem}</span> : null}
+          <div className="flex gap-2"><Button size="sm" variant="primary" pending={busy} onClick={() => void create()}>Add and choose</Button><Button size="sm" onClick={() => setAdding(false)}>Cancel</Button></div>
+        </div>
+      ) : null}
+      {error ? <span role="alert" className="text-xs text-danger-fg">{error}</span> : null}
+    </div>
+  );
 }
 
 export function formFromExpense(e: PracticeExpense): ExpenseFormInput {
-  const d = (c: number) => `${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")}`;
-  return { incurredOn: e.incurredOn, vendor: e.vendor ?? "", categoryKey: e.categoryKey, total: d(e.totalCents), tax: e.taxCents ? d(e.taxCents) : "", taxRecoverable: e.taxRecoverable, businessUsePercent: String(e.businessUsePercent), paymentMethod: e.paymentMethod, notes: e.notes ?? "", receiptId: e.receiptId, receiptSha256: e.receiptSha256 };
+  return {
+    incurredOn: e.incurredOn, vendor: e.vendor ?? "", categoryKey: e.categoryKey, total: d2(e.totalCents), tax: e.taxCents ? d2(e.taxCents) : "", taxRecoverable: e.taxRecoverable,
+    businessUsePercent: String(e.businessUsePercent), paymentMethod: e.paymentMethod, notes: e.notes ?? "", description: e.description ?? "",
+    lines: (e.lines ?? []).map((l) => ({ categoryKey: l.categoryKey, amount: d2(l.amountCents), tax: l.taxCents ? d2(l.taxCents) : "" })),
+    receiptReference: e.receiptReference, receiptId: e.receiptId, receiptSha256: e.receiptSha256,
+  };
 }
 
 const READ_MARK = "ring-2 ring-warning-fg/40";
@@ -38,6 +87,10 @@ export function ExpenseForm({
   onSaved,
   onCancel,
   onOpenExisting,
+  categories,
+  onCategories,
+  startWithReceipt,
+  initialReceipt,
 }: {
   api: PracticeFinanceApi;
   currency: string;
@@ -49,8 +102,13 @@ export function ExpenseForm({
   onSaved: (e: PracticeExpense[]) => void;
   onCancel: () => void;
   onOpenExisting: (e: PracticeExpense) => void;
+  categories: CategorySet;
+  onCategories: (s: CategorySet) => void;
+  startWithReceipt?: boolean;
+  initialReceipt?: { id: string; label: string } | null;
 }) {
-  const [form, setForm] = useState<ExpenseFormInput>(editing ? formFromExpense(editing) : blankForm(todayLocal));
+  const [form, setForm] = useState<ExpenseFormInput>(editing ? formFromExpense(editing) : { ...blankForm(todayLocal), ...(initialReceipt ? { receiptId: initialReceipt.id } : {}) });
+  const [lineErrors, setLineErrors] = useState<readonly string[]>([]);
   const [errors, setErrors] = useState<Partial<Record<keyof ExpenseFormInput, string>>>({});
   const [readFields, setReadFields] = useState<ReadonlyArray<keyof ExpenseFormInput>>([]);
   const [warnings, setWarnings] = useState<readonly string[]>([]);
@@ -86,9 +144,9 @@ export function ExpenseForm({
   }
 
   async function save(skipDuplicateCheck: boolean) {
-    const v = validateExpense(form, currency, todayLocal);
-    if (!v.ok) { setErrors(v.errors); return; }
-    setErrors({});
+    const v = validateExpense(form, currency, todayLocal, categories);
+    if (!v.ok) { setErrors(v.errors); setLineErrors(v.lineErrors ?? []); return; }
+    setErrors({}); setLineErrors([]);
     if (!skipDuplicateCheck) {
       const hits = findExpenseDuplicates({ ...v.draft, ...(editing ? { id: editing.id } : {}) }, existing, { money: (n, c) => money(Math.round(n * 100), c), date: shortDate });
       if (hits.length > 0) { setDupes(hits); return; }
@@ -104,10 +162,11 @@ export function ExpenseForm({
     }
     const r = await api.saveExpense({ ...(editing ? { id: editing.id } : {}), clientRequestId: requestId.current, form });
     setBusy(false);
-    if (!r.ok) { if (r.errors) setErrors(r.errors); if (r.message) setWarnings([r.message]); return; }
+    if (!r.ok) { if (r.errors) setErrors(r.errors); if (r.lineErrors) setLineErrors(r.lineErrors); if (r.message) setWarnings([r.message]); return; }
     onSaved([r.expense]);
   }
 
+  const setLine = (i: number, l: LineInput) => setForm((f) => ({ ...f, lines: (f.lines ?? []).map((x, j) => (j === i ? l : x)) }));
   const mark = (k: keyof ExpenseFormInput) => (readFields.includes(k) ? READ_MARK : "");
   const err = (k: keyof ExpenseFormInput) => (errors[k] ? <span role="alert" className="text-xs text-danger-fg">{errors[k]}</span> : null);
 
@@ -117,8 +176,14 @@ export function ExpenseForm({
       onSubmit={(e) => { e.preventDefault(); void save(false); }}
       aria-label={editing ? "Edit expense" : "Add expense"}
     >
-      <div className="flex flex-col gap-2 rounded-lg border border-dashed border-line-strong p-4">
-        <span className="text-sm font-medium">Receipt</span>
+      <div
+        className="flex flex-col gap-2 rounded-lg border border-dashed border-line-strong p-4"
+        onDragOver={(e) => { e.preventDefault(); }}
+        onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) void onReceipt(f); }}
+      >
+        <span className="flex items-center justify-between gap-2 text-sm font-medium">Receipt{!form.receiptId ? <span className="text-xs font-normal text-warning-fg">No receipt yet</span> : null}</span>
+        {initialReceipt && form.receiptId === initialReceipt.id && !receiptPreview ? <p className="text-xs text-fg-muted">Using {initialReceipt.label} from your receipt inbox.</p> : null}
+        {startWithReceipt && !form.receiptId ? <p className="text-xs text-fg-muted">Take a photo or drop the receipt file here first. You can fill in the details now or save it to the inbox for later.</p> : null}
         {/* eslint-disable-next-line @next/next/no-img-element -- local object URL preview of the owner's own upload */}
         {receiptPreview ? <img src={receiptPreview} alt="The receipt you added" className="max-h-56 w-fit rounded-md border border-line object-contain" /> : null}
         <div className="flex flex-wrap gap-2">
@@ -140,12 +205,14 @@ export function ExpenseForm({
         <FieldLabel label="Paid to">
           <input value={form.vendor} onChange={(e) => set("vendor", e.target.value)} placeholder="For example, Dectro" className={fieldControlClass({ className: mark("vendor") })} />
         </FieldLabel>
-        <FieldLabel label="Category" required>
-          <select value={form.categoryKey} onChange={(e) => set("categoryKey", e.target.value)} className={fieldControlClass()} aria-invalid={!!errors.categoryKey}>
-            {DEFAULT_EXPENSE_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}{c.kind === "equipment" ? " (equipment)" : ""}</option>)}
-          </select>
-          {err("categoryKey")}
+        <FieldLabel label="What it was for" className="sm:col-span-2">
+          <input value={form.description ?? ""} maxLength={300} onChange={(e) => set("description", e.target.value)} placeholder="For example, F2 probes, box of 50" className={fieldControlClass()} />
         </FieldLabel>
+        {(form.lines ?? []).length >= 2 ? (
+          <div className="flex flex-col gap-1.5 text-sm"><span className="font-medium">Category</span><span className="text-fg-muted">Split across {(form.lines ?? []).length} categories below.</span></div>
+        ) : (
+          <CategoryPicker value={form.categoryKey} onChange={(k) => set("categoryKey", k)} categories={categories} onCategories={onCategories} api={api} error={errors.categoryKey} />
+        )}
         <FieldLabel label="How you paid">
           <select value={form.paymentMethod} onChange={(e) => set("paymentMethod", e.target.value)} className={fieldControlClass()}>
             {PAYMENT_METHODS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
@@ -161,6 +228,29 @@ export function ExpenseForm({
         </FieldLabel>
       </div>
 
+      <details className="rounded-lg border border-line px-4 py-3" open={(form.lines ?? []).length >= 2}>
+        <summary className="cursor-pointer text-sm font-medium">Split this receipt across categories</summary>
+        <div className="mt-3 flex flex-col gap-2">
+          <p className="text-xs text-fg-muted">Use this when one receipt covers different things, like probes and a new lamp. The parts must add up to the total.</p>
+          {(form.lines ?? []).map((l, i) => (
+            <div key={i} className="grid grid-cols-1 gap-2 rounded-md border border-line p-2 sm:grid-cols-[1.4fr_1fr_1fr_auto]">
+              <select aria-label={`Part ${i + 1} category`} value={l.categoryKey} onChange={(e) => setLine(i, { ...l, categoryKey: e.target.value })} className={fieldControlClass()}>
+                {pickableCategories(categories).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+              </select>
+              <DecimalInput aria-label={`Part ${i + 1} amount`} value={l.amount} onValueChange={(_n, text) => setLine(i, { ...l, amount: text })} placeholder="Amount" className={fieldControlClass()} />
+              <DecimalInput aria-label={`Part ${i + 1} ${taxLabel}`} value={l.tax} onValueChange={(_n, text) => setLine(i, { ...l, tax: text })} placeholder={taxLabel} className={fieldControlClass()} />
+              <Button size="sm" variant="quiet" aria-label={`Remove part ${i + 1}`} onClick={() => setForm((f) => ({ ...f, lines: (f.lines ?? []).filter((_, j) => j !== i) }))}>Remove</Button>
+              {lineErrors[i] ? <span role="alert" className="text-xs text-danger-fg sm:col-span-4">{lineErrors[i]}</span> : null}
+            </div>
+          ))}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => setForm((f) => ({ ...f, lines: (f.lines ?? []).length === 0 ? [{ categoryKey: f.categoryKey, amount: f.total, tax: f.tax }, { categoryKey: f.categoryKey, amount: "", tax: "" }] : [...(f.lines ?? []), { categoryKey: f.categoryKey, amount: "", tax: "" }] }))}>Add a part</Button>
+            {(form.lines ?? []).length > 0 ? <Button size="sm" variant="quiet" onClick={() => setForm((f) => ({ ...f, lines: [] }))}>Don&apos;t split</Button> : null}
+          </div>
+          {err("lines")}
+        </div>
+      </details>
+
       <details className="rounded-lg border border-line px-4 py-3">
         <summary className="cursor-pointer text-sm font-medium">More options</summary>
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -175,7 +265,7 @@ export function ExpenseForm({
           <FieldLabel label="Notes" className="sm:col-span-2">
             <textarea value={form.notes} onChange={(e) => set("notes", e.target.value)} rows={2} className={fieldControlClass()} />
           </FieldLabel>
-          {!editing ? (
+          {!editing && (form.lines ?? []).length < 2 ? (
             <div className="flex flex-col gap-2 sm:col-span-2">
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={repeat.on} onChange={(e) => setRepeat({ ...repeat, on: e.target.checked })} className="h-5 w-5" />

@@ -1,0 +1,67 @@
+"use client";
+
+import { useRef, useState } from "react";
+
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Button } from "@/components/ui/button";
+import { fieldControlClass, FieldLabel } from "@/components/ui/field";
+import { INCOME_CATEGORIES } from "@/lib/practice-finance/categories";
+import { money, shortDate } from "@/lib/practice-finance/format";
+import type { ExternalIncome, ExternalIncomeInput } from "@/lib/practice-finance/income";
+
+import type { PracticeFinanceApi } from "./api";
+import { Notice } from "./bits";
+
+export function IncomePanel({ api, income, currency, taxLabel, todayLocal, honeRevenueFrom, onChange }: {
+  api: PracticeFinanceApi; income: readonly ExternalIncome[]; currency: string; taxLabel: string; todayLocal: string; honeRevenueFrom: string | null;
+  onChange: (next: { upsert?: ExternalIncome; voided?: string }) => void;
+}) {
+  const blank: ExternalIncomeInput = { receivedOn: todayLocal, categoryKey: "retail", amount: "", tax: "", description: "" };
+  const [form, setForm] = useState(blank);
+  const [errors, setErrors] = useState<Partial<Record<keyof ExternalIncomeInput, string>>>({});
+  const [msg, setMsg] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<ExternalIncome | null>(null);
+  const req = useRef(crypto.randomUUID());
+  const live = income.filter((i) => i.voidedAt === null).slice().sort((a, b) => b.receivedOn.localeCompare(a.receivedOn));
+  return (
+    <div className="flex max-w-[760px] flex-col gap-4">
+      <p className="text-sm text-fg-muted">Record money that didn&apos;t go through Hone, such as retail sales or treatments from before you used Hone.{honeRevenueFrom ? ` Treatment payments from ${shortDate(honeRevenueFrom)} on are already in Hone Statements, so they can't be added here.` : ""}</p>
+      <form className="grid grid-cols-1 gap-3 rounded-lg border border-line p-4 sm:grid-cols-2" onSubmit={async (e) => {
+        e.preventDefault();
+        const r = await api.saveIncome({ clientRequestId: req.current, form });
+        if (!r.ok) { setErrors(r.errors ?? {}); setMsg(r.message ?? null); return; }
+        req.current = crypto.randomUUID();
+        setErrors({}); setForm(blank); setMsg("Income saved."); onChange({ upsert: r.income });
+      }}>
+        <FieldLabel label="Date received" required><input type="date" max={todayLocal} value={form.receivedOn} onChange={(e) => setForm({ ...form, receivedOn: e.target.value })} className={fieldControlClass()} />{errors.receivedOn ? <span role="alert" className="text-xs text-danger-fg">{errors.receivedOn}</span> : null}</FieldLabel>
+        <FieldLabel label="Income category" required>
+          <select value={form.categoryKey} onChange={(e) => setForm({ ...form, categoryKey: e.target.value })} className={fieldControlClass()}>{INCOME_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select>
+          {errors.categoryKey ? <span role="alert" className="text-xs text-danger-fg">{errors.categoryKey}</span> : null}
+        </FieldLabel>
+        <FieldLabel label={`Amount received (${currency})`} required><input inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className={fieldControlClass()} />{errors.amount ? <span role="alert" className="text-xs text-danger-fg">{errors.amount}</span> : null}</FieldLabel>
+        <FieldLabel label={`${taxLabel} included`} hint="Leave blank if none."><input inputMode="decimal" value={form.tax} onChange={(e) => setForm({ ...form, tax: e.target.value })} className={fieldControlClass()} />{errors.tax ? <span role="alert" className="text-xs text-danger-fg">{errors.tax}</span> : null}</FieldLabel>
+        <FieldLabel label="Description" className="sm:col-span-2"><input value={form.description} maxLength={300} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="For example, aftercare products" className={fieldControlClass()} /></FieldLabel>
+        <div className="sm:col-span-2"><Button type="submit" variant="primary">Save income</Button></div>
+      </form>
+      {msg ? <Notice>{msg}</Notice> : null}
+      {live.length ? (
+        <ul className="flex flex-col rounded-lg border border-line">
+          {live.map((i) => (
+            <li key={i.id} className="flex items-center gap-3 border-t border-line px-4 py-2.5 text-sm first:border-t-0">
+              <span className="w-[92px] shrink-0 text-xs tabular-nums text-fg-muted">{shortDate(i.receivedOn)}</span>
+              <span className="min-w-0 flex-1"><span className="block truncate font-medium">{i.description ?? "Income"}</span><span className="block text-xs text-fg-muted">{INCOME_CATEGORIES.find((c) => c.key === i.categoryKey)?.label ?? i.categoryKey}{i.importBatchId ? " · imported" : ""}</span></span>
+              <span className="tabular-nums">{money(i.amountCents, i.currency)}</span>
+              <Button size="sm" variant="quiet" aria-label={`Remove income on ${shortDate(i.receivedOn)}`} onClick={() => setRemoving(i)}>Remove</Button>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="rounded-lg bg-surface-sunken px-4 py-6 text-center text-sm text-fg-muted">No income recorded outside Hone.</p>}
+      <ConfirmDialog open={removing !== null} title="Remove this income?" description="It stays in the history but no longer counts in your books." confirmLabel="Remove income" tone="danger" onCancel={() => setRemoving(null)} onConfirm={async () => {
+        if (!removing) return;
+        const r = await api.voidIncome(removing.id);
+        if (r.ok) onChange({ voided: removing.id }); else setMsg(r.message);
+        setRemoving(null);
+      }} />
+    </div>
+  );
+}

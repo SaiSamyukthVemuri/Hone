@@ -3,15 +3,16 @@
 import { useState } from "react";
 
 import { cx, FOCUS_RING } from "@/components/ui/control-base";
+import type { DrillQuery } from "@/lib/practice-finance/drill";
 import { columnLabel, money, percentFromBp } from "@/lib/practice-finance/format";
 import { BOTTOM_LINE_LABEL, type PnlColumn, type ProfitAndLossResult } from "@/lib/practice-finance/profit-and-loss";
 
 import { Notice } from "./bits";
 import { PeriodRefused } from "./period-refused";
 
-type Row = { label: string; pick: (c: PnlColumn) => string; strong?: boolean; indent?: boolean };
+type Row = { label: string; pick: (c: PnlColumn) => string; strong?: boolean; indent?: boolean; drill?: (c: PnlColumn) => { q: DrillQuery; total: number } };
 
-export function ProfitLossPanel({ result, lastYear, taxLabel }: { result: ProfitAndLossResult; lastYear: ProfitAndLossResult | null; taxLabel: string }) {
+export function ProfitLossPanel({ result, lastYear, taxLabel, onDrill }: { result: ProfitAndLossResult; lastYear: ProfitAndLossResult | null; taxLabel: string; onDrill?: (q: DrillQuery, title: string, total: number) => void }) {
   const [monthly, setMonthly] = useState(true);
   if (!result.ok) return <PeriodRefused reason={result.reason} months={result.months} />;
   const pnl = result;
@@ -19,14 +20,17 @@ export function ProfitLossPanel({ result, lastYear, taxLabel }: { result: Profit
   const cur = pnl.currency;
   const cats = new Map<string, string>();
   for (const c of [...pnl.columns, pnl.total]) for (const l of c.operating) cats.set(l.key, l.label);
+  const ext = new Map<string, string>();
+  for (const c of [...pnl.columns, pnl.total]) for (const l of c.externalIncome) ext.set(l.key, l.label);
   const rows: Row[] = [
-    { label: "Collected for treatments", pick: (c) => money(c.grossCollectedCents, cur) },
+    { label: "Collected for treatments", pick: (c) => money(c.grossCollectedCents, cur), drill: (c) => ({ q: { kind: "income", start: c.start, end: c.end, source: "hone" }, total: c.statementNetCents }) },
     { label: "Refunds", pick: (c) => money(-c.refundsCents, cur), indent: true },
+    ...[...ext.entries()].map(([key, label]) => ({ label: `${label}, recorded outside Hone`, pick: (c: PnlColumn) => money(c.externalIncome.find((l) => l.key === key)?.cents ?? 0, cur), drill: (c: PnlColumn) => ({ q: { kind: "income" as const, start: c.start, end: c.end, source: "external" as const }, total: c.externalIncomeCents }) })),
     ...(!taxInclusive ? [{ label: `${taxLabel} collected`, pick: (c: PnlColumn) => money(-(c.taxCollectedCents ?? 0), cur), indent: true }] : []),
     { label: taxInclusive ? `Net revenue, ${taxLabel} included` : "Net revenue", pick: (c) => money(c.netRevenueCents, cur), strong: true },
-    ...[...cats.entries()].map(([key, label]) => ({ label, indent: true, pick: (c: PnlColumn) => money(-(c.operating.find((l) => l.key === key)?.cents ?? 0), cur) })),
+    ...[...cats.entries()].map(([key, label]) => ({ label, indent: true, pick: (c: PnlColumn) => money(-(c.operating.find((l) => l.key === key)?.cents ?? 0), cur), drill: (c: PnlColumn) => ({ q: { kind: "spending" as const, start: c.start, end: c.end, categoryKey: key }, total: c.operating.find((l) => l.key === key)?.cents ?? 0 }) })),
     { label: "Operating expenses", pick: (c) => money(-c.operatingTotalCents, cur), strong: true },
-    { label: "Payment processing fees", pick: (c) => money(-c.processingFeesCents, cur) },
+    { label: "Payment processing fees", pick: (c) => money(-c.processingFeesCents, cur), drill: (c) => ({ q: { kind: "spending", start: c.start, end: c.end, categoryKey: "processing_fees" }, total: c.processingFeesCents }) },
     { label: taxInclusive ? `Cash surplus, ${taxLabel} included` : BOTTOM_LINE_LABEL.estimated_operating_profit, pick: (c) => money(c.bottomLineCents, cur), strong: true },
     { label: "Profit margin", pick: (c) => percentFromBp(c.marginBp) || "None" },
   ];
@@ -59,7 +63,11 @@ export function ProfitLossPanel({ result, lastYear, taxLabel }: { result: Profit
               <tr key={r.label} className={cx("border-t border-line", r.strong && "font-semibold")}>
                 <th scope="row" className={cx("sticky left-0 bg-surface px-3 py-2 text-left font-[inherit]", r.indent && "pl-6 font-normal text-fg-muted")}>{r.label}</th>
                 {cols.map((c) => (
-                  <td key={c.key} className="px-3 py-2 text-right tabular-nums">{r.pick(c)}</td>
+                  <td key={c.key} className="px-3 py-2 text-right tabular-nums">
+                    {r.drill && onDrill ? (
+                      <button type="button" onClick={() => { const d = r.drill!(c); onDrill(d.q, `${r.label}, ${columnLabel(c)}`, d.total); }} className={cx("rounded-sm underline decoration-line-strong underline-offset-4 hover:decoration-fg", FOCUS_RING)} aria-label={`${r.label}, ${columnLabel(c)}: ${r.pick(c)}. Show transactions`}>{r.pick(c)}</button>
+                    ) : r.pick(c)}
+                  </td>
                 ))}
                 {ly ? <td className="px-3 py-2 text-right tabular-nums text-fg-muted">{r.pick(ly)}</td> : null}
               </tr>
@@ -67,7 +75,7 @@ export function ProfitLossPanel({ result, lastYear, taxLabel }: { result: Profit
           </tbody>
         </table>
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-lg border border-line bg-surface-sunken px-4 py-3 text-sm">
           <p className="font-medium">Equipment bought: {money(pnl.total.equipmentCents, cur)}</p>
           <p className="mt-1 text-xs text-fg-muted">Machines and furniture are listed here, not in operating expenses. Your accountant decides how to write them off.</p>
@@ -75,6 +83,10 @@ export function ProfitLossPanel({ result, lastYear, taxLabel }: { result: Profit
         <div className="rounded-lg border border-line bg-surface-sunken px-4 py-3 text-sm">
           <p className="font-medium">{taxLabel} paid on purchases: {money(pnl.total.taxPaidOnPurchasesCents, cur)}</p>
           <p className="mt-1 text-xs text-fg-muted">Tax you marked as recoverable is left out of costs. Whether you can claim it depends on your registration.</p>
+        </div>
+        <div className="rounded-lg border border-line bg-surface-sunken px-4 py-3 text-sm">
+          <p className="font-medium">Refundable deposits paid: {money(pnl.total.depositsCents, cur)}</p>
+          <p className="mt-1 text-xs text-fg-muted">Money you expect back, like a lease deposit. It isn&apos;t an expense, so it stays out of the totals above.</p>
         </div>
       </div>
       {taxInclusive ? (
