@@ -5,7 +5,9 @@ import { STUDIO_SMS_PAUSED, studioSmsPaused } from "./studio-pause";
 import { normalizePhoneForSms } from "./twilio";
 import {
   SEARCH_LIMITS,
+  TOLL_FREE_E164,
   type AvailableNumberCandidate,
+  type SenderNumberType,
   type ProviderErrorCode,
   type SmsProvisioningProvider,
 } from "./provider/types";
@@ -39,6 +41,17 @@ export type FinalizeResult =
   | "lease_lost"
   | "claim_not_found"
   | "not_provisioning"
+  | "invalid_input";
+
+export type ParkResult =
+  | "awaiting_verification"
+  | "already_awaiting"
+  | "already_active"
+  | "conflict"
+  | "lease_lost"
+  | "claim_not_found"
+  | "not_provisioning"
+  | "not_toll_free"
   | "invalid_input";
 
 export type AttemptErrorCode =
@@ -81,6 +94,15 @@ export interface ProvisioningStore {
     errorCode: AttemptErrorCode;
   }): Promise<FailResult>;
 
+  parkForVerification(input: {
+    studioId: string;
+    claimKey: string;
+    leaseGeneration: number;
+    phoneNumber: string;
+    phoneNumberSid: string;
+    messagingServiceSid: string;
+  }): Promise<ParkResult>;
+
   renewLease(input: {
     studioId: string;
     claimKey: string;
@@ -110,6 +132,7 @@ export async function searchAvailableSenderNumbers(input: {
   country: string;
   areaCode?: string | null;
   limit?: number;
+  numberType?: SenderNumberType;
 }): Promise<SearchOutcome> {
   const country = input.country?.trim().toUpperCase() ?? "";
   if (!/^[A-Z]{2}$/.test(country)) {
@@ -129,6 +152,7 @@ export async function searchAvailableSenderNumbers(input: {
     country,
     areaCode,
     limit,
+    numberType: input.numberType ?? "local",
   });
   if (!result.ok) return { ok: false, reason: result.code };
   return { ok: true, candidates: result.candidates.slice(0, limit) };
@@ -144,6 +168,7 @@ export type ProvisionOutcome =
       adopted: boolean;
     }
   | { ok: true; result: "already_active"; senderId: string }
+  | { ok: true; result: "awaiting_verification"; senderId: string; phoneNumber: string; adopted: boolean }
   | {
       ok: false;
       result: "refused";
@@ -172,6 +197,7 @@ export type ProvisionOutcome =
     };
 
 export type ProvisionInput = {
+  recoverySenderId?: string;
   store: ProvisioningStore;
   provider: SmsProvisioningProvider;
   studioId: string;
@@ -212,6 +238,10 @@ export async function provisionStudioSmsSender(
 
   if (claim.result === "already_active") {
     return { ok: true, result: "already_active", senderId: claim.senderId ?? "" };
+  }
+
+  if (claim.result === "not_claimable" && claim.senderStatus === "awaiting_verification" && claim.senderId) {
+    return { ok: true, result: "awaiting_verification", senderId: claim.senderId, phoneNumber: chosenNumber, adopted: false };
   }
 
   if (claim.result === "claim_held") {
@@ -287,6 +317,7 @@ export async function provisionStudioSmsSender(
 
   const wrote = (result: string): result is "lease_lost" => result === "lease_lost";
 
+  if (input.recoverySenderId && input.recoverySenderId !== senderId) return displaced();
   const existing = await provider.lookupResourcesByClaim(claimKey);
   if (!existing.ok) {
     if (existing.code === "lease_lost") return displaced();
@@ -298,6 +329,10 @@ export async function provisionStudioSmsSender(
   let messagingServiceSid = existing.found.messagingServiceSid;
   const adopted = phoneNumberSid !== null;
 
+  // Constraint: Legacy US recovery may adopt a matching purchase but must never buy a local number.
+  if (input.recoverySenderId && (!phoneNumberSid || phoneNumber !== chosenNumber)) {
+    return failWith("provider_error_unspecified", true, true);
+  }
   if (!phoneNumberSid) {
     const availability = await provider.isNumberAvailable({
       country: input.country.trim().toUpperCase(),
@@ -367,6 +402,30 @@ export async function provisionStudioSmsSender(
   if (!status.ok) {
     if (status.code === "lease_lost") return displaced();
     return failWith(status.code, status.retryable, true);
+  }
+
+  if (TOLL_FREE_E164.test(phoneNumber)) {
+    // Constraint: a toll-free number cannot text until its verification is approved, so it waits without a test text.
+    const parkedForVerification = await input.store.parkForVerification({
+      studioId: input.studioId,
+      claimKey,
+      leaseGeneration,
+      phoneNumber,
+      phoneNumberSid,
+      messagingServiceSid,
+    });
+    if (parkedForVerification === "awaiting_verification" || parkedForVerification === "already_awaiting") {
+      return { ok: true, result: "awaiting_verification", senderId, phoneNumber, adopted };
+    }
+    if (parkedForVerification === "already_active") return { ok: true, result: "already_active", senderId };
+    if (wrote(parkedForVerification)) return displaced();
+    const parked = await failWith(
+      parkedForVerification === "conflict" ? "finalize_conflict" : "finalize_failed",
+      parkedForVerification !== "conflict",
+      true,
+    );
+    if (parked.result !== "failed") return parked;
+    return { ...parked, identifierResult: null };
   }
 
   const test = await provider.sendProvisioningTest({

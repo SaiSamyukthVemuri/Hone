@@ -13,7 +13,7 @@ import { SMS_STATUS_CALLBACK_PATH } from "./delivery-ledger";
 import { normalizePhoneForSms } from "./phone";
 import { PICKER_CONSENT_VERSION, PICKER_CONSENT_WORDING } from "./sender-picker-copy";
 import type { OwnerConsentRecorder } from "./owner-consent";
-import type { SmsProvisioningProvider } from "./provider/types";
+import { TOLL_FREE_E164, type SenderNumberType, type SmsProvisioningProvider } from "./provider/types";
 
 
 export const SENDER_PICKER_COUNTRIES = ["US", "CA"] as const;
@@ -32,6 +32,7 @@ export type PickerContext = {
   env: PickerEnv;
   provider: SmsProvisioningProvider | null;
   store: ProvisioningStore;
+  recoverLocal?: () => Promise<{ senderId: string; phoneNumber: string; areaCode: string | null } | null>;
   consents: OwnerConsentRecorder;
   testVerifications: TestVerificationStore;
 };
@@ -130,6 +131,11 @@ async function preClaimGate(
   return written.ok ? null : "consent_record_failed";
 }
 
+// Constraint: a US studio's own number is toll-free (verified in Hone); US local numbers wait for 10DLC.
+export function senderNumberTypeFor(country: SenderPickerCountry): SenderNumberType {
+  return country === "US" ? "toll_free" : "local";
+}
+
 export async function pickerSearch(
   ctx: PickerContext,
   input: { country: string; areaCode: string | null },
@@ -138,7 +144,7 @@ export async function pickerSearch(
   if (refused) return { ok: false, reason: refused };
   const country = input.country.trim().toUpperCase();
   if (!isCountry(country)) return { ok: false, reason: "invalid_input" };
-  return searchAvailableSenderNumbers({ provider: ctx.provider!, country, areaCode: input.areaCode });
+  return searchAvailableSenderNumbers({ provider: ctx.provider!, country, areaCode: country === "US" ? null : input.areaCode, numberType: senderNumberTypeFor(country) });
 }
 
 export async function pickerSelect(
@@ -152,6 +158,12 @@ export async function pickerSelect(
   const country = input.country.trim().toUpperCase();
   const testDestination = normalizePhoneForSms(input.testDestination);
   if (!isCountry(country) || !testDestination) return { ok: false, result: "refused", reason: "invalid_input" };
+  const chosen = normalizePhoneForSms(input.phoneNumber);
+  const legacy = country === "US" && chosen && !TOLL_FREE_E164.test(chosen);
+  const retry = legacy ? await ctx.recoverLocal?.() : null;
+  if (!chosen || (legacy ? retry?.phoneNumber !== chosen : (country === "US") !== TOLL_FREE_E164.test(chosen))) {
+    return { ok: false, result: "refused", reason: "invalid_input" };
+  }
   const noConsent = await preClaimGate(ctx, input.consent, "select", { destination: testDestination, verificationId: input.testVerificationId }, input.identity);
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
   return provisionStudioSmsSender({
@@ -160,7 +172,8 @@ export async function pickerSelect(
     studioId: ctx.actor.studioId,
     actorUserId: ctx.actor.userId,
     country,
-    areaCode: input.areaCode,
+    areaCode: country === "US" ? retry?.areaCode ?? null : input.areaCode,
+    recoverySenderId: retry?.senderId,
     phoneNumber: input.phoneNumber,
     inboundWebhookUrl: urls.inbound,
     statusCallbackUrl: urls.status,

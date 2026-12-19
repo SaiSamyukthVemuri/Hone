@@ -17,6 +17,7 @@ import {
   type ProviderResult,
   type SearchNumbersInput,
   type SmsProvisioningProvider,
+  TOLL_FREE_E164,
 } from "./types";
 
 
@@ -151,7 +152,8 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     this.calls.search += 1;
     if (this.script.searchFails) return this.fail(this.script.searchFails);
 
-    const area = input.areaCode ?? "416";
+    const tollFree = input.numberType === "toll_free";
+    const area = input.areaCode ?? (tollFree ? "844" : "416");
     const taken = new Set([
       ...(this.script.unavailableNumbers ?? []),
       ...this.ownedNumbers(),
@@ -165,8 +167,8 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
       candidates.push({
         phoneNumber,
         formatted: `(${area}) ${line.slice(0, 3)}-${line.slice(3)}`,
-        locality: "Testville",
-        region: "ON",
+        locality: tollFree ? null : "Testville",
+        region: tollFree ? null : "ON",
         country: input.country,
         smsCapable: true,
         mmsCapable: true,
@@ -399,6 +401,14 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     const svc = (this.script.accountServices ?? []).find(
       (x) => x?.sid === input.messagingServiceSid,
     );
+
+    const claimed =
+      [...this.store.values()].find((r) => r.messagingServiceSid === input.messagingServiceSid)?.numbers[0]?.phoneNumber ?? null;
+    const sendingNumber = input.fromPhoneNumber ?? svc?.numbers[0] ?? claimed;
+    // Constraint: carriers block a toll-free number until its verification is approved (Twilio 30032).
+    if (sendingNumber && TOLL_FREE_E164.test(sendingNumber) && this.script.tollfreeVerifications?.[sendingNumber]?.status !== "TWILIO_APPROVED") {
+      return this.fail("provider_rejected");
+    }
 
     if (input.fromPhoneNumber) {
       const inPool = svc?.numbers.includes(input.fromPhoneNumber) ?? false;

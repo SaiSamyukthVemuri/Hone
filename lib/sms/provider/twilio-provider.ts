@@ -25,6 +25,7 @@ import {
   type SmsProvisioningProvider,
   type TollfreeVerificationReading,
   PROVIDER_REQUEST_TIMEOUT_MS,
+  TOLL_FREE_E164,
 } from "./types";
 
 
@@ -129,7 +130,7 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
 
     const url =
       `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}` +
-      `/AvailablePhoneNumbers/${encodeURIComponent(input.country)}/Local.json` +
+      `/AvailablePhoneNumbers/${encodeURIComponent(input.country)}/${input.numberType === "toll_free" ? "TollFree" : "Local"}.json` +
       `?${params.toString()}`;
 
     const res = await request(creds, url, { method: "GET" });
@@ -143,7 +144,7 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     const candidates: AvailableNumberCandidate[] = [];
     for (const raw of list) {
       const candidate = parseCandidate(raw, input.country);
-      if (candidate) candidates.push(candidate);
+      if (candidate && (input.numberType === "toll_free") === TOLL_FREE_E164.test(candidate.phoneNumber)) candidates.push(candidate);
       if (candidates.length >= input.limit) break;
     }
     if (candidates.length === 0) {
@@ -166,7 +167,7 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
 
     const url =
       `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}` +
-      `/AvailablePhoneNumbers/${encodeURIComponent(input.country)}/Local.json` +
+      `/AvailablePhoneNumbers/${encodeURIComponent(input.country)}/${TOLL_FREE_E164.test(input.phoneNumber) ? "TollFree" : "Local"}.json` +
       `?${params.toString()}`;
 
     const res = await request(creds, url, { method: "GET" });
