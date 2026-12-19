@@ -1,0 +1,66 @@
+import { datesDue, parseFrequency, type Schedule } from "@/lib/vendor/freshbos/schedule";
+
+import type { ExpenseDraft } from "./expense";
+
+export const RECURRING_FREQUENCIES = [
+  { code: "w", label: "Every week" },
+  { code: "2w", label: "Every 2 weeks" },
+  { code: "m", label: "Every month" },
+  { code: "3m", label: "Every 3 months" },
+  { code: "y", label: "Every year" },
+] as const;
+
+export type RecurringExpense = {
+  readonly id: string;
+  readonly studioId: string;
+  readonly frequency: string;
+  readonly nextDate: string | null;
+  readonly anchorDay: number | null;
+  readonly endDate: string | null;
+  readonly occurrences: number;
+  readonly paused: boolean;
+  readonly template: Omit<ExpenseDraft, "incurredOn" | "receiptId" | "receiptSha256" | "recurringTemplateId">;
+};
+
+export type DueRecurringExpense = {
+  readonly templateId: string;
+  readonly claimKey: string;
+  readonly draft: ExpenseDraft;
+};
+
+export type RecurringPlan = {
+  readonly due: readonly DueRecurringExpense[];
+  readonly nextDate: string | null;
+  readonly occurrences: number;
+  readonly finished: boolean;
+};
+
+export function recurringFrequencyValid(code: string): boolean {
+  return parseFrequency(code) !== null;
+}
+
+// Constraint: unique (studio, template, date) in the database is the run claim; this is pure.
+export function planRecurring(t: RecurringExpense, todayLocal: string, maxCatchUp = 24): RecurringPlan {
+  if (t.paused || !parseFrequency(t.frequency)) {
+    return { due: [], nextDate: t.nextDate, occurrences: t.occurrences, finished: false };
+  }
+  const schedule: Schedule = {
+    nextDate: t.nextDate,
+    frequency: t.frequency,
+    anchorDay: t.anchorDay,
+    occurrences: t.occurrences,
+    totalOccurrences: 0,
+    endDate: t.endDate,
+  };
+  const { dates, next, finished } = datesDue(schedule, todayLocal, maxCatchUp);
+  return {
+    due: dates.map((date) => ({
+      templateId: t.id,
+      claimKey: `${t.id}:${date}`,
+      draft: { ...t.template, incurredOn: date, receiptId: null, receiptSha256: null, recurringTemplateId: t.id },
+    })),
+    nextDate: next,
+    occurrences: t.occurrences + dates.length,
+    finished,
+  };
+}
