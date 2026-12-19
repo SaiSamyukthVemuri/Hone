@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { SUPPRESSION_READ_MAX_PAGES, SUPPRESSION_READ_PAGE_SIZE } from "@/lib/sms/suppression-candidates";
 import { candidateRows, pagedSource, type FakeRow } from "@/tests/lib/sms/helpers/postgrest-pages";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 const OPTED_OUT = "2026-09-01T10:00:00.000Z";
 const TARGET = "+1 (416) 555-7777";
 const ASKED = "416-555-7777";
@@ -27,7 +28,9 @@ function fakeAdmin(
       if (table !== "clients") throw new Error(`unexpected table ${table}`);
       return clientSource.query();
     },
-    rpc(name: string) {
+    rpc(name: string, args?: Record<string, unknown>) {
+      const permission = permissionRpc(name, args);
+      if (permission) return Promise.resolve(permission) as never;
       rpcs.push(name);
       if (name !== "waitlist_prospect_suppression_candidates") throw new Error(`unexpected rpc ${name}`);
       return prospectSource.query();

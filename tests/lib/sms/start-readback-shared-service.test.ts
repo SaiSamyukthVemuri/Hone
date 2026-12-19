@@ -1,0 +1,75 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { readTextingResumes } from "@/lib/sms/consent-ledger-store";
+
+const SHARED_NUMBER = "+16045550100";
+const OTHER_NUMBER = "+16045550177";
+const SERVICE = `MG${"a".repeat(32)}`;
+const PHONE = "+16475550123";
+const STUDIO = "11111111-1111-4111-8111-111111111111";
+
+function admin(opts: { legacySender: string | null; legacyFails?: boolean }) {
+  return {
+    rpc: (fn: string, args: Record<string, unknown>) => {
+      if (fn === "sms_send_permission_facts") {
+        return Promise.resolve({
+          data: { phone: PHONE, purposes: args.p_studio_id ? ["appointment_confirmations", "appointment_reminders"] : [], unworded_consent: false, keywords: [] },
+          error: null,
+        });
+      }
+      if (fn === "resolve_approved_studio_sms_sender") return Promise.resolve({ data: [], error: null });
+      if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
+      if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve({ data: false, error: null });
+      if (fn === "sms_legacy_stop_sender") {
+        return Promise.resolve(opts.legacyFails ? { data: null, error: { code: "08006" } } : { data: { sender: opts.legacySender }, error: null });
+      }
+      return Promise.resolve({ data: null, error: { message: `unexpected ${fn}` } });
+    },
+    from: () => {
+      const b: Record<string, unknown> = {};
+      for (const m of ["select", "eq"]) b[m] = () => b;
+      b.limit = () =>
+        Promise.resolve({
+          data: [{ studio_id: STUDIO, sms_consent_at: "2026-12-01T00:00:00Z", sms_opted_out_at: null, sms_opt_out_source: null, archived_at: null }],
+          error: null,
+        });
+      return b;
+    },
+  } as unknown as SupabaseClient;
+}
+
+const saved: Record<string, string | undefined> = {};
+const KEYS = ["TWILIO_MESSAGING_SERVICE_SID", "TWILIO_FROM_NUMBER", "HONE_SMS_STUDIO_ALLOWLIST"] as const;
+beforeEach(() => {
+  for (const k of KEYS) saved[k] = process.env[k];
+  process.env.TWILIO_MESSAGING_SERVICE_SID = SERVICE;
+  process.env.TWILIO_FROM_NUMBER = SHARED_NUMBER;
+  delete process.env.HONE_SMS_STUDIO_ALLOWLIST;
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+afterEach(() => {
+  for (const k of KEYS) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+  vi.restoreAllMocks();
+});
+
+describe("START to the shared Messaging Service's verified number reads back as resuming (Codex P2, #1997)", () => {
+  it("a studio on the shared service resumes when START reaches the service's verified number", async () => {
+    expect(await readTextingResumes(admin({ legacySender: SHARED_NUMBER }), PHONE, SHARED_NUMBER)).toEqual({ ok: true, resumes: true, stillBlocked: false });
+  });
+  it("a START to any other number does not claim this studio resumes", async () => {
+    expect(await readTextingResumes(admin({ legacySender: SHARED_NUMBER }), PHONE, OTHER_NUMBER)).toEqual({ ok: true, resumes: false, stillBlocked: false });
+  });
+  it("with no configured From, it does not claim a resume", async () => {
+    delete process.env.TWILIO_FROM_NUMBER;
+    expect(await readTextingResumes(admin({ legacySender: null }), PHONE, SHARED_NUMBER)).toEqual({ ok: true, resumes: false, stillBlocked: false });
+  });
+  it("does not claim a resume when historical STOPs belong to a different From", async () => {
+    expect(await readTextingResumes(admin({ legacySender: OTHER_NUMBER }), PHONE, SHARED_NUMBER)).toEqual({ ok: true, resumes: false, stillBlocked: false });
+  });
+  it("an unreadable verified number fails closed", async () => {
+    expect(await readTextingResumes(admin({ legacySender: SHARED_NUMBER, legacyFails: true }), PHONE, SHARED_NUMBER)).toEqual({ ok: false });
+  });
+});

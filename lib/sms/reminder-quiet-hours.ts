@@ -77,6 +77,13 @@ function localDay(ms: number, f: Intl.DateTimeFormat): string {
   return `${w.year}-${w.month}-${w.day}`;
 }
 
+export function withinSmsSendingHours(timeZone: string | null | undefined, nowMs: number): boolean {
+  const f = timeZone ? formatter(timeZone) : null;
+  if (!f) return false;
+  const m = minuteOfDay(nowMs, f);
+  return m >= ALLOWED_FROM_MINUTE && m < ALLOWED_UNTIL_MINUTE;
+}
+
 export type ReminderPlan = {
   kind: QuietHoursReminderKind;
   timezone: string;
