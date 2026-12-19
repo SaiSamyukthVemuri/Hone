@@ -7,7 +7,7 @@ import { loadQuickbooksExport } from "@/lib/finance/quickbooks-read";
 import { buildAccountantExport } from "@/lib/practice-finance/accountant-export";
 import { monthSegments } from "@/lib/practice-finance/period";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
-import { readExpenses, readRevenueBook } from "@/lib/practice-finance/repository";
+import { readCategories, readExpenses, readIncome, readRevenueBook } from "@/lib/practice-finance/repository";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -37,10 +37,13 @@ export async function GET(request: NextRequest) {
   const period = { start: from, end: to };
 
   const supabase = await createClient();
-  const expenses = await readExpenses(supabase, who.studio.id, from, to);
+  const [expenses, categories, incomeAll] = await Promise.all([readExpenses(supabase, who.studio.id, from, to), readCategories(supabase, who.studio.id), readIncome(supabase, who.studio.id, from)]);
   if (!expenses) return refuse(503, "incomplete", ["Expenses couldn't be read."]);
+  if (!categories) return refuse(503, "incomplete", ["Categories couldn't be read."]);
+  if (!incomeAll) return refuse(503, "incomplete", ["Income recorded outside Hone couldn't be read."]);
+  const income = incomeAll.filter((x) => x.receivedOn <= to);
   const revenue = await readRevenueBook(who, j.jurisdiction.currency, monthSegments(period).map((s) => s.month), supabase);
-  const pnl = buildProfitAndLoss({ currency, period, revenue, expenses });
+  const pnl = buildProfitAndLoss({ currency, period, revenue, expenses, categories, income });
   if (!pnl.ok) {
     return refuse(409, "incomplete", [pnl.reason === "revenue_unavailable"
       ? `Treatment revenue couldn't be read for ${pnl.months.join(", ")}.`
@@ -76,7 +79,7 @@ export async function GET(request: NextRequest) {
   const built = buildAccountantExport({
     studioName: who.studio.name, currency, taxLabel: j.jurisdiction.country === "CA" ? "GST/HST" : "Sales tax", pnl, expenses,
     payments: payments.rows,
-    receiptFiles,
+    receiptFiles, categories, income,
     outstanding: { status: "not_available", reason: "The Outstanding list (#2399) is not on Hone main yet." },
   });
   if (!built.ok) return refuse(409, "incomplete", built.problems);

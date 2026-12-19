@@ -13,7 +13,7 @@ grant usage on schema auth to anon, authenticated;
 grant execute on function auth.uid() to anon, authenticated;
 grant usage on schema public to anon, authenticated;
 
-create table public.studios (id uuid primary key default gen_random_uuid(), name text not null);
+create table public.studios (id uuid primary key default gen_random_uuid(), name text not null, timezone text not null default 'America/Toronto', created_at timestamptz not null default now());
 create table public.practitioners (
   id uuid primary key default gen_random_uuid(),
   studio_id uuid not null references public.studios (id),

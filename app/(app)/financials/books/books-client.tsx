@@ -5,7 +5,7 @@ import { PracticeFinanceApp } from "@/components/practice-finance/practice-finan
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 
-import { importExpensesAction, saveExpenseAction, saveRecurringAction, uploadReceiptAction, voidExpenseAction } from "./actions";
+import { bulkCategorizeAction, discardReceiptAction, importBatchAction, importExpensesAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
 
 export function BooksClient({ data, studioId }: { data: PracticeFinanceData; studioId: string }) {
   const api: PracticeFinanceApi = {
@@ -13,6 +13,14 @@ export function BooksClient({ data, studioId }: { data: PracticeFinanceData; stu
     voidExpense: (id) => voidExpenseAction(id),
     importExpenses: (forms) => importExpensesAction(forms),
     saveRecurring: (input) => saveRecurringAction(input),
+    discardReceipt: (id) => discardReceiptAction(id),
+    bulkCategorize: (ids, key) => bulkCategorizeAction(ids, key),
+    saveCategories: (set) => saveCategoriesAction(set),
+    saveBudgets: (plan) => saveBudgetsAction(plan),
+    saveIncome: (input) => saveIncomeAction(input),
+    voidIncome: (id) => voidIncomeAction(id),
+    importBatch: (input) => importBatchAction(input),
+    reverseBatch: (id) => reverseBatchAction(id),
     uploadReceipt: async (file) => {
       const fd = new FormData();
       fd.set("file", file);

@@ -1,0 +1,25 @@
+-- Rollback for PROVISIONAL_practice_books_v2.sql. Refuses to run while any studio has data in
+-- the new tables or columns, so nothing is lost silently. To roll back with data, export it
+-- first (accountant export plus a pg_dump of the listed tables), then set
+-- hone.books_rollback_confirmed = 'yes' for the session.
+begin;
+set local lock_timeout = '5s';
+do $$
+begin
+  if coalesce(current_setting('hone.books_rollback_confirmed', true), '') <> 'yes' and (
+       exists (select 1 from public.practice_external_income) or exists (select 1 from public.practice_import_batches)
+    or exists (select 1 from public.practice_expense_categories) or exists (select 1 from public.practice_budgets)
+    or exists (select 1 from public.practice_expenses where lines is not null or description is not null or receipt_reference is not null)) then
+    raise exception 'practice_books_v2 rollback: data exists; export it and set hone.books_rollback_confirmed = yes' using errcode = 'check_violation';
+  end if;
+end;
+$$;
+do $$ begin if to_regclass('storage.objects') is not null then execute 'drop policy if exists practice_receipts_owner_delete on storage.objects'; end if; end; $$;
+drop policy if exists practice_expense_receipts_owner_update on public.practice_expense_receipts;
+drop table if exists public.practice_finance_audit, public.practice_finance_settings, public.practice_budgets, public.practice_external_income cascade;
+alter table public.practice_expenses drop constraint if exists practice_expenses_lines_sum, drop constraint if exists practice_expenses_batch_fk,
+  drop column if exists description, drop column if exists lines, drop column if exists import_batch_id, drop column if exists receipt_reference;
+alter table public.practice_expense_receipts drop constraint if exists practice_expense_receipts_discard_pair, drop column if exists discarded_at, drop column if exists discarded_by;
+drop table if exists public.practice_import_batches, public.practice_expense_categories cascade;
+drop function if exists public.practice_finance_actor_is_me(uuid, uuid), public.practice_expense_lines_ok(jsonb, bigint, bigint), public.practice_external_income_guard(), public.practice_expense_categories_guard(), public.practice_finance_audit_append_only();
+commit;
