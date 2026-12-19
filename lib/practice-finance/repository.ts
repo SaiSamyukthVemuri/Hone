@@ -266,12 +266,12 @@ export async function readActivity(supabase: SupabaseClient, studioId: string, t
 
 export async function readInbox(supabase: SupabaseClient, studioId: string): Promise<InboxReceipt[] | null> {
   const [receipts, used] = await Promise.all([
-    supabase.from("practice_expense_receipts").select("id, created_at, media_type, byte_size, discarded_at").eq("studio_id", studioId).is("discarded_at", null).order("created_at", { ascending: false }).limit(500),
+    supabase.from("practice_expense_receipts").select("id, uploaded_at, media_type, byte_size, discarded_at").eq("studio_id", studioId).is("discarded_at", null).order("uploaded_at", { ascending: false }).limit(500),
     supabase.from("practice_expenses").select("receipt_id").eq("studio_id", studioId).not("receipt_id", "is", null).limit(50_000),
   ]);
   if (receipts.error || used.error) return null;
   const attached = new Set((used.data ?? []).map((r: { receipt_id: string | null }) => r.receipt_id));
-  return (receipts.data ?? []).filter((r: { id: string }) => !attached.has(r.id)).map((r: Record<string, unknown>) => ({ id: r.id as string, uploadedAt: r.created_at as string, contentType: r.media_type as string, byteSize: r.byte_size as number }));
+  return (receipts.data ?? []).filter((r: { id: string }) => !attached.has(r.id)).map((r: Record<string, unknown>) => ({ id: r.id as string, uploadedAt: r.uploaded_at as string, contentType: r.media_type as string, byteSize: r.byte_size as number }));
 }
 
 export async function readImportBatches(supabase: SupabaseClient, studioId: string): Promise<ImportBatch[] | null> {
@@ -284,7 +284,7 @@ export async function readImportBatches(supabase: SupabaseClient, studioId: stri
 export async function readTaxRegistration(supabase: SupabaseClient, studioId: string): Promise<boolean | null> {
   const { data, error } = await supabase.from("studio_tax_settings").select("registration_number, version").eq("studio_id", studioId).order("version", { ascending: false }).limit(1);
   if (error || !data) return null;
-  if (data.length === 0) return false;
+  if (data.length === 0) return null;
   const n = (data[0] as { registration_number: string | null }).registration_number;
   return typeof n === "string" && n.trim() !== "";
 }
