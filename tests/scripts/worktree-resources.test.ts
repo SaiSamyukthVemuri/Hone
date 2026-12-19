@@ -1,13 +1,13 @@
 import { describe, expect, it, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
 import { createServer, type AddressInfo, type Server } from "node:net";
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { derivePort, parsePortOverride, resolveResources, worktreeIdentity, PORT_BASE, PORT_SPAN, RESERVED_PORT, E2E_HOST, PORT_ENV_VAR } from "../../scripts/worktree-resources.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // ===========================================================================
 // TEST-PORT-01 acceptance.
@@ -53,7 +53,7 @@ afterEach(() => {
 });
 
 function makeWorktree(label: string): string {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), `hone-${label}-`)));
+  const dir = realpathSync(makeTmpDir(`hone-${label}-`));
   tmpDirs.push(dir);
   execFileSync("git", ["init", "--quiet"], { cwd: dir, stdio: "ignore" });
   return dir;
@@ -209,7 +209,7 @@ describe("A. derivation is deterministic and bounded", () => {
     expect(realpathSync(id.root)).toBe(dir);
     expect(id.source).toBe("git-toplevel");
 
-    const nogit = realpathSync(mkdtempSync(path.join(tmpdir(), "hone-nogit-")));
+    const nogit = realpathSync(makeTmpDir("hone-nogit-"));
     tmpDirs.push(nogit);
     const r = resolveResources({ cwd: nogit, env: {} }) as { identitySource: string };
     expect(["cwd", "git-toplevel"]).toContain(r.identitySource);
