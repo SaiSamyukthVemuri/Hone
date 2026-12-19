@@ -3,36 +3,40 @@
 import { useState } from "react";
 
 import { cx, FOCUS_RING } from "@/components/ui/control-base";
-import { money, monthLabel, percentFromBp } from "@/lib/practice-finance/format";
-import type { PnlColumn, ProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
+import { columnLabel, money, percentFromBp } from "@/lib/practice-finance/format";
+import { BOTTOM_LINE_LABEL, type PnlColumn, type ProfitAndLossResult } from "@/lib/practice-finance/profit-and-loss";
 
 import { Notice } from "./bits";
+import { PeriodRefused } from "./period-refused";
 
 type Row = { label: string; pick: (c: PnlColumn) => string; strong?: boolean; indent?: boolean };
 
-export function ProfitLossPanel({ pnl, lastYear, taxLabel }: { pnl: ProfitAndLoss; lastYear: ProfitAndLoss | null; taxLabel: string }) {
-  const [monthly, setMonthly] = useState(pnl.months.length > 1 && pnl.months.length <= 12);
+export function ProfitLossPanel({ result, lastYear, taxLabel }: { result: ProfitAndLossResult; lastYear: ProfitAndLossResult | null; taxLabel: string }) {
+  const [monthly, setMonthly] = useState(true);
+  if (!result.ok) return <PeriodRefused reason={result.reason} months={result.months} />;
+  const pnl = result;
+  const taxInclusive = pnl.total.bottomLineKind === "cash_surplus_tax_inclusive";
   const cur = pnl.currency;
   const cats = new Map<string, string>();
-  for (const c of [...pnl.months, pnl.total]) for (const l of c.operating) cats.set(l.key, l.label);
+  for (const c of [...pnl.columns, pnl.total]) for (const l of c.operating) cats.set(l.key, l.label);
   const rows: Row[] = [
     { label: "Collected for treatments", pick: (c) => money(c.grossCollectedCents, cur) },
     { label: "Refunds", pick: (c) => money(-c.refundsCents, cur), indent: true },
-    ...(pnl.total.taxCollectedCents !== null ? [{ label: `${taxLabel} collected`, pick: (c: PnlColumn) => money(-(c.taxCollectedCents ?? 0), cur), indent: true }] : []),
-    { label: "Net revenue", pick: (c) => money(c.netRevenueCents, cur), strong: true },
+    ...(!taxInclusive ? [{ label: `${taxLabel} collected`, pick: (c: PnlColumn) => money(-(c.taxCollectedCents ?? 0), cur), indent: true }] : []),
+    { label: taxInclusive ? `Net revenue, ${taxLabel} included` : "Net revenue", pick: (c) => money(c.netRevenueCents, cur), strong: true },
     ...[...cats.entries()].map(([key, label]) => ({ label, indent: true, pick: (c: PnlColumn) => money(-(c.operating.find((l) => l.key === key)?.cents ?? 0), cur) })),
     { label: "Operating expenses", pick: (c) => money(-c.operatingTotalCents, cur), strong: true },
     { label: "Payment processing fees", pick: (c) => money(-c.processingFeesCents, cur) },
-    { label: "Estimated operating profit", pick: (c) => money(c.estimatedProfitCents, cur), strong: true },
+    { label: taxInclusive ? `Cash surplus, ${taxLabel} included` : BOTTOM_LINE_LABEL.estimated_operating_profit, pick: (c) => money(c.bottomLineCents, cur), strong: true },
     { label: "Profit margin", pick: (c) => percentFromBp(c.marginBp) || "None" },
   ];
-  const cols = monthly ? [...pnl.months, pnl.total] : [pnl.total];
-  const ly = lastYear?.total;
+  const cols = monthly && pnl.columns.length > 1 ? [...pnl.columns, pnl.total] : [pnl.total];
+  const ly = lastYear && lastYear.ok && lastYear.total.bottomLineKind === pnl.total.bottomLineKind ? lastYear.total : null;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-fg-muted">Cash basis: money counts when it was collected or paid.</p>
-        {pnl.months.length > 1 ? (
+        <p className="text-sm text-fg-muted">Treatment money is dated by the visit, as on Statements. Expenses are dated by the receipt.</p>
+        {pnl.columns.length > 1 ? (
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={monthly} onChange={(e) => setMonthly(e.target.checked)} className={cx("h-5 w-5", FOCUS_RING)} />
             Show each month
@@ -45,7 +49,7 @@ export function ProfitLossPanel({ pnl, lastYear, taxLabel }: { pnl: ProfitAndLos
             <tr className="bg-surface-sunken text-left">
               <th scope="col" className="sticky left-0 bg-surface-sunken px-3 py-2 font-medium">Line</th>
               {cols.map((c) => (
-                <th key={c.month} scope="col" className="px-3 py-2 text-right font-medium">{c.month === "total" ? "Total" : monthLabel(c.month)}</th>
+                <th key={c.key} scope="col" className="px-3 py-2 text-right font-medium">{columnLabel(c)}</th>
               ))}
               {ly ? <th scope="col" className="px-3 py-2 text-right font-medium text-fg-muted">Same period last year</th> : null}
             </tr>
@@ -55,7 +59,7 @@ export function ProfitLossPanel({ pnl, lastYear, taxLabel }: { pnl: ProfitAndLos
               <tr key={r.label} className={cx("border-t border-line", r.strong && "font-semibold")}>
                 <th scope="row" className={cx("sticky left-0 bg-surface px-3 py-2 text-left font-[inherit]", r.indent && "pl-6 font-normal text-fg-muted")}>{r.label}</th>
                 {cols.map((c) => (
-                  <td key={c.month} className="px-3 py-2 text-right tabular-nums">{r.pick(c)}</td>
+                  <td key={c.key} className="px-3 py-2 text-right tabular-nums">{r.pick(c)}</td>
                 ))}
                 {ly ? <td className="px-3 py-2 text-right tabular-nums text-fg-muted">{r.pick(ly)}</td> : null}
               </tr>
@@ -73,8 +77,8 @@ export function ProfitLossPanel({ pnl, lastYear, taxLabel }: { pnl: ProfitAndLos
           <p className="mt-1 text-xs text-fg-muted">Tax you marked as recoverable is left out of costs. Whether you can claim it depends on your registration.</p>
         </div>
       </div>
-      {pnl.total.revenueIncludesTax ? (
-        <Notice>Revenue includes any {taxLabel} collected. Hone will separate it once tax reporting is ready.</Notice>
+      {taxInclusive ? (
+        <Notice>Hone hasn&apos;t recorded {taxLabel} on every payment in this period, so revenue includes any {taxLabel} collected and the bottom line is a cash surplus, not an operating profit.</Notice>
       ) : null}
     </div>
   );

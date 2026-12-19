@@ -4,7 +4,6 @@ import type { PracticeFinanceApi } from "@/components/practice-finance/api";
 import { buildAccountantExport } from "@/lib/practice-finance/accountant-export";
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
 import { validateExpense, type ExpenseDraft, type PracticeExpense } from "@/lib/practice-finance/expense";
-import { monthOfDate } from "@/lib/practice-finance/period";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { checkReceiptUpload, fixtureReceiptReader, sha256Hex } from "@/lib/practice-finance/receipt-capture";
 import { planRecurring, recurringFrequencyValid } from "@/lib/practice-finance/recurring";
@@ -61,23 +60,27 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
       return { ok: true, created };
     },
     async exportForAccountant({ from, to }) {
+      const pnl = buildProfitAndLoss({ currency: data.studio.currency, period: { start: from, end: to }, revenue: data.revenue, expenses: getExpenses() });
+      if (!pnl.ok) return { ok: false, message: `Nothing was exported. Revenue for ${pnl.months.join(", ")} isn't available for these dates.` };
       const expenses = getExpenses().filter((e) => e.incurredOn >= from && e.incurredOn <= to);
-      const pnl = buildProfitAndLoss({ currency: data.studio.currency, fromMonth: monthOfDate(from), toMonth: monthOfDate(to), revenue: data.revenue, expenses });
-      const files = buildAccountantExport({
-        studioName: data.studio.name, currency: data.studio.currency, taxLabel: data.studio.taxLabel, fromLocal: from, toLocal: to, pnl, expenses,
+      const receiptFiles = new Map<string, string>();
+      for (const e of expenses) if (e.receiptId && e.voidedAt === null) receiptFiles.set(e.id, `receipts/${e.incurredOn}-${(e.vendor ?? "receipt").replace(/[^A-Za-z0-9]+/g, "-")}-${e.id.slice(5, 9)}.txt`);
+      const built = buildAccountantExport({
+        studioName: data.studio.name, currency: data.studio.currency, taxLabel: data.studio.taxLabel, pnl, expenses,
         payments: paymentsFrom(visits, from, to),
-        outstanding: [{ visitDate: "2026-12-04", balanceCents: 7500, ageDays: 14 }, { visitDate: "2026-11-12", balanceCents: 4500, ageDays: 36 }],
-        receiptFileName: (e) => (e.receiptId ? `receipts/${e.incurredOn}-${(e.vendor ?? "receipt").replace(/[^A-Za-z0-9]+/g, "-")}.txt` : null),
+        receiptFiles,
+        outstanding: { status: "included", rows: [{ visitDate: "2026-12-04", balanceCents: 7500, ageDays: 14 }, { visitDate: "2026-11-12", balanceCents: 4500, ageDays: 36 }] },
       });
+      if (!built.ok) return { ok: false, message: `Nothing was exported. ${built.problems.join(" ")}` };
       const zip = new JSZip();
-      for (const f of files) zip.file(f.name, f.name.endsWith(".csv") ? `\ufeff${f.text}` : f.text);
-      for (const e of expenses.filter((x) => x.receiptId)) zip.file(`receipts/${e.incurredOn}-${(e.vendor ?? "receipt").replace(/[^A-Za-z0-9]+/g, "-")}.txt`, "Synthetic receipt placeholder for the demo.");
+      for (const f of built.files) zip.file(f.name, f.name.endsWith(".csv") ? `\ufeff${f.text}` : f.text);
+      for (const name of receiptFiles.values()) zip.file(name, "Synthetic receipt placeholder for the demo.");
       const blob = await zip.generateAsync({ type: "blob" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
       a.download = `accountant-export-${from}-to-${to}.zip`;
       a.click();
-      log(`Simulated: export made with ${files.length} files and synthetic receipts`);
+      log(`Simulated: export made with ${built.files.length} files and ${receiptFiles.size} synthetic receipts`);
       return { ok: true };
     },
   };

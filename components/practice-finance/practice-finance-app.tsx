@@ -6,7 +6,7 @@ import { cx, CONTROL_MIN_TOUCH, FOCUS_RING } from "@/components/ui/control-base"
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
 import type { PracticeExpense } from "@/lib/practice-finance/expense";
 import { buildOverview } from "@/lib/practice-finance/overview";
-import { monthOfDate, periodFor, sameLastYear, type PeriodPreset } from "@/lib/practice-finance/period";
+import { monthEnd, monthStart, periodFor, sameLastYear, type PeriodPreset } from "@/lib/practice-finance/period";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 
 import type { PracticeFinanceApi } from "./api";
@@ -33,12 +33,14 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
   const { currency, taxLabel } = data.studio;
 
   const overview = useMemo(() => buildOverview({ currency, period, revenue: data.revenue, expenses, trendMonths: data.months }), [currency, period, data.revenue, expenses, data.months]);
-  const pnl = useMemo(() => buildProfitAndLoss({ currency, fromMonth: monthOfDate(period.start), toMonth: monthOfDate(period.end), revenue: data.revenue, expenses: expenses.filter((e) => e.incurredOn >= period.start && e.incurredOn <= period.end) }), [currency, period, data.revenue, expenses]);
+  const pnl = useMemo(() => buildProfitAndLoss({ currency, period, revenue: data.revenue, expenses }), [currency, period, data.revenue, expenses]);
   const lastYear = useMemo(() => {
     const ly = sameLastYear(period);
-    if (!data.months.includes(monthOfDate(ly.start))) return null;
-    return buildProfitAndLoss({ currency, fromMonth: monthOfDate(ly.start), toMonth: monthOfDate(ly.end), revenue: data.revenue, expenses: expenses.filter((e) => e.incurredOn >= ly.start && e.incurredOn <= ly.end) });
-  }, [currency, period, data.revenue, data.months, expenses]);
+    const r = buildProfitAndLoss({ currency, period: ly, revenue: data.revenue, expenses });
+    return r.ok ? r : null;
+  }, [currency, period, data.revenue, expenses]);
+  const firstDay = monthStart(data.months[0] ?? data.todayLocal.slice(0, 7));
+  const lastDay = monthEnd(data.todayLocal.slice(0, 7));
 
   return (
     <div className="flex w-full max-w-[1040px] flex-col gap-6">
@@ -60,7 +62,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
             </button>
           ))}
         </nav>
-        <PeriodPicker preset={preset} onPreset={setPreset} custom={custom} onCustom={setCustom} start={period.start} end={period.end} />
+        <PeriodPicker preset={preset} onPreset={setPreset} custom={custom} onCustom={setCustom} start={period.start} end={period.end} min={firstDay} max={lastDay} />
       </header>
 
       {tab === "overview" ? (
@@ -78,7 +80,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
           })}
         />
       ) : null}
-      {tab === "pnl" ? <ProfitLossPanel pnl={pnl} lastYear={lastYear} taxLabel={taxLabel} /> : null}
+      {tab === "pnl" ? <ProfitLossPanel result={pnl} lastYear={lastYear} taxLabel={taxLabel} /> : null}
       {tab === "export" ? <ExportPanel api={api} start={period.start} end={period.end} /> : null}
     </div>
   );

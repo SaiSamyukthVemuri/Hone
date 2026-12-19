@@ -2,7 +2,8 @@ import type { QuickbooksRow } from "@/lib/finance/quickbooks-export";
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
 import type { PracticeExpense } from "@/lib/practice-finance/expense";
 import type { RecurringExpense } from "@/lib/practice-finance/recurring";
-import type { MonthRevenue } from "@/lib/practice-finance/revenue";
+import type { RevenueBook, RevenueEntry } from "@/lib/practice-finance/revenue";
+import { sumEntries } from "@/lib/practice-finance/revenue";
 import { inclusiveTaxMinor } from "@/lib/vendor/freshbos/money";
 
 export const TODAY = "2026-12-18";
@@ -52,22 +53,19 @@ function visits(multi: boolean): SyntheticVisit[] {
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export function revenueFrom(list: readonly SyntheticVisit[], taxKnown: boolean): MonthRevenue[] {
-  return MONTHS.map((month) => {
-    const v = list.filter((x) => x.date.startsWith(month));
-    const gross = v.reduce((a, x) => a + x.cents, 0);
-    const refunds = v.reduce((a, x) => a + x.refund, 0);
-    const net = gross - refunds;
-    const by = new Map<string, number>();
-    for (const x of v) by.set(x.practitioner, (by.get(x.practitioner) ?? 0) + x.cents - x.refund);
+export function revenueFrom(list: readonly SyntheticVisit[], taxKnown: boolean): RevenueBook {
+  const entries: RevenueEntry[] = list.map((v) => {
+    const net = v.cents - v.refund;
     return {
-      month, grossCollectedCents: gross, refundsCents: refunds, netCollectedCents: net, waivedCents: 0,
-      unresolvedCount: month === "2026-12" ? 1 : 0,
-      taxCollectedCents: taxKnown ? inclusiveTaxMinor(net, 13) : null,
-      visits: v.length, treatmentMinutes: v.reduce((a, x) => a + x.minutes, 0),
-      byPractitioner: [...by.entries()].map(([name, netCollectedCents]) => ({ name, netCollectedCents })),
+      date: v.date, practitioner: v.practitioner, grossCollectedCents: v.cents, refundsCents: v.refund, netCollectedCents: net,
+      waivedCents: 0, unresolvedCount: 0, treatmentMinutes: v.minutes,
+      taxCollectedCents: taxKnown ? inclusiveTaxMinor(v.cents, 13) - inclusiveTaxMinor(v.refund, 13) : null,
     };
   });
+  return {
+    entries,
+    months: MONTHS.map((month) => ({ month, status: "exact" as const, totals: sumEntries(entries.filter((e) => e.date.startsWith(month))) })),
+  };
 }
 
 export function paymentsFrom(list: readonly SyntheticVisit[], from: string, to: string): QuickbooksRow[] {

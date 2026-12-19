@@ -21,7 +21,23 @@ export function BooksClient({ data, studioId }: { data: PracticeFinanceData; stu
     },
     exportForAccountant: async ({ from, to }) => {
       const q = new URLSearchParams({ from, to, [PAGE_STUDIO_PARAM]: studioId });
-      window.location.assign(`/financials/books/export.zip?${q.toString()}`);
+      let res: Response;
+      try {
+        res = await fetch(`/financials/books/export.zip?${q.toString()}`, { cache: "no-store" });
+      } catch {
+        return { ok: false, message: "The export couldn't be made. Check your connection and try again." };
+      }
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { problems?: unknown } | null;
+        const problems = Array.isArray(body?.problems) ? body.problems.filter((p): p is string => typeof p === "string") : [];
+        return { ok: false, message: problems.length > 0 ? `Nothing was exported. ${problems.join(" ")}` : "Nothing was exported. Try again." };
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `accountant-export-${from}-to-${to}.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
       return { ok: true };
     },
   };

@@ -28,3 +28,11 @@ export function shortDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number) as [number, number, number];
   return `${MONTHS[m - 1]} ${d}, ${y}`;
 }
+
+export function columnLabel(c: { key: string; start: string; end: string; wholeMonth: boolean }): string {
+  if (c.key === "total") return "Total";
+  if (c.wholeMonth) return monthLabel(c.key);
+  const [, m, d1] = c.start.split("-").map(Number) as [number, number, number];
+  const d2 = Number(c.end.slice(8, 10));
+  return `${MONTHS[m - 1]} ${d1} to ${d2}, ${c.start.slice(0, 4)}`;
+}

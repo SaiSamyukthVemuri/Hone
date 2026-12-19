@@ -3,11 +3,16 @@
 import { SectionLabel } from "@/components/ui/section-label";
 import { money, monthLabel, percentFromBp } from "@/lib/practice-finance/format";
 import type { Overview } from "@/lib/practice-finance/overview";
+import { BOTTOM_LINE_LABEL } from "@/lib/practice-finance/profit-and-loss";
+
+import { PeriodRefused } from "./period-refused";
 
 import { Change, Figure, Notice } from "./bits";
 
-function TrendChart({ trend, currency }: { trend: Overview["trend"]; currency: string }) {
-  const max = Math.max(1, ...trend.flatMap((t) => [t.revenueCents, t.expensesCents]));
+type Trend = Extract<Overview, { ok: true }>["trend"];
+
+function TrendChart({ trend, currency }: { trend: Trend; currency: string }) {
+  const max = Math.max(1, ...trend.flatMap((t) => [t.revenueCents ?? 0, t.expensesCents]));
   const w = 640;
   const h = 180;
   const slot = w / Math.max(1, trend.length);
@@ -17,12 +22,12 @@ function TrendChart({ trend, currency }: { trend: Overview["trend"]; currency: s
       <svg viewBox={`0 0 ${w} ${h + 24}`} role="img" aria-label="Net revenue and spending by month" className="w-full">
         {trend.map((t, i) => {
           const x = i * slot + slot / 2;
-          const rh = (Math.max(0, t.revenueCents) / max) * h;
+          const rh = (Math.max(0, t.revenueCents ?? 0) / max) * h;
           const eh = (Math.max(0, t.expensesCents) / max) * h;
           return (
             <g key={t.month}>
               <rect x={x - bar - 1} y={h - rh} width={bar} height={rh} rx="2" className="fill-fg">
-                <title>{`${monthLabel(t.month)} net revenue ${money(t.revenueCents, currency)}`}</title>
+                <title>{t.revenueCents === null ? `${monthLabel(t.month)}: revenue unavailable` : `${monthLabel(t.month)} money in ${money(t.revenueCents, currency)}`}</title>
               </rect>
               <rect x={x + 1} y={h - eh} width={bar} height={eh} rx="2" className="fill-line-strong">
                 <title>{`${monthLabel(t.month)} spending ${money(t.expensesCents, currency)}`}</title>
@@ -41,17 +46,19 @@ function TrendChart({ trend, currency }: { trend: Overview["trend"]; currency: s
 }
 
 export function OverviewPanel({ overview, currency, taxLabel, multi, outstandingHref }: { overview: Overview; currency: string; taxLabel: string; multi: boolean; outstandingHref: string | null }) {
+  if (!overview.ok) return <PeriodRefused reason={overview.reason} months={overview.months} />;
   const c = overview.current;
+  const taxInclusive = c.bottomLineKind === "cash_surplus_tax_inclusive";
   const spend = c.operatingTotalCents + c.processingFeesCents;
   return (
     <div className="flex flex-col gap-6">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Figure label="Money in, after refunds" value={money(c.netRevenueCents, currency)} note={<Change bp={overview.revenueChangeBp} />} />
+        <Figure label={taxInclusive ? "Money in, after refunds (tax included)" : `Money in, after refunds and ${taxLabel}`} value={money(c.netRevenueCents, currency)} note={<Change bp={overview.revenueChangeBp} />} />
         <Figure label="Spending" value={money(spend, currency)} note={<Change bp={overview.expensesChangeBp} goodWhenUp={false} />} />
-        <Figure label="Estimated profit" value={money(c.estimatedProfitCents, currency)} tone={c.estimatedProfitCents < 0 ? "bad" : "default"} note={c.marginBp === null ? "No revenue yet" : `${percentFromBp(c.marginBp)} of money in`} />
+        <Figure label={taxInclusive ? "Cash surplus (tax included)" : BOTTOM_LINE_LABEL[c.bottomLineKind]} value={money(c.bottomLineCents, currency)} tone={c.bottomLineCents < 0 ? "bad" : "default"} note={c.marginBp === null ? "No revenue yet" : `${percentFromBp(c.marginBp)} of money in`} />
       </div>
-      {c.revenueIncludesTax ? (
-        <Notice>Money in still includes any {taxLabel} you collected, because Hone doesn&apos;t separate it yet. Your accountant export says so too.</Notice>
+      {taxInclusive ? (
+        <Notice>Hone hasn&apos;t recorded {taxLabel} on every payment in this period, so money in still includes any {taxLabel} you collected. That makes the last figure a cash surplus, not a profit.</Notice>
       ) : null}
       {overview.unresolvedPayments > 0 ? (
         <Notice tone="warning">{overview.unresolvedPayments} payment{overview.unresolvedPayments === 1 ? " is" : "s are"} still settling, so {overview.unresolvedPayments === 1 ? "it isn't" : "they aren't"} counted yet.</Notice>

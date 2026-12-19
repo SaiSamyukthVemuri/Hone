@@ -12,10 +12,12 @@ import type { Studio } from "@/lib/types/database";
 import type { PracticeFinanceData } from "./data";
 import type { ExpenseDraft, PracticeExpense } from "./expense";
 import { planRecurring, type RecurringExpense } from "./recurring";
-import { monthRevenueFromStatement, type MonthRevenue } from "./revenue";
+import { revenueMonthFromStatement, unavailableMonth, type RevenueBook, type RevenueEntry, type RevenueMonth } from "./revenue";
+import { taxEvidenceByVisit, type VisitTaxEvidence } from "./tax";
+import { readInChunks } from "@/lib/dashboard/in-chunks";
 
 // Security: every query is scoped to the server-resolved studio, and RLS is owner-only.
-type Who = { readonly practitioner: { readonly id: string; readonly role: string }; readonly studio: Pick<Studio, "id" | "timezone" | "name"> };
+export type Who = { readonly practitioner: { readonly id: string; readonly role: string }; readonly studio: Pick<Studio, "id" | "timezone" | "name"> };
 
 const EXPENSE_COLUMNS = "id, studio_id, incurred_on, vendor, category_key, total_cents, tax_cents, tax_recoverable, business_use_percent, currency, payment_method, notes, receipt_id, recurring_template_id, voided_at, created_at, practice_expense_receipts(sha256)";
 
@@ -126,20 +128,52 @@ export async function voidExpense(supabase: SupabaseClient, who: Who, id: string
   return !error;
 }
 
-async function readRevenue(who: Who, currency: string, months: readonly string[], supabase: SupabaseClient): Promise<MonthRevenue[]> {
-  const out: MonthRevenue[] = [];
+export async function readTaxEvidence(supabase: SupabaseClient, studioId: string, appointmentIds: readonly string[]): Promise<Map<string, VisitTaxEvidence> | null> {
+  if (appointmentIds.length === 0) return new Map();
+  const sessions = await readInChunks<{ id: string; appointment_id: string | null }>(appointmentIds, (chunk) =>
+    supabase.from("sessions").select("id, appointment_id").eq("studio_id", studioId).in("appointment_id", chunk));
+  if (!sessions.ok) return null;
+  const sessionToAppt = new Map<string, string>();
+  for (const r of sessions.rows) if (r.appointment_id) sessionToAppt.set(r.id, r.appointment_id);
+  type Charge = { id: string; appointment_id: string | null; session_id: string | null; status: string | null; stripe_livemode: boolean | null; amount_cents: number | null; tax_settings_id: string | null; tax_cents: number | null };
+  const chargeCols = "id, appointment_id, session_id, status, stripe_livemode, amount_cents, tax_settings_id, tax_cents";
+  const [byAppt, bySession, settlements, externals, refunds] = await Promise.all([
+    readInChunks<Charge>(appointmentIds, (chunk) => supabase.from("payment_charge_attempts").select(chargeCols).eq("studio_id", studioId).in("appointment_id", chunk)),
+    sessionToAppt.size === 0 ? Promise.resolve({ ok: true as const, rows: [] as Charge[] }) : readInChunks<Charge>([...sessionToAppt.keys()], (chunk) => supabase.from("payment_charge_attempts").select(chargeCols).eq("studio_id", studioId).in("session_id", chunk)),
+    readInChunks<{ appointment_id: string; method: string; amount_cents: number | null; tax_settings_id: string | null; tax_cents: number | null }>(appointmentIds, (chunk) =>
+      supabase.from("appointment_settlements").select("appointment_id, method, amount_cents, tax_settings_id, tax_cents").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk)),
+    readInChunks<{ appointment_id: string; state: string; amount_cents: number | null }>(appointmentIds, (chunk) =>
+      supabase.from("visit_external_payments").select("appointment_id, state, amount_cents").eq("studio_id", studioId).in("appointment_id", chunk)),
+    readInChunks<{ appointment_id: string | null; status: string; legacy: boolean; amount_cents: number | null; reversed_tax_cents: number | null }>(appointmentIds, (chunk) =>
+      supabase.from("payment_refunds").select("appointment_id, status, legacy, amount_cents, reversed_tax_cents").eq("studio_id", studioId).in("appointment_id", chunk)),
+  ]);
+  if (!byAppt.ok || !bySession.ok || !settlements.ok || !externals.ok || !refunds.ok) return null;
+  const charges = [...new Map([...byAppt.rows, ...bySession.rows].map((c) => [c.id, c] as const)).values()].flatMap((c) => {
+    const appointmentId = c.appointment_id ?? (c.session_id ? sessionToAppt.get(c.session_id) ?? null : null);
+    return appointmentId ? [{ appointmentId, status: c.status, livemode: c.stripe_livemode, amountCents: c.amount_cents, taxSettingsId: c.tax_settings_id, taxCents: c.tax_cents }] : [];
+  });
+  return taxEvidenceByVisit({
+    charges,
+    settlements: settlements.rows.map((r) => ({ appointmentId: r.appointment_id, method: r.method, amountCents: r.amount_cents, taxSettingsId: r.tax_settings_id, taxCents: r.tax_cents })),
+    externalPayments: externals.rows.map((r) => ({ appointmentId: r.appointment_id, state: r.state, amountCents: r.amount_cents })),
+    refunds: refunds.rows.map((r) => ({ appointmentId: r.appointment_id, status: r.status, legacy: r.legacy, amountCents: r.amount_cents, reversedTaxCents: r.reversed_tax_cents })),
+  });
+}
+
+export async function readRevenueBook(who: Who, currency: string, months: readonly string[], supabase: SupabaseClient): Promise<RevenueBook> {
+  const out: RevenueMonth[] = [];
+  const entries: RevenueEntry[] = [];
   for (const month of months) {
     const view = await loadStatementView(who.practitioner, who.studio, month, currency, supabase);
-    if (view.access !== "granted" || !view.ok) continue;
-    out.push(monthRevenueFromStatement({
-      month,
-      statement: view.statement,
-      practitionerNames: view.practitionerNames,
-      visitMinutes: view.statement.visits.map((v) => view.visitInfo[v.appointmentId]?.minutes ?? null),
-      taxCollectedCents: null,
-    }));
+    if (view.access !== "granted" || !view.ok) { out.push(unavailableMonth(month)); continue; }
+    const tax = await readTaxEvidence(supabase, who.studio.id, view.statement.visits.map((v) => v.appointmentId));
+    const visitMinutes: Record<string, number | null> = {};
+    for (const [id, info] of Object.entries(view.visitInfo)) visitMinutes[id] = info.minutes;
+    const r = revenueMonthFromStatement({ month, statement: view.statement, timezone: who.studio.timezone, practitionerNames: view.practitionerNames, visitMinutes, taxEvidence: tax });
+    out.push(r.month);
+    entries.push(...r.entries);
   }
-  return out;
+  return { months: out, entries };
 }
 
 export async function loadPracticeFinance(
@@ -159,7 +193,7 @@ export async function loadPracticeFinance(
   const [expenses, recurring, revenue, team] = await Promise.all([
     readExpenses(supabase, who.studio.id, fromLocal, addDays(todayLocal, 0)),
     readRecurring(supabase, who.studio.id),
-    readRevenue(who, jurisdiction.currency, months, supabase),
+    readRevenueBook(who, jurisdiction.currency, months, supabase),
     supabase.from("practitioners").select("id", { count: "exact", head: true }).eq("studio_id", who.studio.id).eq("active", true),
   ]);
   if (!expenses || !recurring) return { access: "granted", ok: false };

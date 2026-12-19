@@ -40,11 +40,12 @@ const labelled = (label: string) => {
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; host = null; logs.length = 0; });
 
 describe("Books, mounted with the synthetic Toronto studio", () => {
-  it("opens on Overview with this month's money in, spending and estimated profit", () => {
+  it("opens on Overview and calls the bottom line a tax-inclusive cash surplus while HST isn't recorded", () => {
     mount();
-    expect(text()).toContain("Money in, after refunds");
-    expect(text()).toContain("Estimated profit");
-    expect(text()).toContain("still includes any HST");
+    expect(text()).toContain("Money in, after refunds (tax included)");
+    expect(text()).toContain("Cash surplus (tax included)");
+    expect(text()).not.toContain("Estimated operating profit");
+    expect(text()).toContain("money in still includes any HST");
     expect(host!.querySelector('svg[role="img"]')).not.toBeNull();
   });
 
@@ -52,11 +53,25 @@ describe("Books, mounted with the synthetic Toronto studio", () => {
     mount();
     setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "this-quarter");
     await click(button("Profit and loss"));
-    expect(text()).toContain("Net revenue");
-    expect(text()).toContain("Estimated operating profit");
+    expect(text()).toContain("Net revenue, HST included");
+    expect(text()).toContain("Cash surplus, HST included");
     expect(text()).toContain("Oct 2026");
     expect(text()).toContain("Equipment bought");
     expect(text()).not.toContain("Same period last year");
+  });
+
+  it("a custom partial period shows dated columns, and a period outside the loaded year is refused, not shown as zero", async () => {
+    mount();
+    setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "custom");
+    const [from, to] = [...host!.querySelectorAll('input[type="date"]')] as HTMLInputElement[];
+    setValue(from!, "2026-03-15");
+    setValue(to!, "2026-05-10");
+    await click(button("Profit and loss"));
+    expect(text()).toContain("Mar 15 to 31, 2026");
+    expect(text()).toContain("May 1 to 10, 2026");
+    setValue(from!, "2025-11-01");
+    expect(text()).toContain("isn't available here");
+    expect(text()).not.toContain("Cash surplus, HST included");
   });
 
   it("adds an expense, warns about a duplicate, and saves on Save anyway", async () => {
@@ -118,9 +133,11 @@ describe("Books, mounted with the synthetic Toronto studio", () => {
     mount(true, true);
     expect(text()).toContain("Money in by practitioner");
     expect(text()).toContain("Jordan");
-    expect(text()).not.toContain("still includes any HST");
+    expect(text()).not.toContain("money in still includes any HST");
+    expect(text()).toContain("Estimated operating profit");
     await click(button("Profit and loss"));
     expect(text()).toContain("HST collected");
+    expect(text()).toContain("Estimated operating profit");
   });
 
   it("prepares the accountant export", async () => {

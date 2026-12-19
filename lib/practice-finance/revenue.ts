@@ -1,20 +1,60 @@
-import type { Statement, StatementBucket } from "@/lib/finance/statement";
+import { localDateString } from "@/lib/booking/tz";
+import { COLLECTED_KINDS, type Statement, type StatementBucket, type StatementMoneyLine } from "@/lib/finance/statement";
 import type { YearMonth } from "@/lib/finance/statement-period";
 
-export type MonthRevenue = {
-  readonly month: YearMonth;
+import { monthSegments, type Period } from "./period";
+import { recordedVisitTax, type VisitTaxEvidence } from "./tax";
+
+export type RevenueTotals = {
   readonly grossCollectedCents: number;
   readonly refundsCents: number;
   readonly netCollectedCents: number;
   readonly waivedCents: number;
   readonly unresolvedCount: number;
-  readonly taxCollectedCents: number | null;
   readonly visits: number;
   readonly treatmentMinutes: number | null;
+  readonly taxCollectedCents: number | null;
   readonly byPractitioner: ReadonlyArray<{ readonly name: string; readonly netCollectedCents: number }>;
 };
 
-function bucketRevenue(b: StatementBucket) {
+export type RevenueEntry = {
+  readonly date: string;
+  readonly practitioner: string;
+  readonly grossCollectedCents: number;
+  readonly refundsCents: number;
+  readonly netCollectedCents: number;
+  readonly waivedCents: number;
+  readonly unresolvedCount: number;
+  readonly treatmentMinutes: number | null;
+  readonly taxCollectedCents: number | null;
+};
+
+export type RevenueMonthStatus = "exact" | "month_only" | "unavailable";
+
+export type RevenueMonth = {
+  readonly month: YearMonth;
+  readonly status: RevenueMonthStatus;
+  readonly totals: RevenueTotals | null;
+};
+
+export type RevenueBook = {
+  readonly months: readonly RevenueMonth[];
+  readonly entries: readonly RevenueEntry[];
+};
+
+export type PeriodRevenue =
+  | { readonly ok: true; readonly totals: RevenueTotals; readonly entries: readonly RevenueEntry[] }
+  | { readonly ok: false; readonly reason: "revenue_unavailable" | "partial_month_unsupported"; readonly months: readonly string[] };
+
+const COLLECTED = new Set<string>(COLLECTED_KINDS);
+const FULL_REFUND = new Set<string>(["refunded_card_session", "refunded_card_fee"]);
+
+function cents(l: StatementMoneyLine): number {
+  return typeof l.cents === "number" && Number.isInteger(l.cents) && l.cents > 0 ? l.cents : 0;
+}
+
+// Constraint: fully refunded card payments are already outside collectedCents; subtract partials only.
+function bucketTotals(b: StatementBucket) {
   const fullyRefunded = b.kinds.refunded_card_session.cents + b.kinds.refunded_card_fee.cents;
   const partial = b.kinds.refunded_partial.cents;
   return {
@@ -26,27 +66,126 @@ function bucketRevenue(b: StatementBucket) {
   };
 }
 
-// Constraint: fully refunded card payments are already outside collectedCents; subtract partials only.
-export function monthRevenueFromStatement(input: {
+export function sumEntries(entries: readonly RevenueEntry[]): RevenueTotals {
+  const by = new Map<string, number>();
+  let gross = 0, refunds = 0, net = 0, waived = 0, unresolved = 0, minutes = 0, minutesKnown = true, tax = 0, taxKnown = true;
+  for (const e of entries) {
+    gross += e.grossCollectedCents;
+    refunds += e.refundsCents;
+    net += e.netCollectedCents;
+    waived += e.waivedCents;
+    unresolved += e.unresolvedCount;
+    if (e.treatmentMinutes === null) minutesKnown = false; else minutes += e.treatmentMinutes;
+    if (e.taxCollectedCents === null) taxKnown = false; else tax += e.taxCollectedCents;
+    by.set(e.practitioner, (by.get(e.practitioner) ?? 0) + e.netCollectedCents);
+  }
+  return {
+    grossCollectedCents: gross, refundsCents: refunds, netCollectedCents: net, waivedCents: waived, unresolvedCount: unresolved,
+    visits: entries.filter((e) => e.grossCollectedCents > 0 || e.waivedCents > 0).length,
+    treatmentMinutes: minutesKnown ? minutes : null,
+    taxCollectedCents: taxKnown ? tax : null,
+    byPractitioner: [...by.entries()].map(([name, netCollectedCents]) => ({ name, netCollectedCents })),
+  };
+}
+
+function addTotals(a: RevenueTotals, b: RevenueTotals): RevenueTotals {
+  const by = new Map<string, number>();
+  for (const p of [...a.byPractitioner, ...b.byPractitioner]) by.set(p.name, (by.get(p.name) ?? 0) + p.netCollectedCents);
+  return {
+    grossCollectedCents: a.grossCollectedCents + b.grossCollectedCents,
+    refundsCents: a.refundsCents + b.refundsCents,
+    netCollectedCents: a.netCollectedCents + b.netCollectedCents,
+    waivedCents: a.waivedCents + b.waivedCents,
+    unresolvedCount: a.unresolvedCount + b.unresolvedCount,
+    visits: a.visits + b.visits,
+    treatmentMinutes: a.treatmentMinutes === null || b.treatmentMinutes === null ? null : a.treatmentMinutes + b.treatmentMinutes,
+    taxCollectedCents: a.taxCollectedCents === null || b.taxCollectedCents === null ? null : a.taxCollectedCents + b.taxCollectedCents,
+    byPractitioner: [...by.entries()].map(([name, netCollectedCents]) => ({ name, netCollectedCents })),
+  };
+}
+
+export const EMPTY_TOTALS: RevenueTotals = sumEntries([]);
+
+export function revenueMonthFromStatement(input: {
   month: YearMonth;
   statement: Statement;
+  timezone: string;
   practitionerNames: Record<string, string>;
-  visitMinutes: ReadonlyArray<number | null>;
-  taxCollectedCents?: number | null;
-}): MonthRevenue {
-  const all = bucketRevenue(input.statement.all);
-  const minutes = input.visitMinutes.every((m) => typeof m === "number")
-    ? (input.visitMinutes as number[]).reduce((a, b) => a + b, 0)
-    : null;
+  visitMinutes: Record<string, number | null>;
+  taxEvidence?: ReadonlyMap<string, VisitTaxEvidence> | null;
+}): { month: RevenueMonth; entries: RevenueEntry[] } {
+  const entries: RevenueEntry[] = input.statement.visits.map((v) => {
+    let collected = 0, fullRefund = 0, partial = 0, waived = 0, unresolved = 0;
+    for (const l of v.lines) {
+      if (COLLECTED.has(l.kind)) collected += cents(l);
+      else if (FULL_REFUND.has(l.kind)) fullRefund += cents(l);
+      else if (l.kind === "refunded_partial") partial += cents(l);
+      else if (l.kind === "waived") waived += cents(l);
+      else if (l.kind === "unresolved" || l.kind === "unreadable") unresolved += 1;
+    }
+    const gross = collected + fullRefund;
+    const refunds = fullRefund + partial;
+    return {
+      date: localDateString(new Date(v.startsAt), input.timezone),
+      practitioner: v.practitionerId ? input.practitionerNames[v.practitionerId] ?? "Practitioner" : "Unassigned",
+      grossCollectedCents: gross,
+      refundsCents: refunds,
+      netCollectedCents: collected - partial,
+      waivedCents: waived,
+      unresolvedCount: unresolved,
+      treatmentMinutes: input.visitMinutes[v.appointmentId] ?? null,
+      taxCollectedCents: input.taxEvidence ? recordedVisitTax(input.taxEvidence.get(v.appointmentId), { grossCollectedCents: gross, refundsCents: refunds }) : null,
+    };
+  });
+  const fromVisits = sumEntries(entries);
+  const fromBucket = bucketTotals(input.statement.all);
+  const reconciled = input.statement.reconciliation.rowsWithoutAppointment === 0
+    && fromVisits.grossCollectedCents === fromBucket.grossCollectedCents
+    && fromVisits.refundsCents === fromBucket.refundsCents
+    && fromVisits.netCollectedCents === fromBucket.netCollectedCents
+    && fromVisits.waivedCents === fromBucket.waivedCents
+    && entries.every((e) => e.date.slice(0, 7) === input.month);
+  if (reconciled) return { month: { month: input.month, status: "exact", totals: fromVisits }, entries };
   return {
-    month: input.month,
-    ...all,
-    taxCollectedCents: input.taxCollectedCents ?? null,
-    visits: input.statement.visits.length,
-    treatmentMinutes: minutes,
-    byPractitioner: input.statement.byPractitioner.map((p) => ({
-      name: p.practitionerId ? input.practitionerNames[p.practitionerId] ?? "Practitioner" : "Unassigned",
-      netCollectedCents: bucketRevenue(p.bucket).netCollectedCents,
-    })),
+    month: {
+      month: input.month,
+      status: "month_only",
+      totals: {
+        ...fromVisits, ...fromBucket, taxCollectedCents: null,
+        byPractitioner: input.statement.byPractitioner.map((p) => ({
+          name: p.practitionerId ? input.practitionerNames[p.practitionerId] ?? "Practitioner" : "Unassigned",
+          netCollectedCents: bucketTotals(p.bucket).netCollectedCents,
+        })),
+      },
+    },
+    entries: [],
   };
+}
+
+export function unavailableMonth(month: YearMonth): RevenueMonth {
+  return { month, status: "unavailable", totals: null };
+}
+
+// Constraint: a period never mixes exact dates with whole-month figures; unsupported periods are refused.
+export function revenueForPeriod(book: RevenueBook, period: Period): PeriodRevenue {
+  const byMonth = new Map(book.months.map((m) => [m.month, m]));
+  const missing: string[] = [];
+  const partial: string[] = [];
+  let totals = EMPTY_TOTALS;
+  const entries: RevenueEntry[] = [];
+  for (const seg of monthSegments(period)) {
+    const m = byMonth.get(seg.month);
+    if (!m || m.status === "unavailable" || !m.totals) { missing.push(seg.month); continue; }
+    if (m.status === "month_only") {
+      if (!seg.wholeMonth) { partial.push(seg.month); continue; }
+      totals = addTotals(totals, m.totals);
+      continue;
+    }
+    const inSeg = book.entries.filter((e) => e.date >= seg.start && e.date <= seg.end);
+    entries.push(...inSeg);
+    totals = addTotals(totals, sumEntries(inSeg));
+  }
+  if (missing.length > 0) return { ok: false, reason: "revenue_unavailable", months: missing };
+  if (partial.length > 0) return { ok: false, reason: "partial_month_unsupported", months: partial };
+  return { ok: true, totals, entries };
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { buildAccountantExport, paymentsCsv } from "@/lib/practice-finance/accountant-export";
+import { buildAccountantExport, paymentsCsv, type AccountantExportInput } from "@/lib/practice-finance/accountant-export";
+import type { QuickbooksRow } from "@/lib/finance/quickbooks-export";
+import { sumEntries, type RevenueEntry } from "@/lib/practice-finance/revenue";
 import { findExpenseDuplicates } from "@/lib/practice-finance/duplicates";
 import { previousPeriod, periodFor, sameLastYear } from "@/lib/practice-finance/period";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
@@ -86,19 +88,63 @@ describe("periods (Freshbos presets)", () => {
   });
 });
 
-describe("export for accountant", () => {
-  const pnl = buildProfitAndLoss({ currency: "CAD", fromMonth: "2026-11", toMonth: "2026-11", revenue: [], expenses: [expense({ vendor: "=HYPERLINK(\"http://x\")" })] });
-  it("payments leave out client names", () => {
-    const csv = paymentsCsv([{ localDate: "2026-11-03", type: "Payment", cents: 12000, clientName: "Jane Client", serviceName: "Electrolysis 30", method: "card", reference: "pi_1" }], "cad");
-    expect(csv).not.toMatch(/Jane/);
-    expect(csv).toMatch(/120\.00/);
+describe("issue 2: the accountant export refuses to be silently incomplete", () => {
+  const visits: RevenueEntry[] = [
+    { date: "2026-11-03", practitioner: "Avery", grossCollectedCents: 12000, refundsCents: 0, netCollectedCents: 12000, waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 30, taxCollectedCents: null },
+    { date: "2026-11-10", practitioner: "Avery", grossCollectedCents: 9000, refundsCents: 3000, netCollectedCents: 6000, waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 30, taxCollectedCents: null },
+    { date: "2026-11-20", practitioner: "Avery", grossCollectedCents: 7500, refundsCents: 7500, netCollectedCents: 0, waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 30, taxCollectedCents: null },
+  ];
+  const revenue = { entries: visits, months: [{ month: "2026-11", status: "exact" as const, totals: sumEntries(visits) }] };
+  const exp = [
+    expense({ incurredOn: "2026-11-05", vendor: "=HYPERLINK(\"http://x\")", receiptId: "r1" }),
+    expense({ incurredOn: "2026-11-12", categoryKey: "machines", totalCents: 452000, taxCents: 52000 }),
+  ];
+  const pnl = buildProfitAndLoss({ currency: "CAD", period: { start: "2026-11-01", end: "2026-11-30" }, revenue, expenses: exp });
+  if (!pnl.ok) throw new Error("refused");
+  const row = (localDate: string, type: QuickbooksRow["type"], cents: number, method: QuickbooksRow["method"]): QuickbooksRow => ({ localDate, type, cents, clientName: "Jane Client", serviceName: "Electrolysis 30", method, reference: null });
+  const payments = [row("2026-11-03", "Payment", 12000, "card"), row("2026-11-10", "Payment", 9000, "cash"), row("2026-11-10", "Refund", -3000, "cash"), row("2026-11-20", "Payment", 7500, "card"), row("2026-11-20", "Refund", -7500, "card")];
+  const base: AccountantExportInput = { studioName: "Willow", currency: "CAD", taxLabel: "HST", pnl, expenses: exp, payments, receiptFiles: new Map([[exp[0]!.id, "receipts/a.jpg"]]), outstanding: { status: "not_available", reason: "The Outstanding list (#2399) is not on Hone main yet." } };
+
+  it("exports when payments match revenue to the cent and every receipt is present", () => {
+    const r = buildAccountantExport(base);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.files.map((f) => f.name)).toEqual(["README.txt", "export-checks.csv", "summary.csv", "profit-and-loss.csv", "expenses.csv", "payments.csv", "tax-summary.csv"]);
+    const text = (n: string) => r.files.find((f) => f.name === n)!.text;
+    expect(text("export-checks.csv")).toMatch(/Outstanding balances,Not included,The Outstanding list \(#2399\) is not on Hone main yet\./);
+    expect(text("export-checks.csv")).toMatch(/Sales tax,Not separated/);
+    expect(text("summary.csv")).toMatch(/Cash surplus, including any sales tax collected/);
+    expect(text("summary.csv")).not.toMatch(/Estimated operating profit/);
+    expect(text("payments.csv")).not.toMatch(/Jane/);
+    expect(text("payments.csv")).toMatch(/cash/);
+    expect(text("expenses.csv")).toMatch(/"'=HYPERLINK/);
+    expect(text("expenses.csv")).toMatch(/Equipment/);
+    expect(text("tax-summary.csv")).toMatch(/not recorded in Hone/);
   });
-  it("escapes formula injection and names the receipt file", () => {
-    const files = buildAccountantExport({ studioName: "Willow", currency: "CAD", taxLabel: "GST/HST", fromLocal: "2026-11-01", toLocal: "2026-11-30", pnl, expenses: [expense({ vendor: "=HYPERLINK(\"http://x\")", receiptId: "r" })], payments: null, outstanding: null, receiptFileName: () => "receipts/a.jpg" });
-    const ledger = files.find((f) => f.name === "expenses.csv")!.text;
-    expect(ledger).toMatch(/"'=HYPERLINK/);
-    expect(ledger).toMatch(/receipts\/a\.jpg/);
-    expect(files.map((f) => f.name)).toEqual(["README.txt", "summary.csv", "profit-and-loss.csv", "expenses.csv", "tax-summary.csv"]);
-    expect(files.find((f) => f.name === "tax-summary.csv")!.text).toMatch(/not available in Hone yet/);
+  it("refuses when payments are missing or don't match revenue", () => {
+    const r = buildAccountantExport({ ...base, payments: payments.slice(1) });
+    expect(r).toMatchObject({ ok: false });
+    expect(!r.ok && r.problems[0]).toMatch(/don't match the revenue/);
+    expect(buildAccountantExport({ ...base, payments: [] }).ok).toBe(false);
+  });
+  it("refuses when a receipt file couldn't be downloaded", () => {
+    const r = buildAccountantExport({ ...base, receiptFiles: new Map() });
+    expect(!r.ok && r.problems).toEqual(["1 receipt file couldn't be included."]);
+  });
+  it("refuses while a payment is still settling", () => {
+    const unsettled = { entries: [{ ...visits[0]!, unresolvedCount: 1 }, ...visits.slice(1)], months: revenue.months };
+    const p2 = buildProfitAndLoss({ currency: "CAD", period: { start: "2026-11-01", end: "2026-11-30" }, revenue: { ...unsettled, months: [{ month: "2026-11", status: "exact" as const, totals: sumEntries(unsettled.entries) }] }, expenses: exp });
+    if (!p2.ok) throw new Error("refused");
+    expect(buildAccountantExport({ ...base, pnl: p2 }).ok).toBe(false);
+  });
+  it("labels operating profit only when tax was recorded on every payment", () => {
+    const taxed = visits.map((v) => ({ ...v, taxCollectedCents: 0 }));
+    const p3 = buildProfitAndLoss({ currency: "CAD", period: { start: "2026-11-01", end: "2026-11-30" }, revenue: { entries: taxed, months: [{ month: "2026-11", status: "exact" as const, totals: sumEntries(taxed) }] }, expenses: exp });
+    if (!p3.ok) throw new Error("refused");
+    const r = buildAccountantExport({ ...base, pnl: p3 });
+    expect(r.ok && r.files.find((f) => f.name === "summary.csv")!.text).toMatch(/Estimated operating profit/);
+  });
+  it("payments leave out client names", () => {
+    expect(paymentsCsv(payments, "cad")).not.toMatch(/Jane/);
   });
 });

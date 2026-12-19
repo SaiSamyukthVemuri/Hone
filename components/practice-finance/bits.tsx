@@ -13,6 +13,8 @@ export function PeriodPicker({
   onCustom,
   start,
   end,
+  min,
+  max,
 }: {
   preset: PeriodPreset;
   onPreset: (p: PeriodPreset) => void;
@@ -20,6 +22,8 @@ export function PeriodPicker({
   onCustom: (c: { start: string; end: string }) => void;
   start: string;
   end: string;
+  min?: string;
+  max?: string;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -39,11 +43,11 @@ export function PeriodPicker({
           <>
             <label className="flex items-center gap-1 text-sm text-fg">
               From
-              <input type="date" value={custom.start} onChange={(e) => onCustom({ ...custom, start: e.target.value })} className={cx("rounded-md border border-line-strong bg-surface px-2 text-sm", CONTROL_MIN_TOUCH, FOCUS_RING)} />
+              <input type="date" min={min} max={max} value={custom.start} onChange={(e) => onCustom({ ...custom, start: e.target.value })} className={cx("rounded-md border border-line-strong bg-surface px-2 text-sm", CONTROL_MIN_TOUCH, FOCUS_RING)} />
             </label>
             <label className="flex items-center gap-1 text-sm text-fg">
               To
-              <input type="date" value={custom.end} onChange={(e) => onCustom({ ...custom, end: e.target.value })} className={cx("rounded-md border border-line-strong bg-surface px-2 text-sm", CONTROL_MIN_TOUCH, FOCUS_RING)} />
+              <input type="date" min={min} max={max} value={custom.end} onChange={(e) => onCustom({ ...custom, end: e.target.value })} className={cx("rounded-md border border-line-strong bg-surface px-2 text-sm", CONTROL_MIN_TOUCH, FOCUS_RING)} />
             </label>
           </>
         ) : null}
