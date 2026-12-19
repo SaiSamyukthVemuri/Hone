@@ -55,9 +55,9 @@ export function buildOverview(input: OverviewInput): Overview {
       ? { month: m, revenueCents: r.total.netRevenueCents, expensesCents: spendingCents(r.total), bottomLineCents: r.total.bottomLineCents, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null }
       : { month: m, revenueCents: null, expensesCents: 0, bottomLineCents: null, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null };
   });
-  const spending = [...c.operating, ...(c.processingFeesCents > 0 ? [{ key: "processing_fees", label: "Payment processing fees", cents: c.processingFeesCents }] : [])].filter((x) => x.cents > 0).sort((a, b) => b.cents - a.cents);
+  const spending = [...c.operating, ...(c.processingFeesCents > 0 ? [{ key: "processing_fees", label: c.feeLabel ?? "Payment processing fees", cents: c.processingFeesCents }] : [])].filter((x) => x.cents > 0).sort((a, b) => b.cents - a.cents);
   const income = [
-    ...(treatmentNet !== 0 || c.externalIncomeCents === 0 ? [{ key: "hone_statements", label: "Electrolysis (Hone Statements)", cents: treatmentNet }] : []),
+    ...(treatmentNet !== 0 || c.externalIncomeCents === 0 ? [{ key: "hone_statements", label: `${c.treatmentLabel ?? "Electrolysis"} (Hone Statements)`, cents: treatmentNet }] : []),
     ...(feesNet !== 0 ? [{ key: "hone_fees", label: "Cancellation and no-show fees (Hone Statements)", cents: feesNet }] : []),
     ...c.externalIncome.map((x) => ({ key: `external_${x.key}`, label: `${x.label} (recorded outside Hone)`, cents: x.cents })),
   ];

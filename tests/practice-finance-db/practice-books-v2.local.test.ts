@@ -1,4 +1,4 @@
-// Studio isolation, integrity and rollback for PROVISIONAL_practice_books_v2.sql against a throwaway
+// Studio isolation, integrity and rollback for migrations/0570_practice_books_v2.sql against a throwaway
 // LOCAL Postgres (PF_PG_URL). Skipped when PF_PG_URL is unset.
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const PG_URL = process.env.PF_PG_URL;
 const here = path.dirname(new URL(import.meta.url).pathname);
 const root = path.resolve(here, "../..");
-const sql = (f: string) => readFileSync(path.join(root, "supabase/proposed", f), "utf8");
+const sql = (f: string) => readFileSync(path.join(root, "supabase", f), "utf8");
 
 const ids = {
   studioA: "aaaaaaaa-0000-4000-8000-000000000001", studioB: "bbbbbbbb-0000-4000-8000-000000000002",
@@ -46,8 +46,8 @@ describe.skipIf(!PG_URL)("practice books v2: isolation, integrity and rollback (
     await db.connect();
     await db.query("drop schema if exists public cascade; create schema public; drop schema if exists auth cascade;");
     await db.query(readFileSync(path.join(here, "stub-schema.sql"), "utf8"));
-    await db.query(sql("PROVISIONAL_practice_expenses.sql"));
-    await db.query(sql("PROVISIONAL_practice_books_v2.sql"));
+    await db.query(sql("migrations/0569_practice_expenses.sql"));
+    await db.query(sql("migrations/0570_practice_books_v2.sql"));
     await db.query(`insert into public.studios (id, name, created_at) values ($1, 'A', '2025-03-01T12:00:00Z'), ($2, 'B', '2025-03-01T12:00:00Z')`, [ids.studioA, ids.studioB]);
     await db.query(`insert into public.practitioners (id, studio_id, user_id, role) values ($1,$2,$3,'owner'), ($4,$5,$6,'owner'), ($7,$2,$8,'practitioner')`,
       [ids.pOwnerA, ids.studioA, ids.ownerA, ids.pOwnerB, ids.studioB, ids.ownerB, ids.pStaffA, ids.staffA]);
@@ -147,6 +147,19 @@ describe.skipIf(!PG_URL)("practice books v2: isolation, integrity and rollback (
     expect(after).toEqual({ currency: "CAD", amount_cents: "6800", original_currency: "USD", original_amount_cents: "5000" });
   });
 
+  it("rejects foreign, inactive and duplicate income categories and records the real actor", async () => {
+    const key = "custom_training";
+    const category = { studio_id: ids.studioA, key, label: "Training", kind: "income" };
+    await as(ids.ownerA, () => ins("practice_expense_categories", category));
+    await expect(as(ids.ownerA, () => ins("practice_expense_categories", { ...category, key: "custom_repeat", label: "  TRAINING " }))).rejects.toThrow();
+    await expect(as(ids.ownerB, () => income(ids.studioB, ids.pOwnerB, { category_key: key }))).rejects.toThrow();
+    await as(ids.ownerA, () => income(ids.studioA, ids.pOwnerA, { category_key: key }));
+    await as(ids.ownerA, () => db.query("update public.practice_expense_categories set archived_at = now() where key = $1", [key]));
+    await expect(as(ids.ownerA, () => income(ids.studioA, ids.pOwnerA, { category_key: key }))).rejects.toThrow();
+    const rows = await as(ids.ownerA, () => db.query("select actor_id, action from public.practice_finance_audit where entity='category' and detail->'after'->>'key'=$1 order by id", [key]));
+    expect(rows.rows).toEqual([{actor_id: ids.pOwnerA, action: "insert"}, {actor_id: ids.pOwnerA, action: "update"}]);
+  });
+
   it("the audit log is append-only and an owner can only write as themselves", async () => {
     await as(ids.ownerA, () => ins("practice_finance_audit", { studio_id: ids.studioA, actor_id: ids.pOwnerA, entity: "budget", action: "save" }));
     await expect(as(ids.ownerA, () => db.query("delete from public.practice_finance_audit"))).rejects.toThrow();
@@ -154,11 +167,11 @@ describe.skipIf(!PG_URL)("practice books v2: isolation, integrity and rollback (
   });
 
   it("rollback refuses while data exists, and runs cleanly once confirmed", async () => {
-    await expect(db.query(sql("ROLLBACK_practice_books_v2.sql"))).rejects.toThrow(/data exists/);
+    await expect(db.query(sql("rollbacks/0570_practice_books_v2.down.sql"))).rejects.toThrow(/data exists/);
     await db.query("rollback").catch(() => undefined);
     await db.query("set hone.books_rollback_confirmed = 'yes'");
-    await db.query(sql("ROLLBACK_practice_books_v2.sql"));
-    await db.query(sql("ROLLBACK_practice_expenses.sql"));
+    await db.query(sql("rollbacks/0570_practice_books_v2.down.sql"));
+    await db.query(sql("rollbacks/0569_practice_expenses.down.sql"));
     const left = (await db.query("select count(*)::int n from pg_tables where schemaname = 'public' and tablename like 'practice_%'")).rows[0].n;
     expect(left).toBe(0);
     await db.query("reset hone.books_rollback_confirmed");

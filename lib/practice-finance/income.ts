@@ -1,6 +1,6 @@
 import { moneyAmountProblem, parseScaled } from "@/lib/vendor/freshbos/money";
 
-import { INCOME_CATEGORIES } from "./categories";
+import { DEFAULT_CATEGORIES, incomeChoices, resolveCategory, type CategorySet } from "./categories";
 import { KNOWN_CURRENCIES } from "./money-text";
 
 export type ExternalIncome = {
@@ -37,12 +37,12 @@ export function honeCoverageProblem(categoryKey: string, date: string, honeReven
   return null;
 }
 
-export function validateIncome(input: ExternalIncomeInput, currency: string, todayLocal: string, honeRevenueFrom: string | null): IncomeValidation {
+export function validateIncome(input: ExternalIncomeInput, currency: string, todayLocal: string, honeRevenueFrom: string | null, categories: CategorySet = DEFAULT_CATEGORIES): IncomeValidation {
   const errors: Partial<Record<keyof ExternalIncomeInput, string>> = {};
   const date = input.receivedOn.trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) errors.receivedOn = "Enter the date the money came in.";
   else if (date > todayLocal) errors.receivedOn = "The date can't be in the future.";
-  if (!INCOME_CATEGORIES.some((c) => c.key === input.categoryKey)) errors.categoryKey = "Choose Electrolysis or Retail.";
+  if (!incomeChoices(categories).some((c) => c.key === input.categoryKey)) errors.categoryKey = "Choose an active income category.";
   const amount = parse(input.amount);
   if (amount === null || amount <= 0) errors.amount = input.refund ? "Enter the amount you refunded." : "Enter the amount received.";
   const tax = input.tax.trim() === "" ? 0 : parse(input.tax);
@@ -63,7 +63,7 @@ export function validateIncome(input: ExternalIncomeInput, currency: string, tod
 
 export type IncomeTotals = { readonly grossCents: number; readonly taxCents: number; readonly byCategory: ReadonlyArray<{ key: string; label: string; cents: number }> };
 
-export function incomeForPeriod(income: readonly ExternalIncome[], start: string, end: string, currency: string): IncomeTotals {
+export function incomeForPeriod(income: readonly ExternalIncome[], start: string, end: string, currency: string, categories: CategorySet = DEFAULT_CATEGORIES): IncomeTotals {
   const by = new Map<string, number>();
   let gross = 0;
   let tax = 0;
@@ -71,7 +71,8 @@ export function incomeForPeriod(income: readonly ExternalIncome[], start: string
     if (i.voidedAt !== null || i.receivedOn < start || i.receivedOn > end || i.currency.toUpperCase() !== currency.toUpperCase()) continue;
     gross += i.amountCents;
     tax += i.taxCents;
-    by.set(i.categoryKey, (by.get(i.categoryKey) ?? 0) + i.amountCents);
+    const key = resolveCategory(i.categoryKey, categories).key;
+    by.set(key, (by.get(key) ?? 0) + i.amountCents);
   }
-  return { grossCents: gross, taxCents: tax, byCategory: [...by.entries()].map(([key, cents]) => ({ key, label: INCOME_CATEGORIES.find((c) => c.key === key)?.label ?? key, cents })) };
+  return { grossCents: gross, taxCents: tax, byCategory: [...by.entries()].map(([key, cents]) => ({ key, label: resolveCategory(key, categories).label, cents })) };
 }

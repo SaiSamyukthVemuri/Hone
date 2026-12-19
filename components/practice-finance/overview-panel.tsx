@@ -122,7 +122,7 @@ export function OverviewPanel({
           </ul>
           <dl className="grid grid-cols-2 gap-2 border-t border-line pt-3 text-sm">
             <dt className="text-fg-muted">Refunds</dt><dd className="text-right font-semibold tabular-nums">{m(c.refundsCents)}</dd>
-            <dt className="text-fg-muted">Processing fees</dt><dd className="text-right font-semibold tabular-nums">{m(c.processingFeesCents)}</dd>
+            <dt className="text-fg-muted">{c.feeLabel ?? "Processing fees"}</dt><dd className="text-right font-semibold tabular-nums">{m(c.processingFeesCents)}</dd>
           </dl>
         </Panel>
 

@@ -1,7 +1,7 @@
 import type { QuickbooksRow } from "@/lib/finance/quickbooks-export";
 import { rowsToCsv } from "@/lib/csv";
 
-import { categoryFor, DEFAULT_EXPENSE_CATEGORIES, INCOME_CATEGORIES, KIND_LABEL, PAYMENT_METHODS, type CategorySet } from "./categories";
+import { categoryFor, DEFAULT_EXPENSE_CATEGORIES, KIND_LABEL, PAYMENT_METHODS, type CategorySet } from "./categories";
 import { expenseParts, isLive, type PracticeExpense } from "./expense";
 import type { ExternalIncome } from "./income";
 import { columnLabel, decimal, percentFromBp } from "./format";
@@ -60,11 +60,11 @@ export function expenseLedgerCsv(expenses: readonly PracticeExpense[], receiptFi
   return rowsToCsv(headers, rows);
 }
 
-export function externalIncomeCsv(income: readonly ExternalIncome[], start: string, end: string, currency: string): string {
+export function externalIncomeCsv(income: readonly ExternalIncome[], start: string, end: string, currency: string, categories?: CategorySet): string {
   return rowsToCsv(["Date", "Category", "Amount", "Tax included", "Description", "Currency"], income
     .filter((x) => x.voidedAt === null && x.receivedOn >= start && x.receivedOn <= end && x.currency.toUpperCase() === currency.toUpperCase())
     .sort((a, b) => a.receivedOn.localeCompare(b.receivedOn))
-    .map((x) => ({ Date: x.receivedOn, Category: INCOME_CATEGORIES.find((c) => c.key === x.categoryKey)?.label ?? x.categoryKey, Amount: decimal(x.amountCents), "Tax included": decimal(x.taxCents), Description: x.description ?? "", Currency: x.currency })));
+    .map((x) => ({ Date: x.receivedOn, Category: categoryFor(x.categoryKey, categories).label, Amount: decimal(x.amountCents), "Tax included": decimal(x.taxCents), Description: x.description ?? "", Currency: x.currency })));
 }
 
 export function profitAndLossCsv(pnl: ProfitAndLoss): string {
@@ -86,7 +86,7 @@ export function profitAndLossCsv(pnl: ProfitAndLoss): string {
     row(pnl.total.bottomLineKind === "estimated_operating_profit" ? "Net revenue" : "Net revenue, including any sales tax", (c) => decimal(c.netRevenueCents)),
     ...[...lineKeys.entries()].map(([key, label]) => row(label, (c) => decimal(-(c.operating.find((l) => l.key === key)?.cents ?? 0)))),
     row("Operating expenses", (c) => decimal(-c.operatingTotalCents)),
-    row("Payment processing fees", (c) => decimal(-c.processingFeesCents)),
+    row(pnl.total.feeLabel ?? "Payment processing fees", (c) => decimal(-c.processingFeesCents)),
     row(BOTTOM_LINE_LABEL[pnl.total.bottomLineKind], (c) => (c.bottomLineKind === pnl.total.bottomLineKind ? decimal(c.bottomLineCents) : `${decimal(c.bottomLineCents)} (${BOTTOM_LINE_LABEL[c.bottomLineKind]})`)),
     row("Margin", (c) => percentFromBp(c.marginBp)),
     row("Equipment purchases (not depreciated)", (c) => decimal(c.equipmentCents)),
@@ -152,7 +152,7 @@ export function buildAccountantExport(input: AccountantExportInput): AccountantE
     { Item: "Sales tax collected (recorded in Hone)", Amount: t.taxCollectedCents === null ? "not recorded for every payment" : decimal(t.taxCollectedCents) },
     { Item: t.bottomLineKind === "estimated_operating_profit" ? "Net revenue" : "Net revenue, including any sales tax", Amount: decimal(t.netRevenueCents) },
     { Item: "Operating expenses", Amount: decimal(t.operatingTotalCents) },
-    { Item: "Payment processing fees", Amount: decimal(t.processingFeesCents) },
+    { Item: t.feeLabel ?? "Payment processing fees", Amount: decimal(t.processingFeesCents) },
     { Item: bottom, Amount: decimal(t.bottomLineCents) },
     { Item: "Equipment purchases (not depreciated)", Amount: decimal(t.equipmentCents) },
     { Item: "Refundable deposits paid (not an expense)", Amount: decimal(t.depositsCents) },
@@ -184,7 +184,7 @@ export function buildAccountantExport(input: AccountantExportInput): AccountantE
     { name: "profit-and-loss.csv", text: profitAndLossCsv(input.pnl) },
     { name: "expenses.csv", text: expenseLedgerCsv(inPeriod, (e) => input.receiptFiles.get(e.id) ?? null, input.categories) },
     { name: "payments.csv", text: paymentsCsv(input.payments, input.currency) },
-    { name: "income-outside-hone.csv", text: externalIncomeCsv(input.income ?? [], start, end, input.currency) },
+    { name: "income-outside-hone.csv", text: externalIncomeCsv(input.income ?? [], start, end, input.currency, input.categories) },
     { name: "tax-summary.csv", text: taxSummaryCsv(input.pnl, input.taxLabel) },
   ];
   if (input.outstanding.status === "included") {

@@ -5,19 +5,20 @@ import { useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { fieldControlClass, FieldLabel } from "@/components/ui/field";
-import { INCOME_CATEGORIES } from "@/lib/practice-finance/categories";
+import { incomeChoices, resolveCategory, type CategorySet } from "@/lib/practice-finance/categories";
 import { money, shortDate } from "@/lib/practice-finance/format";
 import type { ExternalIncome, ExternalIncomeInput } from "@/lib/practice-finance/income";
 import { currencyLabel, KNOWN_CURRENCIES } from "@/lib/practice-finance/money-text";
 
 import type { PracticeFinanceApi } from "./api";
 import { Notice } from "./bits";
+import { CategoryPicker } from "./expense-form";
 
-export function IncomePanel({ api, income, currency, taxLabel, todayLocal, honeRevenueFrom, onChange }: {
-  api: PracticeFinanceApi; income: readonly ExternalIncome[]; currency: string; taxLabel: string; todayLocal: string; honeRevenueFrom: string | null;
+export function IncomePanel({ api, categories, onCategories, income, currency, taxLabel, todayLocal, honeRevenueFrom, onChange }: {
+  api: PracticeFinanceApi; categories: CategorySet; onCategories: (s: CategorySet) => void; income: readonly ExternalIncome[]; currency: string; taxLabel: string; todayLocal: string; honeRevenueFrom: string | null;
   onChange: (next: { upsert?: ExternalIncome; voided?: string }) => void;
 }) {
-  const blank: ExternalIncomeInput = { receivedOn: todayLocal, categoryKey: "retail", amount: "", tax: "", description: "" };
+  const blank: ExternalIncomeInput = { receivedOn: todayLocal, categoryKey: incomeChoices(categories).find((c) => c.key === "retail")?.key ?? incomeChoices(categories).find((c) => c.key !== "electrolysis")?.key ?? "", amount: "", tax: "", description: "" };
   const [form, setForm] = useState(blank);
   const [errors, setErrors] = useState<Partial<Record<keyof ExternalIncomeInput, string>>>({});
   const [msg, setMsg] = useState<string | null>(null);
@@ -35,10 +36,8 @@ export function IncomePanel({ api, income, currency, taxLabel, todayLocal, honeR
         setErrors({}); setForm(blank); setMsg("Income saved."); onChange({ upsert: r.income });
       }}>
         <FieldLabel label="Date received" required><input type="date" max={todayLocal} value={form.receivedOn} onChange={(e) => setForm({ ...form, receivedOn: e.target.value })} className={fieldControlClass()} />{errors.receivedOn ? <span role="alert" className="text-xs text-danger-fg">{errors.receivedOn}</span> : null}</FieldLabel>
-        <FieldLabel label="Income category" required>
-          <select value={form.categoryKey} onChange={(e) => setForm({ ...form, categoryKey: e.target.value })} className={fieldControlClass()}>{INCOME_CATEGORIES.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select>
-          {errors.categoryKey ? <span role="alert" className="text-xs text-danger-fg">{errors.categoryKey}</span> : null}
-        </FieldLabel>
+        <CategoryPicker income label="Income category" api={api} categories={categories} onCategories={onCategories}
+          value={form.categoryKey} onChange={(categoryKey) => setForm({ ...form, categoryKey })} error={errors.categoryKey} />
         <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={form.refund === true} onChange={(e) => setForm({ ...form, refund: e.target.checked })} className="h-5 w-5" />This is a refund I gave back</label>
         <label className="flex items-center gap-2 text-sm sm:col-span-2"><input type="checkbox" checked={Boolean(form.foreignCurrency)} onChange={(e) => setForm({ ...form, foreignCurrency: e.target.checked ? (currency === "USD" ? "CAD" : "USD") : "", foreignAmount: "" })} className="h-5 w-5" />Paid in another currency</label>
         {form.foreignCurrency ? (
@@ -60,7 +59,7 @@ export function IncomePanel({ api, income, currency, taxLabel, todayLocal, honeR
           {live.map((i) => (
             <li key={i.id} className="flex items-center gap-3 border-t border-line px-4 py-2.5 text-sm first:border-t-0">
               <span className="w-[92px] shrink-0 text-xs tabular-nums text-fg-muted">{shortDate(i.receivedOn)}</span>
-              <span className="min-w-0 flex-1"><span className="block truncate font-medium">{i.description ?? "Income"}</span><span className="block text-xs text-fg-muted">{INCOME_CATEGORIES.find((c) => c.key === i.categoryKey)?.label ?? i.categoryKey}{i.importBatchId ? " · imported" : ""}</span></span>
+              <span className="min-w-0 flex-1"><span className="block truncate font-medium">{i.description ?? "Income"}</span><span className="block text-xs text-fg-muted">{resolveCategory(i.categoryKey, categories).label}{i.importBatchId ? " · imported" : ""}</span></span>
               <span className="text-right tabular-nums">{money(i.amountCents, i.currency)}{i.originalCurrency && i.originalAmountCents ? <span className="block text-xs text-fg-muted">{currencyLabel(i.originalCurrency)}{(Math.abs(i.originalAmountCents) / 100).toFixed(2)}</span> : null}</span>
               <Button size="sm" variant="quiet" aria-label={`Remove income on ${shortDate(i.receivedOn)}`} onClick={() => setRemoving(i)}>Remove</Button>
             </li>

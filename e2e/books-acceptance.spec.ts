@@ -1,5 +1,3 @@
-// Hone Books acceptance in real browsers against the local Supabase stack. Needs the two proposed
-// Books migrations applied locally; skips itself when the tables are absent (Books is not on main).
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -16,7 +14,7 @@ const TABS = ["Overview", "Profitability", "Expenses", "Profit and loss", "Budge
 type Studio = E2eSeed & { ownerPractitionerId: string };
 let cad: Studio;
 let usd: Studio;
-let ready = false;
+
 
 async function studio(country: "CA" | "US", currency: "cad" | "usd", registered: boolean): Promise<Studio> {
   const s = await seedE2eStudio();
@@ -29,13 +27,10 @@ async function studio(country: "CA" | "US", currency: "cad" | "usd", registered:
 
 test.beforeAll(async () => {
   const [t] = await sql<{ n: number }>("select count(*)::int n from pg_tables where schemaname = 'public' and tablename = 'practice_import_batches'");
-  ready = (t?.n ?? 0) === 1;
-  if (!ready) return;
+  expect(t?.n, "Books migrations 0569 and 0570 must be applied").toBe(1);
   cad = await studio("CA", "cad", true);
   usd = await studio("US", "usd", false);
 });
-test.beforeEach(() => { test.skip(!ready, "The proposed Books migrations are not applied to this local stack."); });
-
 const books = (page: Page) => page.goto("/financials/books");
 const tab = (page: Page, name: string) => page.getByRole("navigation", { name: "Books sections" }).getByRole("button", { name: new RegExp(`^${name}`) }).click();
 const dialog = (page: Page) => page.getByRole("dialog");
@@ -95,7 +90,7 @@ test.describe("Books acceptance in a real browser", () => {
   });
 
   test("the Canadian studio: Willow's Notion export imports with the bank amount, refuses month 2026-13, and undoes cleanly", async ({ page }) => {
-    test.skip(projectName() !== "books-desktop-chromium", "One import per run keeps the studio's books predictable.");
+    test.skip(!["chromium", "books-desktop-chromium"].includes(projectName()), "One import per run keeps the studio's books predictable.");
     await loginAsOwner(page, cad);
     await books(page);
     await tab(page, "Expenses");
@@ -122,7 +117,7 @@ test.describe("Books acceptance in a real browser", () => {
   });
 
   test("the Canadian studio: a record stored in US dollars pauses reports until its CAD amount is entered", async ({ page }) => {
-    test.skip(projectName() !== "books-desktop-chromium", "Changes the studio's books; run once.");
+    test.skip(!["chromium", "books-desktop-chromium"].includes(projectName()), "Changes the studio's books; run once.");
     await sql("insert into public.practice_expenses (studio_id, client_request_id, incurred_on, vendor, category_key, total_cents, tax_cents, tax_recoverable, currency, payment_method, created_by) values ($1, $2, current_date - 1, 'Synthetic stored in USD', 'software', 2900, 0, false, 'USD', 'card', $3)", [cad.studioId, randomUUID(), cad.ownerPractitionerId]);
     await loginAsOwner(page, cad);
     await books(page);
@@ -157,7 +152,7 @@ test.describe("Books acceptance in a real browser", () => {
   });
 
   test("staff in either studio can't see Books", async ({ page }) => {
-    test.skip(projectName() !== "books-desktop-chromium", "Role check; run once.");
+    test.skip(!["chromium", "books-desktop-chromium"].includes(projectName()), "Role check; run once.");
     const member = await seedE2eMember(cad);
     await loginByMagicLink(page, member.email);
     await books(page);
@@ -191,4 +186,33 @@ test.describe("Books acceptance in a real browser", () => {
     await axe(page, "Add expense dialog");
   });
 
+});
+
+test("custom income labels persist for one owner and stay out of the other studio", async ({ page }) => {
+  const local = await studio("CA", "cad", false);
+  await loginAsOwner(page, local);
+  await books(page);
+  await tab(page, "Expenses");
+  const section = (name: string) => page.getByRole("group", { name: "Expenses sections" }).getByRole("button", { name, exact: true }).click();
+  await section("Categories");
+  await page.getByLabel("New category", { exact: true }).fill("Studio training");
+  await page.getByLabel("Reports as").selectOption("income");
+  await page.getByRole("button", { name: "Add category", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Rename Studio training" })).toBeVisible();
+  await page.getByRole("button", { name: "Rename Retail" }).click();
+  await page.getByLabel("New name for Retail").fill("Product sales");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Rename Product sales" })).toBeVisible();
+  await page.reload();
+  await tab(page, "Expenses");
+  await section("Income outside Hone");
+  const picker = page.getByLabel("Income category");
+  await expect(picker.locator("option")).toContainText(["Product sales", "Studio training"]);
+  await expect(picker.locator('option[value="supplies"]')).toHaveCount(0);
+  await loginAsOwner(page, usd);
+  await books(page);
+  await tab(page, "Expenses");
+  await section("Income outside Hone");
+  await expect(picker.locator('option[value="retail"]')).toHaveText("Retail");
+  await expect(picker.locator('option[value="custom_studio_training"]')).toHaveCount(0);
 });

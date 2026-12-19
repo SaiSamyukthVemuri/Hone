@@ -40,7 +40,7 @@ export function drill(q: DrillQuery, data: { expenses: readonly PracticeExpense[
   if (q.source !== "hone" && !q.practitioner && !q.modality) {
     for (const x of data.income) {
       if (x.voidedAt !== null || x.currency.toUpperCase() !== cur || x.receivedOn < q.start || x.receivedOn > q.end) continue;
-      rows.push({ id: x.id, date: x.receivedOn, title: x.description ?? "Income recorded outside Hone", detail: x.categoryKey === "retail" ? "Retail" : "Electrolysis", cents: x.amountCents - (data.taxSeparated ? x.taxCents : 0) });
+      rows.push({ id: x.id, date: x.receivedOn, title: x.description ?? "Income recorded outside Hone", detail: categoryFor(x.categoryKey, data.categories).label, cents: x.amountCents - (data.taxSeparated ? x.taxCents : 0) });
     }
   }
   return rows.sort((a, b) => b.date.localeCompare(a.date));

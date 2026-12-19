@@ -76,7 +76,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
   const [toast, setToast] = useState<string | null>(null);
   const period = useMemo(() => periodFor(preset, data.todayLocal, custom), [preset, data.todayLocal, custom]);
   const { currency, taxLabel } = data.studio;
-  const taxPolicy = useMemo<TaxPolicy>(() => ({ country: data.studio.country, registered: data.studio.taxRegistered ?? null }), [data.studio.country, data.studio.taxRegistered]);
+  const taxPolicy = useMemo<TaxPolicy>(() => ({ country: data.studio.country, registered: data.studio.taxRegistered ?? null, periods: data.studio.taxPeriods }), [data.studio.country, data.studio.taxRegistered, data.studio.taxPeriods]);
   const currencyCheck = useMemo(() => checkCurrency({ currency, expenses, income, recurring, budgets }), [currency, expenses, income, recurring, budgets]);
   const reportsPaused = currencyCheck.status !== "ok";
   const base = useMemo(() => ({ currency, revenue: data.revenue, expenses, categories, income }), [currency, data.revenue, expenses, categories, income]);
@@ -95,7 +95,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
       sinceFirstEquipment: (start) => { const r = buildProfitAndLoss({ ...base, period: { start, end: period.end } }); return r.ok ? r.total : null; },
     });
   }, [data.revenue, data.activity, period, pnl, expenses, currency, categories, assumptions, base]);
-  const budgetStatus = useMemo(() => (pnl.ok ? budgetView(budgets, pnl.total, period, categories, currency) : ({ ok: false, reason: "partial_month" } as const)), [pnl, budgets, period, categories]);
+  const budgetStatus = useMemo(() => (pnl.ok ? budgetView(budgets, pnl.total, period, categories, currency) : ({ ok: false, reason: "partial_month" } as const)), [pnl, budgets, period, categories, currency]);
 
   const onDrill = useCallback((q: DrillQuery, title: string, total: number) => {
     const rev = revenueForPeriod(data.revenue, { start: q.start, end: q.end });
@@ -163,7 +163,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
               onUseReceipt={(r) => setSheet({ kind: "expense", editing: null, receipt: { id: r.id, label: `the ${r.contentType === "application/pdf" ? "PDF" : "photo"} saved ${r.uploadedAt.slice(0, 10)}` }, startWithReceipt: false })}
               onDiscarded={(id) => setInbox((x) => x.filter((r) => r.id !== id))} />
           ) : null}
-          {section === "income" ? <IncomePanel api={api} income={income} currency={currency} taxLabel={taxLabel} todayLocal={data.todayLocal} honeRevenueFrom={data.honeRevenueFrom} onChange={({ upsert, voided }) => setIncome((prev) => (upsert ? [...prev.filter((x) => x.id !== upsert.id), upsert] : prev.map((x) => (x.id === voided ? { ...x, voidedAt: new Date().toISOString() } : x))))} /> : null}
+          {section === "income" ? <IncomePanel api={api} categories={categories} onCategories={setCategories} income={income} currency={currency} taxLabel={taxLabel} todayLocal={data.todayLocal} honeRevenueFrom={data.honeRevenueFrom} onChange={({ upsert, voided }) => setIncome((prev) => (upsert ? [...prev.filter((x) => x.id !== upsert.id), upsert] : prev.map((x) => (x.id === voided ? { ...x, voidedAt: new Date().toISOString() } : x))))} /> : null}
           {section === "categories" ? <CategoriesPanel api={api} categories={categories} onSaved={setCategories} /> : null}
           {section === "import" ? (
             <ImportPanel api={api} taxPolicy={taxPolicy} categories={categories} currency={currency} todayLocal={data.todayLocal} honeRevenueFrom={data.honeRevenueFrom} expenses={expenses} income={income} batches={batches}

@@ -1,6 +1,6 @@
-import { categoryFor, INCOME_CATEGORIES, pickableCategories, type CategorySet } from "./categories";
+import { categoryFor, incomeChoices, pickableCategories, type CategorySet } from "./categories";
 import type { ExpenseFormInput, PracticeExpense, TaxPolicy } from "./expense";
-import { validateExpense } from "./expense";
+import { registrationAt, validateExpense } from "./expense";
 import { honeCoverageProblem, type ExternalIncome, type ExternalIncomeInput } from "./income";
 import { currencyLabel, parseMoneyText } from "./money-text";
 
@@ -63,7 +63,7 @@ export function guessCategoryMap(names: readonly string[], set: CategorySet, inc
   const out: CategoryMap = {};
   for (const n of names) {
     const t = n.toLowerCase();
-    const inc = INCOME_CATEGORIES.find((c) => c.label.toLowerCase() === t || c.key === t);
+    const inc = incomeChoices(set).find((c) => c.label.toLowerCase() === t || c.key === t);
     const exp = pickableCategories(set).find((c) => c.label.toLowerCase() === t || c.key === t);
     if (incomeNames.has(n)) {
       const key = inc?.key ?? (/electroly|treatment|session|consult/.test(t) ? "electrolysis" : /retail|product|aftercare|shop|sale/.test(t) ? "retail" : null);
@@ -207,18 +207,19 @@ export function planImport(input: {
     const foreignFields = original ? { foreignCurrency: original.currency, foreignAmount: cents2(original.cents) } : {};
     if (income) {
       const key = target.kind === "income" ? target.key : "retail";
+      if (!incomeChoices(input.categories).some((c) => c.key === key)) return fail("Choose an active income category.");
       const covered = honeCoverageProblem(key, date, input.honeRevenueFrom);
       const form: ExternalIncomeInput = { receivedOn: date, categoryKey: key, amount: cents2(cents), tax: foreign ? "" : cents2(taxCents), description: col(r, "description") || col(r, "vendor"), refund, ...foreignFields };
       if (covered) return { ...row, kind: "income", status: "covered_by_hone", reason: covered, income: form };
       const sig = `i|${date}|${cents}|${key}`;
-      const dupe = input.existingIncome.some((x) => x.voidedAt === null && x.receivedOn === date && x.amountCents === cents && x.categoryKey === key) ? "Already in your income." : seen.has(sig) ? "Repeats an earlier row in this file." : null;
+      const dupe = input.existingIncome.some((x) => x.voidedAt === null && x.receivedOn === date && x.amountCents === cents && categoryFor(x.categoryKey, input.categories).key === key) ? "Already in your income." : seen.has(sig) ? "Repeats an earlier row in this file." : null;
       seen.add(sig);
       return { ...row, kind: "income", status: dupe ? "duplicate" : "ready", reason: dupe, income: form };
     }
     const vendor = col(r, "vendor");
     const form: ExpenseFormInput = {
       incurredOn: date, vendor, categoryKey: target.kind === "expense" ? target.key : "other", total: cents2(cents), tax: taxCents && !foreign ? cents2(taxCents) : "",
-      taxRecoverable: true, businessUsePercent: "100", paymentMethod: guessMethod(col(r, "method")), notes: col(r, "notes"), description: col(r, "description"), receiptId: null, receiptSha256: null, refund, ...foreignFields,
+      taxRecoverable: input.taxPolicy?.periods ? registrationAt(input.taxPolicy.periods, date) === true : true, businessUsePercent: "100", paymentMethod: guessMethod(col(r, "method")), notes: col(r, "notes"), description: col(r, "description"), receiptId: null, receiptSha256: null, refund, ...foreignFields,
     };
     const v = validateExpense(form, studio, input.todayLocal, input.categories, input.taxPolicy);
     if (!v.ok) return { ...row, kind: "expense", status: "error", reason: Object.values(v.errors).filter((x) => typeof x === "string").join(" "), expense: form };

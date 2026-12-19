@@ -79,7 +79,9 @@ describe.skipIf(!ON)("Books on a local Supabase stack: RLS through the API and t
     expect(await repo.readBudgets(client, w.ownerCad.studio)).not.toBeNull();
     expect(await repo.readInbox(client, w.ownerCad.studio)).not.toBeNull();
     expect(await repo.readImportBatches(client, w.ownerCad.studio)).not.toBeNull();
-    expect(await repo.readTaxRegistration(client, w.ownerCad.studio)).toBeNull();
+    const periods = await repo.readTaxPeriods(client, w.ownerCad.studio, "America/Toronto");
+    expect(periods).toEqual([]);
+    expect(periods?.find((p) => p.starts <= "2026-03-01")?.registered ?? null).toBeNull();
     expect((await repo.readActivity(client, w.ownerCad.studio, "America/Toronto", "2025-01-01", {})).status).toBe("available");
     const loaded = await repo.loadPracticeFinance({ practitioner, studio: studioRow }, { country: "CA", currency: "CAD" }, 12, client);
     expect(loaded).toMatchObject({ access: "granted", ok: true, data: { studio: { currency: "CAD", country: "CA", taxRegistered: null } } });
@@ -141,6 +143,8 @@ describe.skipIf(!ON)("Books on a local Supabase stack: RLS through the API and t
     expect((await upload(w.ownerUsd, `${w.ownerCad.studio}/${randomUUID()}.jpg`)).ok).toBe(false);
     expect((await upload(w.staffCad, `${w.staffCad.studio}/${randomUUID()}.jpg`)).ok).toBe(false);
     expect((await upload(null, `${w.ownerCad.studio}/${randomUUID()}.jpg`)).ok).toBe(false);
+    expect((await upload(w.ownerCad, `${w.ownerCad.studio}/nested/${randomUUID()}.jpg`)).ok).toBe(false);
+    expect((await upload(w.ownerCad, `${w.ownerCad.studio}/invalid.jpg`)).ok).toBe(false);
     const odd = await upload(w.ownerCad, `not-a-studio/${randomUUID()}.jpg`);
     expect(odd.ok).toBe(false);
     expect(await odd.text()).toMatch(/row-level security/);

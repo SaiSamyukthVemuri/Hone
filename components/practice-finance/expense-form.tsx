@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { fieldControlClass, FieldLabel } from "@/components/ui/field";
-import { createCategory, KIND_LABEL, PAYMENT_METHODS, pickableCategories, type CategorySet, type ExpenseKind } from "@/lib/practice-finance/categories";
+import { createCategory, incomeChoices, KIND_LABEL, PAYMENT_METHODS, pickableCategories, type CategorySet, type ExpenseKind } from "@/lib/practice-finance/categories";
 import { findExpenseDuplicates, type ExpenseDuplicateHit } from "@/lib/practice-finance/duplicates";
 import { canRecoverTax, validateExpense, type ExpenseFormInput, type LineInput, type PracticeExpense, type TaxPolicy } from "@/lib/practice-finance/expense";
 import { money, shortDate } from "@/lib/practice-finance/format";
@@ -23,15 +23,15 @@ export function blankForm(todayLocal: string, categoryKey = "supplies"): Expense
 
 const d2 = (c: number) => `${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")}`;
 
-export function CategoryPicker({ value, onChange, categories, onCategories, api, error, label = "Category" }: { value: string; onChange: (key: string) => void; categories: CategorySet; onCategories: (s: CategorySet) => void; api: PracticeFinanceApi; error?: string; label?: string }) {
+export function CategoryPicker({ value, onChange, categories, onCategories, api, error, income = false, label = "Category" }: { income?: boolean; value: string; onChange: (key: string) => void; categories: CategorySet; onCategories: (s: CategorySet) => void; api: PracticeFinanceApi; error?: string; label?: string }) {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [kind, setKind] = useState<ExpenseKind>("operating");
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const live = pickableCategories(categories);
+  const live = income ? incomeChoices(categories) : pickableCategories(categories);
   async function create() {
-    const c = createCategory(categories, name, kind);
+    const c = createCategory(categories, name, income ? "income" : kind);
     if (!c.ok) { setProblem(c.message); return; }
     setBusy(true);
     const r = await api.saveCategories(c.set);
@@ -45,7 +45,8 @@ export function CategoryPicker({ value, onChange, categories, onCategories, api,
     <div className="flex flex-col gap-1.5">
       <FieldLabel label={label} required>
         <select value={value} onChange={(e) => (e.target.value === "__new" ? setAdding(true) : onChange(e.target.value))} className={fieldControlClass()} aria-invalid={!!error}>
-          {live.map((c) => <option key={c.key} value={c.key}>{c.label}{c.kind !== "operating" ? ` (${KIND_LABEL[c.kind].toLowerCase()})` : ""}</option>)}
+          {!live.some((x) => x.key === value) ? <option value={value} disabled>Choose a category</option> : null}
+          {live.map((c) => <option key={c.key} value={c.key}>{c.label}{!income && c.kind !== "operating" ? ` (${KIND_LABEL[c.kind].toLowerCase()})` : ""}</option>)}
           <option value="__new">+ New category</option>
         </select>
       </FieldLabel>
@@ -54,9 +55,9 @@ export function CategoryPicker({ value, onChange, categories, onCategories, api,
       {adding ? (
         <div className="flex flex-col gap-2 rounded-lg border border-line p-3">
           <input aria-label="New category name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void create(); } }} placeholder="Category name" className={fieldControlClass()} />
-          <select aria-label="Reports as" value={kind} onChange={(e) => setKind(e.target.value as ExpenseKind)} className={fieldControlClass()}>
+          {income ? null : <select aria-label="Reports as" value={kind} onChange={(e) => setKind(e.target.value as ExpenseKind)} className={fieldControlClass()}>
             {(["operating", "equipment", "deposit"] as const).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-          </select>
+          </select>}
           {problem ? <span role="alert" className="text-xs text-danger-fg">{problem}</span> : null}
           <div className="flex gap-2"><Button size="sm" variant="primary" pending={busy} onClick={() => void create()}>Add and choose</Button><Button size="sm" onClick={() => setAdding(false)}>Cancel</Button></div>
         </div>
@@ -258,7 +259,7 @@ export function ExpenseForm({
       <details className="rounded-lg border border-line px-4 py-3">
         <summary className="cursor-pointer text-sm font-medium">More options</summary>
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {canRecoverTax(taxPolicy) ? (
+          {canRecoverTax(taxPolicy, form.incurredOn) ? (
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" checked={form.taxRecoverable} onChange={(e) => set("taxRecoverable", e.target.checked)} className="mt-0.5 h-5 w-5" />
               <span>I may be able to claim this {taxLabel} back<span className="block text-xs text-fg-muted">Your accountant confirms eligibility.</span></span>

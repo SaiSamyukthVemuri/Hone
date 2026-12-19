@@ -10,9 +10,9 @@ import { createClient } from "@/lib/supabase/server";
 import type { Studio } from "@/lib/types/database";
 
 import { EMPTY_PLAN, type BudgetPlan } from "./budgets";
-import { DEFAULT_EXPENSE_CATEGORIES, type CategorySet, type ExpenseCategory, type ExpenseKind } from "./categories";
+import { DEFAULT_CATEGORIES, type CategorySet, type ExpenseCategory } from "./categories";
 import type { ImportBatch, InboxReceipt, PracticeFinanceData } from "./data";
-import type { ExpenseDraft, ExpenseLine, PracticeExpense } from "./expense";
+import { canRecoverTax, registrationAt, type TaxPolicy, type RegistrationPeriod, type ExpenseDraft, type ExpenseLine, type PracticeExpense } from "./expense";
 import type { ExternalIncome } from "./income";
 import type { ActivityBook, AppointmentFact, EntryMode } from "./profitability";
 import { planRecurring, type RecurringExpense } from "./recurring";
@@ -103,7 +103,7 @@ async function readRecurring(supabase: SupabaseClient, studioId: string): Promis
   }));
 }
 
-export async function materializeRecurring(supabase: SupabaseClient, who: Who, todayLocal: string, currency?: string): Promise<{ created: number }> {
+export async function materializeRecurring(supabase: SupabaseClient, who: Who, todayLocal: string, currency: string, policy: TaxPolicy): Promise<{ created: number }> {
   const templates = await readRecurring(supabase, who.studio.id);
   if (!templates) return { created: 0 };
   let created = 0;
@@ -112,7 +112,7 @@ export async function materializeRecurring(supabase: SupabaseClient, who: Who, t
     const plan = planRecurring(t, todayLocal);
     for (const due of plan.due) {
       const { error } = await supabase.from("practice_expenses").insert({
-        ...rowFromDraft(due.draft), studio_id: who.studio.id, client_request_id: crypto.randomUUID(),
+        ...rowFromDraft({ ...due.draft, taxRecoverable: due.draft.taxRecoverable && canRecoverTax(policy, due.draft.incurredOn) }), studio_id: who.studio.id, client_request_id: crypto.randomUUID(),
         recurring_template_id: t.id, recurring_date: due.draft.incurredOn, created_by: who.practitioner.id,
       });
       if (!error) created += 1;
@@ -198,22 +198,22 @@ export async function readRevenueBook(who: Who, currency: string, months: readon
   return { months: out, entries };
 }
 
-const KINDS: readonly ExpenseKind[] = ["operating", "equipment", "deposit"];
+const KINDS: readonly ExpenseCategory["kind"][] = ["operating", "equipment", "deposit", "income"];
 
 export async function readCategories(supabase: SupabaseClient, studioId: string): Promise<CategorySet | null> {
   const { data, error } = await supabase.from("practice_expense_categories").select("key, label, kind, consumable, sort_order, archived_at, merged_into").eq("studio_id", studioId).order("sort_order");
   if (error) return null;
   const stored = new Map((data ?? []).map((r: Record<string, unknown>) => [r.key as string, r]));
-  const out: Array<ExpenseCategory & { order: number }> = [];
-  DEFAULT_EXPENSE_CATEGORIES.forEach((d, i) => {
+  const out: Array<{ category: ExpenseCategory; order: number }> = [];
+  DEFAULT_CATEGORIES.forEach((d, i) => {
     const r = stored.get(d.key);
-    out.push(r ? { ...d, label: r.label as string, consumable: r.consumable as boolean, archived: r.archived_at !== null, mergedInto: (r.merged_into as string | null) ?? null, order: r.sort_order as number } : { ...d, order: 1000 + i });
+    out.push({ category: r ? { ...d, label: r.label as string, consumable: r.consumable as boolean, archived: r.archived_at !== null, mergedInto: (r.merged_into as string | null) ?? null } : d, order: r ? r.sort_order as number : 1000 + i });
   });
   for (const [key, r] of stored) {
-    if (DEFAULT_EXPENSE_CATEGORIES.some((d) => d.key === key) || !KINDS.includes(r.kind as ExpenseKind)) continue;
-    out.push({ key, label: r.label as string, kind: r.kind as ExpenseKind, consumable: r.consumable as boolean, builtIn: false, archived: r.archived_at !== null, mergedInto: (r.merged_into as string | null) ?? null, order: r.sort_order as number });
+    if (DEFAULT_CATEGORIES.some((d) => d.key === key) || !KINDS.includes(r.kind as ExpenseCategory["kind"])) continue;
+    out.push({ category: { key, label: r.label as string, kind: r.kind as ExpenseCategory["kind"], consumable: r.consumable as boolean, builtIn: false, archived: r.archived_at !== null, mergedInto: (r.merged_into as string | null) ?? null }, order: r.sort_order as number });
   }
-  return out.sort((a, b) => a.order - b.order).map(({ order: _order, ...c }) => c);
+  return out.sort((a, b) => a.order - b.order).map(({ category }) => category);
 }
 
 export async function readIncome(supabase: SupabaseClient, studioId: string, fromLocal: string): Promise<ExternalIncome[] | null> {
@@ -280,13 +280,15 @@ export async function readImportBatches(supabase: SupabaseClient, studioId: stri
   return (data ?? []).map((r: Record<string, unknown>) => ({ id: r.id as string, createdAt: r.created_at as string, source: r.source as string, expenseCount: r.expense_count as number, incomeCount: r.income_count as number, reversedAt: (r.reversed_at as string | null) ?? null }));
 }
 
-// Constraint: registration comes from the studio's own tax settings; null when they can't be read.
-export async function readTaxRegistration(supabase: SupabaseClient, studioId: string): Promise<boolean | null> {
-  const { data, error } = await supabase.from("studio_tax_settings").select("registration_number, version").eq("studio_id", studioId).order("version", { ascending: false }).limit(1);
-  if (error || !data) return null;
-  if (data.length === 0) return null;
-  const n = (data[0] as { registration_number: string | null }).registration_number;
-  return typeof n === "string" && n.trim() !== "";
+export async function readTaxPeriods(supabase: SupabaseClient, studioId: string, timezone: string): Promise<RegistrationPeriod[] | null> {
+  const { data, error, count } = await supabase.from("studio_tax_settings")
+    .select("effective_from,created_at,registration_number,version", { count: "exact" })
+    .eq("studio_id", studioId).order("version", { ascending: false });
+  if (error || !data || count !== data.length) return null;
+  return data.map((row) => ({
+    starts: row.effective_from ?? localDateString(new Date(row.created_at), timezone),
+    registered: typeof row.registration_number === "string" && row.registration_number.trim() ? true : null,
+  }));
 }
 
 export async function loadPracticeFinance(
@@ -298,7 +300,10 @@ export async function loadPracticeFinance(
   if (who.practitioner.role !== "owner") return { access: "refused" };
   const supabase = supabaseClient ?? (await createClient());
   const todayLocal = localDateString(new Date(), who.studio.timezone);
-  await materializeRecurring(supabase, who, todayLocal, jurisdiction.currency);
+  const taxPeriods = await readTaxPeriods(supabase, who.studio.id, who.studio.timezone);
+  if (!taxPeriods) return { access: "granted", ok: false };
+  const registered = registrationAt(taxPeriods, todayLocal);
+  await materializeRecurring(supabase, who, todayLocal, jurisdiction.currency, { country: jurisdiction.country, registered, periods: taxPeriods });
   const thisMonth = yearMonthOf(todayLocal);
   const span = Math.max(monthsBack, 24);
   const allMonths = Array.from({ length: span }, (_, i) => shiftYearMonth(thisMonth, i - span + 1));
@@ -317,7 +322,6 @@ export async function loadPracticeFinance(
     readImportBatches(supabase, who.studio.id),
     supabase.from("studios").select("created_at").eq("id", who.studio.id).maybeSingle(),
   ]);
-  const registered = await readTaxRegistration(supabase, who.studio.id);
   if (!expenses || !recurring || !categories || !income || !budgets || !inbox || !batches || team.error || studioRow.error) return { access: "granted", ok: false };
   const names = Object.fromEntries((team.data ?? []).map((p: { id: string; display_name: string | null }) => [p.id, p.display_name ?? "Practitioner"]));
   const activity = await readActivity(supabase, who.studio.id, who.studio.timezone, fromLocal, names);
@@ -326,7 +330,7 @@ export async function loadPracticeFinance(
     access: "granted",
     ok: true,
     data: {
-      studio: { name: who.studio.name, currency, country: jurisdiction.country, timezone: who.studio.timezone, taxLabel: jurisdiction.country === "CA" ? "GST/HST" : "Sales tax", taxRegistered: registered, practitionerCount: Math.max(1, (team.data ?? []).filter((p: { active: boolean }) => p.active).length) },
+      studio: { name: who.studio.name, currency, country: jurisdiction.country, timezone: who.studio.timezone, taxLabel: jurisdiction.country === "CA" ? "GST/HST" : "Sales tax", taxRegistered: registered, taxPeriods, practitionerCount: Math.max(1, (team.data ?? []).filter((p: { active: boolean }) => p.active).length) },
       todayLocal, expenses, recurring, revenue, months, receiptReadingEnabled: false,
       outstandingHref: null,
       categories, income, budgets: budgets ?? EMPTY_PLAN, activity, inbox, importBatches: batches,

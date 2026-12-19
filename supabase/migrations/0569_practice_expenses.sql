@@ -1,6 +1,6 @@
--- PROVISIONAL migration: practice expenses (Hone Financials, Freshbos integration).
--- Not numbered on purpose. OPS assigns the real migration number when this is scheduled;
--- it must not be applied to any hosted database from this branch.
+-- ORDER: apply this BEFORE the application change ships
+-- Migration: practice expenses (Hone Financials, Freshbos integration).
+-- Synthetic qualification only. Hosted application requires separate approval.
 --
 -- Shape follows Freshbos's expenses / recurring_expenses / recurring_expense_runs / files tables
 -- (src/db/schema.ts at 80e65030), changed for Hone: every row carries studio_id, money is bigint
@@ -33,7 +33,10 @@ create table public.practice_expense_receipts (
   uploaded_by   uuid not null,
   uploaded_at   timestamptz not null default now(),
   constraint practice_expense_receipts_id_studio_key unique (id, studio_id),
-  constraint practice_expense_receipts_path_studio check (split_part(storage_path, '/', 1) = studio_id::text),
+  constraint practice_expense_receipts_path_studio check (
+    storage_path = studio_id::text || '/' || id::text || '.' ||
+      case media_type when 'image/jpeg' then 'jpg' when 'application/pdf' then 'pdf' else split_part(media_type, '/', 2) end
+  ),
   constraint practice_expense_receipts_uploader_fk foreign key (uploaded_by, studio_id) references public.practitioners (id, studio_id) on delete restrict
 );
 create index practice_expense_receipts_sha on public.practice_expense_receipts (studio_id, sha256);
@@ -185,10 +188,19 @@ begin
     values ('practice-receipts', 'practice-receipts', false, 10485760,
             array['image/jpeg','image/png','image/webp','image/gif','image/heic','image/heif','application/pdf'])
     on conflict (id) do nothing;
+    if not exists (
+      select 1 from storage.buckets where id = 'practice-receipts' and name = 'practice-receipts'
+        and public is false and file_size_limit = 10485760
+        and allowed_mime_types = array['image/jpeg','image/png','image/webp','image/gif','image/heic','image/heif','application/pdf']
+    ) then
+      raise exception 'practice-receipts bucket configuration mismatch' using errcode = '23514';
+    end if;
     execute $p$create policy practice_receipts_owner_read on storage.objects for select to authenticated
       using (bucket_id = 'practice-receipts' and public.is_studio_owner(case when (storage.foldername(name))[1] ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then ((storage.foldername(name))[1])::uuid end))$p$;
     execute $p$create policy practice_receipts_owner_write on storage.objects for insert to authenticated
-      with check (bucket_id = 'practice-receipts' and public.is_studio_owner(case when (storage.foldername(name))[1] ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then ((storage.foldername(name))[1])::uuid end))$p$;
+      with check (bucket_id = 'practice-receipts'
+        and name ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.](jpg|png|gif|webp|heic|heif|pdf)$'
+        and public.is_studio_owner(case when (storage.foldername(name))[1] ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then ((storage.foldername(name))[1])::uuid end))$p$;
   end if;
 end;
 $$;

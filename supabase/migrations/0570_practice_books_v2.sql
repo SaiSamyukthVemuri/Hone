@@ -1,8 +1,9 @@
--- PROVISIONAL migration 2 of 2: Hone Books V7 (categories, split receipts, income outside Hone,
+-- ORDER: apply this BEFORE the application change ships
+-- Migration 2 of 2: Hone Books V7 (categories, split receipts, income outside Hone,
 -- budgets, import batches, receipt inbox and audit). Apply only after
--- PROVISIONAL_practice_expenses.sql. Not numbered on purpose: OPS assigns the number.
+-- 0569_practice_expenses.sql.
 -- Must not be applied to any hosted database from this branch.
--- Rollback: supabase/proposed/ROLLBACK_practice_books_v2.sql
+-- Rollback: supabase/rollbacks/0570_practice_books_v2.down.sql
 
 begin;
 set local lock_timeout = '5s';
@@ -10,7 +11,7 @@ set local lock_timeout = '5s';
 do $$
 begin
   if to_regclass('public.practice_expenses') is null then
-    raise exception 'practice_books_v2: apply PROVISIONAL_practice_expenses.sql first' using errcode = 'check_violation';
+    raise exception 'practice_books_v2: apply 0569_practice_expenses.sql first' using errcode = 'check_violation';
   end if;
   if to_regclass('public.practice_expense_categories') is not null then
     raise exception 'practice_books_v2: already applied' using errcode = 'check_violation';
@@ -24,16 +25,41 @@ create table public.practice_expense_categories (
   studio_id    uuid not null references public.studios (id) on delete cascade,
   key          text not null check (key ~ '^[a-z0-9_]{1,64}$'),
   label        text not null check (char_length(label) between 1 and 60 and label !~ '^[=+@-]'),
-  kind         text not null check (kind in ('operating', 'equipment', 'deposit')),
+  kind         text not null check (kind in ('operating', 'equipment', 'deposit', 'income')),
   consumable   boolean not null default false,
   sort_order   integer not null default 0,
   archived_at  timestamptz,
   merged_into  text,
   updated_at   timestamptz not null default now(),
   primary key (studio_id, key),
-  constraint practice_expense_categories_merge_fk foreign key (studio_id, merged_into) references public.practice_expense_categories (studio_id, key) deferrable initially deferred,
+  terminal boolean generated always as (merged_into is null) stored,
+  requires_terminal boolean generated always as (true) stored,
+  constraint practice_category_class unique (studio_id, key, kind, consumable, terminal),
+  constraint practice_expense_categories_merge_fk foreign key (studio_id, merged_into, kind, consumable, requires_terminal)
+    references public.practice_expense_categories (studio_id, key, kind, consumable, terminal) deferrable initially deferred,
+  constraint practice_category_reserved check (
+    case
+      when key in ('machines', 'furniture') then kind = 'equipment'
+      when key = 'deposits' then kind = 'deposit'
+      when key in ('retail', 'electrolysis') then kind = 'income'
+      when key ~ '^custom_[a-z0-9_]+$' then true
+      else kind = 'operating'
+    end
+  ),
+  constraint practice_category_side check (
+    (kind = 'income' and (key in ('electrolysis','retail') or key ~ '^custom_[a-z0-9_]{1,53}$'))
+    or (kind <> 'income' and key not in ('electrolysis','retail'))
+  ),
+  constraint practice_category_flags check (
+    (not consumable or kind = 'operating') and
+    (key <> 'processing_fees' or (not consumable and archived_at is null and kind = 'operating')) and
+    (merged_into is null or (key not in ('processing_fees','electrolysis') and merged_into not in ('processing_fees','electrolysis')))
+  ),
   constraint practice_expense_categories_no_self_merge check (merged_into is null or merged_into <> key)
 );
+
+create unique index practice_category_names on public.practice_expense_categories
+  (studio_id, lower(btrim(regexp_replace(label, '[[:space:]]+', ' ', 'g')))) where merged_into is null;
 
 create function public.practice_expense_categories_guard() returns trigger
 language plpgsql set search_path = pg_catalog, pg_temp
@@ -43,11 +69,14 @@ begin
     raise exception 'practice_expense_categories: archive or merge, never delete' using errcode = '23514';
   end if;
   if tg_op = 'UPDATE' then
-    if new.kind <> old.kind then
+    if new.kind <> old.kind or new.key <> old.key or new.studio_id <> old.studio_id then
       raise exception 'practice_expense_categories: a category keeps its accounting group' using errcode = '23514';
     end if;
     if old.merged_into is not null and new.merged_into is distinct from old.merged_into then
       raise exception 'practice_expense_categories: a merge is permanent' using errcode = '23514';
+    end if;
+    if old.archived_at is not null and new.archived_at is not null then
+      new.archived_at := old.archived_at;
     end if;
     new.updated_at := now();
   end if;
@@ -139,7 +168,7 @@ create table public.practice_external_income (
   studio_id          uuid not null references public.studios (id) on delete cascade,
   client_request_id  uuid not null,
   received_on        date not null,
-  category_key       text not null check (category_key in ('electrolysis', 'retail')),
+  category_key       text not null check (category_key in ('electrolysis', 'retail') or category_key ~ '^custom_[a-z0-9_]{1,53}$'),
   amount_cents       bigint not null check (amount_cents <> 0 and abs(amount_cents) <= 99999999999),
   tax_cents          bigint not null default 0,
   currency           text not null check (currency ~ '^[A-Z]{3}$'),
@@ -191,6 +220,16 @@ begin
     raise exception 'practice import: this import was undone' using errcode = '23514';
   end if;
   select (s.created_at at time zone coalesce(s.timezone, 'UTC'))::date into v_from from public.studios s where s.id = new.studio_id;
+  if tg_op = 'INSERT' and not exists (
+    select 1 from public.practice_expense_categories c
+      where c.studio_id = new.studio_id and c.key = new.category_key and c.kind = 'income'
+        and c.archived_at is null and c.merged_into is null
+  ) and (new.category_key not in ('electrolysis', 'retail') or exists (
+    select 1 from public.practice_expense_categories c
+      where c.studio_id = new.studio_id and c.key = new.category_key
+  )) then
+    raise exception 'Choose an active income category' using errcode = '23514';
+  end if;
   if new.category_key = 'electrolysis' and v_from is not null and new.received_on >= v_from then
     raise exception 'practice_external_income: Hone Statements already record treatments from %', v_from using errcode = '23514';
   end if;
@@ -247,12 +286,35 @@ create policy practice_external_income_owner_update on public.practice_external_
 create policy practice_budgets_owner_all on public.practice_budgets for all to authenticated using (public.is_studio_owner(studio_id)) with check (public.is_studio_owner(studio_id));
 create policy practice_finance_settings_owner_all on public.practice_finance_settings for all to authenticated using (public.is_studio_owner(studio_id)) with check (public.is_studio_owner(studio_id));
 create policy practice_finance_audit_owner_select on public.practice_finance_audit for select to authenticated using (public.is_studio_owner(studio_id));
+create function public.practice_category_record_change() returns trigger
+language plpgsql security definer set search_path = pg_catalog, pg_temp
+as $$
+declare
+  actor uuid;
+  prior jsonb;
+  current_row jsonb := to_jsonb(new) - 'updated_at';
+begin
+  if tg_op = 'UPDATE' then
+    prior := to_jsonb(old) - 'updated_at';
+    if prior = current_row then return new; end if;
+  end if;
+  select p.id into strict actor from public.practitioners p
+  where p.studio_id = new.studio_id and p.user_id = auth.uid() and p.active and p.role = 'owner';
+  insert into public.practice_finance_audit(studio_id,actor_id,entity,action,detail)
+  values(new.studio_id,actor,'category',lower(tg_op),jsonb_build_object('before',prior,'after',current_row));
+  return new;
+end;
+$$;
+revoke all on function public.practice_category_record_change() from public, anon, authenticated;
+create trigger practice_category_record_change_trg after insert or update on public.practice_expense_categories
+  for each row execute function public.practice_category_record_change();
+
 create function public.practice_finance_actor_is_me(p_actor uuid, p_studio uuid) returns boolean
 language sql stable security definer set search_path = public, pg_temp
 as $$ select exists (select 1 from public.practitioners p where p.id = p_actor and p.studio_id = p_studio and p.user_id = auth.uid() and p.active) $$;
 revoke all on function public.practice_finance_actor_is_me(uuid, uuid) from public;
 grant execute on function public.practice_finance_actor_is_me(uuid, uuid) to authenticated;
-create policy practice_finance_audit_owner_insert on public.practice_finance_audit for insert to authenticated with check (public.is_studio_owner(studio_id) and public.practice_finance_actor_is_me(actor_id, studio_id));
+create policy practice_finance_audit_owner_insert on public.practice_finance_audit for insert to authenticated with check (entity <> 'category' and public.is_studio_owner(studio_id) and public.practice_finance_actor_is_me(actor_id, studio_id));
 create policy practice_expense_receipts_owner_update on public.practice_expense_receipts for update to authenticated using (public.is_studio_owner(studio_id)) with check (public.is_studio_owner(studio_id));
 
 revoke all on public.practice_expense_categories, public.practice_import_batches, public.practice_external_income, public.practice_budgets, public.practice_finance_settings, public.practice_finance_audit from anon;

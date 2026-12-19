@@ -61,12 +61,18 @@ export type ExpenseFormInput = {
   foreignAmount?: string;
 };
 
-export type TaxPolicy = { readonly country: "CA" | "US"; readonly registered: boolean | null };
+export type RegistrationPeriod = { readonly starts: string; readonly registered: boolean | null };
+export type TaxPolicy = { readonly country: "CA" | "US"; readonly registered: boolean | null; readonly periods?: readonly RegistrationPeriod[] };
+
+export function registrationAt(periods: readonly RegistrationPeriod[], date: string): boolean | null {
+  return periods.find((version) => version.starts <= date)?.registered ?? null;
+}
 
 // Constraint: tax treatment follows the studio's country and registration, never the currency.
-export function canRecoverTax(policy: TaxPolicy | undefined): boolean {
+export function canRecoverTax(policy: TaxPolicy | undefined, date?: string): boolean {
   if (!policy) return true;
-  return policy.country === "CA" && policy.registered !== false;
+  const registered = date && policy.periods ? registrationAt(policy.periods, date) : policy.registered;
+  return policy.country === "CA" && registered !== false;
 }
 
 export type ExpenseValidation =
@@ -162,7 +168,7 @@ export function validateExpense(input: ExpenseFormInput, currency: string, today
       categoryKey: mainCategory,
       totalCents: sign * (totalCents as number),
       taxCents: sign * (taxCents as number),
-      taxRecoverable: (taxCents as number) > 0 && input.taxRecoverable && canRecoverTax(policy),
+      taxRecoverable: (taxCents as number) > 0 && input.taxRecoverable && canRecoverTax(policy, incurredOn),
       businessUsePercent: pct,
       currency: studio,
       originalCurrency: originalAmountCents === null ? null : foreign,
@@ -179,7 +185,9 @@ export function validateExpense(input: ExpenseFormInput, currency: string, today
 }
 
 export function expenseKind(e: Pick<PracticeExpense, "categoryKey">, set: CategorySet = DEFAULT_EXPENSE_CATEGORIES): ExpenseKind {
-  return categoryFor(e.categoryKey, set).kind;
+  const kind = categoryFor(e.categoryKey, set).kind;
+  if (kind === "income") throw new Error("Income cannot be classified as spending.");
+  return kind;
 }
 
 export function businessShare(amountCents: number, businessUsePercent: number): number {
@@ -225,6 +233,7 @@ export function expenseParts(e: Pick<PracticeExpense, "categoryKey" | "totalCent
   const paid = allocate(businessShare(e.totalCents, e.businessUsePercent), lines.map((l) => l.amountCents));
   return lines.map((l, i) => {
     const cat = categoryFor(l.categoryKey, set);
+    if (cat.kind === "income") throw new Error("Income cannot be classified as spending.");
     return { categoryKey: cat.key, kind: cat.kind, costCents: costs[i]!, recoverableTaxCents: recs[i]!, paidCents: paid[i]! };
   });
 }

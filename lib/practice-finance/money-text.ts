@@ -60,5 +60,6 @@ export function parseMoneyText(raw: string, studioCurrency: string): MoneyText {
   const n = Number(scaled);
   if (!Number.isSafeInteger(n)) return fail("The amount is too large.");
   const studio = studioCurrency.toUpperCase();
+  if (studio !== "CAD" && studio !== "USD") return fail("Set the studio payment currency before entering amounts.");
   return { ok: true, cents: negative ? -n : n, currency: currency ?? studio, explicit: currency !== null };
 }

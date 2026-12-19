@@ -49,7 +49,7 @@ describe.skipIf(!PG_URL)("practice expenses: studio isolation (local Postgres)",
     await db.connect();
     await db.query("drop schema if exists public cascade; create schema public; drop schema if exists auth cascade;");
     await db.query(readFileSync(path.join(here, "stub-schema.sql"), "utf8"));
-    await db.query(readFileSync(path.join(root, "supabase/proposed/PROVISIONAL_practice_expenses.sql"), "utf8"));
+    await db.query(readFileSync(path.join(root, "supabase/migrations/0569_practice_expenses.sql"), "utf8"));
     await db.query(`insert into public.studios (id, name) values ($1, 'A'), ($2, 'B')`, [ids.studioA, ids.studioB]);
     await db.query(`insert into public.practitioners (id, studio_id, user_id, role) values ($1,$2,$3,'owner'), ($4,$5,$6,'owner'), ($7,$2,$8,'practitioner')`,
       [ids.pOwnerA, ids.studioA, ids.ownerA, ids.pOwnerB, ids.studioB, ids.ownerB, ids.pStaffA, ids.staffA]);

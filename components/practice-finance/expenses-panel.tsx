@@ -96,7 +96,7 @@ export function ExpensesPanel({
         <label className="sr-only" htmlFor="pf-cat">Category</label>
         <select id="pf-cat" value={category} onChange={(e) => setCategory(e.target.value)} className={cx("rounded-md border border-line-strong bg-surface px-3 text-sm", CONTROL_MIN_TOUCH, FOCUS_RING)}>
           <option value="">All categories</option>
-          {categories.filter((c) => c.mergedInto === null).map((c) => <option key={c.key} value={c.key}>{c.label}{c.archived ? " (archived)" : ""}</option>)}
+          {categories.filter((c) => c.kind !== "income" && c.mergedInto === null).map((c) => <option key={c.key} value={c.key}>{c.label}{c.archived ? " (archived)" : ""}</option>)}
         </select>
         <label className="sr-only" htmlFor="pf-receipts">Receipts</label>
         <select id="pf-receipts" value={receipts} onChange={(e) => setReceipts(e.target.value as typeof receipts)} className={cx("rounded-md border border-line-strong bg-surface px-3 text-sm", CONTROL_MIN_TOUCH, FOCUS_RING)}>

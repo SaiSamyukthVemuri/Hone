@@ -1,4 +1,4 @@
--- Rollback for PROVISIONAL_practice_expenses.sql (run ROLLBACK_practice_books_v2.sql first).
+-- Rollback for 0569_practice_expenses.sql (run 0570_practice_books_v2.down.sql first).
 -- Refuses while expenses or receipts exist unless hone.books_rollback_confirmed = 'yes'.
 -- Receipt files in the practice-receipts bucket are not deleted here; OPS empties the bucket
 -- with the storage API after exporting, then removes it.
@@ -10,7 +10,9 @@ begin
     raise exception 'practice_expenses rollback: roll back practice_books_v2 first' using errcode = 'check_violation';
   end if;
   if coalesce(current_setting('hone.books_rollback_confirmed', true), '') <> 'yes'
-     and (exists (select 1 from public.practice_expenses) or exists (select 1 from public.practice_expense_receipts)) then
+     and (exists (select 1 from public.practice_expenses) or exists (select 1 from public.practice_expense_receipts)
+       or exists (select 1 from public.practice_recurring_expenses)
+       or exists (select 1 from public.practice_expense_events)) then
     raise exception 'practice_expenses rollback: data exists; export it and set hone.books_rollback_confirmed = yes' using errcode = 'check_violation';
   end if;
 end;

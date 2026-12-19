@@ -30,7 +30,7 @@ export function ProfitLossPanel({ result, lastYear, taxLabel, onDrill }: { resul
     { label: taxInclusive ? `Net revenue, ${taxLabel} included` : "Net revenue", pick: (c) => money(c.netRevenueCents, cur), strong: true },
     ...[...cats.entries()].map(([key, label]) => ({ label, indent: true, pick: (c: PnlColumn) => money(-(c.operating.find((l) => l.key === key)?.cents ?? 0), cur), drill: (c: PnlColumn) => ({ q: { kind: "spending" as const, start: c.start, end: c.end, categoryKey: key }, total: c.operating.find((l) => l.key === key)?.cents ?? 0 }) })),
     { label: "Operating expenses", pick: (c) => money(-c.operatingTotalCents, cur), strong: true },
-    { label: "Payment processing fees", pick: (c) => money(-c.processingFeesCents, cur), drill: (c) => ({ q: { kind: "spending", start: c.start, end: c.end, categoryKey: "processing_fees" }, total: c.processingFeesCents }) },
+    { label: pnl.total.feeLabel ?? "Payment processing fees", pick: (c) => money(-c.processingFeesCents, cur), drill: (c) => ({ q: { kind: "spending", start: c.start, end: c.end, categoryKey: "processing_fees" }, total: c.processingFeesCents }) },
     { label: taxInclusive ? `Cash surplus, ${taxLabel} included` : BOTTOM_LINE_LABEL.estimated_operating_profit, pick: (c) => money(c.bottomLineCents, cur), strong: true },
     { label: "Profit margin", pick: (c) => percentFromBp(c.marginBp) || "None" },
   ];

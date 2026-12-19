@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { fieldControlClass } from "@/components/ui/field";
 import { StatusPill } from "@/components/ui/status-pill";
-import { archiveCategory, createCategory, KIND_LABEL, mergeCategory, moveCategory, pickableCategories, renameCategory, setConsumable, type CategoryChange, type CategorySet, type ExpenseKind } from "@/lib/practice-finance/categories";
+import { archiveCategory, createCategory, KIND_LABEL, mergeCategory, moveCategory, canCombine, renameCategory, setConsumable, type CategoryChange, type CategorySet, type ExpenseKind } from "@/lib/practice-finance/categories";
 
 import type { PracticeFinanceApi } from "./api";
 import { Notice } from "./bits";
@@ -15,8 +15,9 @@ export function CategoriesPanel({ api, categories, onSaved }: { api: PracticeFin
   const [set, setSet] = useState<CategorySet>(categories);
   const [msg, setMsg] = useState<{ tone: "info" | "warning"; text: string } | null>(null);
   const [name, setName] = useState("");
-  const [kind, setKind] = useState<ExpenseKind>("operating");
+  const [kind, setKind] = useState<ExpenseKind | "income">("operating");
   const [editing, setEditing] = useState<{ key: string; label: string } | null>(null);
+  const [classifying, setClassifying] = useState<{ key: string; label: string; consumable: boolean } | null>(null);
   const [merging, setMerging] = useState<{ from: string; into: string } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -34,16 +35,21 @@ export function CategoriesPanel({ api, categories, onSaved }: { api: PracticeFin
   }
 
   const live = set.filter((c) => c.mergedInto === null && (showArchived || !c.archived));
-  const targets = (from: string) => pickableCategories(set).filter((c) => c.key !== from && c.kind === set.find((x) => x.key === from)?.kind);
+  const targets = (from: string) => {
+    const source = set.find((x) => x.key === from);
+    if (!source || set.some((x) => x.mergedInto === from)) return [];
+    return set.filter((c) => !c.archived && !c.mergedInto && canCombine(source, c));
+  };
 
   return (
     <div className="flex max-w-[760px] flex-col gap-4">
-      <p className="text-sm text-fg-muted">Past expenses always keep their category. Archiving hides a category from new expenses. Merging moves it into another category in every report without changing past records.</p>
+      <h2 className="font-semibold">Manage categories</h2>
+      <p className="text-sm text-fg-muted">Past transactions always keep their category. Archiving hides a category from new transactions. Merging moves it into another category in every report without changing past records.</p>
       <form className="flex flex-wrap items-end gap-2 rounded-lg border border-line p-3" onSubmit={async (e) => { e.preventDefault(); if (await apply(createCategory(set, name, kind), `Added ${name.trim()}.`)) setName(""); }}>
         <label className="flex min-w-[200px] flex-1 flex-col gap-1 text-sm">New category<input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className={fieldControlClass()} /></label>
         <label className="flex flex-col gap-1 text-sm">Reports as
-          <select value={kind} onChange={(e) => setKind(e.target.value as ExpenseKind)} className={fieldControlClass()}>
-            {(["operating", "equipment", "deposit"] as const).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+          <select value={kind} onChange={(e) => setKind(e.target.value as ExpenseKind | "income")} className={fieldControlClass()}>
+            {(["operating", "equipment", "deposit", "income"] as const).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
           </select>
         </label>
         <Button type="submit" variant="primary" pending={busy}>Add category</Button>
@@ -64,8 +70,8 @@ export function CategoriesPanel({ api, categories, onSaved }: { api: PracticeFin
                 <b className="font-medium">{c.label}</b>
                 {c.kind !== "operating" ? <StatusPill tone="info">{KIND_LABEL[c.kind]}</StatusPill> : null}
                 {c.archived ? <StatusPill>Archived</StatusPill> : null}
-                {c.kind === "operating" ? (
-                  <label className="flex items-center gap-1 text-xs text-fg-muted"><input type="checkbox" checked={c.consumable} onChange={(e) => void apply(setConsumable(set, c.key, e.target.checked), "Saved.")} className="h-4 w-4" />Consumable</label>
+                {c.kind === "operating" && c.key !== "processing_fees" && !set.some((x) => x.mergedInto === c.key) ? (
+                  <label className="flex items-center gap-1 text-xs text-fg-muted"><input type="checkbox" checked={c.consumable} onChange={(e) => setClassifying({ key: c.key, label: c.label, consumable: e.target.checked })} className="h-4 w-4" />Consumable</label>
                 ) : null}
               </span>
             )}
@@ -82,9 +88,20 @@ export function CategoriesPanel({ api, categories, onSaved }: { api: PracticeFin
         ))}
       </ul>
       <ConfirmDialog
+        open={classifying !== null}
+        title="Change consumables reporting?"
+        description={classifying ? `${classifying.label} will ${classifying.consumable ? "count" : "no longer count"} toward consumables, including previous periods. Transaction amounts will stay the same.` : ""}
+        confirmLabel="Update reports"
+        pending={busy}
+        onCancel={() => setClassifying(null)}
+        onConfirm={async () => {
+          if (classifying && await apply(setConsumable(set, classifying.key, classifying.consumable), "Saved.")) setClassifying(null);
+        }}
+      />
+      <ConfirmDialog
         open={merging !== null}
         title="Merge this category?"
-        description={merging ? `Reports will show ${set.find((x) => x.key === merging.from)?.label} under the category you choose. Past expenses keep their original record, and a merge can't be undone.` : ""}
+        description={merging ? `Reports will show ${set.find((x) => x.key === merging.from)?.label} under the category you choose. Past transactions keep their original record, and a merge can't be undone.` : ""}
         confirmLabel="Merge categories"
         pending={busy}
         onCancel={() => setMerging(null)}

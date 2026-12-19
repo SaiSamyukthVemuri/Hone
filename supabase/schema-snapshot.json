@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 324,
+    "last": "0570_practice_books_v2.sql",
+    "sha256": "719504ba6745844b55d81200d701a129d2fbc75a3479fd9954dc19902d11400b"
   },
   "public": {
     "tables": [
@@ -88,6 +88,16 @@
       "platform_lead_alerts",
       "platform_rollout_studios",
       "platform_rollouts",
+      "practice_budgets",
+      "practice_expense_categories",
+      "practice_expense_events",
+      "practice_expense_receipts",
+      "practice_expenses",
+      "practice_external_income",
+      "practice_finance_audit",
+      "practice_finance_settings",
+      "practice_import_batches",
+      "practice_recurring_expenses",
       "practitioner_notifications",
       "practitioners",
       "probe_lots",
@@ -503,6 +513,16 @@
       "platform_lead_alerts_guard",
       "platform_rollout_check_actor",
       "platform_rollout_enabled_for",
+      "practice_category_record_change",
+      "practice_expense_categories_guard",
+      "practice_expense_currency_guard",
+      "practice_expense_events_append_only",
+      "practice_expense_lines_ok",
+      "practice_expenses_guard",
+      "practice_external_income_guard",
+      "practice_finance_actor_is_me",
+      "practice_finance_audit_append_only",
+      "practice_import_batch_open",
       "practitioner_cancel_appointment",
       "practitioner_capacity_retirement_blockers",
       "practitioners_receptionist_membership_guard",

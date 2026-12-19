@@ -3,7 +3,7 @@ export type ExpenseKind = "operating" | "equipment" | "deposit";
 export type ExpenseCategory = {
   readonly key: string;
   readonly label: string;
-  readonly kind: ExpenseKind;
+  readonly kind: ExpenseKind | "income";
   readonly consumable: boolean;
   readonly builtIn: boolean;
   readonly archived: boolean;
@@ -50,7 +50,25 @@ export const INCOME_CATEGORIES = [
 ] as const;
 export type IncomeCategoryKey = (typeof INCOME_CATEGORIES)[number]["key"];
 
-export const KIND_LABEL: Record<ExpenseKind, string> = {
+export const DEFAULT_CATEGORIES: CategorySet = [
+  ...DEFAULT_EXPENSE_CATEGORIES,
+  ...INCOME_CATEGORIES.map(({ key, label }) => ({ ...c(key, label), kind: "income" as const })),
+];
+
+export function incomeChoices(set: CategorySet): CategorySet {
+  const income = set.filter((x) => x.kind === "income");
+  return (income.length ? income : DEFAULT_CATEGORIES.filter((x) => x.kind === "income"))
+    .filter((x) => !x.archived && !x.mergedInto);
+}
+
+export function canCombine(a: ExpenseCategory, b: ExpenseCategory): boolean {
+  const protectedKeys = ["processing_fees", "electrolysis"];
+  return a.key !== b.key && a.kind === b.kind && a.consumable === b.consumable
+    && !protectedKeys.includes(a.key) && !protectedKeys.includes(b.key);
+}
+
+export const KIND_LABEL: Record<ExpenseKind | "income", string> = {
+  income: "Income outside Hone",
   operating: "Operating expense",
   equipment: "Equipment purchase",
   deposit: "Refundable deposit",
@@ -67,7 +85,7 @@ export function resolveCategory(key: string, set: CategorySet = DEFAULT_EXPENSE_
     if (!next) break;
     cur = next;
   }
-  return cur ?? { key, label: key, kind: "operating", consumable: false, builtIn: false, archived: false, mergedInto: null };
+  return cur ?? DEFAULT_CATEGORIES.find((x) => x.key === key) ?? { key, label: key, kind: "operating", consumable: false, builtIn: false, archived: false, mergedInto: null };
 }
 
 export function categoryFor(key: string, set: CategorySet = DEFAULT_EXPENSE_CATEGORIES): ExpenseCategory {
@@ -76,17 +94,17 @@ export function categoryFor(key: string, set: CategorySet = DEFAULT_EXPENSE_CATE
 
 export function isCategoryKey(key: string, set: CategorySet = DEFAULT_EXPENSE_CATEGORIES): boolean {
   const hit = set.find((x) => x.key === key);
-  return !!hit && !hit.archived && hit.mergedInto === null;
+  return !!hit && hit.kind !== "income" && !hit.archived && hit.mergedInto === null;
 }
 
 export function pickableCategories(set: CategorySet): CategorySet {
-  return set.filter((x) => !x.archived && x.mergedInto === null);
+  return set.filter((x) => x.kind !== "income" && !x.archived && x.mergedInto === null);
 }
 
 export type CategoryChange = { ok: true; set: CategorySet; key?: string } | { ok: false; message: string };
 
 function cleanLabel(label: string): string | null {
-  const t = label.replace(/\s+/g, " ").trim();
+  const t = label.normalize("NFC").replace(/\s+/g, " ").trim();
   if (!t || t.length > 60 || /^[=+@\-]/.test(t)) return null;
   return t;
 }
@@ -100,11 +118,12 @@ function slug(label: string, set: CategorySet): string {
 
 const taken = (set: CategorySet, label: string, except?: string) => set.some((x) => x.key !== except && x.mergedInto === null && x.label.toLowerCase() === label.toLowerCase());
 
-export function createCategory(set: CategorySet, label: string, kind: ExpenseKind, consumable = false): CategoryChange {
+export function createCategory(set: CategorySet, label: string, kind: ExpenseKind | "income", consumable = false): CategoryChange {
   const l = cleanLabel(label);
   if (!l) return { ok: false, message: "Enter a name of up to 60 characters that starts with a letter or number." };
   if (taken(set, l)) return { ok: false, message: "A category with that name already exists. Choose it from the list." };
   const key = slug(l, set);
+  if (consumable && kind !== "operating") return { ok: false, message: "Only operating expenses can be consumables." };
   return { ok: true, key, set: [...set, { key, label: l, kind, consumable, builtIn: false, archived: false, mergedInto: null }] };
 }
 
@@ -145,8 +164,9 @@ export function mergeCategory(set: CategorySet, from: string, into: string): Cat
   const b = set.find((x) => x.key === into);
   if (!a || !b || a.mergedInto || b.mergedInto || b.archived) return { ok: false, message: "Choose two current categories." };
   if (a.kind !== b.kind) return { ok: false, message: `${a.label} is a ${KIND_LABEL[a.kind].toLowerCase()} and ${b.label} is a ${KIND_LABEL[b.kind].toLowerCase()}. Only categories of the same kind can merge.` };
-  if (from === "processing_fees" || into === "processing_fees") return { ok: false, message: "Payment processing fees stay on their own line." };
-  return { ok: true, set: set.map((x) => (x.key === from || x.mergedInto === from ? { ...x, mergedInto: into } : x)) };
+  if (!canCombine(a, b)) return { ok: false, message: "Only categories with matching accounting treatment can merge." };
+  if (set.some((x) => x.mergedInto === from)) return { ok: false, message: "This category already contains merged history." };
+  return { ok: true, set: set.map((x) => (x.key === from ? { ...x, mergedInto: into } : x)) };
 }
 
 export const PAYMENT_METHODS = [
@@ -161,20 +181,22 @@ export type ExpensePaymentMethod = (typeof PAYMENT_METHODS)[number]["key"];
 
 // Security: server re-checks the list; nothing is removed and kinds never change.
 export function categorySetProblem(next: CategorySet, prev: CategorySet): string | null {
-  if (!Array.isArray(next) || next.length > 300) return "Too many categories.";
+  if (!Array.isArray(next)) return "Invalid category list.";
   const keys = new Set<string>();
   const labels = new Set<string>();
   for (const c of next) {
     if (typeof c?.key !== "string" || !/^[a-z0-9_]{1,64}$/.test(c.key) || keys.has(c.key)) return "A category key isn't valid.";
     keys.add(c.key);
     if (typeof c.label !== "string" || cleanLabel(c.label) !== c.label) return `"${String(c.label).slice(0, 60)}" isn't a valid name.`;
-    if (!["operating", "equipment", "deposit"].includes(c.kind) || typeof c.consumable !== "boolean" || typeof c.archived !== "boolean") return "A category setting isn't valid.";
-    const builtIn = DEFAULT_EXPENSE_CATEGORIES.find((d) => d.key === c.key);
+    if (!["operating", "equipment", "deposit", "income"].includes(c.kind) || typeof c.consumable !== "boolean" || typeof c.archived !== "boolean") return "A category setting isn't valid.";
+    const builtIn = DEFAULT_CATEGORIES.find((d) => d.key === c.key);
     if (builtIn && builtIn.kind !== c.kind) return `${builtIn.label} keeps its accounting group.`;
     const before = prev.find((p) => p.key === c.key);
+    if (!builtIn && !before && !/^custom_[a-z0-9_]+$/.test(c.key)) return "Invalid custom category key.";
+    if ((c.consumable && c.kind !== "operating") || (c.key === "processing_fees" && (c.archived || c.consumable))) return "Invalid accounting treatment.";
     if (before && before.kind !== c.kind) return `${before.label} keeps its accounting group, so its history stays classified the same way.`;
     if (before?.mergedInto && before.mergedInto !== c.mergedInto) return "A merge can't be undone or moved.";
-    if (c.mergedInto === null && !c.archived) {
+    if (c.mergedInto === null) {
       if (labels.has(c.label.toLowerCase())) return `Two categories are called ${c.label}.`;
       labels.add(c.label.toLowerCase());
     }
@@ -183,7 +205,7 @@ export function categorySetProblem(next: CategorySet, prev: CategorySet): string
   for (const c of next) {
     if (c.mergedInto === null) continue;
     const t = next.find((x) => x.key === c.mergedInto);
-    if (!t || t.mergedInto !== null || t.kind !== c.kind || c.key === "processing_fees") return `${c.label} can't merge that way.`;
+    if (!t || t.mergedInto !== null || !canCombine(c, t) || (t.archived && !prev.find((p) => p.key === c.key)?.mergedInto)) return `${c.label} can't merge that way.`;
     const before = prev.find((p) => p.key === c.key);
     if (before?.mergedInto && before.mergedInto !== c.mergedInto) return "A merge can't be undone or moved.";
   }

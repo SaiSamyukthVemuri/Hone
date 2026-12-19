@@ -18,6 +18,7 @@ export type PracticeFinanceData = {
     readonly timezone: string;
     readonly taxLabel: string;
     readonly taxRegistered?: boolean | null;
+    readonly taxPeriods?: readonly import("./expense").RegistrationPeriod[];
     readonly practitionerCount: number;
   };
   readonly todayLocal: string;

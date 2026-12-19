@@ -23,6 +23,8 @@ export type PnlColumn = {
   readonly operating: readonly PnlLine[];
   readonly operatingTotalCents: number;
   readonly processingFeesCents: number;
+  readonly feeLabel?: string;
+  readonly treatmentLabel?: string;
   readonly bottomLineCents: number;
   readonly bottomLineKind: BottomLineKind;
   readonly marginBp: number | null;
@@ -49,7 +51,7 @@ export type ProfitAndLossResult =
 // Constraint: recoverable purchase tax, equipment, deposits and voided rows never enter operating cost.
 function column(key: string, period: Period, wholeMonth: boolean, revenue: RevenueTotals, input: PnlInput, cur: string): PnlColumn {
   const set = input.categories ?? DEFAULT_EXPENSE_CATEGORIES;
-  const ext = incomeForPeriod(input.income ?? [], period.start, period.end, cur);
+  const ext = incomeForPeriod(input.income ?? [], period.start, period.end, cur, set);
   const tax = revenue.taxCollectedCents === null ? null : revenue.taxCollectedCents + ext.taxCents;
   const netRevenue = revenue.netCollectedCents + ext.grossCents - (tax ?? 0);
   const byCat = new Map<string, number>();
@@ -86,6 +88,8 @@ function column(key: string, period: Period, wholeMonth: boolean, revenue: Reven
     operating,
     operatingTotalCents: operatingTotal,
     processingFeesCents: fees,
+    feeLabel: label.get("processing_fees"),
+    treatmentLabel: label.get("electrolysis"),
     bottomLineCents: bottom,
     bottomLineKind: tax === null ? "cash_surplus_tax_inclusive" : "estimated_operating_profit",
     marginBp: netRevenue > 0 ? Math.round((bottom * 10_000) / netRevenue) : null,

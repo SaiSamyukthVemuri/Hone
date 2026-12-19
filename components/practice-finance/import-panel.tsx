@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cx, CONTROL_MIN_TOUCH, FOCUS_RING } from "@/components/ui/control-base";
 import { fieldControlClass } from "@/components/ui/field";
 import { StatusPill } from "@/components/ui/status-pill";
-import { INCOME_CATEGORIES, pickableCategories, type CategorySet } from "@/lib/practice-finance/categories";
+import { incomeChoices, pickableCategories, type CategorySet } from "@/lib/practice-finance/categories";
 import type { ImportBatch } from "@/lib/practice-finance/data";
 import type { PracticeExpense } from "@/lib/practice-finance/expense";
 import { money, shortDate } from "@/lib/practice-finance/format";
@@ -108,7 +108,7 @@ export function ImportPanel({ api, categories, currency, todayLocal, honeRevenue
                       <select value={val} onChange={(e) => { const [kind, key] = e.target.value.split(":"); if (!kind) return; setCatMap({ ...catMap, [n]: kind === "skip" ? { kind: "skip" } : { kind: kind as "expense" | "income", key: key! } }); }} aria-invalid={choose || undefined} className={fieldControlClass()}>
                         {choose ? <option value="">Choose where this goes</option> : null}
                         <optgroup label="Expense">{pickableCategories(categories).map((c) => <option key={c.key} value={`expense:${c.key}`}>{c.label}</option>)}</optgroup>
-                        <optgroup label="Income">{INCOME_CATEGORIES.map((c) => <option key={c.key} value={`income:${c.key}`}>{c.label}</option>)}</optgroup>
+                        <optgroup label="Income">{incomeChoices(categories).map((c) => <option key={c.key} value={`income:${c.key}`}>{c.label}</option>)}</optgroup>
                         <option value="skip">Don&apos;t import</option>
                       </select>
                     </label>
