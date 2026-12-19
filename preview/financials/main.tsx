@@ -5,6 +5,7 @@ import { PracticeFinanceApp } from "@/components/practice-finance/practice-finan
 import type { PracticeExpense } from "@/lib/practice-finance/expense";
 
 import { memoryApi } from "./memory-api";
+import { NOTION_SAMPLE_CSV } from "./notion-sample";
 import { syntheticStudio } from "./synthetic";
 import "./preview.css";
 
@@ -29,7 +30,7 @@ function Preview() {
   const expensesRef = useRef<readonly PracticeExpense[]>([]);
   const { data, visits } = useMemo(() => syntheticStudio({ multi: studio !== "Solo", taxKnown: tax === "Separated" }), [studio, tax]);
   expensesRef.current = data.expenses;
-  const api = useMemo(() => memoryApi(data, visits, () => expensesRef.current, (s) => setLog((l) => [s, ...l].slice(0, 4))), [data, visits]);
+  const api = useMemo(() => memoryApi(data, visits, { expenses: () => expensesRef.current, categories: () => data.categories, income: () => data.income }, (s) => setLog((l) => [s, ...l].slice(0, 4))), [data, visits]);
   return (
     <div className="min-h-screen bg-surface-sunken">
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-4 border-b border-line bg-surface px-4 py-2">
@@ -38,6 +39,7 @@ function Preview() {
         <Toggle label="Studio" value={studio} options={["Solo", "Two practitioners"] as const} onChange={setStudio} />
         <Toggle label="Screen" value={width} options={["Desktop", "iPad", "Phone"] as const} onChange={setWidth} />
         <Toggle label="HST" value={tax} options={["Not separated yet", "Separated"] as const} onChange={setTax} />
+        <a className="text-xs underline underline-offset-4" download="willow-bookkeeping-synthetic.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(NOTION_SAMPLE_CSV)}`}>Sample Notion export (synthetic)</a>
       </div>
       {log.length > 0 ? <div aria-live="polite" className="px-4 pt-2 text-xs text-fg-muted">{log[0]}</div> : null}
       <div className="mx-auto my-4 rounded-xl border border-line bg-surface p-4 shadow-sm sm:p-6" style={{ maxWidth: WIDTHS[width] }}>

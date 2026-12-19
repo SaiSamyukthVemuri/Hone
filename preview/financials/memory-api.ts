@@ -3,7 +3,9 @@ import JSZip from "jszip";
 import type { PracticeFinanceApi } from "@/components/practice-finance/api";
 import { buildAccountantExport } from "@/lib/practice-finance/accountant-export";
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
+import { categorySetProblem, isCategoryKey, type CategorySet } from "@/lib/practice-finance/categories";
 import { validateExpense, type ExpenseDraft, type PracticeExpense } from "@/lib/practice-finance/expense";
+import { validateIncome, type ExternalIncome } from "@/lib/practice-finance/income";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { checkReceiptUpload, fixtureReceiptReader, sha256Hex } from "@/lib/practice-finance/receipt-capture";
 import { planRecurring, recurringFrequencyValid } from "@/lib/practice-finance/recurring";
@@ -12,14 +14,20 @@ import { paymentsFrom, type SyntheticVisit } from "./synthetic";
 
 const SAMPLE_READ = { vendor: "Sanis Health Inc.", date: "2026-12-12", total: "96.05", tax: "11.05", taxName: "HST", currency: "CAD" };
 
-export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticVisit[], getExpenses: () => readonly PracticeExpense[], log: (s: string) => void): PracticeFinanceApi {
+export type Live = { expenses: () => readonly PracticeExpense[]; categories: () => CategorySet; income: () => readonly ExternalIncome[] };
+
+export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticVisit[], live: Live, log: (s: string) => void): PracticeFinanceApi {
+  const getExpenses = live.expenses;
+  let savedCategories: CategorySet = data.categories;
   const seen = new Map<string, PracticeExpense>();
+  const batchSeen = new Map<string, { expenses: PracticeExpense[]; income: ExternalIncome[] }>();
   const reader = fixtureReceiptReader({ sample: SAMPLE_READ }, () => "sample");
-  const make = (d: ExpenseDraft, id?: string): PracticeExpense => ({ ...d, recurringTemplateId: d.recurringTemplateId ?? null, id: id ?? crypto.randomUUID(), studioId: "demo", voidedAt: null, createdAt: new Date().toISOString() });
+  const make = (d: ExpenseDraft, id?: string, batch: string | null = null): PracticeExpense => ({ ...d, description: d.description ?? null, lines: d.lines ?? null, receiptReference: d.receiptReference ?? null, importBatchId: batch, recurringTemplateId: d.recurringTemplateId ?? null, id: id ?? crypto.randomUUID(), studioId: "demo", voidedAt: null, createdAt: new Date().toISOString() });
+  const incomeFrom = (d: Omit<ExternalIncome, "id" | "voidedAt" | "importBatchId">, batch: string | null): ExternalIncome => ({ ...d, id: crypto.randomUUID(), importBatchId: batch, voidedAt: null });
   return {
     async saveExpense({ id, clientRequestId, form }) {
-      const v = validateExpense(form, data.studio.currency, data.todayLocal);
-      if (!v.ok) return { ok: false, errors: v.errors };
+      const v = validateExpense(form, data.studio.currency, data.todayLocal, savedCategories);
+      if (!v.ok) return { ok: false, errors: v.errors, ...(v.lineErrors ? { lineErrors: v.lineErrors } : {}) };
       const again = seen.get(clientRequestId);
       if (again && !id) return { ok: true, expense: again };
       const expense = make(v.draft, id);
@@ -43,6 +51,7 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
       const v = validateExpense(form, data.studio.currency, data.todayLocal);
       if (!v.ok) return { ok: false, message: Object.values(v.errors)[0] ?? "Check the expense." };
       const id = crypto.randomUUID();
+      if (v.draft.lines) return { ok: false, message: "A repeating expense can't be split. Save it with one category." };
       const { incurredOn: _ignored, receiptId: _r, receiptSha256: _s, ...template } = v.draft;
       const recurring = { id, studioId: "demo", frequency, nextDate: firstDate, anchorDay: Number(firstDate.slice(8, 10)), endDate, occurrences: 0, paused: false, template };
       const plan = planRecurring(recurring, data.todayLocal);
@@ -59,17 +68,51 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
       log(`Simulated: imported ${created.length} expenses`);
       return { ok: true, created };
     },
+    async discardReceipt() { log("Simulated: receipt file deleted from private storage"); return { ok: true }; },
+    async bulkCategorize(ids, key) {
+      if (!isCategoryKey(key, savedCategories)) return { ok: false, message: "Choose a current category." };
+      const updated = getExpenses().filter((e) => ids.includes(e.id) && e.voidedAt === null && !(e.lines && e.lines.length >= 2)).map((e) => ({ ...e, categoryKey: key }));
+      log(`Simulated: ${updated.length} expenses moved`);
+      return { ok: true, updated };
+    },
+    async saveCategories(set) {
+      const problem = categorySetProblem(set, savedCategories);
+      if (problem) return { ok: false, message: problem };
+      savedCategories = set;
+      log("Simulated: categories saved");
+      return { ok: true, set };
+    },
+    async saveBudgets() { log("Simulated: budgets saved"); return { ok: true }; },
+    async saveIncome({ form }) {
+      const v = validateIncome(form, data.studio.currency, data.todayLocal, data.honeRevenueFrom);
+      if (!v.ok) return { ok: false, errors: v.errors };
+      log("Simulated: income saved");
+      return { ok: true, income: incomeFrom(v.draft, null) };
+    },
+    async voidIncome() { log("Simulated: income removed (kept in history)"); return { ok: true }; },
+    async importBatch({ clientRequestId, source, expenses: ex, income: inc }) {
+      const again = batchSeen.get(clientRequestId);
+      const made = again ?? { expenses: [] as PracticeExpense[], income: [] as ExternalIncome[] };
+      if (!again) {
+        for (const [i, f] of ex.entries()) { const v = validateExpense(f, data.studio.currency, data.todayLocal, savedCategories); if (!v.ok) return { ok: false, message: `Expense ${i + 1}: ${Object.values(v.errors)[0]}` }; made.expenses.push(make(v.draft, undefined, clientRequestId)); }
+        for (const [i, f] of inc.entries()) { const v = validateIncome(f, data.studio.currency, data.todayLocal, data.honeRevenueFrom); if (!v.ok) return { ok: false, message: `Income ${i + 1}: ${Object.values(v.errors)[0]}` }; made.income.push(incomeFrom(v.draft, clientRequestId)); }
+        batchSeen.set(clientRequestId, made);
+      }
+      log(`Simulated: imported ${made.expenses.length} expenses and ${made.income.length} income rows as one batch`);
+      return { ok: true, batch: { id: clientRequestId, createdAt: new Date().toISOString(), source, expenseCount: made.expenses.length, incomeCount: made.income.length, reversedAt: null }, ...made };
+    },
+    async reverseBatch() { log("Simulated: import undone; its rows stay in history"); return { ok: true }; },
     async exportForAccountant({ from, to }) {
-      const pnl = buildProfitAndLoss({ currency: data.studio.currency, period: { start: from, end: to }, revenue: data.revenue, expenses: getExpenses() });
+      const pnl = buildProfitAndLoss({ currency: data.studio.currency, period: { start: from, end: to }, revenue: data.revenue, expenses: getExpenses(), categories: live.categories(), income: live.income() });
       if (!pnl.ok) return { ok: false, message: `Nothing was exported. Revenue for ${pnl.months.join(", ")} isn't available for these dates.` };
       const expenses = getExpenses().filter((e) => e.incurredOn >= from && e.incurredOn <= to);
       const receiptFiles = new Map<string, string>();
       for (const e of expenses) if (e.receiptId && e.voidedAt === null) receiptFiles.set(e.id, `receipts/${e.incurredOn}-${(e.vendor ?? "receipt").replace(/[^A-Za-z0-9]+/g, "-")}-${e.id.slice(5, 9)}.txt`);
       const built = buildAccountantExport({
-        studioName: data.studio.name, currency: data.studio.currency, taxLabel: data.studio.taxLabel, pnl, expenses,
+        studioName: data.studio.name, currency: data.studio.currency, taxLabel: data.studio.taxLabel, pnl, expenses, categories: live.categories(), income: live.income(),
         payments: paymentsFrom(visits, from, to),
         receiptFiles,
-        outstanding: { status: "included", rows: [{ visitDate: "2026-12-04", balanceCents: 7500, ageDays: 14 }, { visitDate: "2026-11-12", balanceCents: 4500, ageDays: 36 }] },
+        outstanding: { status: "not_available", reason: "The Outstanding list (#2399) is not on Hone main yet." },
       });
       if (!built.ok) return { ok: false, message: `Nothing was exported. ${built.problems.join(" ")}` };
       const zip = new JSZip();

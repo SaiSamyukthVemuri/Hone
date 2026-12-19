@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -17,7 +20,7 @@ const logs: string[] = [];
 function mount(multi = false, taxKnown = false) {
   const { data, visits } = syntheticStudio({ multi, taxKnown });
   const expenses: { current: readonly PracticeExpense[] } = { current: data.expenses };
-  const api = memoryApi(data, visits, () => expenses.current, (s) => logs.push(s));
+  const api = memoryApi(data, visits, { expenses: () => expenses.current, categories: () => data.categories, income: () => data.income }, (s) => logs.push(s));
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -25,129 +28,202 @@ function mount(multi = false, taxKnown = false) {
   return { data, api };
 }
 const text = () => host!.textContent ?? "";
-const button = (label: string) => [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!;
+const buttons = () => [...host!.querySelectorAll("button")];
+const button = (label: string) => buttons().find((b) => b.textContent?.trim() === label) ?? buttons().find((b) => b.textContent?.trim().startsWith(label))!;
 const click = async (el: Element) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); }); };
+const tab = (label: string) => click([...host!.querySelectorAll('nav[aria-label="Books sections"] button')].find((b) => b.textContent?.startsWith(label))!);
+const section = (label: string) => click([...host!.querySelectorAll('[aria-label="Expenses sections"] button')].find((b) => b.textContent === label)!);
 function setValue(el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, value: string) {
   const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
   act(() => { el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true })); });
 }
-const labelled = (label: string) => {
-  const l = [...host!.querySelectorAll("label")].find((x) => x.textContent?.includes(label))!;
+const labelled = (label: string, scope: ParentNode = host!) => {
+  const l = [...scope.querySelectorAll("label")].find((x) => x.textContent?.includes(label))!;
   return l.querySelector("input,select,textarea") as HTMLInputElement;
 };
+const dialog = () => host!.querySelector('[role="dialog"]') as HTMLElement;
+const submitExpense = async () => { await act(async () => { (host!.querySelector('form[aria-label="Add expense"]') as HTMLFormElement).requestSubmit(); }); };
+const count = () => Number(/(\d+) expenses?,/.exec(text())![1]);
 
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; host = null; logs.length = 0; });
 
-describe("Books, mounted with the synthetic Toronto studio", () => {
-  it("opens on Overview and calls the bottom line a tax-inclusive cash surplus while HST isn't recorded", () => {
+describe("Books V7, mounted with the synthetic Toronto studio", () => {
+  it("opens on Overview with V6's panels and a tax-inclusive cash surplus while HST isn't recorded", () => {
     mount();
-    expect(text()).toContain("Money in, after refunds (tax included)");
-    expect(text()).toContain("Cash surplus (tax included)");
-    expect(text()).not.toContain("Estimated operating profit");
-    expect(text()).toContain("money in still includes any HST");
-    expect(host!.querySelector('svg[role="img"]')).not.toBeNull();
+    for (const t of ["Money in", "Spending", "Cash surplus", "Last 12 months", "Spending by category", "Money in by category", "Budgets and target", "Studio activity", "Outstanding payments", "Revenue per treatment hour"]) expect(text()).toContain(t);
+    expect(text()).not.toContain("Est. operating profit");
+    expect(text()).toContain("money in and the cash surplus include any HST collected");
+    expect(host!.querySelectorAll('[role="progressbar"]').length).toBeGreaterThan(3);
+    expect(text()).toMatch(/On track|Near limit|Over budget/);
+    expect(text()).toContain("Electrolysis (Hone Statements)");
   });
 
-  it("changes the period and shows the profit and loss month by month with last year's column hidden when there is none", async () => {
+  it("keeps Add expense and Add receipt on every tab", async () => {
     mount();
-    setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "this-quarter");
-    await click(button("Profit and loss"));
-    expect(text()).toContain("Net revenue, HST included");
-    expect(text()).toContain("Cash surplus, HST included");
-    expect(text()).toContain("Oct 2026");
-    expect(text()).toContain("Equipment bought");
-    expect(text()).not.toContain("Same period last year");
+    for (const t of ["Profitability", "Expenses", "Profit and loss", "Budgets", "Export for accountant"]) {
+      await tab(t);
+      expect(buttons().some((b) => b.textContent === "Add expense")).toBe(true);
+      expect(buttons().some((b) => b.textContent === "Add receipt")).toBe(true);
+    }
   });
 
-  it("a custom partial period shows dated columns, and a period outside the loaded year is refused, not shown as zero", async () => {
+  it("drills from the spending tile into transactions that add up to it", async () => {
+    mount();
+    const tile = buttons().find((b) => b.textContent?.startsWith("Spending$"))!;
+    const shown = /Spending(\$[\d,]+\.\d\d)/.exec(tile.textContent!)![1]!;
+    await click(tile);
+    expect(dialog().textContent).toContain(`adding up to ${shown}.`);
+  });
+
+  it("shows all eight profitability metrics with their actual, estimate or what-if labels", async () => {
+    mount();
+    await tab("Profitability");
+    for (const t of ["Revenue per treatment hour", "Cash surplus per billable hour", "Consumables per appointment", "Break-even appointments", "By treatment modality", "By practitioner", "Equipment investment", "Cancellations and no-shows", "Thermolysis", "MultiPlex", "More than one modality", "Actual", "Estimate", "What-if"]) expect(text()).toContain(t);
+    expect(host!.querySelectorAll("details").length).toBeGreaterThanOrEqual(8);
+    setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "this-year");
+    expect(text()).toContain("Apilus xCell Pur");
+    expect(text()).toContain("not what the machine itself earned");
+  });
+
+  it("a custom partial period shows dated columns, and a period outside the loaded months is refused", async () => {
     mount();
     setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "custom");
     const [from, to] = [...host!.querySelectorAll('input[type="date"]')] as HTMLInputElement[];
     setValue(from!, "2026-03-15");
     setValue(to!, "2026-05-10");
-    await click(button("Profit and loss"));
+    await tab("Profit and loss");
     expect(text()).toContain("Mar 15 to 31, 2026");
     expect(text()).toContain("May 1 to 10, 2026");
-    setValue(from!, "2025-11-01");
+    expect(text()).toContain("Refundable deposits paid");
+    setValue(from!, "2024-11-01");
     expect(text()).toContain("isn't available here");
-    expect(text()).not.toContain("Cash surplus, HST included");
   });
 
-  it("adds an expense, warns about a duplicate, and saves on Save anyway", async () => {
+  it("adds a split receipt with a new category made inline", async () => {
     mount();
-    await click(button("Expenses"));
-    const before = Number(/(\d+) expenses?,/.exec(text())![1]);
+    await tab("Expenses");
+    const before = count();
     await click(button("Add expense"));
-    setValue(labelled("Paid to"), "Sanis Health");
-    setValue(labelled("Total paid"), "96.05");
-    setValue(labelled("HST on the receipt"), "11.05");
-    await act(async () => { (host!.querySelector('form[aria-label="Add expense"]') as HTMLFormElement).requestSubmit(); });
+    setValue(labelled("Category", dialog()), "__new");
+    setValue(dialog().querySelector('input[aria-label="New category name"]') as HTMLInputElement, "Magnifier lamps");
+    setValue(dialog().querySelector('select[aria-label="Reports as"]') as HTMLSelectElement, "equipment");
+    await click(button("Add and choose"));
+    expect(labelled("Category", dialog()).value).toBe("custom_magnifier_lamps");
+    setValue(labelled("Paid to", dialog()), "Medline Canada");
+    setValue(labelled("Total paid", dialog()), "113.00");
+    setValue(labelled("HST on the receipt", dialog()), "13.00");
+    await click(button("Add a part"));
+    setValue(dialog().querySelector('input[aria-label="Part 1 amount"]') as HTMLInputElement, "56.50");
+    setValue(dialog().querySelector('input[aria-label="Part 1 HST"]') as HTMLInputElement, "6.50");
+    setValue(dialog().querySelector('input[aria-label="Part 2 amount"]') as HTMLInputElement, "50.00");
+    setValue(dialog().querySelector('input[aria-label="Part 2 HST"]') as HTMLInputElement, "6.50");
+    await submitExpense();
+    expect(dialog().textContent).toContain("The parts add up to 106.50, not the total of 113.00.");
+    setValue(dialog().querySelector('input[aria-label="Part 2 amount"]') as HTMLInputElement, "56.50");
+    setValue(dialog().querySelector('select[aria-label="Part 2 category"]') as HTMLSelectElement, "sterilization");
+    await submitExpense();
     expect(text()).toContain("Expense saved.");
-    expect(Number(/(\d+) expenses?,/.exec(text())![1])).toBe(before + 1);
-    await click(button("Add expense"));
-    setValue(labelled("Paid to"), "Sanis Health");
-    setValue(labelled("Total paid"), "96.05");
-    await act(async () => { (host!.querySelector('form[aria-label="Add expense"]') as HTMLFormElement).requestSubmit(); });
-    expect(text()).toContain("This looks like the $96.05 Sanis Health expense");
-    await click(button("Save anyway"));
-    expect(Number(/(\d+) expenses?,/.exec(text())![1])).toBe(before + 2);
+    expect(count()).toBe(before + 1);
+    expect(text()).toContain("Split: Magnifier lamps, Sterilization and disinfectants");
   });
 
-  it("shows field errors instead of saving bad money", async () => {
+  it("shows money errors instead of saving", async () => {
     mount();
-    await click(button("Expenses"));
     await click(button("Add expense"));
-    setValue(labelled("Total paid"), "abc");
-    expect(labelled("Total paid").value).toBe("");
-    await act(async () => { (host!.querySelector('form[aria-label="Add expense"]') as HTMLFormElement).requestSubmit(); });
-    expect(text()).toContain("Enter the total you paid");
+    setValue(labelled("Total paid", dialog()), "abc");
+    await submitExpense();
+    expect(dialog().textContent).toContain("Enter the total you paid");
   });
 
-  it("reads a synthetic receipt into the form for review and never saves on its own", async () => {
+  it("Add receipt saves to the inbox for later, and the inbox turns it into an expense", async () => {
     mount();
-    await click(button("Expenses"));
-    await click(button("Add expense"));
-    const input = host!.querySelector('input[aria-label="Receipt file"]') as HTMLInputElement;
+    URL.createObjectURL = vi.fn(() => "blob:demo");
+    await click(button("Add receipt"));
+    const input = dialog().querySelector('input[aria-label="Receipt file"]') as HTMLInputElement;
     const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
     const png = Object.assign(new File([bytes], "receipt.png", { type: "image/png" }), { arrayBuffer: async () => bytes.buffer });
     Object.defineProperty(input, "files", { value: [png] });
-    URL.createObjectURL = vi.fn(() => "blob:demo");
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 800)); });
-    expect(text()).toContain("Check each highlighted field");
-    expect(labelled("Paid to").value).toBe("Sanis Health Inc.");
-    expect(labelled("Total paid").value).toBe("96.05");
+    await click(button("Save for later"));
+    expect(text()).toContain("Receipt saved to your inbox");
+    await tab("Expenses");
+    expect(text()).toContain("Receipt inbox: 3 waiting");
+    await click(buttons().find((b) => b.textContent === "Add details")!);
+    expect(dialog().textContent).toContain("from your receipt inbox");
     expect(logs.some((l) => l.includes("expense saved"))).toBe(false);
   });
 
-  it("removes an expense through the confirm dialog", async () => {
+  it("filters missing receipts and moves several expenses to a category at once", async () => {
     mount();
-    await click(button("Expenses"));
-    const before = Number(/(\d+) expenses?,/.exec(text())![1]);
-    await click([...host!.querySelectorAll("button")].find((b) => b.textContent === "Remove")!);
-    await click(button("Remove expense"));
-    expect(Number(/(\d+) expenses?,/.exec(text())![1])).toBe(before - 1);
+    await tab("Expenses");
+    setValue(host!.querySelector("#pf-receipts") as HTMLSelectElement, "missing");
+    expect(count()).toBeGreaterThan(0);
+    const boxes = [...host!.querySelectorAll('ul input[type="checkbox"]')] as HTMLInputElement[];
+    await click(boxes[0]!);
+    await click(boxes[1]!);
+    setValue(host!.querySelector("#pf-bulk") as HTMLSelectElement, "admin");
+    await click(button("Apply"));
+    expect(text()).toMatch(/Moved \d expenses? to Administration/);
   });
 
-  it("shows money in by practitioner only for a multi-practitioner studio, and separated tax when Hone reports it", async () => {
+  it("manages categories: archive and a confirmed merge", async () => {
+    mount();
+    await tab("Expenses");
+    await section("Categories");
+    await click(buttons().find((b) => b.getAttribute("aria-label") === "Archive Networking")!);
+    expect(text()).toContain("Archived. Past expenses keep it.");
+    await click(buttons().find((b) => b.getAttribute("aria-label") === "Merge Uniforms")!);
+    await click(button("Merge categories"));
+    expect(text()).toContain("Merged.");
+    expect(buttons().some((b) => b.getAttribute("aria-label") === "Merge Uniforms")).toBe(false);
+  });
+
+  it("refuses treatment income Hone already records", async () => {
+    mount();
+    await tab("Expenses");
+    await section("Income outside Hone");
+    setValue(labelled("Income category"), "electrolysis");
+    setValue(labelled("Amount received"), "500");
+    await act(async () => { (host!.querySelector("form") as HTMLFormElement).requestSubmit(); });
+    expect(text()).toContain("Hone Statements already record treatment payments from 2025-03-01");
+  });
+
+  it("imports the synthetic Notion export with a reconciled check, then undoes it", async () => {
+    mount();
+    await tab("Expenses");
+    await section("Import from Notion");
+    const csv = readFileSync(path.join(__dirname, "../lib/practice-finance/fixtures/willow-notion-synthetic.csv"), "utf8");
+    const input = host!.querySelector('input[type="file"][accept*="csv"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [Object.assign(new File([csv], "willow.csv", { type: "text/csv" }), { text: async () => csv })] });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); await new Promise((r) => setTimeout(r, 50)); });
+    expect(text()).toContain("All 12 rows, $24,169.58 in the file, are accounted for.");
+    await click(buttons().find((b) => /^Import \d+ rows$/.test(b.textContent ?? ""))!);
+    expect(text()).toMatch(/Imported \d+ expenses and \d income rows/);
+    await click(buttons().filter((b) => b.textContent === "Undo import")[0]!);
+    await click(buttons().filter((b) => b.textContent === "Undo import").pop()!);
+    expect(text()).toContain("Import undone.");
+  });
+
+  it("saves budgets and shows two practitioners with separated tax", async () => {
     mount(true, true);
-    expect(text()).toContain("Money in by practitioner");
+    expect(text()).toContain("Est. operating profit");
     expect(text()).toContain("Jordan");
-    expect(text()).not.toContain("money in still includes any HST");
-    expect(text()).toContain("Estimated operating profit");
-    await click(button("Profit and loss"));
+    await tab("Budgets");
+    setValue(labelled("Monthly money in"), "15000");
+    await click(button("Save budgets"));
+    expect(text()).toContain("Budgets saved.");
+    await tab("Profit and loss");
     expect(text()).toContain("HST collected");
-    expect(text()).toContain("Estimated operating profit");
   });
 
   it("prepares the accountant export", async () => {
     mount();
     URL.createObjectURL = vi.fn(() => "blob:zip");
     const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    await click(button("Export for accountant"));
+    await tab("Export for accountant");
     expect(text()).toContain("No treatment notes, photos or health details");
-    await act(async () => { button("Export for accountant").click(); await new Promise((r) => setTimeout(r, 50)); });
-    const exportButtons = [...host!.querySelectorAll("button")].filter((b) => b.textContent?.includes("Export for accountant"));
+    const exportButtons = buttons().filter((b) => b.textContent?.includes("Export for accountant"));
     await act(async () => { exportButtons[exportButtons.length - 1]!.click(); await new Promise((r) => setTimeout(r, 300)); });
     expect(clicked).toHaveBeenCalled();
     expect(text()).toContain("Your export is downloading.");
