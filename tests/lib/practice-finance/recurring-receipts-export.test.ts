@@ -202,3 +202,12 @@ it("requires a real recurring end date at or after the entered first expense whe
   expect(recurringDatesValid(first, first, first)).toBe(true);
   expect(recurringDatesValid(first, first, null)).toBe(true);
 });
+
+it("stops current presets at the last loaded revenue month without shortening past or custom periods", () => {
+  const today = "2026-04-15";
+  expect(periodFor("this-year", today)).toEqual({ start: "2026-01-01", end: "2026-04-30" });
+  expect(periodFor("this-quarter", today)).toEqual({ start: "2026-04-01", end: "2026-04-30" });
+  expect(periodFor("this-year", "2024-02-01").end).toBe("2024-02-29");
+  expect(periodFor("last-quarter", today).end).toBe("2026-03-31");
+  expect(periodFor("custom", today, { start: "2026-04-01", end: "2026-05-01" }).end).toBe("2026-05-01");
+});

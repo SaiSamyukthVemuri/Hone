@@ -286,7 +286,7 @@ export async function importHistoryAction(studioId: string, start: string, end: 
   };
 }
 
-export async function importBatchAction(input: ImportInput): Promise<{ ok: true; batch: ImportBatch; expenses: PracticeExpense[]; income: ExternalIncome[] } | { ok: false; message: string }> {
+export async function importBatchAction(input: ImportInput): Promise<{ ok: true; batch: ImportBatch; expenses: PracticeExpense[]; income: ExternalIncome[] } | { ok: false; incomplete?: true; message: string }> {
   const signedIn = await getCurrentPractitionerWithStudio();
   if (signedIn.practitioner.role !== "owner") return REFUSED;
   const who = await studioBooks(signedIn);
@@ -318,7 +318,7 @@ export async function importBatchAction(input: ImportInput): Promise<{ ok: true;
   const created: PracticeExpense[] = [];
   for (const [i, d] of drafts.entries()) {
     const e = await insertExpense(supabase, who, d, await requestUuid(`${input.clientRequestId}:e:${i}:${fingerprint}`), input.clientRequestId);
-    if (!e) return { ok: false, message: `Imported ${created.length} expenses before an error. Run the same import again to finish; rows already saved won't be repeated.` };
+    if (!e) return { ok: false, incomplete: true, message: "Some rows may have been saved. Reload Books and review Past imports before retrying." };
     created.push(e);
   }
   const cols = INCOME_COLS;
@@ -327,7 +327,7 @@ export async function importBatchAction(input: ImportInput): Promise<{ ok: true;
     const crid = await requestUuid(`${input.clientRequestId}:i:${i}:${fingerprint}`);
     let r = await supabase.from("practice_external_income").insert({ studio_id: who.studio.id, client_request_id: crid, import_batch_id: input.clientRequestId, received_on: d.receivedOn, category_key: d.categoryKey, amount_cents: d.amountCents, tax_cents: d.taxCents, currency: d.currency, original_currency: d.originalCurrency ?? null, original_amount_cents: d.originalAmountCents ?? null, description: d.description, created_by: who.practitioner.id }).select(cols).single();
     if (r.error?.code === "23505") r = await supabase.from("practice_external_income").select(cols).eq("studio_id", who.studio.id).eq("client_request_id", crid).single();
-    if (r.error || !r.data) return { ok: false, message: `Imported ${created.length} expenses and ${createdIncome.length} income rows before an error. Run the same import again to finish.` };
+    if (r.error || !r.data) return { ok: false, incomplete: true, message: "Some rows may have been saved. Reload Books and review Past imports before retrying." };
     createdIncome.push(incomeFrom(r.data as Record<string, unknown>));
   }
   await audit(supabase, who, "import_batch", input.clientRequestId, "import", { expenses: created.length, income: createdIncome.length, source });

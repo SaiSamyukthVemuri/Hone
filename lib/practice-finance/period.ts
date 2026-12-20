@@ -9,7 +9,7 @@ export type Period = { readonly start: string; readonly end: string };
 export function periodFor(preset: PeriodPreset, todayLocal: string, custom: { start?: string; end?: string } = {}): Period {
   const r = exportRange(preset, todayLocal, custom);
   const start = r.start ?? todayLocal.slice(0, 8) + "01";
-  const end = r.end ?? todayLocal;
+  const end = preset === "this-year" || preset === "this-quarter" ? monthEnd(todayLocal.slice(0, 7)) : r.end ?? todayLocal;
   return start <= end ? { start, end } : { start: end, end: start };
 }
 

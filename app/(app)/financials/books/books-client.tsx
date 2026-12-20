@@ -27,7 +27,17 @@ export function BooksClient({ data, studioId }: { data: PracticeFinanceData; stu
     saveIncome: (input) => saveIncomeAction(input),
     voidIncome: (id) => voidIncomeAction(id),
     importHistory: (start, end) => importHistoryAction(studioId, start, end),
-    importBatch: (input) => importBatchAction(input),
+    importBatch: async (input) => {
+      try {
+        const result = await importBatchAction(input);
+        if (!result.ok && result.incomplete) setIncomplete(result.message);
+        return result;
+      } catch {
+        const message = "Import status is unknown. Reload Books and review Past imports before retrying.";
+        setIncomplete(message);
+        return { ok: false, message };
+      }
+    },
     reverseBatch: (id) => reverseBatchAction(id),
     uploadReceipt: async (file) => {
       const fd = new FormData();
