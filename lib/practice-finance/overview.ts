@@ -19,7 +19,7 @@ export type Overview =
       readonly expensesChangeBp: number | null;
       readonly bottomLineChangeBp: number | null;
       readonly revenueYoyBp: number | null;
-      readonly visits: number;
+      readonly visits: number | null;
       readonly averageVisitCents: number | null;
       readonly revenuePerTreatmentHourCents: number | null;
       readonly spending: ReadonlyArray<{ key: string; label: string; cents: number }>;
@@ -42,7 +42,7 @@ export function buildOverview(input: OverviewInput): Overview {
   const ly = same(pnl(sameLastYear(input.period)));
   const net = c.netRevenueCents;
   const visits = cur.revenue.visits;
-  const minutes = cur.revenue.treatmentMinutes;
+  const minutes = cur.entriesComplete ? cur.revenue.treatmentMinutes : null;
   const statementNetExTax = c.statementNetCents - (cur.revenue.taxCollectedCents ?? 0);
   const taxKnown = cur.revenue.taxCollectedCents !== null;
   const practitionerTax = new Map<string, number>();
@@ -66,8 +66,8 @@ export function buildOverview(input: OverviewInput): Overview {
   });
   const spending = [...c.operating, ...(c.processingFeesCents > 0 ? [{ key: "processing_fees", label: c.feeLabel ?? "Payment processing fees", cents: c.processingFeesCents }] : [])].filter((x) => x.cents > 0).sort((a, b) => b.cents - a.cents);
   const income = [
-    ...(treatmentNet !== 0 || c.externalIncomeCents === 0 ? [{ key: "hone_statements", label: `${c.treatmentLabel ?? "Electrolysis"} (Hone Statements)`, cents: treatmentNet }] : []),
-    ...(feesNet !== 0 ? [{ key: "hone_fees", label: "Cancellation and no-show fees (Hone Statements)", cents: feesNet }] : []),
+    ...(!cur.entriesComplete ? [{ key: "hone_statements", label: "Hone Statements (combined)", cents: statementNetExTax }] : treatmentNet !== 0 || c.externalIncomeCents === 0 ? [{ key: "hone_statements", label: `${c.treatmentLabel ?? "Electrolysis"} (Hone Statements)`, cents: treatmentNet }] : []),
+    ...(cur.entriesComplete && feesNet !== 0 ? [{ key: "hone_fees", label: "Cancellation and no-show fees (Hone Statements)", cents: feesNet }] : []),
     ...incomeForPeriod(input.income ?? [], input.period.start, input.period.end, input.currency, input.categories, taxKnown).byCategory.map((x) => ({ key: `external_${x.key}`, label: `${x.label} (recorded outside Hone)`, cents: x.cents })),
   ];
   return {
@@ -79,12 +79,12 @@ export function buildOverview(input: OverviewInput): Overview {
     expensesChangeBp: prev ? changeBp(spendingCents(c), spendingCents(prev)) : null,
     bottomLineChangeBp: prev ? changeBp(c.bottomLineCents, prev.bottomLineCents) : null,
     revenueYoyBp: ly ? changeBp(net, ly.netRevenueCents) : null,
-    visits,
-    averageVisitCents: visits > 0 ? Math.round(treatmentNet / visits) : null,
+    visits: cur.entriesComplete ? visits : null,
+    averageVisitCents: cur.entriesComplete && visits > 0 ? Math.round(treatmentNet / visits) : null,
     revenuePerTreatmentHourCents: minutes !== null && minutes > 0 ? Math.round((treatmentNet * 60) / minutes) : null,
     spending,
     income,
-    byPractitioner: cur.revenue.byPractitioner.map((p) => {
+    byPractitioner: !cur.entriesComplete ? [] : cur.revenue.byPractitioner.map((p) => {
       const key = p.id ?? `name:${p.name}`;
       return { key, name: p.name, cents: p.netCollectedCents - (practitionerTax.get(key) ?? 0) };
     }).sort((a, b) => b.cents - a.cents),

@@ -46,7 +46,7 @@ export type RevenueBook = {
 };
 
 export type PeriodRevenue =
-  | { readonly ok: true; readonly totals: RevenueTotals; readonly entries: readonly RevenueEntry[] }
+  | { readonly ok: true; readonly entriesComplete: boolean; readonly totals: RevenueTotals; readonly entries: readonly RevenueEntry[] }
   | { readonly ok: false; readonly reason: "revenue_unavailable" | "partial_month_unsupported"; readonly months: readonly string[] };
 
 const COLLECTED = new Set<string>(COLLECTED_KINDS);
@@ -187,12 +187,14 @@ export function revenueForPeriod(book: RevenueBook, period: Period): PeriodReven
   const missing: string[] = [];
   const partial: string[] = [];
   let totals = EMPTY_TOTALS;
+  let entriesComplete = true;
   const entries: RevenueEntry[] = [];
   for (const seg of monthSegments(period)) {
     const m = byMonth.get(seg.month);
     if (!m || m.status === "unavailable" || !m.totals) { missing.push(seg.month); continue; }
     if (m.status === "month_only") {
       if (!seg.wholeMonth) { partial.push(seg.month); continue; }
+      entriesComplete = false;
       totals = addTotals(totals, m.totals);
       continue;
     }
@@ -202,5 +204,5 @@ export function revenueForPeriod(book: RevenueBook, period: Period): PeriodReven
   }
   if (missing.length > 0) return { ok: false, reason: "revenue_unavailable", months: missing };
   if (partial.length > 0) return { ok: false, reason: "partial_month_unsupported", months: partial };
-  return { ok: true, totals, entries };
+  return { ok: true, totals, entries, entriesComplete };
 }

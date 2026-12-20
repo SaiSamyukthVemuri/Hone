@@ -41,6 +41,7 @@ export type ProfitAndLoss = {
   readonly period: Period;
   readonly columns: readonly PnlColumn[];
   readonly total: PnlColumn;
+  readonly entriesComplete: boolean;
   readonly revenue: RevenueTotals;
 };
 
@@ -111,7 +112,7 @@ export function buildProfitAndLoss(input: PnlInput): ProfitAndLossResult {
     if (!r.ok) return r;
     columns.push(column(seg.month, seg, seg.wholeMonth, whole.totals.taxCollectedCents === null ? { ...r.totals, taxCollectedCents: null } : r.totals, scoped, cur));
   }
-  return { ok: true, currency: cur, period: input.period, columns, total: column("total", input.period, false, whole.totals, scoped, cur), revenue: whole.totals };
+  return { ok: true, currency: cur, period: input.period, columns, total: column("total", input.period, false, whole.totals, scoped, cur), entriesComplete: whole.entriesComplete, revenue: whole.totals };
 }
 
 export function changeBp(current: number, previous: number): number | null {

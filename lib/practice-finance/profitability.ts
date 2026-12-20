@@ -177,7 +177,8 @@ export function buildProfitability(input: {
   const minutes = revenue.treatmentMinutes;
   const visits = revenue.visits;
   const taxNote = taxSeparated ? "" : " Sales tax is not separated on every payment yet, so these amounts include any tax collected.";
-  const noMinutes = minutes === null ? "Treatment time isn't recorded on every paid visit in this period." : minutes === 0 ? "No treatment time recorded in this period." : null;
+  const missingEntries = input.entriesComplete === false ? "Individual payment details are unavailable for part of this period." : null;
+  const noMinutes = missingEntries ?? (minutes === null ? "Treatment time isn't recorded on every paid visit in this period." : minutes === 0 ? "No treatment time recorded in this period." : null);
 
   const cur = input.currency.toUpperCase();
   let consumables = 0;
@@ -222,7 +223,7 @@ export function buildProfitability(input: {
 
   const canc = input.activity.status === "available" ? cancellationFacts(input.activity.appointments, period, as.lateCancelHours, input.entriesComplete === false ? null : statementFees) : null;
   const perMinute = minutes && minutes > 0 ? (treatmentNet - variable) / minutes : null;
-  const lost = canc && perMinute !== null ? Math.max(0, Math.round(canc.unrecoveredMinutes * perMinute) - canc.feesOnCountedCents) : null;
+  const lost = !missingEntries && canc && perMinute !== null ? Math.max(0, Math.round(canc.unrecoveredMinutes * perMinute) - canc.feesOnCountedCents) : null;
 
   return {
     taxSeparated,
@@ -235,21 +236,21 @@ export function buildProfitability(input: {
       explain: `${taxSeparated ? "Estimated operating profit" : "Cash surplus"} for the period (money in, less operating costs and processing fees) divided by recorded treatment hours. Equipment purchases and refundable deposits are left out.${c.externalIncomeCents ? " It includes income you recorded outside Hone." : ""}${taxNote}`,
     },
     consumablesPerAppointment: {
-      value: visits > 0 ? Math.round(consumables / visits) : null, basis: "estimate", unavailable: visits > 0 ? null : "No paid visits in this period.",
+      value: !missingEntries && visits > 0 ? Math.round(consumables / visits) : null, basis: "estimate", unavailable: missingEntries ?? (visits > 0 ? null : "No paid visits in this period."),
       explain: "What you bought in consumable categories in this period, divided by paid visits. It shows purchases, not what was actually used, so a bulk order makes one month look high. Choose which categories count as consumables in Categories.",
     },
     byModality: {
-      value: facts ? [...modal.entries()].map(([k, r]) => ({ key: k, label: MODALITY_LABEL[k], cents: r.cents, visits: r.visits, minutes: r.minutes, ...(k === "thermolysis" && r.multiplexCents ? { multiplexCents: r.multiplexCents } : {}) })).sort((a, b) => b.cents - a.cents) : null,
-      basis: "actual", unavailable: facts ? null : input.activity.status === "unavailable" ? input.activity.reason : null,
+      value: facts && !missingEntries ? [...modal.entries()].map(([k, r]) => ({ key: k, label: MODALITY_LABEL[k], cents: r.cents, visits: r.visits, minutes: r.minutes, ...(k === "thermolysis" && r.multiplexCents ? { multiplexCents: r.multiplexCents } : {}) })).sort((a, b) => b.cents - a.cents) : null,
+      basis: "actual", unavailable: missingEntries ?? (input.activity.status === "unavailable" ? input.activity.reason : null),
       explain: "Each paid visit is counted once, under the modality recorded in its treatment entries. MultiPlex is part of Thermolysis. A visit with entries in more than one mode is shown as more than one modality, not split or counted twice.",
     },
     byPractitioner: {
-      value: [...people.entries()].map(([key, r]) => ({ key, label: r.label, cents: r.cents, visits: r.visits, minutes: r.minutes })).sort((a, b) => b.cents - a.cents), basis: "actual", unavailable: null,
+      value: missingEntries ? null : [...people.entries()].map(([key, r]) => ({ key, label: r.label, cents: r.cents, visits: r.visits, minutes: r.minutes })).sort((a, b) => b.cents - a.cents), basis: "actual", unavailable: missingEntries,
       explain: "Hone Statement payments after refunds, by the practitioner on the visit, matched by their Hone account so two people with the same name stay separate. Cancellation fees count toward the practitioner on the booking.",
     },
     breakEven: {
-      value: visits > 0 && contribution > 0 ? { visitsNeeded: Math.ceil(fixed / contribution), visitsActual: visits, fixedCents: fixed, contributionPerVisitCents: contribution, months } : null,
-      basis: "estimate", unavailable: visits === 0 ? "No paid visits in this period." : contribution <= 0 ? "Each visit doesn't cover its supplies and fees yet, so there is no break-even point." : null,
+      value: !missingEntries && visits > 0 && contribution > 0 ? { visitsNeeded: Math.ceil(fixed / contribution), visitsActual: visits, fixedCents: fixed, contributionPerVisitCents: contribution, months } : null,
+      basis: "estimate", unavailable: missingEntries ?? (visits === 0 ? "No paid visits in this period." : contribution <= 0 ? "Each visit doesn't cover its supplies and fees yet, so there is no break-even point." : null),
       explain: "Fixed costs are your operating expenses except consumables. Each visit leaves its average payment less average consumables and processing fees. Break-even is fixed costs divided by that amount, rounded up. Unpaid owner time, missing receipts or unseparated tax change it.",
     },
     equipment: {

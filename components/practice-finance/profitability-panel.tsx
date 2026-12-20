@@ -82,7 +82,7 @@ export function ProfitabilityPanel({ p, currency, assumptions, onAssumptions, on
           <Explain>{p.byModality.explain}</Explain>
         </Panel>
         <Panel title="By practitioner" aside={<BasisBadge basis="actual" />}>
-          {p.byPractitioner.value ? <RankBars rows={rank(p.byPractitioner.value)} format={m} unit={perHour ? " an hour" : ""} onPick={(key) => onDrill({ kind: "income", ...period, practitioner: key, source: "hone" }, p.byPractitioner.value!.find((r) => r.key === key)?.label ?? "Practitioner", p.byPractitioner.value!.find((r) => r.key === key)?.cents ?? 0)} /> : null}
+          {p.byPractitioner.value ? <RankBars rows={rank(p.byPractitioner.value)} format={m} unit={perHour ? " an hour" : ""} onPick={(key) => onDrill({ kind: "income", ...period, practitioner: key, source: "hone" }, p.byPractitioner.value!.find((r) => r.key === key)?.label ?? "Practitioner", p.byPractitioner.value!.find((r) => r.key === key)?.cents ?? 0)} /> : <p className="text-sm text-fg-muted">{p.byPractitioner.unavailable ?? "Not available."}</p>}
           <Explain>{p.byPractitioner.explain}</Explain>
         </Panel>
       </div>

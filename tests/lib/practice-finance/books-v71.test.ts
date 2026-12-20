@@ -291,3 +291,30 @@ it("uses the same paid-visit minutes in both rankings and the headline", () => {
     expect(ranking.value).toEqual([expect.objectContaining({ cents: 10000, visits: 1, minutes: 60 })]);
   }
 });
+
+it("keeps whole-month totals without presenting partial entry rankings as complete", () => {
+  const march = book([entry({ grossCollectedCents: 10000, netCollectedCents: 10000, treatmentMinutes: 60 })]);
+  const revenue: RevenueBook = { ...march, months: [...march.months, {
+    month: "2026-04", status: "month_only",
+    totals: sumEntries([entry({ date: "2026-04-04", grossCollectedCents: 20000, netCollectedCents: 20000, treatmentMinutes: 90 })]),
+  }] };
+  const period = { start: MARCH.start, end: "2026-04-30" };
+  const rev = revenueForPeriod(revenue, period);
+  const pnl = buildProfitAndLoss({ currency: "CAD", period, revenue, expenses: [] });
+  if (!rev.ok || !pnl.ok) throw new Error("Whole-month totals should remain available");
+  expect(rev.totals.netCollectedCents).toBe(30000);
+  expect(buildOverview({ currency: "CAD", period, revenue, expenses: [], trendMonths: [] })).toMatchObject({
+    ok: true, byPractitioner: [], visits: null, averageVisitCents: null, revenuePerTreatmentHourCents: null,
+    income: [{ key: "hone_statements", cents: 30000 }],
+  });
+  const p = buildProfitability({
+    period, column: pnl.total, revenue: rev.totals, entries: rev.entries, entriesComplete: rev.entriesComplete,
+    expenses: [], currency: "CAD", categories: DEFAULT_EXPENSE_CATEGORIES,
+    activity: { status: "available", appointments: [] }, sinceFirstEquipment: () => null,
+  });
+  for (const metric of [p.byModality, p.byPractitioner, p.revenuePerTreatmentHour, p.breakEven, p.cancellations]) {
+    expect(metric.value).toBeNull();
+    expect(metric.unavailable).toContain("payment details");
+  }
+  expect(revenueForPeriod(revenue, MARCH)).toMatchObject({ ok: true, entriesComplete: true });
+});

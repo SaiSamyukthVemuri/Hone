@@ -155,7 +155,7 @@ export function OverviewPanel({
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Panel title="Studio activity" aside="Selected period">
           <dl className="grid grid-cols-2 gap-3 text-sm">
-            <div><dt className="text-xs text-fg-muted">Paid visits</dt><dd className="text-lg font-semibold tabular-nums">{o.visits}</dd></div>
+            <div><dt className="text-xs text-fg-muted">Paid visits</dt><dd className="text-lg font-semibold tabular-nums">{o.visits ?? "Not available"}</dd></div>
             <div><dt className="text-xs text-fg-muted">Average visit</dt><dd className="text-lg font-semibold tabular-nums">{o.averageVisitCents === null ? "Not available" : m(o.averageVisitCents)}</dd></div>
             <div><dt className="text-xs text-fg-muted">Equipment bought</dt><dd className="text-lg font-semibold tabular-nums">{m(c.equipmentCents)}</dd></div>
             <div><dt className="text-xs text-fg-muted">{inclusive ? "Surplus share" : "Operating margin"}</dt><dd className="text-lg font-semibold tabular-nums">{c.marginBp === null ? "Not available" : percentFromBp(c.marginBp)}</dd></div>

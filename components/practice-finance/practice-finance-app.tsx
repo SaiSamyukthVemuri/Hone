@@ -57,7 +57,7 @@ type SheetState =
   | { kind: "none" }
   | { kind: "expense"; editing: PracticeExpense | null; receipt: { id: string; label: string } | null; startWithReceipt: boolean }
   | { kind: "receipt" }
-  | { kind: "drill"; title: string; rows: DrillRow[]; total: number };
+  | { kind: "drill"; incomplete: boolean; title: string; rows: DrillRow[]; total: number };
 
 export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { data: PracticeFinanceData; api: PracticeFinanceApi; initialTab?: PracticeFinanceTab }) {
   const [tab, setTab] = useState<PracticeFinanceTab>(initialTab);
@@ -91,7 +91,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
     const rev = revenueForPeriod(data.revenue, period);
     if (!pnl.ok || !rev.ok) return null;
     return buildProfitability({
-      period, column: pnl.total, revenue: rev.totals, entries: rev.entries, expenses, currency, categories, activity: data.activity, assumptions,
+      period, column: pnl.total, revenue: rev.totals, entries: rev.entries, entriesComplete: rev.entriesComplete, expenses, currency, categories, activity: data.activity, assumptions,
       sinceFirstEquipment: (start) => { const r = buildProfitAndLoss({ ...base, period: { start, end: period.end } }); return r.ok ? r.total : null; },
     });
   }, [data.revenue, data.activity, period, pnl, expenses, currency, categories, assumptions, base]);
@@ -99,8 +99,9 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
 
   const onDrill = useCallback((q: DrillQuery, title: string, total: number) => {
     const rev = revenueForPeriod(data.revenue, { start: q.start, end: q.end });
-    const rows = drill(q, { expenses, entries: rev.ok ? rev.entries : [], income, categories, activity: data.activity, currency, taxSeparated: pnl.ok && pnl.total.taxCollectedCents !== null });
-    setSheet({ kind: "drill", title, rows, total });
+    const incomplete = q.kind === "income" && q.source !== "external" && (!rev.ok || !rev.entriesComplete);
+    const rows = incomplete ? [] : drill(q, { expenses, entries: rev.ok ? rev.entries : [], income, categories, activity: data.activity, currency, taxSeparated: pnl.ok && pnl.total.taxCollectedCents !== null });
+    setSheet({ kind: "drill", incomplete, title, rows, total });
   }, [data.revenue, data.activity, expenses, income, categories, currency, pnl]);
 
   const upsertExpenses = (saved: PracticeExpense[]) => setExpenses((prev) => {
@@ -209,7 +210,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
         ) : null}
       </Sheet>
       <Sheet open={sheet.kind === "drill"} title={sheet.kind === "drill" ? sheet.title : ""} onClose={closeSheet} wide>
-        {sheet.kind === "drill" ? <DrillList rows={sheet.rows} currency={currency} total={sheet.total} onOpen={(r) => r.expense && setSheet({ kind: "expense", editing: r.expense, receipt: null, startWithReceipt: false })} /> : null}
+        {sheet.kind === "drill" && sheet.incomplete ? <p>Individual payment details are unavailable for part of this period.</p> : sheet.kind === "drill" ? <DrillList rows={sheet.rows} currency={currency} total={sheet.total} onOpen={(r) => r.expense && setSheet({ kind: "expense", editing: r.expense, receipt: null, startWithReceipt: false })} /> : null}
       </Sheet>
     </div>
   );
