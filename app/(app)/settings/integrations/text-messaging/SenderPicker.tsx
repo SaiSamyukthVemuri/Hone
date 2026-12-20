@@ -22,10 +22,10 @@ import {
 } from "./SenderPickerSteps";
 
 
-function CountrySelect() {
+function CountrySelect({ country = "US", onChange }: { country?: string; onChange?: (country: string) => void }) {
   return (
     <FieldLabel label="Country" required>
-      <select name="country" defaultValue="US" className={fieldControlClass()}>
+      <select name="country" defaultValue={country} onChange={(e) => onChange?.(e.currentTarget.value)} className={fieldControlClass()}>
         <option value="US">United States</option>
         <option value="CA">Canada</option>
       </select>
@@ -48,6 +48,7 @@ export function SenderPicker({
   const currentMode = saved ? "connect" : mode;
   const [selectedCandidate, setChosen] = useState<PickerCandidate | null>(null);
   const chosen = resume ? { phoneNumber: resume.phoneNumber, formatted: resume.phoneNumber, locality: null, region: null } : selectedCandidate;
+  const [searchCountry, setSearchCountry] = useState("US");
   const [found, search, searching] = useActionState(searchSenderNumbersAction, PICKER_IDLE);
   const [selected, select, selecting] = useActionState(selectSenderNumberAction, PICKER_IDLE);
   const [connected, connect, connecting] = useActionState(saved ? retrySavedSenderNumberAction : connectSenderNumberAction, PICKER_IDLE);
@@ -71,10 +72,10 @@ export function SenderPicker({
       {currentMode === "select" && !chosen ? (
         <>
           <form action={search} data-picker-step="search" className="flex flex-col gap-3">
-            <CountrySelect />
-            <FieldLabel label="Area code" hint="Optional. Leave blank to see any available number.">
+            <CountrySelect country={searchCountry} onChange={setSearchCountry} />
+            {searchCountry === "CA" ? <FieldLabel label="Area code" hint="Optional. Leave blank to see any available number.">
               <input name="areaCode" inputMode="numeric" pattern="[0-9]{2,5}" className={fieldControlClass()} />
-            </FieldLabel>
+            </FieldLabel> : null}
             <Button type="submit" pending={searching} busyLabel="Searching…">Find numbers</Button>
             <PickerResult state={found} />
           </form>

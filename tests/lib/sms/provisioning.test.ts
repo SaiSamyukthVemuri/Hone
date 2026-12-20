@@ -8,6 +8,7 @@ import {
   type FailResult,
   type FinalizeResult,
   type ProvisioningStore,
+  type ParkResult,
 } from "@/lib/sms/provisioning";
 import {
   FakeSmsProvisioningProvider,
@@ -342,6 +343,12 @@ class InMemoryStore implements ProvisioningStore {
     return "failed";
   }
 
+  async parkForVerification(): Promise<ParkResult> {
+
+    return "not_toll_free";
+
+  }
+
   async renewLease(input: {
     studioId: string;
     claimKey: string;
@@ -667,6 +674,7 @@ describe("at most one purchase per studio attempt", () => {
         claim: async () => ({ ...claim, result: "claimed" as const }),
         finalize: store.finalize.bind(store),
         fail: store.fail.bind(store),
+        parkForVerification: async () => "not_toll_free" as const,
         renewLease: store.renewLease.bind(store),
       },
       provider,
@@ -723,6 +731,7 @@ describe("at most one purchase per studio attempt", () => {
         claim: async () => ({ ...claim, result: "claimed" as const }),
         finalize: store.finalize.bind(store),
         fail: store.fail.bind(store),
+        parkForVerification: async () => "not_toll_free" as const,
         renewLease: store.renewLease.bind(store),
       },
       provider,
@@ -777,6 +786,7 @@ describe("at most one purchase per studio attempt", () => {
         fail: store.fail.bind(store),
         // Fence check passes so the flow reaches the failure write, which is
         // where the database reveals the takeover.
+        parkForVerification: async () => "not_toll_free" as const,
         renewLease: async () => true,
       },
       provider,
@@ -825,6 +835,7 @@ describe("at most one purchase per studio attempt", () => {
         claim: async () => ({ ...claim, result: "claimed" as const }),
         finalize: store.finalize.bind(store),
         fail: store.fail.bind(store),
+        parkForVerification: async () => "not_toll_free" as const,
         renewLease: store.renewLease.bind(store),
       },
       provider,

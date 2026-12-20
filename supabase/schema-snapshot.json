@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 331,
+    "count": 332,
     "last": "0499_atomic_tax_availability.sql",
-    "sha256": "550aee10d527f717a95c436d512273fb9a5a9f4c9bbdbc8e0631de08231b55a3"
+    "sha256": "8414786a0a05b1632b9ab0140e967fbebf607029483835042d0e69d24d835ed4"
   },
   "public": {
     "tables": [
@@ -200,6 +200,7 @@
       "ack_client_id_photo_object_deletion",
       "acknowledge_waitlist_times_feedback",
       "acquire_studio_capacity_lock",
+      "activate_verified_studio_sms_sender",
       "add_client_clinical_note",
       "add_electrolysis_pass",
       "add_platform_rollout_studio",
@@ -500,6 +501,7 @@
       "own_practitioner_in_studio",
       "owner_delivery_concerns",
       "owner_delivery_incidents",
+      "park_studio_sms_toll_free_for_verification",
       "payment_charge_attempts_calc_basis_immutable",
       "payment_charge_attempts_claimed_at_guard",
       "payment_charge_attempts_jurisdiction_guard",

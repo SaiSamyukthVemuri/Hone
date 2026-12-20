@@ -33,7 +33,7 @@ export default async function TextMessagingSetupPage() {
   const admin = createAdminClient();
   const [reading, recovery] = await Promise.all([
     smsRead.ok
-      ? readOwnSenderReading(admin, studio.id, smsRead.sender?.status === "active" ? smsRead.sender.phone_number : null)
+      ? readOwnSenderReading(admin, studio.id, smsRead.sender?.status === "active" || smsRead.sender?.status === "awaiting_verification" ? smsRead.sender.phone_number : null)
       : { approval: "unknown" as const, texting: "none" as const, reason: null },
     provider && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
   ]);
