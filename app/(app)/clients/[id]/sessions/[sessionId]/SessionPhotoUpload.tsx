@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type ChangeEvent } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
+import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import { useRouter } from "next/navigation";
 import { uploadTreatmentImageAction } from "@/app/(app)/clients/[id]/images/actions";
 import { validateTreatmentImageUpload } from "@/lib/images/treatment-images";
@@ -44,6 +45,11 @@ export function SessionPhotoUpload({ clientId, sessionId }: {
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<UploadFileResult[]>([]);
   const [retry, setRetry] = useState<SelectedUpload[]>([]);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useRegisterVisitSaver("session-photos", "Session photos", rootRef, () => {
+    if (!busy) return Promise.resolve<SaveOutcome>({ status: "nothing" });
+    return Promise.resolve<SaveOutcome>({ status: "held", message: "Photos are still uploading. Wait for them to finish." });
+  });
 
   async function send(files: readonly File[] | readonly SelectedUpload[]) {
     if (files.length === 0 || busy) return;
@@ -66,7 +72,7 @@ export function SessionPhotoUpload({ clientId, sessionId }: {
   }
 
   return (
-    <div data-testid="session-photo-upload" className="flex w-full flex-col gap-3">
+    <div ref={rootRef} data-testid="session-photo-upload" className="flex w-full flex-col gap-3">
       <div>
         <h2>Session photos</h2>
         <p>Add treatment photos taken during this visit.</p>

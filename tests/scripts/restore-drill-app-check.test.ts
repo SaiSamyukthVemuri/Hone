@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import { isLegacyProfileTab, resolveProfileTab } from "@/lib/clients/profile-tab
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { RECORD_TAB, SEED, answered, appEnv, assertDrillOnly, clientListShowsClient, controlVerdict, localDemoKeys, originalSha256, photoBytesMatch, providerFenceViolations, recordRendersFields, signIn, uncontainedSentryRecords } from "../../scripts/ops/restore-drill-app-check.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // DR-01A. The application-readability check runs only in its own CI job
 // (.github/workflows/restore-drill.yml), against a real restored stack. These
@@ -83,7 +84,7 @@ describe("the three reads", () => {
   });
 
   it("reads the original hash of obj-1.bin from the drill's evidence", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "drill-sha-"));
+    const dir = makeTmpDir("drill-sha-");
     try {
       const f = path.join(dir, "objects-before.sha256");
       writeFileSync(f, `${"a".repeat(64)}  obj-1.bin\n${"b".repeat(64)}  obj-2.bin\n`);
@@ -175,7 +176,7 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
 
   /** Run the drill's own hook lines against a fake check that prints `text` and exits `exitCode`. */
   function outcome(lines: Array<string | undefined>, exitCode: number, text = ""): string {
-    const dir = mkdtempSync(path.join(tmpdir(), "drill-hook-"));
+    const dir = makeTmpDir("drill-hook-");
     try {
       const check = path.join(dir, "check");
       writeFileSync(check, `#!/bin/sh\ncat <<'EOF'\n${text}\nEOF\nexit ${exitCode}\n`, { mode: 0o755 });
@@ -260,7 +261,7 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
 
 describe("restore-drill-lib.sh: storage.objects projection and object count (F2)", () => {
   const lib = (body: string, files: Record<string, string>) => {
-    const dir = mkdtempSync(path.join(tmpdir(), "drill-lib-"));
+    const dir = makeTmpDir("drill-lib-");
     try {
       for (const [name, text] of Object.entries(files)) writeFileSync(path.join(dir, name), text);
       const r = spawnSync("bash", ["-c", `set -uo pipefail; . scripts/ops/restore-drill-lib.sh; cd ${dir}; ${body}`], { encoding: "utf8" });
@@ -353,7 +354,7 @@ describe("the check never exits 1 for anything but a read MISS", () => {
   /** The real script, copied into a scratch tree so its repo root is the scratch dir. */
   // realpath on each copied root: the script runs only when argv[1] equals its own resolved path, and macOS tmpdir() is a symlink.
   function run(args: string[], stamp?: string): { code: number | null; stderr: string } {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "drill-entry-")));
+    const root = realpathSync(makeTmpDir("drill-entry-"));
     try {
       mkdirSync(path.join(root, "scripts", "ops"), { recursive: true });
       copyFileSync(SCRIPT, path.join(root, "scripts", "ops", "restore-drill-app-check.mjs"));
@@ -390,7 +391,7 @@ describe("the check never exits 1 for anything but a read MISS", () => {
   });
 
   it("an error thrown OUTSIDE main() still exits 2, not Node's own 1", () => {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "drill-late-")));
+    const root = realpathSync(makeTmpDir("drill-late-"));
     try {
       mkdirSync(path.join(root, "scripts", "ops"), { recursive: true });
       const copy = path.join(root, "scripts", "ops", "restore-drill-app-check.mjs");
@@ -448,7 +449,7 @@ describe("token isolation: the API must be exactly the drill's loopback stack", 
   });
 
   it("every entry point exits 2 for a hosted URL with ZERO network attempts (real child process, traps on fetch, net, tls, dns, http)", () => {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "drill-trap-")));
+    const root = realpathSync(makeTmpDir("drill-trap-"));
     try {
       const trap = path.join(root, "trap.cjs");
       const log = path.join(root, "attempts.log");
