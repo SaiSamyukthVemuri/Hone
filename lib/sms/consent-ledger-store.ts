@@ -249,7 +249,10 @@ export async function readTextingResumes(
         switches.set(row.studio_id, studio);
       }
       for (const smsType of ["confirmation", "reminder_24h", "reminder_2h"] as const) {
-        if (!passesConsentGate({ studio, client: { ...row, phone: e164 }, smsType }).ok) continue;
+        if (!passesConsentGate({ studio, client: {
+          phone: e164, sms_consent_at: row.sms_consent_at,
+          sms_opted_out_at: row.sms_opted_out_at, sms_opt_out_source: row.sms_opt_out_source,
+        }, smsType }).ok) continue;
         const purpose = purposeForSmsType(smsType);
         if (appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt }).ok) {
           resumes = true;

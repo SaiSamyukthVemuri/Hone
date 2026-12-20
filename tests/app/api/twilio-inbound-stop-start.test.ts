@@ -35,6 +35,7 @@ const h = vi.hoisted(() => ({
   senders: {} as Record<string, string | "fail">,
   notAllowlisted: new Set<string>(),
   waitlistRows: [] as Array<Record<string, unknown>>,
+  appointmentTextDisabled: false,
   waitlistTextDisabled: false,
   waitlistAgreementError: false,
   waitlistDetailQueries: [] as Array<{ studio: unknown; phone: unknown; columns: string }>,
@@ -76,10 +77,19 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       from(table: string) {
         h.calls.push(`from:${table}`);
         if (table === "studios") {
+          let id: string | null = null;
           const b = {
             select: () => b,
-            eq: () => b,
-            maybeSingle: () => Promise.resolve({ data: { send_waitlist_invitation_sms: !h.waitlistTextDisabled }, error: null }),
+            eq: (field: string, value: string) => {
+              if (field === "id") id = value;
+              return b;
+            },
+            maybeSingle: () => Promise.resolve({ data: {
+              id, send_waitlist_invitation_sms: !h.waitlistTextDisabled,
+              send_confirmation_sms: !h.appointmentTextDisabled,
+              send_24h_sms_reminders: !h.appointmentTextDisabled,
+              send_2h_sms_reminders: !h.appointmentTextDisabled,
+            }, error: null }),
           };
           return b;
         }
@@ -228,6 +238,7 @@ beforeEach(() => {
   h.purposesByStudio = {};
   h.senders = { s1: TO };
   h.waitlistRows = [];
+  h.appointmentTextDisabled = false;
   h.waitlistTextDisabled = false;
   h.waitlistAgreementError = false;
   h.waitlistDetailQueries = [];
@@ -741,6 +752,13 @@ describe("START reply (Sam, 7 Dec 2026): it says exactly what the START turned b
     expect(await reply()).toContain(`<Message>${startWaitlistResumedReply("Glow Studio")}</Message>`);
     expect(startWaitlistResumedReply("Glow Studio")).toBe("Texts from Glow Studio are back on for its waitlist.");
     expect(h.waitlistArgs).toEqual([{ p_sender: TO, p_phone: FROM }]);
+  });
+  it("does not claim that disabled appointment texts were restarted alongside the waitlist", async () => {
+    h.appointmentTextDisabled = true;
+    h.waitlistRows = [entry()];
+    h.phoneRows = [client];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    expect(await reply()).toContain(`<Message>${startWaitlistResumedReply("Glow Studio")}</Message>`);
   });
   it("appointment only: the appointment line, nothing about a waitlist", async () => {
     h.prospects = [];
