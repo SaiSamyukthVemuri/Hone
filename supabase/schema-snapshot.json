@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 331,
-    "last": "0571_all_booking_cards.sql",
-    "sha256": "893eb8a824bcbcf073fea3b3089f83a1747fe028cb40389cc2f52b7b61ab0047"
+    "count": 332,
+    "last": "0572_disabled_hold_card_policy.sql",
+    "sha256": "426a3ebadedc61f54a88d496a4374a03ee60ed361021d7e150392ebd5318ee39"
   },
   "public": {
     "tables": [

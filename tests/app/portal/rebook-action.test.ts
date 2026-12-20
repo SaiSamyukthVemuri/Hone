@@ -1002,7 +1002,7 @@ describe("booking confirmation route revalidation", () => {
   it("returns a held booking and its management link before revalidating the now-consumed finish page", async () => {
     scenario.policyFlags = { booking_steps_v6_enabled: true };
     const out = await bookAnotherAppointmentAction(form({ holdId: HOLD_ID, notes: "Synthetic proof" }));
-    expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID, manageUrl: expect.stringMatching(/\/manage\//) });
+    expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID, manageUrl: expect.stringMatching(/\/manage\//), refreshPage: false });
     expect(rpcs.filter((rpc) => rpc.fn === "confirm_public_booking_hold")).toEqual([expect.objectContaining({
       args: expect.objectContaining({ p_hold_id: HOLD_ID, p_client_id: SESSION_CLIENT, p_notes: "Synthetic proof" }),
     })]);
@@ -1012,7 +1012,7 @@ describe("booking confirmation route revalidation", () => {
     expect(revalidated).toEqual(paths);
   });
 
-  it("does not revalidate failed held bookings and keeps the existing immediate legacy refresh", async () => {
+  it("does not revalidate failed held bookings, and a legacy booking revalidates after the response and asks the page to refresh", async () => {
     scenario.policyFlags = { booking_steps_v6_enabled: true };
     scenario.commandResult = "time_unavailable";
     expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }))).toMatchObject({ ok: false, code: "slot_taken" });
@@ -1021,9 +1021,11 @@ describe("booking confirmation route revalidation", () => {
 
     scenario.policyFlags = {};
     scenario.commandResult = "created";
-    expect(await bookAnotherAppointmentAction(form())).toMatchObject({ ok: true });
+    expect(await bookAnotherAppointmentAction(form())).toMatchObject({ ok: true, refreshPage: true });
+    expect(revalidated).toEqual([]);
+    expect(postResponse).toHaveLength(1);
+    await postResponse[0]();
     expect(revalidated).toEqual(paths);
-    expect(postResponse).toHaveLength(0);
   });
 });
 
@@ -1175,6 +1177,10 @@ describe("N. a successful booking runs the normal booking side effects", () => {
       to: "chloe@studio.test",
     });
     expect(notifications).toHaveLength(1);
+    expect(out).toMatchObject({ ok: true, refreshPage: true });
+    expect(revalidated).toEqual([]);
+    expect(postResponse).toHaveLength(1);
+    await postResponse[0]();
     expect(revalidated).toContain("/portal");
     expect(revalidated).toContain("/calendar");
     expect(revalidated).toContain("/calendar/upcoming");
@@ -1213,6 +1219,7 @@ describe("O. a post-commit failure can never falsify the booking", () => {
     it(`survives a throw from ${effect}`, async () => {
       throwIn.add(effect);
       const out = await bookAnotherAppointmentAction(form());
+      if (effect === "revalidate") await postResponse[0]();
       expect(out.ok, `${effect} must not turn a committed booking into a failure`).toBe(
         true,
       );
