@@ -215,6 +215,19 @@ let before: Record<string, number> = {};
 beforeAll(async () => {
   A = await seedStudio("surf-a");
   B = await seedStudio("surf-b");
+  // Security: owner writes also seed the expense events and category audit for nonempty cross-role probes.
+  await asUser(A.userId, async (q) => {
+    const receipt = randomUUID();
+    await q("insert into public.practice_expense_receipts(id,studio_id,storage_path,media_type,byte_size,sha256,uploaded_by) values ($1,$2,$3,'image/png',50,repeat('b',64),$4)",
+      [receipt, A.studioId, A.studioId + "/" + receipt + ".png", A.practitionerId]);
+    await q("insert into public.practice_expense_categories(studio_id,key,label,kind) values ($1,'retail','Retail','income')", [A.studioId]);
+    await q("insert into public.practice_import_batches(id,studio_id,source,expense_count,income_count,fingerprint,created_by) values (gen_random_uuid(),$1,'test',1,1,repeat('a',64),$2)", [A.studioId, A.practitionerId]);
+    await q("insert into public.practice_recurring_expenses(studio_id,created_by,frequency,category_key,total_cents,currency,payment_method) values ($1,$2,'m','rent',100,'CAD','cash')", [A.studioId, A.practitionerId]);
+    await q("insert into public.practice_expenses(studio_id,created_by,client_request_id,incurred_on,category_key,total_cents,currency,payment_method) values ($1,$2,gen_random_uuid(),current_date,'rent',100,'CAD','cash')", [A.studioId, A.practitionerId]);
+    await q("insert into public.practice_external_income(studio_id,created_by,client_request_id,received_on,category_key,amount_cents,currency) values ($1,$2,gen_random_uuid(),current_date,'retail',100,'CAD')", [A.studioId, A.practitionerId]);
+    await q("insert into public.practice_budgets(studio_id,category_key,monthly_cents) values ($1,'rent',100)", [A.studioId]);
+    await q("insert into public.practice_finance_settings(studio_id,budget_currency) values ($1,'CAD')", [A.studioId]);
+  });
   // Use the owner's normal save path so table probes have a private draft and the publish probe has a valid revision.
   await asUser(A.userId, (q) => q(
     "select public.edit_studio_portal_presentation($1, 0, 'save', $2::jsonb)",

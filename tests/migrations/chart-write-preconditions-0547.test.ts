@@ -15,7 +15,7 @@ const FORMS = [
 describe("0547 chart write preconditions", () => {
   it("has exactly the expected successors on the integrated branch", () => {
     expect(countVersion("0547")).toBe(1);
-    expect(versionsAbove("0547").sort()).toEqual(["0558", "0573"]);
+    expect(versionsAbove("0547").sort()).toEqual(["0558", "0569", "0570", "0573"]);
     expect(isRepoMax("0573")).toBe(true);
   });
 

@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 377,
+    "count": 379,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "c70fabfe954db1e3fdfde3e5c6fc08d6e29a528f76504fd49bd90525af5bdd97"
+    "sha256": "cd2bdf96f1ab1e0fdfb58118326bca894ee7dcd4b65d1bf9f7903f7fd7a39c56"
   },
   "public": {
     "tables": [
@@ -101,6 +101,16 @@
       "platform_lead_alerts",
       "platform_rollout_studios",
       "platform_rollouts",
+      "practice_budgets",
+      "practice_expense_categories",
+      "practice_expense_events",
+      "practice_expense_receipts",
+      "practice_expenses",
+      "practice_external_income",
+      "practice_finance_audit",
+      "practice_finance_settings",
+      "practice_import_batches",
+      "practice_recurring_expenses",
       "practitioner_notifications",
       "practitioners",
       "probe_lots",
@@ -661,6 +671,14 @@
       "portal_edit_profile",
       "portal_identification_photo",
       "portal_signup_retention_references",
+      "practice_category_record_change",
+      "practice_expense_categories_guard",
+      "practice_expense_currency_guard",
+      "practice_expense_events_append_only",
+      "practice_expenses_guard",
+      "practice_external_income_guard",
+      "practice_finance_audit_append_only",
+      "practice_import_batch_open",
       "practitioner_cancel_appointment",
       "practitioner_capacity_retirement_blockers",
       "practitioners_receptionist_membership_guard",
@@ -798,6 +816,7 @@
       "reorder_studio_service",
       "repair_bump_appointment_sync_version",
       "repair_enqueue_orphan_link_delete",
+      "replace_practice_budget",
       "replace_waitlist_invitation",
       "report_delivery_concern",
       "request_hone_subscription_change",

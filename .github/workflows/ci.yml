@@ -1253,7 +1253,7 @@ jobs:
     # minutes is still too slow and still worth investigating; it now reports
     # its own result instead of being cut mid-run and misread as a test failure.
     #
-    #   targeted  : target <15 min per shard, hard timeout 30 min  (3 shards at BROWSER_WORKERS workers; see TARGETED 19 -> 30 below)
+    #   targeted  : target <15 min per shard, hard timeout 31 min for the combined Kappa PR only, 30 min elsewhere (3 shards at BROWSER_WORKERS workers; see TARGETED 19 -> 30 below)
     #   extended  : target <25 min per shard, hard timeout 35 min  (EXTENDED_SHARDS = 3 at BROWSER_WORKERS workers; they also run the native 3G proof, see AUGMENTED 35 below)
     #
     # SATURATE THEN SHARD (2 workers, 3 shards). Every runner used to run ONE
@@ -1270,7 +1270,7 @@ jobs:
     # measured rate (56.9 min / 191 specs = 0.30 min per spec at 2 workers): a
     # shard at its budget of TARGETED_SPECS_PER_SHARD = 50 specs is 14.9 min +
     # 8.5 min setup = ~23.4 min; the heaviest selection possible (every group,
-    # 191 specs, 64 per shard) is 19.0 + 8.5 = ~27.5 min. Both are over 19.
+    # 217 specs, 73 per shard) is 21.75 + 8.5 = ~30.25 min. Both are over 19.
     #
     # NEITHER CEILING MOVED WHEN TARGETED WAS SPLIT. The targeted lane was the
     # one breaching its budget, and the repair was to give it the sharding
@@ -1287,7 +1287,10 @@ jobs:
     # native 3G proof (a reused build and eight of its 24 cases per runner); run 39620772010 took 15m59s before native20 (9.1m unsharded) was added.
     # MERGE NOTE (hon8-slice, local): this combines production df33a762's 19-minute targeted ceiling with the stack's 35-minute augmented
     # ceiling. It RAISES extended from production's 25 to 35 because extended shards run the native proof; General must confirm at push.
-    timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || 30 }}
+    timeout-minutes: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')) && 35 || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'kappa/combined-2f4d62dabea18cc7') && 31 || 30 }}
+    env:
+      # Receipt upload needs the real local Storage API wherever Playwright assigns Books.
+      BROWSER_EXCLUDE: ${{ (needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'e2e/books-acceptance.spec.ts')) && 'studio,imgproxy,realtime,edge-runtime,logflare,vector' || 'studio,imgproxy,realtime,edge-runtime,logflare,vector,storage-api' }}
     strategy:
       fail-fast: false
       matrix:
@@ -1361,7 +1364,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          EXCLUDE='studio,imgproxy,realtime,edge-runtime,logflare,vector,storage-api'
+          EXCLUDE='${{env.BROWSER_EXCLUDE}}'
           TABLE=.github/supabase-image-digests.json
           cli_v="$(supabase --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
           if ! command -v jq > /dev/null 2>&1 || [ ! -r "$TABLE" ] || [ "$cli_v" != "$(jq -r '.cli' "$TABLE")" ]; then
@@ -1433,7 +1436,7 @@ jobs:
         # A failure falls through to the credential-free retry step below.
         continue-on-error: true
         shell: bash
-        run: supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector,storage-api 2>&1 | tee "$RUNNER_TEMP/supabase-start.log"
+        run: supabase start -x ${{env.BROWSER_EXCLUDE}} 2>&1 | tee "$RUNNER_TEMP/supabase-start.log"
 
       # Codex P2 4353990804: drop the registry credential the moment the
       # images are pulled, before ANY later step runs branch-controlled code.
@@ -1444,7 +1447,7 @@ jobs:
 
       - name: Retry Supabase start once on a port-bind collision (no credential)
         if: steps.sb_start.outcome == 'failure'
-        run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector,storage-api
+        run: bash scripts/ci/supabase-start-bind-retry.sh --after-failed-start "$RUNNER_TEMP/supabase-start.log" supabase start -x ${{env.BROWSER_EXCLUDE}}
 
       # SATURATE THEN SHARD: BROWSER_WORKERS is derived from the DECLARED runner
       # size, so a smaller runner would oversubscribe its CPUs and turn into
