@@ -151,8 +151,9 @@ export async function saveCategoriesAction(next: CategorySet): Promise<{ ok: tru
   const problem = categorySetProblem(next, prev);
   if (problem) return { ok: false, message: problem };
   const now = new Date().toISOString();
-  const rows = next.map((c, i) => ({ studio_id: who.studio.id, key: c.key, label: c.label, kind: c.kind, consumable: c.consumable, sort_order: i, archived_at: c.archived ? now : null, merged_into: c.mergedInto }));
+  const rows = next.map((c, i) => ({ studio_id: who.studio.id, key: c.key, revision: c.revision ?? crypto.randomUUID(), label: c.label, kind: c.kind, consumable: c.consumable, sort_order: i, archived_at: c.archived ? now : null, merged_into: c.mergedInto }));
   const { error } = await supabase.from("practice_expense_categories").upsert(rows, { onConflict: "studio_id,key" });
+  if (error?.code === "40001") return { ok: false, message: "Categories changed in another tab. Reload before saving." };
   if (error) return { ok: false, message: "Categories couldn't be saved. Try again." };
   const saved = await readCategories(supabase, who.studio.id);
   revalidatePath("/financials/books");

@@ -160,6 +160,25 @@ describe.skipIf(!PG_URL)("practice books v2: isolation, integrity and rollback (
     expect(rows.rows).toEqual([{actor_id: ids.pOwnerA, action: "insert"}, {actor_id: ids.pOwnerA, action: "update"}]);
   });
 
+  it("refuses a stale upsert without overwriting a newer category or creating audit noise", async () => {
+    const key = "custom_revision";
+    const write = (label: string, revision: string) => as(ids.ownerA, () => db.query(
+      `insert into public.practice_expense_categories (studio_id,key,label,kind,revision)
+       values ($1,$2,$3,'income',$4) on conflict (studio_id,key) do update
+       set label=excluded.label,revision=excluded.revision returning revision`,
+      [ids.studioA, key, label, revision],
+    ));
+    const baseline = (await write("Original", "00000000-0000-4000-8000-000000000001")).rows[0].revision;
+    const updated = (await write("Current", baseline)).rows[0].revision;
+    expect(updated).not.toBe(baseline);
+    await expect(write("Outdated", baseline)).rejects.toMatchObject({ code: "40001" });
+    await write("Current", updated);
+    const audit = await as(ids.ownerA, () => db.query(
+      "select detail->'after'->>'label' as label from public.practice_finance_audit where entity='category' and detail->'after'->>'key'=$1 order by id", [key],
+    ));
+    expect(audit.rows).toEqual([{ label: "Original" }, { label: "Current" }]);
+  });
+
   it("the audit log is append-only and an owner can only write as themselves", async () => {
     await as(ids.ownerA, () => ins("practice_finance_audit", { studio_id: ids.studioA, actor_id: ids.pOwnerA, entity: "budget", action: "save" }));
     await expect(as(ids.ownerA, () => db.query("delete from public.practice_finance_audit"))).rejects.toThrow();

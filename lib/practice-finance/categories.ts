@@ -2,6 +2,7 @@ export type ExpenseKind = "operating" | "equipment" | "deposit";
 
 export type ExpenseCategory = {
   readonly key: string;
+  readonly revision?: string;
   readonly label: string;
   readonly kind: ExpenseKind | "income";
   readonly consumable: boolean;
@@ -192,6 +193,7 @@ export function categorySetProblem(next: CategorySet, prev: CategorySet): string
     const builtIn = DEFAULT_CATEGORIES.find((d) => d.key === c.key);
     if (builtIn && builtIn.kind !== c.kind) return `${builtIn.label} keeps its accounting group.`;
     const before = prev.find((p) => p.key === c.key);
+    if (before?.revision !== c.revision) return "Categories changed in another tab. Reload before saving.";
     if (!builtIn && !before && !/^custom_[a-z0-9_]+$/.test(c.key)) return "Invalid custom category key.";
     if ((c.consumable && c.kind !== "operating") || (c.key === "processing_fees" && (c.archived || c.consumable))) return "Invalid accounting treatment.";
     if (before && before.kind !== c.kind) return `${before.label} keeps its accounting group, so its history stays classified the same way.`;

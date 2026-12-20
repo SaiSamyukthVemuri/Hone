@@ -1,6 +1,6 @@
 import "server-only";
 
-
+import { fetchAllRows, type PageFactory } from "@/lib/export/paginate";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { addDays, localDateString } from "@/lib/booking/tz";
@@ -74,22 +74,20 @@ function rowFromDraft(d: ExpenseDraft) {
   };
 }
 
+// Constraint: Overlap REST pages to detect shifted boundaries before reporting financial totals.
+function bookRows<T extends { id: string }>(page: PageFactory<T>, maxPages = 100) {
+  return fetchAllRows(page, { rowKey: row => row.id, pageSize: 500, maxPages });
+}
+
 export async function readExpenses(supabase: SupabaseClient, studioId: string, fromLocal: string, toLocal: string): Promise<PracticeExpense[] | null> {
-  const out: PracticeExpense[] = [];
-  for (let page = 0; page < 50; page += 1) {
-    const { data, error } = await supabase.from("practice_expenses").select(EXPENSE_COLUMNS)
-      .eq("studio_id", studioId).gte("incurred_on", fromLocal).lte("incurred_on", toLocal)
-      .order("incurred_on").order("id").range(page * 1000, page * 1000 + 999);
-    if (error) return null;
-    const rows = (data ?? []) as unknown as ExpenseRow[];
-    out.push(...rows.map(expenseFromRow));
-    if (rows.length < 1000) return out;
-  }
-  return null;
+  const { data, error } = await bookRows<ExpenseRow>((from, to) => supabase.from("practice_expenses").select(EXPENSE_COLUMNS)
+    .eq("studio_id", studioId).gte("incurred_on", fromLocal).lte("incurred_on", toLocal)
+    .order("incurred_on").order("id").range(from, to));
+  return error ? null : (data ?? []).map(expenseFromRow);
 }
 
 async function readRecurring(supabase: SupabaseClient, studioId: string): Promise<RecurringExpense[] | null> {
-  const { data, error } = await supabase.from("practice_recurring_expenses").select("*").eq("studio_id", studioId).order("created_at");
+  const { data, error } = await bookRows((from, to) => supabase.from("practice_recurring_expenses").select("*").eq("studio_id", studioId).order("created_at").order("id").range(from, to));
   if (error) return null;
   return (data ?? []).map((r: Record<string, unknown>) => ({
     id: r.id as string, studioId: r.studio_id as string, frequency: r.frequency as string, nextDate: (r.next_date as string | null) ?? null,
@@ -201,30 +199,44 @@ export async function readRevenueBook(who: Who, currency: string, months: readon
 const KINDS: readonly ExpenseCategory["kind"][] = ["operating", "equipment", "deposit", "income"];
 
 export async function readCategories(supabase: SupabaseClient, studioId: string): Promise<CategorySet | null> {
-  const { data, error } = await supabase.from("practice_expense_categories").select("key, label, kind, consumable, sort_order, archived_at, merged_into").eq("studio_id", studioId).order("sort_order");
-  if (error) return null;
-  const stored = new Map((data ?? []).map((r: Record<string, unknown>) => [r.key as string, r]));
+  const stored = new Map<string, Record<string, unknown>>();
+  let expected: number | null = null;
+  do {
+    const { data, count, error } = await supabase.from("practice_expense_categories")
+      .select("key, label, kind, consumable, sort_order, archived_at, merged_into, revision", { count: "exact" })
+      .eq("studio_id", studioId).order("key").range(stored.size, stored.size + 499);
+    if (error || !data || count == null || (expected !== null && expected !== count)) return null;
+    expected = count;
+    if (!data.length && stored.size < count) return null;
+    for (const row of data) {
+      if (stored.has(row.key) || !row.revision) return null;
+      stored.set(row.key, row);
+    }
+    if (stored.size > count) return null;
+  } while (stored.size < expected);
   const out: Array<{ category: ExpenseCategory; order: number }> = [];
   DEFAULT_CATEGORIES.forEach((d, i) => {
     const r = stored.get(d.key);
-    out.push({ category: r ? { ...d, label: r.label as string, consumable: r.consumable as boolean, archived: r.archived_at !== null, mergedInto: (r.merged_into as string | null) ?? null } : d, order: r ? r.sort_order as number : 1000 + i });
+    out.push({ category: r ? { ...d, revision: r.revision as string, label: r.label as string, consumable: r.consumable as boolean, archived: r.archived_at !== null, mergedInto: (r.merged_into as string | null) ?? null } : d, order: r ? r.sort_order as number : 1000 + i });
   });
   for (const [key, r] of stored) {
     if (DEFAULT_CATEGORIES.some((d) => d.key === key) || !KINDS.includes(r.kind as ExpenseCategory["kind"])) continue;
-    out.push({ category: { key, label: r.label as string, kind: r.kind as ExpenseCategory["kind"], consumable: r.consumable as boolean, builtIn: false, archived: r.archived_at !== null, mergedInto: (r.merged_into as string | null) ?? null }, order: r.sort_order as number });
+    out.push({ category: { key, revision: r.revision as string, label: r.label as string, kind: r.kind as ExpenseCategory["kind"], consumable: r.consumable as boolean, builtIn: false, archived: r.archived_at !== null, mergedInto: (r.merged_into as string | null) ?? null }, order: r.sort_order as number });
   }
   return out.sort((a, b) => a.order - b.order).map(({ category }) => category);
 }
 
 export async function readIncome(supabase: SupabaseClient, studioId: string, fromLocal: string): Promise<ExternalIncome[] | null> {
-  const { data, error } = await supabase.from("practice_external_income").select("id, received_on, category_key, amount_cents, tax_cents, currency, original_currency, original_amount_cents, description, import_batch_id, voided_at").eq("studio_id", studioId).gte("received_on", fromLocal).order("received_on").limit(5000);
+  const { data, error } = await bookRows((from, to) => supabase.from("practice_external_income").select("id, received_on, category_key, amount_cents, tax_cents, currency, original_currency, original_amount_cents, description, import_batch_id, voided_at").eq("studio_id", studioId).gte("received_on", fromLocal).order("received_on").order("id").range(from, to));
   if (error) return null;
   return (data ?? []).map((r: Record<string, unknown>) => ({ id: r.id as string, receivedOn: r.received_on as string, categoryKey: r.category_key as string, amountCents: int(r.amount_cents as number), taxCents: int(r.tax_cents as number), currency: r.currency as string, originalCurrency: (r.original_currency as string | null) ?? null, originalAmountCents: r.original_amount_cents === null || r.original_amount_cents === undefined ? null : int(r.original_amount_cents as number), description: (r.description as string | null) ?? null, importBatchId: (r.import_batch_id as string | null) ?? null, voidedAt: (r.voided_at as string | null) ?? null }));
 }
 
 export async function readBudgets(supabase: SupabaseClient, studioId: string): Promise<BudgetPlan | null> {
   const [b, s] = await Promise.all([
-    supabase.from("practice_budgets").select("category_key, monthly_cents").eq("studio_id", studioId),
+    fetchAllRows((from, to) => supabase.from("practice_budgets").select("category_key, monthly_cents")
+      .eq("studio_id", studioId).order("category_key").range(from, to),
+    { rowKey: row => row.category_key, pageSize: 500, maxPages: 100 }),
     supabase.from("practice_finance_settings").select("revenue_target_monthly_cents, budget_currency").eq("studio_id", studioId).maybeSingle(),
   ]);
   if (b.error || s.error) return null;
@@ -236,7 +248,7 @@ const MODES = new Set<EntryMode>(["thermo", "blend", "galv"]);
 // Security: appointment notes and cancellation reasons are never selected; only times, status and modes.
 export async function readActivity(supabase: SupabaseClient, studioId: string, timezone: string, fromLocal: string, practitionerNames: Record<string, string>): Promise<ActivityBook> {
   const unavailable = { status: "unavailable" as const, reason: "Appointments couldn't be read just now." };
-  const { data, error } = await supabase.from("appointments").select("id, status, practitioner_id, starts_at, ends_at, created_at, cancelled_at").eq("studio_id", studioId).gte("starts_at", `${addDays(fromLocal, -1)}T00:00:00Z`).order("starts_at").limit(10_001);
+  const { data, error } = await bookRows((from, to) => supabase.from("appointments").select("id, status, practitioner_id, starts_at, ends_at, created_at, cancelled_at").eq("studio_id", studioId).gte("starts_at", `${addDays(fromLocal, -1)}T00:00:00Z`).order("starts_at").order("id").range(from, to), 21);
   if (error) return unavailable;
   const appts = (data ?? []) as Array<{ id: string; status: string; practitioner_id: string | null; starts_at: string; ends_at: string; created_at: string; cancelled_at: string | null }>;
   if (appts.length > 10_000) return { status: "unavailable", reason: "There are too many appointments in this range to analyse here." };
@@ -266,8 +278,8 @@ export async function readActivity(supabase: SupabaseClient, studioId: string, t
 
 export async function readInbox(supabase: SupabaseClient, studioId: string): Promise<InboxReceipt[] | null> {
   const [receipts, used] = await Promise.all([
-    supabase.from("practice_expense_receipts").select("id, uploaded_at, media_type, byte_size, discarded_at").eq("studio_id", studioId).is("discarded_at", null).order("uploaded_at", { ascending: false }).limit(500),
-    supabase.from("practice_expenses").select("receipt_id").eq("studio_id", studioId).not("receipt_id", "is", null).limit(50_000),
+    bookRows((from, to) => supabase.from("practice_expense_receipts").select("id, uploaded_at, media_type, byte_size, discarded_at").eq("studio_id", studioId).is("discarded_at", null).order("uploaded_at", { ascending: false }).order("id").range(from, to)),
+    bookRows((from, to) => supabase.from("practice_expenses").select("id, receipt_id").eq("studio_id", studioId).not("receipt_id", "is", null).order("id").range(from, to)),
   ]);
   if (receipts.error || used.error) return null;
   const attached = new Set((used.data ?? []).map((r: { receipt_id: string | null }) => r.receipt_id));

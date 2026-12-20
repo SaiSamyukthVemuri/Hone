@@ -59,3 +59,13 @@ it("applies registration changes only from their effective date, without guessin
   expect(canRecoverTax({ country: "CA", registered: true, periods }, "2026-05-01")).toBe(true);
   expect(canRecoverTax({ country: "US", registered: true, periods }, "2026-05-01")).toBe(false);
 });
+
+it("protects the original revision across rename, archive and competing edits", () => {
+  const withRevision = DEFAULT_CATEGORIES.map(c => ({ ...c, revision: "v1" }));
+  const draft = saved(renameCategory(withRevision, "retail", "Shop"));
+  const editedElsewhere = withRevision.map(c => c.key === "retail" ? { ...c, revision: "v2" } : c);
+  expect(categorySetProblem(draft, withRevision)).toBeNull();
+  expect(categorySetProblem(draft, editedElsewhere)).toMatch(/changed in another tab/);
+  expect(categorySetProblem(saved(archiveCategory(draft, "retail", true)), editedElsewhere)).toMatch(/changed in another tab/);
+  expect(categorySetProblem(DEFAULT_CATEGORIES, editedElsewhere)).toMatch(/changed in another tab/);
+});

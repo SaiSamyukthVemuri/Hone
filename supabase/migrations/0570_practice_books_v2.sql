@@ -30,6 +30,7 @@ create table public.practice_expense_categories (
   sort_order   integer not null default 0,
   archived_at  timestamptz,
   merged_into  text,
+  revision     uuid not null default gen_random_uuid(),
   updated_at   timestamptz not null default now(),
   primary key (studio_id, key),
   terminal boolean generated always as (merged_into is null) stored,
@@ -69,6 +70,10 @@ begin
     raise exception 'practice_expense_categories: archive or merge, never delete' using errcode = '23514';
   end if;
   if tg_op = 'UPDATE' then
+    if new.revision is distinct from old.revision then
+      raise exception 'practice_expense_categories: stale revision' using errcode = '40001';
+    end if;
+    new.revision := gen_random_uuid();
     if new.kind <> old.kind or new.key <> old.key or new.studio_id <> old.studio_id then
       raise exception 'practice_expense_categories: a category keeps its accounting group' using errcode = '23514';
     end if;
@@ -292,10 +297,10 @@ as $$
 declare
   actor uuid;
   prior jsonb;
-  current_row jsonb := to_jsonb(new) - 'updated_at';
+  current_row jsonb := to_jsonb(new) - 'updated_at' - 'revision';
 begin
   if tg_op = 'UPDATE' then
-    prior := to_jsonb(old) - 'updated_at';
+    prior := to_jsonb(old) - 'updated_at' - 'revision';
     if prior = current_row then return new; end if;
   end if;
   select p.id into strict actor from public.practitioners p
