@@ -37,6 +37,10 @@ export function usePageRefreshAfterAction(serverSnapshot: unknown, pending: bool
       setStale(false);
       setRequestedAt({ snapshot: serverSnapshot });
     },
+    cancelPageRefresh: () => {
+      setStale(false);
+      setRequestedAt(null);
+    },
     pageUpdateStale: stale && waiting,
   };
 }

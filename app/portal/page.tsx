@@ -466,6 +466,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
                         <PortalReplyForm
                           messageId={m.id}
                           studioName={studio.name}
+                          replyCount={messageReplies.length}
                         />
                       </article>
                     </li>
