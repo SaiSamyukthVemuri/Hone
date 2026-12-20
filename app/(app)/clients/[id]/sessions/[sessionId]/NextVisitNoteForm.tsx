@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
+import { useRegisterVisitSaver, useVisitSave, type SaveOutcome } from "@/components/charting-visit-save";
 import type { NextSessionNoteResult } from "./actions";
 import { useReportVisitDraft } from "@/components/charting-visit-draft";
 
@@ -29,6 +29,8 @@ export function NextVisitNoteForm({
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [pending, startTransition] = useTransition();
   const [edits, setEdits] = useState(0);
+  const revision = useRef(0);
+  const visit = useVisitSave();
   useReportVisitDraft("next-visit-note", {
     machine: null,
     draftAreas: [],
@@ -45,9 +47,14 @@ export function NextVisitNoteForm({
     formData.set("next_session_note", note);
     formData.set("expected_next_session_note", savedBase);
     const sent = note;
+    const sentRevision = revision.current;
     const result = await action(formData);
     if (result.ok) {
       setBase(sent);
+      if (revision.current !== sentRevision) {
+        setStatus({ kind: "dirty" });
+        return { status: "held", message: "The next-visit note changed during saving. Save the newer text before finishing." };
+      }
       setStatus({ kind: "saved", cleared: result.cleared });
       return { status: "saved" };
     }
@@ -90,7 +97,9 @@ export function NextVisitNoteForm({
       <textarea
         rows={2}
         value={note}
+        readOnly={visit?.running}
         onChange={(e) => {
+          revision.current += 1;
           setNote(e.target.value);
           setEdits((n) => n + 1);
           if (status.kind !== "dirty") setStatus({ kind: "dirty" });

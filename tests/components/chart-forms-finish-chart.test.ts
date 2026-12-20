@@ -121,3 +121,37 @@ it("navigates only after the tracked chart is confirmed for this client and sess
   expect(action).toHaveBeenCalledTimes(2);
   expect(push).toHaveBeenCalledExactlyOnceWith("/sessions");
 });
+
+it("holds a date-only consultation revision until the edit is cancelled", async () => {
+  const note = {
+    id: "n1", client_id: "c1", studio_id: "s", practitioner_id: "p", kind: "consultation" as const,
+    body: "Original", areas: [], occurred_at: "2026-03-10T00:00:00Z", created_at: "2026-03-10T00:00:00Z",
+    author_name: "P", is_superseded: false, supersedes_note_id: null,
+  };
+  await mount(h(ClinicalNotesSection, { clientId: "c1", variant: "compact", sections: [{ ...section, notes: [note], total: 1 }], addAction: noop, reviseAction: noop }));
+  await click("Revise current");
+  expect(await statuses()).toEqual(["nothing"]);
+  await act(async () => type(host.querySelector<HTMLInputElement>("input[type=date]")!, "2025-03-03"));
+  expect(await statuses()).toEqual(["held"]);
+  await click("Cancel");
+  expect(await statuses()).toEqual([]);
+});
+
+it("retains a newer next-visit edit when an older save finishes", async () => {
+  const { NextVisitNoteForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm");
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const action = vi.fn(async (fd: FormData) => { expect(fd.get("session_id")).toBe("s1"); await wait; return { ok: true as const, cleared: false }; });
+  await mount(h(NextVisitNoteForm, { sessionId: "s1", clientId: "c1", initialNote: "", action }));
+  const field = host.querySelector("textarea")!;
+  await act(async () => type(field, "first"));
+  let saving!: ReturnType<NonNullable<Api>["saveVisit"]>;
+  await act(async () => { saving = api!.saveVisit(); });
+  await act(async () => type(field, "newer"));
+  await act(async () => { release(); await saving; });
+  expect((await saving)?.[0].outcome.status).toBe("held");
+  expect(field.value).toBe("newer");
+  expect(await statuses()).toEqual(["saved"]);
+  expect(action.mock.calls[1][0].get("expected_next_session_note")).toBe("first");
+  expect(action.mock.calls[1][0].get("next_session_note")).toBe("newer");
+});
