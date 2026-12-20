@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 import path from "node:path";
+import { SMS_HASH_TEST_ENV } from "./tests/stubs/sms-hash-test-env";
 
 // Minimal Vitest config introduced in PR #149.
 //
@@ -39,9 +40,13 @@ export default defineConfig({
   oxc: { jsx: { runtime: "automatic" } },
   test: {
     environment: "node",
+    // Synthetic keyed-hash keys for the SMS ledger (HON-93): without them every send/STOP path fails closed, by design.
+    env: SMS_HASH_TEST_ENV,
     include: ["tests/**/*.test.ts"],
     exclude: ["node_modules/**", ".next/**", "tests/db/**"],
     pool: "forks",
+    // HON-93: opens the fail-closed SMS studio allowlist for every suite except its own (see the file).
+    setupFiles: ["./tests/setup/sms-studio-allowlist-open.ts", "./tests/setup/sms-studio-pause-open.ts"],
     // Each forked worker reuses the V8 bytecode earlier workers compiled for the
     // same dependency files (Node's compile cache), instead of compiling vitest,
     // react-dom, next, @sentry/nextjs and the rest again for every test file.

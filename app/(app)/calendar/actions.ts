@@ -32,6 +32,7 @@ import {
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { confirmationSmsWillPass } from "@/lib/sms/consent-gate";
 import { checkAppointmentSmsPermission } from "@/lib/sms/consent-ledger-store";
+import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { localDateString } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
@@ -87,6 +88,25 @@ function logBookingDbError(
   code: string | undefined,
 ): void {
   console.error(`booking_action_db_error:${action}:${stage}:${code ?? "unknown"}`);
+}
+
+async function confirmationSmsPermitted(
+  studioId: string,
+  phone: string,
+  c: { clientSmsOptOutSource?: string | null; clientSmsOptedOutAt?: string | null; clientSmsConsentAt?: string | null },
+): Promise<boolean> {
+  const admin = (await import("@/lib/supabase/admin-server")).createAdminClient();
+  const sender = await resolveStudioSmsSender(admin, studioId);
+  if (!sender.ok) return false;
+  const permission = await checkAppointmentSmsPermission(admin, {
+    studioId,
+    phone,
+    sender: sender.senderE164,
+    smsType: "confirmation",
+    rowStopAt: c.clientSmsOptOutSource === "twilio_stop" ? (c.clientSmsOptedOutAt ?? null) : null,
+    rowConsentAt: c.clientSmsConsentAt ?? null,
+  });
+  return permission.ok;
 }
 
 export async function bookAppointmentForClientAction(
@@ -745,18 +765,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
     sms_opt_out_source: p.clientSmsOptOutSource ?? null,
   });
   const smsPhone = normalizePhoneForSms(p.clientPhone ?? null);
-  const smsCanCarry =
-    smsRowGate && smsPhone !== null
-      ? (
-          await checkAppointmentSmsPermission((await import("@/lib/supabase/admin-server")).createAdminClient(), {
-            studioId: p.studio.id,
-            phone: smsPhone,
-            smsType: "confirmation",
-            rowStopAt: p.clientSmsOptOutSource === "twilio_stop" ? (p.clientSmsOptedOutAt ?? null) : null,
-            rowConsentAt: p.clientSmsConsentAt ?? null,
-          })
-        ).ok
-      : false;
+  const smsCanCarry = smsRowGate && smsPhone !== null && (await confirmationSmsPermitted(p.studio.id, smsPhone, p));
   const intake =
     emailWanted || smsCanCarry
       ? await ensureIntakeForClient({

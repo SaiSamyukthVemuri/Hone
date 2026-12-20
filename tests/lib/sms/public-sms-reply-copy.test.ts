@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  APPOINTMENT_SMS_HELP_REPLY,
+  appointmentSmsHelpReply,
   FREE_TEXT_STOP_EMAIL_REPLY,
   FREE_TEXT_STOP_REPLY,
   PUBLIC_SMS_CLAUSE_BREAKS,
@@ -12,7 +12,6 @@ import {
   PUBLIC_SMS_OPT_OUT_WORDS,
   PUBLIC_SMS_PLAIN_OPT_OUTS,
   PUBLIC_SMS_START_LINES,
-  PUBLIC_SMS_START_NUMBER_SCOPE,
   PUBLIC_SMS_START_WORDS,
   PUBLIC_SMS_STOP_SCOPE,
   PUBLIC_SMS_STOP_SUMMARY,
@@ -26,7 +25,6 @@ import {
   SMS_OPT_OUT_KEYWORDS,
   SMS_START_KEYWORDS,
 } from "@/lib/sms/keywords";
-import { stopBlocks } from "@/lib/sms/consent-ledger";
 import { isFreeTextOptOut, isHelpKeyword, isOptOutKeyword, isStartKeyword, isStopKeyword } from "@/lib/sms/twilio";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 const flat = (p: string) =>
@@ -49,6 +47,11 @@ describe("the listed words are exactly the words the inbound route acts on", () 
       expect(isFreeTextOptOut(p), p).toBe(true);
       expect(PUBLIC_SMS_PLAIN_OPT_OUTS).toContain(`"${p}"`);
     }
+  });
+  it("qualifies any START restoration before describing replies for the active ledger", () => {
+    expect(PUBLIC_SMS_START_LINES[0]).toContain("Before Hone saves replies separately, replying START does not restore texts in Hone.");
+    expect(PUBLIC_SMS_START_LINES[0]).toContain("A carrier confirmation alone does not mean texts have resumed.");
+    expect(PUBLIC_SMS_START_LINES[0]).toContain("The following rules apply only when Hone saves replies separately.");
   });
   it("START / UNSTOP and HELP / INFO match and are printed; YES is not a START", () => {
     for (const w of SMS_START_KEYWORDS) {
@@ -93,17 +96,22 @@ describe("the printed replies are the replies the route sends", () => {
   it("the public lines quote the reply constants", () => {
     const optOut = PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ");
     expect(optOut).toContain(`"${FREE_TEXT_STOP_REPLY}"`);
-    expect(optOut).toContain(`If a later START could not lift that opt-out, Hone's reply to the plain request is instead: "${FREE_TEXT_STOP_EMAIL_REPLY}"`);
-    expect(optOut).toContain("Hone does not send a reply of its own");
+    expect(optOut).toContain(`If a later START could not lift that opt-out, the reply to the plain request is instead: "${FREE_TEXT_STOP_EMAIL_REPLY}"`);
+    expect(optOut).toContain("no reply of its own is sent from the studio's number");
     const start = PUBLIC_SMS_START_LINES.join(" ");
     expect(start).toContain(`"${START_RESUMED_REPLY}"`);
     expect(start).toContain(`"${START_STILL_BLOCKED_REPLY}"`);
-    expect(PUBLIC_SMS_HELP_LINE).toContain(`"${APPOINTMENT_SMS_HELP_REPLY}"`);
+    expect(PUBLIC_SMS_HELP_LINE).toContain(`"${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: "hello@glow.example" })}"`);
+    expect(PUBLIC_SMS_HELP_LINE).toContain(`"${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: null })}"`);
+    expect(PUBLIC_SMS_HELP_LINE).toContain("how to opt out and the studio's confirmed texting contact, for example");
+    expect(PUBLIC_SMS_HELP_LINE).not.toContain("texting contact email");
+    expect(PUBLIC_SMS_HELP_LINE).toContain("A studio that hasn't confirmed a texting contact points you to Hone's support address instead");
+    expect(PUBLIC_SMS_HELP_LINE).not.toMatch(/published/);
   });
   it("the route sends those same constants, imported, never a literal of its own", () => {
     const route = read("app/api/twilio/inbound-sms/route.ts");
     for (const name of [
-      "APPOINTMENT_SMS_HELP_REPLY",
+      "appointmentSmsHelpReply",
       "FREE_TEXT_STOP_REPLY",
       "FREE_TEXT_STOP_EMAIL_REPLY",
       "START_RESUMED_REPLY",
@@ -122,7 +130,7 @@ describe("each public page prints the constants and none of the stale claims", (
       for (const c of ["PUBLIC_SMS_OPT_OUT_LINES", "PUBLIC_SMS_OPT_OUT_REPLY_LINES", "PUBLIC_SMS_START_LINES"]) expect(src, `${f} ${c}`).toContain(c);
     }
     expect(read("app/sms-terms/page.tsx")).toContain("{PUBLIC_SMS_HELP_LINE}");
-    expect(read("app/sms-consent/page.tsx")).toContain("{APPOINTMENT_SMS_HELP_REPLY}");
+    expect(read("app/sms-consent/page.tsx")).toContain("{PUBLIC_SMS_HELP_LINE}");
     expect(read("app/sms-consent/page.tsx")).toContain("{PUBLIC_SMS_STOP_SCOPE}");
   });
   it("/privacy prints the scope sentence and /terms the summary", () => {
@@ -141,48 +149,66 @@ describe("each public page prints the constants and none of the stale claims", (
     }
   });
 });
-describe("the shared-sender pilot wording (Sam, 5 Dec 2026) and Privacy's reviewed wording (4a / A / B / 4b / 4c)", () => {
-  it("the scope sentence describes the shared sender only", () => {
+describe("per-studio senders: the wording describes the scope the code enforces (STOP and START per number, Sam 11 Dec 2026)", () => {
+  it("the scope sentence: a STOP stops that number's texts, waitlist included; START to the same number restores that number only", () => {
     expect(PUBLIC_SMS_STOP_SCOPE).toBe(
-      "This stops texts from Hone's shared number to that phone, for every studio that uses it, including for client or waitlist records added later and any reminder already queued.",
+      "This stops texts to that phone from the number it was sent to, appointment and waitlist texts alike, including any reminder " +
+        "already queued; texts from other numbers continue. A START to the same number turns that number's texts back on. If we cannot " +
+        "tell which number a STOP went to, it stops texts from every number and START cannot undo it.",
     );
-    expect(PUBLIC_SMS_START_LINES.join(" ")).toContain("to Hone's shared number");
-    expect(PUBLIC_SMS_START_LINES.join(" ")).toContain("It turns back on only appointment texts you had already agreed to");
+    expect(PUBLIC_SMS_STOP_SCOPE).not.toContain("every studio that uses Hone");
+    expect(PUBLIC_SMS_STOP_SCOPE).not.toContain("shared number");
+    const start = PUBLIC_SMS_START_LINES.join(" ");
+    expect(start).toContain("to the same studio number");
+    expect(start).toContain("It turns back on only texts from that number that you had already agreed to, appointment and waitlist texts alike");
+    expect(start).not.toContain("does not turn waitlist texts back on");
+    expect(start).not.toContain("shared number");
     const t = flat("app/privacy/page.tsx");
     expect(t).toContain("Reply STOP at any time to opt out. {PUBLIC_SMS_STOP_SCOPE} Email may still be used for appointment messages. See section 9 for what we keep so that we can honour it.");
   });
-  it("Sam 7 Dec: the START lines say START restores only the number it is sent to, and the verdict does exactly that", () => {
-    expect(PUBLIC_SMS_START_LINES.join(" ")).toContain(PUBLIC_SMS_START_NUMBER_SCOPE);
-    expect(PUBLIC_SMS_START_NUMBER_SCOPE).toBe("A START turns texts back on only from the number you send it to.");
-    expect(flat("app/sms-consent/page.tsx")).toContain("Reply START to the same number to ask for texts from that number to resume.");
-    const X = "+15550000101";
-    const Y = "+15550000102";
-    const startedX = [{ sender: X, lastStopAt: "2026-12-01T00:00:00Z", lastStartAt: "2026-12-02T00:00:00Z" }];
-    expect(stopBlocks(startedX, X)).toBe(false);
-    expect(stopBlocks(startedX, Y)).toBe(true);
-    expect(stopBlocks([...startedX, { sender: Y, lastStopAt: null, lastStartAt: "2026-12-03T00:00:00Z" }], Y)).toBe(false);
+  it("the sends resolve the studio's own approved sender (the wording above is written for that)", () => {
+    for (const f of ["lib/sms/send-appointment.ts", "lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
+      expect(read(f), f).toMatch(/\bresolveStudioSmsSender\(/);
+    }
+    expect(read("app/api/cron/appointment-reminders/route.ts")).toContain('from "@/lib/sms/send-appointment"');
   });
-  it("the sends still use one Hone-wide sender (rewrite and re-review the wording before changing this)", () => {
-    for (const f of [
-      "lib/sms/send-appointment.ts",
-      "lib/waitlist/delivery/sms.ts",
-      "lib/waitlist/delivery/join-ack-sms.ts",
-      "app/api/cron/appointment-reminders/route.ts",
-    ]) {
-      expect(read(f), f).not.toMatch(/resolveStudioSmsSender|studio-sender|resolve_active_studio_sms_sender/);
+  it("/sms-terms and /privacy name the studio as the sender, and no page says Hone sends on a studio's behalf", () => {
+    expect(flat("app/sms-terms/page.tsx")).toContain("are text messages that a studio sends, using Hone, from the studio's own approved number");
+    expect(flat("app/privacy/page.tsx")).toContain("the studio you booked with sends you text messages, using Hone");
+    for (const f of PAGES) {
+      const t = flat(f);
+      expect(t, f).not.toMatch(/Hone sends (you )?text messages on behalf|from a Hone phone number|a single Hone platform number|texts on that studio's behalf/);
     }
   });
-  it("4a, wording A and 4b are on /privacy verbatim", () => {
+  it("4a, wording A and 4b are on /privacy, rewritten for studio numbers (PROPOSED for Privacy re-review)", () => {
     const t = flat("app/privacy/page.tsx");
     for (const s of [
-      'Text-message opt-outs. When you reply STOP to a text from Hone, or send a clear request such as "stop texting me", we keep a short record so that we keep honouring it',
-      "Replying START to the same Hone number lifts the block for texts you have already agreed to receive; it does not delete the record, and it does not give consent you did not give.",
+      'Text-message opt-outs. When you reply STOP to a text from a studio that uses Hone, or send a clear request such as "stop texting me", we keep a short record so that we keep honouring it',
+      "the studio number you replied to (when we can tell which)",
+      "because it is what stops texts to you again from the number you replied to, appointment and waitlist texts alike, including if your number is later added to a new client or waitlist record.",
+      "Replying START to that same number lifts the block for texts from that number you have already agreed to receive, appointment and waitlist texts alike; it does not delete the record, and it does not give consent you did not give.",
+      "we never send a verification code by text to a phone that has ever replied STOP, even after a START; you can use email instead.",
       "We keep this record for as long as Hone sends text messages and do not set a fixed deletion date.",
-      "Text-message consent. If you agree to appointment texts on a booking form, we keep a record of your agreement for that studio",
+      "Text-message consent. If you agree to appointment texts on a booking form, or on a consent page the studio sent you by email, we keep a record of your agreement for that studio",
+      "If you tick the text-message box when you book online, or on a consent page the studio sent you by email,",
+      "Appointment texts go to clients who agreed on that studio's booking form, or on a consent page the studio sent them by email;",
+      "reply HELP and the studio's number answers with the studio's name and where to get help, or email Hone support at support@hone.care.",
       "A log entry for each STOP we act on is kept in the studio's activity log, showing the time.",
     ]) {
       expect(t).toContain(s);
     }
+    expect(t).not.toContain("SHARED-SENDER DEPENDENCY");
+  });
+  it("The Campaign Registry is named beside Twilio, with retention criteria and both policies linked, and no period (Privacy addendum A)", () => {
+    const t = flat("app/privacy/page.tsx");
+    expect(t).toContain("The Campaign Registry (registration of a studio's texting number with US carriers, when enabled by practitioner)");
+    expect(t).toContain(
+      "Twilio and The Campaign Registry keep the registration details of a studio's texting program, such as the studio's business details and sample messages, under their own privacy policies, and Hone cannot promise to delete them there.",
+    );
+    expect(t).toContain('href="https://www.twilio.com/en-us/legal/privacy"');
+    expect(t).toContain('href="https://www.campaignregistry.com/privacy-policy/"');
+    const para = t.slice(t.indexOf("Twilio and The Campaign Registry keep"), t.indexOf("Twilio and The Campaign Registry keep") + 600);
+    expect(para).not.toMatch(/\b\d+\s*(day|month|year)s?\b/i);
   });
   it("removal requests: wording B (Sam's choice) and the minimum-data sentence, never option C", () => {
     const t = flat("app/privacy/page.tsx");

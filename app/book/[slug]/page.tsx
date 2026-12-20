@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { studioSmsDisplayName } from "@/lib/sms/studio-display-name";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { clientSelfServicePolicyFromStudio, studioManagesAppointments, clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
@@ -19,6 +20,7 @@ import {
   UNAVAILABLE_PUBLIC_BOOKING_MESSAGE,
 } from "@/lib/booking/readiness";
 import { dbErrorCode } from "@/lib/logging/error-class";
+
 
 export default async function PublicBookingPage({
   params,
@@ -120,6 +122,7 @@ export default async function PublicBookingPage({
             <PublicBookForm
               slug={studio.slug}
               studioName={studio.name}
+              smsStudioName={studioSmsDisplayName(studio)}
               structurallyBookable={bookable}
               newClientAdmission={admissionMode}
               clientPortalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
