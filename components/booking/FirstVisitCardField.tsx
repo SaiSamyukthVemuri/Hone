@@ -33,6 +33,7 @@ const CardField = forwardRef<FirstVisitCardFieldHandle, FirstVisitCardFieldProps
     setStarted(true);
     if (!waiting.current) {
       const setup = await beginFirstVisitCard(holdId);
+      if (setup.kind === "not_required") return { ok: true };
       if (setup.kind === "error") return fail(setup.message);
       if (setup.kind === "ready") {
         if (setup.stripeAccountId !== props.stripeAccountId) return fail("The studio’s payment settings changed. Reload this page.");
@@ -47,9 +48,9 @@ const CardField = forwardRef<FirstVisitCardFieldHandle, FirstVisitCardFieldProps
     }
     const result = await pollForCardPersistence({
       setupIntentId: waiting.current,
-      confirm: async (id) => ({ ok: true as const, state: await checkFirstVisitCard(id) }),
+      confirm: async (id) => ({ ok: true as const, state: await checkFirstVisitCard(id, holdId) }),
     });
-    if (result.outcome === "saved") return { ok: true };
+    if (result.outcome === "saved" || result.outcome === "not_required") return { ok: true };
     if (result.outcome === "pending") waiting.current = null;
     return fail(result.outcome === "pending" ? pending : "Your reservation or authorization changed. Please start again.");
   }
