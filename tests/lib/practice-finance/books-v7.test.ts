@@ -116,6 +116,10 @@ describe("income outside Hone never double counts Statements", () => {
     if (!view.ok) throw new Error();
     expect(view.income.reduce((sum, item) => sum + item.cents, 0)).toEqual(15000);
     expect(view.revenuePerTreatmentHourCents).toEqual(10000);
+    const mixed = buildProfitAndLoss({ currency: "CAD", period: { start: "2026-02-01", end: MARCH.end }, revenue: book([...visits, entry({ date: "2026-02-12", grossCollectedCents: 11300, netCollectedCents: 11300, taxCollectedCents: null })]), expenses: [], income: [retail] });
+    if (!mixed.ok) throw new Error();
+    expect(mixed.columns.map(c => c.taxCollectedCents)).toEqual([null, null]);
+    expect(mixed.columns.reduce((sum,c) => sum + c.netRevenueCents, 0)).toEqual(mixed.total.netRevenueCents);
     const usd: ExternalIncome = { ...retail, id: "i2", currency: "USD", amountCents: 99999 };
     const rent = expense({ incurredOn: "2026-03-01", categoryKey: "rent", totalCents: 100000, taxCents: 0, taxRecoverable: false });
     const known = buildProfitAndLoss({ currency: "CAD", period: MARCH, revenue: book(visits), expenses: [rent], income: [retail, usd] });
@@ -246,6 +250,12 @@ describe("drill-down adds up to the figure it opens", () => {
     expect(sum(drill({ kind: "spending", ...MARCH }, ctx))).toBe(spendingCents(pnl.total));
     expect(sum(drill({ kind: "spending", ...MARCH, categoryKey: "sterilization" }, ctx))).toBe(pnl.total.operating.find((l) => l.key === "sterilization")!.cents);
     expect(sum(drill({ kind: "income", ...MARCH, source: "hone" }, ctx))).toBe(pnl.total.statementNetCents);
+    const retail: ExternalIncome = { id: "retail", receivedOn: MARCH.start, categoryKey: "retail", amountCents: 11300, taxCents: 1300, currency: "CAD", description: null, importBatchId: null, voidedAt: null };
+    const data = { ...ctx, income: [retail, { ...retail, id: "second", categoryKey: "electrolysis" }], taxSeparated: true };
+    const query = { kind: "income", ...MARCH, source: "external", categoryKey: "retail" } as const;
+    expect(sum(drill(query, data))).toBe(10000);
+    expect(sum(drill({ ...query, gross: true }, data))).toBe(11300);
+    expect(sum(drill({ ...query, source: "hone", gross: true }, data))).toBe(10000);
   });
 });
 

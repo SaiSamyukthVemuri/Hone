@@ -77,7 +77,7 @@ export async function saveRecurringAction(input: SaveRecurringInput): Promise<{ 
   const d = v.draft;
   const supabase = await createClient();
   const { data, error } = await supabase.from("practice_recurring_expenses").insert({
-    studio_id: who.studio.id, frequency: input.frequency, next_date: input.firstDate, anchor_day: Number(input.firstDate.slice(8, 10)),
+    studio_id: who.studio.id, first_receipt_id: d.receiptId, frequency: input.frequency, next_date: input.firstDate, anchor_day: Number(input.firstDate.slice(8, 10)),
     end_date: input.endDate, vendor: d.vendor, category_key: d.categoryKey, total_cents: d.totalCents, tax_cents: d.taxCents,
     tax_recoverable: d.taxRecoverable, business_use_percent: d.businessUsePercent, currency: d.currency, payment_method: d.paymentMethod,
     notes: d.notes, created_by: who.practitioner.id,

@@ -113,7 +113,7 @@ export function OverviewPanel({
           <ul className="flex flex-col gap-2">
             {o.income.map((x, i) => (
               <li key={x.key}>
-                <button type="button" onClick={() => onDrill(x.key === "hone_statements" ? { kind: "income", ...period, source: "hone", treatmentsOnly: true } : x.key === "hone_fees" ? { kind: "income", ...period, source: "hone", modality: "fees" } : { kind: "income", ...period, source: "external" }, x.label, x.cents)} className={cx("flex w-full flex-col gap-1 rounded-md text-left hover:bg-surface-sunken", FOCUS_RING)}>
+                <button type="button" onClick={() => onDrill(x.key === "hone_statements" ? { kind: "income", ...period, source: "hone", treatmentsOnly: true } : x.key === "hone_fees" ? { kind: "income", ...period, source: "hone", modality: "fees" } : { kind: "income", ...period, source: "external", categoryKey: x.key.slice("external_".length) }, x.label, x.cents)} className={cx("flex w-full flex-col gap-1 rounded-md text-left hover:bg-surface-sunken", FOCUS_RING)}>
                   <span className="flex justify-between text-sm"><span>{x.label}</span><b className="tabular-nums">{m(x.cents)}</b></span>
                   <Progress shareBp={c.netRevenueCents > 0 ? (x.cents * 10_000) / c.netRevenueCents : 0} color={[COLOR.green, COLOR.blue, COLOR.purple][i % 3]!} label={`${x.label} share of money in`} />
                 </button>

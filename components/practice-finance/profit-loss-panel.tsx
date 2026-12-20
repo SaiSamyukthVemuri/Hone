@@ -23,9 +23,9 @@ export function ProfitLossPanel({ result, lastYear, taxLabel, onDrill }: { resul
   const ext = new Map<string, string>();
   for (const c of [...pnl.columns, pnl.total]) for (const l of c.externalIncome) ext.set(l.key, l.label);
   const rows: Row[] = [
-    { label: "Collected for treatments", pick: (c) => money(c.grossCollectedCents, cur), drill: (c) => ({ q: { kind: "income", start: c.start, end: c.end, source: "hone" }, total: c.statementNetCents }) },
+    { label: "Collected for treatments", pick: (c) => money(c.grossCollectedCents, cur), drill: (c) => ({ q: { kind: "income", start: c.start, end: c.end, source: "hone", gross: true }, total: c.grossCollectedCents }) },
     { label: "Refunds", pick: (c) => money(-c.refundsCents, cur), indent: true },
-    ...[...ext.entries()].map(([key, label]) => ({ label: `${label}, recorded outside Hone`, pick: (c: PnlColumn) => money(c.externalIncome.find((l) => l.key === key)?.cents ?? 0, cur), drill: (c: PnlColumn) => ({ q: { kind: "income" as const, start: c.start, end: c.end, source: "external" as const }, total: c.externalIncomeCents }) })),
+    ...[...ext.entries()].map(([key, label]) => ({ label: `${label}, recorded outside Hone`, pick: (c: PnlColumn) => money(c.externalIncome.find((l) => l.key === key)?.cents ?? 0, cur), drill: (c: PnlColumn) => ({ q: { kind: "income" as const, start: c.start, end: c.end, source: "external" as const, categoryKey: key, gross: true }, total: c.externalIncome.find((l) => l.key === key)?.cents ?? 0 }) })),
     ...(!taxInclusive ? [{ label: `${taxLabel} collected`, pick: (c: PnlColumn) => money(-(c.taxCollectedCents ?? 0), cur), indent: true }] : []),
     { label: taxInclusive ? `Net revenue, ${taxLabel} included` : "Net revenue", pick: (c) => money(c.netRevenueCents, cur), strong: true },
     ...[...cats.entries()].map(([key, label]) => ({ label, indent: true, pick: (c: PnlColumn) => money(-(c.operating.find((l) => l.key === key)?.cents ?? 0), cur), drill: (c: PnlColumn) => ({ q: { kind: "spending" as const, start: c.start, end: c.end, categoryKey: key }, total: c.operating.find((l) => l.key === key)?.cents ?? 0 }) })),

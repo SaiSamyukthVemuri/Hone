@@ -92,6 +92,7 @@ async function readRecurring(supabase: SupabaseClient, studioId: string): Promis
   return (data ?? []).map((r: Record<string, unknown>) => ({
     id: r.id as string, studioId: r.studio_id as string, frequency: r.frequency as string, nextDate: (r.next_date as string | null) ?? null,
     anchorDay: (r.anchor_day as number | null) ?? null, endDate: (r.end_date as string | null) ?? null,
+    firstReceiptId: (r.first_receipt_id as string | null) ?? null,
     occurrences: r.occurrences as number, paused: r.paused as boolean,
     template: {
       vendor: (r.vendor as string | null) ?? null, categoryKey: r.category_key as string, totalCents: int(r.total_cents as number),

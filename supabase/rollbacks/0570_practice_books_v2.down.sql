@@ -10,6 +10,7 @@ begin
        exists (select 1 from public.practice_external_income) or exists (select 1 from public.practice_import_batches)
     or exists (select 1 from public.practice_expense_categories) or exists (select 1 from public.practice_budgets)
     or exists (select 1 from public.practice_finance_audit)
+    or exists (select 1 from public.practice_recurring_expenses where first_receipt_id is not null)
     or exists (select 1 from public.practice_finance_settings)
     or exists (select 1 from public.practice_expense_receipts where discarded_at is not null)
     or exists (select 1 from public.practice_expenses where lines is not null or description is not null or receipt_reference is not null or original_currency is not null)) then
@@ -18,6 +19,9 @@ begin
 end;
 $$;
 do $$ begin if to_regclass('storage.objects') is not null then execute 'drop policy if exists practice_receipts_owner_delete on storage.objects'; end if; end; $$;
+drop trigger if exists practice_check_first_receipt on public.practice_recurring_expenses;
+drop function if exists books_internal.check_first_receipt();
+alter table public.practice_recurring_expenses drop column first_receipt_id;
 drop trigger if exists practice_check_receipt_discard on public.practice_expense_receipts;
 drop trigger if exists practice_check_expense_links on public.practice_expenses;
 drop trigger if exists practice_reverse_import on public.practice_import_batches;

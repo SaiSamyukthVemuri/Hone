@@ -3,7 +3,7 @@
   "migrations": {
     "count": 324,
     "last": "0570_practice_books_v2.sql",
-    "sha256": "b07340db395968b0d992fe2440810c7ab749162e3e6b228c0e186b175b09f270"
+    "sha256": "12ebe293519264a47eb7d96ec9bb4075aac0044333c6d7805b9a419c8e2262bf"
   },
   "public": {
     "tables": [

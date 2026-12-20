@@ -17,6 +17,13 @@ const template: RecurringExpense = {
 };
 
 describe("recurring expenses (Freshbos schedule)", () => {
+  it("keeps the original receipt only on the first occurrence, including catch-up", () => {
+    const t = { ...template, firstReceiptId: "receipt-1" };
+    const plan = planRecurring(t, "2026-04-15");
+    expect(plan.due.map(d => d.draft.receiptId)).toEqual(["receipt-1", null, null]);
+    expect(planRecurring({ ...t, nextDate: plan.nextDate, occurrences: plan.occurrences }, "2026-05-01").due[0]?.draft.receiptId).toBeNull();
+  });
+
   it("back-fills missed months, keeps the anchor day and clamps short months", () => {
     const p = planRecurring(template, "2026-04-15");
     expect(p.due.map((d) => d.draft.incurredOn)).toEqual(["2026-01-31", "2026-02-28", "2026-03-31"]);

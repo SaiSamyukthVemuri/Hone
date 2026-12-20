@@ -109,7 +109,7 @@ export function buildProfitAndLoss(input: PnlInput): ProfitAndLossResult {
   for (const seg of monthSegments(input.period)) {
     const r = revenueForPeriod(input.revenue, { start: seg.start, end: seg.end });
     if (!r.ok) return r;
-    columns.push(column(seg.month, seg, seg.wholeMonth, r.totals, scoped, cur));
+    columns.push(column(seg.month, seg, seg.wholeMonth, whole.totals.taxCollectedCents === null ? { ...r.totals, taxCollectedCents: null } : r.totals, scoped, cur));
   }
   return { ok: true, currency: cur, period: input.period, columns, total: column("total", input.period, false, whole.totals, scoped, cur), revenue: whole.totals };
 }

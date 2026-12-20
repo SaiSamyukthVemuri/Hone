@@ -17,6 +17,7 @@ export type RecurringExpense = {
   readonly nextDate: string | null;
   readonly anchorDay: number | null;
   readonly endDate: string | null;
+  readonly firstReceiptId?: string | null;
   readonly occurrences: number;
   readonly paused: boolean;
   readonly template: Omit<ExpenseDraft, "incurredOn" | "receiptId" | "receiptSha256" | "recurringTemplateId">;
@@ -54,10 +55,10 @@ export function planRecurring(t: RecurringExpense, todayLocal: string, maxCatchU
   };
   const { dates, next, finished } = datesDue(schedule, todayLocal, maxCatchUp);
   return {
-    due: dates.map((date) => ({
+    due: dates.map((date, index) => ({
       templateId: t.id,
       claimKey: `${t.id}:${date}`,
-      draft: { ...t.template, incurredOn: date, receiptId: null, receiptSha256: null, recurringTemplateId: t.id },
+      draft: { ...t.template, incurredOn: date, receiptId: t.occurrences === 0 && index === 0 ? t.firstReceiptId ?? null : null, receiptSha256: null, recurringTemplateId: t.id },
     })),
     nextDate: next,
     occurrences: t.occurrences + dates.length,
