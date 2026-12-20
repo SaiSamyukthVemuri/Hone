@@ -131,3 +131,32 @@ export function CheckoutFeeFields({draft, onChange, currency, showReceived, disa
     </fieldset>
   );
 }
+
+export function WaiverFeeFields({ referenceCents, reason, onReasonChange, currency, disabled = false }: {
+  referenceCents: number;
+  reason: string;
+  onReasonChange: (reason: string) => void;
+  currency: PaymentCurrency | null;
+  disabled?: boolean;
+}) {
+  return (
+    <fieldset disabled={disabled} className="mt-3 grid gap-3">
+      <div className="flex items-center justify-between text-sm">
+        <span className="text-neutral-600 dark:text-neutral-400">Original fee</span>
+        <span className="font-medium tabular-nums">{formatMoney(referenceCents, currency)}</span>
+      </div>
+      <label className="text-sm font-medium">
+        Reason for waiver
+        <input aria-label="Reason for waiver" data-testid="checkout-fee-reason"
+          className="mt-1 block min-h-[44px] w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
+          maxLength={SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH} required
+          value={reason} onChange={e => onReasonChange(e.target.value)} />
+      </label>
+      <div className="flex items-center justify-between border-t border-neutral-200 pt-3 dark:border-neutral-800">
+        <span className="text-sm font-medium">Amount due</span>
+        <strong className="text-lg tabular-nums">{formatMoney(0, currency)}</strong>
+      </div>
+      <p className="text-xs text-neutral-600 dark:text-neutral-400">No payment will be taken.</p>
+    </fieldset>
+  );
+}
