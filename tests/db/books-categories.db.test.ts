@@ -74,3 +74,28 @@ it("undo voids both books atomically and discarded receipts cannot be attached",
   await discard(attached);
   await expect(discard(replacement)).rejects.toMatchObject({ code: "23514" });
 });
+
+it("commits one complete budget and its target per owner save and rolls back a failed replacement", async () => {
+  const a = await seedStudio("budget-owner");
+  const b = await seedStudio("budget-other");
+  const staff = await seedMember(a, "staff");
+  const save = (user: string, keys: string[], cents: number) => asUser(user, q =>
+    q("select public.replace_practice_budget($1,$2::jsonb)", [a.studioId, JSON.stringify({
+      currency: "CAD", monthly: keys.map(categoryKey => ({ categoryKey, cents })), revenueTargetMonthlyCents: cents * 10,
+    })]));
+  const read = async () => (await adminQuery(`
+    select b.category_key as category, b.monthly_cents::int as cents,
+      s.revenue_target_monthly_cents::int as target,
+      (select count(*)::int from public.practice_finance_audit where studio_id=$1 and entity='budget') as saves
+    from public.practice_budgets b join public.practice_finance_settings s using(studio_id)
+    where b.studio_id=$1`, [a.studioId])).rows;
+  await expect(save(b.userId, ["rent"], 300)).rejects.toMatchObject({ code: "42501" });
+  await expect(save(staff.userId, ["rent"], 300)).rejects.toMatchObject({ code: "42501" });
+  await Promise.all([save(a.userId, ["rent"], 100), save(a.userId, ["utilities"], 200)]);
+  const committed = await read();
+  expect(committed).toHaveLength(1);
+  expect([{ category: "rent", cents: 100, target: 1000, saves: 2 },
+    { category: "utilities", cents: 200, target: 2000, saves: 2 }]).toContainEqual(committed[0]);
+  await expect(save(a.userId, ["rent", "rent"], 999)).rejects.toMatchObject({ code: "23505" });
+  expect(await read()).toEqual(committed);
+});

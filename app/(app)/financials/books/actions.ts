@@ -180,15 +180,15 @@ export async function saveBudgetsAction(plan: BudgetPlan): Promise<Done> {
   const supabase = await createClient();
   const set = await readCategories(supabase, who.studio.id);
   if (!set || !plan.monthly.every((b) => set.some((c) => c.key === b.categoryKey && c.kind === "operating"))) return { ok: false, message: "A budget names a category that doesn't exist." };
-  const del = await supabase.from("practice_budgets").delete().eq("studio_id", who.studio.id);
-  if (del.error) return { ok: false, message: "Budgets couldn't be saved. Try again." };
-  if (plan.monthly.length) {
-    const ins = await supabase.from("practice_budgets").insert(plan.monthly.map((b) => ({ studio_id: who.studio.id, category_key: b.categoryKey, monthly_cents: b.cents })));
-    if (ins.error) return { ok: false, message: "Budgets couldn't be saved. Try again." };
-  }
-  const st = await supabase.from("practice_finance_settings").upsert({ studio_id: who.studio.id, revenue_target_monthly_cents: plan.revenueTargetMonthlyCents, budget_currency: who.currency }, { onConflict: "studio_id" });
-  if (st.error) return { ok: false, message: "The revenue target couldn't be saved. Try again." };
-  await audit(supabase, who, "budget", null, "save", { monthly: plan.monthly, revenueTargetMonthlyCents: plan.revenueTargetMonthlyCents });
+  const { error } = await supabase.rpc("replace_practice_budget", {
+    p_studio_id: who.studio.id,
+    p_plan: {
+      currency: who.currency,
+      monthly: plan.monthly.map(({ categoryKey, cents }) => ({ categoryKey, cents })),
+      revenueTargetMonthlyCents: plan.revenueTargetMonthlyCents,
+    },
+  });
+  if (error) return { ok: false, message: "Budgets couldn't be saved. Check the plan and try again." };
   revalidatePath("/financials/books");
   return { ok: true };
 }

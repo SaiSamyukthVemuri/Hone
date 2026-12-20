@@ -27,6 +27,7 @@ drop trigger if exists practice_check_expense_links on public.practice_expenses;
 drop trigger if exists practice_reverse_import on public.practice_import_batches;
 drop function if exists books_internal.reverse_import(), books_internal.check_expense_links(), books_internal.check_receipt_discard();
 drop policy if exists practice_expense_receipts_owner_update on public.practice_expense_receipts;
+drop function if exists public.replace_practice_budget(uuid,jsonb);
 drop table if exists public.practice_finance_audit, public.practice_finance_settings, public.practice_budgets, public.practice_external_income cascade;
 drop trigger if exists practice_expense_currency_guard_trg on public.practice_expenses;
 drop trigger if exists practice_expenses_batch_open_trg on public.practice_expenses;

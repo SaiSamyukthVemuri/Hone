@@ -335,6 +335,55 @@ revoke execute on function public.practice_external_income_guard(), public.pract
   public.practice_finance_audit_append_only(), public.practice_expense_currency_guard(), public.practice_import_batch_open()
   from public, anon, authenticated;
 
+-- Constraint: the per-studio settings upsert locks even the first concurrent save until the plan and audit commit.
+create function public.replace_practice_budget(p_studio_id uuid, p_plan jsonb)
+returns void language plpgsql security invoker set search_path = pg_catalog, pg_temp
+as $$
+declare
+  actor uuid;
+  currency_code text;
+  target bigint;
+  item jsonb;
+  category text;
+begin
+  if public.is_studio_owner(p_studio_id) is not true then
+    raise exception 'not available' using errcode = '42501';
+  end if;
+  select p.id into strict actor from public.practitioners p
+    where p.studio_id = p_studio_id and p.user_id = auth.uid() and p.active and p.role = 'owner';
+  select upper(s.payment_currency) into strict currency_code from public.studios s where s.id = p_studio_id;
+  if currency_code is null or currency_code not in ('CAD','USD') or currency_code is distinct from (p_plan->>'currency')
+     or jsonb_typeof(p_plan->'monthly') is distinct from 'array'
+     or jsonb_array_length(p_plan->'monthly') > 300
+     or not (p_plan ? 'revenueTargetMonthlyCents') then
+    raise exception 'invalid budget' using errcode = '22023';
+  end if;
+  target := (p_plan->>'revenueTargetMonthlyCents')::bigint;
+  if target is not null and target not between 1 and 9999999999 then
+    raise exception 'invalid target' using errcode = '22023';
+  end if;
+  insert into public.practice_finance_settings(studio_id,revenue_target_monthly_cents,budget_currency)
+    values(p_studio_id,target,currency_code)
+    on conflict(studio_id) do update set revenue_target_monthly_cents=excluded.revenue_target_monthly_cents,
+      budget_currency=excluded.budget_currency;
+  delete from public.practice_budgets where studio_id=p_studio_id;
+  for item in select value from jsonb_array_elements(p_plan->'monthly') loop
+    category := item->>'categoryKey';
+    if category not in ('insurance','networking','rent','refreshments','dues','decor','uniforms','supplies','platform_fees','marketing','travel','admin','software','probes','disposables','ppe','sterilization','machine_maintenance','utilities','licensing','education','processing_fees','professional_services','other')
+       and not exists(select 1 from public.practice_expense_categories c
+         where c.studio_id=p_studio_id and c.key=category and c.kind='operating') then
+      raise exception 'invalid budget category' using errcode = '22023';
+    end if;
+    insert into public.practice_budgets(studio_id,category_key,monthly_cents)
+      values(p_studio_id,category,(item->>'cents')::bigint);
+  end loop;
+  insert into public.practice_finance_audit(studio_id,actor_id,entity,action,detail)
+    values(p_studio_id,actor,'budget','save',jsonb_build_object('monthly',p_plan->'monthly','revenueTargetMonthlyCents',target));
+end;
+$$;
+revoke all on function public.replace_practice_budget(uuid,jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.replace_practice_budget(uuid,jsonb) to authenticated;
+
 do $$
 begin
   if to_regclass('storage.objects') is not null then
