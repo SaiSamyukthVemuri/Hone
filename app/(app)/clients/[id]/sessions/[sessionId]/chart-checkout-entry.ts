@@ -32,7 +32,8 @@ export function chartPaymentBadge(state: AppointmentPaymentState | null): string
   if (state === "processing") return "Processing";
   if (state === "settled_cash_part" || state === "settled_e_transfer_part" || state === "settled_other_part") return "Part paid";
   if (state === "paid" || state === "settled_cash" || state === "settled_e_transfer" || state === "settled_other") return "Paid";
-  if (state === "refunded" || state === "refunded_full") return "Refunded";
+  if (state === "refunded") return "Partly refunded";
+  if (state === "refunded_full") return "Refunded";
   if (state === "refund_action") return REFUND_ACTION_HEADING;
   if (state === "refund_needs_review" || state === "refund_review") return REFUND_REVIEW_HEADING;
   if (state === "refund_pending") return REFUND_PENDING_LABEL;
