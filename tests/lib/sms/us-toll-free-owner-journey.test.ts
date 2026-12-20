@@ -291,6 +291,34 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     else expect(out).toMatchObject({ ok: false, result: "failed" });
   });
 
+  it("parks only a saved Canadian toll-free sender for verification with no purchase or test", async () => {
+    const phoneNumber = "+18445550199";
+    const messagingServiceSid = `MG${"b".repeat(32)}`;
+    const claim = await store.claim({ studioId: STUDIO, actorUserId: OWNER, country: "CA", areaCode: null, phoneNumber });
+    if (!claim.senderId || !claim.claimKey || claim.leaseGeneration === null) throw new Error("Missing claim");
+    const phoneNumberSid = `PN${"d".repeat(32)}`;
+    await store.finalize({ studioId: STUDIO, claimKey: claim.claimKey, leaseGeneration: claim.leaseGeneration,
+      phoneNumber, phoneNumberSid, messagingServiceSid, testOk: false });
+    store.now += store.leaseMs + 1;
+    const urls = pickerWebhookUrlsFor();
+    provider.script = { preOwnedNumbers: { [phoneNumber]: phoneNumberSid },
+      accountServices: [{ sid: messagingServiceSid, numbers: [phoneNumber], inboundUrl: urls.inbound, statusUrl: urls.status }] };
+    const savedRetry = { senderId: claim.senderId, phoneNumber, messagingServiceSid };
+    const context = { ...ctx(), confirmedCountry: "CA" as const };
+    const input = { country: "CA", phoneNumber, messagingServiceSid, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT };
+    expect(await pickerConnect(context, input)).toMatchObject({ ok: false, reason: "invalid_input" });
+    for (const mismatch of [{ phoneNumber: "+18445550198" }, { messagingServiceSid: `MG${"c".repeat(32)}` }]) {
+      expect(await pickerConnect({ ...context, savedRetry }, { ...input, ...mismatch })).toMatchObject({ ok: false, reason: "invalid_input" });
+    }
+    expect(await pickerConnect({ ...context, savedRetry }, input)).toMatchObject({
+      ok: true, result: "awaiting_verification", senderId: claim.senderId,
+    });
+    expect(store.live(STUDIO)?.status).toBe("awaiting_verification");
+    expect(provider.calls.purchase).toBe(0);
+    expect(provider.calls.testSend).toBe(0);
+    expect(consents.records[0]).toMatchObject({ version: PICKER_CONSENT_VERSION_TOLL_FREE, action: "connect" });
+  });
+
   it("connects only the saved US local sender, with fresh verification and no purchase", async () => {
     const phoneNumber = "+12125550100";
     const messagingServiceSid = `MG${"b".repeat(32)}`;
