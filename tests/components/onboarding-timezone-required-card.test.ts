@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -82,4 +83,26 @@ describe("the required timezone card on the owner's dashboard", () => {
     expect(COMPOSED_DASHBOARD).toMatch(/const onboardingV2On\s*=\s*isOwner\s*&&/);
     expect(COMPOSED_DASHBOARD).toMatch(/\{onboarding\s*&&[\s\S]{0,200}<OnboardingSurface/);
   });
+});
+
+it("opens the timezone picker even if Welcome was dismissed before acknowledgement", async () => {
+  const { act } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const model = buildOnboardingModel(SIGNALS, { ...BASE, currentStep: "welcome", completedSteps: [] });
+  expect(model.currentStep).toBe("welcome");
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    await act(async () => root.render(createElement(OnboardingSurface, { model, initialOpen: false })));
+    const confirm = container.querySelector<HTMLButtonElement>("[data-onboarding-timezone-required] button");
+    expect(confirm).not.toBeNull();
+    await act(async () => confirm?.click());
+    expect(document.querySelector('[name="timezone"]')).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
 });

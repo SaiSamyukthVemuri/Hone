@@ -109,6 +109,7 @@ export function OnboardingSurface({
       )}
       <OnboardingWizard
         key={wizardKey}
+        initialStep={wizardKey > 0 && model.timezoneUnconfirmed ? "timezone" : undefined}
         model={model}
         studioName={studioName}
         ownerName={ownerName}

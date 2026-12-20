@@ -98,6 +98,7 @@ function StatusChip({ status }: { status: OnboardingStepState["status"] }) {
 }
 
 export function OnboardingWizard({
+  initialStep,
   model,
   open,
   onDismiss,
@@ -106,6 +107,7 @@ export function OnboardingWizard({
   studioName = "",
 }: {
   model: OnboardingModel;
+  initialStep?: OnboardingStepKey;
   open: boolean;
   ownerName?: string;
   studioName?: string;
@@ -113,7 +115,7 @@ export function OnboardingWizard({
   onComplete: (destination?: "dashboard" | "calendar") => void;
 }) {
   const [activeStep, setActiveStep] = useState<OnboardingStepKey>(
-    model.currentStep,
+    initialStep ?? model.currentStep,
   );
   const [pending, startTransition] = useTransition();
   const [detailsStudio, setDetailsStudio] = useState(studioName);
