@@ -1,0 +1,8 @@
+{
+  "pr": 2412,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0571_all_booking_cards.sql"],
+  "release_receipt": "01-ops/2412-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Apply 0571 before deployment because booking reads booking_all_card_mode and calls all_booking_card_ready. Preserve the 0472 and 0572 corrections from #2280. Enrollment remains inactive until a separate reviewed cutover."
+}
