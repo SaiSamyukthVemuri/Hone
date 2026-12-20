@@ -61,6 +61,16 @@ it("undo voids both books atomically and discarded receipts cannot be attached",
   await expect(expense(null, receipt)).rejects.toMatchObject({ code: "23514" });
   const attached = randomUUID();
   await register(attached);
-  await expense(null, attached);
+  const recurring = randomUUID();
+  await run("insert into public.practice_recurring_expenses(id, studio_id, created_by, frequency, category_key, total_cents, currency, payment_method, first_receipt_id) values ($1,$2,$3,'m','rent',100,'CAD','cash',$4)", [recurring, studioId, practitionerId, attached]);
   await expect(discard(attached)).rejects.toMatchObject({ code: "23514" });
+  await run("insert into public.practice_expenses(studio_id,created_by,client_request_id,incurred_on,category_key,total_cents,currency,payment_method,recurring_template_id,recurring_date,receipt_id) values ($1,$2,gen_random_uuid(),current_date,'rent',100,'CAD','cash',$3,current_date,$4)", [studioId, practitionerId, recurring, attached]);
+  const advanced = await run("update public.practice_recurring_expenses set occurrences=1 where id=$1 returning first_receipt_id", [recurring]);
+  expect(advanced.rows).toEqual([{ first_receipt_id: null }]);
+  await expect(discard(attached)).rejects.toMatchObject({ code: "23514" });
+  const replacement = randomUUID();
+  await register(replacement);
+  await run("update public.practice_expenses set receipt_id=$1 where recurring_template_id=$2", [replacement, recurring]);
+  await discard(attached);
+  await expect(discard(replacement)).rejects.toMatchObject({ code: "23514" });
 });

@@ -278,12 +278,14 @@ export async function readActivity(supabase: SupabaseClient, studioId: string, t
 }
 
 export async function readInbox(supabase: SupabaseClient, studioId: string): Promise<InboxReceipt[] | null> {
-  const [receipts, used] = await Promise.all([
+  const [receipts, used, reserved] = await Promise.all([
     bookRows((from, to) => supabase.from("practice_expense_receipts").select("id, uploaded_at, media_type, byte_size, discarded_at").eq("studio_id", studioId).is("discarded_at", null).order("uploaded_at", { ascending: false }).order("id").range(from, to)),
     bookRows((from, to) => supabase.from("practice_expenses").select("id, receipt_id").eq("studio_id", studioId).not("receipt_id", "is", null).order("id").range(from, to)),
+    bookRows((from, to) => supabase.from("practice_recurring_expenses").select("id, first_receipt_id").eq("studio_id", studioId).not("first_receipt_id", "is", null).order("id").range(from, to)),
   ]);
-  if (receipts.error || used.error) return null;
+  if (receipts.error || used.error || reserved.error) return null;
   const attached = new Set((used.data ?? []).map((r: { receipt_id: string | null }) => r.receipt_id));
+  for (const row of reserved.data ?? []) attached.add(row.first_receipt_id);
   return (receipts.data ?? []).filter((r: { id: string }) => !attached.has(r.id)).map((r: Record<string, unknown>) => ({ id: r.id as string, uploadedAt: r.uploaded_at as string, contentType: r.media_type as string, byteSize: r.byte_size as number }));
 }
 

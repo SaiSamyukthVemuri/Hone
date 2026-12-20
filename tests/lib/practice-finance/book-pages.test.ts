@@ -13,7 +13,8 @@ function synthetic(failAfterFirst = false) {
       const offset = Number(url.searchParams.get("offset"));
       calls.push(offset);
       if (failAfterFirst && offset) return Response.json({ message: "page unavailable" }, { status: 400 });
-      if (url.pathname.endsWith("/practice_expense_receipts")) return Response.json([{ id: "attached" }]);
+      if (url.pathname.endsWith("/practice_expense_receipts")) return Response.json([{ id: "attached" }, { id: "reserved" }]);
+      if (url.pathname.endsWith("/practice_recurring_expenses")) return Response.json([{ first_receipt_id: "reserved" }]);
       const size = Math.min(1003 - offset, Number(url.searchParams.get("limit")));
       return Response.json(Array.from({ length: size }, (_, i) => ({
         id: String(i + offset), amount_cents: 50, tax_cents: 0, currency: "CAD",

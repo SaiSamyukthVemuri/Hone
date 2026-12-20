@@ -400,6 +400,13 @@ begin
   if tg_op = 'UPDATE' and old.first_receipt_id is distinct from new.first_receipt_id then
     raise exception 'Initial receipt cannot be changed' using errcode = '23514';
   end if;
+  if tg_op = 'UPDATE' and new.occurrences < old.occurrences then
+    raise exception 'Occurrence count cannot decrease' using errcode = '23514';
+  end if;
+  if new.occurrences > 0 then
+    new.first_receipt_id := null;
+    return new;
+  end if;
   if new.first_receipt_id is not null and not exists (
     select 1 from public.practice_expense_receipts r
     where r.studio_id = new.studio_id and r.id = new.first_receipt_id and r.discarded_at is null for share
@@ -407,7 +414,7 @@ begin
   return new;
 end;
 $$;
-create trigger practice_check_first_receipt before insert or update of first_receipt_id on public.practice_recurring_expenses
+create trigger practice_check_first_receipt before insert or update of first_receipt_id, occurrences on public.practice_recurring_expenses
   for each row execute function books_internal.check_first_receipt();
 revoke all on function books_internal.check_first_receipt() from public, anon, authenticated;
 
