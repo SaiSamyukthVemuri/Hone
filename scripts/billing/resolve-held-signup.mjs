@@ -88,6 +88,13 @@ export async function resolveHeldSignup(opts, deps) {
   if (!own) return { outcome: "subscription_mismatch", reconcile: null, exitCode: 2 };
   let outcome = "reconcile_only";
   if (!opts.reconcileOnly) {
+    // Constraint: Search results can lag cancellation. Recheck the exact ID before granting access.
+    const current = opts.subscription ? own : await deps.retrieveSubscription(own.id);
+    if (!belongs(current, opts.attempt, own.id, deps.live === true) ||
+        current.customer !== own.customer || current.metadata.hone_user_id !== own.metadata.hone_user_id)
+      return { outcome: "subscription_mismatch", reconcile: null, exitCode: 2 };
+    if (current.status === "canceled")
+      return { outcome: "subscription_canceled", reconcile: null, exitCode: 2 };
     outcome = await deps.resolve({ p_attempt: opts.attempt, p_action: opts.action, p_studio: opts.studio, p_actor: opts.actor });
     if (!RESOLVED.has(outcome)) return { outcome, reconcile: null, exitCode: outcome === "released" ? 0 : 1 };
   }
