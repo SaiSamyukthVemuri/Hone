@@ -720,6 +720,7 @@ export function BlockSetupForm({
   const createAttemptOpen = !block && (pending || saveUnresolved);
   useReportDraft({ draft: createAttemptOpen, unresolved: false }, draftRegistry.api);
   const dirty =
+    Boolean(reuse?.reselected) ||
     JSON.stringify(draft) !== initialDraftJson.current ||
     draftRegistry.view.anyDraft;
   const [chosenModel, setChosenModel] = useState<string | null>(null);

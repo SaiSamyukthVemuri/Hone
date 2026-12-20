@@ -513,13 +513,14 @@ function NoteForm({
     setBodyInit(next);
     setBodyKey((k) => k + 1);
   }
-  const [occurredAt, setOccurredAt] = useState(start?.fields.occurred_at ?? todayISODate());
+  const [startDate] = useState(todayISODate);
+  const [occurredAt, setOccurredAt] = useState(start?.fields.occurred_at ?? startDate);
   const draft = useNoteDraft(draftKey, restored, draftActions ?? NO_DRAFT_ACTIONS, Boolean(draftActions), resetAfterDiscard);
   function resetAfterDiscard() {
     setRestoredAt(null);
     resetBody(mode === "revise" && revising ? revising.body : "");
     setAreasText(revising ? revising.areas.join(", ") : "");
-    setOccurredAt(todayISODate());
+    setOccurredAt(startDate);
   }
   const locked = busy || draft.opBusy;
   const revised = (mode === "revise" && Boolean(revising?.is_superseded)) || draft.state.targetRevised === true;
@@ -549,7 +550,7 @@ function NoteForm({
   const startBody = mode === "revise" && revising ? revising.body : "";
   const startAreas = revising ? revising.areas.join(", ") : "";
   useRegisterVisitSaver(`clinical-note-${draftKey.kind}-${draftKey.target}`, "Consultation and skin/hair notes", formRef, () => {
-    const typed = body !== startBody || areasText !== startAreas;
+    const typed = body !== startBody || areasText !== startAreas || occurredAt !== startDate;
     if (!typed && !locked) return Promise.resolve<SaveOutcome>({ status: "nothing" });
     return Promise.resolve<SaveOutcome>({ status: "held", message: "This note is not saved yet. Save it or cancel it first." });
   });

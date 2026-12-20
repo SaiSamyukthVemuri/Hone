@@ -446,6 +446,33 @@ describe("the one-choice preselect (both views, Sam 17 Dec)", () => {
       expect(blocks.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
       expect(saveCalls()).toBe(0);
     });
+    it("saves a reselected probe as a new entry even without another edit or a machine identity", async () => {
+      const blocks = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions");
+      const { buildProbeLotOptions } = await import("@/lib/record-keeping/probe-lot-inventory");
+      const { saved } = await import("./charting-v11-batch-e.fixture");
+      const create = vi.mocked(blocks.createTreatmentAreaWithEntryAction);
+      create.mockReset();
+      const probe = getProbeOptionsFor("Ballet", "Gold")[0];
+      const inventory = buildProbeLotOptions([{
+        id: "lot1", probeKey: probe.key, lotNumber: "SYN-1", itemDescription: "Synthetic",
+        manufacturerName: null, expiryDate: "2027-01-01", dateDiscarded: null,
+      }], "2026-12-19");
+      const original: import("@/lib/supabase/queries").SessionBlockWithEntries = {
+        ...saved, studio_id: "st1", mode: "blend", side: "left", structured_areas: [],
+        block_notes: null, started_at: null, ended_at: null, deleted_by: null, delete_reason: null,
+        probe_key: probe.key, probe_label: probe.label, probe_inventory_item_id: "lot1",
+        probe_lot_number: "SYN-1", probe_lot_confirmed: true, probe_brand: probe.brand,
+        probe_material: probe.material, probe_piece_type: null, probe_shank: null,
+        probe_size_value: null, probe_length: null, caution_for_next_session: false, caution_note: null,
+      };
+      create.mockResolvedValue({ ok: true, block: { ...original, id: "another-block" } });
+      await mountCreate("new", { devices: [] }, {
+        reselect: true, probeLotInventory: inventory, copyFrom: original,
+      });
+      expect(host!.querySelector('[data-testid="visit-summary-status"]')?.textContent).toBe("Not saved yet");
+      await click(saveBtn()!);
+      expect(create).toHaveBeenCalledTimes(1);
+    });
     it("F1: a one-choice PRESELECT with nothing else entered is NOT something to save: no create, 'Nothing entered', form left open", async () => {
       const blocks = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions");
       const create = blocks.createTreatmentAreaWithEntryAction as unknown as ReturnType<typeof vi.fn>;
