@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { closeSync, openSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const ROOT = path.resolve(__dirname, "../..");
 const scratch: string[] = [];
 afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 function copyRoot(): string {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "hone-schema-cli-")));
+  const dir = realpathSync(makeTmpDir("hone-schema-cli-"));
   scratch.push(dir);
   mkdirSync(path.join(dir, "scripts"));
   cpSync(path.join(ROOT, "scripts/schema-snapshot.mjs"), path.join(dir, "scripts/schema-snapshot.mjs"));
@@ -17,8 +17,19 @@ function copyRoot(): string {
   cpSync(path.join(ROOT, "supabase/schema-snapshot.json"), path.join(dir, "supabase/schema-snapshot.json"));
   return dir;
 }
-const cli = (dir: string, ...args: string[]) =>
-  spawnSync(process.execPath, [path.join(dir, "scripts/schema-snapshot.mjs"), ...args], { encoding: "utf8", timeout: 30_000 });
+function cli(dir: string, ...args: string[]) {
+  const stderr = path.join(dir, "snapshot.stderr");
+  const fd = openSync(stderr, "w", 0o600);
+  try {
+    const result = spawnSync(process.execPath, [path.join(dir, "scripts/schema-snapshot.mjs"), ...args], {
+      stdio: ["ignore", "ignore", fd], timeout: 30_000,
+    });
+    if (result.error) throw result.error;
+    return { status: result.status, stderr: readFileSync(stderr, "utf8") };
+  } finally {
+    closeSync(fd);
+  }
+}
 describe("schema snapshot: the command every migration PR runs", () => {
   it("check mode passes on the committed snapshot, fails actionably on a new migration, and --write repairs it", () => {
     const dir = copyRoot();

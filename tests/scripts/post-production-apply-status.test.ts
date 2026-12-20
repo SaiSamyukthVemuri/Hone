@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 // @ts-expect-error plain .mjs utility without type declarations
 import { main, missingVersions, parseArgs, payloadFor, pinnedPublicKey, refuseInCi, rowsFromQueryOutput, runnerIn, statusDescription, versionQuery, versionsFromReceipt } from "../../scripts/ops/post-production-apply-status.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const ROOT = path.resolve(__dirname, "../..");
 const SCRIPT = path.join(ROOT, "scripts/ops/post-production-apply-status.mjs");
 const SHA = "a".repeat(40);
@@ -81,10 +81,10 @@ describe("post-production-apply-status (operator side only)", () => {
   const TARGET = `https://github.com/o/r/commit/${SHA}#sig=${SIG}`;
   type Opts = { applied?: string; moved?: boolean; key?: string; readBack?: string };
   function checkout(linkedRef: string, opts: Opts = {}) {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "poster-root-")));
+    const root = realpathSync(makeTmpDir("poster-root-"));
     mkdirSync(path.join(root, "supabase/.temp"), { recursive: true });
     writeFileSync(path.join(root, "supabase/.temp/project-ref"), `${linkedRef}\n`);
-    const bin = mkdtempSync(path.join(tmpdir(), "poster-bin-"));
+    const bin = makeTmpDir("poster-bin-");
     const log = path.join(bin, "calls.log");
     const content = Buffer.from(receipt(["supabase/migrations/0454_a.sql"])).toString("base64");
     const workflow = Buffer.from(`      run: |\n          const PUBLIC_KEY = "${opts.key ?? PUB}";\n`).toString("base64");
