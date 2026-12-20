@@ -4,9 +4,10 @@
   "migrations": [
     "supabase/migrations/0518_sterile_item_used_up.sql",
     "supabase/migrations/0547_chart_write_preconditions.sql",
-    "supabase/migrations/0558_chart_completion_state.sql"
+    "supabase/migrations/0558_chart_completion_state.sql",
+    "supabase/migrations/0573_laser_chart_completion.sql"
   ],
   "release_receipt": "01-ops/2400-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The integrated lot picker reads used_up_on, chart edits depend on the guarded write functions and the session page reads chart completion state. Apply and verify 0518, 0547 and 0558 in that order before deploying."
+  "deploy_before_apply_reason": "The integrated lot picker reads used_up_on, chart edits depend on the guarded write functions and the session page reads chart completion state. Apply and verify 0518, 0547, 0558 and 0573 in that order before deploying so laser chart completion checks active laser entries."
 }

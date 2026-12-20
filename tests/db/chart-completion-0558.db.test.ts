@@ -72,6 +72,19 @@ describe("0558: completing and reopening a chart", () => {
     expect(await events()).toEqual([{ kind: "completed", actor_practitioner_id: s.practitionerId, reason: null }]);
   });
 
+  it("requires a live entry on this laser session, without requiring an electrolysis block", async () => {
+    const laser = randomUUID();
+    await adminQuery("insert into public.sessions(id,studio_id,client_id,practitioner_id,modality) values ($1,$2,$3,$4,'laser')",
+      [laser, s.studioId, s.clientId, s.practitionerId]);
+    await adminQuery("insert into public.laser_entries(session_id,zone,deleted_at) values ($1,'arm',now())", [laser]);
+    await expect(complete(s.userId, laser)).rejects.toMatchObject({ code: "23514" });
+    expect(await events(laser)).toEqual([]);
+    await adminQuery("insert into public.laser_entries(session_id,zone) values ($1,'leg')", [laser]);
+    await complete(s.userId, laser);
+    await complete(s.userId, laser);
+    expect(await events(laser)).toEqual([{ kind: "completed", actor_practitioner_id: s.practitionerId, reason: null }]);
+  });
+
   it("refuses to complete an empty chart and writes nothing", async () => {
     await adminQuery(`update public.session_blocks set deleted_at = now() where id = $1`, [blockId]);
     await expect(complete(s.userId)).rejects.toMatchObject({ code: "23514" });
