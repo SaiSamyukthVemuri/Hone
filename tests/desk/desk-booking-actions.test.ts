@@ -27,7 +27,7 @@ describe("receptionist booking", () => {
     expect((await bookDeskOpeningAction({ ...request, studioId: id(8) })).ok).toBe(false);
     expect(card).not.toHaveBeenCalled();
     expect((await bookDeskOpeningAction(request)).ok).toBe(false);
-    expect(card).toHaveBeenCalledExactlyOnceWith({ studioId, receptionistId: id(6) }, clientId);
+    expect(card).toHaveBeenCalledExactlyOnceWith({ studioId, receptionistId: id(6) }, request);
     expect(rpc).not.toHaveBeenCalled();
   });
 
@@ -74,6 +74,13 @@ describe("receptionist booking", () => {
       p_studio_id: studioId, p_service_id: serviceId, p_practitioner_ids: [practitionerId], p_from_date: dates.fromDate, p_to_date: dates.toDate, p_earliest: "00:00", p_latest_end: null,
     });
     expect(refresh).not.toHaveBeenCalled();
+  });
+  it("sends a single scoped proof on the guarded RPC without exposing it in the result", async () => {
+    card.mockResolvedValueOnce(id(7));
+    const setHeader = vi.fn();
+    rpc.mockReturnValueOnce({ setHeader, data: [{ result: "created", appointment_id: id(9) }] });
+    expect(await bookDeskOpeningAction(request)).toEqual({ ok: true });
+    expect(setHeader).toHaveBeenCalledExactlyOnceWith("x-hone-card-proof", id(7));
   });
   it("submits the displayed service, practitioner, start and end to the single guarded write", async () => {
     rpc.mockResolvedValue({ data: [{ result: "created", appointment_id: id(9) }], error: null });

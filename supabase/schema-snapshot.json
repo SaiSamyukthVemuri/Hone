@@ -3,7 +3,7 @@
   "migrations": {
     "count": 331,
     "last": "0571_all_booking_cards.sql",
-    "sha256": "1ff03c40f2a99f3773d54a384c8a70c285a9af2557f831693759e112bc3ee73f"
+    "sha256": "1c56aedb507215cf24307f521b7a71561e9b2ec9dcb36bc8f8ae3fe8b42e0795"
   },
   "public": {
     "tables": [
@@ -447,6 +447,7 @@
       "invalidate_waitlist_invitation_proof",
       "is_studio_member",
       "is_studio_owner",
+      "issue_desk_card_proof",
       "issue_new_client_waitlist_invitation",
       "issue_scoped_new_client_waitlist_invitation",
       "issue_waitlist_preference_grant",

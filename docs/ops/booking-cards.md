@@ -12,3 +12,5 @@
 ## Recovery
 
 Before activation, deploy the previous compatible application if separately approved. The guarded database rollback refuses once a studio is enrolled. After activation do not revert to a build that cannot collect cards or remove the guard. Keep existing appointments intact, stop further rollout and prepare a reviewed forward correction. Never retry an uncertain booking or charge without reconciling its durable state.
+
+A reschedule preserves the existing visit through the reciprocal cancellation and successor links. A fresh booking or rebooking has no such predecessor and needs a current authorized card. The desk checks Stripe on the server and passes an opaque one-use proof to its authenticated booking RPC. The insert guard consumes it only for the same actor, card, service, practitioner and time. The proof expires after 45 seconds. Never log the request header. A database restart may invalidate pending proofs. Reconcile any uncertain booking before retrying.

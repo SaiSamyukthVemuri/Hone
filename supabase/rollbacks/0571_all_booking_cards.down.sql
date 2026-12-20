@@ -12,6 +12,9 @@ end
 $$;
 drop trigger appointments_require_new_booking_card on public.appointments;
 drop function public.require_new_booking_card();
+drop function public.issue_desk_card_proof(uuid,uuid,uuid,uuid,text,text,text,boolean,uuid,uuid,timestamptz,timestamptz);
+drop table booking_card_internal.desk_proofs;
+drop schema booking_card_internal;
 drop function public.all_booking_card_ready(uuid,uuid);
 drop function public.booking_card_recheck_studio();
 drop function public.booking_card_enforce_scope();

@@ -122,15 +122,18 @@ export async function bookDeskOpeningAction(input: {
     return { ok: false, error: "Choose a client, service and practitioner." };
   }
   if (!instant(input.start) || !instant(input.end) || Date.parse(input.start) <= Date.now() || Date.parse(input.end) <= Date.parse(input.start)) return staleOpening;
-  if (!await verifyDeskBookingCard(identity, input.clientId)) {
+  const verification = await verifyDeskBookingCard(identity, input);
+  if (!verification) {
     return { ok: false, error: "Could not verify an authorized card. Ask the client to check their card in the portal before booking." };
   }
   const db = await createClient();
   try {
-    const booked = await db.rpc("receptionist_book_opening", {
+    const command = db.rpc("receptionist_book_opening", {
       p_studio_id: studioId, p_client_id: input.clientId, p_service_id: input.serviceId, p_practitioner_id: input.practitionerId,
       p_start: input.start, p_expected_end: input.end,
     });
+    if (typeof verification === "string") command.setHeader("x-hone-card-proof", verification);
+    const booked = await command;
     if (booked.error?.code === "HB071") {
       return { ok: false, error: "Ask the client to authorize a card in their portal before booking. No appointment was created." };
     }
