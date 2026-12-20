@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 334,
+    "count": 335,
     "last": "0499_atomic_tax_availability.sql",
-    "sha256": "ee1fc0427573a32943e1df29ed7c4ff467afedfe3158a74f213b93198c554f13"
+    "sha256": "4a441fc92533aec071e622c0af3382fe3c74a5c7dd3348f45d75546cedd1781a"
   },
   "public": {
     "tables": [
@@ -267,6 +267,7 @@
       "claim_email_send",
       "claim_hone_another_studio",
       "claim_hone_checkout_generation",
+      "claim_hone_owner_subscription_notice",
       "claim_hone_paid_signup_alert",
       "claim_hone_restart",
       "claim_hone_signup",
