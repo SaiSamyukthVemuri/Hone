@@ -335,6 +335,24 @@ revoke execute on function public.practice_external_income_guard(), public.pract
   public.practice_finance_audit_append_only(), public.practice_expense_currency_guard(), public.practice_import_batch_open()
   from public, anon, authenticated;
 
+-- Security: validate the owner and currency without giving the caller access to the private jurisdiction table.
+create function books_internal.enforce_budget_currency() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if public.is_studio_owner(new.studio_id) is not true or not exists (
+    select 1 from public.studio_payment_jurisdictions j
+    where j.studio_id = new.studio_id and upper(j.payment_currency) = new.budget_currency
+  ) then
+    raise exception 'budget currency unavailable' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function books_internal.enforce_budget_currency() from public, anon, authenticated, service_role;
+create trigger enforce_budget_currency before insert or update of budget_currency, studio_id
+  on public.practice_finance_settings for each row execute function books_internal.enforce_budget_currency();
+
 -- Constraint: the per-studio settings upsert locks even the first concurrent save until the plan and audit commit.
 create function public.replace_practice_budget(p_studio_id uuid, p_plan jsonb)
 returns void language plpgsql security invoker set search_path = pg_catalog, pg_temp
@@ -351,8 +369,8 @@ begin
   end if;
   select p.id into strict actor from public.practitioners p
     where p.studio_id = p_studio_id and p.user_id = auth.uid() and p.active and p.role = 'owner';
-  select upper(s.payment_currency) into strict currency_code from public.studios s where s.id = p_studio_id;
-  if currency_code is null or currency_code not in ('CAD','USD') or currency_code is distinct from (p_plan->>'currency')
+  currency_code := p_plan->>'currency';
+  if currency_code is null or currency_code not in ('CAD','USD')
      or jsonb_typeof(p_plan->'monthly') is distinct from 'array'
      or jsonb_array_length(p_plan->'monthly') > 300
      or not (p_plan ? 'revenueTargetMonthlyCents') then
