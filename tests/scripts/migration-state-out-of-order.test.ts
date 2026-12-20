@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs utility without type declarations
 import { evaluateOutOfOrder, getMigrationState, pendingMigrationVersions, PERMANENTLY_SKIPPED } from "../../scripts/migration-state.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const range = (a: number, b: number) =>
   Array.from({ length: b - a + 1 }, (_, i) => a + i).filter((n) => !PERMANENTLY_SKIPPED.includes(n));
 const run = (numbers: number[], hostedMaxNumber: number, declared: unknown[] = []) =>
@@ -76,7 +76,7 @@ describe("pending migrations include declared-unhosted versions with a repo file
   });
 });
 describe("getMigrationState wiring: a 0247 file with the 0248-stage declaration", () => {
-  const tmp = mkdtempSync(join(tmpdir(), "mstate-"));
+  const tmp = makeTmpDir("mstate-");
   afterAll(() => rmSync(tmp, { recursive: true, force: true }));
   const declaration = [{ version: "0248", unhosted_below: ["0247"] }];
   const fixture = (name: string, files: string[], record: Record<string, unknown>) => {

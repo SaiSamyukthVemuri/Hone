@@ -98,14 +98,9 @@ describe("B — Consultation notes", () => {
     expect(ROW).not.toMatch(/\/consultation\/new|\/notes\/new/);
   });
 
-  it("the label upgrade is derived from the ALREADY-LOADED service modality", () => {
-    expect(ROW).toMatch(
-      /const isConsultationVisit = appt\.service\?\.modality === "consultation";/,
-    );
-    // TRUE branch says "Start …": an inverted ternary fails here.
-    expect(ROW).toMatch(
-      /isConsultationVisit\s*\?\s*\n?\s*"Start consultation notes"\s*\n?\s*:\s*"Consultation notes"/,
-    );
+  it("uses the short Notes action for every service without changing its destination", () => {
+    expect(ROW).toMatch(/href: `\/clients\/\$\{appt\.client_id\}\?tab=notes`,\s*label: "Notes"/);
+    expect(ROW).not.toMatch(/Start consultation notes|label: "Consultation notes"/);
   });
 
   it("the Dashboard did NOT become a second clinical-note writer", () => {
