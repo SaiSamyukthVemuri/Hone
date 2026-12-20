@@ -6,7 +6,7 @@ import { SubscriptionControls } from "./subscription-controls";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { readOwnerBilling, readOwnerProviderIds, readSoloImpact } from "@/lib/subscriptions/owner-billing";
-import { isSelfServeCheckoutEnabled, parsePlanKey, PLANS, teamAllowance } from "@/lib/subscriptions/plans";
+import { isSelfServeCheckoutEnabled, parsePlanKey, planPriceLabel, PLANS, teamAllowance } from "@/lib/subscriptions/plans";
 import { changeSubscription, openOwnerBilling, payOutstandingInvoice, restartSubscription, updateBillingCard } from "./actions";
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { InvoiceHistory } from "./invoice-history";
@@ -92,7 +92,7 @@ export default async function SubscriptionPage({ searchParams }: {
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-xl font-semibold text-on-accent" aria-hidden="true">H</span>
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2"><h3 className="text-xl font-semibold tracking-tight">{terminal ? "Former " : ""}{plan.label} plan</h3><StatusPill tone={state.tone}>{state.label}</StatusPill></div>
-            <p className="text-sm font-medium">{terminal && "Previous rate · "}US${plan.unitAmount / 100} per month</p>
+            <p className="text-sm font-medium">{terminal && "Previous rate · "}{planPriceLabel(plan.key)}</p>
             {endsOn ? null : !terminal && profile?.ends ? <p className={secondary}>Scheduled to end {formatDate(profile.ends)}.</p>
               : billing.status === "active" && profile?.renews ? <p className={secondary}>Renews {formatDate(profile.renews)}.</p> : null}
           </div>
@@ -110,7 +110,7 @@ export default async function SubscriptionPage({ searchParams }: {
         {canUndo && <form action={undo}><input type="hidden" name="target" value="resume"/><Button type="submit">Undo cancellation</Button></form>}
         {billing.status === "canceled" && (query.notice === "restarting"
           ? <div><p>Waiting for payment confirmation to reopen {studio.name}.</p><PaymentConfirmation /></div>
-          : <form action={restartSubscription.bind(null, studio.id)}><Button type="submit">Restart {plan.label} · US${plan.unitAmount / 100}/month</Button></form>)}
+          : <form action={restartSubscription.bind(null, studio.id)}><Button type="submit">Restart {plan.label} · {planPriceLabel(plan.key)}</Button></form>)}
         {billing.status === "past_due" && billing.deadline && <p>Pay before {new Date(billing.deadline).toLocaleString("en-US", {
           timeZone: tz, timeZoneName: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
         })} to keep new bookings and chart entries available.</p>}

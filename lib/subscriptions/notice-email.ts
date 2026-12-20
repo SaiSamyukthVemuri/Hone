@@ -4,7 +4,7 @@ import { escapeHtml } from "@/lib/email/escape-html";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import type { createBillingStripeClient } from "./billing-client";
 import { hostedInvoiceUrl } from "./hosted-invoice-url";
-import { parsePlanKey, planForPriceId, PLANS, type SubscriptionEnv } from "./plans";
+import { parsePlanKey, planForPriceId, PLANS, subscriptionMoney, type SubscriptionEnv } from "./plans";
 
 export type Notice = {
   id: string;
@@ -66,12 +66,7 @@ export function subscriptionEmail(
   )
     throw new Error("Unexpected billing invoice");
   const zone = notice.timezone || "UTC";
-  const money = (cents: number) =>
-    new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: invoice.currency.toUpperCase(),
-      currencyDisplay: "code",
-    }).format(cents / 100);
+  const money = (cents: number) => subscriptionMoney(cents, invoice.currency);
   const hosted = hostedInvoiceUrl(invoice.hostedUrl);
   let subject: string;
   let intro: string;
