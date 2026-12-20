@@ -29,7 +29,10 @@ vi.mock("@/app/portal/PortalProfile", () => ({ PortalProfile: () => "Edit client
 vi.mock("@/app/portal/PortalNotifications", () => ({ PortalNotifications: () => "Reminder options" }));
 vi.mock("@/app/portal/PortalDocuments", () => ({ PortalDocuments: ({ kind }: { kind: string }) => "Download " + kind }));
 vi.mock("server-only", () => ({}));
-vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error("redirect " + url); } }));
+vi.mock("@/lib/booking/queries", () => ({
+  getStudioBySlug: async (slug: string) => slug === "target" ? { id: "s", slug, name: "Synthetic" } : null,
+}));
+vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("not found"); }, redirect: (url: string) => { throw new Error("redirect " + url); } }));
 vi.mock("@/app/_components/MarketingFooter", () => ({ MarketingFooter: () => null }));
 vi.mock("@/app/portal/logout/actions", () => ({ portalLogoutAction: async () => {} }));
 vi.mock("@/app/portal/portal-message-actions", () => ({ markPortalMessageReviewedAction: async () => {} }));
@@ -39,11 +42,11 @@ vi.mock("@/app/portal/PortalCardOnFileCard", () => ({ PortalCardOnFileCard: () =
 vi.mock("@/app/portal/PortalPaymentMethodForm", () => ({ PortalPaymentMethodForm: () => createElement("button", null, "Add card on file") }));
 vi.mock("@/app/portal/PortalRebookCard", () => ({ PortalRebookCard: () => createElement("div", null, "Booking form") }));
 vi.mock("@/lib/portal/session", () => ({ requirePortalSessionForAction: async () => data.session === "active"
-  ? { ok: true, session: { studioId: "s", clientId: "c", expiresAt: "2026-12-07T00:00:00Z" } }
+  ? { ok: true, session: { id: "session", studioId: "s", clientId: "c", expiresAt: "2026-12-07T00:00:00Z" } }
   : { ok: false, code: data.session === "none" ? "session_expired" : "unavailable" } }));
 vi.mock("@/lib/portal/presentation-server", () => ({ getPublishedPortalPresentation: async () => data.presentation }));
 vi.mock("@/lib/portal/queries", () => ({
-  getPortalIdentity: async () => data.identity,
+  getPortalIdentity: vi.fn(async () => data.identity),
   getPortalBookableServices: async () => [{ id: "service" }],
   getPortalBookingReadiness: async () => true,
   getPortalBookingWindow: async () => ({ timezone: "America/Toronto", publicBookingHorizonMonths: 1, visitBookingHref: data.visitBookingHref }),
@@ -63,6 +66,7 @@ vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient:
 vi.mock("@/lib/stripe/studio-publishable-key", () => ({ resolveStudioPublishableKey: async () => data.key ? { ok: true, key: "pk_test_example" } : { ok: false } }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 import Page from "@/app/portal/page";
+import { appointmentReturn } from "@/lib/portal/appointment-return";
 async function show(view = "overview") {
   return renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ view }) }));
 }
@@ -80,6 +84,59 @@ beforeEach(() => {
   data.chargeInFlight = false;
 });
 describe("production portal renderer", () => {
+  it.each([
+    { studio: ["other", "other"] },
+    { studio: ["s", "other"] },
+    { studio: ["other", "s"] },
+    { studio: ["s", "s"] },
+    { studio: "" },
+    { studio: "  " },
+  ])("rejects ambiguous studio scope before reading client data ($studio)", async ({ studio }) => {
+    const { getPortalIdentity } = await import("@/lib/portal/queries");
+    vi.mocked(getPortalIdentity).mockClear();
+    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ studio }) }));
+    expect(getPortalIdentity).not.toHaveBeenCalled();
+    expect(html).toContain("Sign out");
+    expect(html).not.toMatch(/Harbour Studio|Alex|test-visit|4242/);
+  });
+
+  it.each([
+    { studio: ["target", "target"] }, { studio: ["other", "target"] }, { studio: " " },
+  ])("never redirects a signed-out malformed studio link to unscoped login ($studio)", async ({ studio }) => {
+    data.session = "none";
+    await expect(Page({ searchParams: Promise.resolve({ studio }) })).rejects.toThrow("not found");
+  });
+
+  it.each(["active", "none"] as const)("preserves the requested studio at reauthentication (%s)", async session => {
+    data.session = session;
+    data.identity = null;
+    await expect(Page({ searchParams: Promise.resolve({ studio: "target" }) }))
+      .rejects.toThrow("redirect /portal/login?studio=target");
+  });
+
+  it("rechecks the appointment owner after the redirect before loading another session's data", async () => {
+    const { getPortalIdentity } = await import("@/lib/portal/queries");
+    const current = { id: "session", studioId: "s", clientId: "c" };
+    const valid = appointmentReturn(current);
+    expect(appointmentReturn(current)).not.toBe(valid);
+    const open = (arrival: string | string[]) => Page({ searchParams: Promise.resolve({ studio: "target", arrival }) });
+    vi.mocked(getPortalIdentity).mockClear();
+    for (const arrival of [
+      appointmentReturn({ ...current, clientId: "other" }),
+      appointmentReturn({ ...current, studioId: "other" }),
+      appointmentReturn({ ...current, id: "other" }),
+      "", [valid, valid], valid + "x",
+    ]) {
+      const html = renderToStaticMarkup(await open(arrival));
+      expect(getPortalIdentity).not.toHaveBeenCalled();
+      expect(html).toContain("Sign out");
+      expect(html).not.toMatch(/Harbour Studio|Alex|test-visit|4242/);
+    }
+    expect(renderToStaticMarkup(await open(valid))).toContain("test-visit");
+    data.session = "none";
+    await expect(open(valid)).rejects.toThrow("not found");
+  });
+
   it("renders the real appointment in studio time and starts a returning client with their visit", async () => {
     const html = await show();
     expect(html).toContain('data-testid="studio-portal"');
