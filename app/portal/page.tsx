@@ -72,6 +72,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   }
 
   const { session } = access;
+  if (params.studio !== undefined && !studioSlug) return <PortalSwitchAccount studio={null} />;
   // Security: a studio-scoped link never renders a session from another studio.
   if (studioSlug) {
     const studio = await getStudioBySlug(studioSlug).catch(() => null);

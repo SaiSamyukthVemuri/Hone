@@ -41,7 +41,7 @@ vi.mock("@/lib/portal/session", () => ({ requirePortalSessionForAction: async ()
   : { ok: false, code: data.session === "none" ? "session_expired" : "unavailable" } }));
 vi.mock("@/lib/portal/presentation-server", () => ({ getPublishedPortalPresentation: async () => data.presentation }));
 vi.mock("@/lib/portal/queries", () => ({
-  getPortalIdentity: async () => data.identity,
+  getPortalIdentity: vi.fn(async () => data.identity),
   getPortalBookableServices: async () => [{ id: "service" }],
   getPortalBookingReadiness: async () => true,
   getPortalBookingWindow: async () => ({ timezone: "America/Toronto", publicBookingHorizonMonths: 1, visitBookingHref: data.visitBookingHref }),
@@ -75,6 +75,22 @@ beforeEach(() => {
   data.visitBookingHref = null;
 });
 describe("production portal renderer", () => {
+  it.each([
+    { studio: ["other", "other"] },
+    { studio: ["s", "other"] },
+    { studio: ["other", "s"] },
+    { studio: ["s", "s"] },
+    { studio: "" },
+    { studio: "  " },
+  ])("rejects ambiguous studio scope before reading client data ($studio)", async ({ studio }) => {
+    const { getPortalIdentity } = await import("@/lib/portal/queries");
+    vi.mocked(getPortalIdentity).mockClear();
+    const html = renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ studio }) }));
+    expect(getPortalIdentity).not.toHaveBeenCalled();
+    expect(html).toContain("Sign out");
+    expect(html).not.toMatch(/Harbour Studio|Alex|test-visit|4242/);
+  });
+
   it("renders the real appointment in studio time and starts a returning client with their visit", async () => {
     const html = await show();
     expect(html).toContain('data-testid="studio-portal"');
