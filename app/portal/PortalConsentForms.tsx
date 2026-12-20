@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { ConsentFormTemplateForPortal } from "@/lib/consent/queries";
 import { TREATMENT_CONSENT_STATUS_LABEL, type TreatmentConsentState } from "@/lib/consent/signature-status";
 import { signConsentFormAction } from "./consent-actions";
 
 const SIGNATURE_MAX = 200;
+const PAGE_UPDATE_TICK_MS = 1_000;
+const PAGE_UPDATE_REFRESH_EVERY_MS = 4_000;
+const PAGE_UPDATE_GIVE_UP_MS = 30_000;
 
 export type ConsentFormTemplateForSigning = ConsentFormTemplateForPortal & {
   renderedTemplateHash: string;
@@ -93,7 +96,6 @@ function PortalConsentSignForm({
   template: ConsentFormTemplateForSigning;
   onCancel: () => void;
 }) {
-  const router = useRouter();
   const [signatureName, setSignatureName] = useState("");
   const [agreed, setAgreed] = useState(false);
   const isPhotoConsent = template.form_type === "photo_consent";
@@ -102,6 +104,28 @@ function PortalConsentSignForm({
   >(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  const [signed, setSigned] = useState(false);
+  const [pageUpdateStale, setPageUpdateStale] = useState(false);
+  const [, retryRender] = useState(0);
+
+  // Constraint: bundled React can drop a suspended transition wake-up (react#35399); updates retry it
+  useEffect(() => {
+    if (!signed || pending) return;
+    router.refresh();
+    let elapsed = 0;
+    const timer = setInterval(() => {
+      elapsed += PAGE_UPDATE_TICK_MS;
+      retryRender((n) => n + 1);
+      if (elapsed >= PAGE_UPDATE_GIVE_UP_MS) {
+        clearInterval(timer);
+        setPageUpdateStale(true);
+      } else if (elapsed % PAGE_UPDATE_REFRESH_EVERY_MS === 0) {
+        router.refresh();
+      }
+    }, PAGE_UPDATE_TICK_MS);
+    return () => clearInterval(timer);
+  }, [signed, pending, router]);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -138,7 +162,7 @@ function PortalConsentSignForm({
         setError(r.error);
         return;
       }
-      if (template.treatmentState) router.refresh();
+      setSigned(true);
     });
   }
 
@@ -262,11 +286,18 @@ function PortalConsentSignForm({
         </p>
       )}
 
+      {pageUpdateStale && (
+        <p className="text-[13px]" style={{ color: "#6B6B6B" }} role="status">
+          Signed. Reload the page to see your updated forms.
+        </p>
+      )}
+
       <div className="flex items-center gap-3">
         <button
           type="submit"
           disabled={
-            pending
+            signed
+            || pending
             || signatureName.trim().length === 0
             || !agreed
             || (isPhotoConsent && photoResponse == null)
@@ -278,7 +309,11 @@ function PortalConsentSignForm({
             letterSpacing: "0.1em",
           }}
         >
-          {pending
+          {signed
+            ? isPhotoConsent
+              ? "Submitted"
+              : "Signed"
+            : pending
             ? isPhotoConsent
               ? "Submitting..."
               : "Signing..."
