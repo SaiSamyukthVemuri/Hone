@@ -179,7 +179,7 @@ describe("the shared-sender pilot wording (Sam, 5 Dec 2026) and Privacy's review
       "Replying START to the same Hone number lifts the block for texts you have already agreed to receive; it does not delete the record, and it does not give consent you did not give.",
       "We keep this record for as long as Hone sends text messages and do not set a fixed deletion date.",
       "Text-message consent. If you agree to appointment texts on a booking form, we keep a record of your agreement for that studio",
-      "showing the time and a partly hidden form of your number.",
+      "A log entry for each STOP we act on is kept in the studio's activity log, showing the time.",
     ]) {
       expect(t).toContain(s);
     }
@@ -190,6 +190,9 @@ describe("the shared-sender pilot wording (Sam, 5 Dec 2026) and Privacy's review
       "Because this record is what keeps us from texting you again, we keep it even when you ask us to delete your information. You can still email privacy@hone.care with questions about it. We keep only what we need to honour your opt-out.",
     );
     expect(t).not.toContain("If you want this record deleted");
+  });
+  it("the activity-log sentence no longer mentions any part of the number (the STOP audit row keeps none)", () => {
+    expect(flat("app/privacy/page.tsx")).not.toContain("partly hidden form of your number");
   });
   it("no page claims a fixed SMS retention period, an automatic purge or automatic deletion", () => {
     for (const f of PAGES) {
