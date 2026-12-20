@@ -15,26 +15,29 @@ import type { ChartCheckoutEntry } from "./chart-checkout-entry";
 import styles from "./workspace.module.css";
 
 const OpenCheckout = createContext<(() => void) | null>(null);
-const FinishFlow = createContext<{ entry: ChartCheckoutEntry | null; trigger: RefObject<(() => void) | null> } | null>(null);
+const FinishFlow = createContext<{ resultAppointmentId: string | null; entry: ChartCheckoutEntry | null; trigger: RefObject<(() => void) | null> } | null>(null);
 
-export function ChartCheckout({ children, entry }: {
+export function ChartCheckout({ children, entry, resultAppointmentId = null }: {
+  resultAppointmentId?: string | null;
   children: ReactNode;
   entry: ChartCheckoutEntry | null;
 }) {
-  const [open, setOpen] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const visibleId = entry?.kind === "checkout" ? entry.appointmentId : resultAppointmentId;
+  if (openId && openId !== visibleId) setOpenId(null);
   const trigger = useRef<(() => void) | null>(null);
   const router = useRouter();
-  const opener = entry?.kind === "checkout" ? () => setOpen(true)
+  const opener = entry?.kind === "checkout" ? () => setOpenId(entry.appointmentId)
     : entry?.kind === "finish_and_checkout" ? () => trigger.current?.()
     : null;
   return (
     <OpenCheckout.Provider value={opener}>
-      <FinishFlow.Provider value={{ entry, trigger }}>
+      <FinishFlow.Provider value={{ entry, trigger, resultAppointmentId }}>
         {children}
       </FinishFlow.Provider>
-      {open && entry?.kind === "checkout" && (
-        <CompletedVisitCheckout stayOnPage appointmentId={entry.appointmentId} onClose={() => {
-          setOpen(false);
+      {openId && openId === visibleId && (
+        <CompletedVisitCheckout stayOnPage appointmentId={openId} onClose={() => {
+          setOpenId(null);
           router.refresh();
         }} />
       )}
@@ -49,10 +52,13 @@ export function ChartFinishCheckout() {
   const [started, setStarted] = useState(entry?.kind === "finish_and_checkout" ? entry : null);
   if (entry?.kind === "finish_and_checkout" && entry.appointmentId !== started?.appointmentId) setStarted(entry);
   if (!flow || !started) return null;
-  const finished = entry?.kind === "checkout" && entry.appointmentId === started.appointmentId;
+  const finished = entry?.kind === "checkout"
+    ? entry.appointmentId === started.appointmentId
+    : !entry && flow.resultAppointmentId === started.appointmentId;
   if (!finished && entry?.kind !== "finish_and_checkout") return null;
   return (
     <DashboardCheckoutEntry
+      key={started.appointmentId}
       appointmentId={started.appointmentId}
       startsAt={started.startsAt}
       status={finished ? "completed" : "confirmed"}
