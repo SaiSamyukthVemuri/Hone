@@ -272,3 +272,28 @@ describe("Books V7.1 corrections, mounted", () => {
     expect(text()).toContain("Bought in another currency");
   });
 });
+
+it("keeps edits during a receipt upload and prevents parallel uploads and premature submission", async () => {
+  const { api } = mount();
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => { finish = resolve; });
+  const upload = vi.spyOn(api, "uploadReceipt").mockImplementation(async () => {
+    await pending;
+    return { ok: true, receiptId: "file-one", sha256: "hash", read: { status: "off" }, previewUrl: null };
+  });
+  await click(button("Add expense"));
+  const input = dialog().querySelector<HTMLInputElement>('input[aria-label="Receipt file"]')!;
+  Object.defineProperty(input, "files", { value: [new File(["x"], "receipt.png")] });
+  await act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  setValue(labelled("Paid to", dialog()), "New vendor");
+  const disabled = button("Save expense").disabled;
+  await act(async () => { finish(); await pending; });
+  expect(labelled("Paid to", dialog()).value).toBe("New vendor");
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(disabled).toBe(true);
+  expect(button("Save expense").disabled).toBe(false);
+  expect(dialog().textContent).toContain("Receipt saved");
+});

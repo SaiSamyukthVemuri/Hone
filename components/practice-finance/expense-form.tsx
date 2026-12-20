@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { fieldControlClass, FieldLabel } from "@/components/ui/field";
@@ -130,25 +130,43 @@ export function ExpenseForm({
     setReadFields((r) => r.filter((x) => x !== k));
   };
 
+  const receiptLock = useRef(false);
+  const [uploading, setUploading] = useState(false);
+  const latestForm = useRef(form);
+  useLayoutEffect(() => { latestForm.current = form; }, [form]);
+
   async function onReceipt(file: File) {
+    if (busy || receiptLock.current) return;
+    receiptLock.current = true;
+    setUploading(true);
     setReceiptStatus("Saving the receipt");
-    const r = await api.uploadReceipt(file);
-    if (!r.ok) { setReceiptStatus(r.message); return; }
-    setReceiptPreview(r.previewUrl);
-    const withFile = { ...form, receiptId: r.receiptId, receiptSha256: r.sha256 };
-    if (r.read.status === "read") {
-      const review = reviewFromReceipt(r.read.fields, currency, withFile);
-      setForm(review.form);
-      setReadFields(review.readFields);
-      setWarnings(review.warnings);
-      setReceiptStatus("Receipt saved. Check each highlighted field against the receipt before saving.");
-    } else {
-      setForm(withFile);
-      setReceiptStatus(r.read.status === "off" ? "Receipt saved. Enter the details from it below." : "Receipt saved, but it couldn't be read. Enter the details below.");
+    try {
+      const r = await api.uploadReceipt(file);
+      if (!r.ok) { setReceiptStatus(r.message); return; }
+      setReceiptPreview(r.previewUrl);
+      const attachment = { receiptId: r.receiptId, receiptSha256: r.sha256 };
+      // Constraint: Never replace edits made while the receipt was in flight with extracted values.
+      if (r.read.status === "read" && latestForm.current === form) {
+        const review = reviewFromReceipt(r.read.fields, currency, { ...form, ...attachment });
+        setForm((current) => current === form ? review.form : { ...current, ...attachment });
+        setReadFields(review.readFields);
+        setWarnings(review.warnings);
+        setReceiptStatus("Receipt saved. Check each highlighted field against the receipt before saving.");
+      } else {
+        setForm((current) => ({ ...current, ...attachment }));
+        setReadFields([]);
+        setReceiptStatus(r.read.status === "failed" ? "Receipt saved, but it couldn't be read. Enter the details below." : "Receipt saved. Enter the details from it below.");
+      }
+    } catch {
+      setReceiptStatus("Could not confirm the upload. Check the receipt inbox before retrying.");
+    } finally {
+      receiptLock.current = false;
+      setUploading(false);
     }
   }
 
   async function save(skipDuplicateCheck: boolean) {
+    if (busy || receiptLock.current) return;
     const v = validateExpense(form, currency, todayLocal, categories, taxPolicy);
     if (!v.ok) { setErrors(v.errors); setLineErrors(v.lineErrors ?? []); return; }
     setErrors({}); setLineErrors([]);
@@ -193,7 +211,7 @@ export function ExpenseForm({
         {receiptPreview ? <img src={receiptPreview} alt="The receipt you added" className="max-h-56 w-fit rounded-md border border-line object-contain" /> : null}
         <div className="flex flex-wrap gap-2">
           <CameraCaptureButton onFile={onReceipt} />
-          <Button onClick={() => fileInput.current?.click()}>{form.receiptId ? "Replace receipt" : "Add a photo or PDF"}</Button>
+          <Button disabled={busy || uploading} onClick={() => fileInput.current?.click()}>{form.receiptId ? "Replace receipt" : "Add a photo or PDF"}</Button>
           <input ref={fileInput} type="file" accept="image/*,application/pdf" className="hidden" aria-label="Receipt file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void onReceipt(f); }} />
         </div>
         {receiptStatus ? <p className="text-xs text-fg-muted" aria-live="polite">{receiptStatus}</p> : null}
@@ -328,13 +346,13 @@ export function ExpenseForm({
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => setDupes(null)}>Cancel</Button>
             <Button onClick={() => onOpenExisting(dupes[0]!.expense)}>Open existing</Button>
-            <Button variant="primary" onClick={() => void save(true)}>Save anyway</Button>
+            <Button variant="primary" disabled={busy || uploading} onClick={() => void save(true)}>Save anyway</Button>
           </div>
         </div>
       ) : null}
 
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="primary" pending={busy} busyLabel="Saving">{editing ? "Save changes" : "Save expense"}</Button>
+        <Button type="submit" variant="primary" disabled={uploading} pending={busy} busyLabel="Saving">{editing ? "Save changes" : "Save expense"}</Button>
         <Button onClick={onCancel}>Cancel</Button>
       </div>
     </form>

@@ -211,10 +211,19 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
 function ReceiptStart({ api, onDetails, onLater }: { api: PracticeFinanceApi; onDetails: (r: Extract<UploadReceiptResult, { ok: true }>) => void; onLater: (r: Extract<UploadReceiptResult, { ok: true }>, file: File) => void }) {
   const [state, setState] = useState<{ status: "idle" } | { status: "saving" } | { status: "saved"; r: Extract<UploadReceiptResult, { ok: true }>; file: File } | { status: "error"; message: string }>({ status: "idle" });
   const input = useRef<HTMLInputElement>(null);
+  const uploading = useRef(false);
   async function take(file: File) {
+    if (uploading.current || state.status === "saved") return;
+    uploading.current = true;
     setState({ status: "saving" });
-    const r = await api.uploadReceipt(file);
-    setState(r.ok ? { status: "saved", r, file } : { status: "error", message: r.message });
+    try {
+      const r = await api.uploadReceipt(file);
+      setState(r.ok ? { status: "saved", r, file } : { status: "error", message: r.message });
+    } catch {
+      setState({ status: "error", message: "Could not confirm the upload. Check the receipt inbox before retrying." });
+    } finally {
+      uploading.current = false;
+    }
   }
   if (state.status === "saved") {
     return (
