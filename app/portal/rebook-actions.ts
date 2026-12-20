@@ -4,6 +4,7 @@ import { clientFacingPractitionerName } from "@/lib/email/client-facing-practiti
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { notificationClientName } from "@/lib/notifications/client-name";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
+import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { requirePortalSessionForAction } from "@/lib/portal/session";
@@ -79,6 +80,7 @@ export type PortalRebookResult =
       serviceName: string;
       confirmationEmail: string | null;
       confirmationEmailStatus: ConfirmationEmailStatus;
+      refreshPage?: boolean;
       selfService: { cancellation: boolean; reschedule: boolean };
     }
   | Refusal;
@@ -603,9 +605,11 @@ export async function bookAnotherAppointmentAction(
   }
 
   await postCommit("portal_rebook_revalidate_threw", undefined, () => {
-    revalidatePath("/portal");
-    revalidatePath("/calendar");
-    revalidatePath("/calendar/upcoming");
+    after(() => postCommit("portal_rebook_revalidate_threw", undefined, () => {
+      revalidatePath("/portal");
+      revalidatePath("/calendar");
+      revalidatePath("/calendar/upcoming");
+    }));
   });
 
   const selfServicePolicy = clientSelfServicePolicyFromStudio(studio);
@@ -617,6 +621,7 @@ export async function bookAnotherAppointmentAction(
     serviceName: service.service.name,
     confirmationEmail: clientEmail,
     confirmationEmailStatus,
+    refreshPage: true,
     selfService: {
       cancellation: selfServicePolicy.cancellation,
       reschedule: selfServicePolicy.reschedule,

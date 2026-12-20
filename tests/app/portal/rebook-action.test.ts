@@ -42,6 +42,7 @@ const smsCalls: Array<{
 }> = [];
 const throwIn = new Set<string>();
 const revalidated: string[] = [];
+const postResponse: Array<() => void | Promise<void>> = [];
 let scannedDates: string[] = [];
 const rangeCalls: Array<{ dates: string[]; durationMinutes: number }> = [];
 const scenario = {
@@ -326,6 +327,9 @@ vi.mock("@/lib/portal/session", () => ({
       : { ok: false as const, code: "session_expired" as const, error: expired };
   },
 }));
+vi.mock("next/server", () => ({
+  after: (task: () => void | Promise<void>) => { postResponse.push(task); },
+}));
 vi.mock("next/cache", () => ({
   revalidatePath: (path: string) => {
     revalidated.push(path);
@@ -483,6 +487,7 @@ beforeEach(() => {
   scannedDates = [];
   smsCalls.length = 0;
   revalidated.length = 0;
+  postResponse.length = 0;
   throwIn.clear();
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
   Object.assign(scenario, {
@@ -1078,6 +1083,10 @@ describe("N. a successful booking runs the normal booking side effects", () => {
       to: "chloe@studio.test",
     });
     expect(notifications).toHaveLength(1);
+    expect(out).toMatchObject({ ok: true, refreshPage: true });
+    expect(revalidated).toEqual([]);
+    expect(postResponse).toHaveLength(1);
+    await postResponse[0]();
     expect(revalidated).toContain("/portal");
     expect(revalidated).toContain("/calendar");
     expect(revalidated).toContain("/calendar/upcoming");
@@ -1116,6 +1125,7 @@ describe("O. a post-commit failure can never falsify the booking", () => {
     it(`survives a throw from ${effect}`, async () => {
       throwIn.add(effect);
       const out = await bookAnotherAppointmentAction(form());
+      if (effect === "revalidate") await postResponse[0]();
       expect(out.ok, `${effect} must not turn a committed booking into a failure`).toBe(
         true,
       );
