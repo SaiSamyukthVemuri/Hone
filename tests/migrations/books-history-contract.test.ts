@@ -1,3 +1,4 @@
+import { historyPrerequisites } from "../practice-finance-db/local-target";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
@@ -13,6 +14,8 @@ function commands(source: string) {
 
 it("extends both history checks only for the studio's Books tables and restores exact predecessors", () => {
   let prior = commands(sql("0446_sale_tax"));
+  expect(commands(historyPrerequisites(sql("0446_sale_tax")))).toEqual(prior);
+  expect(() => historyPrerequisites("")).toThrow("Missing 0446 history commands");
   for (const [name, tables] of [
     ["0569_practice_expenses", ["expenses", "recurring_expenses"]],
     ["0570_practice_books_v2", ["external_income", "budgets", "finance_settings"]],

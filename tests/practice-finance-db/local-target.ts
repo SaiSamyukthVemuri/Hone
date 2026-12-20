@@ -18,3 +18,15 @@ export async function assertEmptyBooksDatabase(db: Client, suite: "expenses" | "
     throw new Error("Refusing to modify an existing or unrecognized database");
   }
 }
+
+export function historyPrerequisites(saleTaxSql: string) {
+  const commands = saleTaxSql.match(/create or replace function public\.initialize_studio_payment_jurisdiction_from_history(?:_v2)?\([\s\S]*?\n\$\$;/g);
+  if (commands?.length !== 2) throw new Error("Missing 0446 history commands");
+  return [
+    "begin;",
+    ...commands,
+    "revoke execute on function public.initialize_studio_payment_jurisdiction_from_history(uuid,text,text,text,text,text,boolean,text[],uuid[]) from public, anon, authenticated;",
+    "revoke execute on function public.initialize_studio_payment_jurisdiction_from_history_v2(uuid,text,text,text,text,text,boolean,text[],uuid[],uuid[],text) from public, anon, authenticated;",
+    "commit;",
+  ].join("\n");
+}

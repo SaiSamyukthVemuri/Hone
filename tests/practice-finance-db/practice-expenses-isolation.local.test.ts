@@ -8,7 +8,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { assertEmptyBooksDatabase, localBooksTarget } from "./local-target";
+import { assertEmptyBooksDatabase, historyPrerequisites, localBooksTarget } from "./local-target";
 
 const PG_URL = localBooksTarget(process.env.PF_PG_URL, "expenses");
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -51,6 +51,7 @@ describe.skipIf(!PG_URL)("practice expenses: studio isolation (local Postgres)",
     await db.connect();
     await assertEmptyBooksDatabase(db, "expenses");
     await db.query(readFileSync(path.join(here, "stub-schema.sql"), "utf8"));
+    await db.query(historyPrerequisites(readFileSync(path.join(root, "supabase/migrations/0446_sale_tax.sql"), "utf8")));
     await db.query(readFileSync(path.join(root, "supabase/migrations/0569_practice_expenses.sql"), "utf8"));
     await db.query(`insert into public.studios (id, name) values ($1, 'A'), ($2, 'B')`, [ids.studioA, ids.studioB]);
     await db.query(`insert into public.practitioners (id, studio_id, user_id, role) values ($1,$2,$3,'owner'), ($4,$5,$6,'owner'), ($7,$2,$8,'practitioner')`,

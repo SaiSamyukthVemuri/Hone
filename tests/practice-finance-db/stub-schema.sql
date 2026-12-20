@@ -29,3 +29,11 @@ returns boolean language sql stable security definer set search_path = public as
 $$;
 revoke all on function public.is_studio_owner(uuid) from public;
 grant execute on function public.is_studio_owner(uuid) to authenticated;
+
+-- Both 0446 history commands declare this row type. Books tests never
+-- execute a jurisdiction initialization against the partial test schema.
+create table public.studio_payment_jurisdictions (
+  studio_id uuid primary key references public.studios(id),
+  payment_country text not null,
+  payment_currency text not null
+);

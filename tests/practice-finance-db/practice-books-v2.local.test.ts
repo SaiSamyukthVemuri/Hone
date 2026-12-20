@@ -6,7 +6,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { assertEmptyBooksDatabase, localBooksTarget } from "./local-target";
+import { assertEmptyBooksDatabase, historyPrerequisites, localBooksTarget } from "./local-target";
 
 const PG_URL = localBooksTarget(process.env.PF_PG_URL, "books");
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -48,6 +48,7 @@ describe.skipIf(!PG_URL)("practice books v2: isolation, integrity and rollback (
     await db.connect();
     await assertEmptyBooksDatabase(db, "books");
     await db.query(readFileSync(path.join(here, "stub-schema.sql"), "utf8"));
+    await db.query(historyPrerequisites(readFileSync(path.join(root, "supabase/migrations/0446_sale_tax.sql"), "utf8")));
     await db.query(sql("migrations/0569_practice_expenses.sql"));
     await db.query(sql("migrations/0570_practice_books_v2.sql"));
     await db.query(`insert into public.studios (id, name, created_at) values ($1, 'A', '2025-03-01T12:00:00Z'), ($2, 'B', '2025-03-01T12:00:00Z')`, [ids.studioA, ids.studioB]);
