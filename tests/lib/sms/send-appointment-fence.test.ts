@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const alerts: unknown[] = [];
 vi.mock("@/lib/ops/alerts", () => ({
@@ -13,7 +14,9 @@ const SID = `SM${"0f".repeat(16)}`;
 function admin() {
   const rpcs: string[] = [];
   const client = {
-    rpc(fn: string) {
+    rpc(fn: string, args?: Record<string, unknown>) {
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       rpcs.push(fn);
       return Promise.resolve({ data: true, error: null });
     },

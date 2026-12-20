@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistInvitationSms } from "@/lib/sms/templates";
 import { normalizePhoneForSms, sendSmsSafely, type SendSmsResult } from "@/lib/sms/twilio";
+import { noteProviderOptOut } from "@/lib/sms/consent-ledger-store";
 import {
   claimWaitlistInvitationSms,
   settleOutcomeForSend,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/sms/phone-suppression-lookup";
 import { invitationExpiryLabel } from "./policy";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+
 
 export type WaitlistInvitationSmsOutcome =
   | { state: "accepted" }
@@ -105,6 +107,7 @@ export async function sendWaitlistInvitationSms(args: {
     );
     result = await sendSmsSafely({ to, body, statusCallbackUrl });
   }
+  await noteProviderOptOut(args.admin, to, result);
 
   const settle = settleOutcomeForSend(result);
   log({

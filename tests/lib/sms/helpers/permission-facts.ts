@@ -1,0 +1,28 @@
+import { normalizePhoneForSms } from "@/lib/sms/phone";
+export function permissionRpc(fn: string, args?: Record<string, unknown>): { data: unknown; error: null } | undefined {
+  if (fn === "sms_send_permission_facts") {
+    const phone = normalizePhoneForSms(typeof args?.p_phone === "string" ? args.p_phone : null);
+    return {
+      data: {
+        phone,
+        purposes: args?.p_studio_id ? ["appointment_confirmations", "appointment_reminders"] : [],
+        unworded_consent: false,
+        keywords: [],
+      },
+      error: null,
+    };
+  }
+  if (fn === "record_sms_keyword") return { data: args?.p_kind === "stop" ? "recorded" : "noop", error: null };
+  if (fn === "record_sms_provider_stop") return { data: "recorded", error: null };
+  if (fn === "record_sms_consent") return { data: Array.isArray(args?.p_purposes) ? args.p_purposes.length : 0, error: null };
+  return undefined;
+}
+type KeywordRow = { sender: string | null; last_stop_at: string | null; last_start_at: string | null };
+export function withRowStampFacts<K extends KeywordRow>(keywords: ReadonlyArray<K>, rowStopAt: unknown) {
+  const stamp = typeof rowStopAt === "string" ? new Date(rowStopAt).toISOString() : null;
+  return keywords.map((k) => ({
+    ...k,
+    start_after_row_stamp: stamp !== null && k.last_start_at !== null && Date.parse(k.last_start_at) > Date.parse(stamp),
+    stop_wrote_row_stamp: stamp !== null && k.last_stop_at !== null && new Date(k.last_stop_at).toISOString() === stamp,
+  }));
+}

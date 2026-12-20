@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { permissionRpc, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 import { matchesPostgrestOr } from "../../../fixtures/postgrest-or-filter";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const h = vi.hoisted(() => {
@@ -19,6 +20,7 @@ const h = vi.hoisted(() => {
     emailReads: 0,
     saves: [] as Array<{ pass: string; complete: boolean }>,
     heartbeats: 0,
+    reopened: false,
   };
   const appt = () => ({
     id: "00000000-0000-4000-8000-000000000001",
@@ -36,7 +38,10 @@ const h = vi.hoisted(() => {
       send_2h_sms_reminders: true,
       send_intake_reminders: false,
     },
-    client: { name: "Client", email: null, phone: "604-555-0199", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null, archived_at: null },
+    client: {
+      name: "Client", email: null, phone: "604-555-0199", sms_consent_at: "2026-09-01T00:00:00Z", archived_at: null,
+      sms_opted_out_at: state.reopened ? "2026-10-01T00:00:00Z" : null, sms_opt_out_source: state.reopened ? "twilio_stop" : null,
+    },
     practitioner: null,
   });
   type Filter = [op: string, column: string, value: unknown];
@@ -77,6 +82,13 @@ const h = vi.hoisted(() => {
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args: Record<string, unknown>) => {
+      if (fn === "sms_send_permission_facts" && state.reopened) {
+        const base = permissionRpc(fn, args)!.data as Record<string, unknown>;
+        const keywords = [{ sender: "+15550001111", last_stop_at: "2026-10-01T00:00:00Z", last_start_at: "2026-10-02T00:00:00Z" }];
+        return Promise.resolve({ data: { ...base, keywords: withRowStampFacts(keywords, args?.p_row_stop_at) }, error: null }) as never;
+      }
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       if (fn === "claim_reminder_sms_send") {
         const start = String(args.p_window_start), end = String(args.p_window_end);
         state.claims.push({ start, end });
@@ -141,6 +153,7 @@ beforeEach(() => {
   h.state.emailReads = 0;
   h.state.saves = [];
   h.state.heartbeats = 0;
+  h.state.reopened = false;
   twilio = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ sid: `SM${"3c".repeat(16)}` }), { status: 201 })));
   vi.stubGlobal("fetch", twilio);
   logs = [];
@@ -183,6 +196,12 @@ describe("HON-233: reminder texts respect 8 AM to 9 PM in the studio's own timez
     expect(await scanAt("2026-12-14T11:30:00.000Z")).toBe(0);
     expect(await firstSend("2026-12-14T05:00:00.000Z", "2026-12-14T13:30:00.000Z")).toBe("2026-12-14T13:00:00.000Z");
     expect(h.state.claims.at(-1)).toEqual({ start: "2026-12-14T13:30:00.000Z", end: "2026-12-14T13:30:00.000Z" });
+  });
+  it("#1941 after #2222: a client reopened by START after a Twilio STOP still gets the 8:30 AM text at 8:00 AM, never at 6:30 AM", async () => {
+    h.state.reopened = true;
+    setup("2h", "America/Toronto", "2026-12-14T13:30:00.000Z");
+    expect(await scanAt("2026-12-14T11:30:00.000Z")).toBe(0);
+    expect(await firstSend("2026-12-14T05:00:00.000Z", "2026-12-14T13:30:00.000Z")).toBe("2026-12-14T13:00:00.000Z");
   });
   it("control: an in-hours 2h reminder still goes out on the scan it does today", async () => {
     setup("2h", "America/Toronto", "2026-12-14T19:00:00.000Z");

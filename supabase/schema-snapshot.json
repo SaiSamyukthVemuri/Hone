@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
+    "count": 324,
     "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "sha256": "b94d740accb165fa27291f4e97fdbe0195534d28681d70ee8132ddce03e94ed6"
   },
   "public": {
     "tables": [
@@ -103,7 +103,11 @@
       "session_blocks",
       "session_copy_operations",
       "sessions",
+      "sms_consent_events",
+      "sms_inbound_receipts",
+      "sms_keyword_events",
       "sms_outbound_messages",
+      "sms_stop_holds",
       "stripe_account_provisioning_attempts",
       "stripe_charge_attempts",
       "stripe_customer_provisioning_attempts",
@@ -573,8 +577,12 @@
       "record_refund_sent",
       "record_setup_group_in_scope",
       "record_setup_submission_with_identity",
+      "record_sms_consent",
       "record_sms_delivery_status",
+      "record_sms_keyword",
+      "record_sms_provider_stop",
       "record_sms_result",
+      "record_sms_stop_holds",
       "record_stripe_account_jurisdiction",
       "record_studio_export_audit_governed",
       "record_studio_sms_campaign_binding",
@@ -695,10 +703,15 @@
       "setup_capture_history_for_block",
       "setup_readings_for_block",
       "show_studio_service",
+      "sms_consent_events_guard",
+      "sms_keyword_events_guard",
       "sms_normalized_phone",
       "sms_outbound_messages_identity_guard",
       "sms_outbound_messages_open_incident",
       "sms_outbound_messages_server_timestamps",
+      "sms_send_permission_facts",
+      "sms_stop_event_state",
+      "sms_stop_holds_guard",
       "sms_trimmable_whitespace",
       "snapshot_appointment_buffer",
       "soft_delete_session",
