@@ -1,5 +1,6 @@
 "use server";
 
+import { verifyDeskBookingCard } from "@/lib/booking/verify-saved-card";
 import { revalidatePath } from "next/cache";
 import { daysBetween, isRealLocalDate } from "@/lib/business-analytics/period";
 import { bookingClient, deskText, instant, validDeskId, type DeskBookingClient, type DeskBookingOptions, type DeskOpening, type DeskResult } from "@/lib/desk/booking";
@@ -114,18 +115,25 @@ const refusalMessages: Record<string, string> = {
 export async function bookDeskOpeningAction(input: {
   studioId: string; clientId: string; serviceId: string; practitionerId: string; start: string; end: string;
 }): Promise<DeskResult<object>> {
-  const { studioId } = await requireReceptionistWithStudio();
+  const identity = await requireReceptionistWithStudio();
+  const { studioId } = identity;
   if (input?.studioId !== studioId) return studioChanged;
   if (![input.clientId, input.serviceId, input.practitionerId].every(validDeskId)) {
     return { ok: false, error: "Choose a client, service and practitioner." };
   }
   if (!instant(input.start) || !instant(input.end) || Date.parse(input.start) <= Date.now() || Date.parse(input.end) <= Date.parse(input.start)) return staleOpening;
+  if (!await verifyDeskBookingCard(identity, input.clientId)) {
+    return { ok: false, error: "Could not verify an authorized card. Ask the client to check their card in the portal before booking." };
+  }
   const db = await createClient();
   try {
     const booked = await db.rpc("receptionist_book_opening", {
       p_studio_id: studioId, p_client_id: input.clientId, p_service_id: input.serviceId, p_practitioner_id: input.practitionerId,
       p_start: input.start, p_expected_end: input.end,
     });
+    if (booked.error?.code === "HB071") {
+      return { ok: false, error: "Ask the client to authorize a card in their portal before booking. No appointment was created." };
+    }
     if (booked.error?.code === "23P01") return staleOpening;
     if (booked.error?.code === "42501") return { ok: false, error: refusalMessages.not_authorized };
     if (booked.error || !Array.isArray(booked.data) || booked.data.length !== 1) return uncertainBooking;

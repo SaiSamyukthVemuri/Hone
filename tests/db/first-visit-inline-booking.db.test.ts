@@ -172,8 +172,45 @@ describe("owner booking policies", () => {
       expect(await guard()).toBe(false);
       await q("update public.clients set pending_email=null, first_visit_isolated_at=null where studio_id=$1 and id=$2", [studio, client]);
       expect(await guard()).toBe(true);
+      // Exercise the post-cutover constraint in this rollback-only local transaction.
+      await q("alter table public.studios drop constraint studios_booking_card_rollout");
+      await q("update public.studios set booking_all_card_mode='test' where id=$1", [studio]);
+      const saved = async (id = client) => (await q(
+        "select public.all_booking_card_ready($1,$2) as ok", [studio, id],
+      )).rows[0].ok;
+      expect(await saved()).toBe(true);
+      expect(await saved(otherClient)).toBe(false);
+      await q("update public.studios set booking_all_card_mode='live' where id=$1", [studio]);
+      expect(await saved()).toBe(false);
+      await q("update public.studios set booking_all_card_mode='test' where id=$1", [studio]);
+      await q("update public.client_payment_methods set exp_year=extract(year from now())::int - 1 where studio_id=$1", [studio]);
+      expect(await saved()).toBe(false);
+      await q("update public.client_payment_methods set exp_year=2035 where studio_id=$1", [studio]);
+      expect(await saved()).toBe(true);
       await q("update public.consent_form_templates set version=2 where id=$1", [template]);
+      expect(await saved()).toBe(false);
       expect(await guard()).toBe(false);
+      throw rollback;
+    })).rejects.toBe(rollback);
+  });
+
+  it("preserves confirmed visits and refuses a new free consultation without a card at the shared insert boundary", async () => {
+    const rollback = new Error("discard local enforcement");
+    await expect(adminTx(async (q) => {
+      const insert = (at: string) => q(
+        `insert into public.appointments
+         (studio_id, practitioner_id, client_id, service_id, starts_at, ends_at, duration_minutes, status, cancellation_token_hash)
+         values ($1,$2,$3,$4,$5::timestamptz,$5::timestamptz + interval '1 hour',60,'confirmed',$6) returning id`,
+        [B.studioId, B.practitionerId, otherClient, serviceId, at, hash64()],
+      );
+      const original = (await insert(startsAt(1, 10))).rows[0].id;
+      await q("alter table public.studios drop constraint studios_booking_card_rollout");
+      await q("update public.studios set booking_card_policy='required', booking_all_card_mode='test' where id=$1", [B.studioId]);
+      await q("savepoint before_refusal");
+      await expect(insert(startsAt(2, 10))).rejects.toMatchObject({ code: "HB071" });
+      await q("rollback to savepoint before_refusal");
+      expect((await q("select id,status from public.appointments where studio_id=$1", [B.studioId])).rows)
+        .toEqual([{ id: original, status: "confirmed" }]);
       throw rollback;
     })).rejects.toBe(rollback);
   });

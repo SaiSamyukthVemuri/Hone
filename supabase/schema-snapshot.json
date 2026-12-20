@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 330,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "e432f51322d66269aaea90f67b830bffbc259bfe2a5b420356a47a684ac5ddbe"
+    "count": 331,
+    "last": "0571_all_booking_cards.sql",
+    "sha256": "1ff03c40f2a99f3773d54a384c8a70c285a9af2557f831693759e112bc3ee73f"
   },
   "public": {
     "tables": [
@@ -200,6 +200,7 @@
       "admin_mark_onboarding_celebrated",
       "admit_new_client_waitlist_entry",
       "advance_intake_revision",
+      "all_booking_card_ready",
       "amend_finalized_session",
       "amend_finalized_session_with_image",
       "apply_block_extra_fields",
@@ -236,6 +237,9 @@
       "begin_appointment_sms_message",
       "begin_waitlist_invitation_proof",
       "block_holds_legacy_readings",
+      "booking_card_eligible",
+      "booking_card_enforce_scope",
+      "booking_card_recheck_studio",
       "booking_card_requirement_met",
       "build_session_snapshot",
       "bump_appointment_sync_version",
@@ -641,6 +645,7 @@
       "request_waitlist_withdrawal",
       "requeue_new_client_waitlist_entry",
       "requeue_platform_lead_alert",
+      "require_new_booking_card",
       "reschedule_appointment_v2",
       "reschedule_appointment_v3",
       "reserve_client_id_photo_path",

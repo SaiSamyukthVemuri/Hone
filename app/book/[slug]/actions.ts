@@ -1,5 +1,6 @@
 "use server";
 
+import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { loadCommunicationName } from "@/lib/clients/communication-name-loader";
@@ -584,6 +585,12 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     invitationAuth?.kind === "authorized" && waitlistBookingCommandEnabled()
       ? invitationAuth
       : null;
+  if (studio.booking_all_card_mode != null && invitationAuth?.kind === "authorized" && (!invitedCommand || !existingClient)) {
+    return { ok: false, error: "Please contact the studio to set up your card before using this invitation." };
+  }
+  if (invitedCommand && existingClient && studio.booking_all_card_mode != null && !await verifySavedBookingCard(studio.id, existingClient.id, studio.booking_all_card_mode)) {
+    return { ok: false, error: "Please review your card in the portal before using this invitation." };
+  }
   if (invitationAuth?.kind === "authorized" && !invitedCommand) {
     const redeemed = await consumeInvitationForBooking(
       invitationAuth,
@@ -758,6 +765,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const commandRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
   const rawCommandResult = (commandRow?.result as string | undefined) ?? null;
 
+  if (rpcErr?.code === "HB071") {
+    return { ok: false, error: "A valid authorized card is required. Please contact the studio for help with this invitation." };
+  }
   if (invitedCommand && rpcErr) {
     if (rpcErr.code === "PGRST202" || rpcErr.code === "42883") {
       console.error(
