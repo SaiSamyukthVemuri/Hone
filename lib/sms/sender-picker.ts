@@ -265,12 +265,14 @@ export async function pickerConnect(
   const tollFree = phoneNumber !== null && TOLL_FREE_E164.test(phoneNumber);
   const testDestination = tollFree ? null : normalizePhoneForSms(input.testDestination);
   const service = input.messagingServiceSid.trim();
-  const savedLocal = country === "US" && !tollFree && ctx.savedRetry?.senderId
-    && ctx.savedRetry.phoneNumber === phoneNumber && ctx.savedRetry.messagingServiceSid === service;
+  // Security: Only server-loaded retries fenced by sender ID may retain a legacy number type.
+  const retry = ctx.savedRetry;
   if (
     !isCountry(country) ||
     !phoneNumber ||
-    (!savedLocal && (senderNumberTypeFor(country) === "toll_free") !== tollFree) ||
+    (retry
+      ? !retry.senderId || retry.phoneNumber !== phoneNumber || retry.messagingServiceSid !== service
+      : (senderNumberTypeFor(country) === "toll_free") !== tollFree) ||
     (!tollFree && !testDestination) ||
     !MESSAGING_SERVICE_SID.test(service)
   ) {
@@ -293,7 +295,7 @@ export async function pickerConnect(
     country,
     phoneNumber,
     messagingServiceSid: service,
-    recoverySenderId: savedLocal ? ctx.savedRetry?.senderId : undefined,
+    recoverySenderId: retry?.senderId,
     requiredInboundWebhookUrl: urls.inbound,
     requiredStatusCallbackUrl: urls.status,
     testDestination: testDestination ?? "",
