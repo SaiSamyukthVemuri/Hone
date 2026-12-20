@@ -3,7 +3,7 @@
   "migrations": {
     "count": 331,
     "last": "0571_all_booking_cards.sql",
-    "sha256": "1c56aedb507215cf24307f521b7a71561e9b2ec9dcb36bc8f8ae3fe8b42e0795"
+    "sha256": "893eb8a824bcbcf073fea3b3089f83a1747fe028cb40389cc2f52b7b61ab0047"
   },
   "public": {
     "tables": [

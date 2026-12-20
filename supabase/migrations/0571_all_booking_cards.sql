@@ -157,7 +157,8 @@ begin
   if new.rescheduled_from_appointment_id is not null and exists (
     select from public.appointments a where a.id=new.rescheduled_from_appointment_id
       and a.studio_id=new.studio_id and a.client_id=new.client_id
-      and a.practitioner_id=new.practitioner_id and a.service_id=new.service_id
+      and a.practitioner_id is not distinct from new.practitioner_id
+      and a.service_id is not distinct from new.service_id
       and a.status='cancelled' and a.cancellation_kind='rescheduled'
       and a.rescheduled_to_appointment_id is null and a.cancelled_by='client'
   ) then return new; end if;

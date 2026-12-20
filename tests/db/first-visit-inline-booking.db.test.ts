@@ -225,7 +225,7 @@ describe("owner booking policies", () => {
     })).rejects.toBe(rollback);
   });
 
-  it("preserves confirmed visits and refuses a new free consultation without a card at the shared insert boundary", async () => {
+  it.each([false, true])("preserves confirmed visits and refuses new cardless free consultations (historical null fields = %s)", async historical => {
     const rollback = new Error("discard local enforcement");
     await expect(adminTx(async (q) => {
       const originalToken = hash64();
@@ -236,6 +236,10 @@ describe("owner booking policies", () => {
         [B.studioId, B.practitionerId, otherClient, serviceId, at, token],
       );
       const original = (await insert(startsAt(7, 10), originalToken)).rows[0].id;
+      if (historical) {
+        await q("update public.studios set practitioner_capacity_enabled=false where id=$1", [B.studioId]);
+        await q("update public.appointments set practitioner_id=null, service_id=null where id=$1", [original]);
+      }
       await q("alter table public.studios drop constraint studios_booking_card_rollout");
       await q("update public.studios set booking_card_policy='required', booking_all_card_mode='test' where id=$1", [B.studioId]);
       await q("savepoint before_refusal");
@@ -246,8 +250,8 @@ describe("owner booking policies", () => {
       const moved = await q("select * from public.reschedule_appointment_v3($1,$2,$3::timestamptz,$4,false,null)",
         [original, originalToken, startsAt(10, 11), hash64()]);
       expect(moved.rows[0].result).toBe("success");
-      expect((await q("select status from public.appointments where rescheduled_from_appointment_id=$1", [original])).rows)
-        .toEqual([{ status: "confirmed" }]);
+      expect((await q("select status, practitioner_id, service_id from public.appointments where rescheduled_from_appointment_id=$1", [original])).rows)
+        .toEqual([{ status: "confirmed", practitioner_id: historical ? null : B.practitionerId, service_id: historical ? null : serviceId }]);
       throw rollback;
     })).rejects.toBe(rollback);
   });
