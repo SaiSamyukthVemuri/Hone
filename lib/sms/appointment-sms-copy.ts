@@ -109,6 +109,8 @@ export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [
 export const PUBLIC_SMS_START_NUMBER_SCOPE = "A START turns texts back on only from the number you send it to.";
 
 export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
+  "Before Hone saves replies separately, replying START does not restore texts in Hone. " +
+    "A carrier confirmation alone does not mean texts have resumed. The following rules apply only when Hone saves replies separately.",
   `Reply ${PUBLIC_SMS_START_WORDS} to Hone's shared number to ask for texts to resume. ${PUBLIC_SMS_START_NUMBER_SCOPE} It turns back ` +
     "on only appointment texts you had already agreed to with a studio; it never signs you up for anything new, and it does not turn " +
     "waitlist texts back on. Replying YES does not " +
