@@ -47,6 +47,18 @@ describe("retry a saved sender", () => {
     }));
   });
 
+  it("derives the saved US retry capability from server records only", async () => {
+    const phoneNumber = "+12125550123";
+    mocks.recover.mockResolvedValue({ attempt: { method: "saved", country: "US", phoneNumber }, messagingServiceSid: sid });
+    const form = new FormData();
+    form.set("phoneNumber", "+12125550199");
+    form.set("senderId", "untrusted");
+    await retrySavedSenderNumberAction(PICKER_IDLE, form);
+    expect(mocks.connect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      savedRetry: { senderId: "sender", phoneNumber, messagingServiceSid: sid },
+    }), expect.objectContaining({ country: "US", phoneNumber, messagingServiceSid: sid }));
+  });
+
   it("fails closed when the owner cannot recover the saved attempt", async () => {
     mocks.recover.mockResolvedValue(null);
     const result = await retrySavedSenderNumberAction(PICKER_IDLE, new FormData());
