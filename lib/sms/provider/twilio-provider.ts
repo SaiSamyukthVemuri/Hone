@@ -13,6 +13,8 @@ import {
   claimFriendlyName,
   providerError,
   type AvailableNumberCandidate,
+  type CampaignReading,
+  type CampaignStatusReader,
   type ClaimedResources,
   type MessagingServiceConfig,
   type OwnedNumberFacts,
@@ -555,5 +557,29 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
       const sid = asString(rec?.sid);
     if (!sid) return providerError("provider_response_unparseable", false);
       return { ok: true, messageSid: sid, sentFrom: asE164(rec?.from) };
+  },
+};
+
+export const twilioCampaignStatusReader: CampaignStatusReader = {
+  async readCampaignStatus(input: {
+    messagingServiceSid: string;
+  }): Promise<ProviderResult<{ campaign: CampaignReading }>> {
+    const creds = readCredentials();
+    if (!creds) return providerError("provider_not_configured", false);
+
+    const res = await request(
+      creds,
+      `${MESSAGING_BASE}/Services/${encodeURIComponent(input.messagingServiceSid)}/Compliance/Usa2p`,
+      { method: "GET" },
+    );
+    if (!res.ok) return res;
+    if (res.status !== 200) return httpError(res.status);
+
+    const list = asArray(asRecord(res.json)?.compliance);
+    if (!list || list.length > 1) return providerError("provider_response_unparseable", false);
+    if (list.length === 0) return { ok: true, campaign: { campaignSid: null, status: null } };
+    const row = asRecord(list[0]);
+    if (!row) return providerError("provider_response_unparseable", false);
+    return { ok: true, campaign: { campaignSid: asString(row.sid), status: asString(row.campaign_status) } };
   },
 };

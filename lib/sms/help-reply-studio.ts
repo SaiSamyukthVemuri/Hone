@@ -3,17 +3,18 @@ import { studioSmsDisplayName } from "./studio-display-name";
 
 type Db = { rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }> };
 
-export type HelpReplyStudio = { studioName: string; contactEmail: string | null };
+export type HelpReplyStudio = { studioName: string; contact: string | null };
 
 export type StudioSmsIdentity = { displayName: string | null; helpContact: string | null };
 
 const PLAIN_ADDRESS = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+const E164 = /^\+[1-9]\d{7,14}$/;
 
 export function helpReplyStudioFrom(studioName: string, identity?: StudioSmsIdentity | null): HelpReplyStudio {
   const contact = (identity?.helpContact ?? "").trim();
   return {
     studioName: (identity?.displayName ?? "").trim() || studioSmsDisplayName({ name: studioName }),
-    contactEmail: contact && PLAIN_ADDRESS.test(contact) ? contact : null,
+    contact: contact && (PLAIN_ADDRESS.test(contact) || E164.test(contact)) ? contact : null,
   };
 }
 

@@ -9,6 +9,7 @@ export const SMS_STACK_FUNCTIONS = [
   "studio_sms_pause_state",
   "sms_legacy_stop_sender",
   "studio_sms_shared_fallback_refused",
+  "purge_expired_studio_sms_test_verifications",
   "waitlist_sms_reconsent_entry",
   "waitlist_sms_reconsent_state",
   "waitlist_sms_texts_agreement_sender",

@@ -4,8 +4,8 @@ import { SMS_CONSENT_PURPOSES } from "./consent-ledger";
 import type { recordSmsConsent } from "./consent-ledger-store";
 import { generateSmsConsentRequestToken, SMS_CONSENT_REQUEST_TTL_DAYS, verifySmsConsentRequestToken } from "./consent-request-token";
 import { normalizePhoneForSms } from "./phone";
-import { optOutConsentCannotUndo, readClientTextConsent, readClientTextConsentState, type ClientTextConsentState } from "./client-consent-state";
-import { studioSmsDisplayName } from "./studio-display-name";
+import { optOutConsentCannotUndo, readClientTextConsentState, type ClientTextConsentState } from "./client-consent-state";
+import { resolveStudioSmsName } from "./studio-display-name";
 
 
 type Db = { from(table: string): unknown };
@@ -135,7 +135,7 @@ export async function issueSmsConsentRequest(
     requesterId: args.requesterId ?? null,
   });
   const kind: SmsConsentRequestEmailKind = s === "needs_fresh_consent" ? "fresh" : "renewal";
-  const name = studioSmsDisplayName(args.studio);
+  const name = await resolveStudioSmsName(db, args.studio);
   const message = smsConsentRequestEmail(name, `${getRequiredAppOrigin()}/text-consent/${token}`, kind);
   const contact = (args.studio.postcare_contact_email ?? "").trim() || null;
   const sent = await args.send({ to: email, ...message, studioIdentity: { displayName: name, replyTo: contact } });
@@ -193,7 +193,7 @@ async function resolveRequest(db: Db, token: string, now: Date): Promise<Resolve
     studioId: v.studioId,
     clientId: v.clientId,
     requesterId: v.requesterId,
-    studioDisplayName: studioSmsDisplayName(studio as StudioRow),
+    studioDisplayName: await resolveStudioSmsName(db, { id: v.studioId, name: (studio as StudioRow).name }),
     maskedPhone: `ending in ${phone.slice(-4)}`,
     phone,
     studio: studio as StudioRow,

@@ -19,11 +19,11 @@ describe("Twilio Verify challenges", () => {
       .filter((f) => !f.startsWith(path.join("lib", "waitlist", "mobile-verification") + path.sep))
       .filter((f) => /from "(@\/lib\/waitlist\/mobile-verification|\.{1,2}\/mobile-verification)(\/[^"]*)?"/.test(read(f)))
       .sort();
-    expect(users).toEqual(["lib/waitlist/mobile-verification-flow.ts", "lib/waitlist/mobile-verification-server.ts"]);
+    expect(users).toEqual(["lib/sms/test-phone-verification.ts", "lib/waitlist/mobile-verification-flow.ts", "lib/waitlist/mobile-verification-server.ts"]);
   });
   it("a challenge is started only by the state machine, and the state machine only by the flow", () => {
-    const starters = appCode().filter((f) => /\.start\(\{\s*e164/.test(read(f)));
-    expect(starters).toEqual(["lib/waitlist/mobile-verification-server.ts"]);
+    const starters = appCode().filter((f) => /\.start\(\{\s*e164/.test(read(f))).sort();
+    expect(starters).toEqual(["lib/sms/test-phone-verification.ts", "lib/waitlist/mobile-verification-server.ts"]);
     const callers = appCode().filter((f) => /\bstartMobileVerification\(/.test(read(f)) && !f.endsWith("mobile-verification-server.ts"));
     expect(callers).toEqual(["lib/waitlist/mobile-verification-flow.ts"]);
   });
@@ -35,6 +35,26 @@ describe("Twilio Verify challenges", () => {
     );
     expect(gate).toBeGreaterThan(body.indexOf("const context = await resolve(authorization);"));
     expect(gate).toBeLessThan(body.indexOf("startMobileVerification("));
+  });
+  it("the picker's owner test-number code: allowlist and pause before its record and the provider; only the fenced live adapter", () => {
+    const src = read("lib/sms/test-phone-verification.ts");
+    const body = src.slice(src.indexOf("export async function startOwnerTestVerification"));
+    const gate = body.indexOf("if (!(await studioMay(a.studioMaySend, a.studioId))) return { ok: false, reason: \"not_allowlisted\" };");
+    expect(gate).toBeGreaterThan(-1);
+    expect(gate).toBeLessThan(body.indexOf("await a.store.start("));
+    expect(gate).toBeLessThan(body.indexOf("a.provider.start({ e164 })"));
+    const resolver = src.slice(src.indexOf("export function pickerVerificationProvider"));
+    expect(resolver).toMatch(/^export function pickerVerificationProvider\(provisioning: "live" \| "fake" \| null\): MobileVerificationProvider \| null \{\s*if \(provisioning !== "live"\) return null;\s*if \(!liveMobileVerificationArmed\(\)\) return null;\s*return resolveMobileVerificationProvider\(\);\s*\}/);
+    expect(src).not.toMatch(/FakeMobileVerificationProvider|fakeMobileVerificationProvider|TwilioVerifyProvider\(/);
+    const callers = appCode().filter((f) => /\bstartOwnerTestVerification\(/.test(read(f)) && f !== "lib/sms/test-phone-verification.ts");
+    expect(callers).toEqual(["app/(app)/settings/integrations/text-messaging/actions.ts"]);
+    const action = read(callers[0]);
+    expect(action).toContain("studioMaySend: async (studioId: string) => studioMaySendSms(studioId) && !(await studioSmsPaused(studioId)),");
+    expect(action).not.toMatch(/studioMaySend:\s*\(\)\s*=>/);
+    expect(action.match(/pickerVerificationProvider\([^)]*\)/g)).toEqual([
+      "pickerVerificationProvider(pickerProviderKind(ctx.env)",
+      "pickerVerificationProvider(pickerProviderKind(ctx.env)",
+    ]);
   });
   it("the live Verify adapter fences before its config read and request", () => {
     const src = read("lib/waitlist/mobile-verification/twilio-verify-provider.ts");

@@ -1,5 +1,7 @@
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin-server";
+import { readOwnSenderReading } from "@/lib/sms/sender-approval-read";
 import { PendingLink } from "@/components/pending-link";
 import {
   OwnerOnlyNotice,
@@ -7,6 +9,11 @@ import {
   STUDIO_WIDE_SCOPE,
 } from "@/components/settings/view-heading";
 import { SmsSenderStatusCard } from "../SmsSenderStatusCard";
+import { SenderPicker } from "./SenderPicker";
+import { PickerUnavailableNotice } from "./SenderPickerSteps";
+import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
+import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
+import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import {
   presentSenderStatus,
   readOwnStudioSmsSender,
@@ -22,6 +29,21 @@ export default async function TextMessagingSetupPage() {
     readOwnStudioSmsSender(supabase, studio.id),
   );
 
+  const provider = pickerProviderKind(process.env);
+  const admin = createAdminClient();
+  const [reading, recovery] = await Promise.all([
+    smsRead.ok
+      ? readOwnSenderReading(admin, studio.id, smsRead.sender?.status === "active" ? smsRead.sender.phone_number : null)
+      : { approval: "unknown" as const, texting: "none" as const },
+    provider && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
+  ]);
+  const status = presentSenderStatus(smsRead, reading.approval, reading.texting);
+  const view = status.status === "provisioning" && recovery
+    ? { ...status, headline: "Setup can be resumed", detail: "The previous setup attempt stopped before finishing." }
+    : status;
+  const visibility = pickerVisibility(view.tone, provider, recovery !== null);
+  const recoveryUnavailable = view.status === "error" && !recovery && provider !== null;
+
   return (
     <section className="flex flex-col gap-8">
       <SettingsViewHeading title="Text-message setup" scope={STUDIO_WIDE_SCOPE}>
@@ -36,7 +58,17 @@ export default async function TextMessagingSetupPage() {
         </PendingLink>
         .
       </SettingsViewHeading>
-      <SmsSenderStatusCard view={presentSenderStatus(smsRead)} />
+      <SmsSenderStatusCard view={view} />
+      {recoveryUnavailable && view.recovery === "retry" && (
+        <p className="text-sm">Hone could not load the saved setup. Reload to try again.</p>
+      )}
+      {!recoveryUnavailable && (visibility === "picker" ? <SenderPicker
+          resume={recovery?.attempt ?? null}
+          identityPrefill={{
+            displayName: studio.name && studio.name.trim().length <= 30 ? studio.name.trim() : null,
+            helpContact: studio.postcare_contact_email ?? null,
+          }}
+        /> : <PickerUnavailableNotice visibility={visibility} />)}
     </section>
   );
 }
