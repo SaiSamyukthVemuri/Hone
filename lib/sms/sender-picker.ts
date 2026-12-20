@@ -33,6 +33,7 @@ export type PickerContext = {
   env: PickerEnv;
   provider: SmsProvisioningProvider | null;
   store: ProvisioningStore;
+  savedRetry?: { senderId: string; phoneNumber: string; messagingServiceSid: string };
   recoverLocal?: () => Promise<{ senderId: string; phoneNumber: string; areaCode: string | null } | null>;
   consents: OwnerConsentRecorder;
   testVerifications: TestVerificationStore;
@@ -264,10 +265,12 @@ export async function pickerConnect(
   const tollFree = phoneNumber !== null && TOLL_FREE_E164.test(phoneNumber);
   const testDestination = tollFree ? null : normalizePhoneForSms(input.testDestination);
   const service = input.messagingServiceSid.trim();
+  const savedLocal = country === "US" && !tollFree && ctx.savedRetry?.senderId
+    && ctx.savedRetry.phoneNumber === phoneNumber && ctx.savedRetry.messagingServiceSid === service;
   if (
     !isCountry(country) ||
     !phoneNumber ||
-    (senderNumberTypeFor(country) === "toll_free") !== tollFree ||
+    (!savedLocal && (senderNumberTypeFor(country) === "toll_free") !== tollFree) ||
     (!tollFree && !testDestination) ||
     !MESSAGING_SERVICE_SID.test(service)
   ) {
@@ -290,6 +293,7 @@ export async function pickerConnect(
     country,
     phoneNumber,
     messagingServiceSid: service,
+    recoverySenderId: savedLocal ? ctx.savedRetry?.senderId : undefined,
     requiredInboundWebhookUrl: urls.inbound,
     requiredStatusCallbackUrl: urls.status,
     testDestination: testDestination ?? "",

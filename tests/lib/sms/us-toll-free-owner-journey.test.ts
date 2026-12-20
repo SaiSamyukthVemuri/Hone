@@ -291,6 +291,31 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     else expect(out).toMatchObject({ ok: false, result: "failed" });
   });
 
+  it("connects only the saved US local sender, with fresh verification and no purchase", async () => {
+    const phoneNumber = "+12125550100";
+    const messagingServiceSid = `MG${"b".repeat(32)}`;
+    const claim = await store.claim({ studioId: STUDIO, actorUserId: OWNER, country: "US", areaCode: null, phoneNumber });
+    if (!claim.senderId || !claim.claimKey || claim.leaseGeneration === null) throw new Error("Missing claim");
+    const phoneNumberSid = `PN${"d".repeat(32)}`;
+    await store.finalize({ studioId: STUDIO, claimKey: claim.claimKey, leaseGeneration: claim.leaseGeneration,
+      phoneNumber, phoneNumberSid, messagingServiceSid, testOk: false });
+    store.now += store.leaseMs + 1;
+    const urls = pickerWebhookUrlsFor();
+    provider.script = { preOwnedNumbers: { [phoneNumber]: phoneNumberSid },
+      accountServices: [{ sid: messagingServiceSid, numbers: [phoneNumber], inboundUrl: urls.inbound, statusUrl: urls.status }] };
+    const savedRetry = { senderId: claim.senderId, phoneNumber, messagingServiceSid };
+    const context = { ...ctx(), savedRetry };
+    const input = { country: "US", phoneNumber, messagingServiceSid, testDestination: OWNER_PHONE, testVerificationId: await verifiedTestPhone(), identity: IDENTITY, consent: CONSENT };
+    for (const mismatch of [{ phoneNumber: "+12125550101" }, { messagingServiceSid: `MG${"c".repeat(32)}` }]) {
+      expect(await pickerConnect(context, { ...input, ...mismatch })).toMatchObject({ ok: false, reason: "invalid_input" });
+    }
+    expect(await pickerConnect(context, { ...input, testVerificationId: "" })).toMatchObject({ ok: false });
+    expect(provider.calls.testSend).toBe(0);
+    expect(await pickerConnect(context, input)).toMatchObject({ ok: true, result: "adopted", senderId: claim.senderId });
+    expect(provider.calls.purchase).toBe(0);
+    expect(provider.calls.testSend).toBe(1);
+  });
+
   it("does not extend recovery to a different US number", async () => {
     const recoverLocal = async () => ({ senderId: "old", phoneNumber: "+12125550101", areaCode: "212" });
     const out = await pickerSelect({ ...ctx(), recoverLocal }, { country: "US", areaCode: "212", phoneNumber: "+12125550100", testDestination: OWNER_PHONE, testVerificationId: await verifiedTestPhone(), identity: IDENTITY, consent: CONSENT });

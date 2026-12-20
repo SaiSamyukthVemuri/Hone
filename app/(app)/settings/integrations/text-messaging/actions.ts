@@ -176,10 +176,14 @@ export async function retrySavedSenderNumberAction(_prev: PickerActionState, for
   const { studioId, userId } = ctx.actor;
   const read = await readOwnStudioSmsSender(await createClient(), studioId);
   const recovery = await readOwnSenderRecovery(ctx.admin, read, studioId, userId);
-  if (!recovery?.messagingServiceSid) {
+  if (!read.ok || !read.sender || !recovery?.messagingServiceSid || recovery.attempt.method !== "saved") {
     return { ok: false, message: "This sender setup is no longer available to retry. Reload to see its current status." };
   }
-  return connectNumber(ctx, form, {
+  const savedRetry = {
+    senderId: read.sender.id, phoneNumber: recovery.attempt.phoneNumber,
+    messagingServiceSid: recovery.messagingServiceSid,
+  };
+  return connectNumber({ ...ctx, savedRetry }, form, {
     country: recovery.attempt.country,
     phoneNumber: recovery.attempt.phoneNumber,
     messagingServiceSid: recovery.messagingServiceSid,
