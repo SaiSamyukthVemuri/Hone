@@ -200,12 +200,12 @@ export function buildProfitability(input: {
     const counts = !e.feeOnly && (e.grossCollectedCents > 0 || e.waivedCents > 0) ? 1 : 0;
     const m = entryModality(e, facts);
     const row = modal.get(m.key) ?? { cents: 0, visits: 0, minutes: 0, multiplexCents: 0 };
-    row.cents += amount; row.visits += counts; row.minutes += e.treatmentMinutes ?? 0;
+    row.cents += amount; row.visits += counts; row.minutes += counts ? e.treatmentMinutes ?? 0 : 0;
     if (m.multiplex) row.multiplexCents += amount;
     modal.set(m.key, row);
     const key = practitionerKey(e);
     const p = people.get(key) ?? { label: e.practitioner, cents: 0, visits: 0, minutes: 0 };
-    p.cents += amount; p.visits += counts; p.minutes += e.feeOnly ? 0 : e.treatmentMinutes ?? 0;
+    p.cents += amount; p.visits += counts; p.minutes += counts ? e.treatmentMinutes ?? 0 : 0;
     people.set(key, p);
   }
   const variable = consumables + c.processingFeesCents;

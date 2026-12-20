@@ -274,3 +274,20 @@ describe("issue 3: cancellation recovery in minutes", () => {
     expect(totals.byPractitioner).toEqual([{ id: "p1", name: "Sam", netCollectedCents: 100 }, { id: "p2", name: "Sam", netCollectedCents: 200 }]);
   });
 });
+
+it("uses the same paid-visit minutes in both rankings and the headline", () => {
+  const entries = [
+    entry({ appointmentId: "paid", grossCollectedCents: 10000, netCollectedCents: 10000, treatmentMinutes: 60 }),
+    entry({ appointmentId: "unpaid", treatmentMinutes: 60 }),
+  ];
+  const revenue = book(entries);
+  const rev = revenueForPeriod(revenue, MARCH);
+  const pnl = buildProfitAndLoss({ currency: "CAD", period: MARCH, revenue, expenses: [] });
+  if (!rev.ok || !pnl.ok) throw new Error();
+  const appointments = ["paid", "unpaid"].map((id) => appt(id, { treatments: [{ mode: "thermo", modality: "Picoflash" }] }));
+  const p = buildProfitability({ period: MARCH, column: pnl.total, revenue: rev.totals, entries: rev.entries, expenses: [], currency: "CAD", categories: DEFAULT_EXPENSE_CATEGORIES, activity: { status: "available", appointments }, sinceFirstEquipment: () => null });
+  expect(p.revenuePerTreatmentHour.value).toBe(10000);
+  for (const ranking of [p.byModality, p.byPractitioner]) {
+    expect(ranking.value).toEqual([expect.objectContaining({ cents: 10000, visits: 1, minutes: 60 })]);
+  }
+});
