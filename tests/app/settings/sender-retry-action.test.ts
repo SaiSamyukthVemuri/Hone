@@ -1,17 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PICKER_IDLE } from "@/lib/sms/sender-picker-copy";
 
-const mocks = vi.hoisted(() => ({ actor: vi.fn(), recover: vi.fn(), connect: vi.fn(), read: vi.fn(), admin: vi.fn() }));
+const mocks = vi.hoisted(() => ({ actor: vi.fn(), recover: vi.fn(), connect: vi.fn(), read: vi.fn(), admin: vi.fn(), select: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: async () => ({ ok: true, jurisdiction: { country: "CA", currency: "cad" } }) }));
+vi.mock("@/lib/rate-limit/public", () => ({ limitTokenRoute: async () => ({ allowed: true }) }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: mocks.actor }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ session: true }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: mocks.admin }));
 vi.mock("@/lib/sms/sender-status", () => ({ readOwnStudioSmsSender: mocks.read }));
 vi.mock("@/lib/sms/sender-setup-recovery", () => ({ readOwnSenderRecovery: mocks.recover }));
-vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: () => "fake", pickerConnect: mocks.connect }));
+vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: () => "fake", pickerConnect: mocks.connect, pickerSelect: mocks.select }));
 vi.mock("@/lib/sms/provider", () => ({ fakeSmsProvisioningProvider: () => ({ name: "fake" }) }));
 
-const { retrySavedSenderNumberAction } = await import("@/app/(app)/settings/integrations/text-messaging/actions");
+const { retrySavedSenderNumberAction, selectSenderNumberAction } = await import("@/app/(app)/settings/integrations/text-messaging/actions");
+const { revalidatePath } = await import("next/cache");
 const number = "+16045550102";
 const sid = `MG${"a".repeat(32)}`;
 
@@ -43,6 +47,18 @@ describe("retry a saved sender", () => {
     }));
   });
 
+  it("derives the saved US retry capability from server records only", async () => {
+    const phoneNumber = "+12125550123";
+    mocks.recover.mockResolvedValue({ attempt: { method: "saved", country: "US", phoneNumber }, messagingServiceSid: sid });
+    const form = new FormData();
+    form.set("phoneNumber", "+12125550199");
+    form.set("senderId", "untrusted");
+    await retrySavedSenderNumberAction(PICKER_IDLE, form);
+    expect(mocks.connect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      savedRetry: { senderId: "sender", phoneNumber, messagingServiceSid: sid },
+    }), expect.objectContaining({ country: "US", phoneNumber, messagingServiceSid: sid }));
+  });
+
   it("fails closed when the owner cannot recover the saved attempt", async () => {
     mocks.recover.mockResolvedValue(null);
     const result = await retrySavedSenderNumberAction(PICKER_IDLE, new FormData());
@@ -56,5 +72,17 @@ describe("retry a saved sender", () => {
     expect(result.ok).toBe(false);
     expect(mocks.admin).not.toHaveBeenCalled();
     expect(mocks.connect).not.toHaveBeenCalled();
+  });
+});
+
+describe("Codex P2: a taken number after a resumed claim refreshes the page", () => {
+  it("revalidates the setup page so the released claim no longer resumes, and names the taken number", async () => {
+    mocks.select.mockResolvedValue({ ok: false, result: "refused", reason: "number_taken" });
+    const form = new FormData();
+    form.set("country", "US");
+    form.set("phoneNumber", "+18445550123");
+    const result = await selectSenderNumberAction(PICKER_IDLE, form);
+    expect(result).toMatchObject({ ok: false, taken: "+18445550123" });
+    expect(revalidatePath).toHaveBeenCalledWith("/settings/integrations/text-messaging");
   });
 });

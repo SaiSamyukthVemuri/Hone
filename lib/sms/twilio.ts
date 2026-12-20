@@ -63,6 +63,10 @@ export function outboundSmsFence(
   return { allowed: true };
 }
 
+export function outboundSmsDeliveryAuthorized(env: NodeJS.ProcessEnv = process.env): boolean {
+  return outboundSmsFence(env).allowed && Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN);
+}
+
 function providerErrorCodeOf(parsed: unknown): number | undefined {
   if (typeof parsed !== "object" || parsed === null) return undefined;
   const code = (parsed as { code?: unknown }).code;

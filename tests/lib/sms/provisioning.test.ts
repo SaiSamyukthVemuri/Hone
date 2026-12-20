@@ -9,12 +9,13 @@ import {
   type FinalizeResult,
   type ProvisioningStore,
   type ParkResult,
+  ReleaseResult,
 } from "@/lib/sms/provisioning";
 import {
   FakeSmsProvisioningProvider,
   type FakeProviderScript,
 } from "@/lib/sms/provider/fake-provider";
-import type { ProviderErrorCode } from "@/lib/sms/provider/types";
+import { SEARCH_LIMITS, type ProviderErrorCode } from "@/lib/sms/provider/types";
 
 // COMMS-01B — per-studio SMS sender provisioning.
 //
@@ -349,6 +350,9 @@ class InMemoryStore implements ProvisioningStore {
 
   }
 
+  async releaseUnpurchased(): Promise<ReleaseResult> {
+    return "not_releasable";
+  }
   async renewLease(input: {
     studioId: string;
     claimKey: string;
@@ -676,6 +680,7 @@ describe("at most one purchase per studio attempt", () => {
         fail: store.fail.bind(store),
         parkForVerification: async () => "not_toll_free" as const,
         renewLease: store.renewLease.bind(store),
+        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
@@ -733,6 +738,7 @@ describe("at most one purchase per studio attempt", () => {
         fail: store.fail.bind(store),
         parkForVerification: async () => "not_toll_free" as const,
         renewLease: store.renewLease.bind(store),
+        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
@@ -788,6 +794,7 @@ describe("at most one purchase per studio attempt", () => {
         // where the database reveals the takeover.
         parkForVerification: async () => "not_toll_free" as const,
         renewLease: async () => true,
+        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
@@ -837,6 +844,7 @@ describe("at most one purchase per studio attempt", () => {
         fail: store.fail.bind(store),
         parkForVerification: async () => "not_toll_free" as const,
         renewLease: store.renewLease.bind(store),
+        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
@@ -1320,7 +1328,7 @@ describe("number search", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.candidates.length).toBeGreaterThanOrEqual(3);
-    expect(result.candidates.length).toBeLessThanOrEqual(10);
+    expect(result.candidates.length).toBeLessThanOrEqual(SEARCH_LIMITS.max);
 
     for (const candidate of result.candidates) {
       expect(candidate.phoneNumber).toMatch(/^\+[1-9][0-9]{7,14}$/);
@@ -1346,7 +1354,7 @@ describe("number search", () => {
       limit: 500,
     });
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.candidates.length).toBeLessThanOrEqual(10);
+    if (result.ok) expect(result.candidates.length).toBeLessThanOrEqual(SEARCH_LIMITS.max);
   });
 
   it("refuses a malformed country or area code without calling the provider", async () => {

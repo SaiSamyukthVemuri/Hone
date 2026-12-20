@@ -37,6 +37,9 @@ const ctx = (provider: FakeSmsProvisioningProvider): PickerContext => ({
   store,
   consents: new InMemoryOwnerConsentRecorder(),
   testVerifications: verifications,
+  confirmedCountry: "CA" as const,
+  holdsClaim: store.rows.some((r) => r.status !== "released"),
+  rateLimit: async () => ({ allowed: true as const }),
 });
 async function verified(): Promise<string> {
   verifications.advance(3601);

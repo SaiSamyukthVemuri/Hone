@@ -7,6 +7,7 @@ import type {
   FinalizeResult,
   ParkResult,
   ProvisioningStore,
+  ReleaseResult,
 } from "./provisioning";
 
 export const CLAIM_RESULTS: readonly ClaimResult[] = [
@@ -50,6 +51,16 @@ export const FAIL_RESULTS: readonly FailResult[] = [
   "already_active",
   "not_provisioning",
   "claim_not_found",
+  "invalid_input",
+];
+
+export const RELEASE_RESULTS: readonly ReleaseResult[] = [
+  "released",
+  "sender_changed",
+  "not_releasable",
+  "no_live_sender",
+  "not_a_member",
+  "not_owner",
   "invalid_input",
 ];
 
@@ -173,6 +184,18 @@ export function createProvisioningStore(
       });
       if (error) return false;
       return data === true;
+    },
+
+    async releaseUnpurchased(input): Promise<ReleaseResult> {
+      const { data, error } = await admin.rpc("release_unpurchased_studio_sms_claim", {
+        p_studio_id: input.studioId,
+        p_actor_user_id: input.actorUserId,
+        p_expected_sender_id: input.senderId,
+        p_claim_key: input.claimKey,
+        p_lease_generation: input.leaseGeneration,
+      });
+      if (error || typeof data !== "string" || !(RELEASE_RESULTS as readonly string[]).includes(data)) return "invalid_input";
+      return data as ReleaseResult;
     },
   };
 }

@@ -19,6 +19,10 @@ import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import { tollFreeVerificationOpen } from "@/lib/sms/toll-free-verification-open";
+import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
+import { ownerTextingConfigured, ownerTextingEligible, projectOwnerTextingState } from "@/lib/sms/owner-texting-state";
+import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
+import { outboundSmsDeliveryAuthorized } from "@/lib/sms/twilio";
 import {
   presentSenderStatus,
   readOwnStudioSmsSender,
@@ -42,6 +46,7 @@ export default async function TextMessagingSetupPage() {
       : { approval: "unknown" as const, texting: "none" as const, reason: null },
     provider && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
   ]);
+  const jurisdiction = await getStudioPaymentJurisdiction(studio.id);
   const status = presentSenderStatus(smsRead, reading.approval, reading.texting, reading.reason);
   const view = status.status === "provisioning" && recovery
     ? { ...status, headline: "Setup can be resumed", detail: "The previous setup attempt stopped before finishing." }
@@ -56,10 +61,28 @@ export default async function TextMessagingSetupPage() {
   const canSubmitVerification = ["not_filed", "needs_changes", "rejected", "unknown"].includes(reading.approval);
   const profile = verificationOpen ? await createCustomerProfileStore(admin).read(studio.id) : null;
   const profileStatus = profile && profile !== "error" ? profile.status : null;
+  const sender = smsRead.ok ? smsRead.sender : null;
+  const owner = smsRead.ok
+    ? projectOwnerTextingState({
+        sender: sender ? { status: sender.status, phoneNumber: sender.phone_number } : null,
+        approval: reading.approval,
+        profile: profileStatus,
+        gates: {
+          eligible: ownerTextingEligible(reading.texting),
+          consent: studio.send_confirmation_sms || studio.send_24h_sms_reminders || studio.send_2h_sms_reminders,
+          configured: ownerTextingConfigured({
+            sender: sender ? { status: sender.status, phoneNumber: sender.phone_number } : null,
+            approval: reading.approval,
+            allowlisted: studioMaySendSms(studio.id),
+          }),
+          productionAuthorized: outboundSmsDeliveryAuthorized(),
+        },
+      })
+    : undefined;
 
   return (
     <section className="flex flex-col gap-8">
-      <SettingsViewHeading title="Text-message setup" scope={STUDIO_WIDE_SCOPE}>
+      <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE}>
         The sending number for {studio.name}. Which messages are sent is chosen
         under{" "}
         <PendingLink
@@ -71,7 +94,7 @@ export default async function TextMessagingSetupPage() {
         </PendingLink>
         .
       </SettingsViewHeading>
-      <SmsSenderStatusCard view={view} />
+      <SmsSenderStatusCard view={view} owner={owner} />
       {verificationOpen && profile !== "error" ? (
         <BusinessProfile
           statusLine={customerProfileStatusLine(profileStatus)}
@@ -83,6 +106,7 @@ export default async function TextMessagingSetupPage() {
         <p className="text-sm">Hone could not load the saved setup. Reload to try again.</p>
       )}
       {!recoveryUnavailable && (visibility === "picker" ? <SenderPicker
+          country={jurisdiction.ok ? jurisdiction.jurisdiction.country : null}
           resume={recovery?.attempt ?? null}
           identityPrefill={{
             displayName: studio.name && studio.name.trim().length <= 30 ? studio.name.trim() : null,

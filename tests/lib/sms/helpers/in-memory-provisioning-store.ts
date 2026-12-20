@@ -4,6 +4,7 @@ import type {
   FinalizeResult,
   ParkResult,
   ProvisioningStore,
+  ReleaseResult,
 } from "@/lib/sms/provisioning";
 
 // An in-memory ProvisioningStore written to migration 0191's contract.
@@ -354,5 +355,39 @@ export class InMemoryProvisioningStore implements ProvisioningStore {
     row.status = "error";
     row.lastErrorCode = input.errorCode;
     return "failed";
+  }
+
+  /** Every release asked for, so a test can prove an ambiguous failure never asks. */
+  readonly releaseCalls: Array<{ senderId: string; claimKey: string; leaseGeneration: number }> = [];
+
+  // 0226: release_unpurchased_studio_sms_claim, every condition as the database re-checks it under the row lock.
+  async releaseUnpurchased(input: {
+    studioId: string;
+    actorUserId: string;
+    senderId: string;
+    claimKey: string;
+    leaseGeneration: number;
+  }): Promise<ReleaseResult> {
+    this.releaseCalls.push({ senderId: input.senderId, claimKey: input.claimKey, leaseGeneration: input.leaseGeneration });
+    const member = this.members.find((m) => m.studioId === input.studioId && m.userId === input.actorUserId);
+    if (!member) return "not_a_member";
+    if (member.role !== "owner") return "not_owner";
+    const row = this.live(input.studioId);
+    if (!row) return "no_live_sender";
+    if (row.id !== input.senderId || row.claimKey !== input.claimKey || row.leaseGeneration !== input.leaseGeneration) {
+      return "sender_changed";
+    }
+    if (
+      row.status !== "error" ||
+      row.phoneNumber !== null ||
+      row.phoneNumberSid !== null ||
+      row.messagingServiceSid !== null ||
+      row.provisionedAt !== null ||
+      !["number_no_longer_available", "provider_resource_mismatch", "finalize_conflict"].includes(row.lastErrorCode ?? "")
+    ) {
+      return "not_releasable";
+    }
+    row.status = "released";
+    return "released";
   }
 }
