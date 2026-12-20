@@ -297,3 +297,18 @@ it("keeps edits during a receipt upload and prevents parallel uploads and premat
   expect(button("Save expense").disabled).toBe(false);
   expect(dialog().textContent).toContain("Receipt saved");
 });
+
+it("opens the saved expense without reusing the duplicate draft or its warning", async () => {
+  mount();
+  await tab("Expenses");
+  for (const note of ["Saved note", "Unsaved note"]) {
+    await click(button("Add expense"));
+    setValue(labelled("Paid to", dialog()), "Synthetic vendor");
+    setValue(labelled("Total paid", dialog()), "171.00");
+    setValue(labelled("Notes", dialog()), note);
+    await submitExpense();
+  }
+  await click(button("Open existing"));
+  expect(labelled("Notes", dialog()).value).toBe("Saved note");
+  expect(dialog().textContent).not.toContain("Save anyway");
+});

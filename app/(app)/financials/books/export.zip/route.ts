@@ -1,3 +1,4 @@
+import { localDateString } from "@/lib/booking/tz";
 import JSZip from "jszip";
 import { NextResponse, type NextRequest } from "next/server";
 
@@ -8,7 +9,8 @@ import { buildAccountantExport } from "@/lib/practice-finance/accountant-export"
 import { monthSegments } from "@/lib/practice-finance/period";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { checkCurrency, mismatchSummary } from "@/lib/practice-finance/currency";
-import { readCategories, readExpenses, readIncome, readRevenueBook } from "@/lib/practice-finance/repository";
+import { hasUnpostedExpenses } from "@/lib/practice-finance/recurring";
+import { readRecurring, readCategories, readExpenses, readIncome, readRevenueBook } from "@/lib/practice-finance/repository";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -38,6 +40,11 @@ export async function GET(request: NextRequest) {
   const period = { start: from, end: to };
 
   const supabase = await createClient();
+  const recurring = await readRecurring(supabase, who.studio.id);
+  const today = localDateString(new Date(), who.studio.timezone);
+  if (!recurring || hasUnpostedExpenses(recurring, to < today ? to : today)) {
+    return refuse(503, "incomplete", ["Recurring expenses are incomplete. Refresh Books before exporting."]);
+  }
   const [expenses, categories, incomeAll] = await Promise.all([readExpenses(supabase, who.studio.id, from, to), readCategories(supabase, who.studio.id), readIncome(supabase, who.studio.id, from)]);
   if (!expenses) return refuse(503, "incomplete", ["Expenses couldn't be read."]);
   if (!categories) return refuse(503, "incomplete", ["Categories couldn't be read."]);

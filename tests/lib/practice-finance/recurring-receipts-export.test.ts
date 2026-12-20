@@ -7,7 +7,7 @@ import { findExpenseDuplicates } from "@/lib/practice-finance/duplicates";
 import { previousPeriod, periodFor, sameLastYear } from "@/lib/practice-finance/period";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { checkReceiptUpload, disabledReceiptReader, fixtureReceiptReader, receiptStorageKey, reviewFromReceipt } from "@/lib/practice-finance/receipt-capture";
-import { planRecurring, type RecurringExpense } from "@/lib/practice-finance/recurring";
+import { hasUnpostedExpenses, planRecurring, type RecurringExpense } from "@/lib/practice-finance/recurring";
 
 import { expense } from "./fixtures";
 
@@ -154,4 +154,20 @@ describe("issue 2: the accountant export refuses to be silently incomplete", () 
   it("payments leave out client names", () => {
     expect(paymentsCsv(payments, "cad")).not.toMatch(/Jane/);
   });
+});
+
+it("withholds partial weekly totals across catch-up batches without repeated dates", () => {
+  let t: RecurringExpense = { ...template, frequency: "w", nextDate: "2026-01-01", anchorDay: 1 };
+  const today = "2026-12-20";
+  const dates = new Set<string>();
+  for (const count of [24, 24, 3]) {
+    expect(hasUnpostedExpenses([t], today)).toBe(true);
+    const plan = planRecurring(t, today);
+    expect(plan.due).toHaveLength(count);
+    for (const due of plan.due) dates.add(due.claimKey);
+    t = { ...t, nextDate: plan.nextDate, occurrences: plan.occurrences };
+  }
+  expect(dates.size).toBe(51);
+  expect(hasUnpostedExpenses([t], today)).toBe(false);
+  expect(hasUnpostedExpenses([{ ...t, paused: true, nextDate: "2026-01-01" }], today)).toBe(false);
 });

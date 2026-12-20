@@ -65,3 +65,8 @@ export function planRecurring(t: RecurringExpense, todayLocal: string, maxCatchU
     finished,
   };
 }
+
+export function hasUnpostedExpenses(templates: readonly RecurringExpense[], through: string): boolean {
+  return templates.some((t) => !t.paused && !!t.nextDate && t.nextDate <= through &&
+    (!t.endDate || t.nextDate <= t.endDate));
+}

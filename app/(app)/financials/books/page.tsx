@@ -24,6 +24,9 @@ export default async function BooksPage() {
   if (read.access !== "granted") {
     return <section className="rounded-lg border border-line bg-surface-sunken p-6 text-sm text-fg">Only the studio owner can see the studio&apos;s books.</section>;
   }
+  if (!read.ok && read.recurringIncomplete) {
+    return <section role="status">Recurring expenses are incomplete. Totals are unavailable until all due entries are saved. Refresh to continue.</section>;
+  }
   if (!read.ok) {
     return <section className="rounded-lg border border-line bg-surface-sunken p-6 text-sm text-fg">Books couldn&apos;t load just now. Refresh to try again.</section>;
   }

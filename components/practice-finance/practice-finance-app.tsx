@@ -179,6 +179,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
       <Sheet open={sheet.kind === "expense"} title={sheet.kind === "expense" && sheet.editing ? "Edit expense" : "Add expense"} onClose={closeSheet} wide>
         {sheet.kind === "expense" ? (
           <ExpenseForm
+            key={sheet.editing?.id ?? "new"}
             api={api} currency={currency} taxLabel={taxLabel} taxPolicy={taxPolicy} todayLocal={data.todayLocal} existing={expenses}
             editing={sheet.editing} readingEnabled={data.receiptReadingEnabled} categories={categories} onCategories={setCategories}
             startWithReceipt={sheet.startWithReceipt} initialReceipt={sheet.receipt}

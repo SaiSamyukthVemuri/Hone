@@ -15,7 +15,7 @@ import type { ImportBatch, InboxReceipt, PracticeFinanceData } from "./data";
 import { canRecoverTax, registrationAt, type TaxPolicy, type RegistrationPeriod, type ExpenseDraft, type ExpenseLine, type PracticeExpense } from "./expense";
 import type { ExternalIncome } from "./income";
 import type { ActivityBook, AppointmentFact, EntryMode } from "./profitability";
-import { planRecurring, type RecurringExpense } from "./recurring";
+import { hasUnpostedExpenses, planRecurring, type RecurringExpense } from "./recurring";
 import { revenueMonthFromStatement, unavailableMonth, type RevenueBook, type RevenueEntry, type RevenueMonth } from "./revenue";
 import { taxEvidenceByVisit, type VisitTaxEvidence } from "./tax";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
@@ -86,7 +86,7 @@ export async function readExpenses(supabase: SupabaseClient, studioId: string, f
   return error ? null : (data ?? []).map(expenseFromRow);
 }
 
-async function readRecurring(supabase: SupabaseClient, studioId: string): Promise<RecurringExpense[] | null> {
+export async function readRecurring(supabase: SupabaseClient, studioId: string): Promise<RecurringExpense[] | null> {
   const { data, error } = await bookRows((from, to) => supabase.from("practice_recurring_expenses").select("*").eq("studio_id", studioId).order("created_at").order("id").range(from, to));
   if (error) return null;
   return (data ?? []).map((r: Record<string, unknown>) => ({
@@ -311,7 +311,7 @@ export async function loadPracticeFinance(
   jurisdiction: { country: "CA" | "US"; currency: string },
   monthsBack = 12,
   supabaseClient?: SupabaseClient,
-): Promise<{ access: "refused" } | { access: "granted"; ok: false } | { access: "granted"; ok: true; data: PracticeFinanceData }> {
+): Promise<{ access: "refused" } | { access: "granted"; ok: false; recurringIncomplete?: boolean } | { access: "granted"; ok: true; data: PracticeFinanceData }> {
   if (who.practitioner.role !== "owner") return { access: "refused" };
   const supabase = supabaseClient ?? (await createClient());
   const todayLocal = localDateString(new Date(), who.studio.timezone);
@@ -325,9 +325,12 @@ export async function loadPracticeFinance(
   const months = allMonths.slice(-monthsBack);
   const fromLocal = `${allMonths[0]}-01`;
   const currency = jurisdiction.currency.toUpperCase();
-  const [expenses, recurring, revenue, team, categories, income, budgets, inbox, batches, studioRow] = await Promise.all([
+  const recurring = await readRecurring(supabase, who.studio.id);
+  if (!recurring || hasUnpostedExpenses(recurring, todayLocal)) {
+    return { access: "granted", ok: false, recurringIncomplete: true };
+  }
+  const [expenses, revenue, team, categories, income, budgets, inbox, batches, studioRow] = await Promise.all([
     readExpenses(supabase, who.studio.id, fromLocal, addDays(todayLocal, 0)),
-    readRecurring(supabase, who.studio.id),
     readRevenueBook(who, jurisdiction.currency, allMonths, supabase),
     supabase.from("practitioners").select("id, display_name, active").eq("studio_id", who.studio.id).limit(200),
     readCategories(supabase, who.studio.id),
@@ -337,7 +340,7 @@ export async function loadPracticeFinance(
     readImportBatches(supabase, who.studio.id),
     supabase.from("studios").select("created_at").eq("id", who.studio.id).maybeSingle(),
   ]);
-  if (!expenses || !recurring || !categories || !income || !budgets || !inbox || !batches || team.error || studioRow.error) return { access: "granted", ok: false };
+  if (!expenses || !categories || !income || !budgets || !inbox || !batches || team.error || studioRow.error) return { access: "granted", ok: false };
   const names = Object.fromEntries((team.data ?? []).map((p: { id: string; display_name: string | null }) => [p.id, p.display_name ?? "Practitioner"]));
   const activity = await readActivity(supabase, who.studio.id, who.studio.timezone, fromLocal, names);
   const created = studioRow.data?.created_at as string | undefined;
