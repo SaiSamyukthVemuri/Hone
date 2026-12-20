@@ -20,6 +20,7 @@ const WIZARD = '[data-testid="onboarding-wizard"]';
 async function confirmTimezone(wizard: Locator, studioId: string) {
   const picker = wizard.locator('select[name="timezone"]');
   await expect(picker).toBeVisible();
+  await expect(wizard.getByText(/Step 2 of 7\b/)).toBeVisible();
   await picker.selectOption("America/Toronto");
   await wizard.getByRole("button", { name: "Confirm timezone", exact: true }).click();
   await expect(wizard.getByRole("heading", { name: "Create your first service" })).toBeVisible();
@@ -123,7 +124,7 @@ test.describe("onboarding v2 — flag ON", () => {
     await expect(
       wizard.getByRole("heading", { name: "Welcome to Hone" }),
     ).toBeVisible();
-    await expect(wizard.getByText(/Step 1 of 6/)).toBeVisible();
+    await expect(wizard.getByText(/Step 1 of 7\b/)).toBeVisible();
 
     // Get started -> the three required data steps are already satisfied by the
     // seed, so each shows Done + Continue.
