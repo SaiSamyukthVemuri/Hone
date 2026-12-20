@@ -16,12 +16,12 @@ describe("the campaign sweep's worst case fits the cron's maxDuration", () => {
   it("the route declares the literal maxDuration the budget was derived from", () => {
     expect(read("app/api/cron/sms-campaign-binding-sync/route.ts")).toContain(`export const maxDuration = ${sync.SWEEP_ROUTE_MAX_DURATION_SECONDS};`);
   });
-  it("the cut-off leaves room for a toll-free studio's two provider requests, each at its full timeout, plus the database reserve", () => {
-    expect(sync.MAX_PROVIDER_REQUESTS_PER_STUDIO).toBe(2);
+  it("the cut-off leaves room for a toll-free studio's three possible provider requests, each at its full timeout, plus the database reserve", () => {
+    expect(sync.MAX_PROVIDER_REQUESTS_PER_STUDIO).toBe(3);
     expect(
       sync.SWEEP_BUDGET_MS + sync.MAX_PROVIDER_REQUESTS_PER_STUDIO * types.PROVIDER_REQUEST_TIMEOUT_MS + sync.SWEEP_DATABASE_RESERVE_MS,
     ).toBeLessThanOrEqual(sync.SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000);
-    expect(sync.SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000 - (sync.SWEEP_BUDGET_MS + 2 * 15_000)).toBeGreaterThanOrEqual(10_000);
+    expect(sync.SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000 - (sync.SWEEP_BUDGET_MS + 3 * 15_000)).toBeGreaterThanOrEqual(10_000);
   });
   it("the Twilio adapter bounds every request by that same timeout", () => {
     expect(read("lib/sms/provider/twilio-provider.ts")).toMatch(/setTimeout\(\(\) => controller\.abort\(\), PROVIDER_REQUEST_TIMEOUT_MS\)/);
@@ -59,7 +59,7 @@ describe("the campaign sweep's worst case fits the cron's maxDuration", () => {
         return { ok: true, campaign: { campaignSid: null, status: null } };
       },
       async readTollfreeVerification() {
-        now += sync.MAX_PROVIDER_REQUESTS_PER_STUDIO * types.PROVIDER_REQUEST_TIMEOUT_MS;
+        now += 2 * types.PROVIDER_REQUEST_TIMEOUT_MS;
         return { ok: true, verification: { verificationSid: null, status: "IN_REVIEW", editAllowed: false, errorCodes: [], numberOwned: true } };
       },
     };
@@ -119,8 +119,17 @@ describe("review P2: a toll-free number still holding an A2P binding needs three
     const out = await sync.syncCampaignBindings({ admin: m.admin, provider: m.provider, now: m.now });
     expect(out.checked).toBe(2);
     expect(m.now() + sync.SWEEP_DATABASE_RESERVE_MS).toBeLessThanOrEqual(sync.SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000);
-    expect(m.reads).toEqual([`campaign:${mg("a")}`, "toll-free"]);
-    expect(out.deferred).toBe(1);
+    expect(m.reads).toEqual([`campaign:${mg("a")}`, `campaign:${mg("b")}`, "toll-free"]);
+    expect(out.deferred).toBe(0);
+  });
+
+  it("a six-second local read leaves the next binding unclaimed for the next sweep", async () => {
+    const m = model(() => 6_000);
+    const first = await sync.syncCampaignBindings({ admin: m.admin, provider: m.provider, now: m.now });
+    expect(first).toMatchObject({ checked: 1, stopped_early: true, deferred: 0 });
+    const second = await sync.syncCampaignBindings({ admin: m.admin, provider: m.provider, now: m.now });
+    expect(second).toMatchObject({ checked: 1, deferred: 0 });
+    expect(m.reads).toEqual([`campaign:${mg("a")}`, `campaign:${mg("b")}`, "toll-free"]);
   });
 
   it("control: claimed at the start of the run, the old binding is refreshed as well", async () => {
