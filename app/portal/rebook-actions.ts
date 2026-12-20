@@ -95,6 +95,7 @@ export type PortalRebookResult =
       confirmationEmail: string | null;
       confirmationEmailStatus: ConfirmationEmailStatus;
       confirmationEmailQueued?: boolean;
+      refreshPage?: boolean;
       selfService: { cancellation: boolean; reschedule: boolean };
     }
   | Refusal;
@@ -871,14 +872,11 @@ export async function bookAnotherAppointmentAction(
   }
 
   await postCommit("portal_rebook_revalidate_threw", undefined, () => {
-    const revalidateBookingViews = () => {
+    after(() => postCommit("portal_rebook_revalidate_threw", undefined, () => {
       revalidatePath("/portal");
       revalidatePath("/calendar");
       revalidatePath("/calendar/upcoming");
-    };
-    // Constraint: A same-response refresh sees the consumed hold and unmounts the confirmation.
-    if (stepsRequired) after(revalidateBookingViews);
-    else revalidateBookingViews();
+    }));
   });
 
   const selfServicePolicy = clientSelfServicePolicyFromStudio(studio);
@@ -891,6 +889,7 @@ export async function bookAnotherAppointmentAction(
     confirmationEmail: clientEmail,
     confirmationEmailStatus,
     confirmationEmailQueued,
+    refreshPage: !stepsRequired,
     selfService: {
       cancellation: selfServicePolicy.cancellation,
       reschedule: selfServicePolicy.reschedule,
