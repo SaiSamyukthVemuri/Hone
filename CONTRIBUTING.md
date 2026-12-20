@@ -44,7 +44,13 @@ Or run them together as one command:
 npm run ci
 ```
 
-All of them must pass. The Vercel preview deploy on the PR must reach `READY`.
+All of them must pass. Satisfy the preview requirement with either a `READY` Vercel preview on the PR or a verified integrated Kappa preview meeting all conditions below.
+
+- Link a durable verification record from each covered PR. One batch record may cover multiple PRs. Pin the authorized, isolated synthetic Kappa project, immutable `READY` deployment ID, deployed commit and Git tree, configuration and schema fingerprints, and evidence of isolation from customer data and live providers. A moving alias or shared ancestry alone is insufficient.
+- For each PR record the exact head, base, merge order, reviewed conflict resolutions and expected result tree. Verify the ordered integration reproduces the deployed tree and includes each intended change. Each independently releasable intermediate state needs its own qualifying evidence. Hold on any unverified difference.
+- Link passing browser, database, authorization, tenant isolation, migration and recovery evidence for the covered changes, including ordered migration checksums. Reuse passing results only for proven unchanged inputs and dependencies. Requalify affected coverage on drift.
+- Before each merge recheck the pinned head, base and result tree. Require successful CI on each current head, clean independent Codex review, all other required reviews and resolved conversations. Pin the expected head when merging. Record and compare the actual merge commit and tree before advancing. Stop on mismatch.
+- This alternative satisfies only the preview requirement. All required hosted checks, branch protections, manual smoke, security, privacy, cost, migration and production approval gates remain binding. It grants no deployment or activation authority.
 
 GitHub Actions runs the same set automatically on every PR and every push to `claude/build-hone-saas-hOex7` (see `.github/workflows/ci.yml`, added in PR #154). A failing CI check blocks merge; do not merge a PR with a red workflow even if the local run passed.
 
