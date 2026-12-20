@@ -250,6 +250,8 @@ A new waitlist invitation is **also texted** to an eligible prospect, beside its
 
 ## Cron
 
+**Plan update (17 Dec 2026).** The team is now on Vercel Pro, so `vercel.json` can hold sub-daily schedules. The two frequent subscription jobs use that. Where this section says the plan caps cron at once a day, that is the earlier Hobby plan; moving appointment reminders off the external scheduler is a separate decision.
+
 **Cron scheduling (PR #258).** Previously the schedule lived outside the repo (an external `cron-job.org` dashboard) while `vercel.json` had an empty `"crons": []`, so every active route was unscheduled in-repo. PR #258 moves what the plan allows into `vercel.json` and pins the rest. **The production Vercel plan caps cron cadence at once-per-day**, so a `*/15` reminder cron is rejected at deploy time — the appointment-reminders route therefore stays on an **external every-15-minute scheduler** (cron-job.org) for now, while the **daily** `materialize-recurring-breaks` cron lives in `vercel.json`. Both paths send/validate `Authorization: Bearer ${CRON_SECRET}` (Vercel Cron attaches it automatically; the external scheduler is configured to send it; `lib/cron/auth.ts` validates either). The cadence + reminder windows are a single source of truth in `lib/cron/reminder-schedule.ts`, shared by the route and the invariant tests so they cannot drift.
 
 **Schedules:**
@@ -258,6 +260,9 @@ A new waitlist invitation is **also texted** to an eligible prospect, beside its
 |---|---|
 | `/api/cron/appointment-reminders` | **External scheduler (cron-job.org), `GET` every 15 min** with `Authorization: Bearer $CRON_SECRET`. (NOT in `vercel.json` — `*/15` exceeds the current plan's once-per-day cron cap. If the project moves to Vercel Pro, add `{ "path": "/api/cron/appointment-reminders", "schedule": "*/15 * * * *" }` to `vercel.json` and drop the external job — that schedule string is `APPOINTMENT_REMINDER_CRON_SCHEDULE`.) |
 | `/api/cron/materialize-recurring-breaks` | **Vercel Cron, `vercel.json`, `0 8 * * *`** (daily, 08:00 UTC — allowed on every plan). Also runs the reminder-scheduler health check in a `finally` (PR OPS-01). |
+| `/api/cron/subscription-changes` | **Vercel Cron, `vercel.json`, `* * * * *`** (every minute; the team is on Vercel Pro, verified 17 Dec 2026). Retries interrupted owner tier changes and cancellations. Returns 404 while self-serve billing is off. |
+| `/api/cron/subscription-emails` | **Vercel Cron, `vercel.json`, `*/5 * * * *`** (every 5 minutes; Vercel Pro). Sends owner billing notices, welcome emails and paid-studio alerts. Does nothing while self-serve billing is off. |
+| `/api/cron/subscription-retention` | **Vercel Cron, `vercel.json`, `30 3 * * *`** (daily, 03:30 UTC). Deletes abandoned signup attempts 30 days after their last activity; paid studios, Stripe-linked rows, invoices and notices are kept. |
 | `/api/cron/calendar-reconcile` | **Vercel Cron, `vercel.json`, `0 9 * * *`** (daily, B2.3-c3 — daily because the plan caps cron at once/day). **DORMANT:** the reconciliation sweep finds zero intent-eligible studios while every studio outbound flag is OFF. Schedule pinned in `lib/cron/calendar-cron-schedule.ts`. |
 | `/api/cron/calendar-sync` | **Vercel Cron, `vercel.json`, `30 9 * * *`** (daily, B2.3-c3, after reconciliation). **DORMANT:** `worker_enabled=false` → the claim RPC returns zero rows and mutates nothing → no-work. The **first scheduled run doubles as the B2.3-c2 no-work production validation** (Vercel Cron auto-supplies the production `CRON_SECRET`). Schedule pinned in `lib/cron/calendar-cron-schedule.ts`. |
 | `/api/cron/no-show-check` | **intentionally NOT scheduled** (disabled, non-mutating stub). |
