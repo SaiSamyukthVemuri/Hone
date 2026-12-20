@@ -27,7 +27,10 @@ vi.mock("@/app/portal/PortalProfile", () => ({ PortalProfile: () => "Edit client
 vi.mock("@/app/portal/PortalNotifications", () => ({ PortalNotifications: () => "Reminder options" }));
 vi.mock("@/app/portal/PortalDocuments", () => ({ PortalDocuments: ({ kind }: { kind: string }) => "Download " + kind }));
 vi.mock("server-only", () => ({}));
-vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error("redirect " + url); } }));
+vi.mock("@/lib/booking/queries", () => ({
+  getStudioBySlug: async (slug: string) => slug === "target" ? { id: "s", slug, name: "Synthetic" } : null,
+}));
+vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("not found"); }, redirect: (url: string) => { throw new Error("redirect " + url); } }));
 vi.mock("@/app/_components/MarketingFooter", () => ({ MarketingFooter: () => null }));
 vi.mock("@/app/portal/logout/actions", () => ({ portalLogoutAction: async () => {} }));
 vi.mock("@/app/portal/portal-message-actions", () => ({ markPortalMessageReviewedAction: async () => {} }));
@@ -89,6 +92,20 @@ describe("production portal renderer", () => {
     expect(getPortalIdentity).not.toHaveBeenCalled();
     expect(html).toContain("Sign out");
     expect(html).not.toMatch(/Harbour Studio|Alex|test-visit|4242/);
+  });
+
+  it.each([
+    { studio: ["target", "target"] }, { studio: ["other", "target"] }, { studio: " " },
+  ])("never redirects a signed-out malformed studio link to unscoped login ($studio)", async ({ studio }) => {
+    data.session = "none";
+    await expect(Page({ searchParams: Promise.resolve({ studio }) })).rejects.toThrow("not found");
+  });
+
+  it.each(["active", "none"] as const)("preserves the requested studio at reauthentication (%s)", async session => {
+    data.session = session;
+    data.identity = null;
+    await expect(Page({ searchParams: Promise.resolve({ studio: "target" }) }))
+      .rejects.toThrow("redirect /portal/login?studio=target");
   });
 
   it("renders the real appointment in studio time and starts a returning client with their visit", async () => {

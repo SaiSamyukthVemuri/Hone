@@ -22,7 +22,8 @@ export default async function PortalLoginPage({
   if (params.studio !== undefined && !slug) notFound();
   const studio = slug.length > 0 ? await getStudioBySlug(slug) : null;
   if (session && (!slug || studio?.id === session.studioId)) {
-    redirect("/portal");
+    // Security: another tab can replace the cookie before the next request.
+    redirect(slug ? `/portal?studio=${encodeURIComponent(slug)}` : "/portal");
   }
   const studioName = studio?.name ?? null;
   const portalOff = studio != null && !clientSelfServicePolicyFromStudio(studio).portal;

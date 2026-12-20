@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }), notFound: () => { throw new Error("not found"); }, redirect: () => undefined }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }), notFound: () => { throw new Error("not found"); }, redirect: (url: string) => { throw new Error("redirect " + url); } }));
 vi.mock("next/link", async () => {
   const react = await import("react");
   return { default: (props: { href: string; children?: ReactNode }) => react.createElement("a", { href: props.href }, props.children) };
@@ -67,6 +67,14 @@ describe("/portal/login page", () => {
         await expect(render(null, ["other", "another-studio"])).rejects.toThrow("not found");
         await expect(render(null, " ")).rejects.toThrow("not found");
       }
+    } finally {
+      activeSession.value = null;
+    }
+  });
+  it("keeps a matched login scoped across the redirect in case another tab switches sessions", async () => {
+    activeSession.value = { studioId: "s1" };
+    try {
+      await expect(render({ id: "s1", name: "Synthetic" })).rejects.toThrow("redirect /portal?studio=synthetic");
     } finally {
       activeSession.value = null;
     }

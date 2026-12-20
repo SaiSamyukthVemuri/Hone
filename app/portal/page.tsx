@@ -6,7 +6,7 @@ import { PortalDocuments } from "./PortalDocuments";
 import { getRecentPortalVisits } from "@/lib/portal/visit-history";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { PortalReviewedForm } from "./PortalReviewedForm";
 import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { PortalHomeLayout } from "./PortalHomeLayout";
@@ -65,10 +65,12 @@ type PortalSearchParams = { view?: string | string[]; studio?: string | string[]
 export default async function PortalHomePage({ searchParams }: { searchParams?: Promise<PortalSearchParams> }) {
   const params = (await searchParams) ?? {};
   const studioSlug = typeof params.studio === "string" ? params.studio.trim() : "";
+  const loginUrl = studioSlug ? `/portal/login?studio=${encodeURIComponent(studioSlug)}` : "/portal/login";
   const access = await requirePortalSessionForAction("Please sign in to your portal.");
   if (!access.ok) {
     if (access.code === "unavailable") return <PortalIdentityUnavailable />;
-    redirect(studioSlug ? `/portal/login?studio=${encodeURIComponent(studioSlug)}` : "/portal/login");
+    if (params.studio !== undefined && !studioSlug) notFound();
+    redirect(loginUrl);
   }
 
   const { session } = access;
@@ -82,7 +84,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   }
   const identity = await getPortalIdentity(session.studioId, session.clientId).catch(() => undefined);
   if (identity === undefined) return <PortalIdentityUnavailable />;
-  if (identity === null) redirect("/portal/login");
+  if (identity === null) redirect(loginUrl);
 
   const [
     presentation,
