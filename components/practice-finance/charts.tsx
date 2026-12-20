@@ -166,15 +166,15 @@ export function Donut({ parts, total, format, onPick, centerLabel }: { parts: Re
   );
 }
 
-export function RankBars({ rows, format, color, onPick, unit = "" }: { rows: ReadonlyArray<{ key: string; label: string; value: number; sub?: string }>; format: (c: number) => string; color?: (i: number, v: number) => string; onPick?: (key: string) => void; unit?: string }) {
-  const max = Math.max(1, ...rows.map((r) => Math.abs(r.value)));
+export function RankBars({ rows, format, color, onPick, unit = "" }: { rows: ReadonlyArray<{ key: string; label: string; value: number | null; sub?: string }>; format: (c: number) => string; color?: (i: number, v: number) => string; onPick?: (key: string) => void; unit?: string }) {
+  const max = Math.max(1, ...rows.map((r) => Math.abs(r.value ?? 0)));
   return (
     <ul className="flex flex-col gap-3">
       {rows.map((r, i) => (
         <li key={r.key}>
           <button type="button" onClick={() => onPick?.(r.key)} disabled={!onPick} className={cx("flex w-full flex-col gap-1 rounded-md text-left", onPick ? "hover:bg-surface-sunken" : "", FOCUS_RING)}>
-            <span className="flex items-baseline justify-between gap-2 text-sm"><b className="font-medium">{r.label}</b><b className="tabular-nums">{format(r.value)}{unit}</b></span>
-            <Progress shareBp={(Math.abs(r.value) * 10_000) / max} color={color ? color(i, r.value) : r.value < 0 ? COLOR.red : SERIES[i % SERIES.length]!} label={`${r.label} share`} />
+            <span className="flex items-baseline justify-between gap-2 text-sm"><b className="font-medium">{r.label}</b><b className="tabular-nums">{r.value === null ? "Not available" : format(r.value) + unit}</b></span>
+            {r.value !== null && <Progress shareBp={(Math.abs(r.value) * 10_000) / max} color={color ? color(i, r.value) : r.value < 0 ? COLOR.red : SERIES[i % SERIES.length]!} label={`${r.label} share`} />}
             {r.sub ? <span className="text-xs text-fg-muted">{r.sub}</span> : null}
           </button>
         </li>

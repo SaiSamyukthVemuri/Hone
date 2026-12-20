@@ -41,7 +41,7 @@ export function entryModality(e: RevenueEntry, facts: ReadonlyMap<string, Appoin
   if (e.feeOnly) return { key: "fees", multiplex: false };
   return modalityOf(facts && e.appointmentId ? facts.get(e.appointmentId) : undefined);
 }
-export type RankRow = { readonly key: string; readonly label: string; readonly cents: number; readonly visits: number; readonly minutes: number; readonly multiplexCents?: number };
+export type RankRow = { readonly key: string; readonly label: string; readonly cents: number; readonly visits: number; readonly minutes: number | null; readonly multiplexCents?: number };
 
 export type Assumptions = { readonly reservePercent: number; readonly lateCancelHours: number };
 export const DEFAULT_ASSUMPTIONS: Assumptions = { reservePercent: 5, lateCancelHours: 48 };
@@ -194,19 +194,21 @@ export function buildProfitability(input: {
   gear.sort((a, b) => a.date.localeCompare(b.date));
 
   const facts = input.activity.status === "available" ? new Map(input.activity.appointments.map((a) => [a.id, a])) : null;
-  const modal = new Map<ModalityKey, { cents: number; visits: number; minutes: number; multiplexCents: number }>();
-  const people = new Map<string, { label: string; cents: number; visits: number; minutes: number }>();
+  const modal = new Map<ModalityKey, { cents: number; visits: number; minutes: number | null; multiplexCents: number }>();
+  const people = new Map<string, { label: string; cents: number; visits: number; minutes: number | null }>();
   for (const e of input.entries) {
     const amount = e.netCollectedCents - (taxSeparated ? e.taxCollectedCents ?? 0 : 0);
     const counts = !e.feeOnly && (e.grossCollectedCents > 0 || e.waivedCents > 0) ? 1 : 0;
     const m = entryModality(e, facts);
     const row = modal.get(m.key) ?? { cents: 0, visits: 0, minutes: 0, multiplexCents: 0 };
-    row.cents += amount; row.visits += counts; row.minutes += counts ? e.treatmentMinutes ?? 0 : 0;
+    row.cents += amount; row.visits += counts;
+    if (counts && row.minutes !== null) row.minutes = e.treatmentMinutes === null ? null : row.minutes + e.treatmentMinutes;
     if (m.multiplex) row.multiplexCents += amount;
     modal.set(m.key, row);
     const key = practitionerKey(e);
     const p = people.get(key) ?? { label: e.practitioner, cents: 0, visits: 0, minutes: 0 };
-    p.cents += amount; p.visits += counts; p.minutes += counts ? e.treatmentMinutes ?? 0 : 0;
+    p.cents += amount; p.visits += counts;
+    if (counts && p.minutes !== null) p.minutes = e.treatmentMinutes === null ? null : p.minutes + e.treatmentMinutes;
     people.set(key, p);
   }
   const variable = consumables + c.processingFeesCents;

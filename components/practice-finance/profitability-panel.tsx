@@ -6,7 +6,7 @@ import { cx, FOCUS_RING } from "@/components/ui/control-base";
 import { fieldControlClass } from "@/components/ui/field";
 import type { DrillQuery } from "@/lib/practice-finance/drill";
 import { money, shortDate } from "@/lib/practice-finance/format";
-import type { Assumptions, Metric, ModalityKey, Profitability } from "@/lib/practice-finance/profitability";
+import type { Assumptions, Metric, ModalityKey, Profitability, RankRow } from "@/lib/practice-finance/profitability";
 
 import { Notice } from "./bits";
 import { BasisBadge, COLOR, Explain, Panel, Progress, RankBars } from "./charts";
@@ -32,12 +32,12 @@ export function ProfitabilityPanel({ p, currency, assumptions, onAssumptions, on
 }) {
   const [perHour, setPerHour] = useState(false);
   const m = (x: number) => money(x, currency);
-  const rank = (rows: ReadonlyArray<{ key: string; label: string; cents: number; visits: number; minutes: number; multiplexCents?: number }>) =>
+  const rank = (rows: readonly RankRow[]) =>
     rows.map((r) => ({
       key: r.key, label: r.label,
-      value: perHour ? (r.minutes ? Math.round((r.cents * 60) / r.minutes) : 0) : r.cents,
-      sub: `${r.visits} visit${r.visits === 1 ? "" : "s"} · ${(r.minutes / 60).toFixed(1)} treatment hours${r.multiplexCents ? ` · MultiPlex ${m(r.multiplexCents)}` : ""}`,
-    })).sort((a, b) => b.value - a.value);
+      value: perHour ? (r.minutes ? Math.round((r.cents * 60) / r.minutes) : null) : r.cents,
+      sub: `${r.visits} visit${r.visits === 1 ? "" : "s"} · ${r.minutes === null ? "Treatment time unavailable" : (r.minutes / 60).toFixed(1) + " treatment hours"}${r.multiplexCents ? ` · MultiPlex ${m(r.multiplexCents)}` : ""}`,
+    })).sort((a, b) => a.value === null ? (b.value === null ? 0 : 1) : b.value === null ? -1 : b.value - a.value);
   const be = p.breakEven.value;
   const eq = p.equipment.value;
   const cn = p.cancellations.value;

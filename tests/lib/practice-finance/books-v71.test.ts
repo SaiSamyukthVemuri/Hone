@@ -318,3 +318,20 @@ it("keeps whole-month totals without presenting partial entry rankings as comple
   }
   expect(revenueForPeriod(revenue, MARCH)).toMatchObject({ ok: true, entriesComplete: true });
 });
+
+it.each([null, 60])("retains unknown time in each paid ranking regardless of row order (%s first)", (first) => {
+  const entries = [first, first === null ? 60 : null].map((treatmentMinutes, i) =>
+    entry({ appointmentId: String(i), grossCollectedCents: 10000, netCollectedCents: 10000, treatmentMinutes }));
+  entries.push(entry({ appointmentId: "2", practitionerId: "p-kim", practitioner: "Kim", grossCollectedCents: 3000, netCollectedCents: 3000, treatmentMinutes: 30 }));
+  const revenue = book(entries);
+  const pnl = buildProfitAndLoss({ currency: "CAD", period: MARCH, revenue, expenses: [] });
+  if (!pnl.ok) throw new Error();
+  const appointments = ["0", "1"].map((id) => appt(id, { treatments: [{ mode: "thermo", modality: "Picoflash" }] }));
+  const p = buildProfitability({
+    period: MARCH, column: pnl.total, revenue: sumEntries(entries), entries, expenses: [], currency: "CAD",
+    categories: DEFAULT_EXPENSE_CATEGORIES, activity: { status: "available", appointments }, sinceFirstEquipment: () => null,
+  });
+  for (const ranking of [p.byModality, p.byPractitioner]) {
+    expect(ranking.value).toMatchObject([{ cents: 20000, visits: 2, minutes: null }, { cents: 3000, visits: 1, minutes: 30 }]);
+  }
+});
