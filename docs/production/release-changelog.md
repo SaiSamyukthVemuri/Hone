@@ -1441,3 +1441,4 @@ deployment, route smoke and human acceptance.
 | **#2292** | `01-ops/2292-release-receipt.json` | Squash-merged | Say when a staff booking overlaps another appointment | `adb57bb7e`. No GitHub Vercel status was found when the record was refreshed. |
 | **#2279** | `01-ops/2279-release-receipt.json` | Squash-merged | Compact dashboard notes and copy client phone numbers | `ede22b18d`. No GitHub Vercel status was found when the record was refreshed. |
 | **#2264** | `01-ops/2264-release-receipt.json` | Squash-merged | Recover lost save responses (HON-267) | `6e548fdd0`. No GitHub Vercel status was found when the record was refreshed. |
+| **#2303** | `01-ops/2303-release-receipt.json` | Squash-merged | Batched record refresh #2288 through #2264 | `4b002878e`. No GitHub Vercel status was found when the record was refreshed. |
