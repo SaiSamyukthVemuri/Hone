@@ -41,7 +41,12 @@ export function SessionPhotoUpload({ clientId, sessionId }: {
   clientId: string;
   sessionId: string;
 }) {
+  return <VisitPhotoQueue key={JSON.stringify([clientId, sessionId])} clientId={clientId} sessionId={sessionId} />;
+}
+
+function VisitPhotoQueue({ clientId, sessionId }: { clientId: string; sessionId: string }) {
   const router = useRouter();
+  const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<UploadFileResult[]>([]);
   const [retry, setRetry] = useState<SelectedUpload[]>([]);
@@ -51,18 +56,26 @@ export function SessionPhotoUpload({ clientId, sessionId }: {
     return Promise.resolve<SaveOutcome>({ status: "held", message: "Photos are still uploading. Wait for them to finish." });
   });
 
-  async function send(files: readonly File[] | readonly SelectedUpload[]) {
-    if (files.length === 0 || busy) return;
+  async function send(files: readonly File[] | readonly SelectedUpload[], retrying = false) {
+    if (files.length === 0 || sending.current) return;
+    sending.current = true;
     setBusy(true);
-    const outcome = await uploadSessionPhotos({
-      files, clientId, sessionId,
-      upload: uploadTreatmentImageAction,
-      makeId: () => crypto.randomUUID(),
-      onProgress: setResults,
-    });
-    setBusy(false);
-    setRetry(outcome.retry);
-    if (outcome.anyUploaded) router.refresh();
+    try {
+      // Constraint: A new selection must never replace a failed upload's idempotency key.
+      const retained = retrying ? [] : retry;
+      const pending = retained.map(({ name }): UploadFileResult => ({ name, status: "failed" }));
+      const outcome = await uploadSessionPhotos({
+        files, clientId, sessionId,
+        upload: uploadTreatmentImageAction,
+        makeId: () => crypto.randomUUID(),
+        onProgress: (next) => setResults([...pending, ...next]),
+      });
+      setRetry([...retained, ...outcome.retry]);
+      if (outcome.anyUploaded) router.refresh();
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
   }
 
   function onPick(e: ChangeEvent<HTMLInputElement>) {
@@ -105,7 +118,7 @@ export function SessionPhotoUpload({ clientId, sessionId }: {
         </ul>
       )}
       {retry.length > 0 && !busy && (
-        <button type="button" onClick={() => void send(retry)} className="self-start text-sm font-medium underline">
+        <button type="button" onClick={() => void send(retry, true)} className="self-start text-sm font-medium underline">
           Retry {retry.length === 1 ? "1 photo" : `${retry.length} photos`}
         </button>
       )}
