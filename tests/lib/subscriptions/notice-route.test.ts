@@ -35,6 +35,7 @@ function setup() {
   vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
   vi.stubEnv("HONE_BILLING_TEST_RECIPIENT", owner);
   vi.stubEnv("HONE_STRIPE_PRICE_SOLO", ENV_ON.HONE_STRIPE_PRICE_SOLO);
+  vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_fixture");
   vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://hone.example.test");
 }
 afterEach(() => {
@@ -169,7 +170,7 @@ describe("who the subscription mail worker writes to", () => {
     subscription_id: "sub_" + id, timezone: "UTC", deadline: null, studio_id: studio,
   });
   const invoice = (id: string) => ({
-    id: "in_" + id, live: false, customer: "cus_" + id, subscription: "sub_" + id, status: "paid", amountPaid: 4900,
+    id: "in_" + id, live: (process.env.HONE_BILLING_STRIPE_SECRET_KEY ?? "").startsWith("sk_live_"), customer: "cus_" + id, subscription: "sub_" + id, status: "paid", amountPaid: 4900,
     paidAt: 1795611600, number: "N-" + id, price: SOLO_PRICE, period: { start: 1795611600, end: 1798203600 }, hostedUrl: null,
     currency: "usd", total: 4900, subtotal: 4900, tax: 0,
   });
@@ -208,6 +209,10 @@ describe("who the subscription mail worker writes to", () => {
       ["owner-a@example.test", "hone-subscription/a"],
       ["owner-b@example.test", "hone-subscription/b"],
     ]);
+    for (const call of send.mock.calls) {
+      expect(call[0].subject).not.toMatch(/\[Test\]/);
+      expect(call[0].text).not.toMatch(/Sandbox billing email/);
+    }
     expect(rpc.mock.calls[2][1]).toMatchObject({ p_id: "a", p_lease: "lease-a", p_recipient: "owner-a@example.test" });
     expect(rpc.mock.calls[5][1]).toMatchObject({ p_id: "b", p_lease: "lease-b", p_recipient: "owner-b@example.test" });
   });
@@ -255,6 +260,24 @@ describe("who the subscription mail worker writes to", () => {
     rpc.mockResolvedValue({ data: null });
     expect(await (await GET(request())).json()).toEqual({ enabled: false, alerts: 0, welcomes: 0 });
     expect(claims()).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  });
+});
+
+// #2153 review P3: a production build with no app origin at all (getRequiredAppOrigin throws) is not production; nothing is
+// claimed or sent.
+describe("the subscription mail worker with no app origin", () => {
+  it("claims and sends nothing", async () => {
+    setup();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "");
+    vi.stubEnv("VERCEL_URL", "");
+    vi.stubEnv("HONE_BILLING_TEST_RECIPIENT", "");
+    const { getRequiredAppOrigin } = await import("@/lib/app-origin");
+    expect(() => getRequiredAppOrigin()).toThrow();
+    rpc.mockResolvedValue({ data: null });
+    expect(await (await GET(request())).json()).toEqual({ enabled: false, alerts: 0, welcomes: 0 });
+    expect(rpc.mock.calls.map((call) => call[0]).filter((name) => /subscription_notice/.test(name))).toEqual([]);
     expect(send).not.toHaveBeenCalled();
   });
 });
