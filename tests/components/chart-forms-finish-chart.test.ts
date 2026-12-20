@@ -78,3 +78,25 @@ describe("Finish chart never silently loses a chart-page entry (Codex on #2295)"
     expect(await statuses()).toEqual(["held"]);
   });
 });
+
+it.each(["retry", "discard"])("holds completion after failure until explicit %s", async (choice) => {
+  upload.mockRejectedValueOnce(new Error("lost reply")).mockResolvedValueOnce({ ok: true });
+  await mount(h(SessionPhotoUpload, { clientId: "c1", sessionId: "s1" }));
+  const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(input, "files", { value: [new File(["x"], "a.jpg", { type: "image/jpeg" })] });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(await statuses()).toEqual(["held"]);
+  if (choice === "retry") {
+    await click("Retry 1 photo");
+    expect(upload.mock.calls[1][0].get("uploadId")).toBe(upload.mock.calls[0][0].get("uploadId"));
+  } else {
+    await click("Discard retries");
+    expect(await statuses()).toEqual(["held"]);
+    await click("Keep retries");
+    expect(await statuses()).toEqual(["held"]);
+    await click("Discard retries");
+    await click("Confirm discard");
+    expect(upload).toHaveBeenCalledTimes(1);
+  }
+  expect(await statuses()).toEqual(["nothing"]);
+});
