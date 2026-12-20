@@ -20,7 +20,9 @@ export type ImportInput = { clientRequestId: string; source: string; expenses: E
 
 export type Done = { ok: true } | { ok: false; message: string };
 
+type ImportInputs = Parameters<typeof import("@/lib/practice-finance/notion-import").planImport>[0];
 export interface PracticeFinanceApi {
+  importHistory(start: string, end: string): Promise<{ expenses: ImportInputs["existingExpenses"]; income: ImportInputs["existingIncome"] } | null>;
   saveExpense(input: { id?: string; clientRequestId: string; form: ExpenseFormInput }): Promise<SaveExpenseResult>;
   voidExpense(id: string): Promise<{ ok: boolean }>;
   uploadReceipt(file: File): Promise<UploadReceiptResult>;

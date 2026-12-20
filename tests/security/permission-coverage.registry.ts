@@ -261,6 +261,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/financials/books/actions.ts": {
     bulkCategorizeAction: "owner(self)",
     discardReceiptAction: "owner(self)",
+    importHistoryAction: "owner(self)",
     importBatchAction: "owner(self)",
     reconcileCurrencyAction: "owner(self)",
     reverseBatchAction: "owner(self)",

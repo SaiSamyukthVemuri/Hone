@@ -6,7 +6,7 @@ import { PracticeFinanceApp } from "@/components/practice-finance/practice-finan
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 
-import { bulkCategorizeAction, discardReceiptAction, importBatchAction, reconcileCurrencyAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
+import { bulkCategorizeAction, discardReceiptAction, importBatchAction, importHistoryAction, reconcileCurrencyAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
 
 export function BooksClient({ data, studioId }: { data: PracticeFinanceData; studioId: string }) {
   const [incomplete, setIncomplete] = useState<string | null>(null);
@@ -26,6 +26,7 @@ export function BooksClient({ data, studioId }: { data: PracticeFinanceData; stu
     saveBudgets: (plan) => saveBudgetsAction(plan),
     saveIncome: (input) => saveIncomeAction(input),
     voidIncome: (id) => voidIncomeAction(id),
+    importHistory: (start, end) => importHistoryAction(studioId, start, end),
     importBatch: (input) => importBatchAction(input),
     reverseBatch: (id) => reverseBatchAction(id),
     uploadReceipt: async (file) => {

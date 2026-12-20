@@ -13,7 +13,8 @@ import { validateExpense, type ExpenseFormInput, type PracticeExpense, type TaxP
 import { parseMoneyText } from "@/lib/practice-finance/money-text";
 import { checkReceiptUpload, disabledReceiptReader, receiptStorageKey, sha256Hex } from "@/lib/practice-finance/receipt-capture";
 import { recurringDatesValid, finishNewSchedule, recurringFrequencyValid, type RecurringExpense } from "@/lib/practice-finance/recurring";
-import { EXPENSE_COLUMNS, expenseFromRow, insertExpense, materializeRecurring, readRecurring, readCategories, readExpenses, readTaxPeriods, updateExpense, voidExpense } from "@/lib/practice-finance/repository";
+import { parseSourceDate } from "@/lib/practice-finance/notion-import";
+import { EXPENSE_COLUMNS, expenseFromRow, insertExpense, materializeRecurring, readRecurring, readCategories, readExpenses, readIncome, readTaxPeriods, updateExpense, voidExpense } from "@/lib/practice-finance/repository";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 
@@ -265,6 +266,24 @@ export async function discardReceiptAction(id: string): Promise<Done> {
 async function requestUuid(seed: string): Promise<string> {
   const h = await sha256Hex(new TextEncoder().encode(seed));
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+// Constraint: use paginated owner-scoped reads for the entire CSV interval, independent of dashboard history.
+export async function importHistoryAction(studioId: string, start: string, end: string) {
+  const signedIn = await getCurrentPractitionerWithStudio();
+  if (signedIn.practitioner.role !== "owner" || studioId !== signedIn.studio.id) return null;
+  const who = await studioBooks(signedIn);
+  if (!who || typeof start !== "string" || typeof end !== "string" || parseSourceDate(start) !== start || parseSourceDate(end) !== end || start > end || end > who.today) return null;
+  const db = await createClient();
+  const [expenses, income] = await Promise.all([
+    readExpenses(db, who.studio.id, start, end),
+    readIncome(db, who.studio.id, start, end),
+  ]);
+  if (!expenses || !income) return null;
+  return {
+    expenses: expenses.map(({ voidedAt, incurredOn, totalCents, vendor, receiptReference, categoryKey }) => ({ voidedAt, incurredOn, totalCents, vendor, receiptReference, categoryKey })),
+    income: income.map(({ voidedAt, receivedOn, amountCents, categoryKey }) => ({ voidedAt, receivedOn, amountCents, categoryKey })),
+  };
 }
 
 export async function importBatchAction(input: ImportInput): Promise<{ ok: true; batch: ImportBatch; expenses: PracticeExpense[]; income: ExternalIncome[] } | { ok: false; message: string }> {

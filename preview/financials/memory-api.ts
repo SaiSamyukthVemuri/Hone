@@ -94,6 +94,12 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
       return { ok: true, income: incomeFrom(v.draft, null) };
     },
     async voidIncome() { log("Simulated: income removed (kept in history)"); return { ok: true }; },
+    async importHistory(start, end) {
+      return {
+        expenses: getExpenses().filter(x => x.incurredOn >= start && x.incurredOn <= end),
+        income: live.income().filter(x => x.receivedOn >= start && x.receivedOn <= end),
+      };
+    },
     async importBatch({ clientRequestId, source, expenses: ex, income: inc }) {
       const again = batchSeen.get(clientRequestId);
       const made = again ?? { expenses: [] as PracticeExpense[], income: [] as ExternalIncome[] };

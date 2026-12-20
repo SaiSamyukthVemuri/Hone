@@ -150,8 +150,8 @@ export function planImport(input: {
   todayLocal: string;
   honeRevenueFrom: string | null;
   categories: CategorySet;
-  existingExpenses: readonly PracticeExpense[];
-  existingIncome: readonly ExternalIncome[];
+  existingExpenses: readonly Pick<PracticeExpense, "voidedAt" | "incurredOn" | "totalCents" | "vendor" | "receiptReference" | "categoryKey">[];
+  existingIncome: readonly Pick<ExternalIncome, "voidedAt" | "receivedOn" | "amountCents" | "categoryKey">[];
   bankAmounts?: Readonly<Record<number, string>>;
   taxPolicy?: TaxPolicy;
 }): ImportPlan {

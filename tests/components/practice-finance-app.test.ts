@@ -370,3 +370,26 @@ it("shows net refunds separately without inflating the positive share", () => {
   act(() => buttons()[1]!.focus());
   expect(text()).toContain("Net refund-5000");
 });
+
+it("checks historical CSV dates beyond the dashboard window and blocks an incomplete lookup", async () => {
+  const { api } = mount();
+  const lookup = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({
+    expenses: [{ incurredOn: "2023-01-08", vendor: "Ballet Probes Canada", totalCents: 21570, categoryKey: "ppe", receiptReference: null, voidedAt: null }],
+    income: [],
+  });
+  api.importHistory = lookup;
+  await tab("Expenses");
+  await section("Import from Notion");
+  const csv = readFileSync(path.join(__dirname, "../lib/practice-finance/fixtures/willow-notion-synthetic.csv"), "utf8").split("\n").slice(0, 2).join("\n").replace("2025", "2023");
+  const input = host!.querySelector('input[type="file"][accept*="csv"]') as HTMLInputElement;
+  Object.defineProperty(input, "files", { value: [Object.assign(new File([csv], "old.csv"), { text: async () => csv })] });
+  const choose = () => act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  await choose();
+  expect(lookup).toHaveBeenCalledWith("2023-01-08", "2023-01-08");
+  expect(text()).toContain("Could not check existing transactions");
+  expect(text()).not.toContain("Will import");
+  await choose();
+  expect(text()).toContain("Already in your expenses");
+  expect(text()).toContain("Will import0");
+  expect(buttons().find(b => b.textContent === "Import 0 rows")?.disabled).toBe(true);
+});

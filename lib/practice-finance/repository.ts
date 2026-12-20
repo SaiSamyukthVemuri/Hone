@@ -228,8 +228,8 @@ export async function readCategories(supabase: SupabaseClient, studioId: string)
   return out.sort((a, b) => a.order - b.order).map(({ category }) => category);
 }
 
-export async function readIncome(supabase: SupabaseClient, studioId: string, fromLocal: string): Promise<ExternalIncome[] | null> {
-  const { data, error } = await bookRows((from, to) => supabase.from("practice_external_income").select("id, received_on, category_key, amount_cents, tax_cents, currency, original_currency, original_amount_cents, description, import_batch_id, voided_at").eq("studio_id", studioId).gte("received_on", fromLocal).order("received_on").order("id").range(from, to));
+export async function readIncome(supabase: SupabaseClient, studioId: string, fromLocal: string, toLocal = "9999-12-31"): Promise<ExternalIncome[] | null> {
+  const { data, error } = await bookRows((from, to) => supabase.from("practice_external_income").select("id, received_on, category_key, amount_cents, tax_cents, currency, original_currency, original_amount_cents, description, import_batch_id, voided_at").eq("studio_id", studioId).gte("received_on", fromLocal).lte("received_on", toLocal).order("received_on").order("id").range(from, to));
   if (error) return null;
   return (data ?? []).map((r: Record<string, unknown>) => ({ id: r.id as string, receivedOn: r.received_on as string, categoryKey: r.category_key as string, amountCents: int(r.amount_cents as number), taxCents: int(r.tax_cents as number), currency: r.currency as string, originalCurrency: (r.original_currency as string | null) ?? null, originalAmountCents: r.original_amount_cents === null || r.original_amount_cents === undefined ? null : int(r.original_amount_cents as number), description: (r.description as string | null) ?? null, importBatchId: (r.import_batch_id as string | null) ?? null, voidedAt: (r.voided_at as string | null) ?? null }));
 }

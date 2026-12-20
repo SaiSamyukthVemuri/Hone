@@ -14,7 +14,7 @@ import { money, shortDate } from "@/lib/practice-finance/format";
 import type { ExternalIncome } from "@/lib/practice-finance/income";
 import type { TaxPolicy } from "@/lib/practice-finance/expense";
 import { currencyLabel } from "@/lib/practice-finance/money-text";
-import { COLUMN_LABEL, columnsReady, guessCategoryMap, guessColumns, incomeSourceCategories, planImport, REQUIRED_COLUMNS, sourceCategories, type CategoryMap, type ColumnKey, type ColumnMap } from "@/lib/practice-finance/notion-import";
+import { COLUMN_LABEL, columnsReady, guessCategoryMap, guessColumns, incomeSourceCategories, parseSourceDate, planImport, REQUIRED_COLUMNS, sourceCategories, type CategoryMap, type ColumnKey, type ColumnMap } from "@/lib/practice-finance/notion-import";
 import { parseCsv } from "@/lib/vendor/freshbos/csv";
 
 import type { PracticeFinanceApi } from "./api";
@@ -40,16 +40,34 @@ export function ImportPanel({ api, categories, currency, todayLocal, honeRevenue
   const request = useRef(crypto.randomUUID());
   const headers = rows?.[0] ? Object.keys(rows[0]) : [];
   const names = useMemo(() => (rows ? sourceCategories(rows, columns) : []), [rows, columns]);
-  const plan = useMemo(() => (rows && columnsReady(columns) ? planImport({ rows, columns, categoryMap: catMap, currency, todayLocal, honeRevenueFrom, categories, existingExpenses: expenses, existingIncome: income, bankAmounts: bank, ...(taxPolicy ? { taxPolicy } : {}) }) : null), [rows, columns, catMap, currency, todayLocal, honeRevenueFrom, categories, expenses, income, bank, taxPolicy]);
+  const generation = useRef(0);
+  const [history, setHistory] = useState<Awaited<ReturnType<PracticeFinanceApi["importHistory"]>>>(null);
+  async function checkHistory(parsed: Record<string, string>[], cols: ColumnMap) {
+    const id = ++generation.current;
+    setHistory(null);
+    setMsg(null);
+    if (!cols.date) return;
+    const dates = parsed.map(row => parseSourceDate(row[cols.date!] ?? "")).filter((d): d is string => !!d && d <= todayLocal).sort();
+    const result = dates.length ? await api.importHistory(dates[0]!, dates[dates.length - 1]!).catch(() => null) : { expenses: [], income: [] };
+    if (generation.current !== id) return;
+    if (!result) setMsg({ tone: "warning", text: "Could not check existing transactions. Select the CSV again to retry." });
+    setHistory(result);
+  }
+  const plan = useMemo(() => (rows && history && columnsReady(columns) ? planImport({ rows, columns, categoryMap: catMap, currency, todayLocal, honeRevenueFrom, categories, existingExpenses: [...expenses, ...history.expenses], existingIncome: [...income, ...history.income], bankAmounts: bank, ...(taxPolicy ? { taxPolicy } : {}) }) : null), [rows, history, columns, catMap, currency, todayLocal, honeRevenueFrom, categories, expenses, income, bank, taxPolicy]);
   const m = (c: number) => money(c, currency);
 
   async function load(file: File) {
     setMsg(null);
+    const id = ++generation.current;
+    setRows(null);
+    setHistory(null);
     let parsed: Array<Record<string, string>>;
-    try { parsed = parseCsv(await file.text()); } catch { setMsg({ tone: "warning", text: "That file couldn't be read. Export the Notion database as CSV and try again." }); return; }
+    try { parsed = parseCsv(await file.text()); } catch { if (id !== generation.current) return; setMsg({ tone: "warning", text: "That file couldn't be read. Export the Notion database as CSV and try again." }); return; }
+    if (id !== generation.current) return;
     if (parsed.length === 0) { setMsg({ tone: "warning", text: "That file has no rows." }); return; }
     const cols = guessColumns(Object.keys(parsed[0]!));
     request.current = crypto.randomUUID();
+    void checkHistory(parsed, cols);
     setRows(parsed); setFileName(file.name.slice(0, 100)); setColumns(cols); setBank({});
     setCatMap(guessCategoryMap(sourceCategories(parsed, cols), categories, incomeSourceCategories(parsed, cols)));
   }
@@ -75,7 +93,7 @@ export function ImportPanel({ api, categories, currency, todayLocal, honeRevenue
       <p className="text-sm text-fg-muted">Bring in your Notion bookkeeping. In Notion, open the database, choose Export, then Markdown &amp; CSV, and upload the CSV here. Receipt files stay in Notion; their names are kept as references. Nothing is saved until you confirm.</p>
       <label className={cx("inline-flex w-fit cursor-pointer items-center rounded-md border border-line-strong px-3 text-sm", CONTROL_MIN_TOUCH, FOCUS_RING)}>
         Choose CSV file
-        <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void load(f); }} />
+        <input disabled={busy} type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void load(f); }} />
       </label>
       {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
 
@@ -86,7 +104,7 @@ export function ImportPanel({ api, categories, currency, todayLocal, honeRevenue
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {(Object.keys(COLUMN_LABEL) as ColumnKey[]).map((k) => (
                 <label key={k} className="flex flex-col gap-1 text-sm">{COLUMN_LABEL[k]}{REQUIRED_COLUMNS.includes(k) ? " (needed)" : ""}
-                  <select value={columns[k] ?? ""} onChange={(e) => { const next = { ...columns, [k]: e.target.value || undefined }; setColumns(next); if (k === "category" || k === "incomeCategory") setCatMap({ ...guessCategoryMap(sourceCategories(rows, next), categories, incomeSourceCategories(rows, next)), ...catMap }); }} className={fieldControlClass()}>
+                  <select value={columns[k] ?? ""} onChange={(e) => { const next = { ...columns, [k]: e.target.value || undefined }; setColumns(next); if (k === "date") void checkHistory(rows, next); if (k === "category" || k === "incomeCategory") setCatMap({ ...guessCategoryMap(sourceCategories(rows, next), categories, incomeSourceCategories(rows, next)), ...catMap }); }} className={fieldControlClass()}>
                     <option value="">Not in the file</option>
                     {headers.map((h) => <option key={h} value={h}>{h}</option>)}
                   </select>
