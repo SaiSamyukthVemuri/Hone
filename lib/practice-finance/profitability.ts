@@ -54,7 +54,7 @@ export type Profitability = {
   readonly byModality: Metric<readonly RankRow[]>;
   readonly byPractitioner: Metric<readonly RankRow[]>;
   readonly breakEven: Metric<{ visitsNeeded: number; visitsActual: number; fixedCents: number; contributionPerVisitCents: number; months: number | null }>;
-  readonly equipment: Metric<{ purchasesCents: number; items: ReadonlyArray<{ date: string; label: string; cents: number }>; surplusSinceFirstCents: number | null; firstDate: string | null; reserveCents: number; reservePercent: number }>;
+  readonly equipment: Metric<{ purchasesCents: number; items: ReadonlyArray<{ date: string; label: string; cents: number }>; surplusSinceFirstCents: number | null; firstDate: string | null; reserveCents: number | null; reservePercent: number }>;
   readonly cancellations: Metric<CancellationSummary & { lostEstimateCents: number }>;
 };
 
@@ -220,7 +220,6 @@ export function buildProfitability(input: {
 
   const first = gear[0]?.date ?? null;
   const since = first ? input.sinceFirstEquipment(first) : null;
-  const collectedSince = since ? since.netRevenueCents : 0;
   const gearTotal = gear.reduce((a, g) => a + g.cents, 0);
 
   const canc = input.activity.status === "available" ? cancellationFacts(input.activity.appointments, period, as.lateCancelHours, input.entriesComplete === false ? null : statementFees) : null;
@@ -256,7 +255,7 @@ export function buildProfitability(input: {
       explain: "Fixed costs are your operating expenses except consumables. Each visit leaves its average payment less average consumables and processing fees. Break-even is fixed costs divided by that amount, rounded up. Unpaid owner time, missing receipts or unseparated tax change it.",
     },
     equipment: {
-      value: { purchasesCents: gearTotal, items: gear, surplusSinceFirstCents: since ? since.bottomLineCents : null, firstDate: first, reserveCents: Math.round((collectedSince * as.reservePercent) / 100), reservePercent: as.reservePercent },
+      value: { purchasesCents: gearTotal, items: gear, surplusSinceFirstCents: since ? since.bottomLineCents : null, firstDate: first, reserveCents: since ? Math.round((since.netRevenueCents * as.reservePercent) / 100) : null, reservePercent: as.reservePercent },
       basis: "assumption", unavailable: gear.length ? null : "No equipment purchases recorded.",
       explain: "Purchases are what you recorded. The studio's result since the first purchase comes from all treatments, so it is not what the machine itself earned. The set-aside figure is a what-if: the share of money collected since the first purchase that you could reserve. It doesn't move money.",
     },

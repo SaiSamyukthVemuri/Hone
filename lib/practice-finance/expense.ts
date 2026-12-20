@@ -127,9 +127,10 @@ export function validateExpense(input: ExpenseFormInput, currency: string, today
     else originalAmountCents = o;
   }
 
-  const rawLines = (input.lines ?? []).filter((l) => l.amount.trim() !== "" || l.tax.trim() !== "");
+  const rawLines = input.lines ?? [];
   let lines: ExpenseLine[] | null = null;
-  if (rawLines.length >= 2 && refund) errors.lines = "A refund goes to one category. Remove the extra parts.";
+  if (rawLines.length === 1) errors.lines = "Add another part or choose Don’t split.";
+  else if (rawLines.length >= 2 && refund) errors.lines = "A refund goes to one category. Remove the extra parts.";
   else if (rawLines.length >= 2) {
     const lineErrors: string[] = [];
     lines = rawLines.map((l, i) => {

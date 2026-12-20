@@ -97,8 +97,12 @@ export function ProfitabilityPanel({ p, currency, assumptions, onAssumptions, on
               </dl>
               <div className="rounded-lg bg-surface-sunken p-3 text-sm">
                 <p className="font-medium">What-if: set aside {eq.reservePercent}% of money collected since the first purchase</p>
-                <p className="tabular-nums">{m(eq.reserveCents)} toward {m(eq.purchasesCents)} ({Math.min(100, Math.floor((eq.reserveCents * 100) / Math.max(1, eq.purchasesCents)))}%)</p>
-                <Progress shareBp={(eq.reserveCents * 10_000) / Math.max(1, eq.purchasesCents)} color={COLOR.purple} label="Set-aside toward equipment" />
+                {eq.reserveCents === null ? (
+                  <p>Set-aside unavailable because revenue since the first purchase is incomplete.</p>
+                ) : <>
+                  <p className="tabular-nums">{m(eq.reserveCents)} toward {m(eq.purchasesCents)} ({Math.min(100, Math.floor((eq.reserveCents * 100) / Math.max(1, eq.purchasesCents)))}%)</p>
+                  <Progress shareBp={(eq.reserveCents * 10_000) / Math.max(1, eq.purchasesCents)} color={COLOR.purple} label="Set-aside toward equipment" />
+                </>}
                 <label className="mt-2 flex items-center gap-2 text-xs">Share to set aside
                   <input type="range" min={0} max={25} value={assumptions.reservePercent} onChange={(e) => onAssumptions({ ...assumptions, reservePercent: Number(e.target.value) })} className="flex-1" aria-label="Share of collections to set aside" />
                 </label>

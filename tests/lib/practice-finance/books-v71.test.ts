@@ -343,3 +343,11 @@ it.each([5000, 10000, 15000])("reconciles net refunds of %i cents with positive 
   expect(result.spending.map(x => x.cents)).toEqual([10000, -refund]);
   expect(result.spending.reduce((sum, x) => sum + x.cents, 0)).toBe(10000 - refund);
 });
+
+it("never silently drops a remaining or cleared split part", () => {
+  const part = { categoryKey: "ppe", amount: "50", tax: "" };
+  for (const lines of [[part], [part, { ...part, amount: "" }]]) {
+    const result = validateExpense(form({ total: "150", tax: "0", categoryKey: "rent", lines }), "CAD", "2026-03-31");
+    expect(result.ok ? null : result.errors.lines).toBeTruthy();
+  }
+});

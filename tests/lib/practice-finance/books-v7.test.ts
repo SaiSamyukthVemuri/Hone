@@ -193,6 +193,12 @@ describe("electrolysis profitability, with figures worked out by hand", () => {
   const since = { ...pnl.total, netRevenueCents: 40000, bottomLineCents: 21000 } as PnlColumn;
   const p = buildProfitability({ period: MARCH, column: pnl.total, revenue: rev.totals, entries: rev.entries, expenses, currency: "CAD", categories: DEFAULT_EXPENSE_CATEGORIES, activity: { status: "available", appointments }, sinceFirstEquipment: () => since });
 
+  it("distinguishes missing equipment revenue from zero revenue", () => {
+    const reserve = (history: typeof since | null) => buildProfitability({ period: MARCH, column: pnl.total, revenue: rev.totals, entries: rev.entries, expenses, currency: "CAD", categories: DEFAULT_EXPENSE_CATEGORIES, activity: { status: "available", appointments }, sinceFirstEquipment: () => history }).equipment.value?.reserveCents;
+    expect(reserve(null)).toBeNull();
+    expect(reserve({ ...since, netRevenueCents: 0 })).toBe(0);
+  });
+
   it("hourly figures: 27,000 net over 165 minutes and a 12,700 surplus", () => {
     expect(pnl.total.bottomLineCents).toBe(12700);
     expect(p.revenuePerTreatmentHour).toMatchObject({ value: 9818, basis: "actual" });
