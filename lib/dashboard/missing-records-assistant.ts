@@ -243,6 +243,8 @@ const COMPLETED_APPT_CAP = 100;
 const COMPLETED_WINDOW_DAYS = 30;
 
 type SessionScanRow = {
+  modality: "laser" | "electrolysis";
+  laser_entries: Array<{ deleted_at: string | null }> | null;
   id: string;
   client_id: string;
   started_at: string;
@@ -289,7 +291,7 @@ export async function getMissingRecordsAssistant(
         supabase
           .from("sessions")
           .select(
-            `id, client_id, started_at, aftercare_and_risks_explained_at, chart_completed_at, chart_completion_tracked, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at)`,
+            `id, client_id, started_at, aftercare_and_risks_explained_at, chart_completed_at, chart_completion_tracked, modality, laser_entries(deleted_at), client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at)`,
           )
           .eq("studio_id", studioId),
       )
@@ -464,17 +466,20 @@ export async function getMissingRecordsAssistant(
     }));
 
   const recordedSessions: RecordedSession[] = sessions.map((s) => {
-    const blocks = blocksBySession.get(s.row.id) ?? [];
+    const blocks = s.row.modality === "laser" ? [] : blocksBySession.get(s.row.id) ?? [];
+    const hasTreatmentArea = s.row.modality === "laser"
+      ? s.row.laser_entries?.some(entry => entry.deleted_at === null) === true
+      : blocks.length > 0;
     const lotsMissing = blocks.filter((b) => !b.probe_lot_number?.trim()).length;
     return {
       sessionId: s.row.id,
       clientId: s.row.client_id,
       clientName: s.client ? clientDisplayName(s.client) : "Client",
       startedAt: s.row.started_at,
-      hasTreatmentArea: blocks.length > 0,
+      hasTreatmentArea,
       aftercareMarked: s.row.aftercare_and_risks_explained_at != null,
       probeLotMissing: blocks.length > 0 && lotsMissing > 0,
-      chartOpen: chartIsOpen(s.row, blocks.length > 0, Date.parse(nowUtcIso)),
+      chartOpen: chartIsOpen(s.row, hasTreatmentArea, Date.parse(nowUtcIso)),
     };
   });
 
