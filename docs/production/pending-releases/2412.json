@@ -3,7 +3,6 @@
   "runtime": true,
   "migrations": [
     "supabase/migrations/0466_client_reminder_preferences.sql",
-    "supabase/migrations/0467_portal_identification_photo.sql",
     "supabase/migrations/0468_studio_intake_questions.sql",
     "supabase/migrations/0469_portal_profile_edits.sql",
     "supabase/migrations/0470_booking_steps_and_holds.sql",

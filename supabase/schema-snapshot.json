@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 332,
+    "count": 331,
     "last": "0572_disabled_hold_card_policy.sql",
-    "sha256": "426a3ebadedc61f54a88d496a4374a03ee60ed361021d7e150392ebd5318ee39"
+    "sha256": "5316515dc060d6f0ff7efb12889a7bc4a915cac4166de7fee0c2e61caa7528ac"
   },
   "public": {
     "tables": [
@@ -527,7 +527,6 @@
       "platform_rollout_check_actor",
       "platform_rollout_enabled_for",
       "portal_edit_profile",
-      "portal_identification_photo",
       "portal_signup_retention_references",
       "practitioner_cancel_appointment",
       "practitioner_capacity_retirement_blockers",
