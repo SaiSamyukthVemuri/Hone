@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { AddPricingForm } from "@/components/add-pricing-form";
 import { PaymentMethodCard } from "@/components/payment-method-card";
 import { PendingButton } from "@/components/pending-button";
@@ -20,6 +21,7 @@ export type BillingTabProps = {
   clientId: string;
   clientName: string;
   billing: BillingView | null;
+  receipts?: ReactNode;
   activeCard: ActiveCardSummary | null;
   consentTemplates: ConsentTemplate[];
   latestSignatures: LatestSignature[];
@@ -139,6 +141,7 @@ export function BillingTab({
   clientId,
   clientName,
   billing,
+  receipts,
   activeCard,
   consentTemplates,
   latestSignatures,
@@ -172,7 +175,12 @@ export function BillingTab({
       )}
       <SplitWide
         asideLabel="Payment method and pricing"
-        main={billing ? <PaymentHistory clientId={clientId} billing={billing} /> : null}
+        main={
+          <>
+            {billing && <PaymentHistory clientId={clientId} billing={billing} />}
+            {receipts}
+          </>
+        }
         aside={
           <>
             <PaymentMethodCard

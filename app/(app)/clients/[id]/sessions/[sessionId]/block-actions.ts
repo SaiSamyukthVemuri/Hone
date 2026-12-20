@@ -1267,15 +1267,8 @@ export async function updateTreatmentAreaWithEntryAction(
     p_with_entry: updatingEntry || creatingEntry,
     p_entry_id: input.firstEntryId ?? null,
     p_area: area ?? null,
-    p_areas_list: updatingEntry
-      ? area
-        ? [area]
-        : null
-      : areaRows && areaRows.length > 0
-        ? areaRows.map((sa) => sa.area)
-        : area
-          ? [area]
-          : null,
+    p_areas_list:
+      areaRows && areaRows.length > 0 ? areaRows.map((sa) => sa.area) : area ? [area] : null,
     p_probe_size: null,
     p_probe_lot_id: null,
     p_pulse_count: clampPulseCount(readings.pulseCount),

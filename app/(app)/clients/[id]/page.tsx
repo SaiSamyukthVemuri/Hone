@@ -1,3 +1,5 @@
+import type { ReceiptPeriodParams } from "@/lib/billing/receipt-period";
+import { renderOwnerReceipts } from "@/components/payment/owner-card-receipts";
 import { createClient } from "@/lib/supabase/server";
 import { readProfileIntelligenceBlocks } from "@/lib/clients/profile-intelligence-blocks";
 import Link from "next/link";
@@ -129,9 +131,11 @@ import { HealthFormsSummary } from "./_profile/HealthFormsSummary";
 import { BillingTab } from "./_profile/tabs/BillingTab";
 import { loadBillingTabView } from "./_profile/tabs/billing-data";
 import { PhotosTab } from "./_profile/tabs/PhotosTab";
+import { ClientPhotoSettingsLink } from "./images/ClientPhotoSettingsLink";
 import { HealthTab } from "./_profile/tabs/HealthTab";
 import { MessagesTab } from "./_profile/tabs/MessagesTab";
 import { SessionsTab } from "./_profile/tabs/SessionsTab";
+import { loadTimelineAttachments, planSessionTimeline } from "./_profile/tabs/session-timeline-data";
 import { readMachineSetups } from "@/lib/machines/profile-machine-setups";
 import type { MachineDb } from "@/lib/machines/machine-queries";
 import { loadPhotosTabData } from "./_profile/tabs/photos-data";
@@ -182,7 +186,15 @@ export default async function ClientCheatSheetPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; create_plan?: string; returnTo?: string; book?: string; note?: string }>;
+  searchParams: Promise<{
+    tab?: string;
+    create_plan?: string;
+    returnTo?: string;
+    book?: string;
+    note?: string;
+    sessions_page?: string | string[];
+    photo_session?: string;
+  } & ReceiptPeriodParams>;
 }) {
   const { id } = await params;
   const sp = await searchParams;
@@ -260,6 +272,7 @@ export default async function ClientCheatSheetPage({
     cardSetupKeyOk,
     noteDraftLoad,
     billingView,
+    receipts,
     photosData,
   ] = await Promise.all([
     needsSessionsData
@@ -322,7 +335,18 @@ export default async function ClientCheatSheetPage({
       ? loadNoteDrafts(client.id, studio.id)
       : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
     loadBillingTabView({ activeTab, practitioner, studio, clientId: client.id, now: new Date(visitNowMs) }),
-    loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone }),
+    isOwnerBilling
+      ? renderOwnerReceipts({
+          viewer: practitioner,
+          studioId: studio.id,
+          clientId: client.id,
+          studioTimezone: studio.timezone,
+          params: sp,
+          filterAction: `/clients/${encodeURIComponent(client.id)}`,
+          navigation: { tab: "billing", ...(directoryReturnTo ? { returnTo: directoryReturnTo } : {}) },
+        })
+      : Promise.resolve(null),
+    loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone, photoSession: sp.photo_session }),
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -369,6 +393,12 @@ export default async function ClientCheatSheetPage({
   ).length;
 
   const recentSessions = sessionsByRecency.slice(0, 25);
+  const sessionTimeline = needsSessionsData ? planSessionTimeline(sessions, appointmentTimeline, visitNowMs, sp.sessions_page) : null;
+  const visibleTimelineSessionIds = new Set(sessionTimeline?.rows.flatMap((row) => row.session?.id ?? []));
+  const summarySessionIds = [...new Set([...recentSessions.map((session) => session.id), ...visibleTimelineSessionIds])];
+  const timelineAttachmentsTask = sessionTimeline
+    ? loadTimelineAttachments({ studioId: studio.id, clientId: client.id, viewerRole: practitioner.role, rows: sessionTimeline.rows })
+    : Promise.resolve(null);
   let lastTreatment: (typeof sessions)[number] | null = null;
   let lastTreatmentSummary: LastSessionSummary | null = null;
   let lastTreatmentBlocks: ClinicalSummaryBlock[] = [];
@@ -423,7 +453,7 @@ export default async function ClientCheatSheetPage({
       notesSummaryThrown = err;
     }),
     (async () => {
-      if (needsLastTreatment && recentSessions.length > 0) {
+      if (needsLastTreatment && summarySessionIds.length > 0) {
         const supabaseForSummary = await createClient();
         const { data: recentBlocks, error: recentBlocksError } = await supabaseForSummary
           .from("session_blocks")
@@ -431,18 +461,15 @@ export default async function ClientCheatSheetPage({
             "id, session_id, sort_order, block_name, primary_area, side, custom_area_detail, mode, apilus_modality, energy_level, minutes_performed, machine_profile_id, machine_mode_key, studio_machine_id, probe_label, probe_lot_number, tolerance_rating, reaction_type, reaction_notes, caution_for_next_session, caution_note, electrolysis_entries(observation_chips, deleted_at)",
           )
           .eq("studio_id", studio.id)
-          .in(
-            "session_id",
-            recentSessions.map((s) => s.id),
-          )
+          .in("session_id", summarySessionIds)
           .is("deleted_at", null)
           .order("sort_order", { ascending: true });
-        if (recentBlocksError) {
+        if (recentBlocksError || (recentBlocks?.length ?? 0) >= 1000) {
           logClinicalReadFailure(
             "client_profile_recent_blocks_read_failed",
             studio.id,
             dbErrorCode(recentBlocksError),
-            recentSessions.length,
+            summarySessionIds.length,
           );
           clinicalHistoryUnavailable = true;
         } else {
@@ -454,7 +481,7 @@ export default async function ClientCheatSheetPage({
         "client_profile_recent_blocks_read_failed",
         studio.id,
         dbErrorCode(err),
-        recentSessions.length,
+        summarySessionIds.length,
       );
       clinicalHistoryUnavailable = true;
     }),
@@ -497,8 +524,8 @@ export default async function ClientCheatSheetPage({
     studio.id,
   );
 
+  const blocksBySession = new Map<string, ClinicalSummaryBlock[]>();
   if (summaryBlockRows) {
-    const blocksBySession = new Map<string, ClinicalSummaryBlock[]>();
     for (const block of summaryBlockRows) {
       const sessionId = block.session_id;
       const list = blocksBySession.get(sessionId) ?? [];
@@ -574,17 +601,20 @@ export default async function ClientCheatSheetPage({
     });
   }
 
-  const machineSetups = await readMachineSetups(
-    isOverview || activeTab === "sessions"
-      ? [
-          ...(summaryBlockRows ?? []).filter((b) => b.session_id === lastTreatment?.id),
-          ...(intelBlockRows ?? []).filter((b) =>
-            treatmentIntelligence.areas.some((a) => a.latestBlockId === b.id),
-          ),
-        ]
-      : [],
-    async () => (await createClient()) as unknown as MachineDb,
-  );
+  const [machineSetups, timelineAttachments] = await Promise.all([
+    readMachineSetups(
+      isOverview || needsSessionsData
+        ? [
+            ...(summaryBlockRows ?? []).filter((b) => b.session_id === lastTreatment?.id || visibleTimelineSessionIds.has(b.session_id)),
+            ...(intelBlockRows ?? []).filter((b) =>
+              treatmentIntelligence.areas.some((a) => a.latestBlockId === b.id),
+            ),
+          ]
+        : [],
+      async () => (await createClient()) as unknown as MachineDb,
+    ),
+    timelineAttachmentsTask,
+  ]);
   if (machineSetups.size > 0) {
     if (lastTreatment) {
       lastTreatmentSummary = buildLastSessionSummary({
@@ -796,10 +826,19 @@ export default async function ClientCheatSheetPage({
             </PendingLink>
           </div>
         </div>
-        <p className="mt-3 text-[11px] leading-snug text-fg-muted md:text-xs">
-          Log session is for walk-ins. For booked appointments, chart from the
-          appointment row in Sessions.
-        </p>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3">
+          <p className="min-w-0 flex-1 text-[11px] leading-snug text-fg-muted md:text-xs">
+            Log session is for walk-ins. For booked appointments, chart from the
+            appointment row in Sessions.
+          </p>
+          <PendingLink
+            href={`/clients/${client.id}/edit#client-archive`}
+            pendingLabel="Opening client archive settings…"
+            className={PROFILE_TEXT_ACTION}
+          >
+            {client.archived_at ? "Unarchive client" : "Archive client"}
+          </PendingLink>
+        </div>
       </section>
 
       <div className="mt-4 md:mt-[18px]">
@@ -967,6 +1006,7 @@ export default async function ClientCheatSheetPage({
           clientId={client.id}
           clientName={clientDisplay}
           billing={billingView}
+          receipts={receipts}
           activeCard={activeCard}
           consentTemplates={consentTemplatesAll}
           latestSignatures={consentLatestSignatures}
@@ -979,7 +1019,12 @@ export default async function ClientCheatSheetPage({
       )}
 
       {activeTab === "photos" && photosData && (
-        <PhotosTab clientId={client.id} data={photosData} />
+        <PhotosTab
+          key={photosData.sessionScope ?? "all"}
+          clientId={client.id}
+          data={photosData}
+          galleryFallback={<ClientPhotoSettingsLink clientId={client.id} />}
+        />
       )}
 
       {activeTab === "health" && (
@@ -1008,10 +1053,11 @@ export default async function ClientCheatSheetPage({
         />
       )}
 
-      {activeTab === "sessions" && (
+      {sessionTimeline && (
         <SessionsTab
           clientId={client.id}
           timeZone={studio.timezone}
+          timeFormat={resolveTimeFormat(studio)}
           isOwner={isOwner}
           formatPrice={formatPrice}
           treatmentTime={{
@@ -1022,15 +1068,11 @@ export default async function ClientCheatSheetPage({
             upsertGoalAction: upsertTreatmentGoalAction,
           }}
           clinicalHistoryUnavailable={clinicalHistoryUnavailable}
-          lastTreatment={lastTreatment}
-          lastTreatmentPerformer={lastTreatmentPerformer}
-          lastTreatmentSummary={lastTreatmentSummary}
-          newestSessionId={newestSession?.id ?? null}
           preClientWatchPlan={preClientWatchPlan}
-          appointmentTimeline={appointmentTimeline}
-          walkIns={sessions.filter(
-            (sess) => !!sess && sess.appointment_id == null,
-          )}
+          timeline={sessionTimeline}
+          attachments={timelineAttachments}
+          blocksBySession={blocksBySession}
+          machineSetups={machineSetups}
           attributionRoster={attributionRoster}
         />
       )}

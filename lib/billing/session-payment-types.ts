@@ -43,6 +43,7 @@ export type SessionPaymentCardAuthorizationSummary = {
 };
 
 export type SessionPaymentExistingAttemptSummary = {
+  taxCents?: number | null;
   id: string;
   status: string;
   amountCents: number;
