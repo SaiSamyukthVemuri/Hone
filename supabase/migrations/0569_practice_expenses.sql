@@ -177,7 +177,7 @@ revoke all on public.practice_expenses, public.practice_expense_receipts, public
 grant select, insert, update on public.practice_expenses, public.practice_recurring_expenses to authenticated;
 grant select, insert on public.practice_expense_receipts to authenticated;
 grant select on public.practice_expense_events to authenticated;
-revoke execute on function public.practice_expenses_guard() from public;
+revoke execute on function public.practice_expenses_guard(), public.practice_expense_events_append_only() from public, anon, authenticated;
 
 -- Private bucket for receipt originals, keyed <studio_id>/<receipt_id>.<ext>.
 -- (Storage section is skipped where the storage schema is absent, e.g. the local isolation harness.)

@@ -1,5 +1,5 @@
 // Studio isolation and integrity of the provisional practice-expenses migration, against a
-// throwaway LOCAL Postgres (PF_PG_URL, e.g. postgres://postgres@localhost:55432/pf). Skipped
+// throwaway LOCAL Postgres (PF_PG_URL, e.g. postgres://postgres@127.0.0.1:55432/hone_books_test). Skipped
 // when PF_PG_URL is unset, so the normal unit lane never needs a database.
 // Run: PF_PG_URL=... npx vitest run --config vitest.practice-finance-db.config.ts
 import { readFileSync } from "node:fs";
@@ -8,7 +8,9 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-const PG_URL = process.env.PF_PG_URL;
+import { assertEmptyBooksDatabase, localBooksTarget } from "./local-target";
+
+const PG_URL = localBooksTarget(process.env.PF_PG_URL, "expenses");
 const here = path.dirname(new URL(import.meta.url).pathname);
 const root = path.resolve(here, "../..");
 
@@ -47,7 +49,7 @@ describe.skipIf(!PG_URL)("practice expenses: studio isolation (local Postgres)",
 
   beforeAll(async () => {
     await db.connect();
-    await db.query("drop schema if exists public cascade; create schema public; drop schema if exists auth cascade;");
+    await assertEmptyBooksDatabase(db, "expenses");
     await db.query(readFileSync(path.join(here, "stub-schema.sql"), "utf8"));
     await db.query(readFileSync(path.join(root, "supabase/migrations/0569_practice_expenses.sql"), "utf8"));
     await db.query(`insert into public.studios (id, name) values ($1, 'A'), ($2, 'B')`, [ids.studioA, ids.studioB]);

@@ -120,7 +120,9 @@ alter table public.practice_expenses
 create index practice_expenses_batch on public.practice_expenses (studio_id, import_batch_id) where import_batch_id is not null;
 
 -- Constraint: split lines must add up to the receipt total; checked in the database too.
-create function public.practice_expense_lines_ok(p_lines jsonb, p_total bigint, p_tax bigint) returns boolean
+create schema books_internal;
+revoke all on schema books_internal from public, anon, authenticated;
+create function books_internal.practice_expense_lines_ok(p_lines jsonb, p_total bigint, p_tax bigint) returns boolean
 language sql immutable set search_path = pg_catalog, pg_temp
 as $$
   select p_lines is null or (
@@ -131,7 +133,9 @@ as $$
                        or (l->>'taxCents')::bigint >= (l->>'amountCents')::bigint
                        or coalesce(l->>'categoryKey', '') !~ '^[a-z0-9_]{1,64}$'))
 $$;
-alter table public.practice_expenses add constraint practice_expenses_lines_sum check (public.practice_expense_lines_ok(lines, total_cents, tax_cents));
+revoke all on function books_internal.practice_expense_lines_ok(jsonb,bigint,bigint) from public, anon, authenticated;
+grant execute on function books_internal.practice_expense_lines_ok(jsonb,bigint,bigint) to authenticated;
+alter table public.practice_expenses add constraint practice_expenses_lines_sum check (books_internal.practice_expense_lines_ok(lines, total_cents, tax_cents));
 
 -- Constraint: a stored currency changes only when the old amount and currency are kept as the original.
 create function public.practice_expense_currency_guard() returns trigger
@@ -314,12 +318,12 @@ revoke all on function public.practice_category_record_change() from public, ano
 create trigger practice_category_record_change_trg after insert or update on public.practice_expense_categories
   for each row execute function public.practice_category_record_change();
 
-create function public.practice_finance_actor_is_me(p_actor uuid, p_studio uuid) returns boolean
-language sql stable security definer set search_path = public, pg_temp
+create function books_internal.practice_finance_actor_is_me(p_actor uuid, p_studio uuid) returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp
 as $$ select exists (select 1 from public.practitioners p where p.id = p_actor and p.studio_id = p_studio and p.user_id = auth.uid() and p.active) $$;
-revoke all on function public.practice_finance_actor_is_me(uuid, uuid) from public;
-grant execute on function public.practice_finance_actor_is_me(uuid, uuid) to authenticated;
-create policy practice_finance_audit_owner_insert on public.practice_finance_audit for insert to authenticated with check (entity <> 'category' and public.is_studio_owner(studio_id) and public.practice_finance_actor_is_me(actor_id, studio_id));
+revoke all on function books_internal.practice_finance_actor_is_me(uuid, uuid) from public, anon, authenticated;
+grant execute on function books_internal.practice_finance_actor_is_me(uuid, uuid) to authenticated;
+create policy practice_finance_audit_owner_insert on public.practice_finance_audit for insert to authenticated with check (entity <> 'category' and public.is_studio_owner(studio_id) and books_internal.practice_finance_actor_is_me(actor_id, studio_id));
 create policy practice_expense_receipts_owner_update on public.practice_expense_receipts for update to authenticated using (public.is_studio_owner(studio_id)) with check (public.is_studio_owner(studio_id));
 
 revoke all on public.practice_expense_categories, public.practice_import_batches, public.practice_external_income, public.practice_budgets, public.practice_finance_settings, public.practice_finance_audit from anon;
@@ -327,7 +331,9 @@ grant select, insert, update on public.practice_expense_categories, public.pract
 grant select, insert, update, delete on public.practice_budgets to authenticated;
 grant select, insert on public.practice_finance_audit to authenticated;
 grant update (discarded_at, discarded_by) on public.practice_expense_receipts to authenticated;
-revoke execute on function public.practice_external_income_guard() from public;
+revoke execute on function public.practice_external_income_guard(), public.practice_expense_categories_guard(),
+  public.practice_finance_audit_append_only(), public.practice_expense_currency_guard(), public.practice_import_batch_open()
+  from public, anon, authenticated;
 
 do $$
 begin

@@ -3,7 +3,7 @@
   "migrations": {
     "count": 324,
     "last": "0570_practice_books_v2.sql",
-    "sha256": "a1325ee904cbf1a59445bbcc4fbbcd90db194bc1e62cecb8c1dc1766a6ef1225"
+    "sha256": "2240cf062dffd592a6dd5c4d124cccfcb5e7c721d4a2cd381f5a2600f757856b"
   },
   "public": {
     "tables": [
@@ -517,10 +517,8 @@
       "practice_expense_categories_guard",
       "practice_expense_currency_guard",
       "practice_expense_events_append_only",
-      "practice_expense_lines_ok",
       "practice_expenses_guard",
       "practice_external_income_guard",
-      "practice_finance_actor_is_me",
       "practice_finance_audit_append_only",
       "practice_import_batch_open",
       "practitioner_cancel_appointment",

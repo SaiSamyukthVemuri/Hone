@@ -28,5 +28,6 @@ alter table public.practice_expenses drop constraint if exists practice_expenses
   drop column if exists description, drop column if exists lines, drop column if exists import_batch_id, drop column if exists receipt_reference;
 alter table public.practice_expense_receipts drop constraint if exists practice_expense_receipts_discard_pair, drop column if exists discarded_at, drop column if exists discarded_by;
 drop table if exists public.practice_import_batches, public.practice_expense_categories cascade;
-drop function if exists public.practice_category_record_change(), public.practice_finance_actor_is_me(uuid, uuid), public.practice_expense_lines_ok(jsonb, bigint, bigint), public.practice_external_income_guard(), public.practice_expense_categories_guard(), public.practice_finance_audit_append_only(), public.practice_expense_currency_guard(), public.practice_import_batch_open();
+drop function if exists public.practice_category_record_change(), books_internal.practice_finance_actor_is_me(uuid, uuid), books_internal.practice_expense_lines_ok(jsonb, bigint, bigint), public.practice_external_income_guard(), public.practice_expense_categories_guard(), public.practice_finance_audit_append_only(), public.practice_expense_currency_guard(), public.practice_import_batch_open();
+drop schema if exists books_internal;
 commit;

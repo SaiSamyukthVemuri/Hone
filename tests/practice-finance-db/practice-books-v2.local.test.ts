@@ -6,7 +6,9 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-const PG_URL = process.env.PF_PG_URL;
+import { assertEmptyBooksDatabase, localBooksTarget } from "./local-target";
+
+const PG_URL = localBooksTarget(process.env.PF_PG_URL, "books");
 const here = path.dirname(new URL(import.meta.url).pathname);
 const root = path.resolve(here, "../..");
 const sql = (f: string) => readFileSync(path.join(root, "supabase", f), "utf8");
@@ -44,7 +46,7 @@ describe.skipIf(!PG_URL)("practice books v2: isolation, integrity and rollback (
 
   beforeAll(async () => {
     await db.connect();
-    await db.query("drop schema if exists public cascade; create schema public; drop schema if exists auth cascade;");
+    await assertEmptyBooksDatabase(db, "books");
     await db.query(readFileSync(path.join(here, "stub-schema.sql"), "utf8"));
     await db.query(sql("migrations/0569_practice_expenses.sql"));
     await db.query(sql("migrations/0570_practice_books_v2.sql"));
