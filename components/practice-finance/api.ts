@@ -14,7 +14,7 @@ export type UploadReceiptResult =
   | { ok: true; receiptId: string; sha256: string; read: { status: "read"; fields: ReceiptFields } | { status: "off" } | { status: "failed" }; previewUrl: string | null }
   | { ok: false; message: string };
 
-export type SaveRecurringInput = { frequency: string; firstDate: string; endDate: string | null; form: ExpenseFormInput };
+export type SaveRecurringInput = { clientRequestId: string; frequency: string; firstDate: string; endDate: string | null; form: ExpenseFormInput };
 
 export type ImportInput = { clientRequestId: string; source: string; expenses: ExpenseFormInput[]; income: ExternalIncomeInput[] };
 
@@ -25,7 +25,7 @@ export interface PracticeFinanceApi {
   voidExpense(id: string): Promise<{ ok: boolean }>;
   uploadReceipt(file: File): Promise<UploadReceiptResult>;
   discardReceipt(id: string): Promise<Done>;
-  saveRecurring(input: SaveRecurringInput): Promise<{ ok: true; recurring: RecurringExpense; created: PracticeExpense[] } | { ok: false; message: string }>;
+  saveRecurring(input: SaveRecurringInput): Promise<{ ok: true; recurring: RecurringExpense; created: PracticeExpense[] } | { ok: false; saved?: true; message: string }>;
   exportForAccountant(range: { from: string; to: string }): Promise<{ ok: boolean; message?: string }>;
   reconcileCurrency(input: { kind: "expense" | "income" | "recurring"; id: string; amount: string }): Promise<{ ok: true; expense?: PracticeExpense; income?: ExternalIncome } | { ok: false; message: string }>;
   bulkCategorize(ids: string[], categoryKey: string): Promise<{ ok: true; updated: PracticeExpense[] } | { ok: false; message: string }>;

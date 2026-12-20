@@ -29,6 +29,12 @@ it("isolates category changes and audit history and refuses stale or reclassifie
     ]);
     expect(result).toEqual([[], [], []]);
     await expect(insert(user, a.studioId, "Unauthorized")).rejects.toMatchObject({ code: "42501" });
+    for (const currency of ["CAD", "USD"]) {
+      await expect(asUser(user, q => q(
+        "insert into public.practice_finance_settings(studio_id,budget_currency) values ($1,$2)",
+        [a.studioId, currency],
+      ))).rejects.toMatchObject({ code: "42501" });
+    }
   }
   await expect(asRole("anon", q => q("select * from public.practice_expense_categories"))).rejects.toMatchObject({ code: "42501" });
   const audit = await asUser(a.userId, q => q("select actor_id, action, detail from public.practice_finance_audit where studio_id=$1 order by id", [a.studioId]));

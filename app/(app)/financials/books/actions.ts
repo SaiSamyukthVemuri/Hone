@@ -67,6 +67,7 @@ export async function saveRecurringAction(input: SaveRecurringInput): Promise<{ 
   if (signedIn.practitioner.role !== "owner") return REFUSED;
   const who = await studioBooks(signedIn);
   if (!who) return REFUSED;
+  if (!UUID.test(input.clientRequestId)) return REFUSED;
   if (!recurringFrequencyValid(input.frequency)) return { ok: false, message: "Choose how often it repeats." };
   const categories = await readCategories(await createClient(), who.studio.id);
   if (!categories) return REFUSED;
@@ -80,13 +81,18 @@ export async function saveRecurringAction(input: SaveRecurringInput): Promise<{ 
   const d = v.draft;
   const supabase = await createClient();
   const { data, error } = await supabase.from("practice_recurring_expenses").insert({
-    studio_id: who.studio.id, first_receipt_id: d.receiptId, frequency: input.frequency, next_date: input.firstDate, anchor_day: Number(input.firstDate.slice(8, 10)),
+    id: input.clientRequestId, studio_id: who.studio.id, first_receipt_id: d.receiptId, frequency: input.frequency, next_date: input.firstDate, anchor_day: Number(input.firstDate.slice(8, 10)),
     end_date: input.endDate, vendor: d.vendor, category_key: d.categoryKey, total_cents: d.totalCents, tax_cents: d.taxCents,
     tax_recoverable: d.taxRecoverable, business_use_percent: d.businessUsePercent, currency: d.currency, payment_method: d.paymentMethod,
     notes: d.notes, created_by: who.practitioner.id,
   }).select("id").single();
-  if (error || !data) return { ok: false, message: "The repeating expense couldn't be saved. Try again." };
   const incomplete = { ok: false, saved: true, message: "Schedule saved. Refresh Books to finish loading recurring expenses." } as const;
+  if (error?.code === "23505") {
+    const prior = await supabase.from("practice_recurring_expenses").select("id")
+      .eq("studio_id", who.studio.id).eq("created_by", who.practitioner.id).eq("id", input.clientRequestId).maybeSingle();
+    if (!prior.error && prior.data) return incomplete;
+  }
+  if (error || !data) return { ok: false, message: "The repeating expense couldn't be saved. Try again." };
   try {
     const recurring = await finishNewSchedule(data.id, who.today,
       () => materializeRecurring(supabase, who, who.today, who.currency, who.taxPolicy, data.id),

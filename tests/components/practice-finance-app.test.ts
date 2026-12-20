@@ -337,3 +337,19 @@ it("serializes income submissions and keeps the amount immutable while saving", 
   await act(async () => { form.requestSubmit(); });
   expect(submit.mock.calls[2][0].clientRequestId).not.toBe(submit.mock.calls[0][0].clientRequestId);
 });
+
+it("never resubmits a saved schedule awaiting catch-up, including same-tick submits", async () => {
+  const { api } = mount();
+  const submit = vi.spyOn(api, "saveRecurring").mockResolvedValue({ ok: false, saved: true, message: "Schedule saved. Refresh Books." });
+  await tab("Expenses");
+  await click(button("Add expense"));
+  setValue(labelled("Paid to", dialog()), "Synthetic schedule");
+  setValue(labelled("Total paid", dialog()), "171.00");
+  await click(labelled("This repeats", dialog()));
+  const form = dialog().querySelector("form")!;
+  await act(async () => { form.requestSubmit(); form.requestSubmit(); });
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(dialog().textContent).toContain("Schedule saved. Refresh Books.");
+  await act(async () => form.requestSubmit());
+  expect(submit).toHaveBeenCalledTimes(1);
+});

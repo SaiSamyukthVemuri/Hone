@@ -340,7 +340,10 @@ create function books_internal.enforce_budget_currency() returns trigger
 language plpgsql security definer set search_path = ''
 as $$
 begin
-  if public.is_studio_owner(new.studio_id) is not true or not exists (
+  if public.is_studio_owner(new.studio_id) is not true then
+    raise exception 'studio owner required' using errcode = '42501';
+  end if;
+  if not exists (
     select 1 from public.studio_payment_jurisdictions j
     where j.studio_id = new.studio_id and upper(j.payment_currency) = new.budget_currency
   ) then

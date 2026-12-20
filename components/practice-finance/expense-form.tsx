@@ -123,6 +123,8 @@ export function ExpenseForm({
   const [busy, setBusy] = useState(false);
   const [repeat, setRepeat] = useState<{ on: boolean; frequency: string; endDate: string }>({ on: false, frequency: "m", endDate: "" });
   const requestId = useRef<string>(crypto.randomUUID());
+  const scheduleLock = useRef(false);
+  const [scheduleNotice, setScheduleNotice] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const set = <K extends keyof ExpenseFormInput>(k: K, v: ExpenseFormInput[K]) => {
@@ -136,7 +138,7 @@ export function ExpenseForm({
   useLayoutEffect(() => { latestForm.current = form; }, [form]);
 
   async function onReceipt(file: File) {
-    if (busy || receiptLock.current) return;
+    if (busy || receiptLock.current || scheduleLock.current) return;
     receiptLock.current = true;
     setUploading(true);
     setReceiptStatus("Saving the receipt");
@@ -166,7 +168,7 @@ export function ExpenseForm({
   }
 
   async function save(skipDuplicateCheck: boolean) {
-    if (busy || receiptLock.current) return;
+    if (busy || receiptLock.current || scheduleLock.current) return;
     const v = validateExpense(form, currency, todayLocal, categories, taxPolicy);
     if (!v.ok) { setErrors(v.errors); setLineErrors(v.lineErrors ?? []); return; }
     if (repeat.on && !editing && !recurringDatesValid(v.draft.incurredOn, form.incurredOn, repeat.endDate || null)) {
@@ -181,10 +183,20 @@ export function ExpenseForm({
     setDupes(null);
     setBusy(true);
     if (repeat.on && !editing) {
-      const r = await api.saveRecurring({ frequency: repeat.frequency, firstDate: form.incurredOn, endDate: repeat.endDate || null, form });
-      setBusy(false);
-      if (!r.ok) { setWarnings([r.message]); return; }
-      onSaved(r.created);
+      scheduleLock.current = true;
+      try {
+        const r = await api.saveRecurring({ clientRequestId: requestId.current, frequency: repeat.frequency, firstDate: form.incurredOn, endDate: repeat.endDate || null, form });
+        if (r.ok) onSaved(r.created);
+        else if (r.saved) setScheduleNotice(r.message);
+        else {
+          scheduleLock.current = false;
+          setWarnings([r.message]);
+        }
+      } catch {
+        setScheduleNotice("The schedule could not be confirmed. Refresh Books to check it before entering it again.");
+      } finally {
+        setBusy(false);
+      }
       return;
     }
     const r = await api.saveExpense({ ...(editing ? { id: editing.id } : {}), clientRequestId: requestId.current, form });
@@ -196,6 +208,8 @@ export function ExpenseForm({
   const setLine = (i: number, l: LineInput) => setForm((f) => ({ ...f, lines: (f.lines ?? []).map((x, j) => (j === i ? l : x)) }));
   const mark = (k: keyof ExpenseFormInput) => (readFields.includes(k) ? READ_MARK : "");
   const err = (k: keyof ExpenseFormInput) => (errors[k] ? <span role="alert" className="text-xs text-danger-fg">{errors[k]}</span> : null);
+
+  if (scheduleNotice) return <p role="status">{scheduleNotice}</p>;
 
   return (
     <form
