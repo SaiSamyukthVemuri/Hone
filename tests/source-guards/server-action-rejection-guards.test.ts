@@ -152,6 +152,7 @@ describe("SENTRY-FETCH-01 — Server Action promises are never discarded", () =>
     ).toEqual(["completeOnboardingAction", "dismissOnboardingAction", "reopenOnboardingAction"]);
     expect([...(bindingsByFile.get("app/(app)/dashboard/onboarding/OnboardingWizard.tsx") ?? [])].sort()).toEqual([
       "acknowledgeWelcomeAction",
+      "confirmStudioTimezoneAction",
       "markCelebrationShownAction",
       "saveStudioDetailsAction",
       "setOnboardingStepAction",

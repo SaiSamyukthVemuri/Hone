@@ -60,6 +60,10 @@ function builder(table: string) {
       h.writes.push({ table, op: "insert", value });
       return b;
     },
+    upsert: (value: Row, options?: unknown) => {
+      h.writes.push({ table, op: "upsert", value: { value, options } });
+      return b;
+    },
     delete: () => {
       deleting = true;
       h.writes.push({ table, op: "delete", value: null });
@@ -277,6 +281,34 @@ describe("admin new studio: what one submission writes", () => {
 // HON-87 (Sam, 6 Dec): a second studio for the same owner is never a side effect. When the email already owns a studio,
 // or has an open, held or paid self-serve purchase, the action refuses UNLESS the operator explicitly confirms a second
 // studio; with that confirmation it proceeds and records it. There is no permanent one-studio limit.
+// The operator picked the studio's timezone on the form, so the owner is not asked to confirm it again in onboarding.
+// A paid studio gets no such row (tests/migrations/paid-provisioning-leaves-timezone.test.ts), so its owner still is.
+describe("admin new studio: the operator's timezone counts as confirmed", () => {
+  const premarks = () => h.writes.filter((w) => w.table === "studio_onboarding" && w.op === "upsert");
+
+  it("marks the new studio's onboarding timezone step done, before the owner is invited", async () => {
+    await run(form({ enable_onboarding_v2: "on" }));
+    expect(premarks()).toEqual([
+      {
+        table: "studio_onboarding",
+        op: "upsert",
+        value: { value: { studio_id: "studios-1", completed_steps: ["timezone"] }, options: { onConflict: "studio_id" } },
+      },
+    ]);
+    const order = h.writes.map((w) => w.table);
+    expect(order.indexOf("studio_onboarding")).toBeGreaterThan(order.indexOf("studios"));
+    expect(order.indexOf("studio_onboarding")).toBeLessThan(order.indexOf("pending_invitations"));
+  });
+
+  it("writes nothing to onboarding when no studio is created", async () => {
+    h.failInsert = "studios";
+    await run(form());
+    h.admin = false;
+    await run(form());
+    expect(premarks()).toEqual([]);
+  });
+});
+
 describe("admin new studio: an owner who already has a studio or a purchase", () => {
   it.each([
     ["an owned studio", { owned_studios: 1, open_attempt: false, paid_attempt: false }],

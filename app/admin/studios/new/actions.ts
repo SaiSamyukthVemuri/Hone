@@ -189,6 +189,19 @@ export async function createStudioWithOwnerInvite(
     }
   }
 
+  const { error: premarkErr } = await admin
+    .from("studio_onboarding")
+    .upsert({ studio_id: studio.id, completed_steps: ["timezone"] }, { onConflict: "studio_id" });
+  if (premarkErr) {
+    console.error(
+      JSON.stringify({
+        event: "new_studio_timezone_premark_failed",
+        studio_id: studio.id,
+        timestamp: new Date().toISOString(),
+      }),
+    );
+  }
+
   const { data: invited, error: inviteErr } = await admin.rpc("hone_admin_invite_studio_owner", {
     p_studio: studio.id,
     p_email: input.ownerEmail,

@@ -9,21 +9,26 @@ import { buildOnboardingModel, type OnboardingSignals } from "@/lib/onboarding/s
 const A = vi.hoisted(() => ({
   save: vi.fn(),
   ack: vi.fn(async () => ({ ok: true })),
+  confirm: vi.fn(async (timezone: string) => ({ ok: timezone.length > 0 })),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined, push: () => undefined }) }));
 vi.mock("@/app/(app)/dashboard/onboarding-actions", () => ({
   saveStudioDetailsAction: A.save,
   acknowledgeWelcomeAction: A.ack,
+  confirmStudioTimezoneAction: A.confirm,
   markCelebrationShownAction: async () => ({ ok: true }),
   setOnboardingStepAction: async () => ({ ok: true }),
   skipPaymentsAction: async () => ({ ok: true }),
 }));
 import { OnboardingWizard } from "@/app/(app)/dashboard/onboarding/OnboardingWizard";
 
+const TIMEZONE_TITLE = "Confirm your studio's timezone";
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => {
   A.save.mockReset();
   A.ack.mockClear();
+  A.confirm.mockClear();
   HTMLDialogElement.prototype.showModal ??= function () {
     this.setAttribute("open", "");
   };
@@ -42,6 +47,8 @@ const signals: OnboardingSignals = {
   bookingReadiness: { state: "blocked", next: null },
   publicBookingUrl: "",
   paymentsReady: false,
+  studioTimezone: "America/Toronto",
+  timezoneChoices: ["America/Toronto", "America/Vancouver"],
 };
 
 async function mount() {
@@ -85,7 +92,7 @@ describe("the welcome step collects the studio details after payment", () => {
     await w.start();
     expect(A.save).toHaveBeenCalledWith("Twin Laser Room", "Twin Owner");
     expect(A.ack).toHaveBeenCalledTimes(1);
-    expect(w.host.textContent).toContain("Create your first service");
+    expect(w.host.textContent).toContain(TIMEZONE_TITLE);
   });
 
   // SENTRY-FETCH-01 / e2e onboarding "a request lost in transit": the welcome step's only best-effort write is the
@@ -95,7 +102,7 @@ describe("the welcome step collects the studio details after payment", () => {
     await w.start();
     expect(A.save).not.toHaveBeenCalled();
     expect(A.ack).toHaveBeenCalledTimes(1);
-    expect(w.host.textContent).toContain("Create your first service");
+    expect(w.host.textContent).toContain(TIMEZONE_TITLE);
   });
 
   it("moves on locally when the acknowledgement is lost in transit, with no unhandled rejection", async () => {
@@ -111,7 +118,7 @@ describe("the welcome step collects the studio details after payment", () => {
       await act(async () => {
         await new Promise((r) => setTimeout(r, 0));
       });
-      expect(w.host.textContent).toContain("Create your first service");
+      expect(w.host.textContent).toContain(TIMEZONE_TITLE);
       expect(unhandled).toEqual([]);
     } finally {
       process.off("unhandledRejection", onUnhandled);
@@ -147,5 +154,46 @@ describe("the welcome step collects the studio details after payment", () => {
     expect(A.ack).not.toHaveBeenCalled();
     expect(w.host.textContent).toContain("Enter your studio name and your name");
     expect(w.field("Studio name")).toBeTruthy();
+  });
+});
+
+describe("the timezone step after welcome", () => {
+  const submit = (host: HTMLElement) =>
+    act(async () => {
+      [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Confirm timezone")!.click();
+    });
+  const choose = (host: HTMLElement, value: string) =>
+    act(() => {
+      const select = host.querySelector<HTMLSelectElement>("select[name=timezone]")!;
+      select.value = value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+  it("sends nothing until the owner chooses a zone", async () => {
+    const w = await mount();
+    await w.start();
+    expect(w.host.querySelector<HTMLSelectElement>("select[name=timezone]")!.value).toBe("");
+    await submit(w.host);
+    expect(A.confirm).not.toHaveBeenCalled();
+    expect(w.host.textContent).toContain(TIMEZONE_TITLE);
+  });
+
+  it("saves the chosen zone and moves on to the first service", async () => {
+    const w = await mount();
+    await w.start();
+    await choose(w.host, "America/Vancouver");
+    await submit(w.host);
+    expect(A.confirm).toHaveBeenCalledWith("America/Vancouver");
+    expect(w.host.textContent).toContain("Create your first service");
+  });
+
+  it("a refused save keeps the owner on the step with a reason", async () => {
+    A.confirm.mockResolvedValueOnce({ ok: false, error: "timezone_invalid" } as never);
+    const w = await mount();
+    await w.start();
+    await choose(w.host, "America/Vancouver");
+    await submit(w.host);
+    expect(w.host.textContent).toContain(TIMEZONE_TITLE);
+    expect(w.host.textContent).toContain("Choose a timezone from the list.");
   });
 });
