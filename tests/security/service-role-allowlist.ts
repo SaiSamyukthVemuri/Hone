@@ -71,7 +71,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/(app)/settings/integrations/text-messaging/actions.ts",
     purpose:
       "HON-93 (e) owner number picker: the sole application caller of 0191's claim / lease / finalize / fail commands, through createProvisioningStore.",
-    why: "0191 grants provisioning commands to service_role only. Every action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The claim re-derives the active owner and keeps one live sender per studio. A saved setup retry rereads the matching sender through the owner's session and the service-only registration snapshot. It uses the stored service ID server-side and runs the existing adoption checks and test text. The same studio scope applies to the 0429 consent and verification writers and the campaign check after successful live setup. This file performs no table DML.",
+    why: "0191 grants provisioning commands to service_role only. Every action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The claim re-derives the active owner and keeps one live sender per studio. A saved setup retry rereads the matching sender through the owner's session and the service-only registration snapshot. It uses the stored service ID server-side and runs the existing adoption checks and test text. The same studio scope applies to 0429 consent and verification. Successful live setup runs the campaign check, which uses checked_at-guarded campaign evidence or the updated_at-guarded toll-free registration write. This file performs no table DML.",
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
@@ -209,7 +209,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client, and builds none unless live provisioning " +
       "is armed (HONE_SMS_PROVISIONING_LIVE plus credentials). syncCampaignBindings lists studio ids with an active sender through studio_sms_campaign_sweep_batch (0429, service_role only), reads each studio's live sender " +
       "through get_live_studio_sms_sender_registration_state, and writes only through record_studio_sms_campaign_binding (service_role only, checked_at " +
-      "guarded). A failed read writes nothing. It returns counts only.",
+      "guarded) or, for a toll-free number (HON-219), record_studio_sms_sender_registration (0217/0458, service_role only, compare-and-set on the " +
+      "sender, the number and the record's updated_at). A failed read writes nothing. It returns counts only.",
     scopeGuard: "isAuthorizedCronRequest",
   },
   {

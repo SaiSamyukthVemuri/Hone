@@ -34,10 +34,10 @@ export default async function TextMessagingSetupPage() {
   const [reading, recovery] = await Promise.all([
     smsRead.ok
       ? readOwnSenderReading(admin, studio.id, smsRead.sender?.status === "active" ? smsRead.sender.phone_number : null)
-      : { approval: "unknown" as const, texting: "none" as const },
+      : { approval: "unknown" as const, texting: "none" as const, reason: null },
     provider && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
   ]);
-  const status = presentSenderStatus(smsRead, reading.approval, reading.texting);
+  const status = presentSenderStatus(smsRead, reading.approval, reading.texting, reading.reason);
   const view = status.status === "provisioning" && recovery
     ? { ...status, headline: "Setup can be resumed", detail: "The previous setup attempt stopped before finishing." }
     : status;
