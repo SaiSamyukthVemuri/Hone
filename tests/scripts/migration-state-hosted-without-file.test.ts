@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs utility without type declarations
 import { evaluateOutOfOrder, getMigrationState, PERMANENTLY_SKIPPED } from "../../scripts/migration-state.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const range = (a: number, b: number) =>
   Array.from({ length: b - a + 1 }, (_, i) => a + i).filter((n) => !PERMANENTLY_SKIPPED.includes(n));
 const REC = "01-ops/RECORD-0301-APPLIED-20261106.md";
@@ -129,7 +129,7 @@ describe("hosted_without_repo_file", () => {
   });
 });
 describe("hosted_without_repo_file through getMigrationState", () => {
-  const tmp = mkdtempSync(join(tmpdir(), "ms-hwf-"));
+  const tmp = makeTmpDir("ms-hwf-");
   afterAll(() => rmSync(tmp, { recursive: true, force: true }));
   const fixture = (name: string, files: string[], record: Record<string, unknown>) => {
     const dir = join(tmp, name, "migrations");
