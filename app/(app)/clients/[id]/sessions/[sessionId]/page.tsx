@@ -1018,6 +1018,7 @@ export default async function SessionDetailPage({
       summary={null}
     >
       <ChartCheckout
+        resultAppointmentId={isOwner && (chartPaymentState === "paid" || chartPaymentState === "processing") ? linkedAppointmentId : null}
         entry={isOwner ? chartCheckoutEntry(sessionPaymentEligibility, chartPaymentState) : null}
       >
         <ChartRailProvider>{page}</ChartRailProvider>
