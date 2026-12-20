@@ -181,6 +181,7 @@ describe("ops_alerts is written operator-only when it carries money or a client 
       "lib/cron/reminder-heartbeat.ts",
       "lib/google-calendar/sync/reconcile-heartbeat.ts",
       "lib/ops/alerts.ts",
+      "lib/subscriptions/notice-stall-alert.ts",
       "lib/waitlist/retention-health.ts",
     ]);
     expect(files.filter((f) => f.startsWith("app/") && !/^app\/(admin|api\/cron)\//.test(f))).toEqual([]);
