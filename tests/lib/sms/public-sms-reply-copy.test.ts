@@ -48,6 +48,11 @@ describe("the listed words are exactly the words the inbound route acts on", () 
       expect(PUBLIC_SMS_PLAIN_OPT_OUTS).toContain(`"${p}"`);
     }
   });
+  it("qualifies any START restoration before describing replies for the active ledger", () => {
+    expect(PUBLIC_SMS_START_LINES[0]).toContain("Before Hone saves replies separately, replying START does not restore texts in Hone.");
+    expect(PUBLIC_SMS_START_LINES[0]).toContain("A carrier confirmation alone does not mean texts have resumed.");
+    expect(PUBLIC_SMS_START_LINES[0]).toContain("The following rules apply only when Hone saves replies separately.");
+  });
   it("START / UNSTOP and HELP / INFO match and are printed; YES is not a START", () => {
     for (const w of SMS_START_KEYWORDS) {
       expect(isStartKeyword(w), w).toBe(true);
