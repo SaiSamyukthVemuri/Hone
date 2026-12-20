@@ -32,7 +32,7 @@ test("visit card: one action row, yellow pins, blue reminder, last visit details
   await test.step("1. one action row, one size, grouped", async () => {
     const group = row.getByTestId("today-row-actions");
     await expect(group).toHaveCount(1);
-    const names = ["Checkout", "Rebook", "Chart", "Consultation notes"];
+    const names = ["Checkout", "Rebook", "Chart", "Notes"];
     const g = (await group.boundingBox())!;
     const heights: number[] = [];
     for (const name of names) {
