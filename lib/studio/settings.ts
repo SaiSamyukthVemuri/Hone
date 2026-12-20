@@ -36,6 +36,7 @@ export const STUDIO_SETTINGS = {
   google_calendar_inbound_busy_enabled: { default: false, kind: "preference", readAt: "action" },
   google_calendar_two_way_updates_enabled: { default: false, kind: "rollout", readAt: "action" },
   onboarding_v2_enabled: { default: false, kind: "rollout", readAt: "render" },
+  send_rebooking_reminders: { default: false, kind: "rollout", readAt: "send-time" },
   clinical_finalization_enabled: { default: false, kind: "retired", readAt: "action" },
   clinical_corrections_enabled: { default: false, kind: "retired", readAt: "action" },
 } as const satisfies Record<string, StudioSettingDef>;

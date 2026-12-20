@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
-    "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "count": 323,
+    "last": "0552_client_rebooking_reminders.sql",
+    "sha256": "0b1afae4c61096b78c1bd8922a00abdc18eaee9e155a0d05747ad1b7c8dcfccf"
   },
   "public": {
     "tables": [
@@ -215,6 +215,7 @@
       "appointment_settlements_server_timestamps",
       "appointment_settlements_visit_bill_guard",
       "appointment_transition_allowed",
+      "appointments_rebooking_reminder_claim_guard",
       "approve_client_id_photo_wording",
       "archive_treatment_image",
       "assert_block_in_session",
@@ -294,6 +295,7 @@
       "client_personal_notes_set_studio_id",
       "clients_erase_waitlist_decline_answers",
       "clients_identity_guard",
+      "clients_optional_email_opt_out_guard",
       "clients_portrait_integrity",
       "clients_portrait_pointer_frozen",
       "clients_sms_permission_guard",
@@ -409,6 +411,7 @@
       "guard_onboarding_flag_activation",
       "guard_onboarding_lifecycle_fields",
       "guard_practitioner_finalized_refs",
+      "guard_rebooking_reminder_activation",
       "guard_retired_finalization_transition",
       "guard_retired_signed_ledger_insert",
       "guard_scoped_recurring_rule_capacity",
@@ -440,6 +443,7 @@
       "link_invited_membership",
       "link_waitlist_followup_appointment",
       "list_dismissed_attention",
+      "list_due_rebooking_reminders",
       "list_platform_rollout",
       "list_waitlist_times_feedback",
       "lock_appointment_for_command",
@@ -521,6 +525,7 @@
       "read_waitlist_followup_status",
       "read_waitlist_followups",
       "reading_write_share_lock_block",
+      "rebooking_reminder_is_due",
       "rebuild_blockout_reservations_for_studio_tz",
       "rebuild_recurring_break_occurrences_for_studio_tz",
       "receptionist_actor_id",
@@ -556,6 +561,7 @@
       "record_calendar_sync_result",
       "record_client_archive_audit_governed",
       "record_client_id_photo_consent",
+      "record_client_optional_email_opt_out",
       "record_clinical_records_audit",
       "record_email_attempt",
       "record_email_provider_event",
