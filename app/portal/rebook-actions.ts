@@ -1,5 +1,6 @@
 "use server";
 
+import { getNewClientAdmissionMode, newClientMayBook } from "@/lib/booking/new-client-admission";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { notificationClientName } from "@/lib/notifications/client-name";
@@ -94,8 +95,8 @@ export type PortalRebookResult =
       confirmationEmail: string | null;
       confirmationEmailStatus: ConfirmationEmailStatus;
       confirmationEmailQueued?: boolean;
-      selfService: { cancellation: boolean; reschedule: boolean };
       refreshPage?: boolean;
+      selfService: { cancellation: boolean; reschedule: boolean };
     }
   | Refusal;
 
@@ -427,6 +428,9 @@ export async function holdPortalSlotAction(formData: FormData): Promise<PortalHo
   if (studio.booking_steps_v6_enabled !== true) {
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
   }
+  if (resolved.ctx.firstVisit && !newClientMayBook(await getNewClientAdmissionMode(studio))) {
+    return refuse("new_clients_closed", PORTAL_BOOKING_NEW_CLIENTS_CLOSED);
+  }
   const serviceId = trimmed(formData.get("serviceId"));
   const start = new Date(trimmed(formData.get("startsAt")));
   if (!serviceId || Number.isNaN(start.getTime())) {
@@ -493,6 +497,9 @@ export async function bookAnotherAppointmentAction(
   } = resolved.ctx;
 
   const stepsRequired = studio.booking_steps_v6_enabled === true || resolved.ctx.scopedFirstVisit;
+  if (resolved.ctx.firstVisit && !newClientMayBook(await getNewClientAdmissionMode(studio))) {
+    return refuse("new_clients_closed", PORTAL_BOOKING_NEW_CLIENTS_CLOSED);
+  }
   const holdId = trimmed(formData.get("holdId"));
   let serviceId = trimmed(formData.get("serviceId"));
   let startsAtRaw = trimmed(formData.get("startsAt"));
@@ -865,11 +872,11 @@ export async function bookAnotherAppointmentAction(
   }
 
   await postCommit("portal_rebook_revalidate_threw", undefined, () => {
-    after(() => {
+    after(() => postCommit("portal_rebook_revalidate_threw", undefined, () => {
       revalidatePath("/portal");
       revalidatePath("/calendar");
       revalidatePath("/calendar/upcoming");
-    });
+    }));
   });
 
   const selfServicePolicy = clientSelfServicePolicyFromStudio(studio);
@@ -882,12 +889,11 @@ export async function bookAnotherAppointmentAction(
     confirmationEmail: clientEmail,
     confirmationEmailStatus,
     confirmationEmailQueued,
+    refreshPage: !stepsRequired,
     selfService: {
       cancellation: selfServicePolicy.cancellation,
       reschedule: selfServicePolicy.reschedule,
     },
-    // Constraint: a refresh sees a held booking's consumed hold and unmounts its confirmation.
-    refreshPage: !stepsRequired,
   };
 }
 

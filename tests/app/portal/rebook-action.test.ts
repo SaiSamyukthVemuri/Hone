@@ -1177,7 +1177,10 @@ describe("N. a successful booking runs the normal booking side effects", () => {
       to: "chloe@studio.test",
     });
     expect(notifications).toHaveLength(1);
-    for (const task of postResponse) await task();
+    expect(out).toMatchObject({ ok: true, refreshPage: true });
+    expect(revalidated).toEqual([]);
+    expect(postResponse).toHaveLength(1);
+    await postResponse[0]();
     expect(revalidated).toContain("/portal");
     expect(revalidated).toContain("/calendar");
     expect(revalidated).toContain("/calendar/upcoming");
@@ -1216,6 +1219,7 @@ describe("O. a post-commit failure can never falsify the booking", () => {
     it(`survives a throw from ${effect}`, async () => {
       throwIn.add(effect);
       const out = await bookAnotherAppointmentAction(form());
+      if (effect === "revalidate") await postResponse[0]();
       expect(out.ok, `${effect} must not turn a committed booking into a failure`).toBe(
         true,
       );

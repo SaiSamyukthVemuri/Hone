@@ -151,7 +151,7 @@ describe("public reschedule route — token-delivery gate", () => {
 
   it("refuses before the mutation on lookup error, missing row OR missing email", () => {
     expect(SUBMIT).toMatch(
-      /if\s*\(\s*clientErr\s*\|\|\s*!clientRow\s*\|\|\s*!clientRow\.email/,
+      /if\s*\(\s*clientErr\s*\|\|\s*!clientRow\s*\|\|\s*!deliveryEmail\s*\|\|\s*deliveryEmail\.trim\(\) === ""/,
     );
   });
 
@@ -186,6 +186,8 @@ describe("public reschedule route — token-delivery gate", () => {
     const call = SUBMIT.slice(idx, SUBMIT.indexOf("});", idx));
     for (const pii of [
       "clientRow.email",
+      "clientRow.pending_email",
+      "deliveryEmail",
       "clientRow.name",
       "clientRow.phone",
       "newToken",
