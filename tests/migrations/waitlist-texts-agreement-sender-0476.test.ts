@@ -34,6 +34,14 @@ describe("0476 up", () => {
   });
 });
 describe("0476 down", () => {
+  it("locks choices and pauses until the reader is dropped and fails closed on unknown pause state", () => {
+    const guard = code(DOWN).split("drop function")[0];
+    expect(guard).toContain("lock table public.waitlist_sms_reconsent_events in access exclusive mode;");
+    expect(guard).toContain("lock table public.studio_sms_pause_events in share mode;");
+    expect(guard).toContain("order by r.studio_id, r.entry_id, r.verified_at desc, r.id desc");
+    expect(guard).toMatch(/l.choice = 'texts'\s+and public.studio_sms_paused\(l.studio_id\) is not true/);
+    expect(guard).toContain("errcode = '55000'");
+  });
   it("drops only the function, inside its own transaction", () => {
     expect(code(DOWN)).toMatch(/^begin;\nset local lock_timeout = '5s';/m);
     expect(code(DOWN)).toContain(`drop function if exists ${FN};`);

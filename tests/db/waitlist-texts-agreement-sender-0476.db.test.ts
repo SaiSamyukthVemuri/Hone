@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
 import { adminQuery, adminTx, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
@@ -49,6 +50,27 @@ afterAll(async () => {
 });
 
 describe("0476: the number a waitlist texts agreement named (Codex P2, #2015)", () => {
+  it("refuses rollback until every sender-bound studio is paused and retains the agreement", async () => {
+    const down = readFileSync("supabase/rollbacks/0476_waitlist_texts_agreement_sender.down.sql", "utf8")
+      .replace(/^begin;$/m, "").replace(/^commit;$/m, "");
+    await rolledBack(async (q) => {
+      const e = await entry(q, A);
+      await choose(q, A, e, "texts", NUMBER_A);
+      await q("savepoint before_down");
+      await expect(q(down)).rejects.toMatchObject({ code: "55000", detail: expect.stringContaining(A.studioId) });
+      await q("rollback to savepoint before_down");
+      expect(await read(q, A, e)).toBe(NUMBER_A);
+      // Isolate from other synthetic suites in this rolled-back transaction.
+      const studios = await q("select distinct studio_id from public.waitlist_sms_reconsent_events where choice = 'texts' and not public.studio_sms_paused(studio_id)");
+      for (const row of studios.rows) {
+        await q("select public.set_studio_sms_pause($1, true, 'ops-handle', 'rollback test')", [row.studio_id]);
+      }
+      await q(down);
+      await q(down);
+      expect((await q("select to_regprocedure('public.waitlist_sms_texts_agreement_sender(uuid,uuid)') as fn")).rows[0].fn).toBeNull();
+      expect((await q("select sender_e164 from public.waitlist_sms_reconsent_events where studio_id=$1 and entry_id=$2", [A.studioId, e])).rows).toEqual([{ sender_e164: NUMBER_A }]);
+    });
+  });
   it("no choice: null", async () => {
     await rolledBack(async (q) => {
       expect(await read(q, A, await entry(q, A))).toBeNull();
