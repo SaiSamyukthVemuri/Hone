@@ -156,6 +156,18 @@ describe("owner booking policies", () => {
           where studio_id=$2 and stripe_account_id=$5`, [first.hold_id, studio, client, signature, account],
       );
       expect(await guard()).toBe(true);
+      await q("savepoint current_attempt");
+      await q(
+        `insert into public.first_visit_card_attempts (hold_id,studio_id,client_id,signature_id,settings_id,account_digest,stripe_livemode)
+         select $1,$2,$3,$4,id,sha256(convert_to(stripe_account_id,'UTF8')),false from public.studio_payment_settings
+          where studio_id=$2 and stripe_account_id=$5`, [retry.hold_id, studio, client, signature, account],
+      );
+      expect(await guard()).toBe(false);
+      await q("update public.studios set booking_card_policy='disabled' where id=$1", [studio]);
+      expect(await guard()).toBe(true);
+      await q("update public.studios set booking_card_policy='required' where id=$1", [studio]);
+      expect(await guard()).toBe(false);
+      await q("rollback to savepoint current_attempt");
       await q("update public.studios set booking_card_policy='required' where id=$1", [studio]);
       expect(await guard()).toBe(false);
       await q(
