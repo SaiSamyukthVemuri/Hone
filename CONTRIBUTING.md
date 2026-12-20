@@ -44,7 +44,13 @@ Or run them together as one command:
 npm run ci
 ```
 
-All of them must pass. Satisfy the preview requirement with either a `READY` Vercel preview on the PR or a verified integrated Kappa preview meeting all conditions below.
+All applicable checks must pass. A preview is unnecessary only for a verified documentation-only change meeting every condition below.
+
+- Check the complete diff against the current target, including both sides of renames, and the expected merge result. The trusted base classifier must report `docs_only` and T0. Allow only ordinary, non-executable Markdown under `docs/` or the root `README.md`, plus numbered `docs/production/pending-releases/<PR>.json` receipts validated by the canonical records checks. A refresh may remove only receipts proven absorbed by the record. A new receipt must describe this PR, with `runtime: false` and no migrations.
+- Exclude any runtime, build, published content, configuration, policy, workflow, security, permission, migration or activation effect, regardless of path or author. Unknown impact, incomplete evidence, mode changes, symlinks or mixed changes require the ordinary preview path. A cancelled or ignored preview alone proves nothing.
+- Record the head, base, expected tree, changed files, classification and passing evidence on the PR. Require all applicable CI, record and reader tests, independent Codex review, assigned reviews, resolved threads and branch protections. Recheck before merging with the expected head. Verify the resulting tree and any automatic rebuild and production health. No other gate or authorization changes.
+
+For all other changes, satisfy the preview requirement with either a `READY` Vercel preview on the PR or a verified integrated Kappa preview meeting all conditions below.
 
 - Link a durable verification record from each covered PR. One batch record may cover multiple PRs. Pin the authorized, isolated synthetic Kappa project, immutable `READY` deployment ID, deployed commit and Git tree, configuration and schema fingerprints, and evidence of isolation from customer data and live providers. A moving alias or shared ancestry alone is insufficient.
 - For each PR record the exact head, base, merge order, reviewed conflict resolutions and expected result tree. Verify the ordered integration reproduces the deployed tree and includes each intended change. Each independently releasable intermediate state needs its own qualifying evidence. Hold on any unverified difference.
