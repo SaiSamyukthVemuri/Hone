@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { selectBrowserGroups, deriveGroupsFromGraph, specsForGroups, BROWSER_GROUPS, EXTENDED } from "../../scripts/browser-groups.mjs";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { buildImportGraph, reachingEntries, isEntry } from "../../scripts/import-graph.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // CI-SELECT-02. An application file that no path rule names is attributed from the ENTRY POINTS that can execute it (page, route, layout,
 // middleware...), when every one of those entries is itself attributed. This file pins the behaviour, every fail-safe, and re-proves the
@@ -87,7 +87,7 @@ describe("FAIL-SAFE: anything the graph cannot prove still runs the extended sui
   });
 
   const fixture = (files: Record<string, string>) => {
-    const root = mkdtempSync(path.join(tmpdir(), "graph-"));
+    const root = makeTmpDir("graph-");
     for (const [f, src] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(root, f)), { recursive: true });
       writeFileSync(path.join(root, f), src);
