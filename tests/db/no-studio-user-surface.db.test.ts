@@ -475,6 +475,7 @@ describe("no-studio authenticated user: what can be reached", () => {
     const planId = randomUUID();
     await adminQuery(`insert into public.treatment_plans (id, studio_id, client_id, name) values ($1,$2,$3,'census scratch plan')`, [planId, A.studioId, A.clientId]);
     const VALID: Record<string, { sql: string; args: unknown[] }> = {
+      "public.practice_expenses": { sql: "insert into public.practice_expenses(studio_id,created_by,client_request_id,incurred_on,category_key,total_cents,currency,payment_method) values ($1,$2,gen_random_uuid(),current_date,'rent',100,'CAD','cash')", args: [A.studioId, A.practitionerId] },
       "public.client_budget_context": { sql: "insert into public.client_budget_context (client_id, studio_id, updated_by_practitioner_id) values ($1,$2,$3)", args: [A.clientId, A.studioId, A.practitionerId] },
       "public.client_clinical_notes": { sql: "insert into public.client_clinical_notes (client_id, studio_id, practitioner_id, kind, body) values ($1,$2,$3,'consultation','census scratch')", args: [A.clientId, A.studioId, A.practitionerId] },
       "public.client_personal_notes": { sql: "insert into public.client_personal_notes (client_id, studio_id, updated_by_practitioner_id) values ($1,$2,$3)", args: [A.clientId, A.studioId, A.practitionerId] },
@@ -918,6 +919,7 @@ const PINNED: string[] = [
   "insert-resolved public.treatment_plan_stages trigger[refused-at-parent-lookup] policy[refused by policy (guard trigger disabled in a scratch run)]",
   "insert-resolved public.clients trigger[refused-by-policy-with-triggers-enabled] policy[refused by policy (guard trigger disabled in a scratch run)]",
   "insert-resolved public.payment_charge_attempts no-insert-policy(RLS default-deny)",
+  "insert-resolved public.practice_expenses trigger[refused-by-policy-with-triggers-enabled] policy[refused by policy (guard trigger disabled in a scratch run)]",
   "insert-resolved public.service_practitioners no-insert-policy(RLS default-deny)",
   "insert-resolved public.stripe_account_provisioning_attempts no-insert-policy(RLS default-deny)"
 ];
