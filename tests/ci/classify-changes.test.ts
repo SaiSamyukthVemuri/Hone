@@ -1,6 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error - .mjs utility ships without type declarations
@@ -16,6 +15,7 @@ import {
 } from "../../scripts/browser-groups.mjs";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { scanTestDependencies } from "../../scripts/test-dependencies.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // Real-time bound, intrinsic: these cases spawn real `git`/`node` subprocesses
 // and scan the checkout, which measured 5-11 s each on a loaded host against
@@ -445,7 +445,7 @@ const scan = (root: string) => scanTestDependencies(root, isDocsPath) as Deps;
 // Each tree has the repository's real top-level roots, so a missing path is
 // judged against roots that exist, as it is in a real checkout.
 const tree = (files: Record<string, string>) => {
-  const root = mkdtempSync(path.join(tmpdir(), "hone-deps-"));
+  const root = makeTmpDir("hone-deps-");
   const roots = { "docs/README.md": "# docs\n", "lib/keep.ts": "export {};\n", "app/page.tsx": "export {};\n" };
   for (const [file, content] of Object.entries({ ...roots, ...files })) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });

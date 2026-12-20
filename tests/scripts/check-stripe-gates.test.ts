@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const SCRIPT_PATH = path.resolve(REPO_ROOT, "scripts/check-stripe-gates.mjs");
 const SCRIPT_SOURCE = readFileSync(SCRIPT_PATH, "utf8");
@@ -121,7 +121,7 @@ describe("check-stripe-gates: non-money Stripe writes are pinned (PR #309)", () 
 describe("check-stripe-gates: unknown Stripe writes hard-fail (PR #309)", () => {
   let dir: string | null = null;
   function runAgainst(relFile: string, contents: string) {
-    dir = mkdtempSync(path.join(tmpdir(), "stripe-gate-"));
+    dir = makeTmpDir("stripe-gate-");
     const abs = path.join(dir, relFile);
     mkdirSync(path.dirname(abs), { recursive: true });
     writeFileSync(abs, contents, "utf8");
@@ -175,7 +175,7 @@ describe("check-stripe-gates: unknown Stripe writes hard-fail (PR #309)", () => 
 describe("check-stripe-gates: getStripe() binding convention (PR #321)", () => {
   let dir: string | null = null;
   function runAgainst(files: Record<string, string>) {
-    dir = mkdtempSync(path.join(tmpdir(), "stripe-bind-"));
+    dir = makeTmpDir("stripe-bind-");
     for (const [rel, contents] of Object.entries(files)) {
       const abs = path.join(dir, rel);
       mkdirSync(path.dirname(abs), { recursive: true });

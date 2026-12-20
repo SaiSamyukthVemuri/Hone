@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import os from "node:os";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 let E2E_WEB_SERVER_ENV: Record<string, string>;
 let PAYMENT_WEB_SERVER_ENV: Record<string, string>;
 let GOOGLE_WEB_SERVER_ENV: Record<string, string>;
@@ -56,7 +56,7 @@ function cleanEnv(): NodeJS.ProcessEnv {
   return env;
 }
 function run(preloads: string[], script: string, extraEnv: Record<string, string> = {}): Probe {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "twilio-egress-fake-"));
+  const dir = makeTmpDir("twilio-egress-fake-");
   const log = path.join(dir, "twilio.jsonl");
   try {
     const res = spawnSync(
@@ -109,7 +109,7 @@ describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", (
     for (const name of ["VERCEL", "VERCEL_ENV", "AWS_REGION", "AWS_EXECUTION_ENV", "KUBERNETES_SERVICE_HOST", "TWILIO_MESSAGING_SERVICE_SID"]) {
       vi.stubEnv(name, "");
     }
-    logDir = mkdtempSync(path.join(os.tmpdir(), "twilio-egress-fake-inproc-"));
+    logDir = makeTmpDir("twilio-egress-fake-inproc-");
     logFile = path.join(logDir, "twilio.jsonl");
     vi.stubEnv("HONE_E2E_TWILIO_EGRESS_LOG", logFile);
     vi.stubEnv("TWILIO_ACCOUNT_SID", "AC00000000000000000000000000000000");
@@ -351,7 +351,7 @@ describe("runs on CI's Node, and survives Next's NODE_OPTIONS re-formatting (#11
   });
   it("a worker started with Next's re-formatted options arms BOTH preloads on this Node", async () => {
     const formatted = await nextWorkerNodeOptions(E2E_WEB_SERVER_ENV.NODE_OPTIONS);
-    const dir = mkdtempSync(path.join(os.tmpdir(), "twilio-egress-worker-"));
+    const dir = makeTmpDir("twilio-egress-worker-");
     try {
       const res = spawnSync(
         process.execPath,

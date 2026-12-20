@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const ROOT = path.resolve(__dirname, "../..");
 const HOOK = path.join(ROOT, ".claude/hooks/pstack-required.sh");
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
@@ -13,7 +13,7 @@ function run(event: string, home: string): HookOut {
   return JSON.parse(execFileSync("bash", [HOOK, event], { env, encoding: "utf8" })) as HookOut;
 }
 function fakeInstall(version: string): string {
-  const home = mkdtempSync(path.join(os.tmpdir(), "pstack-hook-"));
+  const home = makeTmpDir("pstack-hook-");
   const base = path.join(home, ".claude/plugins/cache/cursor-plugins/pstack", version);
   mkdirSync(path.join(base, "skills/poteto-mode"), { recursive: true });
   mkdirSync(path.join(base, "docs/harness"), { recursive: true });

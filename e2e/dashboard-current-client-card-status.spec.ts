@@ -107,7 +107,7 @@ test.describe("Today row: current client, card status, one-tap actions", () => {
     ).toHaveCount(0);
     await expect(page.getByTestId("today-current-pill")).toHaveCount(0);
   });
-  test("Consultation notes is ONE tap to the existing consultation writer", async ({
+  test("Notes is ONE tap to the existing consultation writer", async ({
     page,
   }) => {
     const seed = await seedE2eStudio();
@@ -127,12 +127,12 @@ test.describe("Today row: current client, card status, one-tap actions", () => {
     const consultAction = row(page, consult.name).getByTestId(
       "today-consultation-notes",
     );
-    await expect(consultAction).toHaveText("Start consultation notes", {
+    await expect(consultAction).toHaveText("Notes", {
       timeout: T,
     });
     await expect(
       row(page, other.name).getByTestId("today-consultation-notes"),
-    ).toHaveText("Consultation notes");
+    ).toHaveText("Notes");
     await consultAction.click();
     await expect(page).toHaveURL(
       new RegExp(`/clients/${consult.clientId}\\?tab=notes`),
