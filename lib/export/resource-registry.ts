@@ -658,6 +658,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "created_at",
       "updated_at",
       "probe_key",
+      "used_up_on",
+      "used_up_by_practitioner_id",
     ],
     includedColumns: [
       "id",
@@ -673,6 +675,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "created_at",
       "updated_at",
       "probe_key",
+      "used_up_on",
+      "used_up_by_practitioner_id",
     ],
     excludedColumns: [
       { column: "studio_id", reason: "tenant_key" },
@@ -680,7 +684,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database. Adding the check is later work; declaring the gap here is what stops the manifest reading as though every file were verified." },
     rowScope: "Every sterile-supply row this studio holds, discarded stock included.",
     description:
-      "Sterile-supply inspection log: item, manufacturer, amount, lot number, purchase/expiry/discarded dates, notes. Expiry status is derivable from the expiry_date column (a date on or before today is expired); the in-app Records list and the print view flag expired / expires-today / expires-soon items. A date_discarded value means the practitioner recorded that this stock was physically thrown away on that date: it is then no longer current inventory (it raises no expiry reminder and is not offered as a probe lot), but the record and every treatment that used it are kept in full. An empty date_discarded means no discard was recorded.",
+      "Sterile-supply inspection log: item, manufacturer, amount, lot number, purchase/expiry/discarded dates, notes. Expiry status is derivable from the expiry_date column (a date on or before today is expired); the in-app Records list and the print view flag expired / expires-today / expires-soon items. A date_discarded value means the practitioner recorded that this stock was physically thrown away on that date: it is then no longer current inventory (it raises no expiry reminder and is not offered as a probe lot), but the record and every treatment that used it are kept in full. An empty date_discarded means no discard was recorded. A used_up_on value (0518) means a practitioner (used_up_by_practitioner_id) marked the lot used up that day: it is likewise no longer current inventory, and its history is kept.",
   },
 
   record_keeping_disinfectants: {

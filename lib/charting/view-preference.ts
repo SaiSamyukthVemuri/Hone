@@ -30,7 +30,3 @@ export function withChartingView(existing: unknown, view: ChartingView): Record<
   out[CHARTING_VIEW_KEY] = view;
   return out;
 }
-
-export function resolveChartingView(metadata: unknown, toggleVisible: boolean): { toggleVisible: boolean; view: ChartingView } {
-  return { toggleVisible, view: toggleVisible ? chartingViewFromMetadata(metadata) : DEFAULT_CHARTING_VIEW };
-}

@@ -39,6 +39,8 @@ export const BROWSER_GROUPS = {
       "probe-inventory-linkage-mobile.spec.ts",
       "probe-lot-history-autofill-mobile.spec.ts",
       "probe-lot-scope-and-copy-mobile.spec.ts",
+      "probe-reselect-v11.spec.ts",
+      "sterile-lot-used-up.spec.ts",
       "whole-session-copy.spec.ts",
       "blend-machine-order-mobile.spec.ts",
       "finish-appointment-mobile.spec.ts",

@@ -13,13 +13,14 @@ type Props = {
   completedAt: string | null;
   editedAfterCompletion: boolean;
   tracked?: boolean;
+  finishInWorkspace?: boolean;
 };
 
 function formatCompleted(iso: string, timezone: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: timezone, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 }
 
-export function ChartCompletionControl({ sessionId, clientId, timezone, completedAt, editedAfterCompletion, tracked = true }: Props) {
+export function ChartCompletionControl({ sessionId, clientId, timezone, completedAt, editedAfterCompletion, tracked = true, finishInWorkspace = false }: Props) {
   const router = useRouter();
   const [reopening, setReopening] = useState(false);
   const [reason, setReason] = useState("");
@@ -67,9 +68,11 @@ export function ChartCompletionControl({ sessionId, clientId, timezone, complete
         <div className="flex flex-wrap items-center gap-2">
           <span className="font-medium text-fg">Chart open</span>
           <span className="text-fg-muted">Finish it when the record is complete. Payment is separate.</span>
-          <Button type="button" variant="primary" size="sm" className="ml-auto" onClick={() => run(completeSessionChartAction)} disabled={pending}>
-            Finish chart
-          </Button>
+          {!finishInWorkspace && (
+            <Button type="button" variant="primary" size="sm" className="ml-auto" onClick={() => run(completeSessionChartAction)} disabled={pending}>
+              Finish chart
+            </Button>
+          )}
         </div>
       )}
       {completedAt && reopening && (
