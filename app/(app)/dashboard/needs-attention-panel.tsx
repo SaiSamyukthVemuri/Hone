@@ -35,6 +35,7 @@ const BADGE: Record<AttentionItemKind, string> = {
   record_details: "Record details",
   treatment_memory: "Reaction / watch",
   unpaid: "Unpaid",
+  reversal_payer: "Returned money",
 };
 
 const BADGE_CLASS =

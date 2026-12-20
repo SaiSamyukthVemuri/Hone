@@ -133,7 +133,7 @@ describe("F3 a replayed webhook cannot fail on a new-flow refund", () => {
     await expect(adminQuery(`update public.payment_charge_attempts set refund_status='pending_stripe', refund_amount_cents=amount_cents where id=$1`, [a])).rejects.toThrow(/still refundable/);
   });
 });
-describe("F4 a payment_reversal never frees collectable capacity (Sam, 27 Nov 2026); only a SUCCEEDED price_reduction does", () => {
+describe("F4 a payment_reversal with no owner decision (payer unknown, 0462) never frees collectable capacity (Sam, 27 Nov and 12 Dec 2026); only a SUCCEEDED price_reduction does", () => {
   it("a pending reversal frees nothing; a failed one leaves collected at or below the bill; a succeeded one frees nothing either", async () => {
     const s = await visit();
     await ensure(s);

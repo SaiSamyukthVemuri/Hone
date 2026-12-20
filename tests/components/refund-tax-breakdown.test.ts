@@ -101,6 +101,10 @@ describe("the refund form shows the tax breakdown before the owner confirms", ()
   it("a payment reversal says the price and its tax stay, and no tax is reversed", async () => {
     await mount(ledger(TAXED));
     await type("Refund amount", "11.00");
+    expect(breakdown()).toBeNull();
+    expect(submit().disabled).toBe(true);
+    const reversal = form().querySelector<HTMLInputElement>('input[name="refund-kind"]')!;
+    await act(async () => reversal.click());
     expect(breakdown()).toBe("The price stays $88.00 CAD, including $8.00 CAD HST. No tax is reversed.");
   });
 

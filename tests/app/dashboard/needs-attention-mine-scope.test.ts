@@ -8,6 +8,7 @@ vi.mock("@/lib/dashboard/attention-dismissal-store", () => ({ loadMyDismissals: 
 vi.mock("@/lib/dashboard/dismissals-gate", () => ({ dashboardDismissalsEnabled: () => false }));
 vi.mock("@/lib/dashboard/unpaid-gate", () => ({ dashboardUnpaidEnabled: () => true }));
 const unpaid = vi.hoisted(() => ({ calls: [] as unknown[] }));
+vi.mock("@/lib/dashboard/reversal-attention", () => ({ loadReversalAttention: async () => ({ ok: true, items: [] }) }));
 vi.mock("@/lib/dashboard/unpaid-attention", () => ({
   UNPAID_DEFAULT_WINDOW_DAYS: 90,
   loadUnpaidAttention: vi.fn(async (opts: unknown) => {

@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 322,
+    "count": 323,
     "last": "0499_atomic_tax_availability.sql",
-    "sha256": "4763c17f46a2ad51ac4cc3bae6bce74f3d76d9eba7ac1115b17fa3c4f1f86b6c"
+    "sha256": "dda023927157451b4d5c4e345911f82a3981e0c3989363cc418e1988c2a27ed5"
   },
   "public": {
     "tables": [
@@ -338,6 +338,7 @@
       "current_privacy_version",
       "current_terms_version",
       "dashboard_attention_events_immutable",
+      "decide_payment_reversal",
       "decline_new_client_waitlist_invitation",
       "decline_waitlist_invitation_times_unsuitable",
       "decline_waitlist_invitation_with_answers",
@@ -497,6 +498,7 @@
       "payment_refunds_failure_seq",
       "payment_refunds_guard",
       "payment_refunds_mirror_attempt",
+      "payment_refunds_reversal_decision",
       "payment_refunds_tax_guard",
       "pending_client_id_photo_object_deletions",
       "pending_invitations_final_status_guard",
