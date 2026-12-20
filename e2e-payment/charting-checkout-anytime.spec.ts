@@ -285,9 +285,21 @@ for (const w of WIDTHS) {
         }
         await finish.click();
         await page.getByRole("button", { name: "Mark aftercare explained" }).click();
+        // Tracked charts require a saved treatment area even when aftercare was marked.
+        await expect(page.getByText("Save at least one treatment area before finishing the chart.", { exact: true })).toBeVisible({ timeout: T });
+        await expectStates(page, { appointment: "Not completed", chart: "Not charted yet", payment: "Due · $40.00 CAD" });
+        expect((await adminQuery("select chart_completed_at from public.sessions where id = $1", [seed.sessionId])).rows[0].chart_completed_at).toBeNull();
+        await adminQuery(
+          `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, mode, energy_level, minutes_performed, machine_frequency)
+           values ($1,$2,$3,1,'Chin','thermo',5,10,'13.56 MHz')`,
+          [randomUUID(), seed.studioId, seed.sessionId],
+        );
+        await page.reload();
+        await expectStates(page, { appointment: "Not completed", chart: "Chart open · 1 block", payment: "Due · $40.00 CAD" });
+        await finish.click();
         await page.waitForURL(new RegExp(`/clients/${seed.clientId}\\?tab=sessions`), { timeout: T });
         await page.goto(`/clients/${seed.clientId}/sessions/${seed.sessionId}`);
-        await expectStates(page, { appointment: "Not completed", chart: "Not charted yet", payment: "Due · $40.00 CAD" });
+        await expectStates(page, { appointment: "Not completed", chart: "Chart complete · 1 block", payment: "Due · $40.00 CAD" });
         expect(await appointmentStatus(seed.appointmentId)).toBe("confirmed");
         expect(await settlements(seed.appointmentId)).toHaveLength(0);
         const explained = (await adminQuery(`select aftercare_and_risks_explained_at is not null as yes from public.sessions where id = $1`, [seed.sessionId])).rows[0].yes;
