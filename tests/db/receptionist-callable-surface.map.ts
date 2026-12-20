@@ -401,6 +401,7 @@ export const NO_ROW: Record<string, string> = {
   studio_sms_senders: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   studio_sms_campaign_sweep_attempts: "No row on a fresh stack (0429: no campaign sweep has run). Closure is shown from the catalog: row-level security forced, no policy, no table privilege for anon or authenticated.",
   studio_sms_identities: "No row on a fresh stack (0429: no owner has saved a texting name). Closure is shown from the catalog: row-level security forced, no policy, no table privilege for anon or authenticated.",
+  studio_sms_customer_profiles: "0464 starts empty until an owner initiates business verification. RLS with no browser policy or table grant. The 0464 database suite checks access with a profile present.",
   studio_sms_sender_owner_consents: "No row on a fresh stack (0429: no owner has consented to the sender picker). Closure is shown from the catalog: row-level security forced, no policy, no table privilege for anon or authenticated.",
   studio_sms_sender_test_verifications: "No row on a fresh stack (0429: no owner test code has been sent). Closure is shown from the catalog: row-level security forced, no policy, no table privilege for anon or authenticated.",
   studio_timed_blocks: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
