@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { formatBillingDeadline } from "./billing-deadline";
 import { readOwnerBilling } from "./owner-billing";
 import { isSelfServeCheckoutEnabled } from "./plans";
 
-export async function OwnerBillingNotice({ studioId }: { studioId: string }) {
+export async function OwnerBillingNotice({ studioId, timeZone }: { studioId: string; timeZone: string | null }) {
   if (!isSelfServeCheckoutEnabled(process.env)) return null;
   const { billing } = await readOwnerBilling(studioId);
   if (!billing) return null;
@@ -15,7 +16,7 @@ export async function OwnerBillingNotice({ studioId }: { studioId: string }) {
     message = "New bookings and charts are paused until payment is received.";
     action = "Pay now";
   } else if (billing.status === "past_due" && billing.deadline) {
-    message = "Your Hone renewal payment failed. Update your payment method during the seven-day grace period.";
+    message = `Your Hone renewal payment failed. Pay before ${formatBillingDeadline(billing.deadline, timeZone)} to keep new bookings and chart entries available.`;
     action = "Update payment";
   } else {
     return null;
