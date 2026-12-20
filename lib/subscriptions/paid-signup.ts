@@ -155,9 +155,10 @@ export async function acceptBillingInvoice(
     if (current.id !== subscription.id || current.livemode) return 200;
     if (current.status === "canceled") {
       if (recordCancellation) {
-        await recordCancellation({
+        const recorded = await recordCancellation({
           p_subscription: current.id, p_customer: invoice.customer, p_attempt: attempt, p_user: decision.entitlement.userId,
         });
+        if (!recorded && result === "held") return 503;
       }
     } else if (recordSchedule) {
       await recordSchedule({

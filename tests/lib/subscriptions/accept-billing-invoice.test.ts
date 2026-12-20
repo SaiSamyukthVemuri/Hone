@@ -60,7 +60,7 @@ function setup(plan: Plan = "solo") {
       metadata: {},
     },
   };
-  const apply = vi.fn(async (command: PaidInvoiceCommand) => (command.p_event ? "provisioned" : "refused"));
+  const apply = vi.fn(async (command: PaidInvoiceCommand): Promise<"provisioned" | "refused" | "held"> => (command.p_event ? "provisioned" : "refused"));
   const client = {
     constructEvent: (raw: string, sig: string) => {
       if (raw !== "raw" || sig !== "sig") throw new Error("bad signature");
@@ -291,6 +291,14 @@ describe("acceptBillingInvoice: a subscription Stripe cancels while the first in
     } as never, ENV_ON, s.apply, cancel, schedule);
     return { ...s, schedule, cancel, run };
   }
+  it("does not acknowledge an unrecorded cancellation on a held purchase", async () => {
+    const p = interleaved({ status: "canceled" });
+    p.apply.mockResolvedValueOnce("held");
+    p.cancel.mockResolvedValueOnce(false);
+    expect(await p.run()).toBe(503);
+    expect(p.cancel).toHaveBeenCalledOnce();
+  });
+
   it("the deletion arrives first and matches nothing (marker), then provisioning records the cancellation it reads back", async () => {
     const s = setup("solo");
     Object.assign(s.sub, { status: "canceled" });
