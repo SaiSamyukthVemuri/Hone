@@ -1,6 +1,10 @@
 import { datesDue, parseFrequency, type Schedule } from "@/lib/vendor/freshbos/schedule";
 
-import type { ExpenseDraft } from "./expense";
+import { realDate, type ExpenseDraft } from "./expense";
+
+export function recurringDatesValid(incurredOn: string, first: string, last: string | null): boolean {
+  return first === incurredOn && (last === null || (typeof last === "string" && realDate(last) && last >= first));
+}
 
 export const RECURRING_FREQUENCIES = [
   { code: "w", label: "Every week" },

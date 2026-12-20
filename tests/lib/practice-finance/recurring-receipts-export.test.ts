@@ -7,7 +7,7 @@ import { findExpenseDuplicates } from "@/lib/practice-finance/duplicates";
 import { previousPeriod, periodFor, sameLastYear } from "@/lib/practice-finance/period";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { checkReceiptUpload, disabledReceiptReader, fixtureReceiptReader, receiptStorageKey, reviewFromReceipt } from "@/lib/practice-finance/receipt-capture";
-import { finishNewSchedule, hasUnpostedExpenses, planRecurring, type RecurringExpense } from "@/lib/practice-finance/recurring";
+import { recurringDatesValid, finishNewSchedule, hasUnpostedExpenses, planRecurring, type RecurringExpense } from "@/lib/practice-finance/recurring";
 
 import { expense } from "./fixtures";
 
@@ -188,4 +188,13 @@ it("returns the persisted schedule only after every due entry and holds a stalle
   t = { ...t, nextDate: "2020-01-01", occurrences: 0 };
   expect(await finishNewSchedule(t.id, today, post, read)).toBeNull();
   expect(t.occurrences).toBe(72);
+});
+
+it("requires a real recurring end date at or after the entered first expense when supplied", () => {
+  const first = "2026-03-01";
+  expect(recurringDatesValid(first, first, "2026-02-28")).toBe(false);
+  expect(recurringDatesValid(first, first, "2026-04-31")).toBe(false);
+  expect(recurringDatesValid(first, "2026-03-02", null)).toBe(false);
+  expect(recurringDatesValid(first, first, first)).toBe(true);
+  expect(recurringDatesValid(first, first, null)).toBe(true);
 });

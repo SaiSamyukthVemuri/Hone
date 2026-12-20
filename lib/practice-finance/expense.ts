@@ -81,7 +81,7 @@ export type ExpenseValidation =
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-function realDate(s: string): boolean {
+export function realDate(s: string): boolean {
   if (!DATE.test(s)) return false;
   const [y, m, d] = s.split("-").map(Number) as [number, number, number];
   const t = new Date(Date.UTC(y, m - 1, d));

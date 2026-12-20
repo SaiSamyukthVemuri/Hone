@@ -10,7 +10,7 @@ import { canRecoverTax, validateExpense, type ExpenseFormInput, type LineInput, 
 import { money, shortDate } from "@/lib/practice-finance/format";
 import { KNOWN_CURRENCIES } from "@/lib/practice-finance/money-text";
 import { reviewFromReceipt } from "@/lib/practice-finance/receipt-capture";
-import { RECURRING_FREQUENCIES } from "@/lib/practice-finance/recurring";
+import { recurringDatesValid, RECURRING_FREQUENCIES } from "@/lib/practice-finance/recurring";
 
 import type { PracticeFinanceApi } from "./api";
 import { Notice } from "./bits";
@@ -169,6 +169,10 @@ export function ExpenseForm({
     if (busy || receiptLock.current) return;
     const v = validateExpense(form, currency, todayLocal, categories, taxPolicy);
     if (!v.ok) { setErrors(v.errors); setLineErrors(v.lineErrors ?? []); return; }
+    if (repeat.on && !editing && !recurringDatesValid(v.draft.incurredOn, form.incurredOn, repeat.endDate || null)) {
+      setWarnings(["Choose a last date on or after the first expense."]);
+      return;
+    }
     setErrors({}); setLineErrors([]);
     if (!skipDuplicateCheck) {
       const hits = findExpenseDuplicates({ ...v.draft, ...(editing ? { id: editing.id } : {}) }, existing, { money: (n, c) => money(Math.round(n * 100), c), date: shortDate });
@@ -330,7 +334,7 @@ export function ExpenseForm({
                     </select>
                   </FieldLabel>
                   <FieldLabel label="Last date (optional)">
-                    <input type="date" value={repeat.endDate} onChange={(e) => setRepeat({ ...repeat, endDate: e.target.value })} className={fieldControlClass()} />
+                    <input type="date" min={form.incurredOn} value={repeat.endDate} onChange={(e) => setRepeat({ ...repeat, endDate: e.target.value })} className={fieldControlClass()} />
                   </FieldLabel>
                 </div>
               ) : null}

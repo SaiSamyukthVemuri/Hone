@@ -3,6 +3,7 @@ import type { PracticeExpense } from "./expense";
 import { incomeForPeriod, type ExternalIncome } from "./income";
 import { monthEnd, monthStart, previousPeriod, sameLastYear, type Period } from "./period";
 import { buildProfitAndLoss, changeBp, spendingCents, type PnlColumn, type ProfitAndLossResult } from "./profit-and-loss";
+import { practitionerKey } from "./profitability";
 import type { RevenueBook } from "./revenue";
 
 export type TrendPoint = { readonly month: string; readonly revenueCents: number | null; readonly expensesCents: number; readonly bottomLineCents: number | null; readonly lastYearRevenueCents: number | null };
@@ -44,6 +45,14 @@ export function buildOverview(input: OverviewInput): Overview {
   const minutes = cur.revenue.treatmentMinutes;
   const statementNetExTax = c.statementNetCents - (cur.revenue.taxCollectedCents ?? 0);
   const taxKnown = cur.revenue.taxCollectedCents !== null;
+  const practitionerTax = new Map<string, number>();
+  if (taxKnown) {
+    for (const entry of input.revenue.entries) {
+      if (entry.date < input.period.start || entry.date > input.period.end) continue;
+      const key = practitionerKey(entry);
+      practitionerTax.set(key, (practitionerTax.get(key) ?? 0) + (entry.taxCollectedCents ?? 0));
+    }
+  }
   const feesNet = input.revenue.entries.filter((e) => e.feeOnly && e.date >= input.period.start && e.date <= input.period.end)
     .reduce((a, e) => a + e.netCollectedCents - (taxKnown ? e.taxCollectedCents ?? 0 : 0), 0);
   const treatmentNet = statementNetExTax - feesNet;
@@ -75,7 +84,10 @@ export function buildOverview(input: OverviewInput): Overview {
     revenuePerTreatmentHourCents: minutes !== null && minutes > 0 ? Math.round((treatmentNet * 60) / minutes) : null,
     spending,
     income,
-    byPractitioner: [...cur.revenue.byPractitioner].sort((a, b) => b.netCollectedCents - a.netCollectedCents).map((p) => ({ key: p.id ?? `name:${p.name}`, name: p.name, cents: p.netCollectedCents })),
+    byPractitioner: cur.revenue.byPractitioner.map((p) => {
+      const key = p.id ?? `name:${p.name}`;
+      return { key, name: p.name, cents: p.netCollectedCents - (practitionerTax.get(key) ?? 0) };
+    }).sort((a, b) => b.cents - a.cents),
     trend,
     unresolvedPayments: c.unresolvedPayments,
   };

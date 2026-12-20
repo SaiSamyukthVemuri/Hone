@@ -12,7 +12,7 @@ import { localDateString } from "@/lib/booking/tz";
 import { validateExpense, type ExpenseFormInput, type PracticeExpense, type TaxPolicy } from "@/lib/practice-finance/expense";
 import { parseMoneyText } from "@/lib/practice-finance/money-text";
 import { checkReceiptUpload, disabledReceiptReader, receiptStorageKey, sha256Hex } from "@/lib/practice-finance/receipt-capture";
-import { finishNewSchedule, recurringFrequencyValid, type RecurringExpense } from "@/lib/practice-finance/recurring";
+import { recurringDatesValid, finishNewSchedule, recurringFrequencyValid, type RecurringExpense } from "@/lib/practice-finance/recurring";
 import { EXPENSE_COLUMNS, expenseFromRow, insertExpense, materializeRecurring, readRecurring, readCategories, readExpenses, readTaxPeriods, updateExpense, voidExpense } from "@/lib/practice-finance/repository";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -72,6 +72,9 @@ export async function saveRecurringAction(input: SaveRecurringInput): Promise<{ 
   if (!categories) return REFUSED;
   const v = validateExpense(input.form, who.currency, who.today, categories, who.taxPolicy);
   if (!v.ok) return { ok: false, message: Object.values(v.errors)[0] ?? "Check the expense." };
+  if (!recurringDatesValid(v.draft.incurredOn, input.firstDate, input.endDate)) {
+    return { ok: false, message: "Check the first expense date and choose a last date on or after it." };
+  }
   if (v.draft.lines) return { ok: false, message: "A repeating expense can't be split. Save it with one category." };
   if (v.draft.originalCurrency || v.draft.totalCents < 0) return { ok: false, message: "A repeating expense is in your studio's currency and can't be a refund." };
   const d = v.draft;

@@ -116,6 +116,10 @@ describe("income outside Hone never double counts Statements", () => {
     if (!view.ok) throw new Error();
     expect(view.income.reduce((sum, item) => sum + item.cents, 0)).toEqual(15000);
     expect(view.revenuePerTreatmentHourCents).toEqual(10000);
+    expect(view.byPractitioner.map(p => p.cents)).toEqual([10000]);
+    const incomplete = buildOverview({ currency: "CAD", period: MARCH, revenue: book([...visits, entry({ taxCollectedCents: null })]), expenses: [], trendMonths: [] });
+    if (!incomplete.ok) throw new Error();
+    expect(incomplete.byPractitioner.map(p => p.cents)).toEqual([11300]);
     const mixed = buildProfitAndLoss({ currency: "CAD", period: { start: "2026-02-01", end: MARCH.end }, revenue: book([...visits, entry({ date: "2026-02-12", grossCollectedCents: 11300, netCollectedCents: 11300, taxCollectedCents: null })]), expenses: [], income: [retail] });
     if (!mixed.ok) throw new Error();
     expect(mixed.columns.map(c => c.taxCollectedCents)).toEqual([null, null]);
