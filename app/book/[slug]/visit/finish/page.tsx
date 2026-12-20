@@ -96,7 +96,7 @@ export default async function FinishPage({
       <VisitShell studioName={studio.name} studioSlug={slug} signedInName={displayName} showPortalLink>
         <StepCard title="An authorized card is required">
           <p>Save a valid card in your portal, then return to your reserved time before it expires. Saving a card does not charge it.</p>
-          <Link href="/portal?view=payments#portal-payment" className="font-semibold underline">Manage card</Link>
+          <Link href={`/portal?studio=${encodeURIComponent(slug)}&view=payments#portal-payment`} className="font-semibold underline">Manage card</Link>
         </StepCard>
       </VisitShell>
     );
