@@ -102,11 +102,12 @@ export async function readRecurring(supabase: SupabaseClient, studioId: string):
   }));
 }
 
-export async function materializeRecurring(supabase: SupabaseClient, who: Who, todayLocal: string, currency: string, policy: TaxPolicy): Promise<{ created: number }> {
+export async function materializeRecurring(supabase: SupabaseClient, who: Who, todayLocal: string, currency: string, policy: TaxPolicy, onlyId?: string): Promise<{ created: number }> {
   const templates = await readRecurring(supabase, who.studio.id);
   if (!templates) return { created: 0 };
   let created = 0;
   for (const t of templates) {
+    if (onlyId && onlyId !== t.id) continue;
     if (currency && t.template.currency.toUpperCase() !== currency.toUpperCase()) continue;
     const plan = planRecurring(t, todayLocal);
     for (const due of plan.due) {

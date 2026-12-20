@@ -23,18 +23,33 @@ export function IncomePanel({ api, categories, onCategories, income, currency, t
   const [errors, setErrors] = useState<Partial<Record<keyof ExternalIncomeInput, string>>>({});
   const [msg, setMsg] = useState<string | null>(null);
   const [removing, setRemoving] = useState<ExternalIncome | null>(null);
-  const req = useRef(crypto.randomUUID());
+  const req = useRef<{ id: string; draft: string } | null>(null);
+  const saving = useRef(false);
+  const [pending, setPending] = useState(false);
   const live = income.filter((i) => i.voidedAt === null).slice().sort((a, b) => b.receivedOn.localeCompare(a.receivedOn));
   return (
     <div className="flex max-w-[760px] flex-col gap-4">
       <p className="text-sm text-fg-muted">Record money that didn&apos;t go through Hone, such as retail sales or treatments from before you used Hone.{honeRevenueFrom ? ` Treatment payments from ${shortDate(honeRevenueFrom)} on are already in Hone Statements, so they can't be added here.` : ""}</p>
-      <form className="grid grid-cols-1 gap-3 rounded-lg border border-line p-4 sm:grid-cols-2" onSubmit={async (e) => {
+      <form onSubmit={async (e) => {
         e.preventDefault();
-        const r = await api.saveIncome({ clientRequestId: req.current, form });
-        if (!r.ok) { setErrors(r.errors ?? {}); setMsg(r.message ?? null); return; }
-        req.current = crypto.randomUUID();
-        setErrors({}); setForm(blank); setMsg("Income saved."); onChange({ upsert: r.income });
+        if (saving.current) return;
+        saving.current = true;
+        setPending(true);
+        const draft = JSON.stringify(form);
+        if (req.current?.draft !== draft) req.current = { id: crypto.randomUUID(), draft };
+        try {
+          const r = await api.saveIncome({ clientRequestId: req.current.id, form });
+          if (!r.ok) { setErrors(r.errors ?? {}); setMsg(r.message ?? null); return; }
+          req.current = null;
+          setErrors({}); setForm(blank); setMsg("Income saved."); onChange({ upsert: r.income });
+        } catch {
+          setMsg("Could not confirm the save. Retry without changing the entry or check your income list.");
+        } finally {
+          saving.current = false;
+          setPending(false);
+        }
       }}>
+        <fieldset disabled={pending} aria-busy={pending} className="grid min-w-0 grid-cols-1 gap-3 rounded-lg border border-line p-4 sm:grid-cols-2">
         <FieldLabel label="Date received" required><input type="date" max={todayLocal} value={form.receivedOn} onChange={(e) => setForm({ ...form, receivedOn: e.target.value })} className={fieldControlClass()} />{errors.receivedOn ? <span role="alert" className="text-xs text-danger-fg">{errors.receivedOn}</span> : null}</FieldLabel>
         <CategoryPicker income label="Income category" api={api} categories={categories} onCategories={onCategories}
           value={form.categoryKey} onChange={(categoryKey) => setForm({ ...form, categoryKey })} error={errors.categoryKey} />
@@ -51,7 +66,8 @@ export function IncomePanel({ api, categories, onCategories, income, currency, t
         <FieldLabel label={form.foreignCurrency ? `Amount that reached your bank (${currency})` : `Amount ${form.refund ? "refunded" : "received"} (${currency})`} required><input inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className={fieldControlClass()} />{errors.amount ? <span role="alert" className="text-xs text-danger-fg">{errors.amount}</span> : null}</FieldLabel>
         <FieldLabel label={`${taxLabel} included`} hint="Leave blank if none."><input inputMode="decimal" value={form.tax} onChange={(e) => setForm({ ...form, tax: e.target.value })} className={fieldControlClass()} />{errors.tax ? <span role="alert" className="text-xs text-danger-fg">{errors.tax}</span> : null}</FieldLabel>
         <FieldLabel label="Description" className="sm:col-span-2"><input value={form.description} maxLength={300} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="For example, aftercare products" className={fieldControlClass()} /></FieldLabel>
-        <div className="sm:col-span-2"><Button type="submit" variant="primary">Save income</Button></div>
+        <div className="sm:col-span-2"><Button type="submit" variant="primary" pending={pending} busyLabel="Saving income">Save income</Button></div>
+        </fieldset>
       </form>
       {msg ? <Notice>{msg}</Notice> : null}
       {live.length ? (

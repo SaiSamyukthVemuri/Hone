@@ -12,8 +12,8 @@ import { localDateString } from "@/lib/booking/tz";
 import { validateExpense, type ExpenseFormInput, type PracticeExpense, type TaxPolicy } from "@/lib/practice-finance/expense";
 import { parseMoneyText } from "@/lib/practice-finance/money-text";
 import { checkReceiptUpload, disabledReceiptReader, receiptStorageKey, sha256Hex } from "@/lib/practice-finance/receipt-capture";
-import { recurringFrequencyValid, type RecurringExpense } from "@/lib/practice-finance/recurring";
-import { EXPENSE_COLUMNS, expenseFromRow, insertExpense, materializeRecurring, readCategories, readExpenses, readTaxPeriods, updateExpense, voidExpense } from "@/lib/practice-finance/repository";
+import { finishNewSchedule, recurringFrequencyValid, type RecurringExpense } from "@/lib/practice-finance/recurring";
+import { EXPENSE_COLUMNS, expenseFromRow, insertExpense, materializeRecurring, readRecurring, readCategories, readExpenses, readTaxPeriods, updateExpense, voidExpense } from "@/lib/practice-finance/repository";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 
@@ -62,7 +62,7 @@ export async function voidExpenseAction(id: string): Promise<{ ok: boolean }> {
   return { ok };
 }
 
-export async function saveRecurringAction(input: SaveRecurringInput): Promise<{ ok: true; recurring: RecurringExpense; created: PracticeExpense[] } | { ok: false; message: string }> {
+export async function saveRecurringAction(input: SaveRecurringInput): Promise<{ ok: false; saved: true; message: string } | { ok: true; recurring: RecurringExpense; created: PracticeExpense[] } | { ok: false; message: string }> {
   const signedIn = await getCurrentPractitionerWithStudio();
   if (signedIn.practitioner.role !== "owner") return REFUSED;
   const who = await studioBooks(signedIn);
@@ -83,14 +83,21 @@ export async function saveRecurringAction(input: SaveRecurringInput): Promise<{ 
     notes: d.notes, created_by: who.practitioner.id,
   }).select("id").single();
   if (error || !data) return { ok: false, message: "The repeating expense couldn't be saved. Try again." };
-  await materializeRecurring(supabase, who, who.today, who.currency, who.taxPolicy);
-  const all = (await readExpenses(supabase, who.studio.id, input.firstDate, who.today)) ?? [];
-  revalidatePath("/financials/books");
-  return {
-    ok: true,
-    recurring: { id: data.id as string, studioId: who.studio.id, frequency: input.frequency, nextDate: null, anchorDay: null, endDate: input.endDate, occurrences: 0, paused: false, template: d },
-    created: all.filter((e) => e.recurringTemplateId === data.id),
-  };
+  const incomplete = { ok: false, saved: true, message: "Schedule saved. Refresh Books to finish loading recurring expenses." } as const;
+  try {
+    const recurring = await finishNewSchedule(data.id, who.today,
+      () => materializeRecurring(supabase, who, who.today, who.currency, who.taxPolicy, data.id),
+      () => readRecurring(supabase, who.studio.id));
+    if (!recurring) return incomplete;
+    const all = await readExpenses(supabase, who.studio.id, input.firstDate, who.today);
+    const created = all?.filter((e) => e.recurringTemplateId === data.id);
+    if (!created || created.length !== recurring.occurrences) return incomplete;
+    return { ok: true, recurring, created };
+  } catch {
+    return incomplete;
+  } finally {
+    revalidatePath("/financials/books");
+  }
 }
 
 export async function uploadReceiptAction(fd: FormData): Promise<Exclude<UploadReceiptResult, { previewUrl: unknown }> | (Omit<Extract<UploadReceiptResult, { ok: true }>, "previewUrl">)> {

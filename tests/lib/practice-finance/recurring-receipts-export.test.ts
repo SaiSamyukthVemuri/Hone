@@ -7,7 +7,7 @@ import { findExpenseDuplicates } from "@/lib/practice-finance/duplicates";
 import { previousPeriod, periodFor, sameLastYear } from "@/lib/practice-finance/period";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { checkReceiptUpload, disabledReceiptReader, fixtureReceiptReader, receiptStorageKey, reviewFromReceipt } from "@/lib/practice-finance/receipt-capture";
-import { hasUnpostedExpenses, planRecurring, type RecurringExpense } from "@/lib/practice-finance/recurring";
+import { finishNewSchedule, hasUnpostedExpenses, planRecurring, type RecurringExpense } from "@/lib/practice-finance/recurring";
 
 import { expense } from "./fixtures";
 
@@ -170,4 +170,22 @@ it("withholds partial weekly totals across catch-up batches without repeated dat
   expect(dates.size).toBe(51);
   expect(hasUnpostedExpenses([t], today)).toBe(false);
   expect(hasUnpostedExpenses([{ ...t, paused: true, nextDate: "2026-01-01" }], today)).toBe(false);
+});
+
+it("returns the persisted schedule only after every due entry and holds a stalled or excessive backlog", async () => {
+  let t: RecurringExpense = { ...template, frequency: "w", nextDate: "2026-05-28", anchorDay: 28 };
+  const today = "2026-12-20";
+  const ids = new Set<string>();
+  const post = async () => {
+    const batch = planRecurring(t, today);
+    for (const due of batch.due) ids.add(due.claimKey);
+    t = { ...t, nextDate: batch.nextDate, occurrences: batch.occurrences };
+  };
+  const read = async () => [t];
+  expect(await finishNewSchedule(t.id, today, async () => {}, read)).toBeNull();
+  expect(await finishNewSchedule(t.id, today, post, read)).toMatchObject({ occurrences: 30 });
+  expect(ids.size).toBe(30);
+  t = { ...t, nextDate: "2020-01-01", occurrences: 0 };
+  expect(await finishNewSchedule(t.id, today, post, read)).toBeNull();
+  expect(t.occurrences).toBe(72);
 });

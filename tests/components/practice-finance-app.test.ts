@@ -312,3 +312,28 @@ it("opens the saved expense without reusing the duplicate draft or its warning",
   expect(labelled("Notes", dialog()).value).toBe("Saved note");
   expect(dialog().textContent).not.toContain("Save anyway");
 });
+
+it("serializes income submissions and keeps the amount immutable while saving", async () => {
+  const { api } = mount();
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => { finish = resolve; });
+  const submit = vi.spyOn(api, "saveIncome").mockImplementation(async () => {
+    await pending;
+    return { ok: false, message: "Retry" };
+  });
+  await tab("Expenses");
+  await section("Income outside Hone");
+  setValue(labelled("Amount received"), "100");
+  const form = host!.querySelector("form")!;
+  await act(async () => { form.requestSubmit(); form.requestSubmit(); });
+  const locked = labelled("Amount received").matches(":disabled");
+  await act(async () => { finish(); await pending; });
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(locked).toBe(true);
+  expect(labelled("Amount received").matches(":disabled")).toBe(false);
+  await act(async () => { form.requestSubmit(); });
+  expect(submit.mock.calls[1][0].clientRequestId).toBe(submit.mock.calls[0][0].clientRequestId);
+  setValue(labelled("Amount received"), "200");
+  await act(async () => { form.requestSubmit(); });
+  expect(submit.mock.calls[2][0].clientRequestId).not.toBe(submit.mock.calls[0][0].clientRequestId);
+});

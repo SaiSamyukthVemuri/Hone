@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { PracticeFinanceApi } from "@/components/practice-finance/api";
 import { PracticeFinanceApp } from "@/components/practice-finance/practice-finance-app";
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
@@ -8,11 +9,17 @@ import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 import { bulkCategorizeAction, discardReceiptAction, importBatchAction, reconcileCurrencyAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
 
 export function BooksClient({ data, studioId }: { data: PracticeFinanceData; studioId: string }) {
+  const [incomplete, setIncomplete] = useState<string | null>(null);
+  if (incomplete) return <section role="status">{incomplete}</section>;
   const api: PracticeFinanceApi = {
     saveExpense: (input) => saveExpenseAction(input),
     voidExpense: (id) => voidExpenseAction(id),
     reconcileCurrency: (input) => reconcileCurrencyAction(input),
-    saveRecurring: (input) => saveRecurringAction(input),
+    saveRecurring: async (input) => {
+      const result = await saveRecurringAction(input);
+      if (!result.ok && "saved" in result) setIncomplete(result.message);
+      return result;
+    },
     discardReceipt: (id) => discardReceiptAction(id),
     bulkCategorize: (ids, key) => bulkCategorizeAction(ids, key),
     saveCategories: (set) => saveCategoriesAction(set),

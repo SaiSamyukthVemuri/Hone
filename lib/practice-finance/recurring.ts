@@ -70,3 +70,20 @@ export function hasUnpostedExpenses(templates: readonly RecurringExpense[], thro
   return templates.some((t) => !t.paused && !!t.nextDate && t.nextDate <= through &&
     (!t.endDate || t.nextDate <= t.endDate));
 }
+
+export async function finishNewSchedule(
+  id: string, today: string,
+  postBatch: () => Promise<unknown>,
+  read: () => Promise<RecurringExpense[] | null>,
+): Promise<RecurringExpense | null> {
+  let previous = 0;
+  for (let batch = 0; batch < 3; batch++) {
+    await postBatch();
+    const current = (await read())?.find((t) => t.id === id);
+    if (!current) return null;
+    if (!hasUnpostedExpenses([current], today)) return current;
+    if (current.occurrences <= previous) return null;
+    previous = current.occurrences;
+  }
+  return null;
+}
