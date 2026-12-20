@@ -13,6 +13,7 @@ import {
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { decidePortalAccess, portalLinkForAppointment } from "@/lib/portal/return-link";
+import { appointmentReturn } from "@/lib/portal/appointment-return";
 import { getCurrentPortalSessionState } from "@/lib/portal/session";
 import { resolveStudioSmsName, studioSmsDisplayName } from "@/lib/sms/studio-display-name";
 
@@ -178,7 +179,8 @@ export async function fetchAppointmentForManageAction(
 }
 
 export type ManagePortalEntry =
-  | { kind: "render" | "sign_in" | "switch"; studio: { slug: string; name: string } }
+  | { kind: "render"; arrival: string; studio: { slug: string; name: string } }
+  | { kind: "sign_in" | "switch"; studio: { slug: string; name: string } }
   | { kind: "unavailable" };
 
 // Security: decided against the session at the moment the link is opened; returns no client or studio id.
@@ -217,9 +219,14 @@ export async function portalEntryForManageToken(token: string): Promise<ManagePo
   const policyRead = await loadClientSelfServicePolicy(admin, studio.id);
   if (!policyRead.ok || !policyRead.policy.portal) return { kind: "unavailable" };
 
+  const state = await getCurrentPortalSessionState({ recordVisit: false });
   const decision = decidePortalAccess(
-    await getCurrentPortalSessionState({ recordVisit: false }),
+    state,
     { studioId: row.studio_id, clientId: row.client_id, studioSlug: studio.slug },
   );
+  if (decision.kind === "render") {
+    if (state.kind !== "active") return { kind: "unavailable" };
+    return { kind: "render", arrival: appointmentReturn(state.session), studio: { slug: studio.slug, name: studio.name } };
+  }
   return { kind: decision.kind, studio: { slug: studio.slug, name: studio.name } };
 }

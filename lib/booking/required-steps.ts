@@ -43,7 +43,7 @@ export async function loadPendingBookingSteps(studioId: string, clientId: string
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    admin.from("studios").select("booking_intake_policy").eq("id", studioId).maybeSingle(),
+    admin.from("studios").select("booking_intake_policy, booking_all_card_mode").eq("id", studioId).maybeSingle(),
     admin.from("clients").select("awaiting_first_booking").eq("id", clientId).eq("studio_id", studioId).maybeSingle(),
   ]);
   if (templates.error) { log("booking_steps_templates_failed", templates.error); return { ok: false }; }
@@ -57,6 +57,12 @@ export async function loadPendingBookingSteps(studioId: string, clientId: string
     const card = await admin.rpc("booking_card_requirement_met", { p_studio_id: studioId, p_client_id: clientId, p_hold_id: null });
     if (card.error) { log("booking_steps_card_failed", card.error); return { ok: false }; }
     cardPending = card.data !== true;
+  }
+
+  if (!cardPending && studio.data?.booking_all_card_mode != null) {
+    const saved = await admin.rpc("all_booking_card_ready", { p_studio_id: studioId, p_client_id: clientId });
+    if (saved.error) { log("booking_saved_card_failed", saved.error); return { ok: false }; }
+    cardPending = saved.data !== true;
   }
 
   const input: BookingStepsInput = {

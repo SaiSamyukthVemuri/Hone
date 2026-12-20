@@ -6,11 +6,12 @@ import { PortalDocuments } from "./PortalDocuments";
 import { getRecentPortalVisits } from "@/lib/portal/visit-history";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { PortalReviewedForm } from "./PortalReviewedForm";
 import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { PortalHomeLayout } from "./PortalHomeLayout";
 import { PortalIdentityUnavailable } from "./PortalIdentityUnavailable";
+import { matchesAppointmentReturn } from "@/lib/portal/appointment-return";
 import { PortalSwitchAccount } from "./PortalSwitchAccount";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { AppointmentReadFailure } from "./AppointmentReadFailure";
@@ -62,18 +63,24 @@ import { PortalCardOnFileCard } from "./PortalCardOnFileCard";
 
 export const metadata: Metadata = { title: "Client portal", robots: { index: false, follow: false } };
 
-type PortalSearchParams = { view?: string | string[]; studio?: string | string[] };
+type PortalSearchParams = { arrival?: string | string[]; view?: string | string[]; studio?: string | string[] };
 
 export default async function PortalHomePage({ searchParams }: { searchParams?: Promise<PortalSearchParams> }) {
   const params = (await searchParams) ?? {};
   const studioSlug = typeof params.studio === "string" ? params.studio.trim() : "";
+  const loginUrl = studioSlug ? `/portal/login?studio=${encodeURIComponent(studioSlug)}` : "/portal/login";
   const access = await requirePortalSessionForAction("Please sign in to your portal.");
   if (!access.ok) {
     if (access.code === "unavailable") return <PortalIdentityUnavailable />;
-    redirect(studioSlug ? `/portal/login?studio=${encodeURIComponent(studioSlug)}` : "/portal/login");
+    if (params.arrival !== undefined || (params.studio !== undefined && !studioSlug)) notFound();
+    redirect(loginUrl);
   }
 
   const { session } = access;
+  if (params.arrival !== undefined && (!studioSlug || !matchesAppointmentReturn(session, params.arrival))) {
+    return <PortalSwitchAccount studio={null} />;
+  }
+  if (params.studio !== undefined && !studioSlug) return <PortalSwitchAccount studio={null} />;
   // Security: a studio-scoped link never renders a session from another studio.
   if (studioSlug) {
     const studio = await getStudioBySlug(studioSlug).catch(() => null);
@@ -83,7 +90,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   }
   const identity = await getPortalIdentity(session.studioId, session.clientId).catch(() => undefined);
   if (identity === undefined) return <PortalIdentityUnavailable />;
-  if (identity === null) redirect("/portal/login");
+  if (identity === null && params.arrival !== undefined) return <PortalSwitchAccount studio={null} />;
+  if (identity === null) redirect(loginUrl);
 
   const [
     presentation,

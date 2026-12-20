@@ -93,6 +93,16 @@ export default async function FinishPage({
   if (!quote.ok) throw new Error("portal_finish_service_read_failed");
   if (!steps.ok) throw new Error("portal_finish_steps_read_failed");
 
+  if (!scoped && steps.steps.card) {
+    return (
+      <VisitShell studioName={studio.name} studioSlug={slug} signedInName={displayName} showPortalLink>
+        <StepCard title="An authorized card is required">
+          <p>Save a valid card in your portal, then return to your reserved time before it expires. Saving a card does not charge it.</p>
+          <Link href={`/portal?studio=${encodeURIComponent(slug)}&view=payments#portal-payment`} className="font-semibold underline">Manage card</Link>
+        </StepCard>
+      </VisitShell>
+    );
+  }
   let intake: Awaited<ReturnType<typeof loadIntakeForToken>> | null = null;
   if (steps.steps.intake) {
     const issued = await openIntakeForInlineView({ studioId: studio.id, clientId, appOrigin: getRequiredAppOrigin() });

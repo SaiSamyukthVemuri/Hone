@@ -60,6 +60,7 @@ export type ProofStage =
 export type UnprovenProofStage = Exclude<ProofStage, { kind: "proven" }>;
 
 export type BookingRefusal =
+  | "card_required"
   | "slot_taken"
   | "not_permitted"
   | "unavailable"

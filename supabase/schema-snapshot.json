@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 379,
+    "count": 380,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "cd2bdf96f1ab1e0fdfb58118326bca894ee7dcd4b65d1bf9f7903f7fd7a39c56"
+    "sha256": "7d17140a31001e3208f471ecdb2449829e4adf92189134e8f8e628de239a2b74"
   },
   "public": {
     "tables": [
@@ -252,6 +252,7 @@
       "admin_revoke_front_desk_seats",
       "admit_new_client_waitlist_entry",
       "advance_intake_revision",
+      "all_booking_card_ready",
       "amend_finalized_session",
       "amend_finalized_session_with_image",
       "apply_block_extra_fields",
@@ -298,6 +299,9 @@
       "bind_hone_checkout",
       "block_area_set",
       "block_holds_legacy_readings",
+      "booking_card_eligible",
+      "booking_card_enforce_scope",
+      "booking_card_recheck_studio",
       "booking_card_requirement_met",
       "booking_policy_acceptances_immutable",
       "build_session_snapshot",
@@ -568,6 +572,7 @@
       "is_studio_member",
       "is_studio_owner",
       "issue_client_payment_receipt",
+      "issue_desk_card_proof",
       "issue_new_client_waitlist_invitation",
       "issue_payment_receipt",
       "issue_scoped_new_client_waitlist_invitation",
@@ -669,7 +674,6 @@
       "platform_rollout_check_actor",
       "platform_rollout_enabled_for",
       "portal_edit_profile",
-      "portal_identification_photo",
       "portal_signup_retention_references",
       "practice_category_record_change",
       "practice_expense_categories_guard",
@@ -824,6 +828,7 @@
       "request_waitlist_withdrawal",
       "requeue_new_client_waitlist_entry",
       "requeue_platform_lead_alert",
+      "require_new_booking_card",
       "reschedule_appointment_v2",
       "reschedule_appointment_v3",
       "reserve_client_id_photo_path",

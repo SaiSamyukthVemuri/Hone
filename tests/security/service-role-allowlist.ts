@@ -1264,6 +1264,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "await getFirstVisitCapability()",
   },
   {
+    path: "lib/booking/verify-saved-card.ts",
+    purpose: "Verify booking eligibility against the studio account without charging or returning card details.",
+    why: "Payment methods are private. The server verifies the booking principal, client, mode, account and customer. Desk identity supplies its studio.",
+    scopeGuard: '.eq("studio_id", studioId).eq("client_id", clientId)',
+  },
+  {
     path: "lib/booking/first-visit-card.ts",
     purpose: "Resolve public card collection settings for one studio.",
     why: "The public booking page has no staff session. Only an enabled connected account and matching publishable key are exposed.",

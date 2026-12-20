@@ -1,6 +1,7 @@
 "use server";
 
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
+import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { loadCommunicationName } from "@/lib/clients/communication-name-loader";
@@ -338,6 +339,7 @@ export type PublicBookResult =
         | "booking_steps_required"
         | typeof NEW_CLIENT_WAITLIST_REFUSAL_CODE
         | typeof NEW_CLIENT_ADMISSION_REFUSAL_CODE
+        | "invitation_card_required"
         | "invitation_refused"
         | "invitation_consumed"
         | "invitation_booking_indeterminate"
@@ -550,6 +552,18 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     return { ok: false, error: "Enter a valid email address." };
   }
 
+  // Security: a direct action call must prove the recipient before learning anything about a saved card.
+  if (studio.booking_all_card_mode != null && invitationAuth?.kind === "authorized") {
+    const { data, error } = await admin.rpc("resolve_waitlist_invitation_recipient_identity", {
+      p_raw_token: invitationAuth.rawToken,
+      p_raw_capability: invitationCapability,
+    });
+    const row = Array.isArray(data) && data.length === 1 ? data[0] : null;
+    if (error || row?.result !== "resolved" || typeof row.email !== "string" || normalizeEmail(row.email) !== normalizedEmail) {
+      return { ok: false, code: "invitation_refused", error: "Please reopen your invitation and verify your email." };
+    }
+  }
+
   const { data: existingClientRaw, error: lookupErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
@@ -596,6 +610,12 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     invitationAuth?.kind === "authorized" && waitlistBookingCommandEnabled()
       ? invitationAuth
       : null;
+  if (studio.booking_all_card_mode != null && invitationAuth?.kind === "authorized") {
+    if (!invitedCommand) return { ok: false, error: PUBLIC_BOOKING_GENERIC_ERROR };
+    if (!existingClient || !await verifySavedBookingCard(studio.id, existingClient.id, studio.booking_all_card_mode)) {
+      return { ok: false, code: "invitation_card_required", error: "Save or replace your card in the portal or contact the studio." };
+    }
+  }
   if (invitationAuth?.kind === "authorized" && !invitedCommand) {
     const redeemed = await consumeInvitationForBooking(
       invitationAuth,
@@ -772,6 +792,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const commandRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
   const rawCommandResult = (commandRow?.result as string | undefined) ?? null;
 
+  if (rpcErr?.code === "HB071") {
+    return { ok: false, error: "A valid authorized card is required. Please contact the studio for help with this invitation." };
+  }
   if (invitedCommand && rpcErr) {
     if (rpcErr.code === "PGRST202" || rpcErr.code === "42883") {
       console.error(

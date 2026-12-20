@@ -78,7 +78,9 @@ import { portalLinkForAppointment } from "@/lib/portal/return-link";
 type RescheduleClientRow = {
   name: string;
   preferred_name?: string | null;
-  email: string;
+  email: string | null;
+  pending_email: string | null;
+  first_visit_isolated_at: string | null;
   phone: string | null;
   sms_consent_at: string | null;
   sms_opted_out_at: string | null;
@@ -592,13 +594,15 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source`)
+      .select(`${preferredNameColumn(includePreferred)}name, email, pending_email, first_visit_isolated_at, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source`)
       .eq("id", asserted.original.client_id)
       .eq("studio_id", asserted.original.studio_id)
       .maybeSingle(),
   );
   const clientRow = clientRowRaw as RescheduleClientRow | null;
-  if (clientErr || !clientRow || !clientRow.email || clientRow.email.trim() === "") {
+  // Security: Delivery only. Never resolve a different client by this address.
+  const deliveryEmail = clientRow?.email ?? (clientRow?.first_visit_isolated_at ? clientRow.pending_email : null);
+  if (clientErr || !clientRow || !deliveryEmail || deliveryEmail.trim() === "") {
     logInternal("public_reschedule_client_metadata_unavailable", {
       code: dbErrorCode(clientErr),
       studioId: asserted.original.studio_id,
@@ -870,7 +874,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
             studio: studioRow,
             practitionerDisplayName,
             clientName: clientRow.name,
-            clientEmail: clientRow.email,
+            clientEmail: deliveryEmail,
             cancellationUrl,
             rescheduleUrl,
             intakeUrl: intake?.url ?? null,

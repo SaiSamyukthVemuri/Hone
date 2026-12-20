@@ -3,7 +3,7 @@
 import { useActionState, useSyncExternalStore } from "react";
 import { requestReplacementPortalLink } from "./actions";
 
-// Constraint: Next rejects a native form POST with Origin: null on this no-referrer page.
+// Constraint: A native submit before hydration sends a null origin under the token page no-referrer policy.
 const subscribeToNothing = () => () => {};
 
 export function RequestNewLink({ token }: { token: string }) {

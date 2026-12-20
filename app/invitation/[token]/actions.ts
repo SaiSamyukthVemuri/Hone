@@ -921,6 +921,8 @@ function bookingRefusalFor(result: {
   switch (result.code) {
     case "slot_taken":
       return "slot_taken";
+    case "invitation_card_required":
+      return "card_required";
     case "invitation_refused":
       return "not_permitted";
     default:

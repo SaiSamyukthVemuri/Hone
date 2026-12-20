@@ -915,6 +915,7 @@ describe("0172 — no trigger or function drift", () => {
       "appointments_enforce_buffer_trg",
       // B6 / 0175: refuses illegal lifecycle edges. Writes no audit row.
       "appointments_enforce_transition_trg",
+      "appointments_require_new_booking_card",
       "appointments_set_capacity_enabled_trg",
       // B6 / 0175: DB-authoritative updated_at. Writes no audit row.
       "appointments_set_updated_at_trg",
