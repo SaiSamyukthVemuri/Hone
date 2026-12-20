@@ -10,4 +10,3 @@ export function expense(over: Partial<PracticeExpense> = {}): PracticeExpense {
     ...over,
   };
 }
-
