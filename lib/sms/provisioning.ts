@@ -197,6 +197,7 @@ export type ProvisionOutcome =
     };
 
 export type ProvisionInput = {
+  recoverySenderId?: string;
   store: ProvisioningStore;
   provider: SmsProvisioningProvider;
   studioId: string;
@@ -316,6 +317,7 @@ export async function provisionStudioSmsSender(
 
   const wrote = (result: string): result is "lease_lost" => result === "lease_lost";
 
+  if (input.recoverySenderId && input.recoverySenderId !== senderId) return displaced();
   const existing = await provider.lookupResourcesByClaim(claimKey);
   if (!existing.ok) {
     if (existing.code === "lease_lost") return displaced();
@@ -327,6 +329,10 @@ export async function provisionStudioSmsSender(
   let messagingServiceSid = existing.found.messagingServiceSid;
   const adopted = phoneNumberSid !== null;
 
+  // Constraint: Legacy US recovery may adopt a matching purchase but must never buy a local number.
+  if (input.recoverySenderId && (!phoneNumberSid || phoneNumber !== chosenNumber)) {
+    return failWith("provider_error_unspecified", true, true);
+  }
   if (!phoneNumberSid) {
     const availability = await provider.isNumberAvailable({
       country: input.country.trim().toUpperCase(),
