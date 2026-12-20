@@ -31,6 +31,8 @@ export function parseArgs(argv) {
   }
   if (!UUID.test(opts.attempt ?? "")) throw new Error("--attempt must be the attempt uuid");
   if (opts.subscription !== undefined && !/^sub_\w+$/.test(opts.subscription)) throw new Error("--subscription must be a sub_ id");
+  if (opts.action === "release" && opts.subscription !== undefined)
+    throw new Error("--subscription is refused for release: it checks the attempt's only subscription at Stripe");
   if (opts.reconcileOnly) {
     if (opts.action || opts.studio || opts.actor) throw new Error("--reconcile-only takes only --attempt and --subscription");
     return opts;
@@ -80,12 +82,23 @@ async function replay(attempt, subscriptionId, deps) {
 }
 
 export async function resolveHeldSignup(opts, deps) {
-  if (opts.action === "release") {
-    const outcome = await deps.resolve({ p_attempt: opts.attempt, p_action: "release", p_studio: null, p_actor: opts.actor });
-    return { outcome, reconcile: null, exitCode: outcome === "released" ? 0 : 1 };
-  }
+  if (opts.action === "release" && opts.subscription) return { outcome: "subscription_mismatch", reconcile: null, exitCode: 2 };
   const own = await findOwnSubscription(opts, deps);
   if (!own) return { outcome: "subscription_mismatch", reconcile: null, exitCode: 2 };
+  if (opts.action === "release") {
+    const confirmed = await deps.retrieveSubscription(own.id);
+    if (!belongs(confirmed, opts.attempt, own.id, deps.live === true) ||
+        confirmed.customer !== own.customer || confirmed.metadata.hone_user_id !== own.metadata.hone_user_id)
+      return { outcome: "subscription_mismatch", reconcile: null, exitCode: 2 };
+    if (confirmed.status !== "canceled" || own.status !== "canceled") return { outcome: "subscription_not_canceled", reconcile: null, subscription: own.id, exitCode: 1 };
+    try {
+      await deps.readReleasePayments({ subscription: own.id, customer: own.customer, live: deps.live === true });
+    } catch {
+      return { outcome: "payment_not_refunded", reconcile: null, subscription: own.id, exitCode: 1 };
+    }
+    const outcome = await deps.resolve({ p_attempt: opts.attempt, p_action: "release", p_studio: null, p_actor: opts.actor });
+    return { outcome, reconcile: null, subscription: own.id, exitCode: outcome === "released" ? 0 : 1 };
+  }
   let outcome = "reconcile_only";
   if (!opts.reconcileOnly) {
     // Constraint: Search results can lag cancellation. Recheck the exact ID before granting access.
@@ -100,6 +113,86 @@ export async function resolveHeldSignup(opts, deps) {
   }
   const reconcile = await replay(opts.attempt, own.id, deps);
   return { outcome, reconcile, subscription: own.id, exitCode: reconcile.endsWith("_recorded") ? 0 : 1 };
+}
+
+function objectId(object) {
+  return typeof object === "string" ? object : object?.id;
+}
+
+async function* completePages(list) {
+  const seen = new Set();
+  let startingAfter;
+  for (;;) {
+    const page = await list(startingAfter ? { starting_after: startingAfter } : {});
+    if (!Array.isArray(page.data) || typeof page.has_more !== "boolean" || (page.has_more && !page.data.length)) {
+      throw new Error("Incomplete billing evidence");
+    }
+    for (const item of page.data) {
+      if (!item.id || seen.has(item.id)) throw new Error("Repeated billing evidence");
+      seen.add(item.id);
+      yield item;
+    }
+    if (!page.has_more) return;
+    startingAfter = page.data.at(-1).id;
+  }
+}
+
+async function readRefundedCollection(stripe, binding, invoice, payment) {
+  const intentId = objectId(payment.payment?.payment_intent);
+  if (payment.payment?.type !== "payment_intent" || !intentId || payment.status !== "paid" ||
+      payment.livemode !== binding.live || objectId(payment.invoice) !== invoice.id ||
+      payment.currency !== invoice.currency || !Number.isSafeInteger(payment.amount_paid) || payment.amount_paid <= 0) {
+    throw new Error("Invoice payment could not be verified");
+  }
+  const [intent, allocations] = await Promise.all([
+    stripe.paymentIntents.retrieve(intentId),
+    stripe.invoicePayments.list({ payment: { type: "payment_intent", payment_intent: intentId }, limit: 2 }),
+  ]);
+  const sole = allocations.data?.[0];
+  const charge = objectId(intent.latest_charge);
+  if (!charge || intent.id !== intentId || intent.status !== "succeeded" || intent.livemode !== binding.live ||
+      objectId(intent.customer) !== binding.customer || intent.currency !== invoice.currency ||
+      intent.amount_received !== payment.amount_paid ||
+      allocations.has_more !== false || allocations.data?.length !== 1 || sole.id !== payment.id ||
+      sole.livemode !== binding.live || sole.status !== "paid" || sole.currency !== invoice.currency ||
+      objectId(sole.invoice) !== invoice.id || sole.amount_paid !== payment.amount_paid ||
+      sole.payment?.type !== "payment_intent" || objectId(sole.payment.payment_intent) !== intentId) {
+    throw new Error("Invoice payment allocation is ambiguous");
+  }
+  const refunds = [];
+  let refunded = 0;
+  for await (const refund of completePages((cursor) => stripe.refunds.list({ charge, limit: 100, ...cursor }))) {
+    if (refund.status !== "succeeded") continue;
+    if (objectId(refund.charge) !== charge || objectId(refund.payment_intent) !== intentId ||
+        refund.currency !== invoice.currency || !Number.isSafeInteger(refund.amount) || refund.amount <= 0) {
+      throw new Error("Refund did not match the collected payment");
+    }
+    refunded += refund.amount;
+    refunds.push({ id: refund.id, amount: refund.amount });
+  }
+  if (refunded !== payment.amount_paid) throw new Error("Collection is not fully refunded");
+  return { invoice: invoice.id, payment: payment.id, intent: intentId, charge, currency: invoice.currency,
+    collected: payment.amount_paid, refunds };
+}
+
+export async function readReleasePayments(stripe, binding) {
+  const evidence = [];
+  for await (const invoice of completePages((cursor) => stripe.invoices.list({ subscription: binding.subscription, limit: 100, ...cursor }))) {
+    if (invoice.livemode !== binding.live || objectId(invoice.customer) !== binding.customer ||
+        objectId(invoice.parent?.subscription_details?.subscription) !== binding.subscription ||
+        !Number.isSafeInteger(invoice.amount_paid) || invoice.amount_paid < 0) throw new Error("Invoice binding could not be verified");
+    let collected = 0;
+    for await (const payment of completePages((cursor) => stripe.invoicePayments.list({
+      invoice: invoice.id, status: "paid", limit: 100, ...cursor,
+    }))) {
+      const verified = await readRefundedCollection(stripe, binding, invoice, payment);
+      collected += verified.collected;
+      evidence.push(verified);
+    }
+    if (collected !== invoice.amount_paid) throw new Error("Invoice collection is incomplete");
+  }
+  if (!evidence.length) throw new Error("No collected payment found");
+  return evidence;
 }
 
 function normalise(s) {
@@ -129,6 +222,7 @@ async function liveDeps(env) {
   return {
     live,
     resolve: (args) => rpc("resolve_held_hone_signup", args),
+    readReleasePayments: (binding) => readReleasePayments(stripe, binding),
     recordCancellation: async (args) => (await rpc("record_hone_subscription_canceled", args)) === true,
     recordSchedule: async (args) => (await rpc("record_hone_cancel_schedule", args)) === true,
     retrieveSubscription: async (id) => normalise(await stripe.subscriptions.retrieve(id)),
