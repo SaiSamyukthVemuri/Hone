@@ -1,7 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { adminQuery, asRole, asUser, closePool, resolveLocalDbUrl, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, asUser, closePool, resolveLocalDbUrl, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 
 let s: SeededStudio;
 let sessionId: string;
@@ -70,6 +71,49 @@ describe("0558: completing and reopening a chart", () => {
     await complete(s.userId);
     expect((await state()).chart_completed_at?.getTime()).toBe(after.chart_completed_at?.getTime());
     expect(await events()).toEqual([{ kind: "completed", actor_practitioner_id: s.practitionerId, reason: null }]);
+  });
+
+  it("reverses and reapplies 0573 without losing completion history or changing access", async () => {
+    await complete(s.userId);
+    const original = readFileSync("supabase/migrations/0558_chart_completion_state.sql", "utf8");
+    const up = readFileSync("supabase/migrations/0573_laser_chart_completion.sql", "utf8");
+    const down = readFileSync("supabase/rollbacks/0573_laser_chart_completion.down.sql", "utf8");
+    function body(sql: string) {
+      const match = /create or replace function public\.complete_session_chart\([\s\S]*?as \$\$([\s\S]*?)\$\$;/.exec(sql);
+      if (!match) throw new Error("Missing chart completion function");
+      return match[1];
+    }
+    function insideTransaction(sql: string) {
+      expect(sql.match(/^(?:begin|commit);$/gmi)).toEqual(["begin;", "commit;"]);
+      return sql.replace(/^begin;$/m, "").replace(/^commit;$/m, "");
+    }
+
+    const discard = new Error("discard local chart rehearsal");
+    await expect(adminTx(async q => {
+      const snapshot = async () => (await q(`
+        select p.prosrc as body, p.prosecdef, p.proconfig, p.proowner, p.proacl::text as grants,
+               has_function_privilege('authenticated', p.oid, 'execute') as member,
+               has_function_privilege('anon', p.oid, 'execute') as anonymous,
+               has_function_privilege('service_role', p.oid, 'execute') as service_access,
+               to_jsonb(s) as chart, to_jsonb(e) as event
+          from pg_proc p
+          cross join public.sessions s
+          join public.session_chart_events e on e.session_id = s.id
+         where p.oid = 'public.complete_session_chart(uuid)'::regprocedure and s.id = $1
+      `, [sessionId])).rows;
+      const before = await snapshot();
+      expect(before).toMatchObject([{
+        body: body(up), prosecdef: true, member: true, anonymous: false, service_access: false,
+        chart: { chart_completed_by: s.practitionerId },
+        event: { kind: "completed", actor_practitioner_id: s.practitionerId },
+      }]);
+      expect(body(original)).not.toBe(body(up));
+      await q(insideTransaction(down));
+      expect(await snapshot()).toEqual([{ ...before[0], body: body(original) }]);
+      await q(insideTransaction(up));
+      expect(await snapshot()).toEqual(before);
+      throw discard;
+    })).rejects.toBe(discard);
   });
 
   it("requires a live entry on this laser session, without requiring an electrolysis block", async () => {
