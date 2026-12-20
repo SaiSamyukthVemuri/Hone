@@ -1,4 +1,5 @@
 import "server-only";
+import { withinSmsSendingHours } from "@/lib/sms/reminder-quiet-hours";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistInvitationSms } from "@/lib/sms/templates";
@@ -12,13 +13,15 @@ import {
   smsStatusCallbackUrl,
   type SmsSkipReason,
 } from "@/lib/sms/delivery-ledger";
-import { prospectMayReceiveSms } from "@/lib/waitlist/prospect-sms-consent";
+import { waitlistSmsEligibilitySkip } from "@/lib/waitlist/prospect-sms-consent";
 import {
   lookupPhoneWideSuppression,
   type PhoneSuppressionAnswer,
 } from "@/lib/sms/phone-suppression-lookup";
 import { invitationExpiryLabel } from "./policy";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { waitlistTextChoiceReader, type WaitlistTextChoice } from "@/lib/sms/waitlist-reconsent-store";
+import { rememberTextChoice, textChoiceSkip } from "./text-choice";
 
 
 export type WaitlistInvitationSmsOutcome =
@@ -34,15 +37,11 @@ function eligibilitySkip(target: {
   mobileVerifiedAt: string | null;
   smsConsentAt: string | null;
 }): SmsSkipReason | null {
-  const record = {
+  return waitlistSmsEligibilitySkip({
     sms_opted_out_at: target.smsOptedOutAt,
     mobile_verified_at: target.mobileVerifiedAt,
     sms_consent_at: target.smsConsentAt,
-  };
-  if (record.sms_consent_at && record.sms_opted_out_at) return null;
-  if (prospectMayReceiveSms(record)) return null;
-  if (record.sms_opted_out_at) return "opted_out";
-  return "no_consent";
+  });
 }
 
 function log(fields: Record<string, unknown>): void {
@@ -58,6 +57,8 @@ export async function sendWaitlistInvitationSms(args: {
   invitationUrl: string;
   sleep?: (ms: number) => Promise<void>;
   phoneSuppression?: (phone: string) => Promise<PhoneSuppressionAnswer>;
+  textChoice?: () => Promise<WaitlistTextChoice>;
+  nowMs?: number;
 }): Promise<WaitlistInvitationSmsOutcome> {
 
   const claim = await claimWaitlistInvitationSms(args.admin, {
@@ -69,13 +70,22 @@ export async function sendWaitlistInvitationSms(args: {
     return { state: "not_claimed", reason: claim.result };
   }
 
+  const choice = rememberTextChoice(args.textChoice ?? waitlistTextChoiceReader(args.admin, { studioId: args.studio.id, invitationId: args.invitationId }));
   const skip =
     eligibilitySkip(claim.target) ??
-    (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null);
+    (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null) ??
+    (await textChoiceSkip(choice.read));
   if (skip) {
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: skip });
     log({ outcome: "skipped", reason: skip });
     return { state: "skipped", reason: skip };
+  }
+
+  // Constraint: in quiet hours the invitation goes by email only; nothing is held or sent later (owner, 13 Dec).
+  if (!withinSmsSendingHours(args.studio.timezone, args.nowMs ?? Date.now())) {
+    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: "quiet_hours" });
+    log({ outcome: "skipped", reason: "quiet_hours" });
+    return { state: "skipped", reason: "quiet_hours" };
   }
 
   const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
@@ -84,6 +94,12 @@ export async function sendWaitlistInvitationSms(args: {
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: noSender });
     log({ outcome: "skipped", reason: noSender });
     return { state: "skipped", reason: noSender };
+  }
+  const agreementSkip = choice.senderSkip(sender.senderE164);
+  if (agreementSkip) {
+    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: agreementSkip });
+    log({ outcome: "skipped", reason: agreementSkip });
+    return { state: "skipped", reason: agreementSkip };
   }
 
   const phone = claim.target.phone as string;

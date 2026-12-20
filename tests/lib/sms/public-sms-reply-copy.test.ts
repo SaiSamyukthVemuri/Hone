@@ -5,6 +5,7 @@ import {
   appointmentSmsHelpReply,
   FREE_TEXT_STOP_EMAIL_REPLY,
   FREE_TEXT_STOP_REPLY,
+  freeTextStopReply,
   PUBLIC_SMS_CLAUSE_BREAKS,
   PUBLIC_SMS_HELP_LINE,
   PUBLIC_SMS_OPT_OUT_LINES,
@@ -95,7 +96,7 @@ describe("where a plain request's first clause ends: the printed list is the spl
 describe("the printed replies are the replies the route sends", () => {
   it("the public lines quote the reply constants", () => {
     const optOut = PUBLIC_SMS_OPT_OUT_REPLY_LINES.join(" ");
-    expect(optOut).toContain(`"${FREE_TEXT_STOP_REPLY}"`);
+    expect(optOut).toContain(`"${freeTextStopReply("[studio number]")}"`);
     expect(optOut).toContain(`If a later START could not lift that opt-out, the reply to the plain request is instead: "${FREE_TEXT_STOP_EMAIL_REPLY}"`);
     expect(optOut).toContain("no reply of its own is sent from the studio's number");
     const start = PUBLIC_SMS_START_LINES.join(" ");
@@ -112,7 +113,7 @@ describe("the printed replies are the replies the route sends", () => {
     const route = read("app/api/twilio/inbound-sms/route.ts");
     for (const name of [
       "appointmentSmsHelpReply",
-      "FREE_TEXT_STOP_REPLY",
+      "freeTextStopReply",
       "FREE_TEXT_STOP_EMAIL_REPLY",
       "START_RESUMED_REPLY",
       "START_STILL_BLOCKED_REPLY",
@@ -159,10 +160,18 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     expect(PUBLIC_SMS_STOP_SCOPE).not.toContain("every studio that uses Hone");
     expect(PUBLIC_SMS_STOP_SCOPE).not.toContain("shared number");
     const start = PUBLIC_SMS_START_LINES.join(" ");
-    expect(start).toContain("to the same studio number");
-    expect(start).toContain("It turns back on only texts from that number that you had already agreed to, appointment and waitlist texts alike");
+    expect(start).toContain("to the same studio number to ask for texts from it to resume.");
+    expect(start).toContain("It turns back on only texts from that number that you had already agreed to, appointment and waitlist texts alike, except that studio's waitlist texts if you chose email only for its waitlist.");
     expect(start).not.toContain("does not turn waitlist texts back on");
     expect(start).not.toContain("shared number");
+    expect(flat("app/sms-consent/page.tsx")).toContain(
+      "Reply START to a studio's number to ask for the texts you agreed to from it, appointment and waitlist, to resume.",
+    );
+    expect(start).toContain(`Appointment texts: "${START_RESUMED_REPLY}"`);
+    expect(start).toContain('The studio\'s waitlist texts: "Texts from [studio] are back on for its waitlist."');
+    expect(start).toContain('Both: "Texts from [studio] are back on, for appointments and its waitlist."');
+    expect(start).toContain(`it replies: "${START_STILL_BLOCKED_REPLY}"`);
+    expect(start).toContain("if we cannot check, no reply is sent.");
     const t = flat("app/privacy/page.tsx");
     expect(t).toContain("Reply STOP at any time to opt out. {PUBLIC_SMS_STOP_SCOPE} Email may still be used for appointment messages. See section 9 for what we keep so that we can honour it.");
   });
@@ -180,6 +189,24 @@ describe("per-studio senders: the wording describes the scope the code enforces 
       expect(t, f).not.toMatch(/Hone sends (you )?text messages on behalf|from a Hone phone number|a single Hone platform number|texts on that studio's behalf/);
     }
   });
+  it("/privacy says what a waitlist choice keeps, for how long, and when a code is sent (0428; only START lifts a STOP, and Verify never codes a phone that ever sent STOP: Option A)", () => {
+    const t = flat("app/privacy/page.tsx");
+    for (const s of [
+      "Choosing texts or email for a waitlist. A studio's waitlist emails may include a link to choose how that studio reaches you about its waitlist: by text, or by email only.",
+      "To choose texts, you enter a code we text to the number on your waitlist entry.",
+      "We send a code only when you ask for one on that page, and never to a phone that has ever replied STOP, even after a START: texting START to the studio's number turns its texts back on by itself, a code never does, and email only is always available.",
+      "If you choose email only, that studio sends its waitlist messages, including any offer of an appointment, by email and not by text.",
+      "a keyed fingerprint of your number (never the number itself), the exact wording shown, the time, and the studio.",
+      "These records are deleted with your waitlist entry.",
+      "They never change an opt-out or appointment texts.",
+    ]) {
+      expect(t).toContain(s);
+    }
+    expect(t).not.toContain("contact the studio to ask for texts");
+    expect(t).not.toContain("you first text START to the studio's number, then enter a code");
+    expect(t).not.toContain("Turning waitlist texts back on");
+    expect(t).not.toMatch(/\d+-digit code/);
+  });
   it("4a, wording A and 4b are on /privacy, rewritten for studio numbers (PROPOSED for Privacy re-review)", () => {
     const t = flat("app/privacy/page.tsx");
     for (const s of [
@@ -193,6 +220,8 @@ describe("per-studio senders: the wording describes the scope the code enforces 
       "If you tick the text-message box when you book online, or on a consent page the studio sent you by email,",
       "Appointment texts go to clients who agreed on that studio's booking form, or on a consent page the studio sent them by email;",
       "reply HELP and the studio's number answers with the studio's name and where to get help, or email Hone support at support@hone.care.",
+      "for its waitlist; see Choosing texts or email for a waitlist below.",
+      "To choose texts, you enter a code we text to the number on your waitlist entry.",
       "A log entry for each STOP we act on is kept in the studio's activity log, showing the time.",
     ]) {
       expect(t).toContain(s);

@@ -191,3 +191,19 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     expect(await sendBookingConfirmationSmsToClient(input(client, stamp))).toEqual({ ok: false, skipped: true, reason: "stopped" });
   });
 });
+
+describe("the booking confirmation is immediate when consent permits: quiet hours do not hold it (owner, 13 Dec)", () => {
+  for (const at of ["2026-10-09T03:00:00.000Z", "2026-10-08T10:30:00.000Z"]) {
+    it(`sends at ${at} (night in Toronto and Vancouver)`, async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(at));
+      try {
+        const { client } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
+        expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: true, messageSid: SID });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  }
+});

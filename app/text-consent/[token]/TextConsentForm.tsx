@@ -8,16 +8,12 @@ import { confirmTextConsentFormAction } from "./actions";
 // Constraint: A native POST from this no-referrer page has a null origin and is rejected.
 const subscribeToNothing = () => () => {};
 
-export function TextConsentForm({ token, studioName }: { token: string; studioName: string }) {
+export function TextConsentForm({ token, studioName, startNumber }: { token: string; studioName: string; startNumber: string | null }) {
   const hydrated = useSyncExternalStore(subscribeToNothing, () => true, () => false);
   const [checked, setChecked] = useState(false);
   const [result, formAction, pending] = useActionState(confirmTextConsentFormAction, null);
   if (result?.ok) {
-    return (
-      <p data-testid="text-consent-done" className="text-[16px]">
-        Thank you. {studioName} has your agreement. Texts start unless you have replied STOP to one of its texts; if you have, reply START to that studio&rsquo;s number. Reply STOP to any text to stop.
-      </p>
-    );
+    return <TextConsentDone studioName={studioName} startNumber={startNumber} />;
   }
   return (
     <form className="flex flex-col gap-4" action={formAction}>
@@ -38,5 +34,14 @@ export function TextConsentForm({ token, studioName }: { token: string; studioNa
         {pending ? "Saving…" : "Save my choice"}
       </button>
     </form>
+  );
+}
+
+export function TextConsentDone({ studioName, startNumber }: { studioName: string; startNumber: string | null }) {
+  return (
+    <p data-testid="text-consent-done" className="text-[16px]">
+      Thank you. {studioName} has your agreement. Texts start unless you have replied STOP to one of its texts; if you have, reply START to{" "}
+      {startNumber ?? <>that studio&rsquo;s number</>}. Reply STOP to any text to stop.
+    </p>
   );
 }
