@@ -6,6 +6,43 @@ import { adminTx, closePool } from "./helpers/harness";
 const sql = readFileSync("scripts/ops/booking-card-cutover.sql", "utf8");
 afterAll(closePool);
 
+function insideTransaction(file: string) {
+  const script = readFileSync(file, "utf8");
+  expect(script.match(/^(?:begin|commit);$/gmi)).toEqual(["begin;", "commit;"]);
+  return script.replace(/^begin;$/m, "").replace(/^commit;$/m, "");
+}
+
+const down = () => insideTransaction("supabase/rollbacks/0571_all_booking_cards.down.sql");
+
+it("reverses and restores the local card migrations without enrolling a studio or broadening access", async () => {
+  const rollback = new Error("discard local card rehearsal");
+  await expect(adminTx(async q => {
+    const snapshot = async () => (await q(`
+      select md5(p.prosrc) as policy,
+        (select count(*)::int from public.studios where booking_all_card_mode is not null) as enrolled,
+        (select count(*)::int from pg_trigger where tgrelid='public.appointments'::regclass
+          and tgname='appointments_require_new_booking_card' and tgenabled='O') as guards,
+        has_function_privilege('authenticated','public.all_booking_card_ready(uuid,uuid)','execute') as exposed,
+        has_function_privilege('service_role','public.all_booking_card_ready(uuid,uuid)','execute') as server,
+        (select relrowsecurity from pg_class where oid='booking_card_internal.desk_proofs'::regclass) as protected
+      from pg_proc p where p.oid='public.booking_card_requirement_met(uuid,uuid,uuid)'::regprocedure
+    `)).rows;
+    const before = await snapshot();
+    expect(before).toEqual([{ policy: "333c319b57357510c5bda2869ce195ed", enrolled: 0, guards: 1, exposed: false, server: true, protected: true }]);
+    await q(insideTransaction("supabase/rollbacks/0572_disabled_hold_card_policy.down.sql"));
+    await q(down());
+    expect((await q(`
+      select md5(prosrc) as policy, to_regnamespace('booking_card_internal') as proofs,
+        to_regprocedure('public.all_booking_card_ready(uuid,uuid)') as reader
+      from pg_proc where oid='public.booking_card_requirement_met(uuid,uuid,uuid)'::regprocedure
+    `)).rows).toEqual([{ policy: "9f8b944580cf585e524bdf5735d58f11", proofs: null, reader: null }]);
+    await q(insideTransaction("supabase/migrations/0571_all_booking_cards.sql"));
+    await q(insideTransaction("supabase/migrations/0572_disabled_hold_card_policy.sql"));
+    expect(await snapshot()).toEqual(before);
+    throw rollback;
+  })).rejects.toBe(rollback);
+});
+
 it("enrolls ready studios only, then automatically enrolls existing and new studios on readiness", async () => {
   const rollback = new Error("discard synthetic cutover and fixtures");
   await expect(adminTx(async q => {
@@ -67,6 +104,10 @@ it("enrolls ready studios only, then automatically enrolls existing and new stud
     await terms(fresh);
     expect(await mode(fresh)).toEqual(enforced);
     expect(await mode(otherMode)).toEqual(before);
+    await q("savepoint reversal");
+    await expect(q(down())).rejects.toThrow("0571 rollback refused");
+    await q("rollback to savepoint reversal");
+    expect(await mode(ready)).toEqual(enforced);
     await q("savepoint downgrade");
     await expect(q("update public.studios set booking_card_policy='disabled' where id=$1", [ready]))
       .rejects.toMatchObject({ code: "23514" });
