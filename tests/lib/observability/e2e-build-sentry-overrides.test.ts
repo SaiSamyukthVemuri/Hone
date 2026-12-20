@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 import {
   isSentryEgressGuardArmed,
   localE2eBuildSentryOverrides,
@@ -79,7 +79,7 @@ describe("the override exists only where the lane's egress guard armed", () => {
 });
 describe("the build plugin's real code: the explicit token outranks every credential source", () => {
   function probe(override: Record<string, unknown>): Record<string, unknown> {
-    const cwd = mkdtempSync(path.join(os.tmpdir(), "sentry-build-plugin-"));
+    const cwd = makeTmpDir("sentry-build-plugin-");
     try {
       writeFileSync(
         path.join(cwd, ".env.sentry-build-plugin"),

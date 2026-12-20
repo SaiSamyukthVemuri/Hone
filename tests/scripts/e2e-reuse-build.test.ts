@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 import {
   appInputKey,
   buildEnvFingerprint,
@@ -84,7 +84,7 @@ describe("e2e-reuse-build: the key and the decision", () => {
 
 describe("e2e-reuse-build: end to end in a scratch worktree", () => {
   function sandbox() {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-e2e-reuse-"));
+    const dir = makeTmpDir("hone-e2e-reuse-");
     scratch.push(dir);
     const repo = path.join(dir, "repo");
     for (const d of ["app", "tests", "node_modules/next", "e2e/helpers"]) mkdirSync(path.join(repo, d), { recursive: true });
