@@ -6,7 +6,7 @@ import { buildProfitAndLoss, changeBp, spendingCents, type PnlColumn, type Profi
 import { practitionerKey } from "./profitability";
 import type { RevenueBook } from "./revenue";
 
-export type TrendPoint = { readonly month: string; readonly revenueCents: number | null; readonly expensesCents: number; readonly bottomLineCents: number | null; readonly lastYearRevenueCents: number | null };
+export type TrendPoint = { readonly taxSeparated: boolean; readonly month: string; readonly revenueCents: number | null; readonly expensesCents: number; readonly bottomLineCents: number | null; readonly lastYearRevenueCents: number | null };
 
 export type Overview =
   | { readonly ok: false; readonly reason: "revenue_unavailable" | "partial_month_unsupported"; readonly months: readonly string[] }
@@ -61,8 +61,8 @@ export function buildOverview(input: OverviewInput): Overview {
     const lyMonth = `${Number(m.slice(0, 4)) - 1}${m.slice(4)}`;
     const l = pnl({ start: monthStart(lyMonth), end: monthEnd(lyMonth) });
     return r.ok
-      ? { month: m, revenueCents: r.total.netRevenueCents, expensesCents: spendingCents(r.total), bottomLineCents: r.total.bottomLineCents, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null }
-      : { month: m, revenueCents: null, expensesCents: 0, bottomLineCents: null, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null };
+      ? { month: m, taxSeparated: r.total.taxCollectedCents !== null, revenueCents: r.total.netRevenueCents, expensesCents: spendingCents(r.total), bottomLineCents: r.total.bottomLineCents, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null }
+      : { month: m, taxSeparated: false, revenueCents: null, expensesCents: 0, bottomLineCents: null, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null };
   });
   const spending = [...c.operating, ...(c.processingFeesCents > 0 ? [{ key: "processing_fees", label: c.feeLabel ?? "Payment processing fees", cents: c.processingFeesCents }] : [])].filter((x) => x.cents > 0).sort((a, b) => b.cents - a.cents);
   const income = [

@@ -122,6 +122,10 @@ describe("income outside Hone never double counts Statements", () => {
     expect(incomplete.byPractitioner.map(p => p.cents)).toEqual([11300]);
     const mixed = buildProfitAndLoss({ currency: "CAD", period: { start: "2026-02-01", end: MARCH.end }, revenue: book([...visits, entry({ date: "2026-02-12", grossCollectedCents: 11300, netCollectedCents: 11300, taxCollectedCents: null })]), expenses: [], income: [retail] });
     if (!mixed.ok) throw new Error();
+    const trend = buildOverview({ currency: "CAD", period: { start: "2026-02-01", end: MARCH.end }, revenue: book([...visits, entry({ date: "2026-02-12", taxCollectedCents: null })]), expenses: [], trendMonths: ["2026-02", "2026-03"] });
+    if (!trend.ok) throw new Error();
+    expect(trend.trend.map(t => t.taxSeparated)).toEqual([false, true]);
+    expect(trend.trend[1]?.revenueCents).toBe(10000);
     expect(mixed.columns.map(c => c.taxCollectedCents)).toEqual([null, null]);
     expect(mixed.columns.reduce((sum,c) => sum + c.netRevenueCents, 0)).toEqual(mixed.total.netRevenueCents);
     const usd: ExternalIncome = { ...retail, id: "i2", currency: "USD", amountCents: 99999 };
@@ -258,6 +262,8 @@ describe("drill-down adds up to the figure it opens", () => {
     const data = { ...ctx, income: [retail, { ...retail, id: "second", categoryKey: "electrolysis" }], taxSeparated: true };
     const query = { kind: "income", ...MARCH, source: "external", categoryKey: "retail" } as const;
     expect(sum(drill(query, data))).toBe(10000);
+    expect(sum(drill({ ...query, taxSeparated: true }, { ...data, taxSeparated: false }))).toBe(10000);
+    expect(sum(drill({ ...query, taxSeparated: false }, data))).toBe(11300);
     expect(sum(drill({ ...query, gross: true }, data))).toBe(11300);
     expect(sum(drill({ ...query, source: "hone", gross: true }, data))).toBe(10000);
   });

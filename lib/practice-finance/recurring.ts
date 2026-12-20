@@ -70,8 +70,9 @@ export function planRecurring(t: RecurringExpense, todayLocal: string, maxCatchU
   };
 }
 
-export function hasUnpostedExpenses(templates: readonly RecurringExpense[], through: string): boolean {
-  return templates.some((t) => !t.paused && !!t.nextDate && t.nextDate <= through &&
+export function hasUnpostedExpenses(templates: readonly RecurringExpense[], through: string, postingCurrency?: string): boolean {
+  // Constraint: Foreign schedules must reach currency reconciliation. Exports omit this filter and stay blocked.
+  return templates.some((t) => (!postingCurrency || t.template.currency.toUpperCase() === postingCurrency.toUpperCase()) && !t.paused && !!t.nextDate && t.nextDate <= through &&
     (!t.endDate || t.nextDate <= t.endDate));
 }
 

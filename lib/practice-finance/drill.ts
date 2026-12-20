@@ -9,7 +9,7 @@ export type DrillRow = { readonly id: string; readonly date: string; readonly ti
 
 export type DrillQuery =
   | { kind: "spending"; start: string; end: string; categoryKey?: string }
-  | { kind: "income"; start: string; end: string; practitioner?: string; modality?: ModalityKey; source?: "hone" | "external"; categoryKey?: string; gross?: boolean; treatmentsOnly?: boolean };
+  | { kind: "income"; start: string; end: string; practitioner?: string; modality?: ModalityKey; source?: "hone" | "external"; categoryKey?: string; gross?: boolean; treatmentsOnly?: boolean; taxSeparated?: boolean };
 
 // Constraint: drill-down rows add up to the figure they open, using the same split and business-use rules.
 export function drill(q: DrillQuery, data: { expenses: readonly PracticeExpense[]; entries: readonly RevenueEntry[]; income: readonly ExternalIncome[]; categories: CategorySet; activity: ActivityBook; currency: string; taxSeparated: boolean }): DrillRow[] {
@@ -33,7 +33,7 @@ export function drill(q: DrillQuery, data: { expenses: readonly PracticeExpense[
       if (q.treatmentsOnly && e.feeOnly) return;
       if (q.practitioner && practitionerKey(e) !== q.practitioner) return;
       if (q.modality && entryModality(e, facts).key !== q.modality) return;
-      const cents = q.gross ? e.grossCollectedCents : e.netCollectedCents - (data.taxSeparated ? e.taxCollectedCents ?? 0 : 0);
+      const cents = q.gross ? e.grossCollectedCents : e.netCollectedCents - ((q.taxSeparated ?? data.taxSeparated) ? e.taxCollectedCents ?? 0 : 0);
       rows.push({ id: e.appointmentId ?? `visit-${i}`, date: e.date, title: e.feeOnly ? "Cancellation or no-show fee" : "Visit", detail: `${e.practitioner}${e.refundsCents ? " · refund applied" : ""}`, cents });
     });
   }
@@ -42,7 +42,7 @@ export function drill(q: DrillQuery, data: { expenses: readonly PracticeExpense[
       if (x.voidedAt !== null || x.currency.toUpperCase() !== cur || x.receivedOn < q.start || x.receivedOn > q.end) continue;
       const category = resolveCategory(x.categoryKey, data.categories);
       if (q.categoryKey && q.categoryKey !== category.key) continue;
-      rows.push({ id: x.id, date: x.receivedOn, title: x.description ?? "Income recorded outside Hone", detail: category.label, cents: x.amountCents - (data.taxSeparated && !q.gross ? x.taxCents : 0) });
+      rows.push({ id: x.id, date: x.receivedOn, title: x.description ?? "Income recorded outside Hone", detail: category.label, cents: x.amountCents - ((q.taxSeparated ?? data.taxSeparated) && !q.gross ? x.taxCents : 0) });
     }
   }
   return rows.sort((a, b) => b.date.localeCompare(a.date));

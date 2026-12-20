@@ -16,7 +16,7 @@ import { buildOverview } from "@/lib/practice-finance/overview";
 import { monthEnd, monthStart, periodFor, sameLastYear, type PeriodPreset } from "@/lib/practice-finance/period";
 import { buildProfitability, DEFAULT_ASSUMPTIONS, type Assumptions } from "@/lib/practice-finance/profitability";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
-import type { RecurringExpense } from "@/lib/practice-finance/recurring";
+import { hasUnpostedExpenses, type RecurringExpense } from "@/lib/practice-finance/recurring";
 import { revenueForPeriod } from "@/lib/practice-finance/revenue";
 
 import type { PracticeFinanceApi, UploadReceiptResult } from "./api";
@@ -138,7 +138,13 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
       {toast ? <div aria-live="polite"><Notice>{toast}</Notice></div> : null}
       {reportsPaused && tab !== "expenses" ? (
         <CurrencyReconcile api={api} check={currencyCheck} onExpense={(e) => upsertExpenses([e])} onIncome={(i) => setIncome((prev) => [...prev.filter((x) => x.id !== i.id), i])}
-          onRecurring={(id, amount) => { const v = parseMoneyText(amount, currency); if (v.ok) setRecurring((prev) => prev.map((r) => (r.id === id ? { ...r, template: { ...r.template, currency, totalCents: v.cents, taxCents: 0, taxRecoverable: false } } : r))); }}
+          onRecurring={(id, amount) => {
+            if (hasUnpostedExpenses(recurring.filter((r) => r.id === id), data.todayLocal)) {
+              // Constraint: Keep reports paused until the server posts and rechecks the corrected schedule.
+              window.location.reload();
+              return;
+            }
+            const v = parseMoneyText(amount, currency); if (v.ok) setRecurring((prev) => prev.map((r) => (r.id === id ? { ...r, template: { ...r.template, currency, totalCents: v.cents, taxCents: 0, taxRecoverable: false } } : r))); }}
           onGoBudgets={() => setTab("budgets")} />
       ) : null}
 

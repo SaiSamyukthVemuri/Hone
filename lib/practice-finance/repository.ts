@@ -327,7 +327,7 @@ export async function loadPracticeFinance(
   const fromLocal = `${allMonths[0]}-01`;
   const currency = jurisdiction.currency.toUpperCase();
   const recurring = await readRecurring(supabase, who.studio.id);
-  if (!recurring || hasUnpostedExpenses(recurring, todayLocal)) {
+  if (!recurring || hasUnpostedExpenses(recurring, todayLocal, currency)) {
     return { access: "granted", ok: false, recurringIncomplete: true };
   }
   const [expenses, revenue, team, categories, income, budgets, inbox, batches, studioRow] = await Promise.all([

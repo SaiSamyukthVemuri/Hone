@@ -160,6 +160,10 @@ it("withholds partial weekly totals across catch-up batches without repeated dat
   let t: RecurringExpense = { ...template, frequency: "w", nextDate: "2026-01-01", anchorDay: 1 };
   const today = "2026-12-20";
   const dates = new Set<string>();
+  const foreign = { ...t, template: { ...t.template, currency: "USD" } };
+  expect(hasUnpostedExpenses([foreign], today, "CAD")).toBe(false);
+  expect(hasUnpostedExpenses([foreign], today, "USD")).toBe(true);
+  expect(hasUnpostedExpenses([foreign], today)).toBe(true);
   for (const count of [24, 24, 3]) {
     expect(hasUnpostedExpenses([t], today)).toBe(true);
     const plan = planRecurring(t, today);

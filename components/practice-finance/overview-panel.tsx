@@ -95,7 +95,11 @@ export function OverviewPanel({
             ))}
           </span>
         }>
-          <TrendChart data={trendData} series={series} format={m} onPick={(month) => onDrill({ kind: "income", start: `${month}-01`, end: monthEnd(month) }, `Money in, ${monthLabel(month)}`, o.trend.find((t) => t.month === month)?.revenueCents ?? 0)} />
+          <TrendChart data={trendData} series={series} format={m} onPick={(month) => {
+            const point = o.trend.find((t) => t.month === month);
+            if (!point || point.revenueCents === null) return;
+            onDrill({ kind: "income", start: `${month}-01`, end: monthEnd(month), taxSeparated: point.taxSeparated }, `Money in, ${monthLabel(month)}`, point.revenueCents);
+          }} />
           {view === "yoy" ? <p className="flex items-center gap-2 text-xs text-fg-muted">This period against the same period last year: {o.revenueYoyBp === null ? "no figure to compare" : <Trend bp={o.revenueYoyBp} />}</p> : null}
         </Panel>
         <Panel title="Spending by category" aside={m(spend)}>
