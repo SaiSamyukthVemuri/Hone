@@ -57,6 +57,17 @@ describe("the launch gate lists Hone's shared number before the first studio is 
     expect(ORDER().split("\n").find((l) => l.includes("`0427`")) ?? "").toContain("§2a");
   });
 });
+
+describe("§2b states the shared-number STOP carry truthfully (HON-93, 0427/0458)", () => {
+  const flat = RUNBOOK.replace(/\s+/g, " ");
+  it("a STOP on the shared number carries to a studio's own number when it is approved; it does not claim the reverse is untouched", () => {
+    expect(flat).not.toContain("never touches the shared number, or the reverse");
+    expect(flat).toContain("A STOP to a studio's own number never touches the shared number.");
+    expect(flat).toContain("a STOP still standing on the shared number is copied onto a studio's own number when that number is approved");
+    expect(flat).toContain("a START to the new number lifts it for that number only");
+  });
+});
+
 describe("rolling back past #2015 after 0428: the precondition is the operator pause, which the owner cannot undo", () => {
   const RECEIPT = readFileSync(path.join(ROOT, "docs/production/pending-releases/2015.json"), "utf8");
   const row = () => ORDER().split("\n").find((l) => l.includes("**`0428`**")) ?? "";
