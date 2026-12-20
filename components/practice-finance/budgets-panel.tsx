@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { fieldControlClass, FieldLabel } from "@/components/ui/field";
-import { parseBudgetAmount, type BudgetPlan } from "@/lib/practice-finance/budgets";
+import { monthlyLimits, parseBudgetAmount, type BudgetPlan } from "@/lib/practice-finance/budgets";
 import { pickableCategories, type CategorySet } from "@/lib/practice-finance/categories";
 import { decimal } from "@/lib/practice-finance/format";
 
@@ -14,12 +14,14 @@ import { Panel } from "./charts";
 
 export function BudgetsPanel({ api, plan, categories, currency, onSaved }: { api: PracticeFinanceApi; plan: BudgetPlan; categories: CategorySet; currency: string; onSaved: (p: BudgetPlan) => void }) {
   const ops = pickableCategories(categories).filter((c) => c.kind === "operating");
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(plan.monthly.map((b) => [b.categoryKey, decimal(b.cents)])));
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries([...monthlyLimits(plan, categories)].map(([key, cents]) => [key, decimal(cents)])));
   const [target, setTarget] = useState(plan.revenueTargetMonthlyCents ? decimal(plan.revenueTargetMonthlyCents) : "");
   const [msg, setMsg] = useState<{ tone: "info" | "warning"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   async function save() {
-    const monthly: Array<{ categoryKey: string; cents: number }> = [];
+    const monthly = [...monthlyLimits(plan, categories)]
+      .filter(([key]) => !ops.some((c) => c.key === key))
+      .map(([categoryKey, cents]) => ({ categoryKey, cents }));
     for (const c of ops) {
       const v = parseBudgetAmount(values[c.key] ?? "");
       if (v === "invalid") { setMsg({ tone: "warning", text: `Check the budget for ${c.label}.` }); return; }

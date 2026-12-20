@@ -157,8 +157,8 @@ create function public.practice_import_batch_open() returns trigger
 language plpgsql security definer set search_path = pg_catalog, pg_temp
 as $$
 begin
-  if new.import_batch_id is not null and exists (
-    select 1 from public.practice_import_batches b where b.id = new.import_batch_id and b.studio_id = new.studio_id and b.reversed_at is not null) then
+  if new.import_batch_id is not null and not exists (
+    select 1 from public.practice_import_batches b where b.id = new.import_batch_id and b.studio_id = new.studio_id and b.reversed_at is null for share) then
     raise exception 'practice import: this import was undone' using errcode = '23514';
   end if;
   return new;
@@ -224,8 +224,8 @@ begin
     end if;
     return new;
   end if;
-  if new.import_batch_id is not null and exists (
-    select 1 from public.practice_import_batches b where b.id = new.import_batch_id and b.studio_id = new.studio_id and b.reversed_at is not null) then
+  if new.import_batch_id is not null and not exists (
+    select 1 from public.practice_import_batches b where b.id = new.import_batch_id and b.studio_id = new.studio_id and b.reversed_at is null for share) then
     raise exception 'practice import: this import was undone' using errcode = '23514';
   end if;
   select (s.created_at at time zone coalesce(s.timezone, 'UTC'))::date into v_from from public.studios s where s.id = new.studio_id;
@@ -339,9 +339,70 @@ do $$
 begin
   if to_regclass('storage.objects') is not null then
     execute $p$create policy practice_receipts_owner_delete on storage.objects for delete to authenticated
-      using (bucket_id = 'practice-receipts' and public.is_studio_owner(case when (storage.foldername(name))[1] ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then ((storage.foldername(name))[1])::uuid end))$p$;
+      using (bucket_id = 'practice-receipts'
+        and not exists (select 1 from public.practice_expense_receipts r where r.storage_path = storage.objects.name and r.discarded_at is null)
+        and public.is_studio_owner(case when (storage.foldername(name))[1] ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then ((storage.foldername(name))[1])::uuid end))$p$;
   end if;
 end;
 $$;
+
+-- A row lock conflicting with FOR SHARE serializes reversal against both kinds of import.
+create function books_internal.reverse_import() returns trigger
+language plpgsql security invoker set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if tg_op = 'INSERT' and new.reversed_at is null then return new; end if;
+  if tg_op <> 'UPDATE' or old.reversed_at is not null or new.reversed_at is null
+     or (to_jsonb(old) - 'reversed_at' - 'reversed_by') is distinct from (to_jsonb(new) - 'reversed_at' - 'reversed_by')
+     or not exists (select 1 from public.practitioners p where p.id = new.reversed_by and p.studio_id = new.studio_id and p.user_id = auth.uid() and p.active and p.role = 'owner') then
+    raise exception 'Invalid import reversal' using errcode = '23514';
+  end if;
+  update public.practice_expenses set voided_at = new.reversed_at, voided_by = new.reversed_by
+    where studio_id = new.studio_id and import_batch_id = new.id and voided_at is null;
+  update public.practice_external_income set voided_at = new.reversed_at, voided_by = new.reversed_by
+    where studio_id = new.studio_id and import_batch_id = new.id and voided_at is null;
+  insert into public.practice_finance_audit(studio_id,actor_id,entity,entity_id,action)
+    values(new.studio_id,new.reversed_by,'import_batch',new.id,'reverse');
+  return new;
+end;
+$$;
+create trigger practice_reverse_import before insert or update on public.practice_import_batches
+  for each row execute function books_internal.reverse_import();
+
+create function books_internal.check_expense_links() returns trigger
+language plpgsql security invoker set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if tg_op = 'UPDATE' and old.import_batch_id is distinct from new.import_batch_id then
+    raise exception 'Import identity is fixed' using errcode = '23514';
+  end if;
+  if new.receipt_id is not null and not exists (
+    select 1 from public.practice_expense_receipts r
+      where r.id = new.receipt_id and r.studio_id = new.studio_id and r.discarded_at is null for share
+  ) then
+    raise exception 'Receipt unavailable' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+create trigger practice_check_expense_links before insert or update of receipt_id, import_batch_id on public.practice_expenses
+  for each row execute function books_internal.check_expense_links();
+
+create function books_internal.check_receipt_discard() returns trigger
+language plpgsql security invoker set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if old.discarded_at is not null or new.discarded_at is null
+     or not exists (select 1 from public.practitioners p where p.id = new.discarded_by and p.studio_id = new.studio_id and p.user_id = auth.uid() and p.active and p.role = 'owner')
+     or exists (select 1 from public.practice_expenses e where e.studio_id = new.studio_id and e.receipt_id = new.id) then
+    raise exception 'Receipt in use or already discarded' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+create trigger practice_check_receipt_discard before update on public.practice_expense_receipts
+  for each row execute function books_internal.check_receipt_discard();
+revoke all on function books_internal.reverse_import(), books_internal.check_expense_links(),
+  books_internal.check_receipt_discard() from public, anon, authenticated;
 
 commit;

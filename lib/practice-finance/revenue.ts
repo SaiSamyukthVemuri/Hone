@@ -78,7 +78,7 @@ export function sumEntries(entries: readonly RevenueEntry[]): RevenueTotals {
     net += e.netCollectedCents;
     waived += e.waivedCents;
     unresolved += e.unresolvedCount;
-    if (!e.feeOnly) {
+    if (!e.feeOnly && (e.grossCollectedCents > 0 || e.waivedCents > 0)) {
       if (e.treatmentMinutes === null) minutesKnown = false; else minutes += e.treatmentMinutes;
     }
     if (e.taxCollectedCents === null) taxKnown = false; else tax += e.taxCollectedCents;

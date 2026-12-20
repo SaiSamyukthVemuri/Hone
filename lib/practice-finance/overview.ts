@@ -1,6 +1,6 @@
 import type { CategorySet } from "./categories";
 import type { PracticeExpense } from "./expense";
-import type { ExternalIncome } from "./income";
+import { incomeForPeriod, type ExternalIncome } from "./income";
 import { monthEnd, monthStart, previousPeriod, sameLastYear, type Period } from "./period";
 import { buildProfitAndLoss, changeBp, spendingCents, type PnlColumn, type ProfitAndLossResult } from "./profit-and-loss";
 import type { RevenueBook } from "./revenue";
@@ -59,7 +59,7 @@ export function buildOverview(input: OverviewInput): Overview {
   const income = [
     ...(treatmentNet !== 0 || c.externalIncomeCents === 0 ? [{ key: "hone_statements", label: `${c.treatmentLabel ?? "Electrolysis"} (Hone Statements)`, cents: treatmentNet }] : []),
     ...(feesNet !== 0 ? [{ key: "hone_fees", label: "Cancellation and no-show fees (Hone Statements)", cents: feesNet }] : []),
-    ...c.externalIncome.map((x) => ({ key: `external_${x.key}`, label: `${x.label} (recorded outside Hone)`, cents: x.cents })),
+    ...incomeForPeriod(input.income ?? [], input.period.start, input.period.end, input.currency, input.categories, taxKnown).byCategory.map((x) => ({ key: `external_${x.key}`, label: `${x.label} (recorded outside Hone)`, cents: x.cents })),
   ];
   return {
     ok: true,

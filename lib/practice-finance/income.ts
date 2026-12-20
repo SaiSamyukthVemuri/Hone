@@ -63,7 +63,7 @@ export function validateIncome(input: ExternalIncomeInput, currency: string, tod
 
 export type IncomeTotals = { readonly grossCents: number; readonly taxCents: number; readonly byCategory: ReadonlyArray<{ key: string; label: string; cents: number }> };
 
-export function incomeForPeriod(income: readonly ExternalIncome[], start: string, end: string, currency: string, categories: CategorySet = DEFAULT_CATEGORIES): IncomeTotals {
+export function incomeForPeriod(income: readonly ExternalIncome[], start: string, end: string, currency: string, categories: CategorySet = DEFAULT_CATEGORIES, separateTax = false): IncomeTotals {
   const by = new Map<string, number>();
   let gross = 0;
   let tax = 0;
@@ -72,7 +72,7 @@ export function incomeForPeriod(income: readonly ExternalIncome[], start: string
     gross += i.amountCents;
     tax += i.taxCents;
     const key = resolveCategory(i.categoryKey, categories).key;
-    by.set(key, (by.get(key) ?? 0) + i.amountCents);
+    by.set(key, (by.get(key) ?? 0) + i.amountCents - (separateTax ? i.taxCents : 0));
   }
   return { grossCents: gross, taxCents: tax, byCategory: [...by.entries()].map(([key, cents]) => ({ key, label: resolveCategory(key, categories).label, cents })) };
 }

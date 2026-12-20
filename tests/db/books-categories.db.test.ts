@@ -38,3 +38,29 @@ it("isolates category changes and audit history and refuses stale or reclassifie
     detail: { before: { label: "Retail", kind: "income" }, after: { label: "Products", kind: "income" } },
   });
 });
+
+it("undo voids both books atomically and discarded receipts cannot be attached", async () => {
+  const { studioId, userId, practitionerId } = await seedStudio("books-undo");
+  const batch = randomUUID();
+  const receipt = randomUUID();
+  const run = (sql: string, args: string[]) => asUser(userId, q => q(sql, args));
+  await run("insert into public.practice_import_batches(id, studio_id, source, expense_count, income_count, fingerprint, created_by) values ($1,$2,'test',1,1,repeat('a',64),$3)", [batch, studioId, practitionerId]);
+  const expense = (id: string | null, file: string | null) => asUser(userId, q =>
+    q("insert into public.practice_expenses(studio_id,created_by,client_request_id,incurred_on,category_key,total_cents,currency,payment_method,import_batch_id,receipt_id) values ($1,$2,gen_random_uuid(),current_date,'rent',100,'CAD','cash',$3,$4)", [studioId, practitionerId, id, file]));
+  await expense(batch, null);
+  await run("insert into public.practice_external_income(studio_id,created_by,client_request_id,received_on,category_key,amount_cents,currency,import_batch_id) values ($1,$2,gen_random_uuid(),current_date,'retail',100,'CAD',$3)", [studioId, practitionerId, batch]);
+  await run("update public.practice_import_batches set reversed_by=$1,reversed_at=now() where id=$2", [practitionerId, batch]);
+  const result = await run("select voided_by from public.practice_expenses where import_batch_id=$1 union all select voided_by from public.practice_external_income where import_batch_id=$1", [batch]);
+  expect(result.rows).toEqual([{ voided_by: practitionerId }, { voided_by: practitionerId }]);
+  await expect(expense(batch, null)).rejects.toMatchObject({ code: "23514" });
+  await expect(run("update public.practice_import_batches set reversed_by=null,reversed_at=null where id=$1", [batch])).rejects.toMatchObject({ code: "23514" });
+  const register = (id: string) => run("insert into public.practice_expense_receipts(id,studio_id,storage_path,media_type,byte_size,sha256,uploaded_by) values ($1,$2,$3,'image/png',50,repeat('b',64),$4)", [id, studioId, studioId + "/" + id + ".png", practitionerId]);
+  const discard = (id: string) => run("update public.practice_expense_receipts set discarded_at=now(),discarded_by=$1 where id=$2", [practitionerId, id]);
+  await register(receipt);
+  await discard(receipt);
+  await expect(expense(null, receipt)).rejects.toMatchObject({ code: "23514" });
+  const attached = randomUUID();
+  await register(attached);
+  await expense(null, attached);
+  await expect(discard(attached)).rejects.toMatchObject({ code: "23514" });
+});

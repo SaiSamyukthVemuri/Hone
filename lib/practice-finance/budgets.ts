@@ -30,6 +30,15 @@ export function budgetStatus(spent: number, limit: number): BudgetStatus {
   return limit > 0 && spent * 10_000 >= limit * NEAR_LIMIT_BP ? "near_limit" : "on_track";
 }
 
+export function monthlyLimits(plan: BudgetPlan, set: CategorySet, months = 1) {
+  const limits = new Map<string, number>();
+  for (const b of plan.monthly) {
+    const k = resolveCategory(b.categoryKey, set).key;
+    limits.set(k, (limits.get(k) ?? 0) + b.cents * months);
+  }
+  return limits;
+}
+
 // Constraint: monthly budgets compare with whole months only; merges roll into the target.
 export function budgetView(plan: BudgetPlan, column: PnlColumn, period: Period, set: CategorySet, currency?: string): BudgetView {
   if (plan.currency && currency && plan.currency.toUpperCase() !== currency.toUpperCase()) return { ok: false, reason: "currency" };
@@ -38,11 +47,7 @@ export function budgetView(plan: BudgetPlan, column: PnlColumn, period: Period, 
   const spentBy = new Map<string, number>();
   for (const l of column.operating) spentBy.set(l.key, (spentBy.get(l.key) ?? 0) + l.cents);
   spentBy.set("processing_fees", column.processingFeesCents);
-  const limits = new Map<string, number>();
-  for (const b of plan.monthly) {
-    const k = resolveCategory(b.categoryKey, set).key;
-    limits.set(k, (limits.get(k) ?? 0) + b.cents * months);
-  }
+  const limits = monthlyLimits(plan, set, months);
   const rows = [...limits.entries()].map(([k, limit]) => {
     const spent = spentBy.get(k) ?? 0;
     return { categoryKey: k, label: resolveCategory(k, set).label, limitCents: limit, spentCents: spent, status: budgetStatus(spent, limit), shareBp: limit > 0 ? Math.round((spent * 10_000) / limit) : 0 };

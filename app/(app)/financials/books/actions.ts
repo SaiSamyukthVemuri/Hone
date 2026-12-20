@@ -308,14 +308,9 @@ export async function reverseBatchAction(batchId: string): Promise<Done> {
   if (!who || !UUID.test(batchId)) return REFUSED;
   const supabase = await createClient();
   const now = new Date().toISOString();
-  const [e, i] = await Promise.all([
-    supabase.from("practice_expenses").update({ voided_at: now, voided_by: who.practitioner.id }).eq("studio_id", who.studio.id).eq("import_batch_id", batchId).is("voided_at", null),
-    supabase.from("practice_external_income").update({ voided_at: now, voided_by: who.practitioner.id }).eq("studio_id", who.studio.id).eq("import_batch_id", batchId).is("voided_at", null),
-  ]);
-  if (e.error || i.error) return { ok: false, message: "The import couldn't be fully undone. Try again; nothing is undone twice." };
-  const b = await supabase.from("practice_import_batches").update({ reversed_at: now, reversed_by: who.practitioner.id }).eq("studio_id", who.studio.id).eq("id", batchId).is("reversed_at", null);
-  if (b.error) return { ok: false, message: "The rows were removed, but the import couldn't be marked as undone. Try again." };
-  await audit(supabase, who, "import_batch", batchId, "reverse", {});
+  // Constraint: The batch update holds the same row used by inserts and voids both books atomically.
+  const b = await supabase.from("practice_import_batches").update({ reversed_at: now, reversed_by: who.practitioner.id }).eq("studio_id", who.studio.id).eq("id", batchId).is("reversed_at", null).select("id").single();
+  if (b.error) return { ok: false, message: "Couldn't undo this import. Refresh to check its current status." };
   revalidatePath("/financials/books");
   return { ok: true };
 }

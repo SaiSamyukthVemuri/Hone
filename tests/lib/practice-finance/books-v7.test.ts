@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { budgetStatus, budgetView } from "@/lib/practice-finance/budgets";
+import { budgetStatus, budgetView, monthlyLimits } from "@/lib/practice-finance/budgets";
 import { archiveCategory, categorySetProblem, createCategory, DEFAULT_EXPENSE_CATEGORIES, isCategoryKey, mergeCategory, moveCategory, pickableCategories, renameCategory, resolveCategory } from "@/lib/practice-finance/categories";
 import { drill } from "@/lib/practice-finance/drill";
 import { expenseParts, validateExpense, type ExpenseFormInput } from "@/lib/practice-finance/expense";
@@ -111,6 +111,11 @@ describe("income outside Hone never double counts Statements", () => {
   it("adds external income beside Statement revenue, with tax only when both are recorded", () => {
     const visits = [entry({ grossCollectedCents: 11300, netCollectedCents: 11300, treatmentMinutes: 60, taxCollectedCents: 1300 })];
     const retail: ExternalIncome = { id: "i1", receivedOn: "2026-03-15", categoryKey: "retail", amountCents: 5650, taxCents: 650, currency: "CAD", description: null, importBatchId: null, voidedAt: null };
+    const unpaid = entry({ grossCollectedCents: 0, netCollectedCents: 0, waivedCents: 0, treatmentMinutes: 45, taxCollectedCents: 0 });
+    const view = buildOverview({ currency: "CAD", period: MARCH, revenue: book([...visits, unpaid]), expenses: [], income: [retail], trendMonths: [] });
+    if (!view.ok) throw new Error();
+    expect(view.income.reduce((sum, item) => sum + item.cents, 0)).toEqual(15000);
+    expect(view.revenuePerTreatmentHourCents).toEqual(10000);
     const usd: ExternalIncome = { ...retail, id: "i2", currency: "USD", amountCents: 99999 };
     const rent = expense({ incurredOn: "2026-03-01", categoryKey: "rent", totalCents: 100000, taxCents: 0, taxRecoverable: false });
     const known = buildProfitAndLoss({ currency: "CAD", period: MARCH, revenue: book(visits), expenses: [rent], income: [retail, usd] });
@@ -134,6 +139,7 @@ describe("budgets and revenue target", () => {
     const q1 = { start: "2026-02-01", end: "2026-03-31" };
     const pnl = buildProfitAndLoss({ currency: "CAD", period: q1, revenue: book([entry({ grossCollectedCents: 50000, netCollectedCents: 50000 })]), categories: merged.set, expenses: [expense({ incurredOn: "2026-02-10", categoryKey: "travel", totalCents: 9000, taxCents: 0, taxRecoverable: false }), expense({ incurredOn: "2026-03-10", categoryKey: "admin", totalCents: 3000, taxCents: 0, taxRecoverable: false })] });
     if (!pnl.ok) throw new Error();
+    expect([...monthlyLimits({ monthly: [{ categoryKey: "travel", cents: 5000 }, { categoryKey: "admin", cents: 3000 }], revenueTargetMonthlyCents: null }, merged.set)]).toEqual([["admin", 8000]]);
     const v = budgetView({ monthly: [{ categoryKey: "travel", cents: 5000 }], revenueTargetMonthlyCents: 30000 }, pnl.total, q1, merged.set);
     expect(v).toEqual({ ok: true, months: 2, rows: [{ categoryKey: "admin", label: "Administration", limitCents: 10000, spentCents: 12000, status: "over", shareBp: 12000 }], target: { targetCents: 60000, actualCents: 50000, shareBp: 8333, met: false } });
     expect(budgetView({ monthly: [], revenueTargetMonthlyCents: null }, pnl.total, { start: "2026-03-05", end: "2026-03-31" }, merged.set)).toEqual({ ok: false, reason: "partial_month" });
