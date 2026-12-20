@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckoutTaxRows } from "@/components/checkout-tax-rows";
 import { Fragment, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { BALANCE_DUE_LABEL, moneyRows, refundStatusLabel, visitMoneySummary } from "@/lib/billing/visit-money";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
@@ -9,6 +10,7 @@ import {
   canStartCharge, cardReduce, CHECKING_PAYMENT_STATUS, historyLines, historyStatusText, methodLabel, parseDollarsToCents, showCheckingStatus,
   TEST_EXCLUDED_NOTE, unresolvedCardAttempt, chargeFingerprint, refundFingerprint, submissionFor, settleSubmission, idDisposition, awaitRefund, awaitFromAnswer, settleFromLedger, releaseRefund, bindAttempt, releaseCardAttempt, type Awaiting, type AttemptBindings, reconcileRefundSelection, refundSendable, refundChoice, defaultRefundPayer, needsReconciliation, REOPEN_CONFIRMED, type ReversalPayer, type Submissions, type CardPhase, type ExternalMethod, type VisitCurrency,
 } from "@/lib/billing/visit-payments-core";
+import { formatPriceReduction, priceReductionBreakdown, type BillTax } from "@/lib/billing/tax/refund-breakdown";
 import {
   confirmTransferAction, sendSplitCardReceiptAction, prepareSplitCardPaymentAction, refundCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
   voidTransferAction, cancelSplitCardAttemptAction, recheckCardRefundAction, resolveRefundReviewAction, markRefundReviewedAction, decideReversalAction, type SplitActionResult, type SplitState,
@@ -176,6 +178,10 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
 
       {balance && (
         <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-base" data-testid="split-balance">
+          {ledger.bill?.tax && (
+            <CheckoutTaxRows totalCents={balance.totalCents} taxCents={ledger.bill.tax.liveTaxCents}
+              label={ledger.bill.tax.label} currency={currency} />
+          )}
           <dt>Bill total</dt><dd className="text-right font-medium">{fmt(balance.totalCents)}</dd>
           {money.rows.map((r) => (<Fragment key={r.key}><dt data-testid={`money-${r.key}-label`}>{r.label}</dt><dd className="text-right font-medium" data-testid={`money-${r.key}`}>{fmt(r.cents)}</dd></Fragment>))}
           <dt className="font-semibold">{BALANCE_DUE_LABEL}</dt>
@@ -308,7 +314,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
       )}
 
       {refundable.length > 0 && !unknown && collectionEnabled && (
-        <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.owedCents : null}
+        <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.owedCents : null} billTax={ledger.bill?.tax ?? null}
           onSubmit={async (v) => {
             setBusy(true);
             const fp = refundFingerprint({ paymentId: v.paymentId, cents: parseDollarsToCents(v.amount), kind: v.kind, reason: v.reason });
@@ -407,9 +413,23 @@ export function refundEffectCopy(v: { kind: "price_reduction" | "payment_reversa
   return `${verb} ${where}.${tail}`;
 }
 
+export function taxedRefundLine(
+  kind: "price_reduction" | "payment_reversal", cents: number | null, tax: BillTax | null, fmt: (c: number) => string,
+): { text: string; blocked: boolean } | null {
+  if (!tax || !cents) return null;
+  const name = tax.label ?? "tax";
+  if (kind === "payment_reversal") {
+    return { text: `The price stays ${fmt(tax.liveTotalCents)}, including ${fmt(tax.liveTaxCents)} ${name}. No tax is reversed.`, blocked: false };
+  }
+  const b = priceReductionBreakdown(tax, cents);
+  if (!b) return { text: `A price reduction can be at most ${fmt(tax.liveTotalCents)}, the bill including ${name}.`, blocked: true };
+  return { text: formatPriceReduction(b, tax.label, fmt), blocked: false };
+}
+
 function RefundForm(props: {
   received: { key: string; label: string; cents: number; id: string; card: boolean; method: string }[]; fmt: (c: number) => string; busy: boolean; balanceDueCents: number | null;
   onSubmit: (v: { paymentId: string; amount: string; kind: "price_reduction" | "payment_reversal"; payer: ReversalPayer; reopenConfirmed: boolean; reason: string; card: boolean }) => Promise<boolean>;
+  billTax?: BillTax | null;
 }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState(props.received[0]?.id ?? "");
@@ -423,6 +443,7 @@ function RefundForm(props: {
   const [reason, setReason] = useState("");
   if (props.received.length === 0) return null;
   const cents = parseDollarsToCents(amount);
+  const taxLine = kind ? taxedRefundLine(kind, cents, props.billTax ?? null, props.fmt) : null;
   return (
     <div>
       <button type="button" className={secondary} aria-expanded={open} onClick={() => setOpen((o) => !o)}>Refund or reduce a payment</button>
@@ -463,7 +484,8 @@ function RefundForm(props: {
             </label>
           )}
           {cents && kind ? <p className="text-sm font-medium" role="status" data-testid="split-refund-effect">{refundEffectCopy({ kind, payer, amount: props.fmt(cents), card: selected?.card ?? false, method: selected?.label ?? "", balanceDue: props.balanceDueCents === null ? null : props.fmt(props.balanceDueCents), settled: props.balanceDueCents === 0 })}</p> : null}
-          <button type="button" className={primary} disabled={props.busy || !refundSendable(selected, cents, reason) || !refundChoice(kind, payer, reopenConfirmed ? REOPEN_CONFIRMED : null)}
+          {taxLine ? <p className="text-sm" role="status" data-testid="split-refund-tax-breakdown">{taxLine.text}</p> : null}
+          <button type="button" className={primary} disabled={props.busy || !refundSendable(selected, cents, reason) || !refundChoice(kind, payer, reopenConfirmed ? REOPEN_CONFIRMED : null) || taxLine?.blocked === true}
             onClick={() => { if (kind) void props.onSubmit({ paymentId, amount, kind, payer, reopenConfirmed, reason: reason.trim(), card: selected?.card ?? false }).then((done) => { if (done) { setAmount(""); setReason(""); setPayer(recordedPayer); setReopenConfirmed(false); } }); }}>
             {cents && kind ? `Record ${props.fmt(cents)} ${kind === "price_reduction" ? "price reduction" : "refund"}` : "Record refund"}
           </button>
