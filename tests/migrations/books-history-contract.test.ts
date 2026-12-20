@@ -44,3 +44,11 @@ it("extends both history checks only for the studio's Books tables and restores 
     prior = next;
   }
 });
+
+it("provides the restricted service role needed by the standalone budget trigger revoke", () => {
+  const fixture = readFileSync("tests/practice-finance-db/stub-schema.sql", "utf8");
+  expect(sql("0570_practice_books_v2")).toContain(
+    "revoke all on function books_internal.enforce_budget_currency() from public, anon, authenticated, service_role;",
+  );
+  expect(fixture).toContain("if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin; end if;");
+});
