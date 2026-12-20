@@ -1,5 +1,6 @@
 "use server";
 
+import { getNewClientAdmissionMode, newClientMayBook } from "@/lib/booking/new-client-admission";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
@@ -160,6 +161,8 @@ export async function startFirstVisitBookingAction(formData: FormData): Promise<
 
   const studio = await firstVisitStudio(request.slug);
   if (!studio) return { ok: false, error: UNAVAILABLE };
+  // Security: Invitation redemption is a separate, token-bound operation.
+  if (!newClientMayBook(await getNewClientAdmissionMode(studio))) return { ok: false, error: UNAVAILABLE };
   const service = await newClientService(studio.id, request.serviceId);
   if (!service) return { ok: false, error: "That service isn't available for a first visit." };
   if (request.practitionerId) {
