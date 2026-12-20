@@ -13,6 +13,7 @@ const STRIPE_FRAME_SOURCES = [
   "https://hooks.stripe.com",
   "https://m.stripe.network",
 ];
+const TWILIO_COMPLIANCE_FRAME_SOURCES = ["https://*.withpersona.com"];
 const STRIPE_CONNECT_SOURCES = [
   "https://api.stripe.com",
   "https://r.stripe.com",
@@ -26,8 +27,7 @@ const VERCEL_CONNECT_SOURCES = [
   "https://vitals.vercel-insights.com",
 ];
 
-const PERMISSIONS_POLICY_VALUE = [
-  "camera=()",
+const RESTRICTED_FEATURES = [
   "microphone=()",
   "geolocation=()",
   "payment=()",
@@ -39,6 +39,12 @@ const PERMISSIONS_POLICY_VALUE = [
   "magnetometer=()",
   "interest-cohort=()",
 ].join(", ");
+
+const PERMISSIONS_POLICY_VALUE = 'camera=("https://*.withpersona.com"), ' + RESTRICTED_FEATURES;
+
+export function senderVerificationHeaders(): SecurityHeader[] {
+  return [{ key: "Permissions-Policy", value: 'camera=(self "https://inquiry.withpersona.com"), ' + RESTRICTED_FEATURES }];
+}
 
 const HSTS_VALUE = "max-age=31536000; includeSubDomains";
 
@@ -82,7 +88,7 @@ export function buildContentSecurityPolicy(
     ...VERCEL_CONNECT_SOURCES,
   ];
 
-  const frameSrc = [...STRIPE_FRAME_SOURCES];
+  const frameSrc = [...STRIPE_FRAME_SOURCES, ...TWILIO_COMPLIANCE_FRAME_SOURCES];
 
   const workerSrc = ["'self'", "blob:"];
 
