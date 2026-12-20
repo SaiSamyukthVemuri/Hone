@@ -118,17 +118,29 @@ for (const size of WIDTHS) {
       expect(confirmed).toHaveLength(1);
       await signInFromEmail(page, await portalLink(studioY, b.clientId));
       const tokenNew = await getCancellationToken(studioY.studioId, confirmed[0].id);
+      if (!tokenNew) throw new Error("Missing rescheduled appointment link");
       await page.goto(`/manage/${tokenNew}`);
       await page.getByRole("link", { name: /back to client portal/i }).click();
       await expect(appointmentRow(page, confirmed[0].id)).toHaveCount(1);
       await expect(appointmentRow(page, a.appointmentId)).toHaveCount(0);
+      // Capture the real redirect. Replay only its second request below,
+      // with the same studio but a different client's cookie from another tab.
+      const destination = new URL(page.url());
+      expect(destination.pathname).toBe("/portal");
+      expect(destination.searchParams.has("arrival")).toBe(true);
+      expect([tokenNew, b.clientId, studioY.studioId].some(value => destination.href.includes(value))).toBe(false);
       await page.goto(`/portal?studio=${encodeURIComponent(studioY.slug)}&view=payments`);
       await expect(page.getByText(/visa ending in 4242/i)).toHaveCount(0);
 
       // Another client of the SAME studio signed in on this browser is refused as well.
       const twin = await seedE2eDashboardClient(studioY, { label: "Same studio" });
       await sql(`update public.clients set phone = $1 where id = $2`, [phone, twin.clientId]);
-      await signInFromEmail(page, await portalLink(studioY, twin.clientId));
+      const secondTab = await context.newPage();
+      await signInFromEmail(secondTab, await portalLink(studioY, twin.clientId));
+      await secondTab.close();
+      await page.goto(destination.href);
+      await expectSwitchScreen(page, confirmed[0].id);
+      await expect(page.getByText(twin.name)).toHaveCount(0);
       await page.goto(`/manage/${tokenNew}`);
       await page.getByRole("link", { name: /back to client portal/i }).click();
       await expect(page.getByRole("heading", { name: "You’re signed in as someone else" })).toBeVisible();

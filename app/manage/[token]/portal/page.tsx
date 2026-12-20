@@ -21,7 +21,7 @@ export default async function ManagePortalEntryPage({
   const entry = await portalEntryForManageToken(token);
 
   if (entry.kind === "render") {
-    redirect(`/portal?studio=${encodeURIComponent(entry.studio.slug)}`);
+    redirect(`/portal?studio=${encodeURIComponent(entry.studio.slug)}&arrival=${encodeURIComponent(entry.arrival)}`);
   }
   if (entry.kind === "switch") {
     return <PortalSwitchAccount studio={entry.studio} />;

@@ -40,7 +40,7 @@ vi.mock("@/app/portal/PortalCardOnFileCard", () => ({ PortalCardOnFileCard: () =
 vi.mock("@/app/portal/PortalPaymentMethodForm", () => ({ PortalPaymentMethodForm: () => null }));
 vi.mock("@/app/portal/PortalRebookCard", () => ({ PortalRebookCard: () => createElement("div", null, "Booking form") }));
 vi.mock("@/lib/portal/session", () => ({ requirePortalSessionForAction: async () => data.session === "active"
-  ? { ok: true, session: { studioId: "s", clientId: "c", expiresAt: "2026-12-07T00:00:00Z" } }
+  ? { ok: true, session: { id: "session", studioId: "s", clientId: "c", expiresAt: "2026-12-07T00:00:00Z" } }
   : { ok: false, code: data.session === "none" ? "session_expired" : "unavailable" } }));
 vi.mock("@/lib/portal/presentation-server", () => ({ getPublishedPortalPresentation: async () => data.presentation }));
 vi.mock("@/lib/portal/queries", () => ({
@@ -63,6 +63,7 @@ vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient:
 vi.mock("@/lib/stripe/studio-publishable-key", () => ({ resolveStudioPublishableKey: async () => ({ ok: false }) }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 import Page from "@/app/portal/page";
+import { appointmentReturn } from "@/lib/portal/appointment-return";
 async function show(view = "overview") {
   return renderToStaticMarkup(await Page({ searchParams: Promise.resolve({ view }) }));
 }
@@ -106,6 +107,29 @@ describe("production portal renderer", () => {
     data.identity = null;
     await expect(Page({ searchParams: Promise.resolve({ studio: "target" }) }))
       .rejects.toThrow("redirect /portal/login?studio=target");
+  });
+
+  it("rechecks the appointment owner after the redirect before loading another session's data", async () => {
+    const { getPortalIdentity } = await import("@/lib/portal/queries");
+    const current = { id: "session", studioId: "s", clientId: "c" };
+    const valid = appointmentReturn(current);
+    expect(appointmentReturn(current)).not.toBe(valid);
+    const open = (arrival: string | string[]) => Page({ searchParams: Promise.resolve({ studio: "target", arrival }) });
+    vi.mocked(getPortalIdentity).mockClear();
+    for (const arrival of [
+      appointmentReturn({ ...current, clientId: "other" }),
+      appointmentReturn({ ...current, studioId: "other" }),
+      appointmentReturn({ ...current, id: "other" }),
+      "", [valid, valid], valid + "x",
+    ]) {
+      const html = renderToStaticMarkup(await open(arrival));
+      expect(getPortalIdentity).not.toHaveBeenCalled();
+      expect(html).toContain("Sign out");
+      expect(html).not.toMatch(/Harbour Studio|Alex|test-visit|4242/);
+    }
+    expect(renderToStaticMarkup(await open(valid))).toContain("test-visit");
+    data.session = "none";
+    await expect(open(valid)).rejects.toThrow("not found");
   });
 
   it("renders the real appointment in studio time and starts a returning client with their visit", async () => {
