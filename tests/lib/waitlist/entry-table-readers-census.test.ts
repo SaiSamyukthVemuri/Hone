@@ -37,7 +37,7 @@ const found = (): Record<string, number> => {
   return r;
 };
 describe("readers of the waitlist entry table", () => {
-  it("are exactly the known ones, with their counts (16 reads in 13 files today)", () => {
+  it("are exactly the known ones, with their counts (16 reads in 13 files)", () => {
     expect(found()).toEqual(KNOWN);
     expect(Object.values(KNOWN).reduce((a, b) => a + b, 0)).toBe(16);
   });

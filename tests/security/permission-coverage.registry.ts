@@ -1,29 +1,3 @@
-// The explicit decision for every path that can write or release protected data, held beside the census that finds
-// them (permission-census.ts). permission-coverage.test.ts requires that:
-//   * every exported server action and every HTTP handler of a route file has an entry here, and no entry is stale;
-//   * each entry equals what the code of that entry actually does today (its gate), so a refactor that removes an
-//     owner guard, or adds a service-role client, fails here and is reviewed instead of passing unnoticed;
-//   * every database command the app calls by name is listed, so a new one needs a decision.
-//
-// HOW TO READ AN ENTRY (grammar in permission-census.ts):
-//   observed(keys)      also asks the permission engine, observe only
-//   owner(helper|self)  a non-owner is refused at the top of its body
-//   owner?(helper)      the helper only returns a refusal value; read the entry before relying on it
-//   receptionist(selected_studio) first awaits the active receptionist guard for the selected studio.
-//   staff               reaches the practitioner-and-studio helper. A receptionist is not a practitioner, so none of
-//                       these is reachable by one. NO role distinction is found at the top of the body.
-//   not_staff(class)    no staff session by design; the class is checked against the path
-//   +admin              also uses a service-role client (bypasses row security)
-//
-// LIMITS, stated so nobody reads more into them than is there. The census sees only what an entry does itself, or
-// through a helper it calls at the top level, to three calls deep. "staff" therefore means "no owner guard found
-// there", NOT "any practitioner may do this": a guard nested inside a try whose catch carries on, or one that depends
-// on a condition, is not seen. Read the entry. These owner-only cases were confirmed by hand and read as "staff":
-// updateStudioBookingPrefsAction and updateNewClientAdmissionModeAction (assertOwner inside a try), moveServiceAction.
-// Nothing here says the engine governs an entry: only `observed` entries ask it, and only to record the answer.
-//
-// TO ADD AN ENTRY: write what the code does, in the same words the test derives. A new action, route or database
-// command must be added here, with the gate it really has.
 
 export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "app/(app)/appointment-settlement-actions.ts": {
@@ -32,9 +6,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     finishVisitAndWaiveFeeAction: "owner(self)",
     supersedeAppointmentSettlementAction: "staff",
   },
-  // HON-123 / HON-122. Every action takes its studio and person from the signed-in session through ONE helper that returns null unless the practitioner is
-  // the OWNER (checkout money is owner-only, HON-44), and refuses before any read when it does. "owner?(owner)" is that helper. The three that also use the
-  // service role (prepare, run, receipt) re-derive the studio from the session and scope every row to it.
   "app/(app)/visit-payment-actions.ts": {
     getSplitStateAction: "owner?(owner)",
     startSplitBillAction: "owner?(owner)",
@@ -144,6 +115,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(app)/clients/[id]/portal-link-actions.ts": {
     sendPortalLinkAction: "staff+admin",
+  },
+  "app/(app)/clients/[id]/sms-consent-request-actions.ts": {
+    requestSmsConsentFormAction: "staff+admin",
   },
   "app/(app)/clients/[id]/portal-messages-actions.ts": {
     createPortalMessageAction: "staff+admin",
@@ -381,12 +355,22 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     designateSelfAsCalendarOwnerAction: "owner?(requireOwnerConnectionContext)",
   },
   "app/(app)/settings/services/actions.ts": {
-    // HON-124 item 20: the refusal is now RETURNED by assertOwner (not thrown by assertOwner). moveServiceAction was always owner-only: it used
-    // to catch assertOwner's throw and return ok:false, which the detector read as "staff"; recording it as the owner gate corrects the record, no behaviour change.
     createServiceAction: "owner?(assertOwner)",
     updateServiceAction: "owner?(assertOwner)",
     moveServiceAction: "owner?(assertOwner)",
     toggleServiceActiveAction: "owner?(assertOwner)",
+  },
+  "app/(app)/settings/integrations/text-messaging/actions.ts": {
+    searchSenderNumbersAction: "owner?(context)",
+    selectSenderNumberAction: "owner?(context)",
+    connectSenderNumberAction: "owner?(context)",
+    retrySavedSenderNumberAction: "owner?(context)",
+    sendTestNumberCodeAction: "owner?(context)+admin",
+    checkTestNumberCodeAction: "owner?(context)",
+    startTollFreeVerificationAction: "owner(self)+admin",
+    refreshTollFreeVerificationAction: "owner(self)+admin",
+    startCustomerProfileAction: "owner(self)+admin",
+    refreshCustomerProfileAction: "owner(self)+admin",
   },
   "app/(app)/settings/studio/actions.ts": {
     setStudioManagedAppointmentsAction: "owner(self)",
@@ -406,8 +390,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     revokeInvitationAction: "owner(assertOwner)",
     removePractitionerAction: "owner(assertOwner)+admin",
   },
-  // Deactivate or reactivate a front-desk receptionist. The inline owner check runs before any database call, then the service-role command is
-  // scoped to the server-derived studio and owner (see the allowlist entry).
   "app/(app)/settings/team/receptionist-actions.ts": {
     setReceptionistActiveAction: "owner(self)+admin",
   },
@@ -531,6 +513,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/cron/sweep-note-drafts/route.ts": {
     GET: "not_staff(cron)+admin",
   },
+  "app/api/cron/sms-campaign-binding-sync/route.ts": {
+    GET: "not_staff(cron)+admin",
+  },
+  "app/api/cron/sms-test-verification-purge/route.ts": {
+    GET: "not_staff(cron)+admin",
+  },
   "app/api/cron/stuck-fee-sweep/route.ts": {
     GET: "not_staff(cron)+admin",
   },
@@ -572,8 +560,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/stripe/webhook/route.ts": {
     POST: "not_staff(webhook)+admin",
   },
-  // HON-90: the US platform's endpoint; the same handler, signature-verified with the US platform's own secret.
-  // It holds no database client of its own: the shared handler it delegates to is registered above.
   "app/api/stripe/webhook-us/route.ts": {
     POST: "not_staff(webhook)",
   },
@@ -617,6 +603,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     timesDontWorkAction: "not_staff(token_link)",
     bookInvitationSlotAction: "not_staff(token_link)",
   },
+  "app/text-consent/[token]/actions.ts": {
+    confirmTextConsentFormAction: "not_staff(token_link)+admin",
+  },
+  "app/waitlist-texts/[token]/actions.ts": {
+    submitWaitlistTextsAction: "not_staff(token_link)+admin",
+  },
   "app/manage/[token]/actions.ts": {
     fetchAppointmentForManageAction: "not_staff(token_link)+admin",
   },
@@ -656,10 +648,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     rescheduleAppointmentViaTokenAction: "not_staff(token_link)+admin",
   },
 };
-
-// Database commands the app calls by name (`.rpc("name")`). The set is pinned so a new one needs a decision.
-// permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
-// privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
   "appointment_sale_tax_rate",
   "create_taxed_session_charge_attempt",
@@ -682,6 +670,7 @@ export const RPC_NAMES: readonly string[] = [
   "archive_treatment_image",
   "begin_appointment_sms_message",
   "begin_waitlist_invitation_proof",
+  "begin_waitlist_sms_reconsent",
   "calendar_event_link_transition",
   "claim_calendar_sync_op",
   "discard_client_note_draft",
@@ -732,8 +721,10 @@ export const RPC_NAMES: readonly string[] = [
   "ensure_visit_bill",
   "expire_new_client_waitlist_invitation",
   "export_waitlist_decline_answers",
+  "activate_verified_studio_sms_sender",
   "fail_studio_sms_provisioning",
   "finalize_studio_sms_provisioning",
+  "park_studio_sms_toll_free_for_verification",
   "find_recurring_break_conflict",
   "find_scoped_calendar_conflict",
   "finish_payment_refund",
@@ -779,7 +770,11 @@ export const RPC_NAMES: readonly string[] = [
   "record_platform_demo_request",
   "record_platform_early_access_signup",
   "record_setup_submission_with_identity",
+  "record_sms_consent",
   "record_sms_delivery_status",
+  "record_sms_keyword",
+  "record_sms_provider_stop",
+  "record_sms_stop_holds",
   "record_sms_result",
   "record_stripe_account_jurisdiction",
   "record_studio_export_audit_governed",
@@ -789,6 +784,8 @@ export const RPC_NAMES: readonly string[] = [
   "record_waitlist_invitation_followup",
   "record_waitlist_retention_failure",
   "record_waitlist_sms_consent_by_practitioner",
+  "record_waitlist_sms_email_only",
+  "record_waitlist_sms_reconsent",
   "receptionist_appointment_contact",
   "receptionist_book_opening",
   "receptionist_booking_options",
@@ -817,7 +814,20 @@ export const RPC_NAMES: readonly string[] = [
   "resolve_payment_refund_review",
   "mark_payment_refund_reviewed",
   "get_payment_refund_failure_reviews",
-  "resolve_active_studio_sms_sender",
+  "resolve_approved_studio_sms_sender",
+  "get_live_studio_sms_sender_registration_state",
+  "get_releasable_studio_sms_claim",
+  "release_unpurchased_studio_sms_claim",
+  "record_studio_sms_campaign_binding",
+  "record_studio_sms_customer_profile",
+  "record_studio_sms_sender_registration",
+  "record_studio_sms_sender_owner_consent",
+  "start_studio_sms_test_verification",
+  "pending_studio_sms_test_verification",
+  "approve_studio_sms_test_verification",
+  "consume_studio_sms_test_verification",
+  "purge_expired_studio_sms_test_verifications",
+  "studio_sms_campaign_sweep_batch",
   "resolve_new_client_waitlist_invitation",
   "resolve_waitlist_invitation_followup",
   "resolve_waitlist_invitation_recipient_identity",
@@ -853,7 +863,13 @@ export const RPC_NAMES: readonly string[] = [
   "settle_sms_message",
   "settle_waitlist_batch_item",
   "setup_readings_for_block",
+  "studio_sms_pause_state",
+  "studio_sms_shared_fallback_refused",
+  "sms_legacy_stop_sender",
   "show_studio_service",
+  "sms_send_permission_facts",
+  "sms_help_studio_for_number",
+  "sms_stop_event_state",
   "soft_delete_session",
   "soft_delete_session_area",
   "soft_delete_session_block",
@@ -874,23 +890,14 @@ export const RPC_NAMES: readonly string[] = [
   "waitlist_invitation_booking_state",
   "waitlist_prospect_suppression_candidates",
   "waitlist_retention_health",
+  "waitlist_sms_reconsent_entry",
+  "waitlist_sms_reconsent_state",
+  "waitlist_sms_texts_agreement_sender",
+  "waitlist_start_reply_entries",
   "waive_appointment_fee",
   "whole_session_copy_source_descriptor",
   "write_intake_revision",
 ];
-
-// The real EXECUTE privileges of every database command above, read from a migrated database by
-// tests/db/permission-rpc-privileges.db.test.ts and pinned here. One letter per role, in the order anon, authenticated,
-// service_role ("a", "u", "s", or "-" when the role cannot run it), then "D" for security definer or "I" for invoker.
-// "ABSENT" means no function of that name exists in the public schema of a database built from the repository
-// migrations. The two appointment-email commands are absent on production and in the repository (an unapplied
-// operation authority); the app falls back to the legacy path when the call finds no such function. The client-group
-// commands and set_studio_managed_appointments are ABSENT because their migrations are not in the repository chain
-// yet. When one lands it will no longer be ABSENT and this test fails until its real grants are recorded, which is
-// intended. A second group after
-// a comma is a second overload. A command the signed-in app user can run ("u") is reachable by a
-// receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
-// action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   appointment_sale_tax_rate: "--sD",
   create_taxed_session_charge_attempt: "--sD",
@@ -967,6 +974,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   export_waitlist_decline_answers: "--sD",
   fail_studio_sms_provisioning: "--sD",
   finalize_studio_sms_provisioning: "--sD",
+  activate_verified_studio_sms_sender: "--sD",
+  park_studio_sms_toll_free_for_verification: "--sD",
   find_recurring_break_conflict: "--sD",
   find_scoped_calendar_conflict: "--sD",
   finish_payment_refund: "--sD",
@@ -1007,7 +1016,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_block_machine_identity: "-u-D",
   record_calendar_sync_result: "--sD",
   record_client_archive_audit_governed: "--sD",
-  // These desk commands admit only an authenticated, active receptionist of the requested studio.
   receptionist_appointment_contact: "-u-D",
   receptionist_book_opening: "-u-D",
   receptionist_booking_options: "-u-D",
@@ -1018,11 +1026,15 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_email_attempt: "--sD",
   record_email_result: "--sD",
   record_new_client_waitlist_conversion: "--sD",
-  // 0213: service_role only, security definer. The two public lead forms call these through the service-role client; no signed-in or anonymous role can run them.
   record_platform_demo_request: "--sD",
   record_platform_early_access_signup: "--sD",
   record_setup_submission_with_identity: "-u-D",
+  record_sms_consent: "--sD,--sI",
+  sms_help_studio_for_number: "--sD",
   record_sms_delivery_status: "--sD",
+  record_sms_keyword: "--sD",
+  record_sms_provider_stop: "--sD",
+  record_sms_stop_holds: "--sD",
   record_sms_result: "--sD",
   record_stripe_account_jurisdiction: "--sD",
   record_studio_export_audit_governed: "--sD",
@@ -1033,6 +1045,13 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_waitlist_invitation_followup: "--sD",
   record_waitlist_retention_failure: "--sD",
   record_waitlist_sms_consent_by_practitioner: "--sD",
+  begin_waitlist_sms_reconsent: "--sD",
+  record_waitlist_sms_reconsent: "--sD",
+  record_waitlist_sms_email_only: "--sD",
+  waitlist_sms_reconsent_entry: "--sD",
+  waitlist_sms_reconsent_state: "--sD",
+  waitlist_sms_texts_agreement_sender: "--sD",
+  waitlist_start_reply_entries: "--sD",
   record_welcome_email_result: "--sD",
   redeem_and_book_waitlist_invitation: "--sD",
   redeem_new_client_waitlist_invitation_verified: "--sD",
@@ -1053,7 +1072,20 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   resolve_payment_refund_review: "-u-D",
   mark_payment_refund_reviewed: "-u-D",
   get_payment_refund_failure_reviews: "-u-D",
-  resolve_active_studio_sms_sender: "--sD",
+  resolve_approved_studio_sms_sender: "--sD",
+  get_live_studio_sms_sender_registration_state: "--sD",
+  get_releasable_studio_sms_claim: "--sD",
+  release_unpurchased_studio_sms_claim: "--sD",
+  record_studio_sms_campaign_binding: "--sD",
+  record_studio_sms_customer_profile: "--sD",
+  record_studio_sms_sender_registration: "--sD",
+  record_studio_sms_sender_owner_consent: "--sD",
+  start_studio_sms_test_verification: "--sD",
+  pending_studio_sms_test_verification: "--sD",
+  approve_studio_sms_test_verification: "--sD",
+  consume_studio_sms_test_verification: "--sD",
+  purge_expired_studio_sms_test_verifications: "--sD",
+  studio_sms_campaign_sweep_batch: "--sD",
   resolve_new_client_waitlist_invitation: "--sD",
   resolve_waitlist_invitation_followup: "--sD",
   resolve_waitlist_invitation_recipient_identity: "--sD",
@@ -1065,10 +1097,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   save_client_card_on_file_ordered: "--sD",
   save_weekly_availability: "--sD",
   set_appointment_notes: "--sD",
-  // Retired by 0375: EXECUTE is revoked from every API role (public, anon, authenticated, service_role), so nobody can call it through the
-  // Data API any more ("---D": security definer, no role may run it). It stays in this census because the app still NAMES it in
-  // setClientPortraitAction, which is gated off (clientPortraitEnabled) and refuses before any RPC; if that action is ever enabled it would
-  // fail at the privilege layer, not reach the function. Removing the name from the app is a separate, product-owned change.
   set_client_portrait: "---D",
   set_new_client_admission_mode: "-u-D",
   set_next_session_note: "-u-D",
@@ -1088,6 +1116,11 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   set_waitlist_entry_availability: "--sD",
   settle_postcare_send: "--sD",
   settle_sms_message: "--sD",
+  sms_send_permission_facts: "--sD",
+  sms_stop_event_state: "--sD",
+  studio_sms_pause_state: "--sD",
+  studio_sms_shared_fallback_refused: "--sD",
+  sms_legacy_stop_sender: "--sD",
   settle_waitlist_batch_item: "--sD",
   setup_readings_for_block: "-u-I",
   show_studio_service: "-usD",
@@ -1115,9 +1148,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   whole_session_copy_source_descriptor: "-usD",
   write_intake_revision: "--sD",
 };
-
-// Call sites whose command name is not a literal, so the census cannot name the command. Each file is listed and must
-// be read by a person; a new one fails the test.
 export const DYNAMIC_RPC_FILES: readonly string[] = [
   "app/(app)/settings/payments/cancellation-fee-actions.ts",
   "app/(app)/settings/waitlist/actions.ts",
@@ -1127,13 +1157,12 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   "lib/platform-leads/alert-delivery.ts",
   "lib/rollouts/admin-commands.ts",
   "lib/rollouts/charting-rollout.ts",
+  // Service role: rpcAcrossStackSignatures runs only the SMS stack's own named commands (SmsStackFunction); each caller names one, counted above.
+  "lib/sms/stack-objects.ts",
   "lib/waitlist/followups-owner.ts",
   "lib/waitlist/invitation-booking-summary-read.ts",
   "lib/waitlist/profile-completion-server.ts",
 ];
-
-// Findings from reading the code for the two gaps in the Roles record (read on 23 Nov 2026). Each names its entries; the
-// test checks they exist. They record what was FOUND, and are not a statement that anything is fixed.
 export const FINDINGS: ReadonlyArray<{ id: string; entries: readonly string[]; found: string }> = [
   {
     id: "messaging-per-send-role",

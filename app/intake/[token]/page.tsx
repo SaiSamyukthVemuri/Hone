@@ -10,6 +10,8 @@ import { getIntakeConsentFormsForRender } from "@/lib/intake/consent-gate";
 import { IntakeWizard } from "./IntakeWizard";
 import type { RenderedConsentForm } from "./IntakeConsentForms";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -20,6 +22,7 @@ type LoadResult =
       ok: true;
       token: string;
       studioName: string;
+      studioDisplayName: string;
       initialStep: number;
       initialResponses: Record<string, unknown>;
       initialRevision: string | null;
@@ -115,6 +118,7 @@ async function loadIntake(token: string): Promise<LoadResult> {
     ok: true,
     token,
     studioName: studio?.name ?? "your studio",
+    studioDisplayName: await resolveStudioSmsName(admin, { id: headerRow.studio_id, name: studio?.name ?? null }),
     initialStep,
     initialResponses,
     initialRevision,
@@ -143,6 +147,7 @@ export default async function IntakePage({
     >
       <section className="px-6 py-12 md:px-12 md:py-20 lg:px-16">
         <div className="mx-auto flex max-w-[640px] flex-col gap-10">
+          {result.ok && <StudioLinkHeader studioName={result.studioDisplayName} purpose="intake" />}
           <div>
             <EyebrowCaption>Health intake</EyebrowCaption>
             {result.ok ? (
@@ -184,7 +189,7 @@ export default async function IntakePage({
           )}
         </div>
       </section>
-      <MarketingFooter />
+      <MarketingFooter variant="studio-link" />
     </main>
   );
 }

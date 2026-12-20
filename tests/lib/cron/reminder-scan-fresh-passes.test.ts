@@ -3,6 +3,9 @@ import { runReminderScanBatch, type ReminderScanCursor, type ReminderScanPass } 
 import { reminderWindowIso } from "@/lib/cron/reminder-schedule";
 import { smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
 import { passesConsentGate } from "@/lib/sms/consent-gate";
+import { PostgrestClient } from "@supabase/postgrest-js";
+import { buildReminderCandidateQuery } from "@/lib/cron/reminder-candidate-query";
+import { matchesPostgrestOr } from "../../fixtures/postgrest-or-filter";
 import { applySmsClientPrefilter, clientMayReceiveSmsReminder, SMS_CLIENT_REQUIREMENTS, type SmsClientFields } from "@/lib/cron/sms-reminder-eligibility";
 
 const MIN = 60_000;
@@ -59,7 +62,7 @@ describe("email passes keep their checkpoints; SMS passes start fresh every run"
 });
 
 describe("the SMS read pre-filter never excludes a row the send path would send", () => {
-  type Client = SmsClientFields & { sms_opt_out_source: string | null };
+  type Client = SmsClientFields;
   const studio = { id: "synthetic-studio", send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true };
   // The real send rule: the route's archived check plus the consent gate the send path runs, fed every column (sms_opt_out_source included).
   const sendable = (c: Client) => c.archived_at == null && passesConsentGate({ studio, client: c, smsType: "reminder_2h" }).ok;
@@ -70,15 +73,16 @@ describe("the SMS read pre-filter never excludes a row the send path would send"
       is: (column: string, value: null) => { const f = field(column); checks.push((c) => c[f] === value); return q; },
       not: (column: string, op: string, value: null) => { if (op !== "is") throw new Error(op); const f = field(column); checks.push((c) => c[f] !== value); return q; },
       filter: (column: string, op: string, value: string) => { if (op !== "match") throw new Error(op); const f = field(column); checks.push((c) => typeof c[f] === "string" && new RegExp(value).test(c[f] as string)); return q; },
+      or: (filters: string, options: { referencedTable: string }) => { expect(options).toEqual({ referencedTable: "client" }); checks.push((c) => matchesPostgrestOr(filters, c)); return q; },
     };
     applySmsClientPrefilter(q);
-    expect(checks).toHaveLength(SMS_CLIENT_REQUIREMENTS.length + 1);
+    expect(checks).toHaveLength(SMS_CLIENT_REQUIREMENTS.length + 2);
     return !checks.every((check) => check(client));
   }
   const phones = [null, "", "12", "abc", "1234567", "12345678", "123456789", "604-555-0199", "+1 (604) 555-0199", "16045550199", " +44 20 7946 0958 ", "+1234567890123456", "1 604 555 0199 ext", "+12345678", "+123456789", "+1 234 5678", "12345678901"];
   // Timestamp columns hold null or a time; only the text column phone can be empty.
   const stamps = [null, "2026-09-01T00:00:00Z"];
-  const sources = [null, "twilio_stop", "practitioner"];
+  const sources = [null, "twilio_stop", "practitioner", "client_portal", "staff", "unknown"];
   const clients: Client[] = [];
   for (const phone of phones) for (const consent of stamps) for (const opted of stamps) for (const archived of [null, "2026-10-01T00:00:00Z"]) for (const source of sources) {
     clients.push({ phone, sms_consent_at: consent, sms_opted_out_at: opted, archived_at: archived, sms_opt_out_source: source });
@@ -95,10 +99,40 @@ describe("the SMS read pre-filter never excludes a row the send path would send"
       expect(excludedByPrefilter({ ...ok, ...change })).toBe(true);
     }
   });
-  it("merge-order pin with #1941: on main a client opted out by a Twilio STOP is refused by the send gate AND by the read; #1941 exempts twilio_stop, so whichever of #2222 and #1941 merges second must make the read honour that exemption", () => {
+  it("#1941 merged after #2222: a client opted out by a Twilio STOP passes the read and the route's early check, so the per-number ledger decides", () => {
     const stoppedThenStarted: Client = { phone: "604-555-0199", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: "2026-10-01T00:00:00Z", archived_at: null, sms_opt_out_source: "twilio_stop" };
-    expect(sendable(stoppedThenStarted)).toBe(false);
-    expect(excludedByPrefilter(stoppedThenStarted)).toBe(true);
-    expect(clientMayReceiveSmsReminder(stoppedThenStarted)).toBe(false);
+    expect(sendable(stoppedThenStarted)).toBe(true);
+    expect(excludedByPrefilter(stoppedThenStarted)).toBe(false);
+    expect(clientMayReceiveSmsReminder(stoppedThenStarted)).toBe(true);
+  });
+  it.each([null, "practitioner", "client_portal", "staff", "unknown", "TWILIO_STOP", " twilio_stop"])(
+    "any other opt-out source (%s) is still blocked by the read AND by the route's early check",
+    (source) => {
+      const optedOut: Client = { phone: "604-555-0199", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: "2026-10-01T00:00:00Z", archived_at: null, sms_opt_out_source: source };
+      expect(excludedByPrefilter(optedOut)).toBe(true);
+      expect(clientMayReceiveSmsReminder(optedOut)).toBe(false);
+    },
+  );
+  it("the opt-out or-filter is scoped to the client embed, a separate key from the studio-scope or, so it can only narrow the read", () => {
+    const db = new PostgrestClient("http://synthetic.local/rest/v1");
+    const query = buildReminderCandidateQuery(db as never, {
+      notSentColumn: "sms_reminder_2h_sent_at",
+      attemptsColumn: "sms_reminder_2h_send_attempts",
+      startIso: "2026-12-14T00:00:00.000Z",
+      endIso: "2026-12-15T00:00:00.000Z",
+      after: null,
+      limit: 50,
+      signal: new AbortController().signal,
+      dueScopes: [{ studioIds: ["11111111-1111-4111-8111-111111111111"], ranges: [{ fromMs: Date.parse("2026-12-14T00:00:00.000Z"), untilMs: Date.parse("2026-12-15T00:00:00.000Z") }] }],
+    }) as unknown as { url: URL };
+    const params = query.url.searchParams;
+    expect(params.getAll("client.or")).toEqual(["(sms_opted_out_at.is.null,sms_opt_out_source.eq.twilio_stop)"]);
+    const scope = params.getAll("or");
+    expect(scope).toHaveLength(1);
+    expect(scope[0]).toContain("studio_id");
+    expect(scope[0]).not.toContain("sms_opt");
+    const otherStudio = { studio_id: "22222222-2222-4222-8222-222222222222", starts_at: "2026-12-14T12:00:00.000Z", id: "00000000-0000-4000-8000-000000000001" };
+    expect(matchesPostgrestOr(scope[0]!.slice(1, -1), otherStudio)).toBe(false);
+    expect(matchesPostgrestOr(scope[0]!.slice(1, -1), { ...otherStudio, studio_id: "11111111-1111-4111-8111-111111111111" })).toBe(true);
   });
 });
