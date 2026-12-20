@@ -7,6 +7,7 @@ export const CUSTOMER_RESOURCE_SCHEMA = "public" as const;
 export const STORAGE_RESOURCE_PREFIX = "storage:" as const;
 
 export const NON_CUSTOMER_SCHEMAS: Readonly<Record<string, string>> = {
+  booking_card_internal: "Ephemeral desk authorization digests and request bindings. Never export security capabilities.",
   auth: "Supabase Auth. Platform-owned identity tables; a studio owns no row here.",
   storage:
     "Supabase Storage internals. The BUCKETS are enumerated as resources; the object bookkeeping tables are platform-owned.",

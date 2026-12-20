@@ -67,6 +67,20 @@ describe("the customer-resource universe is exactly what the rule says", () => {
   it("the migrated schema really does hold tables in public", () => {
     expect(liveTables.length).toBeGreaterThan(50);
   });
+  it("limits the private card schema to unlogged, RLS-protected desk proofs without direct application access", async () => {
+    const inventory = await adminQuery(
+      `select c.relname, c.relpersistence, c.relrowsecurity
+         from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname='booking_card_internal' and c.relkind in ('r','p','v','m','f')`,
+    );
+    expect(inventory.rows).toEqual([{ relname: "desk_proofs", relpersistence: "u", relrowsecurity: true }]);
+    const exposed = await adminQuery(
+      `select role_name from (values ('anon'),('authenticated'),('service_role')) as roles(role_name)
+        where has_schema_privilege(role_name, 'booking_card_internal', 'USAGE')
+           or has_table_privilege(role_name, 'booking_card_internal.desk_proofs', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')`,
+    );
+    expect(exposed.rows).toEqual([]);
+  });
   it("every schema the rule excludes is either absent or genuinely platform-owned", async () => {
     const present = await adminQuery(
       `select nspname from pg_namespace where nspname not like 'pg\\_%' order by nspname`,
