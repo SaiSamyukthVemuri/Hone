@@ -86,7 +86,11 @@ export async function resolveHeldSignup(opts, deps) {
   const own = await findOwnSubscription(opts, deps);
   if (!own) return { outcome: "subscription_mismatch", reconcile: null, exitCode: 2 };
   if (opts.action === "release") {
-    if (own.status !== "canceled") return { outcome: "subscription_not_canceled", reconcile: null, subscription: own.id, exitCode: 1 };
+    const confirmed = await deps.retrieveSubscription(own.id);
+    if (!belongs(confirmed, opts.attempt, own.id, deps.live === true) ||
+        confirmed.customer !== own.customer || confirmed.metadata.hone_user_id !== own.metadata.hone_user_id)
+      return { outcome: "subscription_mismatch", reconcile: null, exitCode: 2 };
+    if (confirmed.status !== "canceled" || own.status !== "canceled") return { outcome: "subscription_not_canceled", reconcile: null, subscription: own.id, exitCode: 1 };
     try {
       await deps.readReleasePayments({ subscription: own.id, customer: own.customer, live: deps.live === true });
     } catch {
@@ -97,6 +101,13 @@ export async function resolveHeldSignup(opts, deps) {
   }
   let outcome = "reconcile_only";
   if (!opts.reconcileOnly) {
+    // Constraint: Search results can lag cancellation. Recheck the exact ID before granting access.
+    const current = opts.subscription ? own : await deps.retrieveSubscription(own.id);
+    if (!belongs(current, opts.attempt, own.id, deps.live === true) ||
+        current.customer !== own.customer || current.metadata.hone_user_id !== own.metadata.hone_user_id)
+      return { outcome: "subscription_mismatch", reconcile: null, exitCode: 2 };
+    if (current.status === "canceled")
+      return { outcome: "subscription_canceled", reconcile: null, exitCode: 2 };
     outcome = await deps.resolve({ p_attempt: opts.attempt, p_action: opts.action, p_studio: opts.studio, p_actor: opts.actor });
     if (!RESOLVED.has(outcome)) return { outcome, reconcile: null, exitCode: outcome === "released" ? 0 : 1 };
   }

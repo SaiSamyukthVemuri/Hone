@@ -42,6 +42,14 @@ describe("QA-P13-02: release only after the held subscription is cancelled and r
     expect(d.resolve).not.toHaveBeenCalled();
   });
 
+  it("refuses a stale canceled search result before release", async () => {
+    const d = deps(sub({ status: "active" }));
+    d.findSubscription.mockResolvedValue([sub()]);
+    expect(await resolveHeldSignup(release, d)).toMatchObject({ outcome: "subscription_not_canceled" });
+    expect(d.readReleasePayments).not.toHaveBeenCalled();
+    expect(d.resolve).not.toHaveBeenCalled();
+  });
+
   it("refuses release when Stripe's refund evidence is missing or short", async () => {
     const d = deps(sub());
     d.readReleasePayments.mockRejectedValueOnce(new Error("Collection is not fully refunded"));
