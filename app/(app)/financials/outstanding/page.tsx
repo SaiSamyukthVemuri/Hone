@@ -71,7 +71,9 @@ function OutstandingBody({
     <>
       <p data-testid="outstanding-summary" className="text-sm text-fg">
         {load.clients.length === 0
-          ? "No client owes anything for a finished visit."
+          ? load.scanComplete && load.unverifiable.length === 0
+            ? "No client owes anything for a finished visit."
+            : "No outstanding balances were confirmed. Some visits still need checking."
           : `${load.clients.length} ${load.clients.length === 1 ? "client owes" : "clients owe"} for ${visits} finished ${visits === 1 ? "visit" : "visits"}.`}{" "}
         Opening a visit does not charge anything.
       </p>
