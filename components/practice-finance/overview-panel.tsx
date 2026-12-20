@@ -55,8 +55,9 @@ export function OverviewPanel({
   const inclusive = c.bottomLineKind === "cash_surplus_tax_inclusive";
   const bottomLabel = inclusive ? "Cash surplus" : "Est. operating profit";
   const spend = spendingCents(c);
-  const top = o.spending.slice(0, 5);
-  const rest = o.spending.slice(5);
+  const hasRefund = o.spending.some(x => x.cents < 0);
+  const top = hasRefund ? o.spending : o.spending.slice(0, 5);
+  const rest = o.spending.slice(top.length);
   const parts = [...top.map((x, i) => ({ ...x, color: SERIES[i % SERIES.length]! })), ...(rest.length ? [{ key: "__rest", label: "Remaining categories", cents: rest.reduce((a, x) => a + x.cents, 0), color: COLOR.grey }] : [])];
   const trendData = o.trend.map((t) => ({
     month: t.month, label: monthLabel(t.month),
@@ -103,6 +104,7 @@ export function OverviewPanel({
           {view === "yoy" ? <p className="flex items-center gap-2 text-xs text-fg-muted">This period against the same period last year: {o.revenueYoyBp === null ? "no figure to compare" : <Trend bp={o.revenueYoyBp} />}</p> : null}
         </Panel>
         <Panel title="Spending by category" aside={m(spend)}>
+          {hasRefund && <p className="text-xs text-fg-muted">The ring shows positive categories only. The total includes net refunds.</p>}
           <Donut
             parts={allCats ? o.spending.map((x, i) => ({ ...x, color: SERIES[i % SERIES.length]! })) : parts}
             total={spend} format={m} centerLabel="Total"

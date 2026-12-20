@@ -134,21 +134,23 @@ export function TrendChart({ data, series, format, onPick }: { data: readonly Tr
 
 export function Donut({ parts, total, format, onPick, centerLabel }: { parts: ReadonlyArray<{ key: string; label: string; cents: number; color: string }>; total: number; format: (c: number) => string; onPick?: (key: string) => void; centerLabel: string }) {
   const [active, setActive] = useState<string | null>(null);
+  const positive = parts.filter(p => p.cents > 0);
+  const subtotal = positive.reduce((sum, p) => sum + p.cents, 0);
   let offset = 0;
   const shown = active ? parts.find((p) => p.key === active) : null;
   return (
     <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
       <div className="relative h-36 w-36 shrink-0">
         <svg viewBox="0 0 120 120" className="h-full w-full" role="img" aria-label={`${centerLabel}: ${parts.map((p) => `${p.label} ${format(p.cents)}`).join(", ")}`}>
-          {total > 0 ? parts.map((p) => {
-            const pct = (p.cents * 100) / total;
+          {subtotal > 0 ? positive.map((p) => {
+            const pct = (p.cents * 100) / subtotal;
             const at = offset;
             offset += pct;
             return <circle key={p.key} cx={60} cy={60} r={48} fill="none" stroke={p.color} strokeWidth={active === p.key ? 16 : 12} opacity={active === null || active === p.key ? 1 : 0.25} pathLength={100} strokeDasharray={`${Math.max(0, pct - 0.5)} 100`} strokeDashoffset={-at} transform="rotate(-90 60 60)" />;
           }) : <circle cx={60} cy={60} r={48} fill="none" stroke={COLOR.grey} strokeWidth={12} opacity={0.3} />}
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-[10px] text-fg-muted">{shown ? `${((shown.cents * 100) / (total || 1)).toFixed(1)}%` : centerLabel}</span>
+          <span className="text-[10px] text-fg-muted">{shown ? shown.cents < 0 ? "Net refund" : `${((shown.cents * 100) / subtotal).toFixed(1)}%` : centerLabel}</span>
           <b className="text-sm tabular-nums">{format(shown?.cents ?? total)}</b>
         </div>
       </div>

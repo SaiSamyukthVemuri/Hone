@@ -6,6 +6,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { Donut } from "@/components/practice-finance/charts";
 import { PracticeFinanceApp } from "@/components/practice-finance/practice-finance-app";
 import type { PracticeExpense } from "@/lib/practice-finance/expense";
 import { memoryApi } from "@/preview/financials/memory-api";
@@ -352,4 +353,20 @@ it("never resubmits a saved schedule awaiting catch-up, including same-tick subm
   expect(dialog().textContent).toContain("Schedule saved. Refresh Books.");
   await act(async () => form.requestSubmit());
   expect(submit).toHaveBeenCalledTimes(1);
+});
+
+it("shows net refunds separately without inflating the positive share", () => {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => root!.render(createElement(Donut, {
+    parts: [{ key: "rent", label: "Rent", cents: 10000, color: "red" }, { key: "ppe", label: "PPE", cents: -5000, color: "blue" }],
+    total: 5000, format: String, centerLabel: "Total",
+  })));
+  expect(text()).toContain("Total5000");
+  expect(host.querySelectorAll("circle")).toHaveLength(1);
+  act(() => buttons()[0]!.focus());
+  expect(text()).toContain("100.0%");
+  act(() => buttons()[1]!.focus());
+  expect(text()).toContain("Net refund-5000");
 });

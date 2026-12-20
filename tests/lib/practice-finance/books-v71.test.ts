@@ -335,3 +335,11 @@ it.each([null, 60])("retains unknown time in each paid ranking regardless of row
     expect(ranking.value).toMatchObject([{ cents: 20000, visits: 2, minutes: null }, { cents: 3000, visits: 1, minutes: 30 }]);
   }
 });
+
+it.each([5000, 10000, 15000])("reconciles net refunds of %i cents with positive spending", (refund) => {
+  const item = (categoryKey: string, totalCents: number) => expense({ categoryKey, totalCents, taxCents: 0, incurredOn: "2026-03-02" });
+  const result = buildOverview({ currency: "CAD", period: MARCH, revenue: book([]), expenses: [item("rent", 10000), item("ppe", -refund)], trendMonths: [] });
+  if (!result.ok) throw new Error("Missing overview");
+  expect(result.spending.map(x => x.cents)).toEqual([10000, -refund]);
+  expect(result.spending.reduce((sum, x) => sum + x.cents, 0)).toBe(10000 - refund);
+});
