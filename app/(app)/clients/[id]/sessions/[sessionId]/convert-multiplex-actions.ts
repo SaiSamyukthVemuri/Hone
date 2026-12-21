@@ -106,14 +106,14 @@ export async function convertAreaToMultiplexAction(input: {
   if (payload.probeInventoryItemId) {
     const { data: item, error: itemErr } = await supabase
       .from("record_keeping_sterile_items")
-      .select("lot_number, probe_key, expiry_date, date_discarded")
+      .select("lot_number, probe_key, expiry_date, date_discarded, used_up_on")
       .eq("studio_id", studio.id)
       .eq("id", payload.probeInventoryItemId)
       .maybeSingle();
     const todayIso = new Date().toISOString().slice(0, 10);
     const lotSame = !itemErr && !!item && String(item.lot_number ?? "").trim() === String(old.probe_lot_number ?? "").trim() && String(item.lot_number ?? "").trim() !== "";
     const probeSame = !!item && String(item.probe_key ?? "").trim() === String(payload.probeOptionKey ?? "").trim() && String(payload.probeOptionKey ?? "").trim() !== "";
-    const notCurrent = !!item && (item.date_discarded != null || (item.expiry_date != null && String(item.expiry_date) < todayIso));
+    const notCurrent = !!item && (item.date_discarded != null || item.used_up_on != null || (item.expiry_date != null && String(item.expiry_date) < todayIso));
     if (!(lotSame && probeSame && (!notCurrent || payload.probeLotConfirmed))) payload.probeInventoryItemId = null;
   }
   if (old.deleted_at !== null && old.delete_reason !== MULTIPLEX_CONVERT_RETIRE_REASON) {

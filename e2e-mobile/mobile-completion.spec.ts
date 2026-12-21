@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Request } from "@playwright/test";
 import { loginAsOwner } from "../e2e/helpers/flows";
 import {
-  seedEligiblePaymentWithLogin,
+  seedClassicPaymentWithLogin,
   getSessionPaymentAttemptRows,
   idempotencySelectorForAttempt,
   cleanupPaymentScenario,
@@ -108,7 +108,7 @@ test.afterAll(async () => {
   await closePool();
 });
 
-test("iPhone: Mark completed via accessible dialog → in-place checkout → one fake charge, zero other providers", async ({
+test("iPhone: Checkout completes via accessible dialog → in-place checkout → one fake charge, zero other providers", async ({
   page,
 }) => {
   const egress = installEgressMonitors(page);
@@ -121,7 +121,7 @@ test("iPhone: Mark completed via accessible dialog → in-place checkout → one
   // no service row, and relied on sessions.price_paid_cents to populate an
   // editable amount field — the historical fallback that is now retired,
   // because a past payment is not an authority for what to charge today.
-  seed = await seedEligiblePaymentWithLogin({
+  seed = await seedClassicPaymentWithLogin({
     label: "mobile-complete",
     appointmentStatus: "confirmed",
     bookedService: { name: "Mobile Completion Service", priceCents: 22500 },
@@ -140,24 +140,25 @@ test("iPhone: Mark completed via accessible dialog → in-place checkout → one
   await loginAsOwner(page, seed);
   await page.goto(`/calendar/${seed.appointmentId}`);
 
-  // --- Mark completed is available because the appointment has ended.
-  const markCompleted = page.getByRole("button", { name: /^mark completed$/i });
-  await expect(markCompleted).toBeVisible();
-  await expect(markCompleted).toBeEnabled();
+  // --- One completion path on Calendar: the Payment section's Checkout. Outcome
+  //     keeps only Mark no-show for the owner.
+  const outcome = page.getByRole("button", { name: /^mark completed$/i });
+  await expect(outcome).toHaveCount(0);
+  const openCheckout = page.getByTestId("calendar-checkout").getByRole("button", { name: "Checkout", exact: true });
+  await expect(openCheckout).toBeEnabled();
 
   // --- Clicking opens the ACCESSIBLE in-DOM dialog — NOT native window.confirm
   //     (which WebKit can suppress). This is the core iPhone fix.
-  await markCompleted.click();
+  await openCheckout.click();
   const dialog = page.getByTestId("confirm-dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("role", "alertdialog");
   await expect(dialog).toHaveAttribute("aria-modal", "true");
-  await expect(
-    dialog.getByText(/mark this appointment completed\?/i),
-  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Card", exact: true }).click();
+  await expect(dialog.getByText("Completes the appointment. You confirm the card charge next.")).toBeVisible();
 
   // --- Confirm runs the trusted server action once; appointment → completed.
-  await page.getByTestId("confirm-dialog-confirm").click();
+  await dialog.getByRole("button", { name: "Continue to card · $225.00 CAD", exact: true }).click();
   await expect(dialog).toHaveCount(0);
 
   const apptStatus = (
@@ -167,12 +168,19 @@ test("iPhone: Mark completed via accessible dialog → in-place checkout → one
   ).rows[0].status;
   expect(apptStatus).toBe("completed");
 
-  // --- The Checkout entry surfaces in place (status flipped to completed).
+  // --- The card checkout opened in place; close it and reopen from the
+  //     Checkout entry that surfaces now the visit is completed.
+  await page.getByTestId("quick-checkout-close").click();
+  await expect(page.getByTestId("quick-checkout-modal")).toHaveCount(0);
   const checkoutButton = page.getByTestId("checkout-button");
   await expect(checkoutButton).toBeVisible();
 
-  // --- Open quick checkout. The internal note is OPTIONAL now — leave it blank.
+  // --- Open quick checkout (Card in the one dialog hands over to the card
+  //     checkout). The internal note is OPTIONAL now — leave it blank.
   await checkoutButton.click();
+  const oneDialog = page.getByTestId("confirm-dialog");
+  await oneDialog.getByRole("button", { name: "Card", exact: true }).click();
+  await oneDialog.getByRole("button", { name: "Continue to card · $225.00 CAD", exact: true }).click();
   const modal = page.getByTestId("quick-checkout-modal");
   await expect(modal).toBeVisible();
   // The booked REFERENCE price is the SERVER's decision, rendered and never
@@ -213,7 +221,7 @@ test("iPhone: Mark completed via accessible dialog → in-place checkout → one
   await finalCharge.fill("225.00");
   await expect(reason).toHaveCount(0);
 
-  const prepareCta = modal.getByRole("button", { name: /checkout with stripe/i });
+  const prepareCta = modal.getByRole("button", { name: /review card charge/i });
   await expect(prepareCta).toBeVisible();
   const ctaBox = await prepareCta.boundingBox();
   expect(ctaBox!.height).toBeGreaterThanOrEqual(44);
@@ -221,7 +229,7 @@ test("iPhone: Mark completed via accessible dialog → in-place checkout → one
   const note = modal.getByPlaceholder(/note explaining the session payment/i);
   await expect(note).toBeVisible();
   expect(await note.getAttribute("required")).toBeNull(); // optional, not required
-  await modal.getByRole("button", { name: /checkout with stripe/i }).click();
+  await modal.getByRole("button", { name: /review card charge/i }).click();
 
   // --- Phase 4: "Run charge" surfaces IN PLACE right after Prepare (no
   //     close/reopen). Waiting for it also confirms the 'ready' row committed.
@@ -247,7 +255,7 @@ test("iPhone: Mark completed via accessible dialog → in-place checkout → one
 
   // --- Execute with the explicit two-click confirmation.
   await runCharge.click(); // arms the confirm step
-  await modal.getByRole("button", { name: "Confirm Stripe charge · $225.00 CAD", exact: true }).click();
+  await modal.getByRole("button", { name: "Confirm card charge · $225.00 CAD", exact: true }).click();
 
   // --- Charge succeeded: the calendar/[id] page auto-refreshes (server action)
   //     and the checkout cell becomes the persisted "Paid" badge. (The modal is
@@ -283,14 +291,14 @@ test("iPhone: Cancel in the confirm dialog sends NO request (appointment stays c
   page,
 }) => {
   const egress = installEgressMonitors(page);
-  seed = await seedEligiblePaymentWithLogin({
+  seed = await seedClassicPaymentWithLogin({
     label: "mobile-cancel",
     appointmentStatus: "confirmed",
   });
   await loginAsOwner(page, seed);
   await page.goto(`/calendar/${seed.appointmentId}`);
 
-  await page.getByRole("button", { name: /^mark completed$/i }).click();
+  await page.getByTestId("calendar-checkout").getByRole("button", { name: "Checkout", exact: true }).click();
   const dialog = page.getByTestId("confirm-dialog");
   await expect(dialog).toBeVisible();
 
@@ -315,7 +323,7 @@ test("iPhone: Mark no-show via the accessible dialog (separate copy); zero provi
   page,
 }) => {
   const egress = installEgressMonitors(page);
-  seed = await seedEligiblePaymentWithLogin({
+  seed = await seedClassicPaymentWithLogin({
     label: "mobile-noshow",
     appointmentStatus: "confirmed",
   });

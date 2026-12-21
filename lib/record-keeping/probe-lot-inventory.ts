@@ -6,6 +6,7 @@ export type ProbeLotInventoryRow = {
   manufacturerName: string | null;
   expiryDate: string | null;
   dateDiscarded: string | null;
+  usedUpOn?: string | null;
 };
 
 export type ProbeLotOption = {
@@ -18,10 +19,12 @@ export type ProbeLotOption = {
   isExpired: boolean;
   dateDiscarded: string | null;
   isDiscarded: boolean;
+  usedUpOn: string | null;
+  isUsedUp: boolean;
 };
 
 export function isCurrentStock(option: ProbeLotOption): boolean {
-  return !option.isExpired && !option.isDiscarded;
+  return !option.isExpired && !option.isDiscarded && !option.isUsedUp;
 }
 
 function compareExpiryDesc(a: string | null, b: string | null): number {
@@ -49,6 +52,8 @@ export function buildProbeLotOptions(
       isExpired: r.expiryDate != null && r.expiryDate < todayIso,
       dateDiscarded: r.dateDiscarded,
       isDiscarded: r.dateDiscarded != null,
+      usedUpOn: r.usedUpOn ?? null,
+      isUsedUp: r.usedUpOn != null,
     });
   }
   return options.sort((a, b) => {
@@ -132,7 +137,9 @@ export function probeLotOptionLabel(o: ProbeLotOption): string {
     : o.lotNumber;
   const status = o.isDiscarded
     ? `DISCARDED ${o.dateDiscarded}`
-    : o.expiryDate
+    : o.isUsedUp
+      ? `USED UP ${o.usedUpOn}`
+      : o.expiryDate
       ? o.isExpired
         ? `EXPIRED ${o.expiryDate}`
         : `expires ${o.expiryDate}`

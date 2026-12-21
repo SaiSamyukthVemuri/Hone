@@ -22,6 +22,16 @@ const choose = (
   r = rules,
 ) => selectCancellationFeeTier({ rules: r, startsAt, cancelledAt, timezone });
 describe("cancellation fee tiers", () => {
+  it("uses the Toronto studio date before the strict 24-hour tier, including fall-back", () => {
+    const willow = { ...rules, notice_hours: 24 };
+    const resolve = (at: string, start = "2026-12-17T15:00:00Z") =>
+      choose(at, start, "America/Toronto", willow);
+    expect(resolve("2026-12-16T15:00:00Z")).toMatchObject({ ok: false });
+    expect(resolve("2026-12-16T15:00:00.001Z")).toMatchObject({ tier: "within_notice", rate: { mode: "percent", value: 5000 } });
+    expect(resolve("2026-12-17T04:59:59Z")).toMatchObject({ tier: "within_notice" });
+    expect(resolve("2026-12-17T05:00:00Z")).toMatchObject({ tier: "same_day", rate: { mode: "percent", value: 10000 } });
+    expect(resolve("2026-11-01T04:10:00Z", "2026-11-02T04:20:00Z")).toMatchObject({ tier: "same_day" });
+  });
   it("chooses 50% inside 48 hours and 100% on the same local date", () => {
     expect(choose("2026-11-19T14:00:00Z")).toMatchObject({
       ok: true,
