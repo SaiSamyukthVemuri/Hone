@@ -1,10 +1,12 @@
 "use client";
 
+import { SyntheticVerification } from "./SyntheticVerification";
 import dynamic from "next/dynamic";
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { refreshCustomerProfileAction, startCustomerProfileAction } from "./actions";
+import { hasVerificationDocument, subscribeToNothing, verificationPath } from "./verification-document";
 
 const TwilioComplianceEmbed = dynamic(
   () => import("@twilio/twilio-compliance-embed-react").then((m) => m.TwilioComplianceEmbed),
@@ -15,7 +17,8 @@ type Session = { sessionId: string; sessionToken: string };
 
 export function BusinessProfile({ statusLine, canSubmit }: { statusLine: string; canSubmit: boolean }) {
   const router = useRouter();
-  const [session, setSession] = useState<Session | null>(null);
+  const direct = useSyncExternalStore(subscribeToNothing, hasVerificationDocument, () => true);
+  const [session, setSession] = useState<Session | "synthetic" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -25,6 +28,7 @@ export function BusinessProfile({ statusLine, canSubmit }: { statusLine: string;
       router.refresh();
     });
 
+  if (session === "synthetic") return <SyntheticVerification title="Business profile" close={() => setSession(null)} />;
   if (session) {
     return (
       <div data-testid="business-profile-form" className="flex flex-col gap-3 rounded-lg border border-line p-5">
@@ -57,7 +61,9 @@ export function BusinessProfile({ statusLine, canSubmit }: { statusLine: string;
       </p>
       <p className="text-sm" role="status">{statusLine}</p>
       <div className="flex flex-wrap gap-2">
-        {canSubmit ? (
+        {canSubmit && !direct ? (
+          <a className="underline" href={verificationPath}>Open the secure verification page</a>
+        ) : canSubmit ? (
           <Button
             type="button"
             disabled={pending}
@@ -66,7 +72,7 @@ export function BusinessProfile({ statusLine, canSubmit }: { statusLine: string;
                 const out = await startCustomerProfileAction();
                 if (out.ok) {
                   setMessage(null);
-                  setSession({ sessionId: out.sessionId, sessionToken: out.sessionToken });
+                  setSession("synthetic" in out ? "synthetic" : { sessionId: out.sessionId, sessionToken: out.sessionToken });
                 } else {
                   setMessage(out.message);
                 }

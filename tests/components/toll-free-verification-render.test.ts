@@ -33,8 +33,13 @@ describe("the toll-free verification step on the texting page", () => {
   it("the page shows it only for a toll-free number waiting for, or failing, verification, and only when provisioning is on", async () => {
     const { readFileSync } = await import("node:fs");
     const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");
-    expect(page).toContain('(tollFree.status === "awaiting_verification" ||');
-    expect(page).toContain('(tollFree.status === "active" && (reading.approval === "rejected" || reading.approval === "needs_changes" || reading.approval === "pending"))');
+    const { tollFreeVerificationOpen } = await import("@/lib/sms/toll-free-verification-open");
+    expect(page).toMatch(/tollFree !== null &&\s+pickerProviderKind\(process.env\) !== null &&\s+tollFreeVerificationOpen\(tollFree.status, reading.approval\)/);
+    for (const approval of ["not_filed", "rejected", "needs_changes", "pending", "approved", "paused", "suspended", "unknown"] as const) {
+      expect(tollFreeVerificationOpen("awaiting_verification", approval)).toBe(true);
+      expect(tollFreeVerificationOpen("active", approval)).toBe(["not_filed", "rejected", "needs_changes", "pending"].includes(approval));
+      expect(tollFreeVerificationOpen("released", approval)).toBe(false);
+    }
     expect(page).toContain("pickerProviderKind(process.env) !== null &&");
     expect(page).toContain('["not_filed", "needs_changes", "rejected", "unknown"].includes(reading.approval)');
   });

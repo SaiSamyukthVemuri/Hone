@@ -187,6 +187,7 @@ describe("(b) a studio neither allowlisted nor holding an approved sender skips,
     expect(await reminder(UNLISTED)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(posts).toEqual([]);
     expect(rpcs).not.toContain("claim_appointment_reminder_v2");
+    expect(rpcs).not.toContain("claim_reminder_sms_send");
     expect(rpcs).not.toContain("begin_appointment_sms_message");
   });
   it("the waitlist invitation is settled skipped with no_approved_sender", async () => {

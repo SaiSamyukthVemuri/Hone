@@ -14,6 +14,8 @@ import {
 } from "@/lib/sms/appointment-sms-copy";
 const h = vi.hoisted(() => ({
   validSignature: true,
+  wrongStudio: false,
+  remindersOff: false,
   keywordAnswer: "recorded" as string | null,
   keywordError: false,
   ledgerAbsent: false,
@@ -76,10 +78,20 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       from(table: string) {
         h.calls.push(`from:${table}`);
         if (table === "studios") {
+          let id: unknown;
           const b = {
             select: () => b,
-            eq: () => b,
-            maybeSingle: () => Promise.resolve({ data: { send_waitlist_invitation_sms: !h.waitlistTextDisabled }, error: null }),
+            eq: (column: string, value: unknown) => {
+              if (column === "id") id = value;
+              return b;
+            },
+            maybeSingle: () => Promise.resolve({ data: {
+              id: h.wrongStudio ? "other" : id,
+              send_confirmation_sms: true,
+              send_24h_sms_reminders: !h.remindersOff,
+              send_2h_sms_reminders: !h.remindersOff,
+              send_waitlist_invitation_sms: !h.waitlistTextDisabled,
+            }, error: null }),
           };
           return b;
         }
@@ -142,7 +154,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
         if (fn === "waitlist_start_reply_entries") {
           h.waitlistArgs.push(args);
-          return Promise.resolve(h.waitlistError ? { data: null, error: { code: "XX" } } : { data: h.waitlistRows, error: null });
+          return Promise.resolve(h.waitlistError ? { data: null, error: { code: "XX" } } : { data: h.waitlistRows.map(row => ({
+            entry_id: row.id, studio_id: row.studio_id, phone: row.phone, sms_consent_at: row.sms_consent_at,
+            sms_opted_out_at: row.sms_opted_out_at, email_only: row.email_only, sms_consent_text_version: row.sms_consent_text_version,
+          })), error: null });
         }
         if (fn === "waitlist_sms_reconsent_entry") {
           const row = h.waitlistRows.find((r) => r.id === args.p_entry_id && r.studio_id === args.p_studio_id);
@@ -213,6 +228,8 @@ beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
   h.notAllowlisted = new Set();
   h.validSignature = true;
+  h.wrongStudio = false;
+  h.remindersOff = false;
   h.keywordAnswer = "recorded";
   h.keywordError = false;
   h.ledgerAbsent = false;
@@ -527,6 +544,18 @@ describe("START", () => {
     const xml = await (await say("START")).text();
     expect(xml).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
   });
+  it.each(["wrongStudio", "remindersOff"] as const)("never promises restored reminders for %s", async (failure) => {
+    h.keywordAnswer = "restored";
+    h.phoneRows = [consentingRow()];
+    h.keywords = [lifted];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    h[failure] = true;
+    const xml = await (await say("START")).text();
+    expect(h.calls).toContain("from:studios");
+    if (failure === "wrongStudio") expect(xml).not.toContain("<Message>");
+    else expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+    expect(xml).not.toContain(START_RESUMED_REPLY);
+  });
   it("a STOP standing on another studio's number does not make START to this number say 'still blocked'", async () => {
     const saved = process.env.TWILIO_FROM_NUMBER;
     delete process.env.TWILIO_FROM_NUMBER;
@@ -819,12 +848,17 @@ describe("START reply (Sam, 7 Dec 2026): it says exactly what the START turned b
   it("a legacy timestamp without wording does not qualify as consent", async () => {
     h.waitlistRows = [entry({ sms_consent_text_version: null })];
     expect(await reply()).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
-    expect(h.waitlistDetailQueries).not.toHaveLength(0);
-    for (const query of h.waitlistDetailQueries) {
-      expect(query).toEqual({
-        studio: "s1", phone: "(647) 555-1234", columns: "id, sms_consent_at, sms_opted_out_at, sms_consent_text_version",
-      });
-    }
+    expect(h.waitlistArgs).toEqual([{ p_sender: TO, p_phone: FROM }]);
+    expect(h.calls).not.toContain("rpc:waitlist_sms_texts_agreement_sender");
+    expect(h.waitlistDetailQueries).toEqual([]);
+  });
+  it.each([{ id: null }, { studio_id: "another" }])("does not restore waitlist texts for an unbound entry %j", async (fields) => {
+    h.senders.another = "+16045550999";
+    h.waitlistRows = [entry(fields)];
+    expect(await reply()).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+    expect(h.waitlistArgs).toEqual([{ p_sender: TO, p_phone: FROM }]);
+    expect(h.waitlistDetailQueries).toEqual([]);
+    expect(h.calls).not.toContain("rpc:waitlist_sms_texts_agreement_sender");
   });
   it("when the waitlist text setting is off, START can restore appointments but not waitlist texts", async () => {
     h.waitlistRows = [entry()];

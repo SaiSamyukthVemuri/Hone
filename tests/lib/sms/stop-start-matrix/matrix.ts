@@ -189,8 +189,8 @@ export const MATRIX: readonly MatrixRow[] = [
     given: "the verdict passed, the claim was taken, and STOP lands before sendSmsSafely",
     when: "the reminder is sent",
     expect: ["the verdict is evaluated inside the claim transaction (or re-read immediately before the provider call), so the window is the claim's own, not claim plus provider latency"],
-    status: "waiting-on-pr5",
-    seams: ["PR5: the send verdict evaluated inside claim_reminder_sms_send, with a DB-level test; PR1 reads facts BEFORE the claim, so the window is the claim plus the provider round trip"],
+    status: "covered-elsewhere",
+    coveredBy: ["tests/lib/sms/reminder-sms.test.ts > 'rechecks consent after the ledger wait and before dispatch on %s'"],
   },
   {
     id: "Q3",
@@ -464,7 +464,6 @@ export const MATRIX: readonly MatrixRow[] = [
   },
 ];
 export const PR5_SEAMS = [
-  { name: "send verdict evaluated inside claim_reminder_sms_send", for: ["Q2c"], note: "atomic with the claim; DB-level test" },
   { name: "resolveInboundStudioNumber(toE164) -> { studioId, numberId } | null", for: ["W4"], note: "routing by the number the message arrived on" },
   { name: "per-studio outbound sender in the verdict (replaces currentSmsSender)", for: ["W4", "W6", "W7"], note: "a null sender stops meaning 'any STOP blocks'" },
   { name: "waitlist delivery decided by the same (number, phone) verdict", for: ["W6"], note: "retires the row-stamp suppression on that path" },

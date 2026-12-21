@@ -140,7 +140,7 @@ const ctx = () => ({
 
 async function verifiedTestPhone(): Promise<string> {
   verifications.advance(3601);
-  const started = await startOwnerTestVerification({ store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: OWNER_PHONE });
+  const started = await startOwnerTestVerification({ store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, phoneSuppression: async () => ({ ok: true, suppressed: false }), env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: OWNER_PHONE });
   if (!started.ok) throw new Error(started.reason);
   const checked = await checkOwnerTestVerification({ store: verifications, env: ENV, studioId: STUDIO, ownerUserId: OWNER, verificationId: started.verificationId, phone: OWNER_PHONE, code: "123456", provider: APPROVING_VERIFY });
   if (!checked.ok) throw new Error(checked.reason);
@@ -279,6 +279,88 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(out).toEqual({ ok: false, result: "refused", reason: "invalid_input" });
     expect(consents.records).toHaveLength(0);
     expect(provider.calls.testSend).toBe(0);
+  });
+
+  it("rejects US geographic filters and sends only unfiltered searches", async () => {
+    const search = vi.spyOn(provider, "searchAvailableNumbers");
+    expect(await pickerSearch(ctx(), { country: "US", areaCode: "212" })).toMatchObject({ ok: false, reason: "invalid_input" });
+    expect(search).not.toHaveBeenCalled();
+    await pickerSearch(ctx(), { country: "US", areaCode: null });
+    expect(search).toHaveBeenCalledWith(expect.objectContaining({ areaCode: null, numberType: "toll_free" }));
+  });
+
+  it.each([true, false])("reconciles an expired local claim without buying again (purchased=%s)", async (purchased) => {
+    const phoneNumber = "+12125550100";
+    const claim = await store.claim({ studioId: STUDIO, actorUserId: OWNER, country: "US", areaCode: "212", phoneNumber });
+    if (!claim.senderId || !claim.claimKey) throw new Error("expected initial local claim");
+    if (purchased) expect((await provider.purchaseNumber({ claimKey: claim.claimKey, phoneNumber })).ok).toBe(true);
+    store.now += store.leaseMs + 1;
+    const recoverLocal = async () => ({ senderId: claim.senderId!, phoneNumber, areaCode: "212" });
+    const out = await pickerSelect({ ...ctx(), recoverLocal }, { country: "US", areaCode: null, phoneNumber, testDestination: OWNER_PHONE, testVerificationId: await verifiedTestPhone(), identity: IDENTITY, consent: CONSENT });
+    expect(provider.calls.lookup).toBe(1);
+    expect(provider.calls.purchase).toBe(purchased ? 1 : 0);
+    if (purchased) expect(out).toMatchObject({ ok: true, adopted: true, phoneNumber });
+    else expect(out).toMatchObject({ ok: false, result: "failed" });
+  });
+
+  it("parks only a saved Canadian toll-free sender for verification with no purchase or test", async () => {
+    const phoneNumber = "+18445550199";
+    const messagingServiceSid = `MG${"b".repeat(32)}`;
+    const claim = await store.claim({ studioId: STUDIO, actorUserId: OWNER, country: "CA", areaCode: null, phoneNumber });
+    if (!claim.senderId || !claim.claimKey || claim.leaseGeneration === null) throw new Error("Missing claim");
+    const phoneNumberSid = `PN${"d".repeat(32)}`;
+    await store.finalize({ studioId: STUDIO, claimKey: claim.claimKey, leaseGeneration: claim.leaseGeneration,
+      phoneNumber, phoneNumberSid, messagingServiceSid, testOk: false });
+    store.now += store.leaseMs + 1;
+    const urls = pickerWebhookUrlsFor();
+    provider.script = { preOwnedNumbers: { [phoneNumber]: phoneNumberSid },
+      accountServices: [{ sid: messagingServiceSid, numbers: [phoneNumber], inboundUrl: urls.inbound, statusUrl: urls.status }] };
+    const savedRetry = { senderId: claim.senderId, phoneNumber, messagingServiceSid };
+    const context = { ...ctx(), confirmedCountry: "CA" as const };
+    const input = { country: "CA", phoneNumber, messagingServiceSid, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT };
+    expect(await pickerConnect(context, input)).toMatchObject({ ok: false, reason: "invalid_input" });
+    for (const mismatch of [{ phoneNumber: "+18445550198" }, { messagingServiceSid: `MG${"c".repeat(32)}` }]) {
+      expect(await pickerConnect({ ...context, savedRetry }, { ...input, ...mismatch })).toMatchObject({ ok: false, reason: "invalid_input" });
+    }
+    expect(await pickerConnect({ ...context, savedRetry }, input)).toMatchObject({
+      ok: true, result: "awaiting_verification", senderId: claim.senderId,
+    });
+    expect(store.live(STUDIO)?.status).toBe("awaiting_verification");
+    expect(provider.calls.purchase).toBe(0);
+    expect(provider.calls.testSend).toBe(0);
+    expect(consents.records[0]).toMatchObject({ version: PICKER_CONSENT_VERSION_TOLL_FREE, action: "connect" });
+  });
+
+  it("connects only the saved US local sender, with fresh verification and no purchase", async () => {
+    const phoneNumber = "+12125550100";
+    const messagingServiceSid = `MG${"b".repeat(32)}`;
+    const claim = await store.claim({ studioId: STUDIO, actorUserId: OWNER, country: "US", areaCode: null, phoneNumber });
+    if (!claim.senderId || !claim.claimKey || claim.leaseGeneration === null) throw new Error("Missing claim");
+    const phoneNumberSid = `PN${"d".repeat(32)}`;
+    await store.finalize({ studioId: STUDIO, claimKey: claim.claimKey, leaseGeneration: claim.leaseGeneration,
+      phoneNumber, phoneNumberSid, messagingServiceSid, testOk: false });
+    store.now += store.leaseMs + 1;
+    const urls = pickerWebhookUrlsFor();
+    provider.script = { preOwnedNumbers: { [phoneNumber]: phoneNumberSid },
+      accountServices: [{ sid: messagingServiceSid, numbers: [phoneNumber], inboundUrl: urls.inbound, statusUrl: urls.status }] };
+    const savedRetry = { senderId: claim.senderId, phoneNumber, messagingServiceSid };
+    const context = { ...ctx(), savedRetry };
+    const input = { country: "US", phoneNumber, messagingServiceSid, testDestination: OWNER_PHONE, testVerificationId: await verifiedTestPhone(), identity: IDENTITY, consent: CONSENT };
+    for (const mismatch of [{ phoneNumber: "+12125550101" }, { messagingServiceSid: `MG${"c".repeat(32)}` }]) {
+      expect(await pickerConnect(context, { ...input, ...mismatch })).toMatchObject({ ok: false, reason: "invalid_input" });
+    }
+    expect(await pickerConnect(context, { ...input, testVerificationId: "" })).toMatchObject({ ok: false });
+    expect(provider.calls.testSend).toBe(0);
+    expect(await pickerConnect(context, input)).toMatchObject({ ok: true, result: "adopted", senderId: claim.senderId });
+    expect(provider.calls.purchase).toBe(0);
+    expect(provider.calls.testSend).toBe(1);
+  });
+
+  it("does not extend recovery to a different US number", async () => {
+    const recoverLocal = async () => ({ senderId: "old", phoneNumber: "+12125550101", areaCode: "212" });
+    const out = await pickerSelect({ ...ctx(), recoverLocal }, { country: "US", areaCode: "212", phoneNumber: "+12125550100", testDestination: OWNER_PHONE, testVerificationId: await verifiedTestPhone(), identity: IDENTITY, consent: CONSENT });
+    expect(out).toMatchObject({ ok: false, reason: "invalid_input" });
+    expect(store.live(STUDIO)).toBeUndefined();
   });
 
   it("a US local number is refused: US local numbers wait for 10DLC", async () => {

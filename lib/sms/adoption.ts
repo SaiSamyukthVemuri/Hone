@@ -45,6 +45,7 @@ export type AdoptionRefusal =
   | "provider_test_sender_mismatch";
 
 export type AdoptionInput = {
+  recoverySenderId?: string;
   store: ProvisioningStore;
   provider: SmsProvisioningProvider;
   studioId: string;
@@ -81,6 +82,9 @@ export async function adoptExistingStudioSmsSender(
     phoneNumber,
   });
 
+  if (input.recoverySenderId && claim.senderId !== input.recoverySenderId) {
+    return { ok: false, result: "refused", reason: "not_claimable" };
+  }
   if (claim.result === "already_active") {
     return { ok: true, result: "already_active", senderId: claim.senderId ?? "" };
   }

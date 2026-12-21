@@ -94,9 +94,9 @@ export type SenderApproval = "approved" | "pending" | "not_filed" | "needs_chang
 
 export type SenderTexting = "shared" | "none" | "paused";
 
-export function senderTexting(resolution: StudioSenderResolution, paused = false): SenderTexting {
+export function senderTexting(resolution: StudioSenderResolution, paused = false, sendsAllowed = true): SenderTexting {
   if (paused) return "paused";
-  return resolution.ok && resolution.source === "shared" ? "shared" : "none";
+  return sendsAllowed && resolution.ok && resolution.source === "shared" ? "shared" : "none";
 }
 
 export function senderApproval(
@@ -428,7 +428,7 @@ export function presentSenderStatus(
         status: row.status,
         tone: "attention",
         headline: "Setup did not finish",
-        detail: detailForError(recoveryFromError),
+        detail: detailForError(recoveryFromError, texting),
         phoneNumber: row.phone_number,
         recovery: recoveryFromError,
         errorCode,
@@ -483,17 +483,24 @@ export function presentSenderStatus(
   }
 }
 
-function detailForError(route: RecoveryRoute): string {
+const MEANWHILE: Record<SenderTexting, string> = {
+  shared: "Meanwhile, its texts to clients leave from Hone's shared number, and email reminders still go out as usual.",
+  none: "Meanwhile, this studio sends no texts, and email reminders still go out as usual.",
+  paused: "Meanwhile, Hone has paused this studio's texts, so it sends none. Email reminders still go out as usual.",
+};
+
+function detailForError(route: RecoveryRoute, texting: SenderTexting): string {
+  const meanwhile = MEANWHILE[texting];
   switch (route) {
     case "retry":
-      return "Setup stopped part-way and can be attempted again.";
+      return `Setup stopped part-way. Contact Hone support to try again. ${meanwhile}`;
     case "operator_decision":
-      return "The phone number or messaging service did not match what Hone expected. Resolving this is a setup decision, not a retry.";
+      return `The number or messaging service did not match what Hone expected. Hone will review it. ${meanwhile}`;
     case "release_only":
-      return "This attempt cannot continue. The number can only be given up.";
+      return `This number cannot be set up. Contact Hone support to choose another. ${meanwhile}`;
     case "support":
     case "none":
-      return "Setup stopped and cannot be continued from this screen.";
+      return `Setup stopped. Contact Hone support to finish it. ${meanwhile}`;
   }
 }
 

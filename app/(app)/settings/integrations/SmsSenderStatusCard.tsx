@@ -26,6 +26,7 @@ export function SmsSenderStatusCard({ view, owner }: { view: SenderStatusView; o
       data-testid="sms-sender-status"
       data-sender-status={view.status ?? view.tone}
       data-sender-tone={view.tone}
+      data-sender-error-code={view.errorCode ?? undefined}
       className={`rounded-lg border p-5 ${TONE_CLASSES[view.tone]}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -54,14 +55,14 @@ export function SmsSenderStatusCard({ view, owner }: { view: SenderStatusView; o
         </dl>
       ) : null}
 
-      {view.errorCode ? (
+      {view.errorCode && view.status !== "error" ? (
         <p className="mt-3 text-xs text-neutral-500">
           Reported reason:{" "}
           <code data-testid="sms-sender-error-code">{view.errorCode}</code>
         </p>
       ) : null}
 
-      {view.recovery === "support" ? (
+      {view.recovery === "support" && view.status !== "error" ? (
         <p className="mt-3 text-xs text-neutral-500" data-testid="sms-sender-support">
           Contact Hone support about this number.
         </p>

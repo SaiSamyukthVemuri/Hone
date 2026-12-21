@@ -30,7 +30,7 @@ import {
   passesConsentGate,
   type ConsentGateInput,
 } from "./consent-gate";
-import { checkAppointmentSmsPermission, noteProviderOptOut } from "./consent-ledger-store";
+import { checkAppointmentSmsPermission, noteProviderOptOut, type AppointmentSmsPermission } from "./consent-ledger-store";
 import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderRefusal, type StudioSenderResolution } from "./studio-sender";
 
 type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
@@ -381,7 +381,7 @@ async function sendReminder(
     return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
   }
 
-  const permission = await checkAppointmentSmsPermission(args.admin, {
+  const readPermission = () => checkAppointmentSmsPermission(args.admin, {
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
     sender: sender.senderE164,
@@ -390,6 +390,7 @@ async function sendReminder(
     smsType,
     appointmentId: args.appointmentId,
   });
+  const permission = await readPermission();
   if (!permission.ok) {
     return { ok: false, skipped: true, reason: permission.reason };
   }
@@ -441,6 +442,11 @@ async function sendReminder(
       body,
       sender,
       budget: args.ledgerBudget,
+      recheckPermission: async () => {
+        const latest = await readPermission();
+        if (!latest.ok) return latest.reason;
+        return latest.notApplied && !permission.notApplied ? "permission_read_failed" : null;
+      },
       checkClaim: () => reminderClaimIsCurrent(args.admin, held),
       mayDispatch: args.dispatchAllowed ? (nowMs) => args.dispatchAllowed!(nowMs, startsAt) : undefined,
     });
@@ -457,6 +463,7 @@ async function sendReminder(
 
   await settleLedgerRow(args.admin, attempt, args.ledgerBudget);
 
+  if (attempt.permissionSkip) return { ok: false, skipped: true, reason: attempt.permissionSkip };
   if (attempt.claimSkip) return { ok: false, skipped: true, reason: attempt.claimSkip };
   if (!result.ok && result.error === SMS_QUIET_HOURS_DEFERRED) {
     safeLog.info(JSON.stringify({
@@ -503,8 +510,9 @@ const LEDGER_PURPOSE: Record<SmsType, AppointmentSmsPurpose> = {
   reminder_2h: "appointment_reminder_2h",
 };
 
-type ReminderClaimSkip = "reminder_superseded" | "reminder_claim_unavailable";
-type LedgeredAttempt = { result: SendSmsResult; messageId: string | null; claimSkip?: ReminderClaimSkip };
+type PermissionSkip = Extract<AppointmentSmsPermission, { ok: false }>["reason"];
+type ReminderClaimSkip = "reminder_superseded" | "reminder_claim_unavailable" | "opted_out" | "suppression_check_failed" | "invalid_phone" | "no_consent";
+type LedgeredAttempt = { result: SendSmsResult; messageId: string | null; claimSkip?: ReminderClaimSkip; permissionSkip?: PermissionSkip };
 
 export const LEDGER_STEP_BOUND_MS = 5_000;
 
@@ -572,6 +580,7 @@ async function sendWithLedgerRow(args: {
   body: string;
   sender: ApprovedSender;
   budget?: LedgerBudget;
+  recheckPermission?: () => Promise<PermissionSkip | null>;
   checkClaim?: () => ReturnType<typeof reminderClaimIsCurrent>;
   mayDispatch?: (nowMs: number) => boolean;
 }): Promise<LedgeredAttempt> {
@@ -587,6 +596,19 @@ async function sendWithLedgerRow(args: {
     args.budget,
   );
   if (messageId) await noteSmsSendDestination(args.admin, { messageId, to: args.to, sender: args.sender });
+  // Constraint: recheck for STOP after ledger I/O, then guard against moves during the read.
+  const permissionSkip = await args.recheckPermission?.();
+  if (permissionSkip) {
+    const unavailable = permissionSkip === "permission_read_failed";
+    return {
+      result: { ok: false, error: permissionSkip, retryable: unavailable, attempt: "none" },
+      messageId,
+      permissionSkip,
+      claimSkip: unavailable ? "suppression_check_failed"
+        : permissionSkip === "stopped" ? "opted_out"
+        : permissionSkip === "invalid_phone" ? "invalid_phone" : "no_consent",
+    };
+  }
   // Constraint: the ledger can wait on storage while the appointment is moved or canceled.
   const currency = args.checkClaim ? await args.checkClaim() : "current";
   if (currency !== "current") {

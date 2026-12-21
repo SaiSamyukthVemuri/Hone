@@ -43,7 +43,7 @@ const ctx = (provider: FakeSmsProvisioningProvider): PickerContext => ({
 });
 async function verified(): Promise<string> {
   verifications.advance(3601);
-  const started = await startOwnerTestVerification({ store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: OWNER_PHONE });
+  const started = await startOwnerTestVerification({ store: verifications, provider: APPROVING_VERIFY, studioMaySend: () => true, phoneSuppression: async () => ({ ok: true, suppressed: false }), env: ENV, studioId: STUDIO, ownerUserId: OWNER, phone: OWNER_PHONE });
   if (!started.ok) throw new Error(started.reason);
   const checked = await checkOwnerTestVerification({ store: verifications, env: ENV, studioId: STUDIO, ownerUserId: OWNER, verificationId: started.verificationId, phone: OWNER_PHONE, code: "123456", provider: APPROVING_VERIFY });
   if (!checked.ok) throw new Error(checked.reason);
@@ -123,7 +123,7 @@ describe("provider error states (fake provider scripted to fail)", () => {
   it.each([
     ["the purchase", { purchaseFails: "provider_unavailable" }],
     ["the send test", { testSendFails: "provider_unavailable" }],
-  ] as const)("%s fails: not activated, and the card reports the stored reason instead of a live number", async (_label, script) => {
+  ] as const)("%s fails: not activated, and the card keeps the stored reason (as data, not text) instead of a live number", async (_label, script) => {
     const flow = await chooseAndProvision(script as FakeProviderScript);
     const chosen = (flow.found as { ok: true; candidates: Array<{ phoneNumber: string }> }).candidates[0]!.phoneNumber;
     const out = await flow.select(chosen);
@@ -138,6 +138,7 @@ describe("provider error states (fake provider scripted to fail)", () => {
     expect(row?.lastErrorCode).toBe("provider_unavailable");
     expect(c.view.tone).toBe("attention");
     expect(c.view.recovery).toBe("retry");
-    expect(c.html).toContain('<code data-testid="sms-sender-error-code">provider_unavailable</code>');
+    expect(c.html).toContain('data-sender-error-code="provider_unavailable"');
+    expect(c.html).not.toContain(">provider_unavailable<");
   });
 });

@@ -47,9 +47,17 @@ const h: {
   attemptNumber: 1, sentAt: null, laterClaim: null, recordError: false, current: true, readMode: "row", attemptReads: [],
   rpcs: [],
 };
+let afterLedger: "stop" | "unavailable" | null = null;
 function admin(): SupabaseClient {
   return {
     rpc(fn: string, args: Record<string, unknown>) {
+      if (fn === "sms_send_permission_facts" && args.p_studio_id && afterLedger && h.rpcs.some(c => c.fn === "begin_appointment_sms_message")) {
+        if (afterLedger === "unavailable") return Promise.resolve({ data: null, error: { message: "synthetic outage" } });
+        return Promise.resolve({ data: {
+          phone: args.p_phone, purposes: ["appointment_reminders"], unworded_consent: false,
+          keywords: [{ sender: "+15550001111", last_stop_at: "2026-12-11T00:00:00Z", last_start_at: null }],
+        }, error: null });
+      }
       const permission = permissionRpc(fn, args);
       if (permission) return Promise.resolve(permission) as never;
       h.rpcs.push({ fn, args });
@@ -152,6 +160,7 @@ beforeEach(() => {
   h.claim = { result: "claimed", starts_at: START };
   h.begin = { data: LEDGER_ROW, error: null };
   h.settle = "ok";
+  afterLedger = null;
   h.rpcs = []; h.attemptNumber = 1; h.sentAt = null; h.laterClaim = null; h.recordError = false; h.current = true; h.readMode = "row"; h.attemptReads = [];
   alerts.length = 0;
   manageFor.length = 0;
@@ -794,6 +803,16 @@ describe("SMS-03: the claim must still serve the appointment's current time righ
     });
     expect(typeof calls("appointment_reminder_claim_is_current")[0]?.args.p_claim_token).toBe("string");
     expect(calls("record_appointment_reminder_v2")[0]?.args).toMatchObject({ p_generation: 1, p_starts_at: START, p_success: true });
+  });
+  it.each([
+    ["stop", "stopped", "opted_out"],
+    ["unavailable", "permission_read_failed", "suppression_check_failed"],
+  ] as const)("rechecks consent after the ledger wait and before dispatch on %s", async (change, reason, ledgerReason) => {
+    afterLedger = change;
+    expect(await send24hReminderSmsToClient(input())).toEqual({ ok: false, skipped: true, reason });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(recorded()).toEqual([false]);
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: ledgerReason })]);
   });
   it("a claim superseded by a move sends nothing, releases the claim as unsent and says why", async () => {
     h.current = false;

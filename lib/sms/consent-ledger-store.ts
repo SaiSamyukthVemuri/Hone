@@ -3,10 +3,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
 import { ledgerPhoneMode } from "./phone-hash";
+import { passesConsentGate, type ConsentGateInput } from "./consent-gate";
 import { resolveStudioSmsSender } from "./studio-sender";
 import { rpcAcrossStackSignatures, smsStackObjectAbsent } from "./stack-objects";
 import {
-  SMS_CONSENT_PURPOSES,
   rowStopStands,
   unknownSenderStopStands,
   parseSmsPermissionFacts,
@@ -223,6 +223,7 @@ export async function readTextingResumes(
     }>;
     let resumes = false;
     let rowStampStands = false;
+    const switches = new Map<string, ConsentGateInput["studio"]>();
     const sendsFromThisNumber = new Map<string, boolean>();
     for (const row of rows) {
       if (row.archived_at || !row.sms_consent_at) continue;
@@ -238,7 +239,21 @@ export async function readTextingResumes(
         sendsFromThisNumber.set(row.studio_id, resolved.ok && resolved.senderE164 === sender);
       }
       if (!sendsFromThisNumber.get(row.studio_id)) continue;
-      for (const purpose of SMS_CONSENT_PURPOSES) {
+      let studio = switches.get(row.studio_id);
+      if (!studio) {
+        const settings = await admin.from("studios")
+          .select("id,send_confirmation_sms,send_24h_sms_reminders,send_2h_sms_reminders")
+          .eq("id", row.studio_id).maybeSingle();
+        if (settings.error || settings.data?.id !== row.studio_id) return { ok: false };
+        studio = settings.data;
+        switches.set(row.studio_id, studio);
+      }
+      for (const smsType of ["confirmation", "reminder_24h", "reminder_2h"] as const) {
+        if (!passesConsentGate({ studio, client: {
+          phone: e164, sms_consent_at: row.sms_consent_at,
+          sms_opted_out_at: row.sms_opted_out_at, sms_opt_out_source: row.sms_opt_out_source,
+        }, smsType }).ok) continue;
+        const purpose = purposeForSmsType(smsType);
         if (appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt }).ok) {
           resumes = true;
         }

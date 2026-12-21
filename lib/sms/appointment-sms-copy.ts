@@ -173,6 +173,8 @@ export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [
 ];
 
 export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
+  "Before Hone saves replies separately, replying START does not restore texts in Hone. " +
+    "A carrier confirmation alone does not mean texts have resumed. The following rules apply only when Hone saves replies separately.",
   `Reply ${PUBLIC_SMS_START_WORDS} to the same studio number to ask for texts from it to resume. It turns back on only texts from ` +
     "that number that you had already agreed to, appointment and waitlist texts alike, except that studio's waitlist texts if you " +
     "chose email only for its waitlist. It never signs you up for anything new. " +

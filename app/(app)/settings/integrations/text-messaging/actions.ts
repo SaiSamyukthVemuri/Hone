@@ -7,6 +7,7 @@ import { limitTokenRoute } from "@/lib/rate-limit/public";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { createProvisioningStore } from "@/lib/sms/provisioning-store";
 import { createOwnerConsentRecorder } from "@/lib/sms/owner-consent";
 import {
@@ -135,7 +136,16 @@ export async function searchSenderNumbersAction(_prev: PickerActionState, form: 
 export async function selectSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
   const ctx = await context();
   if (!("actor" in ctx)) return ctx;
-  const out = await pickerSelect(ctx, {
+  const out = await pickerSelect({ ...ctx, recoverLocal: async () => {
+    const { studioId, userId } = ctx.actor;
+    const read = await readOwnStudioSmsSender(await createClient(), studioId);
+    if (!read.ok || !read.sender) return null;
+    const recovery = await readOwnSenderRecovery(ctx.admin, read, studioId, userId);
+    const attempt = recovery?.attempt;
+    return attempt?.method === "claimed" && attempt.country === "US"
+      ? { senderId: read.sender.id, phoneNumber: attempt.phoneNumber, areaCode: attempt.areaCode }
+      : null;
+  } }, {
     country: text(form, "country"),
     areaCode: text(form, "areaCode").trim() || null,
     phoneNumber: text(form, "phoneNumber"),
@@ -170,10 +180,14 @@ export async function retrySavedSenderNumberAction(_prev: PickerActionState, for
   const { studioId, userId } = ctx.actor;
   const read = await readOwnStudioSmsSender(await createClient(), studioId);
   const recovery = await readOwnSenderRecovery(ctx.admin, read, studioId, userId);
-  if (!recovery?.messagingServiceSid) {
+  if (!read.ok || !read.sender || !recovery?.messagingServiceSid || recovery.attempt.method !== "saved") {
     return { ok: false, message: "This sender setup is no longer available to retry. Reload to see its current status." };
   }
-  return connectNumber(ctx, form, {
+  const savedRetry = {
+    senderId: read.sender.id, phoneNumber: recovery.attempt.phoneNumber,
+    messagingServiceSid: recovery.messagingServiceSid,
+  };
+  return connectNumber({ ...ctx, savedRetry }, form, {
     country: recovery.attempt.country,
     phoneNumber: recovery.attempt.phoneNumber,
     messagingServiceSid: recovery.messagingServiceSid,
@@ -206,6 +220,7 @@ export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeS
     store: ctx.testVerifications,
     provider,
     studioMaySend: async (studioId: string) => studioMaySendSms(studioId) && !(await studioSmsPaused(studioId)),
+    phoneSuppression: (e164: string) => lookupPhoneWideSuppression(createAdminClient(), e164),
     env: ctx.env,
     studioId: ctx.actor.studioId,
     ownerUserId: ctx.actor.userId,
@@ -235,7 +250,18 @@ export async function checkTestNumberCodeAction(input: { verificationId: string;
   return { ok: true, message: testCodeMessage({ ok: true, step: "verified" }), verificationId, verified: true };
 }
 
-export type TollFreeVerificationStart = { ok: true; sessionId: string; sessionToken: string } | { ok: false; message: string };
+// Security: Synthetic inquiry identifiers must never reach the live compliance embed.
+function verificationEnv(kind: "live" | "fake" | null) {
+  if (kind === "fake" && process.env.KAPPA_OWNER_ACCEPTANCE === "true") {
+    return {
+      HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "verification@example.test",
+      HONE_TWILIO_PRIMARY_PROFILE_SID: "BU" + "0".repeat(32),
+    };
+  }
+  return process.env;
+}
+
+export type TollFreeVerificationStart = { ok: true; synthetic: true } | { ok: true; sessionId: string; sessionToken: string } | { ok: false; message: string };
 
 export async function startTollFreeVerificationAction(businessType: string): Promise<TollFreeVerificationStart> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
@@ -246,13 +272,13 @@ export async function startTollFreeVerificationAction(businessType: string): Pro
     actor: { role: practitioner.role, studioId: studio.id },
     sender: smsRead.ok ? smsRead.sender : null,
     starter: kind === "live" ? twilioTollfreeInquiryStarter : kind === "fake" ? fakeSmsProvisioningProvider() : null,
-    env: process.env,
+    env: verificationEnv(kind),
     businessType,
     approvedCustomerProfileSid:
       businessType === "business" ? approvedProfileSid(await createCustomerProfileStore(createAdminClient()).read(studio.id)) : null,
   });
   if (!out.ok) return { ok: false, message: verificationStartMessage(out.reason) };
-  return out;
+  return kind === "fake" ? { ok: true, synthetic: true } : out;
 }
 
 export async function refreshTollFreeVerificationAction(): Promise<{ ok: boolean }> {
@@ -272,16 +298,17 @@ export async function startCustomerProfileAction(): Promise<TollFreeVerification
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return { ok: false, message: customerProfileMessage("not_owner") };
   const smsRead = await createClient().then((supabase) => readOwnStudioSmsSender(supabase, studio.id));
+  const kind = pickerProviderKind(process.env);
   const out = await startCustomerProfile({
     actor: { role: practitioner.role, studioId: studio.id },
     sender: smsRead.ok ? smsRead.sender : null,
     store: createCustomerProfileStore(createAdminClient()),
-    provider: customerProfileProviderFor(pickerProviderKind(process.env)),
-    env: process.env,
+    provider: customerProfileProviderFor(kind),
+    env: verificationEnv(kind),
   });
   revalidatePath("/settings/integrations/text-messaging");
   if (!out.ok) return { ok: false, message: customerProfileMessage(out.reason) };
-  return out;
+  return kind === "fake" ? { ok: true, synthetic: true } : out;
 }
 
 export async function refreshCustomerProfileAction(): Promise<{ ok: boolean }> {

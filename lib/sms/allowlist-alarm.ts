@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { claimOpsAlertOnce } from "@/lib/ops/alerts";
 import { STUDIO_NOT_ALLOWLISTED, sharedSenderPermission } from "./studio-allowlist";
+import { readStudioSmsPauseState } from "./studio-pause";
 
 export const ALLOWLIST_ALARM_EVENT = "sms_active_studio_not_allowlisted";
 export const ALLOWLIST_ALARM_MESSAGE =
@@ -18,6 +19,7 @@ export type AllowlistAlarmOutcome =
   | "allowlisted"
   | "not_production"
   | "texting_disabled"
+  | "studio_paused"
   | "no_recent_sends"
   | "unreadable";
 
@@ -33,6 +35,7 @@ export async function alarmActiveStudioNotAllowlisted(
   if (!input.textingEnabled) return "texting_disabled";
   try {
     const admin = createAdminClient();
+    if ((await readStudioSmsPauseState(admin, input.studioId)) === "paused") return "studio_paused";
     const since = new Date(now.getTime() - RECENT_SEND_DAYS * 86_400_000).toISOString();
     const sent = await admin
       .from("sms_outbound_messages")

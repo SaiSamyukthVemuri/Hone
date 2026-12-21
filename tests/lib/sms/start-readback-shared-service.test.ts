@@ -8,12 +8,12 @@ const SERVICE = `MG${"a".repeat(32)}`;
 const PHONE = "+16475550123";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 
-function admin(opts: { legacySender: string | null; legacyFails?: boolean }) {
+function admin(opts: { legacySender: string | null; legacyFails?: boolean; toggles?: string[]; purposes?: string[]; readFails?: boolean }) {
   return {
     rpc: (fn: string, args: Record<string, unknown>) => {
       if (fn === "sms_send_permission_facts") {
         return Promise.resolve({
-          data: { phone: PHONE, purposes: args.p_studio_id ? ["appointment_confirmations", "appointment_reminders"] : [], unworded_consent: false, keywords: [] },
+          data: { phone: PHONE, purposes: args.p_studio_id ? opts.purposes ?? ["appointment_confirmations", "appointment_reminders"] : [], unworded_consent: false, keywords: [] },
           error: null,
         });
       }
@@ -28,6 +28,13 @@ function admin(opts: { legacySender: string | null; legacyFails?: boolean }) {
     from: (table: string) => {
       const b: Record<string, unknown> = {};
       for (const m of ["select", "eq"]) b[m] = () => b;
+      if (table === "studios") {
+        b.maybeSingle = async () => ({
+          data: { id: STUDIO, ...Object.fromEntries((opts.toggles ?? ["send_confirmation_sms"]).map(key => [key, true])) },
+          error: opts.readFails ? { code: "08006" } : null,
+        });
+        return b;
+      }
       if (table === "studio_payment_jurisdictions") {
         b.maybeSingle = () => Promise.resolve({ data: { payment_country: "CA", payment_currency: "cad" }, error: null });
         return b;
@@ -63,6 +70,21 @@ describe("START to the shared Messaging Service's verified number reads back as 
   it("a studio on the shared service resumes when START reaches the service's verified number", async () => {
     expect(await readTextingResumes(admin({ legacySender: SHARED_NUMBER }), PHONE, SHARED_NUMBER)).toEqual({ ok: true, resumes: true, stillBlocked: false });
   });
+  it.each([
+    { toggles: [], resumes: false },
+    { toggles: ["send_confirmation_sms"], resumes: false },
+    { toggles: ["send_24h_sms_reminders"], resumes: true },
+    { toggles: ["send_2h_sms_reminders"], resumes: true },
+  ])("matches enabled message types to reminder consent with $toggles", async ({ toggles, resumes }) => {
+    const db = admin({ legacySender: SHARED_NUMBER, toggles, purposes: ["appointment_reminders"] });
+    expect(await readTextingResumes(db, PHONE, SHARED_NUMBER)).toEqual({ ok: true, resumes, stillBlocked: false });
+  });
+
+  it("refuses to claim a resume when the switches cannot be read", async () => {
+    const db = admin({ legacySender: SHARED_NUMBER, readFails: true });
+    expect(await readTextingResumes(db, PHONE, SHARED_NUMBER)).toEqual({ ok: false });
+  });
+
   it("a START to any other number does not claim this studio resumes", async () => {
     expect(await readTextingResumes(admin({ legacySender: SHARED_NUMBER }), PHONE, OTHER_NUMBER)).toEqual({ ok: true, resumes: false, stillBlocked: false });
   });

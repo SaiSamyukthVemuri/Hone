@@ -95,7 +95,8 @@ export async function syncStudioCampaignBinding(args: {
   admin: SupabaseClient;
   provider: CampaignStatusReader;
   studioId: string;
-}): Promise<CampaignSyncOutcome> {
+  bindingRefreshFits?: () => boolean;
+}): Promise<CampaignSyncOutcome & { bindingRefreshDeferred?: true }> {
   const { admin, provider, studioId } = args;
 
   const { data, error } = await admin.rpc("get_live_studio_sms_sender_registration_state", { p_studio_id: studioId });
@@ -117,11 +118,26 @@ export async function syncStudioCampaignBinding(args: {
     await alert(studioId, "sender_shape", null);
     return { result: "failed", reason: "state_read_failed" };
   }
+  const binding = (state.campaign_bindings as LiveBinding[]).find((b) => b.sender_id === sender.id);
+  const live = { id: sender.id, phone_number: sender.phone_number, messaging_service_sid: sender.messaging_service_sid };
   if (TOLL_FREE.test(sender.phone_number)) {
-    return syncTollfreeVerification({ admin, provider, studioId, sender: { id: sender.id, phone_number: sender.phone_number, status: sender.status }, registrations: state.registrations });
+    const refresh = binding !== undefined && (args.bindingRefreshFits?.() ?? true);
+    const campaign = refresh ? await syncCampaign({ admin, provider, studioId, sender: live, expectedCheckedAt: binding.checked_at ?? null }) : null;
+    const verification = await syncTollfreeVerification({ admin, provider, studioId, sender: { id: sender.id, phone_number: sender.phone_number, status: sender.status }, registrations: state.registrations });
+    const outcome = campaign && campaign.result !== "recorded" ? campaign : verification;
+    return binding && !refresh ? { ...outcome, bindingRefreshDeferred: true } : outcome;
   }
-  const expectedCheckedAt = (state.campaign_bindings as LiveBinding[]).find((b) => b.sender_id === sender.id)?.checked_at ?? null;
+  return syncCampaign({ admin, provider, studioId, sender: live, expectedCheckedAt: binding?.checked_at ?? null });
+}
 
+async function syncCampaign(args: {
+  admin: SupabaseClient;
+  provider: CampaignStatusReader;
+  studioId: string;
+  sender: { id: string; phone_number: string; messaging_service_sid: string };
+  expectedCheckedAt: string | null;
+}): Promise<CampaignSyncOutcome> {
+  const { admin, provider, studioId, sender, expectedCheckedAt } = args;
   const read = await provider.readCampaignStatus({ messagingServiceSid: sender.messaging_service_sid });
   const mapped = read.ok ? mapCampaignStatus(read.campaign) : ({ ok: false } as const);
   if (!mapped.ok) {
@@ -219,7 +235,8 @@ async function syncTollfreeVerification(args: {
 
 const SWEEP_MAX_PER_RUN = 200;
 export const SWEEP_ROUTE_MAX_DURATION_SECONDS = 60;
-export const MAX_PROVIDER_REQUESTS_PER_STUDIO = 2;
+// Constraint: Reserve all three requests before the RPC stamps a studio as swept.
+export const MAX_PROVIDER_REQUESTS_PER_STUDIO = 3;
 export const SWEEP_DATABASE_RESERVE_MS = 10_000;
 export const SWEEP_BUDGET_MS =
   SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000 - MAX_PROVIDER_REQUESTS_PER_STUDIO * PROVIDER_REQUEST_TIMEOUT_MS - SWEEP_DATABASE_RESERVE_MS;
@@ -232,6 +249,7 @@ export type CampaignSweepSummary = {
   failed: number;
   read_failed: boolean;
   stopped_early: boolean;
+  deferred: number;
 };
 
 export async function syncCampaignBindings(args: {
@@ -241,8 +259,9 @@ export async function syncCampaignBindings(args: {
   budgetMs?: number;
 }): Promise<CampaignSweepSummary> {
   const now = args.now ?? Date.now;
-  const deadline = now() + (args.budgetMs ?? SWEEP_BUDGET_MS);
-  const summary: CampaignSweepSummary = { checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: false, stopped_early: false };
+  const started = now();
+  const deadline = started + Math.min(args.budgetMs ?? SWEEP_BUDGET_MS, SWEEP_BUDGET_MS);
+  const summary: CampaignSweepSummary = { checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: false, stopped_early: false, deferred: 0 };
   const seen = new Set<string>();
   while (summary.checked < SWEEP_MAX_PER_RUN) {
     // Constraint: claim one studio at a time, so a budget cut-off leaves the rest unstamped for the next run.
@@ -260,6 +279,7 @@ export async function syncCampaignBindings(args: {
     seen.add(studioId);
     summary.checked += 1;
     const out = await syncStudioCampaignBinding({ admin: args.admin, provider: args.provider, studioId });
+    if (out.bindingRefreshDeferred) summary.deferred += 1;
     if (out.result === "recorded") summary.recorded += 1;
     else if (out.result === "refused") summary.refused += 1;
     else if (out.result === "skipped") summary.skipped += 1;

@@ -18,6 +18,7 @@ import { TOLL_FREE_E164 } from "@/lib/sms/provider/types";
 import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
+import { tollFreeVerificationOpen } from "@/lib/sms/toll-free-verification-open";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { ownerTextingConfigured, ownerTextingEligible, projectOwnerTextingState } from "@/lib/sms/owner-texting-state";
 import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
@@ -56,8 +57,7 @@ export default async function TextMessagingSetupPage() {
   const verificationOpen =
     tollFree !== null &&
     pickerProviderKind(process.env) !== null &&
-    (tollFree.status === "awaiting_verification" ||
-      (tollFree.status === "active" && (reading.approval === "rejected" || reading.approval === "needs_changes" || reading.approval === "pending")));
+    tollFreeVerificationOpen(tollFree.status, reading.approval);
   const canSubmitVerification = ["not_filed", "needs_changes", "rejected", "unknown"].includes(reading.approval);
   const profile = verificationOpen ? await createCustomerProfileStore(admin).read(studio.id) : null;
   const profileStatus = profile && profile !== "error" ? profile.status : null;
@@ -97,11 +97,12 @@ export default async function TextMessagingSetupPage() {
       <SmsSenderStatusCard view={view} owner={owner} />
       {verificationOpen && profile !== "error" ? (
         <BusinessProfile
+          key={studio.id}
           statusLine={customerProfileStatusLine(profileStatus)}
           canSubmit={pickerProviderKind(process.env) !== null && (profileStatus === null || profileStatus === "draft" || profileStatus === "rejected")}
         />
       ) : null}
-      {verificationOpen ? <TollFreeVerification canSubmit={canSubmitVerification} /> : null}
+      {verificationOpen ? <TollFreeVerification key={studio.id} canSubmit={canSubmitVerification} /> : null}
       {recoveryUnavailable && view.recovery === "retry" && (
         <p className="text-sm">Hone could not load the saved setup. Reload to try again.</p>
       )}

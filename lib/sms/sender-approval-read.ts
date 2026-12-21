@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { campaignStatusForSender, isTollFreeNumber, senderApproval, senderTexting, verificationForSender, type SenderApproval, type SenderTexting } from "./sender-status";
 import { resolveStudioSmsSender } from "./studio-sender";
 import { readStudioSmsPauseState } from "./studio-pause";
+import { outboundSmsFence } from "./twilio";
 
 export type OwnSenderReading = { approval: SenderApproval; texting: SenderTexting; reason: string | null };
 
@@ -17,9 +18,10 @@ export async function readOwnSenderReading(admin: SupabaseClient, studioId: stri
   ]);
   const verification = isTollFreeNumber(phoneNumber) ? verificationForSender(state, phoneNumber) : null;
   const evidence = isTollFreeNumber(phoneNumber) ? (verification?.status ?? null) : campaignStatusForSender(state, phoneNumber);
+  const approval = senderApproval(resolution, phoneNumber, evidence, pause === "paused");
   return {
-    approval: senderApproval(resolution, phoneNumber, evidence, pause === "paused"),
-    texting: senderTexting(resolution, pause === "paused"),
+    approval: state == null && approval === "pending" ? "unknown" : approval,
+    texting: senderTexting(resolution, pause === "paused", outboundSmsFence().allowed),
     reason: verification?.reason ?? null,
   };
 }

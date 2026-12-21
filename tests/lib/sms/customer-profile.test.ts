@@ -211,7 +211,11 @@ describe("the business profile writes only with the live provider (previews shar
   it("both profile actions return before any provider or write unless provisioning is live", () => {
     const src = readFileSync("app/(app)/settings/integrations/text-messaging/actions.ts", "utf8");
     const start = src.slice(src.indexOf("export async function startCustomerProfileAction"), src.indexOf("export async function refreshCustomerProfileAction"));
-    expect(start).toContain("provider: customerProfileProviderFor(pickerProviderKind(process.env)),");
+    expect(start).toContain("const kind = pickerProviderKind(process.env);");
+    expect(start).toContain("provider: customerProfileProviderFor(kind),");
+    expect(start).toContain('return kind === "fake" ? { ok: true, synthetic: true } : out;');
+    expect(start).toContain("env: verificationEnv(kind),");
+    expect(src).toContain('kind === "fake" && process.env.KAPPA_OWNER_ACCEPTANCE === "true"');
     expect(start).not.toContain("fakeSmsProvisioningProvider");
     expect(src).toContain('return kind === "live" ? twilioCustomerProfileProvider : kind === "fake" ? fakeSmsProvisioningProvider() : null;');
     const picker = readFileSync("lib/sms/sender-picker.ts", "utf8");

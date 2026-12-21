@@ -1,10 +1,12 @@
 "use client";
 
+import { SyntheticVerification } from "./SyntheticVerification";
 import dynamic from "next/dynamic";
 import { useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { refreshTollFreeVerificationAction, startTollFreeVerificationAction } from "./actions";
+import { hasVerificationDocument, subscribeToNothing, verificationPath } from "./verification-document";
 
 const TwilioComplianceEmbed = dynamic(
   () => import("@twilio/twilio-compliance-embed-react").then((m) => m.TwilioComplianceEmbed),
@@ -13,12 +15,6 @@ const TwilioComplianceEmbed = dynamic(
 
 type Session = { sessionId: string; sessionToken: string };
 
-const verificationPath = "/settings/integrations/text-messaging";
-const subscribe = () => () => {};
-function hasVerificationDocument() {
-  const request = performance.getEntriesByType("navigation")[0];
-  return request ? new URL(request.name).pathname === verificationPath : true;
-}
 
 const PATHWAYS = [
   { value: "sole_proprietor", label: "I work for myself (sole proprietor)" },
@@ -27,9 +23,9 @@ const PATHWAYS = [
 
 export function TollFreeVerification({ canSubmit }: { canSubmit: boolean }) {
   const router = useRouter();
-  const direct = useSyncExternalStore(subscribe, hasVerificationDocument, () => true);
+  const direct = useSyncExternalStore(subscribeToNothing, hasVerificationDocument, () => true);
   const [pathway, setPathway] = useState<string>("");
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<Session | "synthetic" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
@@ -39,6 +35,7 @@ export function TollFreeVerification({ canSubmit }: { canSubmit: boolean }) {
       router.refresh();
     });
 
+  if (session === "synthetic") return <SyntheticVerification title="Toll-free verification" close={() => setSession(null)} />;
   if (session) {
     return (
       <div data-testid="toll-free-verification-form" className="flex flex-col gap-3 rounded-lg border border-line p-5">
@@ -95,7 +92,7 @@ export function TollFreeVerification({ canSubmit }: { canSubmit: boolean }) {
                   const out = await startTollFreeVerificationAction(pathway);
                   if (out.ok) {
                     setMessage(null);
-                    setSession({ sessionId: out.sessionId, sessionToken: out.sessionToken });
+                    setSession("synthetic" in out ? "synthetic" : { sessionId: out.sessionId, sessionToken: out.sessionToken });
                   } else {
                     setMessage(out.message);
                   }

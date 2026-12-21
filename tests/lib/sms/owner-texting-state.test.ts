@@ -78,6 +78,38 @@ describe("projectOwnerTextingState", () => {
     expect(seen.size).toBe(9);
   });
 
+  it.each(["provisioning", "error"] as const)("a sender in %s, with no number ready, is never told to submit a verification form", (status) => {
+    const out = projectOwnerTextingState(facts({ sender: { status, phoneNumber: null } }));
+    expect(out.state).toBe("setup_in_progress");
+    expect(out.instruction).not.toMatch(/submit|verification details/i);
+    expect(out.instruction).toMatch(/^[A-Z][^.]*\.$/);
+  });
+  it("a failed setup points at its recovery step or Hone support", () => {
+    expect(projectOwnerTextingState(facts({ sender: { status: "error", phoneNumber: null } })).instruction).toMatch(/Hone support/);
+  });
+  it("a held number whose verification is not filed is still told to submit it", () => {
+    expect(projectOwnerTextingState(facts()).instruction).toMatch(/submitting the verification details below/);
+  });
+
+  it.each([
+    ["rejected", "rejected"],
+    ["needs_changes", "additional_information_required"],
+  ] as const)("review P2: a Canadian local number whose registration is %s goes to Hone support, never to a toll-free form it does not have", (approval, state) => {
+    const local = projectOwnerTextingState(facts({ approval, sender: { status: "active", phoneNumber: "+16045550100" } }));
+    expect(local.state).toBe(state);
+    expect(local.instruction).toBe("Contact Hone support to correct the registration.");
+    const tollFree = projectOwnerTextingState(facts({ approval, sender: { status: "active", phoneNumber: NUMBER } }));
+    expect(tollFree.instruction).toMatch(/below/);
+  });
+
+  it("review P2: an unreadable approval never claims the carrier is reviewing; it asks the owner to reload", () => {
+    const unknown = projectOwnerTextingState(facts({ approval: "unknown", sender: { status: "active", phoneNumber: NUMBER } }));
+    expect(unknown.instruction).not.toMatch(/reviewing|business days|Nothing to do/i);
+    expect(unknown.instruction).toMatch(/reload/i);
+    expect(unknown.instruction).toMatch(/^[A-Z][^.]*\.$/);
+    expect(projectOwnerTextingState(facts({ approval: "pending" })).instruction).toMatch(/carrier is reviewing/);
+  });
+
   it("rejected tells the owner to resubmit for the same number, never to buy another", () => {
     expect(projectOwnerTextingState(facts({ approval: "rejected" })).instruction).toMatch(/same number/);
   });
