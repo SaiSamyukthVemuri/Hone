@@ -97,7 +97,7 @@ test.describe("HON-142 P5 Payment methods", () => {
   for (const vp of VIEWPORTS) {
     test(`the card saved at booking shows brand, last four and expiry with Replace card (${vp.name})`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      const seed = await seedE2eStudio();
+      const seed = await seedE2eStudio(undefined, "legacy");
       await seedE2eCardOnFileCapability(seed);
       const { clientId } = await bookedClient(page, seed);
       await signCardAuthorization(seed.studioId, clientId);
@@ -118,7 +118,7 @@ test.describe("HON-142 P5 Payment methods", () => {
 
     test(`explains why cards can't be added at a studio that takes none online (${vp.name})`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      const seed = await seedE2eStudio();
+      const seed = await seedE2eStudio(undefined, "legacy");
       const { clientId } = await bookedClient(page, seed);
       await signIn(page, seed.studioId, clientId);
       await page.goto("/portal?view=payments");
@@ -136,7 +136,7 @@ test.describe("HON-142 P6 rescheduling", () => {
   for (const vp of VIEWPORTS) {
     test(`Back and Cancel keep the original; a failed move keeps it; success refreshes the list (${vp.name})`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      const seed = await seedE2eStudio();
+      const seed = await seedE2eStudio(undefined, "legacy");
       const { clientId, appointmentId } = await bookedClient(page, seed);
       const original = await appointment(appointmentId);
       await signIn(page, seed.studioId, clientId);
@@ -204,7 +204,7 @@ test.describe("HON-142 P7 notification preferences", () => {
   for (const vp of VIEWPORTS) {
     test(`shows Saving and Saved, keeps the choice across refresh and sign-in, and explains a failed save (${vp.name})`, async ({ page }) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
-      const seed = await seedE2eStudio();
+      const seed = await seedE2eStudio(undefined, "legacy");
       await sql(`update public.studios set send_24h_reminders = true, send_2h_reminders = true where id = $1`, [seed.studioId]);
       const { clientId } = await bookedClient(page, seed);
       const consents = () => sql<{ sms: string | null; optedOut: string | null; marketing: number }>(

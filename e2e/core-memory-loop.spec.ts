@@ -19,7 +19,7 @@ test("core memory loop: booking to next-appointment memory", async ({
   browser,
 }) => {
   await test.step("seed studio, owner, service, availability", async () => {
-    seed = await seedE2eStudio();
+    seed = await seedE2eStudio(undefined, "legacy");
   });
   await test.step("public booking succeeds", async () => {
     await bookAppointment(page, seed);

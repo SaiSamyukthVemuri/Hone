@@ -137,7 +137,7 @@ test("move appointment: shared responsive workflow preserves the same record", a
   await test.step("seed studio + book one confirmed appointment", async () => {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
-    seed = await seedE2eStudio();
+    seed = await seedE2eStudio(undefined, "legacy");
     await bookAppointment(page, seed);
     clientId = (await getClientIdByEmail(seed.studioId, seed.clientEmail))!;
     expect(clientId).toBeTruthy();
@@ -216,7 +216,7 @@ test("move appointment: a read of available times lost in transit stays in the d
   });
   page.on("requestfinished", (r) => tunnelInFlight.delete(r));
   page.on("requestfailed", (r) => tunnelInFlight.delete(r));
-  const own = await seedE2eStudio();
+  const own = await seedE2eStudio(undefined, "legacy");
   await bookAppointment(page, own);
   const ownClientId = (await getClientIdByEmail(own.studioId, own.clientEmail))!;
   const [appt] = await getAppointmentsForClient(own.studioId, ownClientId);

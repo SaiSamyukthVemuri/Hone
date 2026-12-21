@@ -72,8 +72,8 @@ for (const size of WIDTHS) {
     const context = await browser.newContext({ baseURL, viewport: { width: size.width, height: size.height } });
     try {
       const page = await context.newPage();
-      const studioX = await seedE2eStudio();
-      const studioY = await seedE2eStudio();
+      const studioX = await seedE2eStudio(undefined, "legacy");
+      const studioY = await seedE2eStudio(undefined, "legacy");
       const a = await bookedClient(page, studioX);
       const b = await bookedClient(page, studioY);
       // Different clients sharing one phone number, as in the case that found this.
@@ -241,7 +241,7 @@ for (const size of WIDTHS) {
     const context = await browser.newContext({ baseURL, viewport: { width: size.width, height: size.height } });
     try {
       const page = await context.newPage();
-      const studio = await seedE2eStudio();
+      const studio = await seedE2eStudio(undefined, "legacy");
       const b = await bookedClient(page, studio);
       const a = await seedE2eDashboardClient(studio, { label: "Other tab" });
       const tokenB = await getCancellationToken(studio.studioId, b.appointmentId);
@@ -279,7 +279,7 @@ for (const size of WIDTHS) {
     const context = await browser.newContext({ baseURL, viewport: { width: size.width, height: size.height } });
     try {
       const page = await context.newPage();
-      const studio = await seedE2eStudio();
+      const studio = await seedE2eStudio(undefined, "legacy");
       const b = await bookedClient(page, studio);
       const a = await seedE2eDashboardClient(studio, { label: "Login tab" });
       const tokenB = await getCancellationToken(studio.studioId, b.appointmentId);

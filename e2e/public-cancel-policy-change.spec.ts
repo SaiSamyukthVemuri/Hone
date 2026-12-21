@@ -37,7 +37,7 @@ test.describe("public cancellation — a policy edited mid-flight fails closed",
   test("changed policy is refused, re-presented, and requires a second consent", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, "legacy");
     await setPolicy(seed.studioId, POLICY_A);
     await bookAppointment(page, seed);
     const clientId = (await getClientIdByEmail(seed.studioId, seed.clientEmail))!;
@@ -86,7 +86,7 @@ test.describe("public cancellation — a policy edited mid-flight fails closed",
   test("NONE -> policy added after render is refused, then re-presented with a checkbox", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, "legacy");
     await setPolicy(seed.studioId, null);
     await bookAppointment(page, seed);
     const clientId = (await getClientIdByEmail(seed.studioId, seed.clientEmail))!;
@@ -129,7 +129,7 @@ test.describe("public cancellation — a policy edited mid-flight fails closed",
     expect(ackRow.snapshot).toBe(POLICY_B);
   });
   test("an unchanged policy still cancels normally, with evidence", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, "legacy");
     await setPolicy(seed.studioId, POLICY_A);
     await bookAppointment(page, seed);
     const clientId = (await getClientIdByEmail(seed.studioId, seed.clientEmail))!;

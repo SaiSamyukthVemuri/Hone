@@ -78,7 +78,7 @@ test("owner custom-time move works across mobile, tablet, desktop; non-owner can
   await test.step("seed + book one confirmed appointment", async () => {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
-    seed = await seedE2eStudio();
+    seed = await seedE2eStudio(undefined, "legacy");
     await bookAppointment(page, seed);
     clientId = (await getClientIdByEmail(seed.studioId, seed.clientEmail))!;
     const appts = await getAppointmentsForClient(seed.studioId, clientId);
