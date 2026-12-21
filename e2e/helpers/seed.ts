@@ -128,7 +128,7 @@ export async function seedE2eStudio(
     },
     body: JSON.stringify({
       email: ownerEmail, email_confirm: true,
-      ...(options.chartingView ? { user_metadata: { charting_view: options.chartingView } } : {}),
+      ...(options.chartingView ? { user_metadata: { charting_view: "current" } } : {}),
     }),
   });
   if (!response.ok) {
@@ -198,7 +198,7 @@ export async function seedE2eMember(
     },
     body: JSON.stringify({
       email, email_confirm: true,
-      ...(options.chartingView ? { user_metadata: { charting_view: options.chartingView } } : {}),
+      ...(options.chartingView ? { user_metadata: { charting_view: "current" } } : {}),
     }),
   });
   if (!response.ok) {
