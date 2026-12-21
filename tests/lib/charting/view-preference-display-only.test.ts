@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 const ALLOWED = new Set([
   "lib/charting/view-preference.ts",
@@ -33,6 +34,7 @@ const READER_USERS = new Set([
   "tests/app/sessions/charting-view-page-wiring.test.ts",
 ]);
 const TESTS_MAY_NAME_IT = new Set([
+  "e2e/helpers/seed.ts",
   "e2e/charting-new-view.spec.ts",
   "e2e-payment/charting-new-view-payment.spec.ts",
   "playwright.charting.config.ts",
@@ -43,6 +45,16 @@ function namedOutsideTheAllowedFiles(files: string[]): string[] {
   return files.filter((f) => !ALLOWED.has(f) && !TESTS_MAY_NAME_IT.has(f));
 }
 describe("the charting view preference is display only", () => {
+  it("only seeds a requested Classic display preference for synthetic owner and member signups", () => {
+    const source = readFileSync("e2e/helpers/seed.ts", "utf8");
+    const writes = source.split("\n").filter((line) =>
+      /charting_view|CHARTING_VIEW_KEY|HONE_CHARTING_NEW_VIEW/.test(line),
+    );
+    expect(writes.map((line) => line.trim())).toEqual([
+      'return { user_metadata: { charting_view: "current" } };',
+    ]);
+    expect(source.match(/options\.chartingView \? syntheticClassicView\(\) : \{\}/g)).toHaveLength(2);
+  });
   it("is named in no other source file", () => {
     const out = execFileSync("git", ["grep", "-l", "-E", "charting_view|CHARTING_VIEW_KEY|HONE_CHARTING_NEW_VIEW", "--", "app", "lib", "components", "tests", "middleware.ts", "e2e", "e2e-payment", "playwright.charting.config.ts", "playwright.charting-payment.config.ts"], {
       encoding: "utf8",
