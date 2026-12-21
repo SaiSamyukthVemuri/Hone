@@ -1,5 +1,6 @@
 "use client";
 
+import { hairsTreatedApplies } from "@/lib/machines/hairs-field";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import {
@@ -16,6 +17,7 @@ import {
   isChipSelected,
   toggleFindingChip,
   MERGED_OBSERVATION_CHIPS,
+  observationChipGroups,
 } from "@/lib/observation-chips";
 import { SelectedObservations } from "@/components/selected-observations";
 import {
@@ -367,6 +369,7 @@ export function SimplifiedEntryForm({
         </div>
       )}
 
+      {(hairsTreatedApplies(machineLabel ?? block.machine_profile_id ?? null) || draft.hairs_treated.trim() !== "") && (
       <label className="flex flex-col gap-1.5 md:max-w-[16rem]">
         <span className="text-sm font-medium">Hairs treated</span>
         <input
@@ -380,6 +383,7 @@ export function SimplifiedEntryForm({
           className="rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm tabular-nums outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
         />
       </label>
+      )}
 
       <div className="flex flex-col gap-2 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         {clientTagLabels.length > 0 && (
@@ -407,28 +411,35 @@ export function SimplifiedEntryForm({
             {OBSERVATIONS_RESPONSE_HELPER}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {MERGED_OBSERVATION_CHIPS.map((c) => {
-            const selected = isChipSelected(draft.observationChips, c);
-            return (
-              <button
-                key={c}
-                type="button"
-                data-testid={`obs-chip-${c}`}
-                aria-pressed={selected}
-                onClick={() =>
-                  update("observationChips", toggleFindingChip(draft.observationChips, c))
-                }
-                className={
-                  selected
-                    ? "rounded-full bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-white dark:text-neutral-900"
-                    : "rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900"
-                }
-              >
-                {selected ? c : `+ ${c}`}
-              </button>
-            );
-          })}
+        <div className="flex flex-col gap-3">
+          {observationChipGroups(MERGED_OBSERVATION_CHIPS).map((g) => (
+            <div key={g.key} role="group" aria-label={g.label} data-testid={`obs-group-${g.key}`} className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-neutral-500">{g.label}</span>
+              <div className="flex flex-wrap gap-2">
+                {g.chips.map((c) => {
+                  const selected = isChipSelected(draft.observationChips, c);
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      data-testid={`obs-chip-${c}`}
+                      aria-pressed={selected}
+                      onClick={() =>
+                        update("observationChips", toggleFindingChip(draft.observationChips, c))
+                      }
+                      className={
+                        selected
+                          ? "rounded-full bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-white dark:text-neutral-900"
+                          : "rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900"
+                      }
+                    >
+                      {selected ? c : `+ ${c}`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
         <SelectedObservations chips={draft.observationChips} />
         <label className="flex flex-col gap-1">

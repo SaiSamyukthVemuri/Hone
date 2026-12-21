@@ -5,6 +5,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { cx } from "@/components/ui/control-base";
 import { useActionState, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
+import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { discardKey, latestDraft, subscribeSaved, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
@@ -508,13 +509,14 @@ function NoteForm({
   function resetBody(next: string) {
     setBody(next);
   }
-  const [occurredAt, setOccurredAt] = useState(start?.fields.occurred_at ?? todayISODate());
+  const [startDate] = useState(todayISODate);
+  const [occurredAt, setOccurredAt] = useState(start?.fields.occurred_at ?? startDate);
   const draft = useNoteDraft(draftKey, restored, draftActions ?? NO_DRAFT_ACTIONS, Boolean(draftActions), resetAfterDiscard);
   function resetAfterDiscard() {
     setRestoredAt(null);
     resetBody(mode === "revise" && revising ? revising.body : "");
     setAreasText(revising ? revising.areas.join(", ") : "");
-    setOccurredAt(todayISODate());
+    setOccurredAt(startDate);
   }
   const locked = busy || draft.opBusy;
   const revised = (mode === "revise" && Boolean(revising?.is_superseded)) || draft.state.targetRevised === true;
@@ -540,6 +542,14 @@ function NoteForm({
     setRestoredAt(null);
     draft.change(fields);
   }
+  const formRef = useRef<HTMLFormElement>(null);
+  const startBody = mode === "revise" && revising ? revising.body : "";
+  const startAreas = revising ? revising.areas.join(", ") : "";
+  useRegisterVisitSaver(`clinical-note-${draftKey.kind}-${draftKey.target}`, "Consultation and skin/hair notes", formRef, () => {
+    const typed = body !== startBody || areasText !== startAreas || occurredAt !== startDate;
+    if (!typed && !locked) return Promise.resolve<SaveOutcome>({ status: "nothing" });
+    return Promise.resolve<SaveOutcome>({ status: "held", message: "This note is not saved yet. Save it or cancel it first." });
+  });
   const [state, formAction] = useActionState(
     async (_prev: FormState, formData: FormData): Promise<FormState> => {
       try {
@@ -560,6 +570,7 @@ function NoteForm({
 
   return (
     <form
+      ref={formRef}
       action={formAction}
       onSubmit={() => {
         draft.beginOp();
