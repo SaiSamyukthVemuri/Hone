@@ -295,10 +295,14 @@ test.describe("the caution line at iPhone width", () => {
 // PD-P7B-01: a second caution sits behind "+1 more caution" on the row. The
 // row's appointment link covers the whole row, so the disclosure must open on
 // a real click, and the rest of the row must still open the appointment.
-test.describe("more cautions on the Today row", () => {
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-    test(`"+1 more caution" opens in place at ${viewport.width}px and the row still opens the visit`, async ({ page }) => {
-      await page.setViewportSize(viewport);
+for (const device of [
+  { viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false, minHeight: 24 },
+  { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, minHeight: 44 },
+]) {
+  test.describe(`more cautions on the Today row at ${device.viewport.width}px`, () => {
+    test.use({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
+
+    test(`"+1 more caution" opens in place and the row still opens the visit`, async ({ page }) => {
       const seed = await seedE2eStudio();
       const { clientId, appointmentId } = await seedE2eDashboardMemoryClient(seed, { cautionNote: "Latex allergy" });
       const [prior] = await sql<{ id: string }>(
@@ -318,18 +322,29 @@ test.describe("more cautions on the Today row", () => {
       await openDashboard(page);
 
       const more = page.getByTestId("today-row-more-cautions").first();
-      await expect(more).toBeVisible({ timeout: T });
+      const summary = more.locator("summary");
+      const second = more.getByText("Caution: Left Chin: Pacemaker");
+      await expect(summary).toHaveText("+1 more caution", { timeout: T });
+      expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(device.minHeight);
       const before = page.url();
-      await more.getByText("+1 more caution").click();
-      await expect(more).toHaveAttribute("open", "");
-      await expect(more.getByText("Caution: Chin: Pacemaker")).toBeVisible();
-      expect(page.url()).toBe(before);
 
-      const row = page.getByTestId("today-row-body").first();
-      const box = await row.boundingBox();
-      if (!box) throw new Error("row has no box");
-      await page.mouse.click(box.x + box.width - 4, box.y + box.height - 4);
+      if (device.hasTouch) await summary.tap();
+      else await summary.click();
+      await expect(more).toHaveAttribute("open", "");
+      await expect(second).toBeVisible();
+
+      await summary.focus();
+      await page.keyboard.press("Enter");
+      await expect(second).toBeHidden();
+      await page.keyboard.press("Enter");
+      await expect(second).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      expect(page.url(), "opening the cautions never opens the appointment").toBe(before);
+
+      const link = page.getByTestId("today-row-appointment-link").first();
+      const box = (await link.boundingBox())!;
+      await link.click({ position: { x: box.width - 4, y: box.height - 4 } });
       await expect(page).toHaveURL(new RegExp(`/calendar/${appointmentId}`), { timeout: T });
     });
-  }
-});
+  });
+}
