@@ -14,7 +14,7 @@ const TONE_CLASSES: Record<SenderStatusView["tone"], string> = {
 const TONE_LABEL: Record<SenderStatusView["tone"], string> = {
   none: "Not configured",
   working: "In progress",
-  live: "Active",
+  live: "Number connected",
   attention: "Needs attention",
   retired: "Released",
   unknown: "Unavailable",
