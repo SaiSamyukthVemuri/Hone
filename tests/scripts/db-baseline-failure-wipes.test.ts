@@ -1,10 +1,10 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { computeKey } from "../../scripts/db-baseline/key.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 let root: string;
 let log: string;
 const CLI = path.join(process.cwd(), "scripts/db-baseline/cli.mjs");
@@ -29,7 +29,7 @@ fi
 exit 0
 `;
 beforeEach(() => {
-  root = mkdtempSync(path.join(tmpdir(), "hone-baseline-fail-"));
+  root = makeTmpDir("hone-baseline-fail-");
   log = path.join(root, "calls.log");
   mkdirSync(path.join(root, "bin"));
   writeFileSync(path.join(root, "bin", "docker"), FAKE_DOCKER);

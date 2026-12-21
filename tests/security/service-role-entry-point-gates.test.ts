@@ -82,8 +82,15 @@ export function codeOnly(text: string): string {
   return out;
 }
 
-export function gatesIn(text: string): string[] {
+const deskBookings = "app/(desk)/desk/booking-actions.ts";
+
+export function gatesIn(text: string, file?: string): string[] {
   const code = codeOnly(text);
+  if (file === deskBookings) {
+    const actions = code.split(/\bexport\s+/).slice(1);
+    const guarded = /^async function \w+\([^()]*\)\s*:\s*Promise<DeskResult<[^<>]+>>\s*\{\s*const (?:identity|\{ studioId \}) = await requireReceptionistWithStudio\(\);/;
+    return actions.length > 0 && actions.every(action => guarded.test(action)) ? ["studio_receptionist"] : [];
+  }
   return Object.entries(GATES).filter(([, rx]) => rx.test(code)).map(([name]) => name);
 }
 
@@ -125,8 +132,15 @@ const swept = allSources.filter((p) => {
 
 describe("entry points that hold the service role, or import a file that does, call a recognised actor gate (spelling tripwire)", () => {
   it("every such route/page/layout/server-action file has a listed gate call or a reasoned exception", () => {
-    const ungated = swept.filter((p) => gatesIn(read(p)).length === 0 && !(p in GATE_EXCEPTIONS)).sort();
+    const ungated = swept.filter((p) => gatesIn(read(p), p).length === 0 && !(p in GATE_EXCEPTIONS)).sort();
     expect(ungated, "call a recognised gate, or list the file in GATE_EXCEPTIONS with an accepted reason").toEqual([]);
+  });
+
+  it("requires the studio receptionist guard before every desk booking action, only on that surface", () => {
+    const source = read(deskBookings);
+    expect(gatesIn(source, deskBookings)).toEqual(["studio_receptionist"]);
+    expect(gatesIn(source.replace("await requireReceptionistWithStudio()", "null"), deskBookings)).toEqual([]);
+    expect(gatesIn(source, "app/other/actions.ts")).toEqual([]);
   });
 
   it("the sweep sees real files (controls: both direct holders and importers, many gated)", () => {

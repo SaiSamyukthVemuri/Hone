@@ -1,3 +1,5 @@
+const cardGate = vi.hoisted(() => ({ mode: null as "test" | null, verify: vi.fn() }));
+vi.mock("@/lib/booking/verify-saved-card", () => ({ verifySavedBookingCard: cardGate.verify }));
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
@@ -184,6 +186,7 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
     return {
       data: {
         id: SESSION_STUDIO,
+        booking_all_card_mode: cardGate.mode,
         slug: SLUG,
         name: "Willow Studio",
         owner_email: "owner@studio.test",
@@ -535,6 +538,8 @@ function form(over: Record<string, string> = {}) {
 }
 const commits = () => rpcs.filter((r) => r.fn === "create_public_appointment");
 beforeEach(() => {
+  cardGate.mode = null;
+  cardGate.verify.mockReset();
   reads.length = 0;
   confirmationPayloads.length = 0;
   intakesIssued = 0;
@@ -1005,7 +1010,7 @@ describe("booking confirmation route revalidation", () => {
   it("returns a held booking and its management link before revalidating the now-consumed finish page", async () => {
     scenario.policyFlags = { booking_steps_v6_enabled: true };
     const out = await bookAnotherAppointmentAction(form({ holdId: HOLD_ID, notes: "Synthetic proof" }));
-    expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID, manageUrl: expect.stringMatching(/\/manage\//) });
+    expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID, manageUrl: expect.stringMatching(/\/manage\//), refreshPage: false });
     expect(rpcs.filter((rpc) => rpc.fn === "confirm_public_booking_hold_with_policy")).toEqual([expect.objectContaining({
       args: expect.objectContaining({ p_hold_id: HOLD_ID, p_client_id: SESSION_CLIENT, p_notes: "Synthetic proof", p_policy_hash: null }),
     })]);
@@ -1015,7 +1020,7 @@ describe("booking confirmation route revalidation", () => {
     expect(revalidated).toEqual(paths);
   });
 
-  it("does not revalidate failed held bookings and keeps the existing immediate legacy refresh", async () => {
+  it("does not revalidate failed held bookings, and a legacy booking revalidates after the response and asks the page to refresh", async () => {
     scenario.policyFlags = { booking_steps_v6_enabled: true };
     scenario.commandResult = "time_unavailable";
     expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }))).toMatchObject({ ok: false, code: "slot_taken" });
@@ -1024,9 +1029,11 @@ describe("booking confirmation route revalidation", () => {
 
     scenario.policyFlags = {};
     scenario.commandResult = "created";
-    expect(await bookAnotherAppointmentAction(form())).toMatchObject({ ok: true });
+    expect(await bookAnotherAppointmentAction(form())).toMatchObject({ ok: true, refreshPage: true });
+    expect(revalidated).toEqual([]);
+    expect(postResponse).toHaveLength(1);
+    await postResponse[0]();
     expect(revalidated).toEqual(paths);
-    expect(postResponse).toHaveLength(0);
   });
 });
 
@@ -1216,6 +1223,10 @@ describe("N. a successful booking runs the normal booking side effects", () => {
       to: "chloe@studio.test",
     });
     expect(notifications).toHaveLength(1);
+    expect(out).toMatchObject({ ok: true, refreshPage: true });
+    expect(revalidated).toEqual([]);
+    expect(postResponse).toHaveLength(1);
+    await postResponse[0]();
     expect(revalidated).toContain("/portal");
     expect(revalidated).toContain("/calendar");
     expect(revalidated).toContain("/calendar/upcoming");
@@ -1254,6 +1265,7 @@ describe("O. a post-commit failure can never falsify the booking", () => {
     it(`survives a throw from ${effect}`, async () => {
       throwIn.add(effect);
       const out = await bookAnotherAppointmentAction(form());
+      if (effect === "revalidate") await postResponse[0]();
       expect(out.ok, `${effect} must not turn a committed booking into a failure`).toBe(
         true,
       );
@@ -1500,5 +1512,21 @@ describe("HON-142: a studio that does not ask for the intake online", () => {
     await bookAnotherAppointmentAction(form());
     expect(intakesIssued).toBe(1);
     expect(confirmationPayloads.map((p) => p.intakeUrl)).toEqual(["https://studio.example.test/intake/abc"]);
+  });
+});
+
+describe("returning booking after card enrollment", () => {
+  it.each([SERVICE_ID, FREE_CONSULT_ID])("requires a verified saved card even for a free service (%s)", async serviceId => {
+    cardGate.mode = "test";
+    cardGate.verify.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const request = () => bookAnotherAppointmentAction(form({ serviceId, studioId: OTHER_STUDIO, clientId: FORGED_CLIENT }));
+    expect(await request()).toMatchObject({ ok: false, code: "steps_pending" });
+    expect(rpcs).toHaveLength(0);
+    expect(emails).toHaveLength(0);
+    expect(notifications).toHaveLength(0);
+    expect(smsCalls).toHaveLength(0);
+    expect(await request()).toMatchObject({ ok: true });
+    expect(cardGate.verify.mock.calls).toEqual(Array(2).fill([SESSION_STUDIO, SESSION_CLIENT, "test"]));
+    expect(commits()).toHaveLength(1);
   });
 });

@@ -7,6 +7,8 @@ export const CUSTOMER_RESOURCE_SCHEMA = "public" as const;
 export const STORAGE_RESOURCE_PREFIX = "storage:" as const;
 
 export const NON_CUSTOMER_SCHEMAS: Readonly<Record<string, string>> = {
+  booking_card_internal: "Ephemeral desk authorization digests and request bindings. Never export security capabilities.",
+  books_internal: "Books integrity functions only. Studio records belong in the public schema and private receipt bucket.",
   auth: "Supabase Auth. Platform-owned identity tables; a studio owns no row here.",
   storage:
     "Supabase Storage internals. The BUCKETS are enumerated as resources; the object bookkeeping tables are platform-owned.",
@@ -216,6 +218,9 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "deleted_by", reason: "internal_state", note: "See deleted_at." },
       { column: "delete_reason", reason: "internal_state", note: "See deleted_at." },
       { column: "aftercare_and_risks_explained_by", reason: "pending_review", note: "Aftercare/risk disclosure attribution." },
+      { column: "chart_completed_at", reason: "pending_review", note: "Chart completion state (migration 0558). Not exported until its field review." },
+      { column: "chart_completed_by", reason: "pending_review", note: "Chart completion attribution (migration 0558)." },
+      { column: "chart_completion_tracked", reason: "internal_state", note: "False for sessions that existed before chart completion was tracked; workflow bookkeeping only." },
       { column: "record_status", reason: "retired_capability", note: "Signed/finalized clinical records were retired by migration 0159." },
       { column: "finalized_at", reason: "retired_capability", note: "Retired by 0159." },
       { column: "finalized_by", reason: "retired_capability", note: "Retired by 0159." },
@@ -661,6 +666,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "created_at",
       "updated_at",
       "probe_key",
+      "used_up_on",
+      "used_up_by_practitioner_id",
     ],
     includedColumns: [
       "id",
@@ -676,6 +683,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "created_at",
       "updated_at",
       "probe_key",
+      "used_up_on",
+      "used_up_by_practitioner_id",
     ],
     excludedColumns: [
       { column: "studio_id", reason: "tenant_key" },
@@ -683,7 +692,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database. Adding the check is later work; declaring the gap here is what stops the manifest reading as though every file were verified." },
     rowScope: "Every sterile-supply row this studio holds, discarded stock included.",
     description:
-      "Sterile-supply inspection log: item, manufacturer, amount, lot number, purchase/expiry/discarded dates, notes. Expiry status is derivable from the expiry_date column (a date on or before today is expired); the in-app Records list and the print view flag expired / expires-today / expires-soon items. A date_discarded value means the practitioner recorded that this stock was physically thrown away on that date: it is then no longer current inventory (it raises no expiry reminder and is not offered as a probe lot), but the record and every treatment that used it are kept in full. An empty date_discarded means no discard was recorded.",
+      "Sterile-supply inspection log: item, manufacturer, amount, lot number, purchase/expiry/discarded dates, notes. Expiry status is derivable from the expiry_date column (a date on or before today is expired); the in-app Records list and the print view flag expired / expires-today / expires-soon items. A date_discarded value means the practitioner recorded that this stock was physically thrown away on that date: it is then no longer current inventory (it raises no expiry reminder and is not offered as a probe lot), but the record and every treatment that used it are kept in full. An empty date_discarded means no discard was recorded. A used_up_on value (0518) means a practitioner (used_up_by_practitioner_id) marked the lot used up that day: it is likewise no longer current inventory, and its history is kept.",
   },
 
   record_keeping_disinfectants: {
@@ -1259,6 +1268,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Migration 0244 routine clinical reading correction diffs and actor snapshots. PENDING field review, NOT EXPORTED: old/new values are clinical data; this registry entry grants no new export authority or retention policy. Retired signed-record ledgers and native setup captures remain separate.",
   },
+  session_chart_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Migration 0558 chart completion history: completions, reopenings with the practitioner's reason, and edits after completion. PENDING field review, NOT EXPORTED: reopen reasons are free text written about a client's chart; this registry entry grants no new export authority or retention policy.",
+  },
   imported_treatment_memories: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1272,6 +1289,83 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     reason:
       "Provenance for imported_treatment_memories: what was imported, when, and from what.",
+  },
+  practice_expenses: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Recorded purchases and refunds, including free text and original currency. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_recurring_expenses: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Recurring expense templates, vendor details and receipt associations. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_expense_receipts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Private receipt metadata and storage references. Never disclose storage paths. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_expense_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Immutable expense history including previous values and actor identity. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_expense_categories: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Studio category names, ordering and accounting classifications. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_import_batches: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Import provenance and undo history for owner financial records. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_external_income: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Owner-entered income outside Statements, including counterparty details. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_budgets: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Monthly budget amounts per studio category. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_finance_settings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Owner financial targets and budget currency. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_finance_audit: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Private financial history, including original and corrected values. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  "storage:practice-receipts": {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Private receipt uploads. General CSV exports must never include original files or object keys. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
   },
   visit_bills: {
     kind: "pending",

@@ -2,7 +2,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
-import { isRepoMax } from "../migrations/helpers/migration-state";
+import { readFileSync } from "node:fs";
+import { countVersion, fileForVersion } from "../migrations/helpers/migration-state";
 
 // 0508: the booking policy a client accepted is stored with the booking, in the same transaction, and nobody can change it.
 const CANCEL = "Synthetic cancellation wording: 48 hours' notice, please.";
@@ -231,8 +232,55 @@ describe("who can read a record", () => {
   });
 });
 
-describe("0508 is the repository's latest migration", () => {
-  it("is the repo max", () => {
-    expect(isRepoMax("0508")).toBe(true);
+describe("0508 booking policy migration and recovery", () => {
+  function transactionBody(path: string) {
+    const sql = readFileSync(path, "utf8");
+    expect(sql.match(/^(?:begin|commit);$/gmi)).toEqual(["begin;", "commit;"]);
+    return sql.replace(/^begin;$/m, "").replace(/^commit;$/m, "");
+  }
+  const up = () => transactionBody("supabase/migrations/0508_booking_policy_acceptances.sql");
+  const down = () => transactionBody("supabase/rollbacks/0508_booking_policy_acceptances.down.sql");
+
+  it("keeps a single 0508 after the booking hold prerequisite", () => {
+    expect(countVersion("0508")).toBe(1);
+    expect(fileForVersion("0508")).toBe("0508_booking_policy_acceptances.sql");
+    expect(fileForVersion("0470")).toBe("0470_booking_steps_and_holds.sql");
+  });
+
+  it("refuses reversal with an acceptance and leaves the evidence intact", async () => {
+    const booked = await confirm((await hold(startsAt(2, 10))).hold_id, policyHash(CANCEL, NO_SHOW));
+    expect(booked.result).toBe("created");
+    const before = await records();
+    expect(before).toHaveLength(1);
+    await expect(adminTx(async q => {
+      await q(down());
+      throw new Error("unguarded reversal");
+    })).rejects.toMatchObject({ code: "55000" });
+    expect(await records()).toEqual(before);
+  });
+
+  it("reverses on an empty database and restores the wrapper, policy and grants", async () => {
+    const discard = new Error("discard local policy rehearsal");
+    await expect(adminTx(async q => {
+      const snapshot = async () => (await q(`
+        select pg_get_functiondef(p.oid) as body, p.proacl::text as grants,
+               c.relrowsecurity, c.relacl::text as table_grants,
+               pg_get_expr(pol.polqual, pol.polrelid) as owner_policy,
+               pg_get_functiondef(t.tgfoid) as immutable_guard
+        from pg_proc p cross join pg_class c
+        join pg_policy pol on pol.polrelid = c.oid
+        join pg_trigger t on t.tgrelid = c.oid and not t.tgisinternal
+        where p.oid = $1::regprocedure and c.oid = 'public.booking_policy_acceptances'::regclass
+      `, [FN])).rows;
+      const before = await snapshot();
+      expect(before).toHaveLength(1);
+      expect(before[0].relrowsecurity).toBe(true);
+      await q(down());
+      expect((await q("select to_regprocedure($1) as fn, to_regclass('public.booking_policy_acceptances') as tbl", [FN])).rows)
+        .toEqual([{ fn: null, tbl: null }]);
+      await q(up());
+      expect(await snapshot()).toEqual(before);
+      throw discard;
+    })).rejects.toBe(discard);
   });
 });

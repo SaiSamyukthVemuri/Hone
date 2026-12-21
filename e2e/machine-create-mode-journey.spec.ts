@@ -1607,6 +1607,7 @@ for (const profile of APILUS_3G_TEXT_FIXTURES) {
         : field.valueKind === "text" ? " 003i "
           : (index + 1 + 27 / 10 ** field.decimals).toFixed(field.decimals),
     }));
+    const comments = `Synthetic ${profile.model}\nwhole-draft recovery`;
     const enterWholeDraft = async () => {
       await page.getByRole("button", { name: "Upper lip", exact: true }).click();
       await expect(page.getByTestId("area-row-Upper lip")).toBeVisible();
@@ -1618,9 +1619,9 @@ for (const profile of APILUS_3G_TEXT_FIXTURES) {
         if (field.valueKind === "choice") await control.selectOption(value);
         else await control.fill(value);
       }
-      await page.getByLabel("Hairs treated", { exact: true }).fill("7");
+      await expect(page.getByLabel("Hairs treated", { exact: true })).toHaveCount(0);
       await page.getByLabel(/Minutes performed/).fill("5");
-      await page.getByTestId("additional-notes").fill(`Synthetic ${profile.model}\nwhole-draft recovery`);
+      await page.getByTestId("additional-notes").fill(comments);
     };
     const counts = async () => (await sql<{ blocks: number; claims: number; captures: number; readings: number }>(`select
       (select count(*)::int from public.session_blocks where session_id=$1) as blocks,
@@ -1686,6 +1687,12 @@ for (const profile of APILUS_3G_TEXT_FIXTURES) {
     expect(intercepted).toBe(2);
     expect(await counts()).toEqual({ blocks: 1, claims: 1, captures: 1, readings: observations.length });
     const blockId = await blockIdOf(sessionId);
+    const clinicalRecords = await sql(
+      `select b.primary_area, b.minutes_performed, e.hairs_treated, e.comments
+       from public.session_blocks b join public.electrolysis_entries e on e.block_id = b.id
+       where b.id = $1 and e.deleted_at is null`, [blockId],
+    );
+    expect(clinicalRecords).toEqual([{ primary_area: "Upper lip", minutes_performed: 5, hairs_treated: null, comments }]);
     const stored = await sql<{ stage_key: string | null; field_key: string; value_numeric: string | null; value_text: string | null; machine_profile_version: number }>(
       `select stage_key,field_key,value_numeric::text,value_text,machine_profile_version
        from public.treatment_setup_readings where session_block_id=$1`, [blockId]);

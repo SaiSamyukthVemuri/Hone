@@ -22,6 +22,7 @@ import { FinishSign } from "./FinishSign";
 import { prefillIntakeFromBooking } from "@/lib/intake/booking-prefill";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { buildPolicySnapshot } from "@/lib/booking/policy-acknowledgement";
+import { finishPolicyHash } from "@/lib/booking/finish-policy-hash";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -46,10 +47,10 @@ export default async function FinishPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ hold?: string }>;
+  searchParams: Promise<{ hold?: string; policy?: string }>;
 }) {
   const { slug } = await params;
-  const { hold: holdId = "" } = await searchParams;
+  const { hold: holdId = "", policy: carriedPolicyHash } = await searchParams;
   const studio = await getStudioBySlug(slug);
   if (!studio) notFound();
   if (studio.booking_steps_v6_enabled !== true) redirect(`/book/${slug}`);
@@ -72,7 +73,7 @@ export default async function FinishPage({
 
   if (!held.hold) {
     return (
-      <VisitShell studioName={studio.name} signedInName={displayName} showPortalLink={!scoped}>
+      <VisitShell studioName={studio.name} studioSlug={slug} signedInName={displayName} showPortalLink={!scoped}>
         <StepCard title="Your reserved time has ended">
           <p className="text-sm">Reserved times last 20 minutes. Choose a time again to continue.</p>
           <Link href={scoped ? `/book/${slug}` : `/book/${slug}/visit`} className="self-start text-sm font-semibold underline underline-offset-4">
@@ -92,6 +93,16 @@ export default async function FinishPage({
   if (!quote.ok) throw new Error("portal_finish_service_read_failed");
   if (!steps.ok) throw new Error("portal_finish_steps_read_failed");
 
+  if (!scoped && steps.steps.card) {
+    return (
+      <VisitShell studioName={studio.name} studioSlug={slug} signedInName={displayName} showPortalLink>
+        <StepCard title="An authorized card is required">
+          <p>Save a valid card in your portal, then return to your reserved time before it expires. Saving a card does not charge it.</p>
+          <Link href={`/portal?studio=${encodeURIComponent(slug)}&view=payments#portal-payment`} className="font-semibold underline">Manage card</Link>
+        </StepCard>
+      </VisitShell>
+    );
+  }
   let intake: Awaited<ReturnType<typeof loadIntakeForToken>> | null = null;
   if (steps.steps.intake) {
     const issued = await ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin: getRequiredAppOrigin() });
@@ -118,7 +129,7 @@ export default async function FinishPage({
     .map((t) => ({ id: t.id, title: t.title, body: t.body, templateHash: t.templateHash }));
 
   return (
-    <VisitShell studioName={studio.name} signedInName={displayName} showPortalLink={!scoped}>
+    <VisitShell studioName={studio.name} studioSlug={slug} signedInName={displayName} showPortalLink={!scoped}>
       <FinishSign
         holdId={hold.id}
         hold={{
@@ -129,15 +140,15 @@ export default async function FinishPage({
         }}
         intake={intake}
         consents={consents}
-        policy={policy || null}
-        policyHash={policy ? policyHash : null}
+        policy={scoped ? null : policy || null}
+        policyHash={finishPolicyHash({ scoped, policy: policy || null, currentHash: policyHash, carriedHash: carriedPolicyHash })}
         clientName={signaturePlaceholder}
         dueLine={quote.dueLine}
         firstBooking={firstBooking ? { studioName: studio.name, smsFingerprint } : null}
         scopedFirstVisit={scoped}
         hiddenIntakeKeys={prefill?.hiddenKeys}
         askReferral={prefill ? prefill.askReferral : firstBooking}
-        portal={!portalEnabled ? null : !scoped ? { kind: "session" } : bookedEmail ? { kind: "email", email: bookedEmail, studioSlug: slug } : null}
+        portal={!portalEnabled ? null : !scoped ? { kind: "session", studioSlug: slug } : bookedEmail ? { kind: "email", email: bookedEmail, studioSlug: slug } : null}
         reminders={
           firstBooking || scoped ? null : <Suspense fallback={<p className="text-sm text-fg-muted">Loading your reminder choices…</p>}>
             <PortalNotifications studioId={studio.id} clientId={clientId} />

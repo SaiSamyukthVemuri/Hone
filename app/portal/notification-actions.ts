@@ -28,7 +28,7 @@ export async function saveReminderChoice(
     .upsert({ studio_id: studioId, client_id: clientId, reminder, enabled, updated_at: new Date().toISOString() },
       { onConflict: "studio_id,client_id,reminder" })
     .select("enabled").single();
-  if (error || data?.enabled !== enabled) return actionFailed("Couldn’t save your reminder. Please try again.");
+  if (error || data?.enabled !== enabled) return actionFailed("Please try again in a moment. If it keeps failing, contact your studio.");
   revalidatePath("/portal");
   return ACTION_OK;
 }

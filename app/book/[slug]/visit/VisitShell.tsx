@@ -2,14 +2,17 @@ import Link from "next/link";
 import { buttonClasses } from "@/components/ui/button";
 import { Suspense, type ReactNode } from "react";
 import { NavigationProgress } from "@/app/(app)/NavigationProgress";
+import { portalSwitchAction } from "@/app/portal/logout/actions";
 
 export function VisitShell({
   studioName,
+  studioSlug,
   signedInName,
   showPortalLink = true,
   children,
 }: {
   studioName: string;
+  studioSlug: string;
   signedInName: string | null;
   showPortalLink?: boolean;
   children: ReactNode;
@@ -27,11 +30,18 @@ export function VisitShell({
             </span>
             <div>
               <p className="text-sm font-semibold">{studioName}</p>
-              {signedInName && showPortalLink ? <p className="text-xs text-fg-muted">Signed in · {signedInName}</p> : null}
+              {signedInName && showPortalLink ? (
+                <form action={portalSwitchAction} className="flex items-center gap-2 text-xs text-fg-muted">
+                  <span>Signed in · {signedInName}</span>
+                  <input type="hidden" name="studio" value={studioSlug} />
+                  <input type="hidden" name="next" value="book" />
+                  <button type="submit" className="underline underline-offset-2">Not you? Sign out</button>
+                </form>
+              ) : null}
             </div>
           </div>
           {showPortalLink ? (
-            <Link href="/portal" className={buttonClasses({ className: "inline-flex items-center" })}>
+            <Link href={`/portal?studio=${encodeURIComponent(studioSlug)}`} className={buttonClasses({ className: "inline-flex items-center" })}>
               My portal
             </Link>
           ) : null}

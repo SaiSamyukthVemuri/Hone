@@ -1,0 +1,18 @@
+{
+  "pr": 2412,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0466_client_reminder_preferences.sql",
+    "supabase/migrations/0468_studio_intake_questions.sql",
+    "supabase/migrations/0469_portal_profile_edits.sql",
+    "supabase/migrations/0470_booking_steps_and_holds.sql",
+    "supabase/migrations/0471_first_visit_inline_booking.sql",
+    "supabase/migrations/0472_first_visit_card.sql",
+    "supabase/migrations/0495_first_visit_returning_client_link.sql",
+    "supabase/migrations/0571_all_booking_cards.sql",
+    "supabase/migrations/0572_disabled_hold_card_policy.sql"
+  ],
+  "release_receipt": "01-ops/2412-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Portal, authenticated rebooking, form recovery, holds and card confirmation require 0466, 0468, 0469, 0470, 0471, 0472, 0495, 0571 and 0572 before serving the build. Keep 0467 held, identification photos disabled and mandatory-card enrollment inactive pending separate authorization."
+}

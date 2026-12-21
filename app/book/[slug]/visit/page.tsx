@@ -56,7 +56,7 @@ export default async function VisitPage({ params }: { params: Promise<{ slug: st
   const closedToNew = firstVisit && studio.new_client_admission_mode !== "open";
 
   return (
-    <VisitShell studioName={studio.name} signedInName={clientDisplayName(client) || null}>
+    <VisitShell studioName={studio.name} studioSlug={slug} signedInName={clientDisplayName(client) || null}>
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">{firstVisit ? "Book your first visit" : "Book a visit"}</h1>
         <p className="mt-1 text-sm text-fg-muted">

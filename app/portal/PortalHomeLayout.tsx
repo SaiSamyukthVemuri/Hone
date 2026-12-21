@@ -13,11 +13,9 @@ type Props = OverviewProps & {
   expiresAt: string;
   initialView?: string | string[];
   hasHistory: boolean;
-  paymentInTasks: boolean;
   booking: ReactNode;
   preCare: ReadonlyArray<{ serviceName: string; preCareText: string }>;
   postCare: ReadonlyArray<{ heading: string; text: string }>;
-  paymentUnavailable: boolean;
   tasks: ReactNode;
   openHold?: ReactNode;
   records: ReactNode;
@@ -33,7 +31,7 @@ type Props = OverviewProps & {
 };
 
 export function PortalHomeLayout(props: Props) {
-  const { presentation, studioName, firstName, hasTasks, hasHistory, hasPayment } = props;
+  const { presentation, studioName, firstName, hasTasks, hasHistory } = props;
   const context = { ownerName: presentation.ownerName, studioName, clientName: firstName };
   function sectionTitle(id: typeof presentation.sections[number]["id"]) {
     return formatPortalCopy(presentation.sections.find(section => section.id === id)!.title, context);
@@ -47,7 +45,6 @@ export function PortalHomeLayout(props: Props) {
       <a href="#portal-content" className={styles.skip}>Skip to portal content</a>
       <PortalViews initialView={props.initialView}
         count={props.upcoming?.length}
-        paymentInTasks={props.paymentInTasks}
         visitBookingHref={props.visitBookingHref}
         header={<>
           <div className={styles.brand}><span className={styles.mark} aria-hidden="true">H</span>
@@ -120,14 +117,8 @@ export function PortalHomeLayout(props: Props) {
           },
           payments: {
             label: "Payments",
-            body: <div className={styles.stack} id={props.paymentInTasks ? undefined : "portal-payment"}>
-              {hasPayment && <div className={styles.paper}>
-                {props.paymentInTasks
-                  ? <a data-portal-nav className={styles.actionLink} href="/portal?view=records#portal-payment">Complete your card setup →</a>
-                  : props.paymentUnavailable
-                    ? <><h2>{sectionTitle("payment")}</h2><p>Card setup is unavailable right now. Please contact {studioName} if you need help.</p></>
-                    : props.payment}
-              </div>}
+            body: <div className={styles.stack}>
+              <div className={styles.paper}>{props.payment}</div>
               {props.receipts}
             </div>,
           },

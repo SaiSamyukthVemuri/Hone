@@ -139,7 +139,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       );
       await expect(page.getByTestId("mark-appointment-complete")).toBeDisabled();
       await expect(
-        finish(page).getByRole("button", { name: /Done, back to client/ }),
+        finish(page).getByRole("button", { name: /^Finish chart$/ }),
       ).toBeVisible();
       await expectNoHorizontalScroll(page);
     });
@@ -178,7 +178,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await expect(page.getByRole("button", { name: "Send postcare" })).toHaveCount(0);
       await expect(page.getByTestId("finish-charting-status")).toBeVisible();
       await expect(
-        finish(page).getByRole("button", { name: /Done, back to client/ }),
+        finish(page).getByRole("button", { name: /^Finish chart$/ }),
       ).toBeVisible();
     });
     test("no client email: explicit unavailable state, no send button", async ({
@@ -276,7 +276,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       const s = await seedE2eEndedAppointmentSession(seed, { charted: true });
       await loginAsOwner(page, seed);
       await openSession(page, s.clientId, s.sessionId);
-      await finish(page).getByRole("button", { name: /Done, back to client/ }).click();
+      await finish(page).getByRole("button", { name: /^Finish chart$/ }).click();
       await expect(page.getByText(/Aftercare not marked/i)).toBeVisible({ timeout: T });
       await page
         .getByRole("button", { name: "Close", exact: true })
@@ -323,7 +323,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
           providerRequests.push(new URL(request.url()).hostname);
         }
       });
-      const opener = finish(page).getByRole("button", { name: /Done, back to client/ });
+      const opener = finish(page).getByRole("button", { name: /^Finish chart$/ });
       await opener.click();
       const dialog = page.getByRole("dialog", { name: "Aftercare not marked", exact: true });
       const panel = dialog.locator('div[tabindex="-1"]');
@@ -411,7 +411,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await openSession(page, s.clientId, s.sessionId);
       for (const btn of [
         page.getByTestId("mark-appointment-complete"),
-        finish(page).getByRole("button", { name: /Done, back to client/ }),
+        finish(page).getByRole("button", { name: /^Finish chart$/ }),
       ]) {
         const box = await btn.boundingBox();
         expect(box).not.toBeNull();

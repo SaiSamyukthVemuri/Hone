@@ -3,7 +3,6 @@ import {
   CHARTING_VIEW_KEY,
   chartingViewFromMetadata,
   readChartingView,
-  resolveChartingView,
   strictChartingView,
   withChartingView,
 } from "@/lib/charting/view-preference";
@@ -54,13 +53,7 @@ describe("the write merges: every other profile key survives", () => {
     expect(out.keep).toBe(1);
   });
 });
-describe("who sees the toggle: the server's rollout answer, passed in", () => {
-  it("resolves the view: a hidden toggle always means Current, even when the profile says new", () => {
-    const meta = { [CHARTING_VIEW_KEY]: "new" };
-    expect(resolveChartingView(meta, false)).toEqual({ toggleVisible: false, view: "current" });
-    expect(resolveChartingView(meta, true)).toEqual({ toggleVisible: true, view: "new" });
-    expect(resolveChartingView(undefined, true)).toEqual({ toggleVisible: true, view: "current" });
-  });
+describe("the presentation preference is client-safe", () => {
   it("the module reads no environment variable and no database (it is client-safe)", async () => {
     const { readFileSync } = await import("node:fs");
     for (const f of ["lib/charting/view-preference.ts"]) {

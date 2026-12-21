@@ -836,6 +836,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Owner-only Analytics is reached from the Business menu. Global Search discovery is outside this menu change.",
   },
   {
+    route: "/financials/books",
+    reason: "Owner-only Books (expenses, profit and loss, accountant export) is reached from the Business menu. Global Search discovery is a separate decision.",
+  },
+  {
     route: "/financials/analytics/clients",
     reason: "The owner-only Clients tab of Analytics is reached from the Overview tab strip, never searched. It lists clients by name, so it must never become discoverable through Global Search.",
   },

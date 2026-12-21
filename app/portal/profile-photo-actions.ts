@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { requirePortalSessionForAction } from "@/lib/portal/session";
 import { encodeProfileImage } from "@/lib/portal/profile-image";
@@ -33,8 +34,10 @@ export async function changeProfilePhoto(form: FormData) {
       if (result.error) return failure;
       if (!(await photoCommand(session, "commit", { ...grant, p_path: path, p_bytes: bytes.length }))?.ok) return failure;
     }
-    revalidatePath("/portal");
-    revalidatePath(`/clients/${session.clientId}`);
+    after(() => {
+      revalidatePath("/portal");
+      revalidatePath(`/clients/${session.clientId}`);
+    });
     await drainProfilePhotos().catch(() => undefined);
     return { error: null };
   } catch {
