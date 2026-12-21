@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 
 let a: SeededStudio;
 let b: SeededStudio;
 let memberOfA: { userId: string };
+const deskOfA = randomUUID();
 
 const switchOf = async (studioId: string) =>
   (await adminQuery(`select public_practitioner_choice_enabled as on from public.studios where id = $1`, [studioId])).rows[0]?.on;
@@ -16,6 +18,11 @@ beforeAll(async () => {
   a = await seedStudio("choice-owner-a");
   b = await seedStudio("choice-owner-b");
   memberOfA = await seedMember(a, "choice-member-a");
+  await adminQuery("insert into auth.users (id,email) values ($1,$2)", [deskOfA, `${deskOfA}@harness.local`]);
+  await adminQuery(
+    "insert into public.studio_receptionists (studio_id,user_id,display_name,active) values ($1,$2,'Front desk',true)",
+    [a.studioId, deskOfA],
+  );
 });
 afterAll(closePool);
 
@@ -38,6 +45,12 @@ describe("studios.public_practitioner_choice_enabled is written only by the stud
 
   it("a practitioner who is not the owner cannot change their own studio", async () => {
     expect((await setAsUser(memberOfA.userId, a.studioId, true)).rowCount).toBe(0);
+    expect(await switchOf(a.studioId)).toBe(false);
+  });
+
+  it("a receptionist cannot change their studio's switch", async () => {
+    const result = await setAsUser(deskOfA, a.studioId, true).then((r) => r.rowCount, (e: { code?: string }) => e.code);
+    expect([0, "42501"]).toContain(result);
     expect(await switchOf(a.studioId)).toBe(false);
   });
 
