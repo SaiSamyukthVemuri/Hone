@@ -50,7 +50,13 @@ export default async function ReschedulePage({
         <div className="mx-auto max-w-[760px] flex flex-col gap-10">
           {isReschedulable && result.ok ? (
             <>
-              <div>
+              <div className="flex flex-col gap-6">
+                <a
+                  href={`/manage/${encodeURIComponent(token)}`}
+                  className="inline-flex min-h-11 w-fit items-center gap-2 text-[14px] font-medium text-[#0A0A0A] underline underline-offset-4"
+                >
+                  <span aria-hidden="true">←</span> Back
+                </a>
                 <h1
                   className="font-[var(--font-fraunces)] text-[36px] font-bold leading-tight md:text-[48px]"
                   style={{ letterSpacing: "-0.025em" }}
@@ -139,7 +145,7 @@ export default async function ReschedulePage({
                   Cancel appointment
                 </a>
                 <a
-                  href="/portal"
+                  href={`/manage/${encodeURIComponent(token)}`}
                   className="px-8 py-4 text-center text-[14px] font-medium uppercase"
                   style={{
                     border: "1px solid #0A0A0A",

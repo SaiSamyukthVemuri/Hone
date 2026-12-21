@@ -40,7 +40,7 @@ test("Rebook opens the full calendar and returns to the original visit with its 
   await expect(row.locator(`a[href="/calendar/${newVisit.id}"]`)).toBeVisible();
 });
 test("Chart opens the visit’s linked session or the appointment-bound modality picker without creating a session", async ({ page }) => {
-  const studio = await seedE2eStudio();
+  const studio = await seedE2eStudio(undefined, { chartingView: "current" });
   const linked = await seedE2eEndedAppointmentSession(studio, { endedHoursAgo: 1, charted: true });
   const client = await seedE2eDashboardClient(studio, { label: "Uncharted client" });
   const unlinked = await seedE2eTodayAppointment(studio, {
@@ -61,7 +61,7 @@ test("Chart opens the visit’s linked session or the appointment-bound modality
   expect(sessions).toHaveLength(0);
 });
 test("Checkout keeps a partial e-transfer draft through completion and records only the confirmed receipt", async ({ page }) => {
-  const studio = await seedE2eStudio();
+  const studio = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId } = await seedE2eDashboardClient(studio, { label: "Checkout client" });
   const serviceId = await getE2eServiceId(studio.studioId);
   await sql("update public.services set price_cents = 9000 where id = $1 and studio_id = $2", [serviceId, studio.studioId]);
@@ -82,7 +82,7 @@ test("Checkout keeps a partial e-transfer draft through completion and records o
   await loginAsOwner(page, studio);
   await page.locator(`#appointment-${appointmentId}`).getByRole("button", { name: "Checkout", exact: true }).click();
   const draft = page.getByRole("alertdialog");
-  await expect(draft.getByRole("button", { name: "Stripe", exact: true })).toBeDisabled();
+  await expect(draft.getByRole("button", { name: "Card", exact: true })).toBeDisabled();
   for (const name of ["Cash", "E-transfer", "Other external", "Still owes", "Waive fee"]) {
     await expect(draft.getByRole("button", { name, exact: true })).toBeEnabled();
   }
@@ -91,16 +91,9 @@ test("Checkout keeps a partial e-transfer draft through completion and records o
   await draft.getByLabel("Final fee", { exact: true }).fill("75.50");
   await draft.getByLabel("Reason for price adjustment", { exact: true }).fill("Shortened visit");
   await draft.getByLabel("Amount received", { exact: true }).fill("50.25");
-  const confirmation = "Confirm payment · $50.25 CAD";
-  await expect(draft.getByRole("button", { name: confirmation, exact: true })).toBeDisabled();
-  await draft.getByRole("button", { name: "Finish visit", exact: true }).click();
-  const checkout = page.getByRole("dialog");
-  await expect(checkout.getByRole("button", { name: "E-transfer", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(checkout.getByLabel("Final fee", { exact: true })).toHaveValue("75.50");
-  await expect(checkout.getByLabel("Amount received", { exact: true })).toHaveValue("50.25");
-  await expect(checkout.getByText("Balance remaining $25.25 CAD", { exact: true })).toBeVisible();
+  await expect(draft.getByText("Balance remaining $25.25 CAD", { exact: true })).toBeVisible();
   expect(await receipts()).toEqual([]);
-  await checkout.getByRole("button", { name: confirmation, exact: true }).click();
+  await draft.getByRole("button", { name: "Record $50.25 CAD", exact: true }).click();
   await expect.poll(receipts).toEqual([{
     method: "paid_e_transfer", reference_fee_cents: 9000, quoted_amount_cents: 7550,
     amount_cents: 5025, fee_adjustment_reason: "Shortened visit",

@@ -67,6 +67,28 @@ describe("the customer-resource universe is exactly what the rule says", () => {
   it("the migrated schema really does hold tables in public", () => {
     expect(liveTables.length).toBeGreaterThan(50);
   });
+  it("limits the private card schema to unlogged, RLS-protected desk proofs without direct application access", async () => {
+    const inventory = await adminQuery(
+      `select c.relname, c.relpersistence, c.relrowsecurity
+         from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname='booking_card_internal' and c.relkind in ('r','p','v','m','f')`,
+    );
+    expect(inventory.rows).toEqual([{ relname: "desk_proofs", relpersistence: "u", relrowsecurity: true }]);
+    const exposed = await adminQuery(
+      `select role_name from (values ('anon'),('authenticated'),('service_role')) as roles(role_name)
+        where has_schema_privilege(role_name, 'booking_card_internal', 'USAGE')
+           or has_table_privilege(role_name, 'booking_card_internal.desk_proofs', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE')`,
+    );
+    expect(exposed.rows).toEqual([]);
+  });
+
+  it("keeps the Books helper schema free of studio records", async () => {
+    const data = await adminQuery(
+      `select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+       where n.nspname='books_internal' and c.relkind in ('r','p','v','m','f')`,
+    );
+    expect(data.rows).toEqual([]);
+  });
   it("every schema the rule excludes is either absent or genuinely platform-owned", async () => {
     const present = await adminQuery(
       `select nspname from pg_namespace where nspname not like 'pg\\_%' order by nspname`,
@@ -608,18 +630,32 @@ describe("what is excluded, and on what grounds", () => {
       .map(([r]) => r);
     expect(dead).toEqual([]);
   });
-  it("DESCOPE CONTROL D — the independent exclusion grounds are unchanged, exactly", () => {
+  it("DESCOPE CONTROL D — the independent exclusion grounds include exactly the approved security resources", () => {
     const counts: Record<string, number> = {};
     for (const d of Object.values(EXPORT_RESOURCE_REGISTRY)) {
       if (d.kind !== "excluded") continue;
       counts[d.category] = (counts[d.category] ?? 0) + 1;
     }
     expect(counts).toEqual({
-      security: 5,
+      security: 7,
       platform: 12,
       derived: 12,
       deliberate_privacy: 3,
     });
+    const securityResources = Object.entries(EXPORT_RESOURCE_REGISTRY)
+      .filter(([, d]) => d.kind === "excluded" && d.category === "security")
+      .map(([resource]) => resource)
+      .sort();
+    expect(securityResources).toEqual([
+      "calendar_connection_secrets",
+      "client_portal_magic_links",
+      "client_portal_sessions",
+      "client_portal_signup_links",
+      "first_visit_card_attempts",
+      "google_oauth_states",
+      "payment_recovery_tokens",
+    ]);
+    expect(EXPORT_RESOURCE_REGISTRY.client_portal_signup_links).toMatchObject({ kind: "excluded", category: "security" });
   });
   it("DESCOPE CONTROL E — no application-source reachability analyser has returned", () => {
     expect(

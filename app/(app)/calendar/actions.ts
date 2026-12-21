@@ -2,6 +2,7 @@
 
 import { loadAftercareOverrides, resolveVisitAftercare } from "@/lib/postcare/visit-aftercare";
 import { sendMissedAppointmentEmailOnMark } from "./missed-appointment-send";
+import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
@@ -225,6 +226,9 @@ export async function bookAppointmentForClientAction(
     }
   }
 
+  if (studio.booking_all_card_mode != null && !await verifySavedBookingCard(studio.id, clientId, studio.booking_all_card_mode)) {
+    return { ok: false, error: "Could not verify an authorized card. Ask the client to check their card in the portal before booking." };
+  }
   const appointmentToken = generateAppointmentToken();
   const admin = createAdminClient();
   const { data: rpcRows, error: rpcErr } = await admin.rpc(
@@ -243,6 +247,7 @@ export async function bookAppointmentForClientAction(
     },
   );
   if (rpcErr) {
+    if (rpcErr.code === "HB071") return { ok: false, error: "Ask the client to save and authorize a valid card in their portal before booking. No appointment was created." };
     if (rpcErr.code === "23P01") {
       console.error(
         JSON.stringify({

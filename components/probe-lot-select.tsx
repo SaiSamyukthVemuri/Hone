@@ -119,6 +119,11 @@ export function ProbeLotSelect({
                           Expired
                         </span>
                       )}
+                      {o.isUsedUp && !o.isDiscarded && (
+                        <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+                          Used up
+                        </span>
+                      )}
                       {o.isDiscarded && (
                         <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
                           Discarded
