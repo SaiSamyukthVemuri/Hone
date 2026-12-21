@@ -35,6 +35,24 @@ describe("first-visit card setup", () => {
     stub.rejected.mockResolvedValue({data:[]});
   });
 
+  it("accepts a disabled policy only for a current, validated hold without claiming a saved card", async () => {
+    stub.config.mockResolvedValue({ kind: "disabled" });
+    stub.rpc.mockResolvedValue({ data: true });
+    expect(await beginFirstVisitCard("h")).toEqual({ kind: "not_required" });
+    expect(await checkFirstVisitCard(intent.id, "h")).toBe("not_required");
+    expect(stub.rpc).toHaveBeenCalledWith("booking_card_requirement_met", {
+      p_studio_id: "s", p_client_id: "c", p_hold_id: "h",
+    });
+    expect(await checkFirstVisitCard(intent.id, "other")).toBe("rejected");
+    expect(stub.rpc).toHaveBeenCalledTimes(2);
+    stub.rpc.mockResolvedValue({ data: false });
+    expect(await beginFirstVisitCard("h")).toMatchObject({ kind: "error" });
+    stub.rpc.mockResolvedValue({ data: true, error: { code: "42501" } });
+    expect(await checkFirstVisitCard(intent.id, "h")).toBe("rejected");
+    expect(stub.setup).not.toHaveBeenCalled();
+    expect(stub.customer).not.toHaveBeenCalled();
+  });
+
   it("uses only the booking capability and holds back the secret until binding succeeds",async()=>{
     expect(await beginFirstVisitCard("h")).toEqual({kind:"ready",resume:false,clientSecret:"test-secret",setupIntentId:intent.id,stripeAccountId:"acct_1"});
     expect(stub.customer).toHaveBeenCalledWith(expect.objectContaining({bookingSessionId:"session",studioId:"s",clientId:"c"}));
@@ -61,10 +79,10 @@ describe("first-visit card setup", () => {
   it("distinguishes terminal webhook failure from a transient event lookup failure",async()=>{
     stub.rpc.mockResolvedValue({data:false});
     stub.rejected.mockResolvedValueOnce({error:{}}).mockResolvedValueOnce({data:[{id:"evt_1"}]});
-    expect(await checkFirstVisitCard(intent.id)).toBe("pending");
-    expect(await checkFirstVisitCard(intent.id)).toBe("rejected");
+    expect(await checkFirstVisitCard(intent.id,"h")).toBe("pending");
+    expect(await checkFirstVisitCard(intent.id,"h")).toBe("rejected");
     stub.lookup.mockResolvedValueOnce({data:null});
-    expect(await checkFirstVisitCard(intent.id)).toBe("rejected");
+    expect(await checkFirstVisitCard(intent.id,"h")).toBe("rejected");
     expect(stub.rejected).toHaveBeenCalledTimes(2);
   });
   it("requires a fresh start for a canceled setup without returning a secret",async()=>{
@@ -83,11 +101,11 @@ describe("first-visit card setup", () => {
     expect(await beginFirstVisitCard("h")).toEqual({kind:"waiting",setupIntentId:intent.id});
     expect(stub.setup).not.toHaveBeenCalled();
     stub.rpc.mockResolvedValueOnce({data:false}).mockResolvedValueOnce({data:true,error:{}}).mockResolvedValueOnce({data:true});
-    expect(await checkFirstVisitCard(intent.id)).toBe("pending");
-    expect(await checkFirstVisitCard(intent.id)).toBe("pending");
-    expect(await checkFirstVisitCard(intent.id)).toBe("saved");
+    expect(await checkFirstVisitCard(intent.id,"h")).toBe("pending");
+    expect(await checkFirstVisitCard(intent.id,"h")).toBe("pending");
+    expect(await checkFirstVisitCard(intent.id,"h")).toBe("saved");
     stub.lookup.mockResolvedValueOnce({data:null});
-    expect(await checkFirstVisitCard(intent.id)).toBe("rejected");
-    expect(await checkFirstVisitCard("pi_notSetup")).toBe("rejected");
+    expect(await checkFirstVisitCard(intent.id,"h")).toBe("rejected");
+    expect(await checkFirstVisitCard("pi_notSetup","h")).toBe("rejected");
   });
 });

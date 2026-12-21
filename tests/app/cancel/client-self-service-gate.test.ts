@@ -126,7 +126,7 @@ const admin = {
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => admin,
 }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/rate-limit/public", () => ({
   limitTokenRoute: async () => ({ allowed: true }),
   RATE_LIMIT_MESSAGE: "rate limited",

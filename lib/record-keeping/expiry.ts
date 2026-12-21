@@ -49,13 +49,14 @@ export function summarizeSupplyExpiry(
   items: ReadonlyArray<{
     expiry_date: string | null;
     date_discarded?: string | null;
+    used_up_on?: string | null;
   }>,
   todayIso: string,
 ): { expired: number; expiring: number } {
   let expired = 0;
   let expiring = 0;
   for (const it of items) {
-    if (isSupplyDiscarded(it.date_discarded)) continue;
+    if (isSupplyDiscarded(it.date_discarded) || it.used_up_on != null) continue;
     const s = supplyExpiryState(it.expiry_date, todayIso);
     if (s === "expired") expired += 1;
     else if (s === "today" || s === "expiring") expiring += 1;

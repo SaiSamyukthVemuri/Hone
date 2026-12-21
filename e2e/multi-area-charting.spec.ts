@@ -19,7 +19,7 @@ async function openHeaderSearch(page: Page) {
 }
 const T = 20_000;
 test("one settings block treats multiple areas with independent laterality", async ({ page }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const openForm = async () => {
@@ -110,7 +110,7 @@ test("one settings block treats multiple areas with independent laterality", asy
     await expect(page.getByText("Left Cheeks", { exact: false })).toBeVisible({ timeout: T });
   });
   await test.step("a foreign studio's area value returns nothing", async () => {
-    const other = await seedE2eStudio();
+    const other = await seedE2eStudio(undefined, { chartingView: "current" });
     const otherSession = await seedE2eDraftElectrolysisSession(other);
     await seedE2eBlockWithStructuredAreas(other, otherSession.sessionId, {
       primaryArea: "Nape",

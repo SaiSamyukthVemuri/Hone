@@ -158,9 +158,10 @@ describe("PR #317: print expiry marker + export note", () => {
     // Marker only when an expiry date is recorded (no marker for null), and —
     // migration 0182 — only while the stock has NOT been recorded as discarded.
     // The action marker flags supplies needing attention; a box already thrown
-    // away needs none. The expiry DATE is still printed either way.
+    // away needs none, nor (0518) does a lot marked used up. The expiry DATE is
+    // still printed either way.
     expect(PRINT).toMatch(
-      /r\.expiry_date && !isSupplyDiscarded\(r\.date_discarded\)\s*\?\s*`\$\{dateOnly\(r\.expiry_date\)\}\$\{supplyExpiryPrintMarker/,
+      /r\.expiry_date && !isSupplyDiscarded\(r\.date_discarded\) && r\.used_up_on == null\s*\?\s*`\$\{dateOnly\(r\.expiry_date\)\}\$\{supplyExpiryPrintMarker/,
     );
     // The printed inspection log NEVER drops a discarded record, and it states
     // the discard explicitly.

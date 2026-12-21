@@ -953,6 +953,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
+    path: "lib/payment-methods/in-flight-charge.ts",
+    purpose: "Portal read of whether the client has a charge in flight.",
+    why: "Called by the portal page and the portal card-setup action after the portal session is verified; reads only ids from payment_charge_attempts scoped to the session's studio_id and client_id, and writes nothing.",
+    scopeGuard: ".eq(\"studio_id\", studioId)",
+  },
+  {
     path: "lib/payment-methods/queries.ts",
     purpose: "Authenticated practitioner server action/query.",
     why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",
@@ -1095,6 +1101,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Save a card during the cardholder's booking and check durable settlement of the setup.",
     why: "The active first-visit session selects the isolated client and hold. An intent alone grants no access. Each read is bound to the hold and account.",
     scopeGuard: "await getFirstVisitCapability()",
+  },
+  {
+    path: "lib/booking/verify-saved-card.ts",
+    purpose: "Verify booking eligibility against the studio account without charging or returning card details.",
+    why: "Payment methods are private. The server verifies the booking principal, client, mode, account and customer. Desk identity supplies its studio.",
+    scopeGuard: '.eq("studio_id", studioId).eq("client_id", clientId)',
   },
   {
     path: "lib/booking/first-visit-card.ts",

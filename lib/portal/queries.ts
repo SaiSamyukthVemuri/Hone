@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { openIntakeForInlineView } from "@/lib/intake/queries";
 import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import type { ClientPortalMessage } from "@/lib/types/database";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
@@ -270,7 +270,7 @@ export async function getPortalIntakeStatus(
     return { kind: "not_requested" };
   }
 
-  const ensured = await ensureIntakeForClient({
+  const ensured = await openIntakeForInlineView({
     studioId,
     clientId,
     appOrigin: getRequiredAppOrigin(),

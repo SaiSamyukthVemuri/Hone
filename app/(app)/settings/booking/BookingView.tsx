@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { BUFFER_PRESET_MINUTES } from "@/lib/booking/buffer-presets";
 import { PUBLIC_BOOKING_HORIZON_MONTHS_VALUES } from "@/lib/booking/horizon";
@@ -82,6 +83,7 @@ export async function BookingView({
   const appOrigin = getRequiredAppOrigin();
 
   if (view === "window") {
+    const cardReady = await isFirstVisitCardReady(studio.id);
     return (
       <div className="flex flex-col gap-8">
         <SettingsViewHeading title="Booking window" scope={STUDIO_WIDE_SCOPE}>
@@ -178,11 +180,20 @@ export async function BookingView({
         </label>
 
         <div id="booking-card-policy" className="max-w-md scroll-mt-24 text-sm">
-          <FirstVisitCardPolicy
+          {studio.booking_all_card_mode != null ? (
+            <p>Every new booking requires an authorized card, including staff bookings and free consultations. Clients can manage cards in their portal. Saving a card does not charge it.</p>
+          ) : <FirstVisitCardPolicy
             value={parseBookingCardPolicy(studio.booking_card_policy)}
-            ready={await isFirstVisitCardReady(studio.id)}
+            ready={cardReady}
             disabled={false}
-          />
+          />}
+          {!cardReady && (
+            <p role="status">
+              Before requiring cards, <Link className="underline" href="/settings/payments/setup">finish Stripe setup</Link>
+              {" "}and <Link className="underline" href="/settings/consent">publish a card authorization form</Link>.
+              Clients can then sign and save a card in their portal.
+            </p>
+          )}
         </div>
 
         <label id="booking-intake-policy" className="flex max-w-md scroll-mt-24 flex-col gap-1.5">
