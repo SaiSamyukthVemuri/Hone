@@ -159,7 +159,10 @@ describe("HON-301 privacy: nothing before identity verification", () => {
     expect(s.rangeReads).toHaveLength(0);
     s.rows = [];
     const withoutSameDay = await rescheduleAppointmentViaTokenAction(form(at(NEXT_DAY, "15:00")));
-    const shape = (r: object) => ({ ...r, manageUrl: "fresh token per call" });
+    const shape = (r: Awaited<ReturnType<typeof rescheduleAppointmentViaTokenAction>>) => {
+      if (!r.ok) throw new Error("expected the move to save");
+      return { ...r, manageUrl: "fresh token per call", portalUrl: r.portalUrl?.replace(/^\/manage\/[^/]+/, "/manage/fresh-token") };
+    };
     expect(shape(withSameDay)).toEqual(shape(withoutSameDay));
     expect(withSameDay).toMatchObject({ ok: true });
     expect(JSON.stringify(withSameDay)).not.toContain(at(NEXT_DAY, "10:00"));

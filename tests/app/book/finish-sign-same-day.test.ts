@@ -47,11 +47,6 @@ beforeEach(async () => {
   })));
   const accuracy = host.querySelector<HTMLInputElement>("#finish-accuracy")!;
   await act(async () => accuracy.click());
-  const signature = host.querySelector<HTMLInputElement>("#finish-signature")!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(signature, "Synthetic Client");
-    signature.dispatchEvent(new Event("input", { bubbles: true }));
-  });
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -60,7 +55,7 @@ afterEach(() => {
 
 it("HON-301: shows both appointments, and Keep both confirms with the acknowledgement", async () => {
   calls.finish.mockResolvedValueOnce(WARNING).mockResolvedValueOnce({ ok: true, appointmentId: "a", manageUrl: "/manage/x", startsAt: "2030-06-04T14:00:00.000Z", serviceName: "Synthetic treatment", confirmationEmail: null, confirmationEmailStatus: "sent", selfService: { cancellation: true, reschedule: true } });
-  await act(async () => button("Sign & confirm booking").click());
+  await act(async () => button("Confirm booking").click());
   const warning = document.querySelector('[data-testid="same-day-warning"]')!;
   expect(warning.textContent).toContain("10:00 AM · 45 min");
   expect(warning.textContent).toContain("3:00 PM · 30 min");
@@ -73,7 +68,7 @@ it("HON-301: shows both appointments, and Keep both confirms with the acknowledg
 
 it("HON-301: Choose another time releases the hold and returns to the time picker", async () => {
   calls.finish.mockResolvedValueOnce(WARNING);
-  await act(async () => button("Sign & confirm booking").click());
+  await act(async () => button("Confirm booking").click());
   await act(async () => button("Choose another time").click());
   expect((calls.release.mock.calls[0][0] as FormData).get("holdId")).toBe("hold-1");
   expect(calls.push).toHaveBeenCalledWith("/book/synthetic-studio/visit");
