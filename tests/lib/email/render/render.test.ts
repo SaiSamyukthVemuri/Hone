@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { contrastRatio } from "@/lib/email/render/contrast";
 import { BRAND_SWATCHES, DESIGNS, resolveTheme } from "@/lib/email/render/designs";
@@ -14,13 +15,17 @@ function render(content: TemplateContent, data: EmailData, branding = {}) {
 }
 
 function visibleText(html: string): string {
-  let out = html;
-  for (let prev = ""; prev !== out; ) {
-    prev = out;
-    out = out.replace(/<style[\s\S]*?<\/style\s*>/gi, "").replace(/<[^>]*>/g, " ");
-  }
-  return out.replace(/[<>]/g, " ");
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  for (const el of doc.querySelectorAll("style")) el.remove();
+  const words: string[] = [];
+  const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) words.push(walk.currentNode.textContent ?? "");
+  return words.join(" ");
 }
+
+it("the visible-text reader sees the words of an email and none of its style rules", () => {
+  expect(visibleText("<html><head><style>p{color:red}</style></head><body><p>one</p><p>two {{x}}</p></body></html>").trim()).toBe("one two {{x}}");
+});
 
 describe("renderEmail across every template, design and sample studio", () => {
   for (const key of TEMPLATE_KEYS) {
