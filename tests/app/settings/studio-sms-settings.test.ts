@@ -92,12 +92,12 @@ describe("both states render", () => {
     const { createElement } = await import("react");
     const { SmsSettingsForm } = await import("@/app/(app)/settings/studio/SmsSettingsForm");
     const off = renderToStaticMarkup(
-      createElement(SmsSettingsForm, { initial: { send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false } }),
+      createElement(SmsSettingsForm, { initial: { send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false }, messages: [] }),
     );
     expect(off.match(/aria-pressed="false"/g)?.length).toBe(3);
     expect(off).not.toContain('aria-pressed="true"');
     const mixed = renderToStaticMarkup(
-      createElement(SmsSettingsForm, { initial: { send_confirmation_sms: true, send_24h_sms_reminders: false, send_2h_sms_reminders: true } }),
+      createElement(SmsSettingsForm, { initial: { send_confirmation_sms: true, send_24h_sms_reminders: false, send_2h_sms_reminders: true }, messages: [] }),
     );
     expect(mixed.match(/aria-pressed="true"/g)?.length).toBe(2);
     expect(mixed.match(/aria-pressed="false"/g)?.length).toBe(1);
