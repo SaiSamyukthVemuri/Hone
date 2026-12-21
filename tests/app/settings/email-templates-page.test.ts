@@ -23,6 +23,7 @@ vi.mock("@/lib/email/templates-store", async (orig) => ({
 import Page from "@/app/(app)/settings/messages/email-templates/page";
 import { sendTestEmailAction } from "@/app/(app)/settings/messages/email-templates/actions";
 import { TEMPLATES } from "@/lib/email/render/registry";
+import { EmailTemplatesNotSetUpError } from "@/lib/email/templates-store";
 
 const owner = {
   practitioner: { id: "p-1", role: "owner", active: true },
@@ -69,6 +70,35 @@ describe("Settings > Messages > Email templates", () => {
     expect(html).toContain("Starting design");
     expect(html).toContain("Sections and order");
     expect(html).toContain("Test emails are not set up on this site.");
+    expect(send.sendEmailSafely).not.toHaveBeenCalled();
+  });
+
+  it("tells the owner of a switched-on studio that clients get what is published", async () => {
+    queries.requirePractitionerWithStudio.mockResolvedValue({ ...owner, studio: { ...owner.studio, email_templates_activated_at: "2026-12-20T00:00:00Z" } });
+    const html = renderToStaticMarkup((await resolve(await Page({ searchParams: Promise.resolve({}) }))) as ReactElement);
+    expect(html).toContain("clients get what you publish here");
+    expect(html).not.toContain("nothing you publish here is sent yet");
+  });
+
+  it("before the template tables exist, says so instead of failing, and offers no editor", async () => {
+    store.loadStudioBranding.mockRejectedValue(new EmailTemplatesNotSetUpError("email branding read failed"));
+    const html = renderToStaticMarkup((await resolve(await Page({ searchParams: Promise.resolve({}) }))) as ReactElement);
+    expect(html).toContain("Email templates aren&#x27;t available yet.");
+    expect(html).toContain("Your clients still get Hone&#x27;s current emails");
+    expect(html).not.toContain("<iframe");
+    expect(html).not.toContain("Publish");
+  });
+
+  it("any other read failure still reaches the error page, never the not-available note", async () => {
+    store.loadTemplateState.mockRejectedValue(new Error("email template read failed"));
+    await expect(Page({ searchParams: Promise.resolve({}) })).rejects.toThrow("email template read failed");
+  });
+
+  it("a test send whose branding cannot be read is refused, not thrown", async () => {
+    vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
+    vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
+    store.loadStudioBranding.mockRejectedValue(new EmailTemplatesNotSetUpError("email branding read failed"));
+    expect(await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0, branding: {} })).toEqual({ ok: false, reason: "send_failed" });
     expect(send.sendEmailSafely).not.toHaveBeenCalled();
   });
 

@@ -44,7 +44,14 @@ export async function sendTestEmailAction(input: {
   const to = Number.isInteger(input.recipientIndex) ? mode.recipients[input.recipientIndex] : undefined;
   if (!to) return { ok: false, reason: "recipient_not_allowed" };
 
-  const logoUrl = branding ? logoPublicUrl((await loadStudioBranding(studio.id)).logoPath) : null;
+  let logoUrl: string | null = null;
+  if (branding) {
+    try {
+      logoUrl = logoPublicUrl((await loadStudioBranding(studio.id)).logoPath);
+    } catch {
+      return { ok: false, reason: "send_failed" };
+    }
+  }
   let email;
   try {
     email = renderPreview({

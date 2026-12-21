@@ -58,6 +58,21 @@ describe("operation reminders send the studio's published wording", () => {
     expect(inactive).toEqual(code);
   });
 
+  it("keeps the code wording when the switch or the templates cannot be read, as before 0506 is applied", async () => {
+    const { parseEmailOperationRender } = await import("@/lib/email/operation-state");
+    const { buildAppointmentEmailOperationPayload } = await import("@/lib/email/send-appointment");
+    const { startSnapshotRead, readPublishedSnapshot } = await import("@/lib/email/render/send-resolver");
+    const q: Record<string, unknown> = {};
+    q.select = () => q;
+    q.eq = () => q;
+    q.maybeSingle = async () => ({ data: null, error: { code: "42703", message: "column studios.email_templates_activated_at does not exist" } });
+    const read = await startSnapshotRead("studio", "appointment_reminder", (id, key) => readPublishedSnapshot(id, key, { from: () => q } as never));
+    expect(read).toEqual({ ok: false });
+    const published = { read, now: NOW, studioContact: { address: studio.address, address_visibility: "both", owner_email: studio.owner_email, postcare_contact_email: null } };
+    const payload = buildAppointmentEmailOperationPayload(parseEmailOperationRender(reminder)!, "reminder_24h", "appointment", "both", undefined, true, false, published);
+    expect(payload).toEqual(await build(reminder, null));
+  });
+
   it("the operation sender reads the published snapshot before freezing the request", () => {
     const src = readFileSync("lib/email/send-appointment.ts", "utf8");
     const body = src.slice(src.indexOf("export async function sendAppointmentReminderOperation"));

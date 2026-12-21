@@ -958,7 +958,7 @@ export async function sendPostcareEmailAction(
   }
   const claimToken = claim.claimed_at;
 
-  const current = await loadAftercareOverrides(admin, appointmentId, studio.id);
+  const current = overrides.available ? await loadAftercareOverrides(admin, appointmentId, studio.id) : overrides;
   const currentText = current.ok
     ? resolveVisitAftercare(
         { aftercareText: studioRow.postcare_aftercare_text, deliveryMode: null },
