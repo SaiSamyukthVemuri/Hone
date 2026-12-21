@@ -3,7 +3,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { readInChunks } from "@/lib/dashboard/in-chunks";
-import { readBillTaxLines, readRecordedTaxLines, recordedBillTax, taxOnRecordedFee } from "@/lib/billing/tax/recorded-sale-tax";
+import { readBillTaxLines } from "@/lib/billing/billed-visits";
+import { readRecordedTaxLines, recordedBillTax, taxOnRecordedFee } from "@/lib/billing/tax/recorded-sale-tax";
 import { aggregateRefundGaps } from "@/lib/billing/visit-payments-core";
 
 import type { MoneyVia, StatementCardRow, StatementLegacyFeeRow } from "./statement";
