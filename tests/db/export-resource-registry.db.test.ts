@@ -67,6 +67,13 @@ describe("the customer-resource universe is exactly what the rule says", () => {
   it("the migrated schema really does hold tables in public", () => {
     expect(liveTables.length).toBeGreaterThan(50);
   });
+  it("keeps the Books helper schema free of studio records", async () => {
+    const data = await adminQuery(
+      `select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+       where n.nspname='books_internal' and c.relkind in ('r','p','v','m','f')`,
+    );
+    expect(data.rows).toEqual([]);
+  });
   it("every schema the rule excludes is either absent or genuinely platform-owned", async () => {
     const present = await adminQuery(
       `select nspname from pg_namespace where nspname not like 'pg\\_%' order by nspname`,

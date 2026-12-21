@@ -9,6 +9,7 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.reopen_session_chart/2": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
   "public.save_client_note_draft/8": { cls: "gated", reason: "Gated on an active practitioner row of the studio the data belongs to, before any data access; refuses a receptionist. Answers the closed status refused with no text." },
   "public.upsert_client_budget_context/4": { cls: "gated", reason: "Invoker wrapper: needs the caller's own ACTIVE practitioner row in the client's studio (42501 otherwise), and the upsert is then decided by the table's own row-level security; refuses a receptionist." },
+  "public.replace_practice_budget/2": { cls: "gated", reason: "Invoker requires an active owner of the named studio before any budget operation." },
   "public.appointment_transition_allowed/2": { cls: "pure", anon: true, reason: "Pure function of its arguments with no table access; returns nothing about any studio." },
   "public.archive_treatment_image/2": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
   "public.audit_actor_is_caller/2": { cls: "helper", reason: "Boolean membership or ownership helper keyed on the caller's active practitioner row; returns false for a receptionist." },
@@ -251,6 +252,7 @@ export const PINS: Record<string, string> = {
   "public.update_own_practitioner_profile/3": "null",
   "public.update_session_block_with_areas/6": "error:P0001|not authorized for studio <id>",
   "public.upsert_client_budget_context/4": "error:42501|not available",
+  "public.replace_practice_budget/2": "error:42501|not available",
   "public.waive_appointment_fee/5": "error:23514|Inactive practitioners cannot edit sessions.",
   "public.whole_session_copy_source_descriptor/2": "error:HN001|not authorized",
   "public.withdraw_client_id_photo_consent/1": "error:23514|ID photos are not available for this client."
