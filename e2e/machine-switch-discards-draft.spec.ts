@@ -1,3 +1,4 @@
+import { showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
@@ -151,9 +152,7 @@ async function openCreateForm(page: Page, clientId: string, sessionId: string) {
   });
 }
 async function openMachinePanel(page: Page): Promise<boolean> {
-  await expect(page.getByTestId("machine-first-trigger")).toBeVisible({ timeout: T });
-  await page.getByTestId("machine-first-open").click();
-  await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
+  await showMachinePanel(page, T);
   const select = page.getByTestId("machine-select");
   const chosen = page.getByTestId("machine-chosen");
   if ((await select.count()) === 0) return (await chosen.count()) > 0;

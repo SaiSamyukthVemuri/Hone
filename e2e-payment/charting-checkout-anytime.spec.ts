@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { test, expect, type Page, type Request } from "@playwright/test";
 import { loginAsOwner } from "../e2e/helpers/flows";
-import { enrollStudioInChartingRollout } from "../e2e/helpers/seed";
+import { chartingRolloutEnabledFor } from "../e2e/helpers/seed";
 import { asUser } from "../tests/db/helpers/harness";
 import {
   seedEligiblePaymentWithLogin,
@@ -101,7 +101,7 @@ async function seedVisit(label: string, o: { status?: "confirmed" | "completed";
     label, appointmentStatus: o.status ?? "confirmed", bookedService: { name: `Round2 ${label}`, priceCents: o.priceCents ?? 4000 },
   });
   if (o.tax) await withTax(seed, o.tax);
-  await enrollStudioInChartingRollout(seed.studioId);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
   return seed;
 }
 

@@ -855,3 +855,7 @@ The desk can look up a service opening and confirm it through migration 0376. Ap
 ### 2026-11-27 — Client portal rollout implementation
 
 The owner-published layout uses the same portal identity and operational records as classic. Migration 0398 supplies the optional presentation row. Completing release requires an isolated client journey and a Willow-only activation. Follow the [pilot and rollback procedure](./11_RUNBOOK.md#client-portal-default-and-rollback) and record actual deployment evidence separately.
+
+### 2026-12-20 — Studio availability follow-up
+
+Keep 0574 separate from Charting, Books and Portal. After Charting lands, reconcile the branch with main, verify the migration number and run the availability checks in docs/12. Obtain separate migration approval before applying 0574 and removing the admin controls. See docs/09 for recovery. This entry records proposed behavior only.

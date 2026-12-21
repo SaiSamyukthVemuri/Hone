@@ -81,3 +81,7 @@ Soon: legal review of the consent + cancellation wording (the live receipt/card-
 *(Superseded: this line previously listed "real live-mode payment" as future work. It happened — Willow has 6 succeeded live-mode charges, most recent 2026-07-26.)*
 
 Far: self-serve onboarding, multi-studio team accounts, mobile app, **Google Calendar inbound-busy import and true two-way synchronization** (the outbound connection, queue, worker and event-operation layers are already built, deployed and exercised once under control — only inbound/two-way remain unbuilt), intake builder, billing dashboard.
+
+## Studio availability after migration 0574
+
+Existing and new studio owners get Machines and tax settings without pilot enrollment. Tax collection requires owner confirmation. Practitioners can choose the charting view and use MultiPlex under Thermolysis when supported by the studio's enabled machines and published profiles. Saved view preferences and existing treatments stay intact.

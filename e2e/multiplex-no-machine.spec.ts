@@ -9,8 +9,7 @@ const T = 20_000;
 test.use({ video: process.env.HONE_E2E_RECORD === "1" ? "on" : "off" });
 async function seedZeroMachineStudio() {
   const seed = await seedE2eStudio();
-  // Every test here is about a studio the rollout does NOT reach. Other workers may enroll their own studios; this one must answer off.
-  if (await chartingRolloutEnabledFor(seed.studioId)) throw new Error("precondition: the charting rollout must be off for this studio");
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
   const member = await seedE2eMember(seed);
   const clientId = randomUUID();
   await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`, [clientId, seed.studioId, `Synthetic Client ${seed.studioId.slice(0, 4)}`, `client-${seed.studioId.slice(0, 8)}@example.test`]);
@@ -81,7 +80,7 @@ async function reopenAndRecall(page: Page, s: { clientId: string; seed: { studio
   await sql("update public.sessions set started_at = now() - interval '2 hours' where id = $1", [sessionId]);
   const next = await startSession(page, s.clientId);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-  await page.getByTestId("machine-first-open").click({ timeout: T });
+  await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
   await expect(page.getByTestId("machine-prior-setup")).toContainText("1.85", { timeout: T });
   await expect(page.getByTestId("machine-prior-setup")).toContainText("0.033");
   expect((await blocksOf(next)).length, "nothing is written for the new visit").toBe(0);
@@ -101,7 +100,7 @@ for (const device of DEVICES) {
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-      await expect(page.getByTestId("machine-first-open")).toBeVisible({ timeout: T });
+      await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
       await expect(page.getByTestId("mode-multiplex")).toHaveCount(0);
       for (const m of ["Thermolysis", "Blend", "Galvanic"]) await expect(pill(page, m)).toBeVisible();
       await pill(page, "Thermolysis").click();
@@ -182,7 +181,7 @@ for (const device of DEVICES) {
       await sql("update public.sessions set started_at = now() - interval '2 hours' where id = $1", [sessionId]);
       const next = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-      await page.getByTestId("machine-first-open").click({ timeout: T });
+      await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
       await expect(page.getByTestId("machine-prior-setup")).toContainText("1.85", { timeout: T });
       await expect(page.getByTestId("machine-prior-setup")).toContainText(/3/);
       expect((await blocksOf(next)).length, "nothing is written for the new visit until it is entered").toBe(0);
@@ -260,9 +259,9 @@ for (const device of DEVICES) {
     });
   });
 }
-test.describe("a studio with the rollout OFF", () => {
+test.describe("a new studio without pilot enrollment", () => {
   test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== "chromium", "chromium project only"); });
-  test("offers the same MultiPlex choice in Classic and New outside the machine rollout", async ({ page }) => {
+  test("offers the same MultiPlex choice in Classic and New without a registered unit", async ({ page }) => {
     const s = await seedZeroMachineStudio();
     await loginByMagicLink(page, s.member.email);
     await startSession(page, s.clientId);

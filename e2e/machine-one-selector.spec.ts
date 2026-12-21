@@ -1,3 +1,4 @@
+import { showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
@@ -25,9 +26,7 @@ async function startSession(page: Page, clientId: string): Promise<string> {
   return page.url().match(/sessions\/([0-9a-f-]{36})/)![1]!;
 }
 async function openPanel(page: Page) {
-  await expect(page.getByTestId("machine-first-trigger")).toBeVisible({ timeout: T });
-  await page.getByTestId("machine-first-open").click();
-  await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
+  await showMachinePanel(page, T);
 }
 async function seedStudio() {
   const seed = await seedE2eStudio();

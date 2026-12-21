@@ -1534,3 +1534,12 @@ The DB/RLS integration lane (PR #220) removed several items from this list: cros
   journey sends email/SMS or changes admission, consent or appointments.
 - A non-owner opening `/financials/analytics/waitlist` receives the owner-only
   Analytics sentence. Do not use live customer messages to exercise this check.
+
+## Studio availability follow-up (0574)
+
+On an isolated stack, check a prior pilot, a nonmember and a brand new studio without enrolling any of them.
+
+1. Confirm Machines and tax configuration are owner-only. Check the saved default machine and switches. A new studio has no registered unit and collects no tax.
+2. Check that a practitioner can change views and reopen a saved MultiPlex treatment under Thermolysis. Verify the receptionist cannot access the chart and unpublished modes stay unavailable.
+3. Confirm the platform admin has no Rollouts link and an old bookmark redirects to the overview. A studio member must be refused.
+4. Compare tax collection states, previous receipts and settings before and after. Rehearse the down script and reapply. Verify that a later emergency Off survives a retry.

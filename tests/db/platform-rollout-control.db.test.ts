@@ -203,33 +203,21 @@ describe("admin read", () => {
 });
 describe("rollback", () => {
   it("is REFUSED while a mode is live or a pilot row exists, and drops cleanly once Off with no pilots", async () => {
-    const RB = readFileSync("supabase/rollbacks/0362_platform_rollout_control.down.sql", "utf8");
+    // Exercise the original rollback inside a savepoint. Recreating 0362 alone
+    // would lose subsequent protections (including 0499) and the current constraints.
+    const RB = readFileSync("supabase/rollbacks/0362_platform_rollout_control.down.sql", "utf8")
+      .replace(/^begin;$/m, "").replace(/commit;\s*$/, "");
     await setMode("pilot");
-    await expect(adminQuery(RB)).rejects.toThrow(/REFUSED/);
+    await expect(adminTx(q => q(RB))).rejects.toThrow(/REFUSED/);
     await add(A.studioId);
     await setMode("off");
-    await expect(adminQuery(RB)).rejects.toThrow(/REFUSED/);
+    await expect(adminTx(q => q(RB))).rejects.toThrow(/REFUSED/);
     await remove(A.studioId);
-    await adminQuery(RB);
-    expect((await adminQuery(`select to_regclass('public.platform_rollouts') as t`)).rows[0].t).toBeNull();
-    await adminQuery(readFileSync(SQL_PATH, "utf8"));
-    if ((await adminQuery(`select to_regprocedure('public.ensure_visit_bill(uuid,uuid,integer,text,boolean)') as f`)).rows[0].f) {
-      await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
-        alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments'));
-        alter table public.platform_rollouts add constraint platform_rollouts_split_payments_mode_check check (key <> 'split_payments' or mode in ('off', 'pilot'));
-        insert into public.platform_rollouts (key) values ('split_payments') on conflict do nothing;`);
-    }
-    const hasMachineSwitches = Boolean((await adminQuery(`select to_regclass('public.studio_machine_models') as t`)).rows[0].t);
-    const hasStudioTaxes = Boolean((await adminQuery(`select to_regclass('public.studio_tax_settings') as t`)).rows[0].t);
-    const extraKeys = [hasMachineSwitches ? "machine_switches" : null, hasStudioTaxes ? "studio_taxes" : null].filter((k): k is string => k !== null);
-    if (extraKeys.length > 0) {
-      const keyList = ["charting_new_view_xcell", "front_desk", "split_payments", ...extraKeys].map((k) => `'${k}'`).join(", ");
-      await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
-        alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in (${keyList}));`);
-      for (const key of extraKeys) {
-        await adminQuery(`alter table public.platform_rollouts add constraint platform_rollouts_${key}_mode_check check (key <> '${key}' or mode in ('off', 'pilot'));
-          insert into public.platform_rollouts (key) values ('${key}') on conflict do nothing;`);
-      }
-    }
+    await adminTx(async q => {
+      await q("savepoint original_schema");
+      await q(RB);
+      expect((await q("select to_regclass('public.platform_rollouts') as t")).rows[0].t).toBeNull();
+      await q("rollback to savepoint original_schema");
+    });
   });
 });

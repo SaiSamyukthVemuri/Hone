@@ -1,3 +1,4 @@
+import { showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
@@ -24,12 +25,7 @@ async function noOverflow(page: Page) {
   expect(sw, `no horizontal overflow (scrollWidth ${sw} vs clientWidth ${cw})`).toBeLessThanOrEqual(cw);
 }
 async function openMachinePanel(page: Page) {
-  const panel = page.getByTestId("machine-first-panel");
-  await expect(page.getByTestId("machine-first-trigger").or(panel)).toBeVisible({ timeout: T });
-  if (!(await panel.isVisible())) {
-    await page.getByTestId("machine-first-open").click({ timeout: 3000 }).catch(() => undefined);
-  }
-  await expect(panel).toBeVisible({ timeout: T });
+  await showMachinePanel(page, T);
 }
 async function openCreateForm(page: Page, clientId: string, sessionId: string) {
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
@@ -80,22 +76,24 @@ for (const device of [
           const tag = `${profile.profileId.split(":")[1]}-${mode.key}-${device.isMobile ? "390" : "1280"}`;
           await loginAsOwner(page, seed);
           await page.goto("/settings/machines");
-          await expect(page.locator("#machine-model")).toBeVisible({ timeout: T });
-          const options = page.locator("#machine-model option");
-          await expect(options).not.toHaveCount(0, { timeout: T });
-          const values = await options.evaluateAll((els) => els.map((e) => (e as HTMLOptionElement).value));
-          expect(values.some((v) => v.startsWith("synthetic:")), "the app server must not offer a synthetic profile").toBe(false);
-          expect([...values].filter((v) => v.endsWith("-3g")).sort()).toEqual(["dectro-apilus:junior-3g", "dectro-apilus:senior-3g"]);
-          expect([...values].filter((v) => !v.endsWith("-3g"))).toEqual([]);
+          const settings = page.getByTestId("studio-machines");
+          await expect(settings).toBeVisible({ timeout: T });
+          const switches = settings.getByRole("switch");
+          const ids = await switches.evaluateAll(els => els.map(el => el.getAttribute("data-testid")!));
+          expect(ids.some(id => id.includes("synthetic:"))).toBe(false);
+          expect(ids.filter(id => id.endsWith("-3g")).sort()).toEqual(["studio-machine-switch-dectro-apilus:junior-3g", "studio-machine-switch-dectro-apilus:senior-3g"]);
+          const toggle = page.getByTestId(`studio-machine-switch-${profile.profileId}`);
           if (REAL_PATH) {
-            await page.locator("#machine-model").selectOption(profile.profileId);
-            await page.locator("#machine-name").fill(machineName);
+            await expect(toggle).not.toBeChecked();
+            await settings.locator("label").filter({ has: toggle }).click();
             await shot(page, `${profile.profileId.split(":")[1]}-0-owner-registers`);
-            await page.getByTestId("machine-register-submit").click();
-            await expect(page.getByTestId("machine-register-message")).toContainText(/regist/i, { timeout: T });
-            await expect(page.getByTestId("machine-registered-list")).toContainText(machineName, { timeout: T });
-            machineId = (await sql<{ id: string }>(`select id from public.studio_machines where studio_id=$1 and machine_profile_id=$2 and display_name=$3`, [seed.studioId, profile.profileId, machineName]))[0]!.id;
+            await page.getByTestId("studio-machines-save").click();
+            await expect(page.getByTestId("studio-machines-status")).toHaveText("Settings saved", { timeout: T });
+            const units = await sql<{ id: string }>(`select id from public.studio_machines where studio_id=$1 and machine_profile_id=$2 and retired_at is null and not is_unspecified`, [seed.studioId, profile.profileId]);
+            expect(units).toHaveLength(1);
+            machineId = units[0]!.id;
           }
+          await expect(toggle).toBeChecked();
           await openCreateForm(page, clientId, sessionId);
           await openMachinePanel(page);
           await page.getByTestId("machine-select").selectOption(machineId);

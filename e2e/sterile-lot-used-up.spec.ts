@@ -5,7 +5,7 @@ import {
   seedE2eDraftElectrolysisSession,
   seedE2eChartedProbeLot,
   seedE2eProbeInventoryItem,
-  enrollStudioInChartingRollout,
+  chartingRolloutEnabledFor,
   sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
@@ -55,7 +55,7 @@ for (const vp of VIEWPORTS) {
 
     test("a lot marked used up leaves current stock and Reselect, and undo restores it", async ({ page }, info) => {
       const seed = await seedE2eStudio();
-      await enrollStudioInChartingRollout(seed.studioId);
+      expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
       const { itemId: lot } = await seedE2eProbeInventoryItem(seed, { lotNumber: "SYN-UU", probeKey: F4, expiryDate: "2099-01-01" });
       const { itemId: alternative } = await seedE2eProbeInventoryItem(seed, { lotNumber: "SYN-NEXT", probeKey: F4, expiryDate: "2099-06-01" });
       const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
