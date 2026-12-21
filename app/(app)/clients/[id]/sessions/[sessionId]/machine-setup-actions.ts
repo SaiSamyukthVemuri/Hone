@@ -155,8 +155,8 @@ const ANONYMOUS: MachineSetupContext = {
   defaultMachine: null,
 };
 
-async function offeredCatalogue(db: MachineDb, profileIds: readonly string[]): Promise<MachineProfile[]> {
-  const catalogue = [...catalogueForRuntime()];
+async function offeredCatalogue(db: MachineDb, studioId: string, profileIds: readonly string[]): Promise<MachineProfile[]> {
+  const catalogue = [...catalogueForRuntime(process.env, studioId)];
   const reads = await Promise.all(
     gatedProfilesFor(catalogue, profileIds).map(async (p) => {
       try {
@@ -184,7 +184,7 @@ export async function loadMachineSetupContext(input: {
 
   const db = await machineDb();
   const inventory = await listStudioDevices(db, scope.studioId);
-  const catalogue = await offeredCatalogue(db, inventory.devices.map((d) => d.profileId));
+  const catalogue = await offeredCatalogue(db, scope.studioId, inventory.devices.map((d) => d.profileId));
 
   let remembered: MachineSetupContext["remembered"] = null;
   let rememberedUnavailable: MachineSetupContext["rememberedUnavailable"] = null;
@@ -450,7 +450,7 @@ export async function rememberMachineSelectionAction(choice: {
       choice.modeKey,
       inventory.devices,
       store(db),
-      catalogueForRuntime(),
+      catalogueForRuntime(process.env, scope.studioId),
     );
     if (!picked.ok) return { ok: false, code: "rejected", error: picked.message };
     return { ok: true };
@@ -581,7 +581,7 @@ export async function registerMachineAction(input: {
     return { ok: false, code: "unauthenticated", error: "Sign in first." };
   }
 
-  const profile = currentProfile(catalogueForRuntime(), input.profileId);
+  const profile = currentProfile(catalogueForRuntime(process.env, scope.studioId), input.profileId);
   if (!profile || profile.availability !== "active") {
     return {
       ok: false,
@@ -707,7 +707,7 @@ export async function recordReadingsAction(input: {
   });
   if (!rolloutOk.ok) return { ok: false, code: "rejected", error: rolloutOk.error };
 
-  const profile = currentProfile(await offeredCatalogue(db, [device.profileId]), device.profileId);
+  const profile = currentProfile(await offeredCatalogue(db, scope.studioId, [device.profileId]), device.profileId);
   const mode = profile
     ? activeModes(profile).find((m) => m.key === input.modeKey)
     : undefined;
@@ -824,7 +824,7 @@ export async function recordSetupSubmissionAction(input: {
   });
   if (!rolloutOk.ok) return { ok: false, code: "rejected", error: rolloutOk.error };
 
-  const profile = currentProfile(await offeredCatalogue(db, [device.profileId]), device.profileId);
+  const profile = currentProfile(await offeredCatalogue(db, scope.studioId, [device.profileId]), device.profileId);
   const mode = profile
     ? activeModes(profile).find((m) => m.key === input.modeKey)
     : undefined;
@@ -949,7 +949,7 @@ export async function listSelectableForCaller(): Promise<
   if (!scope) return [];
   const db = await machineDb();
   const inventory = await listStudioDevices(db, scope.studioId);
-  return selectableDevices(scope, inventory.devices, await offeredCatalogue(db, inventory.devices.map((d) => d.profileId))).map(
+  return selectableDevices(scope, inventory.devices, await offeredCatalogue(db, scope.studioId, inventory.devices.map((d) => d.profileId))).map(
     ({ device, profile }) => ({
       deviceId: device.deviceId,
       displayName: device.displayName,
