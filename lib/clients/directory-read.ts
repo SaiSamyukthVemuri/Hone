@@ -11,7 +11,6 @@ type Q = {
   is: (c: string, v: null) => Q;
   in: (c: string, v: string[]) => Q;
   not: (c: string, op: string, v: null) => Q;
-  or: (filters: string) => Q;
   order: (c: string, o: { ascending: boolean }) => Q;
   range: (a: number, b: number) => PromiseLike<Result>;
 };
@@ -61,7 +60,7 @@ export async function readNextAppointments(
 ): Promise<Map<string, string> | null> {
   const next = new Map<string, string>();
   if (clientIds && clientIds.length === 0) return next;
-  let after: { startsAt: string; id: string } | null = null;
+  let afterId: string | null = null;
   for (let block = 0; block < MAX_BLOCKS; block += 1) {
     let q = supabase
       .from("appointments")
@@ -70,11 +69,9 @@ export async function readNextAppointments(
       .eq("status", "confirmed")
       .gt("starts_at", nowIso);
     if (clientIds) q = q.in("client_id", [...clientIds]);
-    if (after) q = q.or(keysetAfter(after));
-    const res: Result = await q
-      .order("starts_at", { ascending: true })
-      .order("id", { ascending: true })
-      .range(0, BLOCK - 1);
+    if (afterId !== null) q = q.gt("id", afterId);
+    // Constraint: page by the immutable id; a booking moved between blocks must not slip past a starts_at cursor.
+    const res: Result = await q.order("id", { ascending: true }).range(0, BLOCK - 1);
     if (res.error) return null;
     const rows = (res.data ?? []) as Array<{ client_id: string; starts_at: string; id: string }>;
     for (const r of rows) {
@@ -82,15 +79,9 @@ export async function readNextAppointments(
       if (cur === undefined || r.starts_at < cur) next.set(r.client_id, r.starts_at);
     }
     if (rows.length < BLOCK) return next;
-    const last = rows[rows.length - 1];
-    after = { startsAt: last.starts_at, id: last.id };
+    afterId = rows[rows.length - 1].id;
   }
   return null;
-}
-
-function keysetAfter(after: { startsAt: string; id: string }): string {
-  const ts = JSON.stringify(after.startsAt);
-  return `starts_at.gt.${ts},and(starts_at.eq.${ts},id.gt.${JSON.stringify(after.id)})`;
 }
 
 export async function readCurrentIntake(

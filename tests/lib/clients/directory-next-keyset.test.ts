@@ -4,13 +4,6 @@ import { readNextAppointments } from "@/lib/clients/directory-read";
 type Row = { id: string; client_id: string; starts_at: string; status: string; studio_id: string };
 type Pred = (r: Row) => boolean;
 
-function parseKeysetOr(expr: string): Pred {
-  const m = /^starts_at\.gt\."([^"]+)",and\(starts_at\.eq\."([^"]+)",id\.gt\."([^"]+)"\)$/.exec(expr);
-  if (!m) throw new Error(`unsupported or() filter: ${expr}`);
-  const [, ts, tsEq, id] = m;
-  return (r) => r.starts_at > ts || (r.starts_at === tsEq && r.id > id);
-}
-
 function memoryDb(rows: Row[], onRead: (readIndex: number) => void) {
   let reads = 0;
   const supabase = {
@@ -23,13 +16,12 @@ function memoryDb(rows: Row[], onRead: (readIndex: number) => void) {
             eq: (c: keyof Row, v: string) => (preds.push((r) => r[c] === v), q),
             gt: (c: keyof Row, v: string) => (preds.push((r) => r[c] > v), q),
             in: (c: keyof Row, v: string[]) => (preds.push((r) => v.includes(r[c])), q),
-            or: (expr: string) => (preds.push(parseKeysetOr(expr)), q),
             order: (c: string) => (orders.push(c), q),
             range: async (a: number, b: number) => {
-              expect(orders).toEqual(["starts_at", "id"]);
+              expect(orders).toEqual(["id"]);
               const out = rows
                 .filter((r) => preds.every((p) => p(r)))
-                .sort((x, y) => (x.starts_at < y.starts_at ? -1 : x.starts_at > y.starts_at ? 1 : x.id < y.id ? -1 : 1))
+                .sort((x, y) => (x.id < y.id ? -1 : 1))
                 .slice(a, b + 1)
                 .map(({ id, client_id, starts_at }) => ({ id, client_id, starts_at }));
               onRead(reads++);
@@ -52,7 +44,7 @@ function idOf(i: number): string {
   return `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
 }
 
-describe("next appointments read pages by position in (starts_at, id), not by OFFSET (R11)", () => {
+describe("next appointments read pages by immutable id, not by OFFSET or start time (R11)", () => {
   it("a booking cancelled between blocks does not hide a later client's next appointment", async () => {
     const rows: Row[] = Array.from({ length: 1500 }, (_, i) => ({
       id: idOf(i),
@@ -103,5 +95,30 @@ describe("next appointments read pages by position in (starts_at, id), not by OF
     );
     expect(next!.size).toBe(1200);
     expect(next!.get("c1199")).toBe(at(1209));
+  });
+
+  it("the earliest start wins even when a later booking has the lower id", async () => {
+    const row = (i: number, minute: number): Row => ({ id: idOf(i), client_id: "c", starts_at: at(minute), status: "confirmed", studio_id: "s" });
+    const next = await readNextAppointments(memoryDb([row(1, 90), row(2, 5), row(3, 60)], () => undefined), "s", NOW);
+    expect(next!.get("c")).toBe(at(5));
+  });
+
+  it("a booking moved to an earlier time between blocks still counts for its client", async () => {
+    const rows: Row[] = Array.from({ length: 1500 }, (_, i) => ({
+      id: idOf(i),
+      client_id: `c${i}`,
+      starts_at: at(i + 10),
+      status: "confirmed",
+      studio_id: "s",
+    }));
+    const next = await readNextAppointments(
+      memoryDb(rows, (readIndex) => {
+        if (readIndex === 0) rows[1400].starts_at = at(2);
+      }),
+      "s",
+      NOW,
+    );
+    expect(next!.get("c1400")).toBe(at(2));
+    expect(next!.size).toBe(1500);
   });
 });
