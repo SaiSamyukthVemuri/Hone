@@ -68,6 +68,7 @@ export type Studio = {
   postcare_review_prompt_text: string | null;
   postcare_contact_email: string | null;
   postcare_delivery_mode?: "manual" | "auto_on_complete";
+  email_templates_activated_at?: string | null;
   notify_practitioner_on_new_booking: boolean;
   cancellation_policy_text: string | null;
   no_show_policy_text: string | null;

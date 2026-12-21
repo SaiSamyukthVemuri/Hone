@@ -25,7 +25,12 @@ export type OverviewStudio = Pick<
   | "send_2h_sms_reminders"
   | "send_waitlist_invitation_sms"
   | "postcare_delivery_mode"
+  | "email_templates_activated_at"
 >;
+
+export function emailTemplatesActive(studio: Pick<Studio, "email_templates_activated_at">): boolean {
+  return Boolean(studio.email_templates_activated_at);
+}
 
 export type ChannelStatus = "on" | "off" | "always" | "not_available";
 
@@ -104,6 +109,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
   const text24 = studio.send_24h_sms_reminders === true;
   const text2 = studio.send_2h_sms_reminders === true;
   const intakeOn = studio.send_intake_reminders !== false;
+  const templatesActive = emailTemplatesActive(studio);
   const waitlistTexts: TextChannel = { status: onOff(studio.send_waitlist_invitation_sms), manageHref: WAITLIST_PATH };
 
   const timings: ReminderTiming[] = [
@@ -147,7 +153,10 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
     templateRow("appointment_cancelled"),
     templateRow("intake_request"),
     templateRow("portal_message"),
-    templateRow("waitlist_confirmation", { text: waitlistTexts }),
+    templateRow("waitlist_confirmation", {
+      text: waitlistTexts,
+      note: templatesActive ? "Clients still get Hone's own wording for this email. What you publish for it isn't used yet." : null,
+    }),
     templateRow("waitlist_invitation", { text: waitlistTexts }),
     templateRow("appointment_missed", {
       email: { status: "not_available" },
@@ -201,8 +210,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
   return {
     timings,
     intakeReminder,
-    // Constraint: no send path renders the editor templates yet, so they are not active for any studio.
-    templatesActive: false,
+    templatesActive,
     reminderTemplate: "appointment_reminder",
     required: all.filter((row) => row.requirement === "required"),
     optional: all.filter((row) => row.requirement === "optional"),
