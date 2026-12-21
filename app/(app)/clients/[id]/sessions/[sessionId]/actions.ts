@@ -4,6 +4,7 @@ import { CHART_CARD_CHECK_UNAVAILABLE_ERROR, CHART_HOLDS_CARD_MONEY_ERROR, check
 import { revalidatePath } from "next/cache";
 import { safeLog } from "@/lib/logging/safe-log";
 import { mapSessionCommandError } from "@/lib/sessions/session-command-errors";
+import { CHANGED_ELSEWHERE_MESSAGE, CHANGED_ELSEWHERE_RELOAD_MESSAGE, isChangedElsewhere } from "@/lib/sessions/changed-elsewhere";
 import { mapBlockCommandError } from "@/lib/sessions/block-command-errors";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -499,7 +500,8 @@ export async function updateSessionPriceAction(formData: FormData): Promise<void
 
 export type NextSessionNoteResult =
   | { ok: true; cleared: boolean }
-  | { ok: false; error: string };
+  | { ok: false; error: string; code?: undefined }
+  | { ok: false; error: string; code: "stale"; latest: string };
 
 export async function updateNextSessionNoteAction(
   formData: FormData,
@@ -514,6 +516,7 @@ export async function updateNextSessionNoteAction(
   }
 
   const note = nullableString(formData.get("next_session_note"));
+  const expectedNote = nullableString(formData.get("expected_next_session_note"));
 
   const { studio } = await getCurrentPractitionerWithStudio();
   await assertSessionVisible(studio.id, clientId, sessionId);
@@ -523,7 +526,17 @@ export async function updateNextSessionNoteAction(
     p_session_id: sessionId,
     p_client_id: clientId,
     p_note: note,
+    p_expected_note: expectedNote,
   });
+  if (isChangedElsewhere(error)) {
+    const { data, error: latestError } = await supabase
+      .from("sessions")
+      .select("next_session_note")
+      .eq("id", sessionId)
+      .maybeSingle();
+    if (latestError || !data) return { ok: false, error: CHANGED_ELSEWHERE_RELOAD_MESSAGE };
+    return { ok: false, code: "stale", error: CHANGED_ELSEWHERE_MESSAGE, latest: (data.next_session_note as string | null) ?? "" };
+  }
   if (error) {
     return { ok: false, error: "Could not save the note. Try again." };
   }
@@ -538,6 +551,7 @@ export async function updateSessionPerformerAction(
   const sessionId = formData.get("session_id");
   const clientId = formData.get("client_id");
   const performerId = formData.get("performer_id");
+  const expectedRaw = formData.get("expected_performer_id");
   if (typeof sessionId !== "string" || !sessionId) return actionFailed("That session could not be found. Reload the page and try again.");
   if (typeof clientId !== "string" || !clientId) return actionFailed("That client could not be found. Reload the page and try again.");
 
@@ -553,7 +567,9 @@ export async function updateSessionPerformerAction(
     p_session_id: sessionId,
     p_client_id: clientId,
     p_performer_id: newPerformerId,
+    p_expected_performer_id: typeof expectedRaw === "string" && expectedRaw ? expectedRaw : null,
   });
+  if (isChangedElsewhere(error)) return actionFailed(CHANGED_ELSEWHERE_RELOAD_MESSAGE);
   if (error) return actionFailed(mapSessionCommandError(error));
   revalidatePath(`/clients/${clientId}/sessions/${sessionId}`);
   revalidatePath(`/clients/${clientId}`);
@@ -611,6 +627,7 @@ export async function editSessionStartedAtAction(
   const sessionId = formData.get("session_id");
   const clientId = formData.get("client_id");
   const newStartedAtRaw = formData.get("new_started_at");
+  const expectedStartedAtRaw = formData.get("expected_started_at");
 
   if (typeof sessionId !== "string" || !sessionId) {
     return { ok: false, error: "Missing session id." };
@@ -641,7 +658,11 @@ export async function editSessionStartedAtAction(
     p_session_id: sessionId,
     p_client_id: clientId,
     p_started_at: newStartedAtIso,
+    p_expected_started_at: typeof expectedStartedAtRaw === "string" && expectedStartedAtRaw ? expectedStartedAtRaw : null,
   });
+  if (isChangedElsewhere(error)) {
+    return { ok: false, error: CHANGED_ELSEWHERE_RELOAD_MESSAGE };
+  }
   if (error) {
     return { ok: false, error: mapSessionCommandError(error) };
   }

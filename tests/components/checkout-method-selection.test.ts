@@ -79,8 +79,8 @@ describe("checkout method selection in the actual session payment card", () => {
   it.each(["paid_e_transfer", "paid_cash", "paid_other_external"] as const)("records the confirmed %s amount without a card or Stripe call", async method => {
     await show(cardless, method);
     const choices = [...host.querySelectorAll<HTMLButtonElement>("fieldset button")];
-    expect(choices.map(button => button.textContent)).toEqual(["Stripe", "E-transfer", "Cash", "Other external", "Still owes", "Waive fee"]);
-    expect(choices.filter(button => button.disabled).map(button => button.textContent)).toEqual(["Stripe"]);
+    expect(choices.map(button => button.textContent)).toEqual(["Card", "E-transfer", "Cash", "Other external", "Still owes", "Waive fee"]);
+    expect(choices.filter(button => button.disabled).map(button => button.textContent)).toEqual(["Card"]);
     expect(host.querySelector('a[href*="tab=messages"]')).toBeNull();
     expect(control(`settlement-open-${method}`).getAttribute("aria-pressed")).toBe("true");
     expect(control(`settlement-confirm-${method}`).textContent).toBe("Confirm payment · $90.00 CAD");
@@ -103,7 +103,7 @@ describe("checkout method selection in the actual session payment card", () => {
     await click("settlement-open-stripe");
     expect(control("final-charge-input").closest("[hidden]")).toBeNull();
     expect(control<HTMLInputElement>("final-charge-input").value).toBe("75.50");
-    expect(host.textContent).toContain("Checkout with Stripe");
+    expect(host.textContent).toContain("Review card charge");
     expect(record).not.toHaveBeenCalled();
     expect(prepare).not.toHaveBeenCalled();
   });
@@ -264,7 +264,7 @@ describe("checkout method selection in the actual session payment card", () => {
   it.each(["paid_cash", "waived"] as const)("does not offer another Stripe charge after %s is recorded", async method => {
     await show(eligible, "stripe", { settledMethod: method, settledAmountCents: 9000 });
     expect(control("appointment-settlement-recorded")).toBeTruthy();
-    expect(host.textContent).not.toContain("Checkout with Stripe");
+    expect(host.textContent).not.toContain("Review card charge");
     expect(host.querySelector("fieldset button")).toBeNull();
     expect(prepare).not.toHaveBeenCalled();
   });

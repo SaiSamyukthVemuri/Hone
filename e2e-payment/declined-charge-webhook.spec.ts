@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { loginAsOwner } from "../e2e/helpers/flows";
 import {
-  seedEligiblePaymentWithLogin,
+  seedClassicPaymentWithLogin,
   getSessionPaymentAttemptRows,
   idempotencySelectorForAttempt,
   cleanupPaymentScenario,
@@ -41,7 +41,7 @@ let seed: PaymentSeed;
 async function declineScenario(timing: "after" | "before_return", label: string, page: import("@playwright/test").Page) {
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
-  seed = await seedEligiblePaymentWithLogin({
+  seed = await seedClassicPaymentWithLogin({
     label,
     bookedService: { name: "Declined Charge Service", priceCents: 22500 },
   });

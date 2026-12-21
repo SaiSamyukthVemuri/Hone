@@ -36,7 +36,7 @@ export function validateSubmittedReadings(
     });
     const options = {
       installedOptions: device.installedOptions,
-      catalogue: catalogueForRuntime(),
+      catalogue: catalogueForRuntime(process.env, device.studioId),
     };
     const first: number | null = channels.length > 0 ? channels[0]! : null;
     const checked = validateReading(reading(first), options);

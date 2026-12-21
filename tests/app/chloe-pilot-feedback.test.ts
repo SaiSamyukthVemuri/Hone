@@ -97,7 +97,7 @@ describe("3. charting: obvious finish, no new write path", () => {
     ]) {
       expect(SESSION_PAGE).toContain(step);
     }
-    expect(SESSION_PAGE).toMatch(/Done, back to client/);
+    expect(SESSION_PAGE).toMatch(/<FinishChartButton finish=\{chartFinish\} view="classic" \/>/);
   });
 
   it("finish actions navigate to existing routes; no new session write/submit path", () => {
@@ -110,9 +110,8 @@ describe("3. charting: obvious finish, no new write path", () => {
     );
     // Charting PR 1: "Done charting" is now the non-blocking aftercare guard,
     // which navigates to the sessions tab (doneHref) — still no session write.
-    expect(finish).toMatch(/<DoneChartingButton/);
-    expect(finish).toMatch(/doneHref=\{`\/clients\/\$\{id\}\?tab=sessions`\}/);
-    expect(finish).toMatch(/label="Done, back to client"/);
+    expect(finish).toMatch(/<FinishChartButton/);
+    expect(SESSION_PAGE).toMatch(/doneHref: `\/clients\/\$\{id\}\?tab=sessions`/);
     // The "Review appointment & billing" hop is GONE: the completion and
     // postcare controls it pointed at are now in this very section.
     expect(finish).not.toMatch(/Review appointment/);
@@ -230,7 +229,7 @@ describe("safety", () => {
     const spec = read("e2e/mobile-ux.spec.ts");
     expect(spec).toMatch(/fontSize/);
     expect(spec).toMatch(/getByRole\("tablist", \{ name: "Client profile sections" \}\)/);
-    expect(spec).toMatch(/Done, back to client/);
+    expect(spec).toMatch(/Finish chart/);
     const core = read("e2e/core-memory-loop.spec.ts");
     expect(core).toMatch(/Procedure records|procedure record for one client/);
   });
