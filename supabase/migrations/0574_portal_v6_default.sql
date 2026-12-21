@@ -10,8 +10,10 @@ begin
       from pg_attribute a join pg_attrdef d on (d.adrelid,d.adnum)=(a.attrelid,a.attnum)
       where a.attrelid='public.studios'::regclass and a.attname='booking_steps_v6_enabled'
         and a.atttypid='boolean'::regtype and a.attnotnull) is distinct from 'false'
-     or to_regprocedure('public.booking_card_requirement_met(uuid,uuid,uuid)') is null
-     or to_regprocedure('public.booking_card_eligible(public.studios,text)') is null
+     or (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.booking_card_requirement_met(uuid,uuid,uuid)')
+         and prosecdef and prorettype = 'boolean'::regtype) is distinct from '333c319b57357510c5bda2869ce195ed'
+     or (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.booking_card_eligible(public.studios,text)')
+         and prosecdef and prorettype = 'boolean'::regtype) is distinct from '1f38a72d0f3a6aaae84cf4161690092c'
      or exists (select from public.studios where booking_all_card_mode is not null) then
     raise exception 'Unexpected Portal rollout predecessor';
   end if;

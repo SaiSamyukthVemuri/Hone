@@ -37,6 +37,7 @@ function sql(path: string) {
 }
 
 it("rehearses the exact 0574 rollback and reapply without changing existing studio settings or access", async () => {
+  const priorPolicy = sql("rollbacks/0572_disabled_hold_card_policy.down.sql");
   const down = sql("rollbacks/0574_portal_v6_default.down.sql");
   const up = sql("migrations/0574_portal_v6_default.sql");
   const client = new Client({ connectionString: resolveLocalDbUrl() });
@@ -55,6 +56,11 @@ it("rehearses the exact 0574 rollback and reapply without changing existing stud
     const before = await state();
     expect(before.default_value).toBe("true");
     await client.query(down);
+    expect(await state()).toEqual({ ...before, default_value: "false" });
+    await client.query("savepoint before_policy_downgrade");
+    await client.query(priorPolicy);
+    await expect(client.query(up)).rejects.toThrow("Unexpected Portal rollout predecessor");
+    await client.query("rollback to savepoint before_policy_downgrade");
     expect(await state()).toEqual({ ...before, default_value: "false" });
     await client.query(up);
     expect(await state()).toEqual(before);
