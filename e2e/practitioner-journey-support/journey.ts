@@ -95,7 +95,7 @@ export async function chartOneBlock(page: Page, clientId: string, appointmentId:
   await page.getByPlaceholder("e.g. 460941").fill(lot);
   await page.getByRole("spinbutton", { name: /minutes performed/i }).fill("15");
   await page.getByRole("button", { name: "Mild discomfort" }).click();
-  await page.getByRole("button", { name: /save settings block/i }).click();
+  await page.getByRole("button", { name: /^save block$/i }).click();
   await expect(page.getByText(lot).first()).toBeVisible({ timeout: T });
 }
 export async function paymentFootprint(studioId: string, appointmentId: string, sessionId: string) {

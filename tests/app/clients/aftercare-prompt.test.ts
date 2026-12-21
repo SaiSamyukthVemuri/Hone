@@ -44,7 +44,9 @@ describe("Done-charting guard: non-blocking aftercare prompt", () => {
     expect(GUARD).toMatch(/role="dialog"/);
     // Escape is delegated, not removed. This caller must keep the emergency
     // exit enabled even while its mark action is pending.
-    expect(GUARD).toMatch(/useDialogKeyboard<HTMLDivElement>\(\{\s*open,\s*busy: false,[\s\S]*?onClose: \(\) => setOpen\(false\)/);
+    expect(GUARD).toMatch(/useDialogKeyboard<HTMLDivElement>\(\{\s*open,\s*busy: false,\s*onClose: close,/);
+    // Closing returns focus to Finish chart, which was disabled while the visit saved.
+    expect(GUARD).toMatch(/function close\(\) \{\s*setOpen\(false\);\s*requestAnimationFrame\(\(\) => openerRef\.current\?\.focus\(\)\);/);
     expect(GUARD).toMatch(/ref=\{panelRef\}\s*tabIndex=\{-1\}/);
     expect(KEYBOARD).toMatch(/if \(e\.key === "Escape"\) \{\s*if \(!busy\) onClose\(\)/);
     // Documentation mentions the forbidden integrations to explain the
@@ -57,12 +59,12 @@ describe("Done-charting guard: non-blocking aftercare prompt", () => {
 
 describe("session page wires the guard from the existing stamp", () => {
   it("passes aftercareExplained derived from aftercare_and_risks_explained_at + the Done href + the existing action", () => {
-    expect(PAGE).toMatch(/<DoneChartingButton/);
-    expect(PAGE).toMatch(
-      /aftercareExplained=\{\s*session\.aftercare_and_risks_explained_at != null\s*\}/,
-    );
-    expect(PAGE).toMatch(/doneHref=\{`\/clients\/\$\{id\}\?tab=sessions`\}/);
-    expect(PAGE).toMatch(/markAction=\{markAftercareExplainedAction\}/);
+    const workspace = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace.tsx", "utf8");
+    expect(PAGE).toMatch(/<FinishChartButton finish=\{chartFinish\}/);
+    expect(PAGE).toMatch(/aftercareExplained: session\.aftercare_and_risks_explained_at != null/);
+    expect(PAGE).toMatch(/doneHref: `\/clients\/\$\{id\}\?tab=sessions`/);
+    expect(workspace).toMatch(/<DoneChartingButton/);
+    expect(workspace).toMatch(/markAction=\{markAftercareExplainedAction\}/);
   });
 });
 

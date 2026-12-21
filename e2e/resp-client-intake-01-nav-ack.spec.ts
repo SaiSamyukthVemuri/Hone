@@ -191,7 +191,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the clinical navigation slice acknowledges
       control,
       matches: (url) => url.pathname === `/clients/${clientId}/sessions/new`,
       holdPrefetch: true,
-      destinationHeading: page.getByRole("heading", { name: "New session" }),
+      destinationHeading: page.getByRole("heading", { name: "Walk-in session", exact: true }),
       expectUrl: `/clients/${clientId}/sessions/new`,
       survivesFor: 600,
     });
@@ -574,7 +574,7 @@ test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
 
     gate.release();
     await expect(
-      page.getByRole("heading", { name: "New session" }),
+      page.getByRole("heading", { name: "Walk-in session", exact: true }),
     ).toBeVisible({ timeout: 20_000 });
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });
