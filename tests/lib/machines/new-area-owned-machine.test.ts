@@ -43,15 +43,26 @@ describe("a new area never starts on a machine the studio is not known to own or
     expect(chosen({ settings: seeded(SEN, JUN), devices: [senior, junior] })).toBeNull();
     expect(chosen({ settings: seeded(SEN), devices: [senior, dev("sen-2", SEN)] })).toBeNull();
   });
-  it("a saved xCell area is no evidence while a registered unit can be used: the fault itself saved such areas", () => {
+  it("a saved xCell area is no evidence beside any registered unit: the fault itself saved such areas", () => {
     for (const xcell of ["used", "unknown"] as const) {
       expect(chosen({ settings: seeded(SEN), devices: [senior], xcell }), `Senior only, ${xcell}`).toEqual(unit("sen-1"));
       expect(chosen({ settings: seeded(JUN), devices: [junior], xcell }), `Junior only, ${xcell}`).toEqual(unit("jun-1"));
       expect(chosen({ settings: seeded(SEN, JUN), devices: [senior, junior], xcell }), `two units, ${xcell}`).toBeNull();
       expect(apply({ settings: seeded(SEN), devices: [senior], legacyOffered: false, xcell }).manualOnly, `xCell not offered, ${xcell}`).toBe(false);
+      const withUnit = { settings: seeded(SEN), devices: [senior], xcell };
+      const unusable: [string, Parameters<typeof apply>[0]][] = [
+        ["the Senior is switched off", { ...withUnit, settings: seeded() }],
+        ["the Senior is on an older contract version", { ...withUnit, isSelectable: () => false }],
+        ["the same, with no machine switches", { ...withUnit, settings: null, isSelectable: () => false }],
+      ];
+      for (const [name, over] of unusable) {
+        const r = apply(over);
+        expect([r.defaultMachine, r.manualOnly, r.legacyOffered], `${name}, ${xcell}: xCell is listed, not chosen`).toEqual([null, false, true]);
+      }
     }
-    expect(chosen({ settings: seeded(SEN), devices: [senior], xcell: "used", isSelectable: () => false }), "no unit can be used, so the saved area counts").toEqual(XCELL);
-    expect(chosen({ settings: seeded(), devices: [senior], xcell: "used" }), "the Senior is switched off").toEqual(XCELL);
+    for (const gone of [{ retiredAt: "2026-12-01T00:00:00Z" }, { isUnspecified: true }]) {
+      expect(chosen({ settings: seeded(SEN), devices: [dev("sen-1", SEN, gone)], xcell: "used" }), "not a unit in service, so the saved area counts").toEqual(XCELL);
+    }
   });
   it("two units of the default model: the practitioner chooses which", () => {
     const settings: StudioMachineSettings = { enabled: [PUR, SEN, JUN], defaultModel: SEN };
@@ -84,6 +95,11 @@ describe("a new area never starts on a machine the studio is not known to own or
     const r = apply({ settings: seeded(SEN), devices: [senior], legacyOffered: false, xcell: "owned" });
     expect(r.defaultMachine).toBeNull();
     expect(r.manualOnly).toBe(true);
+  });
+  it("xCell the studio has but that cannot be offered just now does not cancel a valid Senior default", () => {
+    const settings: StudioMachineSettings = { enabled: [PUR, SEN, JUN], defaultModel: SEN };
+    const r = apply({ settings, devices: [senior, junior], legacyOffered: false, xcell: "owned" });
+    expect([r.defaultMachine, r.manualOnly]).toEqual([unit("sen-1"), false]);
   });
   it("a remembered or client-last machine that is now off is dropped, and the owned machine is used", () => {
     const r = apply({ settings: seeded(SEN), devices: [senior, junior], remembered: { deviceId: "jun-1" }, clientLastMachine: { deviceId: "jun-1" } });

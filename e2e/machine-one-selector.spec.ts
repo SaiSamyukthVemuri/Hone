@@ -37,9 +37,9 @@ async function seedStudio() {
   for (const c of planContractPublication().publish) {
     await publishMachineContractFixture(c);
   }
-  const unit = async (profileId: string, name: string) => {
+  const unit = async (profileId: string, name: string, version = 3) => {
     const id = randomUUID();
-    await sql(`insert into public.studio_machines (id, studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,$3,3,$4)`, [id, seed.studioId, profileId, name]);
+    await sql(`insert into public.studio_machines (id, studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,$3,$4,$5)`, [id, seed.studioId, profileId, version, name]);
     return id;
   };
   const senior = await unit("dectro-apilus:senior-3g", "Senior (synthetic studio)");
@@ -47,7 +47,8 @@ async function seedStudio() {
   const oldSession = randomUUID();
   await sql(`insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at) values ($1,$2,$3,(select id from public.practitioners where studio_id=$2 limit 1),'electrolysis', now() - interval '30 days')`, [oldSession, seed.studioId, clientId]);
   await sql(`insert into public.session_blocks (id, studio_id, session_id, sort_order, mode, energy_level, primary_area) values ($1,$2,$3,1,'thermo',7,'Upper lip')`, [randomUUID(), seed.studioId, oldSession]);
-  return { seed, member, clientId, senior, junior };
+  const registerXcell = () => unit("dectro-apilus:xcell-pur", "xCell (synthetic studio)", 1);
+  return { seed, member, clientId, senior, junior, registerXcell };
 }
 async function traverse(page: Page, dir: "back" | "forward") {
   await (dir === "back" ? page.goBack({ timeout: 3000 }) : page.goForward({ timeout: 3000 })).catch(() => undefined);
@@ -375,12 +376,20 @@ for (const device of [
         expect((await blocksOf(sessionId)).length).toBe(1);
       });
     }
-    narrowOnly("a client last charted on xCell Pur starts the next session on xCell Pur (saved identity, and the older no-identity record)", async ({ page }) => {
+    narrowOnly("in a studio with an xCell, a client last charted on xCell Pur starts the next session on it (saved identity, and the older no-identity record); without one, nothing is chosen", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
       let next = await startSession(page, s.clientId);
+      const reopenNewArea = async () => {
+        await page.reload();
+        await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+        await openPanel(page);
+      };
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await openPanel(page);
+      await expect(page.getByTestId("machine-select"), "only a Senior and a Junior are registered: she chooses").toHaveValue("", { timeout: T });
+      const xcellUnit = await s.registerXcell();
+      await reopenNewArea();
       await expect(page.getByTestId("machine-select")).toHaveValue("legacy:xcell", { timeout: T });
       await expect(page.getByTestId("machine-legacy-chosen")).toBeVisible();
       await expect(page.getByLabel("Energy level (EL)")).toHaveValue("");
@@ -395,6 +404,10 @@ for (const device of [
       await openPanel(page);
       await expect(page.getByTestId("machine-select")).toHaveValue("legacy:xcell", { timeout: T });
       await expect(page.getByLabel("Energy level (EL)")).toHaveValue("");
+      expect((await blocksOf(next)).length).toBe(0);
+      await sql("delete from public.studio_machines where id=$1", [xcellUnit]);
+      await reopenNewArea();
+      await expect(page.getByTestId("machine-select"), "a saved xCell area is no evidence beside a registered Senior and Junior").toHaveValue("", { timeout: T });
       expect((await blocksOf(next)).length).toBe(0);
     });
     test("a SAVED xCell area with readings takes no native machine: the unit cannot be chosen, a forced pick writes nothing, the record is untouched", async ({ page }) => {

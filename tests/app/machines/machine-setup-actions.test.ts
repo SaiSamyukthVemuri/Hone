@@ -2938,9 +2938,10 @@ describe("loadMachineSetupContext and the platform rollout", () => {
 
   describe("a new area starts only on a machine the studio is known to have", () => {
     const SENIOR_ID = "33333333-3333-4333-8333-333333333333";
-    const seniorRow = () => purRow({
+    const seniorRow = (over: Record<string, unknown> = {}) => purRow({
       id: SENIOR_ID, machine_profile_id: "dectro-apilus:senior-3g", display_name: "Apilus Senior 3G",
       machine_profile_version: MACHINE_CATALOGUE.find((p) => p.profileId === "dectro-apilus:senior-3g" && p.availability === "active")!.version,
+      ...over,
     });
     const arrange = (rows: unknown[]) => {
       signIn("studio-fett", "pract-owner-a");
@@ -2971,13 +2972,34 @@ describe("loadMachineSetupContext and the platform rollout", () => {
         }
       }
     });
-    it("with its Senior switched off, the same studio carries the client's saved xCell area over", async () => {
-      arrange([seniorRow()]);
-      XCELL.value = "used";
-      SWITCH.value = { available: true, enabled: true, seniorOff: true };
-      CLIENT_LAST.value = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
+    it("with its Senior switched off, or on an older contract version, the same studio still never starts on xCell", async () => {
+      const cases = [
+        ["switched off", seniorRow(), { available: true, enabled: true, seniorOff: true }],
+        ["older contract", seniorRow({ machine_profile_version: 1 }), { available: true, enabled: true }],
+        ["older contract, no switches", seniorRow({ machine_profile_version: 1 }), { available: false }],
+      ] as const;
+      for (const [name, row, switches] of cases) {
+        for (const last of [{ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null }, null]) {
+          arrange([row]);
+          XCELL.value = "used";
+          SWITCH.value = switches;
+          CLIENT_LAST.value = last;
+          const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+          expect(ctx.legacyMachine, `${name}: xCell stays in the list`).not.toBeNull();
+          expect([ctx.clientLastMachine, ctx.defaultMachine, ctx.manualMachineOnly], `${name}, last ${last?.profileId}`).toEqual([null, null, false]);
+        }
+      }
+    });
+    it("the xCell rollout could not be read in a studio that owns an xCell: a valid Senior default still applies", async () => {
+      arrange([purRow(), seniorRow()]);
+      ROLLOUT.value = "error";
+      SWITCH.value = { available: true, enabled: true, seniorDefault: true };
       const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
-      expect([ctx.clientLastMachine, ctx.defaultMachine]).toEqual([{ deviceId: null, modeKey: null, legacy: true }, { kind: "legacy" }]);
+      expect(ctx.legacyMachine, "xCell cannot be offered just now").toBeNull();
+      expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([SENIOR, false]);
+      SWITCH.value = { available: true, enabled: true };
+      const xcellDefault = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect([xcellDefault.defaultMachine, xcellDefault.manualMachineOnly], "with the xCell default, nothing is chosen in its place").toEqual([null, true]);
     });
     it("no registered unit: a saved xCell area starts new areas on xCell; without one the practitioner chooses", async () => {
       arrange([]);
@@ -2986,9 +3008,11 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine).toEqual({ kind: "legacy" });
       expect(XCELL.reads).toBe(2);
     });
-    it("a live xCell unit needs no evidence read, and an existing area makes none", async () => {
-      arrange([purRow()]);
-      await actions.loadMachineSetupContext(NEW_SETUP);
+    it("a registered unit of any model needs no evidence read, and an existing area makes none", async () => {
+      for (const row of [purRow(), seniorRow()]) {
+        arrange([row]);
+        await actions.loadMachineSetupContext(NEW_SETUP);
+      }
       arrange([]);
       await actions.loadMachineSetupContext(EXISTING);
       expect(XCELL.reads).toBe(0);

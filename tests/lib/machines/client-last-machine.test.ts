@@ -41,8 +41,10 @@ describe("validateClientLastMachine", () => {
     const carried = (xcell: "owned" | "used" | "none" | "unknown", last: typeof named, devices: StudioDevice[] = []) => validateClientLastMachine({ ...base, devices, xcell, last });
     expect([carried("owned", named), carried("used", named), carried("none", named), carried("unknown", named)]).toEqual([legacy, legacy, null, null]);
     expect([carried("owned", modeOnly), carried("used", modeOnly), carried("none", modeOnly)], "an area that stored no machine").toEqual([legacy, null, null]);
-    expect([carried("owned", named, [DEVICE]), carried("used", named, [DEVICE]), carried("unknown", named, [DEVICE])], "a saved xCell area is no evidence beside a usable unit").toEqual([legacy, null, null]);
-    expect(carried("used", named, [{ ...DEVICE, retiredAt: "2026-01-01" }]), "a retired unit is not usable").toEqual(legacy);
+    expect([carried("owned", named, [DEVICE]), carried("used", named, [DEVICE]), carried("unknown", named, [DEVICE])], "a saved xCell area is no evidence beside a registered unit").toEqual([legacy, null, null]);
+    const olderContract = { ...DEVICE, profileVersion: 0 };
+    expect([carried("owned", named, [olderContract]), carried("used", named, [olderContract])], "nor beside one the picker cannot use").toEqual([legacy, null]);
+    expect(carried("used", named, [{ ...DEVICE, retiredAt: "2026-01-01" }]), "a retired unit is no longer registered").toEqual(legacy);
   });
 });
 const read = (rel: string) => readFileSync(path.resolve(__dirname, "../../..", rel), "utf8");
