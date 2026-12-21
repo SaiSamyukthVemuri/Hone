@@ -140,7 +140,8 @@ export default async function FinishPage({
         }}
         intake={intake}
         consents={consents}
-        policy={scoped ? null : policy || null}
+        policy={scoped && carriedPolicyHash === policyHash ? null : policy || null}
+        displayedPolicyHash={policy ? policyHash : null}
         policyHash={finishPolicyHash({ scoped, policy: policy || null, currentHash: policyHash, carriedHash: carriedPolicyHash })}
         clientName={signaturePlaceholder}
         dueLine={quote.dueLine}
