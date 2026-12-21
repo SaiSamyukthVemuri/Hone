@@ -51,7 +51,10 @@ describe("items 4 + 19: the public booking submit", () => {
     expect(guard).toBeGreaterThan(-1);
     expect(take).toBeGreaterThan(guard);
     expect(post).toBeGreaterThan(take);
-    expect(BOOK_FORM).toMatch(/finally \{\s*submitLockRef\.current = false;\s*\}/);
+    const bookingResult = BOOK_FORM.slice(post, BOOK_FORM.indexOf("const bookedService", post));
+    expect(bookingResult).toMatch(/catch \(error\) \{\s*submitLockRef\.current = false;\s*throw error;\s*\}/);
+    expect(bookingResult).toMatch(/if \(!r\.ok\) \{\s*submitLockRef\.current = false;/);
+    expect(bookingResult).not.toContain("finally");
   });
   it("a taken time clears the stale choice and re-reads the day", () => {
     expect(BOOK_FORM).toMatch(

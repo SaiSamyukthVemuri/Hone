@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
@@ -13,15 +13,17 @@ import { PortalLoginForm } from "./LoginForm";
 export default async function PortalLoginPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ studio?: string }>;
+  searchParams?: Promise<{ studio?: string | string[] }>;
 }) {
   const session = await getCurrentPortalSession();
 
   const params = (await searchParams) ?? {};
-  const slug = (params.studio ?? "").trim();
+  const slug = typeof params.studio === "string" ? params.studio.trim() : "";
+  if (params.studio !== undefined && !slug) notFound();
   const studio = slug.length > 0 ? await getStudioBySlug(slug) : null;
   if (session && (!slug || studio?.id === session.studioId)) {
-    redirect("/portal");
+    // Security: another tab can replace the cookie before the next request.
+    redirect(slug ? `/portal?studio=${encodeURIComponent(slug)}` : "/portal");
   }
   const studioName = studio?.name ?? null;
   const portalOff = studio != null && !clientSelfServicePolicyFromStudio(studio).portal;

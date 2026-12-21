@@ -121,7 +121,7 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ from: (t: string) => makeQuery(t) }),
 }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/rate-limit/public", () => ({
   limitTokenRoute: async () => ({ allowed: true }),
   RATE_LIMIT_MESSAGE: "rate limited",
@@ -169,7 +169,7 @@ beforeEach(() => {
 });
 const RESCHEDULE = `href="/reschedule/${TOKEN}"`;
 const CANCEL = `href="/cancel/${TOKEN}"`;
-const PORTAL = `href="/portal"`;
+const PORTAL = `href="/manage/${TOKEN}/portal"`;
 describe("each flag withdraws only its own CTA", () => {
   it("rescheduling off", async () => {
     scenario.flags = { client_reschedule_enabled: false };
