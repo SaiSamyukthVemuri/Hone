@@ -57,6 +57,7 @@ export function clientEmailData(p: {
   actions?: Partial<Record<ActionKey, string | null | undefined>>;
   addToCalendar?: boolean;
   treatmentTimeLine?: string | null;
+  returningClient?: boolean;
 }): EmailData {
   const studio = {
     name: p.studio.name,
@@ -80,6 +81,7 @@ export function clientEmailData(p: {
     change: p.change ?? null,
     expiresLabel: p.expiresLabel ?? null,
     treatmentTimeLine: p.treatmentTimeLine?.trim() || null,
+    returningClient: p.returningClient === true,
     actions: links({ ...(p.actions ?? {}), ...(calendar ? { addToCalendar: calendar } : {}) }),
     test: false,
   };

@@ -458,6 +458,7 @@ export async function sendBookingConfirmationToClient(params: {
       actions: { reschedule: links.rescheduleUrl, cancel: links.cancellationUrl, completeIntake: params.intakeUrl, openPortal: portalLoginUrlForStudio(params.studio) },
       addToCalendar: true,
       treatmentTimeLine: params.treatmentTimeLine,
+      returningClient: params.returningClientMatch === true,
     }),
   });
 

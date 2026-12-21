@@ -230,6 +230,18 @@ function careOut(source: string | null | undefined, ctx: Ctx): Out {
   return join(parts);
 }
 
+function returningClientNotice(ctx: Ctx): Out {
+  const url = actionHref(ctx.data, "openPortal");
+  if (!ctx.data.returningClient || !url) return EMPTY;
+  const ask = `Already a client of ${ctx.data.studio.name}?`;
+  const signIn = "Sign in to your client portal";
+  const result = "with this email and this visit moves to your account";
+  return block(ctx, null, {
+    html: P(ctx, `${escapeHtml(ask)} ${link(ctx, url, signIn)} ${result}.`),
+    text: `${ask} ${signIn} ${result}:\n${url}`,
+  });
+}
+
 const REVIEW_PROMPT = "If you had a good experience, reviews help small businesses.";
 
 function section(s: Section, ctx: Ctx): Out {
@@ -305,6 +317,7 @@ function section(s: Section, ctx: Ctx): Out {
     case "portal": {
       const url = actionHref(data, "openPortal");
       if (!url) return EMPTY;
+      if (data.returningClient) return returningClientNotice(ctx);
       const label = plainInlines(s.label, data) ?? "Open your client portal";
       const body = rich(s.body, ctx);
       return block(ctx, null, { html: `${body.html}${P(ctx, link(ctx, url, label))}`, text: `${body.text}\n${label}: ${url}` });
@@ -486,7 +499,12 @@ export function renderEmail({ content, theme, data, now = new Date(), assetOrigi
   const visible = content.sections.filter((s) => !s.hidden);
   const heroSection = visible.find((s): s is Extract<Section, { kind: "hero" }> => s.kind === "hero");
   const top = heroSection ? hero(heroSection, ctx) : EMPTY;
-  const body = join(visible.map((s) => section(s, ctx)));
+  const parts = visible.map((s) => section(s, ctx));
+  if (!visible.some((s) => s.kind === "portal")) {
+    const closing = visible.findIndex((s) => s.kind === "closing");
+    parts.splice(closing < 0 ? parts.length : closing, 0, returningClientNotice(ctx));
+  }
+  const body = join(parts);
   if (!top.html && !body.html) throw new EmailRenderError("empty_body");
   const head = header(ctx);
   const foot = footer(ctx, content.footer.contact);

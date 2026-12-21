@@ -7,7 +7,9 @@ const state = vi.hoisted(() => ({
   built: [] as { subject: string; html: string; text: string }[],
   failRender: false,
   resolverCalls: 0,
+  missing: null as "column" | "tables" | null,
 }));
+const MISSING_COLUMN = { code: "42703", message: "column studios.email_templates_activated_at does not exist" };
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -15,10 +17,16 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
       const filters: [string, unknown][] = [];
+      let columns = "";
+      const failure = () => {
+        if (state.missing === "column" && table === "studios" && columns.includes("email_templates_activated_at")) return MISSING_COLUMN;
+        if (state.missing === "tables" && table.startsWith("studio_email_")) return { code: "PGRST205", message: `Could not find the table 'public.${table}' in the schema cache` };
+        return null;
+      };
       const q = {
-        select: () => q,
+        select: (c: string) => ((columns = c), q),
         eq: (col: string, val: unknown) => (filters.push([col, val]), q),
-        maybeSingle: async () => ({ data: (state.tables[table] ?? []).find((r) => filters.every(([c, v]) => r[c] === v)) ?? null, error: null }),
+        maybeSingle: async () => failure() ? { data: null, error: failure() } : ({ data: (state.tables[table] ?? []).find((r) => filters.every(([c, v]) => r[c] === v)) ?? null, error: null }),
       };
       return q;
     },
@@ -112,6 +120,7 @@ beforeEach(() => {
   state.built.length = 0;
   state.failRender = false;
   state.resolverCalls = 0;
+  state.missing = null;
   state.tables = {
     appointments: [{ id: APPT_ID, studio_id: STUDIO_ID, starts_at: start.toISOString(), ends_at: new Date(start.getTime() + 3_600_000).toISOString(), duration_minutes: 60, client: { name: "Jordan Sample", email: "client@harness.local" }, service: { name: "Electrolysis" }, studio: { name: "Sample Studio", timezone: "America/Toronto", address: null, owner_email: "owner@sample.example", postcare_contact_email: null }, practitioner: { display_name: "Avery" } }],
   };
@@ -140,6 +149,16 @@ describe.each(Object.entries(PATHS))("%s", (_name, path) => {
     }
   });
 
+  it("sends the code email byte for byte before the migration adds the switch or the tables", async () => {
+    for (const missing of ["column", "tables"] as const) {
+      publish(path.key, "Owner wording");
+      state.missing = missing;
+      const sent = await path.run();
+      expect(sent, missing).toEqual(state.built.at(-1));
+      expect(sent.subject, missing).not.toContain("Owner wording");
+    }
+  });
+
   it("falls back to the code email when the published version fails to render", async () => {
     publish(path.key, "Owner wording");
     state.failRender = true;
@@ -163,6 +182,38 @@ describe("emails Hone owns stay off the resolver", () => {
     for (const file of ["lib/email/render/locked.ts", "lib/email/render/system.ts", "lib/email/templates/portal-magic-link.ts", "lib/email/templates/waitlist-recipient-proof.ts", "lib/email/templates/invitation.ts", "lib/email/templates/welcome.ts", "app/portal/login/actions.ts"]) {
       expect(readFileSync(file, "utf8"), file).not.toMatch(/send-resolver|send-paths/);
     }
+  });
+});
+
+describe("a first visit booked with an existing client's email", () => {
+  const ASK = "Already a client of Sample Studio? Sign in to your client portal with this email and this visit moves to your account";
+  const confirm = (returningClientMatch: boolean) => appt.sendBookingConfirmationToClient({ ...reminder, appBaseUrl: ORIGIN, returningClientMatch });
+
+  it("a published confirmation keeps the sign-in line that moves the visit to their account", async () => {
+    publish("booking_confirmation", "Owner wording");
+    await confirm(true);
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain(`${ASK}:\n${PORTAL}`);
+    expect(last().html).toContain("with this email and this visit moves to your account.");
+    expect(last().text.split(PORTAL)).toHaveLength(2);
+  });
+
+  it("keeps it even when the owner hid or removed the portal section, before the sign-off", async () => {
+    const sections = TEMPLATES.booking_confirmation.defaultContent().sections;
+    for (const kept of [sections.map((s) => (s.kind === "portal" ? { ...s, hidden: true } : s)), sections.filter((s) => s.kind !== "portal")]) {
+      publish("booking_confirmation", "Owner wording");
+      state.tables.studio_email_template_versions[0].content = { ...TEMPLATES.booking_confirmation.defaultContent(), sections: kept, subject: [{ type: "text", text: "Owner wording" }] };
+      await confirm(true);
+      expect(last().subject.startsWith("Owner wording")).toBe(true);
+      expect(last().text).toContain(ASK);
+    }
+  });
+
+  it("every other published confirmation keeps the owner's portal wording", async () => {
+    publish("booking_confirmation", "Owner wording");
+    await confirm(false);
+    expect(last().text).not.toContain("Already a client of");
+    expect(last().text).toContain("Your appointments, forms and care instructions are in your secure client portal.");
   });
 });
 

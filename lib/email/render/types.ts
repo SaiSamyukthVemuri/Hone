@@ -160,6 +160,7 @@ export type EmailData = {
   change: { previousStartsAt: Date | null; cancelledBy: "client" | "studio" | null; reason?: string | null } | null;
   expiresLabel?: string | null;
   treatmentTimeLine?: string | null;
+  returningClient?: boolean;
   refund?: { amountLabel: string; originalAmountLabel: string } | null;
   postcare?: PostcareFacts | null;
   actions: Partial<Record<ActionKey, string>>;
