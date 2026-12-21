@@ -48,13 +48,17 @@ export default async function ServicesSettingsPage() {
           visibility: (
             <ServiceVisibilityForm action={toggleServiceActiveAction} serviceId={service.id} serviceName={service.name} active={service.active} />
           ),
-          practitioners: choices && choices.practitioners.length > 1 ? (
+          practitioners: choices === null ? (
+            <p className="border-t border-line p-4 text-sm text-fg-muted">
+              We couldn&rsquo;t load who offers this service. Reload the page to try again.
+            </p>
+          ) : choices.practitioners.length > 1 ? (
             <ServicePractitionersForm
               action={setServicePractitionersAction}
               serviceId={service.id}
               serviceName={service.name}
               practitioners={choices.practitioners}
-              eligibleIds={choices.eligibleByService[service.id] ?? []}
+              eligibleIds={choices.eligibleByService[service.id] ?? choices.practitioners.map((p) => p.id)}
             />
           ) : null,
         }))}

@@ -163,6 +163,17 @@ describe("refused before any service-role client exists", () => {
     expect(s.adminFactory).not.toHaveBeenCalled();
     expect(s.rpc).not.toHaveBeenCalled();
   });
+  it("a page that never showed a newly added practitioner cannot remove them", async () => {
+    const stale = form(SERVICE, [OWNER, ANA]);
+    for (const id of [OWNER, ANA]) stale.append("shown_practitioner_id", id);
+    const r = await setServicePractitionersAction(stale);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(/team changed/i);
+    expect(s.rpc).not.toHaveBeenCalled();
+    const current = form(SERVICE, [OWNER, ANA]);
+    for (const id of [OWNER, ANA, BEA]) current.append("shown_practitioner_id", id);
+    expect(await setServicePractitionersAction(current)).toEqual({ ok: true });
+  });
   it("a practitioner is told only the owner can change services", async () => {
     s.role = "practitioner";
     const r = await setServicePractitionersAction(form(SERVICE, [OWNER, ANA]));

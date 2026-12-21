@@ -15,6 +15,7 @@ const NOT_SAVED = "Could not save who offers this service, so nothing was change
 const SERVICE_GONE = "This service is no longer available. Reload the page and try again.";
 const PRACTITIONER_GONE = "One of those practitioners is no longer active in your studio. Reload the page and try again.";
 const OWNER_REQUIRED = "Keep every owner: online bookings may be assigned to an owner.";
+const TEAM_CHANGED = "Your team changed since this page loaded, so nothing was saved. Reload the page and try again.";
 const EMPTY = "Choose at least one practitioner for this service.";
 
 function refusalCopy(code: unknown): string {
@@ -64,6 +65,10 @@ export async function setServicePractitionersAction(formData: FormData): Promise
   const active = new Map(roster.data.map((p) => [p.id, p.role]));
   if (chosen.some((id) => !active.has(id))) {
     return actionFailed(PRACTITIONER_GONE);
+  }
+  const shown = new Set(formData.getAll("shown_practitioner_id").map(trimmed));
+  if (shown.size > 0 && [...active.keys()].some((id) => !shown.has(id))) {
+    return actionFailed(TEAM_CHANGED);
   }
   const owners = [...active].filter(([, role]) => role === "owner").map(([id]) => id);
   if (owners.some((id) => !chosen.includes(id))) {

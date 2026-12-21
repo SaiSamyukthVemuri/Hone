@@ -77,6 +77,7 @@ export function ServicePractitionersForm({ action, serviceId, serviceName, pract
                 {p.owner && <span className="text-xs text-fg-muted">Owner, offers every service</span>}
               </label>
               {p.owner && <input type="hidden" name="practitioner_id" value={p.id} />}
+              <input type="hidden" name="shown_practitioner_id" value={p.id} />
             </li>
           ))}
         </ul>

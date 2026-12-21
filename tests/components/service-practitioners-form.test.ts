@@ -54,6 +54,7 @@ it("submits the service id and the chosen practitioners, then confirms", async (
   const fd = action.mock.calls[0][0];
   expect(fd.get("service_id")).toBe("svc-id");
   expect(fd.getAll("practitioner_id").sort()).toEqual(["bea-id", "owner-id"]);
+  expect(fd.getAll("shown_practitioner_id").sort()).toEqual(["ana-id", "bea-id", "owner-id"]);
   expect(host.querySelector('[role="status"]')?.textContent).toMatch(/Saved who offers Electrolysis 30/);
 });
 it("shows a refusal as an alert and keeps the choices", async () => {
