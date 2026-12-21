@@ -75,7 +75,7 @@ export function RowSafetyLines({
       )}
       {caution && moreCautions.length > 0 && (
         <details data-testid="today-row-more-cautions" className="relative z-10 mt-0.5 w-fit max-w-full text-xs text-rose-900 dark:text-rose-200">
-          <summary className="w-fit cursor-pointer rounded-sm py-3 pointer-fine:py-0 font-semibold underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">
+          <summary className="w-fit cursor-pointer rounded-sm py-3.5 pointer-fine:py-0 font-semibold underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700">
             +{moreCautions.length} more {moreCautions.length === 1 ? "caution" : "cautions"}
           </summary>
           <ul className="mt-0.5 space-y-0.5">
