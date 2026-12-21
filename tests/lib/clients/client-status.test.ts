@@ -1,8 +1,11 @@
 import { readFileSync } from "node:fs";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { CLIENT_STATUS_LABEL, clientStatus } from "@/lib/clients/status";
 import { CLIENT_LIST_VIEWS, clientListViewSummary, parseClientListView } from "@/lib/clients/list-view";
 import { readDirectoryClients, readDirectoryCount } from "@/lib/clients/directory-read";
+import { getOwnerCapacityBriefing } from "@/lib/dashboard/owner-capacity";
+import type { Studio } from "@/lib/types/database";
 
 // Sam, 18 Dec 2026: the standard client statuses are Active, Paused and Archived, with no custom groups.
 // Status is derived from two timestamps, never stored as a separate value.
@@ -89,10 +92,35 @@ describe("Pause and Resume", () => {
   });
 });
 
-describe("a paused client stays bookable but leaves the follow-up and capacity lists", () => {
-  it("Practice capacity skips paused clients", () => {
-    const src = readFileSync("lib/dashboard/owner-capacity.ts", "utf8");
-    expect(src).toMatch(/\.is\("archived_at", null\)\s*\.is\("paused_at", null\)/);
+describe("a paused client stays bookable but leaves the follow-up and rebooking lists", () => {
+  it("Practice capacity keeps a paused client's record and booked time, but not their treatment or rebooking place", async () => {
+    const plan = [{ count: 1 }];
+    const booking = {
+      id: "a1",
+      starts_at: "2099-01-05T15:00:00.000Z",
+      ends_at: "2099-01-05T16:00:00.000Z",
+      status: "confirmed",
+      service: { modality: "laser", name: "Synthetic session" },
+    };
+    const row = (id: string, pausedAt: string | null, bookings: unknown[]) => ({
+      id, name: id, preferred_name: null, paused_at: pausedAt, archived_at: null, plan_count: plan, bookings, booking_count: [{ count: bookings.length }],
+    });
+    let rows: Record<string, unknown>[] = [
+      row("active-quiet", null, []),
+      row("paused-quiet", "2026-12-18T10:00:00.000Z", []),
+      row("paused-booked", "2026-12-18T10:00:00.000Z", [booking]),
+    ];
+    const q: Record<string, unknown> = {};
+    for (const m of ["eq", "in", "gte", "order"]) q[m] = () => q;
+    q.is = (column: string, value: null) => ((rows = rows.filter((r) => r[column] === value)), q);
+    q.range = () => Promise.resolve({ data: rows, error: null, count: rows.length });
+    const db = { from: () => ({ select: () => q }) } as unknown as SupabaseClient;
+
+    const briefing = await getOwnerCapacityBriefing({ id: "studio-1", timezone: "UTC" } as Studio, db);
+    expect(briefing.clients.totalRecords).toEqual({ known: true, value: 3 });
+    expect(briefing.futureTreatmentMinutes).toEqual({ known: true, value: 60 });
+    expect(briefing.clients.activeTreatment).toEqual({ known: true, value: 1 });
+    expect(briefing.rebookingWorklist).toEqual({ known: true, value: [{ clientId: "active-quiet", name: "active-quiet" }] });
   });
   it("the follow-up list skips paused clients", () => {
     const src = readFileSync("lib/dashboard/clients-needing-attention.ts", "utf8");

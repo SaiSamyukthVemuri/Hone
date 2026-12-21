@@ -101,8 +101,8 @@ export default async function EditClientPage({
           </h2>
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
             {isPaused
-              ? "This client can still book. They stay out of follow-up and capacity lists until you resume them."
-              : "For a client taking a break. They can still book, and they leave follow-up and capacity lists until resumed."}
+              ? "This client can still book, and stays off the rebooking list until you resume them."
+              : "For a client taking a break. They can still book and use the portal, and they stay off the rebooking list until resumed."}
           </p>
           <UnarchiveClientForm
             action={isPaused ? resumeClientAction : pauseClientAction}

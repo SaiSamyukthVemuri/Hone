@@ -415,6 +415,22 @@ describe("owner capacity briefing", () => {
     }
   });
 
+  it("a paused client keeps their record and booked time, and leaves the treatment counts and the worklist", async () => {
+    const setPaused = (value: string) =>
+      adminQuery(`update public.clients set paused_at = ${value} where studio_id = $1 and name in ('Booked', 'Quiet')`, [studio.id]);
+    await setPaused("now()");
+    try {
+      const b = await getOwnerCapacityBriefing(studio, ownerClient);
+      expect(b.clients.totalRecords).toEqual({ known: true, value: 6 });
+      expect(b.futureTreatmentMinutes).toEqual({ known: true, value: 90 });
+      expect(b.clients.activeTreatment).toEqual({ known: true, value: 2 });
+      if (!b.rebookingWorklist.known) throw new Error("expected a known worklist");
+      expect(b.rebookingWorklist.value.map((c) => c.name)).toEqual(["Cancelled", "Consulting"]);
+    } finally {
+      await setPaused("null");
+    }
+  });
+
   it("a studio with no treatment plans has an UNKNOWN worklist, never an empty one", async () => {
     // An empty call list and an unanswerable one look identical on screen if
     // the difference is not preserved here.

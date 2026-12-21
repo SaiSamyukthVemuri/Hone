@@ -10,6 +10,7 @@ import {
   parseClientListView,
   type ClientListView,
 } from "@/lib/clients/list-view";
+import { CLIENT_STATUS_LABEL } from "@/lib/clients/status";
 import { isStaffRole, projectStaffRow } from "@/lib/clients/directory-rules";
 import {
   buildDirectoryRows,
@@ -144,7 +145,7 @@ export default async function ClientsPage({
             {archived
               ? "Archived clients are hidden from active lists and booking pickers. Historical records are preserved."
               : view === "paused"
-                ? "Paused clients can still book. They are left out of follow-up and capacity lists until resumed."
+                ? "Clients taking a break. They can still book, and they stay off the rebooking list until resumed."
                 : "Find a client and get back to their treatment history."}
           </p>
         </div>
@@ -203,7 +204,8 @@ function ViewTabs({ current, counts }: { current: View; counts: Partial<Record<V
                 : "inline-flex min-h-11 items-center border-b-2 border-transparent text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
             }
           >
-            {tab.label}
+            {CLIENT_STATUS_LABEL[tab.value]}
+            <span className="ml-1 max-sm:sr-only"> clients</span>
             {typeof counts[tab.value] === "number" && (
               <span data-testid={`directory-count-${tab.value}`} className="ml-2 rounded-full bg-neutral-100 px-1.5 py-px text-[11px] font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
                 {counts[tab.value]}

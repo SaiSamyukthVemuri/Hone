@@ -98,7 +98,7 @@ function CapacityBriefing({ briefing }: { briefing: OwnerCapacityBriefing }) {
           >
             <Figure fact={clients.totalRecords} />
           </Card>
-          <Card label="Active treatment clients" note={clients.activeTreatmentBasis}>
+          <Card label="Active treatment clients" note={`${clients.activeTreatmentBasis} Paused clients are not counted.`}>
             <Figure fact={clients.activeTreatment} />
           </Card>
           <Card

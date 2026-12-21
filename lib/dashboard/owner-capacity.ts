@@ -57,6 +57,7 @@ type ClientRow = {
   id: string;
   name: string;
   preferred_name: string | null;
+  paused_at: string | null;
   plan_count: CountEmbed;
   bookings: BookingRow[];
   booking_count: CountEmbed;
@@ -66,6 +67,7 @@ const CAPACITY_SELECT = `
   id,
   name,
   preferred_name,
+  paused_at,
   plan_count:treatment_plans(count),
   bookings:appointments(id, starts_at, ends_at, status, service:services(modality, name)),
   booking_count:appointments(count)
@@ -117,7 +119,6 @@ async function readSnapshot(
     .select(CAPACITY_SELECT, { count: "exact" })
     .eq("studio_id", studioId)
     .is("archived_at", null)
-    .is("paused_at", null)
     .eq("plan_count.status", "active")
     .eq("plan_count.studio_id", studioId)
     .in("bookings.status", [...BOOKED_STATUSES])
@@ -141,7 +142,7 @@ async function readSnapshot(
     return {
       clientId: row.id,
       name: clientDisplayName(row),
-      planEvidence: planEvidenceOf(row.plan_count),
+      planEvidence: row.paused_at ? "none" : planEvidenceOf(row.plan_count),
       bookingsComplete: trueBookings !== null && bookings.length === trueBookings,
       bookings: bookings.map((b) => toBriefingAppointment(b, row.id)),
     };

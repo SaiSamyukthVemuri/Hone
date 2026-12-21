@@ -852,13 +852,24 @@ export default async function ClientCheatSheetPage({
             Log session is for walk-ins. For booked appointments, chart from the
             appointment row in Sessions.
           </p>
-          <PendingLink
-            href={`/clients/${client.id}/edit#client-archive`}
-            pendingLabel="Opening client archive settings…"
-            className={PROFILE_TEXT_ACTION}
-          >
-            {client.archived_at ? "Unarchive client" : "Archive client"}
-          </PendingLink>
+          <div className="flex flex-wrap items-center gap-x-4">
+            {!client.archived_at && (
+              <PendingLink
+                href={`/clients/${client.id}/edit#client-pause`}
+                pendingLabel="Opening client pause settings…"
+                className={PROFILE_TEXT_ACTION}
+              >
+                {client.paused_at ? "Resume client" : "Pause client"}
+              </PendingLink>
+            )}
+            <PendingLink
+              href={`/clients/${client.id}/edit#client-archive`}
+              pendingLabel="Opening client archive settings…"
+              className={PROFILE_TEXT_ACTION}
+            >
+              {client.archived_at ? "Unarchive client" : "Archive client"}
+            </PendingLink>
+          </div>
         </div>
       </section>
 
