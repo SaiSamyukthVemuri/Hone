@@ -2,7 +2,7 @@ import { test, expect, type Request } from "@playwright/test";
 import { loginAsOwner } from "../e2e/helpers/flows";
 import { openCardCheckout } from "./helpers/checkout-flow";
 import {
-  seedEligiblePaymentWithLogin,
+  seedClassicPaymentWithLogin,
   getSessionPaymentAttemptRows,
   idempotencySelectorForAttempt,
   cleanupPaymentScenario,
@@ -53,7 +53,7 @@ const stripeNetworkRequests: string[] = [];
 test.beforeAll(async () => {
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
-  seed = await seedEligiblePaymentWithLogin({
+  seed = await seedClassicPaymentWithLogin({
     label: "custom-final",
     bookedService: { name: "Custom Final Electrolysis", priceCents: BOOKED_PRICE_CENTS },
   });

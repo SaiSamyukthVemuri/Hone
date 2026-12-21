@@ -140,7 +140,11 @@ for (const screen of SCREENS) {
         );
         expect(await receipts()).toEqual([]);
         await shot(page, "4b-checkout-confirm");
-        await draft.getByRole("button", { name: "Record $50.25 CAD", exact: true }).click();
+        const record = draft.getByRole("button", { name: "Record $50.25 CAD", exact: true });
+        await draft.getByLabel("Amount received", { exact: true }).blur();
+        await expect(record).toBeEnabled();
+        await record.scrollIntoViewIfNeeded();
+        await record.click();
         await expect.poll(receipts).toEqual([{ method: "paid_e_transfer", reference_fee_cents: 9000, quoted_amount_cents: 7550, amount_cents: 5025 }]);
         expect(await sql("select id from public.payment_charge_attempts where studio_id = $1", [studio.studioId])).toEqual([]);
         await page.goto("/dashboard?period=month");
@@ -148,6 +152,10 @@ for (const screen of SCREENS) {
         await shot(page, "4c-after-checkout");
         // The balance itself is read back on the visit's own page, reloaded fresh: $25.25 still owed of $75.50.
         await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
+        await expect(page.getByTestId("charting-view-root")).toHaveAttribute("data-charting-view", "new");
+        const paymentDetails = page.locator("#session-payment details > summary").first();
+        await expect(paymentDetails).toHaveText("Payment details");
+        await paymentDetails.click();
         await expect(page.getByText(/\$25\.25 still owed of \$75\.50/)).toBeVisible();
         await shot(page, "4d-balance-on-the-visit");
         await page.goto("/dashboard?period=month");

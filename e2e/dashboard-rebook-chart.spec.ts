@@ -40,7 +40,7 @@ test("Rebook opens the full calendar and returns to the original visit with its 
   await expect(row.locator(`a[href="/calendar/${newVisit.id}"]`)).toBeVisible();
 });
 test("Chart opens the visit’s linked session or the appointment-bound modality picker without creating a session", async ({ page }) => {
-  const studio = await seedE2eStudio();
+  const studio = await seedE2eStudio(undefined, { chartingView: "current" });
   const linked = await seedE2eEndedAppointmentSession(studio, { endedHoursAgo: 1, charted: true });
   const client = await seedE2eDashboardClient(studio, { label: "Uncharted client" });
   const unlinked = await seedE2eTodayAppointment(studio, {
@@ -61,7 +61,7 @@ test("Chart opens the visit’s linked session or the appointment-bound modality
   expect(sessions).toHaveLength(0);
 });
 test("Checkout keeps a partial e-transfer draft through completion and records only the confirmed receipt", async ({ page }) => {
-  const studio = await seedE2eStudio();
+  const studio = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId } = await seedE2eDashboardClient(studio, { label: "Checkout client" });
   const serviceId = await getE2eServiceId(studio.studioId);
   await sql("update public.services set price_cents = 9000 where id = $1 and studio_id = $2", [serviceId, studio.studioId]);
