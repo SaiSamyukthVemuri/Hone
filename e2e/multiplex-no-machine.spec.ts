@@ -10,7 +10,7 @@ test.use({ video: process.env.HONE_E2E_RECORD === "1" ? "on" : "off" });
 async function seedZeroMachineStudio() {
   const seed = await seedE2eStudio();
   expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
-  const member = await seedE2eMember(seed);
+  const member = await seedE2eMember(seed, { chartingView: "current" });
   const clientId = randomUUID();
   await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`, [clientId, seed.studioId, `Synthetic Client ${seed.studioId.slice(0, 4)}`, `client-${seed.studioId.slice(0, 8)}@example.test`]);
   for (const c of planContractPublication().publish.filter((p) => p.p_machine_profile_id === "dectro-apilus:xcell-pur")) {

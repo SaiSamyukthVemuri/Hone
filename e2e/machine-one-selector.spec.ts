@@ -30,7 +30,7 @@ async function openPanel(page: Page) {
 }
 async function seedStudio() {
   const seed = await seedE2eStudio();
-  const member = await seedE2eMember(seed);
+  const member = await seedE2eMember(seed, { chartingView: "current" });
   const clientId = randomUUID();
   await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`, [clientId, seed.studioId, `Synthetic Client ${seed.studioId.slice(0, 4)}`, `client-${seed.studioId.slice(0, 8)}@harness.local`]);
   for (const c of planContractPublication().publish) {

@@ -161,7 +161,7 @@ async function openMachinePanel(page: Page): Promise<boolean> {
 test("a machine or mode switch discards the draft, and an out-of-service unit refuses the save @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   await disableXcellForSyntheticProfile(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const unitA = await registerUnit(

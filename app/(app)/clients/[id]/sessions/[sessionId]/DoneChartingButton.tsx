@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -116,7 +117,7 @@ export function DoneChartingButton({
       </Button>
       {notice && <p role="alert" className="text-xs text-red-700 dark:text-red-400">{notice}</p>}
 
-      {open && (
+      {open && createPortal(
         <div
           role="dialog"
           aria-modal="true"
@@ -167,7 +168,8 @@ export function DoneChartingButton({
               </Button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

@@ -1,7 +1,7 @@
 export const CHARTING_VIEW_KEY = "charting_view";
 export const CHARTING_VIEWS = ["current", "new"] as const;
 export type ChartingView = (typeof CHARTING_VIEWS)[number];
-export const DEFAULT_CHARTING_VIEW: ChartingView = "current";
+export const DEFAULT_CHARTING_VIEW: ChartingView = "new";
 
 export const NOT_REMEMBERED_MESSAGE =
   "Your choice wasn't remembered. Charting still works, and you may need to choose again next time.";

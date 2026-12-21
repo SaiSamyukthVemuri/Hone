@@ -242,7 +242,7 @@ async function openMachinePanel(page: Page): Promise<boolean> {
 test("machine-first: no real model is ever offered, and the synthetic workflow records and retrieves @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   await disableXcellForSyntheticProfile(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");

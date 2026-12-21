@@ -121,7 +121,7 @@ async function openMachinePanel(page: Page): Promise<boolean> {
 test("a lost response on the initial save is retried, not duplicated @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   await disableXcellForSyntheticProfile(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
@@ -535,7 +535,7 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
 test("a setup write that is not this route's is refused, and SAID @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   await loginAsOwner(page, seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -660,7 +660,7 @@ test("a setup write that is not this route's is refused, and SAID @390px", async
 test("another client's recorded captures never render on this chart @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   await loginAsOwner(page, seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -836,7 +836,7 @@ test("POSITIVE CONTROL: her OWN block reads and renders normally @390px", async 
   // NOTHING, EVER - which is now exactly the state it expects. So this proves
   // the same surface still works on an untampered read of her own block: the
   // entry renders, the recorded history renders, and her own value is there.
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -965,7 +965,7 @@ async function registerSingleProbe(studioId: string, displayName: string) {
 test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerSingleProbe(seed.studioId, "Room 2 single");
   await loginAsOwner(page, seed);
@@ -1147,7 +1147,7 @@ function areaOpOf(url: string): string | null {
 test("a lost response SURVIVES a reload: she is told the area exists @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1276,7 +1276,7 @@ test("SAM'S RULE: a deliberate identical second area is still TWO areas @390px",
   // and the only escape was to alter a clinical value. Sam's rule is that she
   // must NEVER have to do that. A fresh form open carries no `area_op`, so it
   // mints its own id and the save is its own save — nothing to defeat.
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1499,7 +1499,7 @@ async function readingsPerBlock(sessionId: string) {
 test("(i) an unsettled close keeps the key, and RESUME creates exactly ONE area @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1567,7 +1567,7 @@ test("(ii) START NEW creates a SECOND area with IDENTICAL values @390px", async 
   // SAM'S RULE, ON THIS PATH. The retained key is what makes absorption
   // possible, and absorption is exactly what must NOT happen when she says
   // this is a new area. Nothing here changes a clinical value to get one.
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1635,7 +1635,7 @@ test("(iii) CONTROL: a SETTLED close clears the key, and the next Add is ordinar
   // Without this, every assertion above is satisfied by a form that NEVER
   // clears the key — which was the defect 4305701038 reported from the other
   // direction, and the reason this reversed twice.
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1682,7 +1682,7 @@ test("an abandoned save does not poison the next one @390px", async ({ page }) =
   // an abandoned attempt as an open save; and with the parameter still there,
   // opening EDIT on an existing area consumed the create key and froze the
   // edit with Cancel disabled.
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);

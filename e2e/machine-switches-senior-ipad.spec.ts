@@ -27,7 +27,7 @@ const saveMachines = async (page: Page) => {
 test("owner enables Senior 3G, makes it the default, charts and reopens it, then switches it off with the treatment still readable", async ({ page }) => {
   test.setTimeout(300_000);
   expect(SENIOR?.availability, "the Senior 3G v3 profile is active").toBe("active");
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   for (const c of planContractPublication().publish.filter((c) => !isNewJunior(c))) {
     await publishMachineContractFixture(c);
@@ -111,7 +111,7 @@ const JUNIOR = MACHINE_CATALOGUE.find((p) => p.profileId === JUN && p.version ==
 test("Junior 3G: the new modes appear only once published, Junior and Senior switch, Thermolysis 0.1 and 0.12 and OmniBlend save and reopen, an older Junior chart still opens", async ({ page }) => {
   test.setTimeout(480_000);
   expect(JUNIOR?.availability, "the Junior 3G v3 profile is active").toBe("active");
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const plan = planContractPublication().publish;
   for (const c of plan.filter((c) => !isNewJunior(c))) await publishMachineContractFixture(c);

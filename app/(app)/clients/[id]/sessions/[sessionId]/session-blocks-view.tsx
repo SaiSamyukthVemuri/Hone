@@ -210,6 +210,7 @@ export function SessionBlocksView({
       {adding ? (
         <BlockSetupForm
           key={formKey}
+          copyLandingId={formKey === 0 && blocks.some((b) => b.id === autoEditBlockId) ? autoEditBlockId : null}
           copyFrom={reuseFrom}
           reselect={reselectFrom}
           copyFromSetup={reuseDeviceId ? {
