@@ -38,6 +38,7 @@ export type AttributionChange = { verb: string; actor: AttributionActor; at: str
 export type AppointmentAttribution = {
   booked: { actor: AttributionActor; at: string | null };
   changes: AttributionChange[];
+  storedNamesUnavailable?: true;
 };
 
 export type AttributionInput = {
