@@ -8,7 +8,7 @@ import { columnLabel, decimal, percentFromBp } from "./format";
 import { BOTTOM_LINE_LABEL, type ProfitAndLoss } from "./profit-and-loss";
 
 export type OutstandingPart =
-  | { readonly status: "included"; readonly rows: ReadonlyArray<{ visitDate: string; balanceCents: number; ageDays: number }> }
+  | { readonly status: "included"; readonly rows: ReadonlyArray<{ visitDate: string; balanceCents: number; currency: string; ageDays: number; atCurrentPrice: boolean }>; readonly unverifiedVisits: number }
   | { readonly status: "not_available"; readonly reason: string };
 
 export type AccountantExportInput = {
@@ -120,6 +120,11 @@ export function taxSummaryCsv(pnl: ProfitAndLoss, taxLabel: string): string {
   return rowsToCsv(["Item", "Amount"], rows);
 }
 
+function outstandingDetail(balances: number, unverified: number): string {
+  const counted = `${balances} ${balances === 1 ? "balance" : "balances"}`;
+  return unverified === 0 ? counted : `${counted}; ${unverified} finished ${unverified === 1 ? "visit" : "visits"} left out because the amount owed isn't confirmed`;
+}
+
 export type AccountantExport = { ok: true; files: ExportFile[] } | { ok: false; problems: string[] };
 
 // Constraint: an export with any missing or unreconciled part is refused, never shipped short.
@@ -164,7 +169,7 @@ export function buildAccountantExport(input: AccountantExportInput): AccountantE
     { Part: "Income outside Hone", Status: "Included", Detail: "Entered or imported by the owner, kept apart from Hone Statements" },
     { Part: "Receipts", Status: "Included", Detail: `${needReceipts.length} of ${needReceipts.length} files` },
     { Part: "Sales tax", Status: t.taxCollectedCents === null ? "Not separated" : "Included", Detail: t.taxCollectedCents === null ? "Revenue includes any tax collected; the bottom line is a tax-inclusive cash surplus" : "From tax recorded on each payment" },
-    { Part: "Outstanding balances", Status: input.outstanding.status === "included" ? "Included" : "Not included", Detail: input.outstanding.status === "included" ? `${input.outstanding.rows.length} balances` : input.outstanding.reason },
+    { Part: "Outstanding balances", Status: input.outstanding.status === "included" ? "Included" : "Not included", Detail: input.outstanding.status === "included" ? outstandingDetail(input.outstanding.rows.length, input.outstanding.unverifiedVisits) : input.outstanding.reason },
   ]);
   const files: ExportFile[] = [
     { name: "README.txt", text: [
@@ -176,7 +181,7 @@ export function buildAccountantExport(input: AccountantExportInput): AccountantE
       "payments.csv: every treatment payment and refund, matching Hone Statements. Client names are left out.",
       "income-outside-hone.csv: income the owner recorded that didn't go through Hone, such as retail sales.",
       "tax-summary.csv: tax collected as recorded on payments, and tax paid on purchases. No tax is estimated.",
-      input.outstanding.status === "included" ? "outstanding.csv: balances still owed at export time, without client names." : `Outstanding balances are not included: ${input.outstanding.reason}`,
+      input.outstanding.status === "included" ? "outstanding.csv: balances still owed when this export was made, for every period, without client names. A visit with no recorded fee uses the studio's price that day, before any tax." : `Outstanding balances are not included: ${input.outstanding.reason}`,
       "",
     ].join("\r\n") },
     { name: "export-checks.csv", text: checks },
@@ -188,7 +193,7 @@ export function buildAccountantExport(input: AccountantExportInput): AccountantE
     { name: "tax-summary.csv", text: taxSummaryCsv(input.pnl, input.taxLabel) },
   ];
   if (input.outstanding.status === "included") {
-    files.push({ name: "outstanding.csv", text: rowsToCsv(["Visit date", "Balance", "Days outstanding"], input.outstanding.rows.map((o) => ({ "Visit date": o.visitDate, Balance: decimal(o.balanceCents), "Days outstanding": String(o.ageDays) }))) });
+    files.push({ name: "outstanding.csv", text: rowsToCsv(["Visit date", "Balance", "Currency", "Days outstanding", "Based on"], input.outstanding.rows.map((o) => ({ "Visit date": o.visitDate, Balance: decimal(o.balanceCents), Currency: o.currency.toUpperCase(), "Days outstanding": String(o.ageDays), "Based on": o.atCurrentPrice ? "Price on the export date" : "Recorded fee" }))) });
   }
   return { ok: true, files };
 }

@@ -77,6 +77,12 @@ function OutstandingBody({
           : `${load.clients.length} ${load.clients.length === 1 ? "client owes" : "clients owe"} for ${visits} finished ${visits === 1 ? "visit" : "visits"}.`}{" "}
         Opening a visit does not charge anything.
       </p>
+      {load.clients.some((c) => c.visits.some((v) => v.atCurrentPrice)) && (
+        <p data-testid="outstanding-current-price" className="text-xs text-fg-muted">
+          Some visits have no recorded fee, so they use today’s price before any tax. A client statement does not show a
+          balance for those visits until a payment or an amount owed is recorded.
+        </p>
+      )}
       {!load.scanComplete && (
         <p data-testid="outstanding-scan-limit" className="text-xs text-warning-fg">
           Only the {load.scanned.toLocaleString()} most recent finished visits were checked, so older balances may be missing.
@@ -98,7 +104,7 @@ function OutstandingBody({
                   {c.visits.map((v) => (
                     <li key={v.appointmentId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                       <span>
-                        Ended {fmtDate(v.endsAt, timezone)} · {money(v.outstandingCents, v.currency)} owed
+                        Ended {fmtDate(v.endsAt, timezone)} · {money(v.outstandingCents, v.currency)} owed{v.atCurrentPrice ? " at today’s price" : ""}
                       </span>
                       <CheckoutButton appointmentId={v.appointmentId} status="completed" label="Collect" variant="compact" />
                     </li>

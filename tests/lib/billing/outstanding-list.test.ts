@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -147,6 +147,82 @@ describe("one list of outstanding client balances", () => {
     db.rows.sessions = [session("a1")];
     db.errors.add("appointment_settlements");
     expect(await loadOutstandingBalances(base)).toEqual({ ok: false });
+  });
+});
+
+describe("totals agree with Client Statements", () => {
+  const doc = async (ids: string[]) => {
+    const { createClient } = await import("@/lib/supabase/server");
+    const { readMoneyForAppointments } = await import("@/lib/finance/statement-money-read");
+    const { assembleClientInputs } = await import("@/lib/finance/statement-document-assemble");
+    const { buildStatementDocument } = await import("@/lib/finance/statement-document");
+    const money = await readMoneyForAppointments((await createClient()) as never, "s1", ids);
+    if (!money.ok) throw new Error("money read failed");
+    const rows = db.rows.appointments.filter((a) => ids.includes(String(a.id)));
+    const { visits, feeItems } = assembleClientInputs({
+      ...money, studioCurrency: "cad", timezone: "America/Toronto", nowIso: NOW.toISOString(),
+      appointments: rows.map((a) => ({ id: String(a.id), clientId: "c1", startsAt: String(a.ends_at), status: "completed", practitionerId: null, serviceId: "svc", durationMinutes: 60 })),
+      serviceNames: new Map([["svc", "Facial"]]), practitionerNames: new Map(),
+    });
+    const built = buildStatementDocument({ studioId: "s1", identity: { studioName: "Synthetic" } as never, client: { id: "c1", name: "Client c1" }, scope: { kind: "full_history" }, currency: "cad", preparedOn: "2026-11-04", visits, feeItems });
+    if (!built.ok) throw new Error(built.error);
+    return built.document;
+  };
+  const owing = () => {
+    db.rows.appointments = [appt("a1", "c1", "2026-10-01T15:00:00Z"), appt("a2", "c1", "2026-10-02T15:00:00Z")];
+    db.rows.sessions = [session("a1"), session("a2")];
+    db.rows.appointment_settlements = [{ id: "st1", appointment_id: "a1", method: "still_owes", amount_cents: 0, quoted_amount_cents: 8000, currency: "cad" }];
+    db.rows.visit_bills = [{ appointment_id: "a2", total_cents: 11300, currency: "cad" }];
+    db.rows.visit_external_payments = [{ id: "x1", appointment_id: "a2", method: "paid_cash", amount_cents: 4000, currency: "cad", state: "confirmed" }];
+  };
+
+  it("shows the same balance as the client's statement for a visit marked still owing and a part-paid bill", async () => {
+    owing();
+    const r = await loadOutstandingBalances(base);
+    if (!r.ok) throw new Error("load failed");
+    expect(r.clients[0].visits.map((v) => [v.outstandingCents, v.atCurrentPrice])).toEqual([[8000, false], [7300, false]]);
+    expect((await doc(["a1", "a2"])).balanceDue).toEqual({ kind: "established", cents: r.clients[0].totals[0].cents });
+  });
+
+  it("marks a visit with no recorded fee as today's price, which a statement does not count as a balance", async () => {
+    owing();
+    db.rows.appointments.push(appt("a3", "c1", "2026-10-03T15:00:00Z"));
+    const r = await loadOutstandingBalances(base);
+    if (!r.ok) throw new Error("load failed");
+    expect(r.clients[0].visits.find((v) => v.appointmentId === "a3")).toMatchObject({ outstandingCents: 10000, atCurrentPrice: true });
+    expect((await doc(["a1", "a2", "a3"])).balanceDue).toEqual({ kind: "not_established", because: "unknown_visits" });
+  });
+});
+
+describe("the list in the accountant export", () => {
+  const who = (role = "owner") => ({ practitioner: { id: "p", role }, studio: { id: "s1", timezone: "America/Toronto", name: "Synthetic" } });
+  const read = async (role?: string) => (await import("@/lib/practice-finance/outstanding-part")).readOutstandingPart(who(role), NOW);
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("is left out with its reason while the switch is off, or when a read fails", async () => {
+    vi.stubEnv("HONE_DASHBOARD_UNPAID_ENABLED", "false");
+    expect(await read()).toEqual({ status: "not_available", reason: "Outstanding balances are not turned on for this studio yet." });
+    expect(db.apptReads).toBe(0);
+    vi.stubEnv("HONE_DASHBOARD_UNPAID_ENABLED", "true");
+    db.errors.add("appointments");
+    expect(await read()).toMatchObject({ status: "not_available", reason: expect.stringMatching(/couldn't be read/) });
+  });
+
+  it("carries every balance once, oldest first, with the studio's local date and no client name", async () => {
+    vi.stubEnv("HONE_DASHBOARD_UNPAID_ENABLED", "true");
+    db.rows.appointments = [appt("a1", "c1", "2026-11-02T02:00:00Z"), appt("a2", "c2", "2026-10-05T15:00:00Z"), appt("a3", "c2", "2026-10-06T15:00:00Z")];
+    db.rows.sessions = ["a1", "a2", "a3"].map(session);
+    db.rows.payment_charge_attempts = [{ id: "p1", created_at: "2026-10-06T15:00:00Z", session_id: "ss-a3", status: "pending_stripe", amount_cents: 10000, refund_status: null, refund_amount_cents: null, stripe_refund_status: null, currency: "cad" }];
+    const part = await read();
+    expect(part).toEqual({
+      status: "included",
+      unverifiedVisits: 1,
+      rows: [
+        { visitDate: "2026-10-05", balanceCents: 10000, currency: "cad", ageDays: 30, atCurrentPrice: true },
+        { visitDate: "2026-11-01", balanceCents: 10000, currency: "cad", ageDays: 3, atCurrentPrice: true },
+      ],
+    });
+    expect(JSON.stringify(part)).not.toMatch(/Client c/);
   });
 });
 

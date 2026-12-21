@@ -37,6 +37,8 @@ export type FinishedVisitOutcome = {
   clientId: string;
   clientName: string;
   balance: { kind: "owed"; outstandingCents: number; currency: string } | { kind: "unverifiable" };
+  // True when no fee was recorded for the visit, so the amount is the studio's current price before tax.
+  atCurrentPrice: boolean;
 };
 
 export async function loadUnpaidAttention(opts: {
@@ -278,6 +280,7 @@ export async function evaluateFinishedVisits(
         result.kind === "owed"
           ? { kind: "owed", outstandingCents: result.outstandingCents, currency: result.currency.toLowerCase() }
           : { kind: "unverifiable" },
+      atCurrentPrice: !billed.has(a.id) && !settledQuote.has(a.id),
     });
   }
   return { ok: true, outcomes };
