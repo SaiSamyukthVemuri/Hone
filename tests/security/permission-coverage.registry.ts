@@ -38,7 +38,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/visit-payment-actions.ts": {
     getSplitStateAction: "owner?(owner)",
     startSplitBillAction: "owner?(owner)",
-    recordExternalPaymentAction: "owner?(owner)",
+    recordExternalPaymentAction: "owner?(owner)+admin",
     confirmTransferAction: "owner?(owner)",
     voidTransferAction: "owner?(owner)",
     cancelSplitCardAttemptAction: "owner?(owner)",
@@ -348,6 +348,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     updateConsentTemplateAction: "owner(self)+admin",
     setConsentTemplateStatusAction: "owner(self)+admin",
     setConsentTemplateLiveAction: "owner(self)+admin",
+    setConsentTemplateBookingRequirementAction: "owner(self)+admin",
   },
   "app/(app)/settings/data/actions.ts": {
     exportStudioDataAction: "owner(self)",
@@ -545,6 +546,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/cron/materialize-recurring-breaks/route.ts": {
     GET: "not_staff(cron)+admin",
   },
+  "app/api/cron/drain-profile-photo-deletions/route.ts": {
+    GET: "not_staff(cron)",
+  },
   "app/api/cron/lead-alerts/route.ts": {
     GET: "not_staff(cron)",
   },
@@ -611,6 +615,21 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     fetchNextAvailableDateAction: "not_staff(public_booking)+admin",
     publicBookAppointmentAction: "not_staff(public_booking)+admin",
   },
+  "app/book/[slug]/first-visit-card-actions.ts": {
+    beginFirstVisitCard: "not_staff(public_booking)+admin",
+    checkFirstVisitCard: "not_staff(public_booking)+admin",
+  },
+  "app/book/[slug]/first-visit-actions.ts": {
+    firstVisitPractitionersAction: "not_staff(public_booking)",
+    firstVisitSlotsAction: "not_staff(public_booking)+admin",
+    startFirstVisitBookingAction: "not_staff(public_booking)+admin",
+  },
+  "app/book/[slug]/signup-actions.ts": {
+    requestBookingSignupAction: "not_staff(public_booking)+admin",
+  },
+  "app/book/[slug]/visit/finish/actions.ts": {
+    finishBookingAction: "not_staff(public_booking)+admin",
+  },
   "app/book/[slug]/waitlist-actions.ts": {
     submitNewClientBookingWaitlistAction: "not_staff(public_booking)",
   },
@@ -629,6 +648,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/intake/[token]/actions.ts": {
     saveIntakeStepAction: "not_staff(token_link)+admin",
     submitIntakeAction: "not_staff(token_link)+admin",
+    submitBookingIntakeAction: "not_staff(token_link)+admin",
   },
   "app/invitation/[token]/actions.ts": {
     loadInvitationAction: "not_staff(token_link)",
@@ -642,9 +662,32 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/manage/[token]/actions.ts": {
     fetchAppointmentForManageAction: "not_staff(token_link)+admin",
+    portalEntryForManageToken: "not_staff(token_link)+admin",
   },
   "app/monitoring/route.ts": {
     POST: "not_staff(telemetry)",
+  },
+  // Portal V6 (#2249): only an active owner saves the studio's intake questions; the service-role write is scoped to
+  // the owner's own studio and guarded by the revision it read.
+  "app/(app)/settings/forms/intake-preview/actions.ts": {
+    saveStudioQuestions: "owner(self)+admin",
+  },
+  // Portal V6 (#2249): the client acts from the hone_portal_session cookie, never a staff session; each action scopes
+  // its service-role reads and writes to the session's studio and client.
+  "app/portal/documents/[kind]/[id]/route.ts": {
+    GET: "not_staff(portal)+admin",
+  },
+  "app/portal/notification-actions.ts": {
+    saveReminderChoice: "not_staff(portal)+admin",
+  },
+  "app/portal/profile-actions.ts": {
+    saveProfile: "not_staff(portal)+admin",
+  },
+  "app/portal/profile-photo-actions.ts": {
+    changeProfilePhoto: "not_staff(portal)+admin",
+  },
+  "app/portal/profile-photo/route.ts": {
+    GET: "not_staff(portal)",
   },
   "app/portal/consent-actions.ts": {
     signConsentFormAction: "not_staff(portal)+admin",
@@ -654,6 +697,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/portal/logout/actions.ts": {
     portalLogoutAction: "not_staff(portal)",
+    portalSwitchAction: "not_staff(portal)",
   },
   "app/portal/payment-method-actions.ts": {
     createCardSetupIntentAction: "not_staff(portal)+admin",
@@ -667,6 +711,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     loadPortalRebookSlotsAction: "not_staff(portal)+admin",
     loadPortalRebookNextAvailableAction: "not_staff(portal)+admin",
     bookAnotherAppointmentAction: "not_staff(portal)+admin",
+    loadPortalVisitWeekAction: "not_staff(portal)+admin",
+    holdPortalSlotAction: "not_staff(portal)+admin",
+    releasePortalHoldAction: "not_staff(portal)+admin",
+  },
+  "app/portal/signup/[token]/actions.ts": {
+    verifyPortalSignupAction: "not_staff(portal)+admin",
   },
   "app/portal/verify/[token]/actions.ts": {
     verifyPortalMagicLinkAction: "not_staff(portal)+admin",
@@ -684,6 +734,16 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "claim_first_visit_stripe_customer",
+  "reserve_first_visit_card",
+  "booking_card_requirement_met",
+  "all_booking_card_ready",
+  "public_booking_practitioner_options_for_service",
+  "start_first_visit_booking",
+  "portal_edit_profile",
+  "portal_identification_photo",
+  "pending_client_id_photo_object_deletions",
+  "ack_client_id_photo_object_deletion",
   "appointment_sale_tax_rate",
   "create_taxed_session_charge_attempt",
   "studio_tax_active",
@@ -767,6 +827,7 @@ export const RPC_NAMES: readonly string[] = [
   "has_studio_permission",
   "import_legacy_waitlist_entry",
   "inspect_appointment_email_operation",
+  "issue_desk_card_proof",
   "issue_scoped_new_client_waitlist_invitation",
   "join_new_client_waitlist_with_phone_and_sms_answer",
   "latest_setup_for_client",
@@ -904,6 +965,10 @@ export const RPC_NAMES: readonly string[] = [
   "waive_appointment_fee",
   "whole_session_copy_source_descriptor",
   "write_intake_revision",
+  "consume_portal_signup_link",
+  "create_public_booking_hold",
+  "release_public_booking_hold",
+  "confirm_public_booking_hold",
 ];
 
 // The real EXECUTE privileges of every database command above, read from a migrated database by
@@ -919,6 +984,16 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  claim_first_visit_stripe_customer: "--sD",
+  reserve_first_visit_card: "--sD",
+  booking_card_requirement_met: "--sD",
+  all_booking_card_ready: "--sD",
+  public_booking_practitioner_options_for_service: "--sD",
+  start_first_visit_booking: "--sD",
+  portal_edit_profile: "--sD",
+  portal_identification_photo: "ABSENT",
+  pending_client_id_photo_object_deletions: "--sD",
+  ack_client_id_photo_object_deletion: "--sD",
   appointment_sale_tax_rate: "--sD",
   create_taxed_session_charge_attempt: "--sD",
   studio_tax_active: "--sD",
@@ -933,6 +1008,10 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   save_client_note_draft: "-u-D",
   set_studio_tax_service_choice: "-u-D",
   sweep_client_note_drafts: "--sD",
+  consume_portal_signup_link: "--sD",
+  create_public_booking_hold: "--sD",
+  release_public_booking_hold: "--sD",
+  confirm_public_booking_hold: "--sD",
   upsert_client_budget_context: "-u-I",
   replace_practice_budget: "-u-I",
   add_electrolysis_pass: "-u-D",
@@ -1005,6 +1084,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   has_studio_permission: "-u-D",
   import_legacy_waitlist_entry: "--sD",
   inspect_appointment_email_operation: "ABSENT",
+  issue_desk_card_proof: "--sD",
   issue_scoped_new_client_waitlist_invitation: "--sD",
   join_new_client_waitlist_with_phone_and_sms_answer: "--sD",
   latest_setup_for_client: "-u-I",
