@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ChartingViewContext, NewViewOnlyStep } from "@/components/charting-view-context";
 const render = (view: "current" | "new" | null) => {
-  const step = createElement(NewViewOnlyStep, { n: 4, title: "Review & finish" });
+  const step = createElement(NewViewOnlyStep, { n: 4, title: "Visit documentation & completion" });
   return renderToStaticMarkup(
     view === null ? step : createElement(ChartingViewContext.Provider, { value: { view, setView: () => undefined, notice: null } }, step),
   );
@@ -25,7 +25,7 @@ describe("the session page's New view steps 4 and 5", () => {
   it("step 4 heads the finish checklist and step 5 heads the session payment card, in page order; the next-visit section stays unnumbered", () => {
     const photos = at("<SessionPhotos clientId");
     const next = at("<NextVisitNoteForm");
-    const s4 = at('<NewViewOnlyStep n={4} title="Review & finish" />');
+    const s4 = at('<NewViewOnlyStep n={4} title={finishState.completion.kind === "completed" ? "Visit documentation" : "Visit documentation & completion"} />');
     const finish = at('data-testid="finish-appointment"');
     const complete = at("<MarkAppointmentCompleteControl");
     const postcare = at("<PostcareSection");

@@ -1488,6 +1488,37 @@ describe("the synthetic demo profile cannot reach production", () => {
     expect(MACHINE_CATALOGUE).toEqual(realBefore);
   });
 
+  it("offers a synthetic xCell Pro profile only to the configured QA studio on the exact sandbox database", async () => {
+    const { MACHINE_CATALOGUE } = await import("@/lib/machines/catalogue");
+    const { offerPublishedModesOnly } = await import("@/lib/machines/published-offer");
+    const { planContractPublication } = await import("@/lib/machines/contract-publication");
+    const qaStudio = "bbb00000-0000-4000-8000-000000000001";
+    const env = {
+      NEXT_PUBLIC_SUPABASE_URL: "https://ilchljxdcmizltvnjptz.supabase.co",
+      HONE_QA_XCELL_PRO_STUDIO_ID: qaStudio,
+      VERCEL_ENV: "production",
+    } as unknown as NodeJS.ProcessEnv;
+    const proId = "dectro-apilus:xcell-pro";
+    const qaProfiles = synthetic.catalogueForRuntime(env, qaStudio);
+    expect(qaProfiles.find((profile) => profile.profileId === proId)).toMatchObject({
+      manufacturer: "Synthetic",
+      model: "xCell Pro",
+      availability: "active",
+    });
+    const unpublished = offerPublishedModesOnly(qaProfiles, new Map()).find((profile) => profile.profileId === proId)!;
+    expect(unpublished.modes).not.toHaveLength(0);
+    expect(unpublished.modes.every((mode) => mode.availability === "blocked")).toBe(true);
+    const contracts = planContractPublication(qaProfiles).publish.filter((row) => row.p_machine_profile_id === proId);
+    expect(contracts.map((row) => row.p_mode_key)).toEqual(["blend", "thermolysis"]);
+    const published = offerPublishedModesOnly(qaProfiles, new Map([[proId, contracts.map((row) => row.p_mode_key)]]));
+    expect(published.find((profile) => profile.profileId === proId)?.modes.every((mode) => mode.availability === "active")).toBe(true);
+    expect(planContractPublication().publish.some((row) => row.p_machine_profile_id === proId)).toBe(false);
+    const otherStudio = "bbb00000-0000-4000-8000-000000000002";
+    expect(synthetic.catalogueForRuntime(env, otherStudio)).toBe(MACHINE_CATALOGUE);
+    expect(synthetic.catalogueForRuntime({ ...env, HONE_QA_XCELL_PRO_STUDIO_ID: undefined }, qaStudio)).toBe(MACHINE_CATALOGUE);
+    expect(synthetic.catalogueForRuntime({ ...env, NEXT_PUBLIC_SUPABASE_URL: "https://production-example.supabase.co" }, qaStudio)).toBe(MACHINE_CATALOGUE);
+  });
+
   it("the second model DISAGREES with the first, which is its whole purpose", () => {
     // A second fixture that merely existed would make every switching proof
     // vacuous: with disjoint field keys a stale draft LOOKS cleared whether or
