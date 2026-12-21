@@ -8,7 +8,9 @@ const REAL_PROVIDER_FLAG = "HONE_SMS_PROVISIONING_LIVE";
 
 const fake = new FakeSmsProvisioningProvider();
 
-export function fakeSmsProvisioningProvider(): FakeSmsProvisioningProvider {
+export function fakeSmsProvisioningProvider(studioId?: string): FakeSmsProvisioningProvider {
+  // Constraint: Kappa runs many processes and numbers are unique, so each studio has its own series.
+  if (studioId && process.env.KAPPA_OWNER_ACCEPTANCE === "true") return new FakeSmsProvisioningProvider({}, studioId);
   return fake;
 }
 

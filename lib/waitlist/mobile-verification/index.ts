@@ -14,6 +14,7 @@ export function fakeMobileVerificationProvider(): FakeMobileVerificationProvider
 }
 
 export { liveMobileVerificationArmed } from "./arming";
+export { syntheticMobileVerificationProvider } from "./synthetic-provider";
 
 export function resolveMobileVerificationProvider(): MobileVerificationProvider {
   if (!liveMobileVerificationArmed()) return failClosed;

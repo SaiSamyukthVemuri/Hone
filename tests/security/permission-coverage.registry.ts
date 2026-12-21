@@ -424,6 +424,13 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     startCustomerProfileAction: "owner(self)+admin",
     refreshCustomerProfileAction: "owner(self)+admin",
   },
+  "app/(app)/settings/integrations/text-messaging/simulator-actions.ts": {
+    answerSimulatedReviewAction: "owner?(simulatorOwner)",
+    openSimulatedConsentAction: "owner?(simulatorOwner)",
+    sendSimulatedTextAction: "owner?(simulatorOwner)",
+    simulateDeliveryAction: "owner?(simulatorOwner)",
+    simulateReplyAction: "owner?(simulatorOwner)",
+  },
   "app/(app)/settings/studio/actions.ts": {
     setStudioManagedAppointmentsAction: "owner(self)",
     updateStudioAction: "owner(self)",

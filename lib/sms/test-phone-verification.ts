@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { liveMobileVerificationArmed, resolveMobileVerificationProvider, type MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
+import { liveMobileVerificationArmed, resolveMobileVerificationProvider, syntheticMobileVerificationProvider, type MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
 import { loadPhoneHashKeyring } from "./phone-hash-core";
 import { normalizePhoneForSms } from "./phone";
 
@@ -38,6 +38,7 @@ export function testPhoneHash(env: Env, e164: string): { hash: string; keyId: st
 export type StartFailure = "invalid_number" | "unavailable" | "rate_limited" | "not_owner" | "send_failed" | "not_allowlisted";
 
 export function pickerVerificationProvider(provisioning: "live" | "fake" | null): MobileVerificationProvider | null {
+  if (provisioning === "fake") return syntheticMobileVerificationProvider();
   if (provisioning !== "live") return null;
   if (!liveMobileVerificationArmed()) return null;
   return resolveMobileVerificationProvider();

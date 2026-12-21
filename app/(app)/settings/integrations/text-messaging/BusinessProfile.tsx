@@ -15,7 +15,7 @@ const TwilioComplianceEmbed = dynamic(
 
 type Session = { sessionId: string; sessionToken: string };
 
-export function BusinessProfile({ statusLine, canSubmit }: { statusLine: string; canSubmit: boolean }) {
+export function BusinessProfile({ statusLine, canSubmit, simulatedPending = false }: { statusLine: string; canSubmit: boolean; simulatedPending?: boolean }) {
   const router = useRouter();
   const direct = useSyncExternalStore(subscribeToNothing, hasVerificationDocument, () => true);
   const [session, setSession] = useState<Session | "synthetic" | null>(null);
@@ -28,7 +28,9 @@ export function BusinessProfile({ statusLine, canSubmit }: { statusLine: string;
       router.refresh();
     });
 
-  if (session === "synthetic") return <SyntheticVerification title="Business profile" close={() => setSession(null)} />;
+  if (session === "synthetic" || simulatedPending) {
+    return <SyntheticVerification title="Business profile" form="business_profile" submitted={simulatedPending} close={simulatedPending ? undefined : () => setSession(null)} />;
+  }
   if (session) {
     return (
       <div data-testid="business-profile-form" className="flex flex-col gap-3 rounded-lg border border-line p-5">

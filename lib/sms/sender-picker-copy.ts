@@ -96,7 +96,7 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
 }
 
 export type TestCodeOutcome =
-  | { ok: true; step: "sent" | "verified" }
+  | { ok: true; step: "sent" | "simulated" | "verified" }
   | {
       ok: false;
       reason:
@@ -118,7 +118,10 @@ export type TestCodeState = { ok: boolean; message: string | null; verificationI
 export const TEST_CODE_IDLE: TestCodeState = { ok: true, message: null };
 
 export function testCodeMessage(outcome: TestCodeOutcome): string {
-  if (outcome.ok) return outcome.step === "sent" ? "We texted a code to that number. Enter it within 10 minutes." : "Number verified.";
+  if (outcome.ok) {
+    if (outcome.step === "simulated") return "Test studio only. No text was sent. Enter 000000 within 10 minutes.";
+    return outcome.step === "sent" ? "We texted a code to that number. Enter it within 10 minutes." : "Number verified.";
+  }
   switch (outcome.reason) {
     case "invalid_number":
     case "invalid_input":

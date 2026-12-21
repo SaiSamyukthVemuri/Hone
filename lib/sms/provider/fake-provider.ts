@@ -126,8 +126,11 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
 
   script: FakeProviderScript = {};
 
-  constructor(script: FakeProviderScript = {}) {
+  private readonly firstLine: number;
+
+  constructor(script: FakeProviderScript = {}, studioId?: string) {
     this.script = script;
+    this.firstLine = studioId ? parseInt(hex32(`numbers:${studioId}`).slice(0, 8), 16) % 10_000 : 100;
   }
 
   ownedNumbers(): string[] {
@@ -179,7 +182,7 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
 
     const candidates: AvailableNumberCandidate[] = [];
     for (let i = 0; candidates.length < input.limit && i < 50; i += 1) {
-      const line = String(5550100 + i).slice(-7);
+      const line = `555${String((this.firstLine + i) % 10_000).padStart(4, "0")}`;
       const phoneNumber = `+1${area}${line}`;
       if (taken.has(phoneNumber)) continue;
       candidates.push({
@@ -310,7 +313,7 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, Cam
     this.calls.customerProfileInquiry += 1;
     if (this.script.customerProfileFails) return this.fail(this.script.customerProfileFails);
     this.profileInquiries.push({ ...input });
-    const hex = crypto.createHash("sha256").update(`profile:${this.calls.customerProfileInquiry}`).digest("hex");
+    const hex = crypto.randomBytes(32).toString("hex");
     const customerId = input.resumeCustomerId ?? `tri1.us1.trusthub.AC${"0".repeat(32)}.customer.BU${hex.slice(0, 32)}`;
     return { ok: true, session: { inquiryId: `inq_fake${hex.slice(32, 56)}`, sessionToken: `fake-session-${hex.slice(0, 12)}`, customerId } };
   }

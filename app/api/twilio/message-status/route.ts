@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { twilioWebhookKey } from "@/lib/sms/kappa-simulation";
 import { validateTwilioFormRequest } from "@/lib/sms/twilio";
 import {
   isFailedDeliveryStatus,
@@ -36,7 +37,7 @@ function errorCodeOf(raw: string | undefined): number | null {
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
+  const authToken = twilioWebhookKey();
   if (!authToken) {
     logError("twilio_status_missing_auth_token", {});
     return NextResponse.json({ ok: false }, { status: 500 });

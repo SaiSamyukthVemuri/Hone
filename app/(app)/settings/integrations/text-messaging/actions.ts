@@ -72,7 +72,7 @@ async function context(): Promise<ActionContext | PickerActionState> {
       limitTokenRoute({ routeClass: action === "refresh" ? "sms_number_refresh" : "sms_number_submit", token: studio.id, headers: requestHeaders }),
     actor: { role: practitioner.role, userId: practitioner.user_id, studioId: studio.id, studioName: studio.name },
     env: process.env,
-    provider: kind === "live" ? twilioProvisioningProvider : kind === "fake" ? fakeSmsProvisioningProvider() : null,
+    provider: kind === "live" ? twilioProvisioningProvider : kind === "fake" ? fakeSmsProvisioningProvider(studio.id) : null,
     store: createProvisioningStore(admin),
     consents: createOwnerConsentRecorder(admin),
     testVerifications: createTestVerificationStore(admin),
@@ -220,14 +220,15 @@ export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeS
     store: ctx.testVerifications,
     provider,
     studioMaySend: async (studioId: string) => studioMaySendSms(studioId) && !(await studioSmsPaused(studioId)),
-    phoneSuppression: (e164: string) => lookupPhoneWideSuppression(createAdminClient(), e164),
+    phoneSuppression: (e164: string) => lookupPhoneWideSuppression(ctx.admin, e164),
     env: ctx.env,
     studioId: ctx.actor.studioId,
     ownerUserId: ctx.actor.userId,
     phone: typeof phone === "string" ? phone : "",
   });
   if (!out.ok) return { ok: false, message: testCodeMessage(out) };
-  return { ok: true, message: testCodeMessage({ ok: true, step: "sent" }), verificationId: out.verificationId };
+  const step = pickerProviderKind(ctx.env) === "fake" ? "simulated" : "sent";
+  return { ok: true, message: testCodeMessage({ ok: true, step }), verificationId: out.verificationId };
 }
 
 export async function checkTestNumberCodeAction(input: { verificationId: string; phone: string; code: string }): Promise<TestCodeState> {

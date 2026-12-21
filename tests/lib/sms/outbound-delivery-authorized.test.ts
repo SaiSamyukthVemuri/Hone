@@ -19,7 +19,8 @@ describe("Codex P2: the owner card's live-texting gate is the delivery gate, not
   });
   it("the setup page derives productionAuthorized from the delivery gate", () => {
     const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");
-    expect(page).toMatch(/productionAuthorized: outboundSmsDeliveryAuthorized\(\),/);
+    expect(page).toMatch(/productionAuthorized: simulated \|\| outboundSmsDeliveryAuthorized\(\),/);
+    expect(page).toMatch(/const simulated = onSyntheticKappa\(\) && isSyntheticSender\(sender\?\.phone_number \?\? null\);/);
     expect(page).not.toMatch(/productionAuthorized: provider === "live"/);
   });
 });

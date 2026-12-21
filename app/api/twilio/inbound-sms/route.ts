@@ -3,6 +3,7 @@ import { resolveHelpReplyStudio } from "@/lib/sms/help-reply-studio";
 import { readWaitlistStartOutcome } from "@/lib/sms/start-reply-waitlist";
 import { formatSmsSenderNumber } from "@/lib/sms/sender-display";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { twilioWebhookKey } from "@/lib/sms/kappa-simulation";
 import {
   isHelpKeyword,
   isOptOutKeyword,
@@ -89,7 +90,7 @@ function logError(event: string, fields: Record<string, unknown>): void {
 
 // Security: unauthenticated route; the Twilio signature check below is the only gate.
 export async function POST(req: Request): Promise<Response> {
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
+  const authToken = twilioWebhookKey();
   if (!authToken) {
     logError("twilio_inbound_missing_auth_token", {});
     return NextResponse.json({ ok: false }, { status: 500 });

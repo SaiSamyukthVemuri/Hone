@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { BusinessProfile } from "@/app/(app)/settings/integrations/text-messaging/BusinessProfile";
 import { TollFreeVerification } from "@/app/(app)/settings/integrations/text-messaging/TollFreeVerification";
 
-const calls = vi.hoisted(() => ({ widget: vi.fn(() => null), start: vi.fn(), refresh: vi.fn() }));
+const calls = vi.hoisted(() => ({ widget: vi.fn(() => null), start: vi.fn(), refresh: vi.fn(), answer: vi.fn() }));
 vi.mock("next/dynamic", () => ({ default: () => calls.widget }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: calls.refresh }) }));
 vi.mock("@/app/(app)/settings/integrations/text-messaging/actions", () => ({
@@ -14,6 +14,7 @@ vi.mock("@/app/(app)/settings/integrations/text-messaging/actions", () => ({
   refreshCustomerProfileAction: calls.refresh,
   refreshTollFreeVerificationAction: calls.refresh,
 }));
+vi.mock("@/app/(app)/settings/integrations/text-messaging/simulator-actions", () => ({ answerSimulatedReviewAction: calls.answer }));
 vi.mock("@/app/(app)/settings/integrations/text-messaging/verification-document", () => ({
   subscribeToNothing: () => () => {}, hasVerificationDocument: () => true, verificationPath: "/",
 }));
@@ -43,7 +44,14 @@ for (const flow of ["business", "number"]) {
       await click("Open the");
       expect(calls.start).toHaveBeenCalledOnce();
       if (synthetic) {
+        const form = flow === "business" ? "business_profile" : "number";
         expect(calls.widget).not.toHaveBeenCalled();
+        calls.answer.mockResolvedValueOnce({ ok: false, message: "Not recorded." });
+        await click("Simulate submission");
+        expect(host.textContent).toContain("Draft");
+        expect(host.textContent).toContain("Not recorded.");
+        expect(calls.refresh).not.toHaveBeenCalled();
+        calls.answer.mockResolvedValue({ ok: true, message: "Recorded." });
         await click("Simulate submission");
         expect(host.textContent).toContain("Pending");
         await click("Simulate rejection");
@@ -54,7 +62,8 @@ for (const flow of ["business", "number"]) {
         expect(host.textContent).toContain("Approved");
         expect(host.querySelector("iframe")).toBeNull();
         expect(calls.widget).not.toHaveBeenCalled();
-        expect(calls.refresh).not.toHaveBeenCalled();
+        expect(calls.answer.mock.calls).toEqual([[form, "Pending"], [form, "Pending"], [form, "Needs changes"], [form, "Pending"], [form, "Approved"]]);
+        expect(calls.refresh).toHaveBeenCalledTimes(4);
         expect(calls.start).toHaveBeenCalledOnce();
       } else {
         expect(calls.widget).toHaveBeenCalled();

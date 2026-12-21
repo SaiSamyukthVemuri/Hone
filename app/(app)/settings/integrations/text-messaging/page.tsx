@@ -13,6 +13,10 @@ import { SenderPicker } from "./SenderPicker";
 import { PickerUnavailableNotice } from "./SenderPickerSteps";
 import { TollFreeVerification } from "./TollFreeVerification";
 import { BusinessProfile } from "./BusinessProfile";
+import { SyntheticVerification } from "./SyntheticVerification";
+import { TextSimulator } from "./TextSimulator";
+import { readSimulatorVisits } from "./simulator-visits";
+import { isSyntheticSender, onSyntheticKappa } from "@/lib/sms/kappa-simulation";
 import { createCustomerProfileStore, customerProfileStatusLine } from "@/lib/sms/customer-profile";
 import { TOLL_FREE_E164 } from "@/lib/sms/provider/types";
 import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
@@ -62,6 +66,11 @@ export default async function TextMessagingSetupPage() {
   const profile = verificationOpen ? await createCustomerProfileStore(admin).read(studio.id) : null;
   const profileStatus = profile && profile !== "error" ? profile.status : null;
   const sender = smsRead.ok ? smsRead.sender : null;
+  const simulated = onSyntheticKappa() && isSyntheticSender(sender?.phone_number ?? null);
+  const simulatedLocalReview = simulated && sender?.status === "active" && !tollFree && reading.approval !== "approved";
+  const simulatorVisits = simulated && sender?.status === "active" && reading.approval === "approved"
+    ? await createClient().then((supabase) => readSimulatorVisits(supabase, studio))
+    : null;
   const owner = smsRead.ok
     ? projectOwnerTextingState({
         sender: sender ? { status: sender.status, phoneNumber: sender.phone_number } : null,
@@ -75,7 +84,7 @@ export default async function TextMessagingSetupPage() {
             approval: reading.approval,
             allowlisted: studioMaySendSms(studio.id),
           }),
-          productionAuthorized: outboundSmsDeliveryAuthorized(),
+          productionAuthorized: simulated || outboundSmsDeliveryAuthorized(),
         },
       })
     : undefined;
@@ -100,9 +109,12 @@ export default async function TextMessagingSetupPage() {
           key={studio.id}
           statusLine={customerProfileStatusLine(profileStatus)}
           canSubmit={pickerProviderKind(process.env) !== null && (profileStatus === null || profileStatus === "draft" || profileStatus === "rejected")}
+          simulatedPending={simulated && (profileStatus === "pending_review" || profileStatus === "in_review")}
         />
       ) : null}
-      {verificationOpen ? <TollFreeVerification key={studio.id} canSubmit={canSubmitVerification} /> : null}
+      {verificationOpen ? <TollFreeVerification key={studio.id} canSubmit={canSubmitVerification} simulatedPending={simulated && reading.approval === "pending"} /> : null}
+      {simulatedLocalReview ? <SyntheticVerification title="Carrier registration" form="number" /> : null}
+      {simulatorVisits ? <TextSimulator visits={simulatorVisits} /> : null}
       {recoveryUnavailable && view.recovery === "retry" && (
         <p className="text-sm">Hone could not load the saved setup. Reload to try again.</p>
       )}

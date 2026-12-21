@@ -44,7 +44,7 @@ describe("Twilio Verify challenges", () => {
     expect(gate).toBeLessThan(body.indexOf("await a.store.start("));
     expect(gate).toBeLessThan(body.indexOf("a.provider.start({ e164 })"));
     const resolver = src.slice(src.indexOf("export function pickerVerificationProvider"));
-    expect(resolver).toMatch(/^export function pickerVerificationProvider\(provisioning: "live" \| "fake" \| null\): MobileVerificationProvider \| null \{\s*if \(provisioning !== "live"\) return null;\s*if \(!liveMobileVerificationArmed\(\)\) return null;\s*return resolveMobileVerificationProvider\(\);\s*\}/);
+    expect(resolver).toMatch(/^export function pickerVerificationProvider\(provisioning: "live" \| "fake" \| null\): MobileVerificationProvider \| null \{\s*if \(provisioning === "fake"\) return syntheticMobileVerificationProvider\(\);\s*if \(provisioning !== "live"\) return null;\s*if \(!liveMobileVerificationArmed\(\)\) return null;\s*return resolveMobileVerificationProvider\(\);\s*\}/);
     expect(src).not.toMatch(/FakeMobileVerificationProvider|fakeMobileVerificationProvider|TwilioVerifyProvider\(/);
     const callers = appCode().filter((f) => /\bstartOwnerTestVerification\(/.test(read(f)) && f !== "lib/sms/test-phone-verification.ts");
     expect(callers).toEqual(["app/(app)/settings/integrations/text-messaging/actions.ts"]);
@@ -54,6 +54,20 @@ describe("Twilio Verify challenges", () => {
     expect(action.match(/pickerVerificationProvider\([^)]*\)/g)).toEqual([
       "pickerVerificationProvider(pickerProviderKind(ctx.env)",
       "pickerVerificationProvider(pickerProviderKind(ctx.env)",
+    ]);
+  });
+  it("the synthetic code provider answers only on Kappa's own build flag, texts nobody, and only the picker takes it", () => {
+    const src = read("lib/waitlist/mobile-verification/synthetic-provider.ts");
+    expect(src).toMatch(/function onSyntheticKappa\(\): boolean \{\s*return process\.env\.KAPPA_OWNER_ACCEPTANCE === "true";\s*\}/);
+    expect(src).toContain('return onSyntheticKappa() ? "started" : "unavailable";');
+    expect(src).toContain('if (!onSyntheticKappa()) return "unavailable";');
+    expect(src).toContain("return onSyntheticKappa() ? synthetic : null;");
+    expect(src).not.toMatch(/fetch\(|TWILIO|console\./);
+    const users = appCode().filter((f) => /\bsyntheticMobileVerificationProvider\b/.test(read(f))).sort();
+    expect(users).toEqual([
+      "lib/sms/test-phone-verification.ts",
+      "lib/waitlist/mobile-verification/index.ts",
+      "lib/waitlist/mobile-verification/synthetic-provider.ts",
     ]);
   });
   it("the live Verify adapter fences before its config read and request", () => {

@@ -1,0 +1,92 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
+import { FieldLabel, fieldControlClass } from "@/components/ui/field";
+import {
+  openSimulatedConsentAction,
+  sendSimulatedTextAction,
+  simulateDeliveryAction,
+  simulateReplyAction,
+} from "./simulator-actions";
+import { SIMULATED_TEXT_LABELS, type SimulatedTextKind, type SimulatorResult } from "./simulator-copy";
+
+export type SimulatorVisit = { id: string; label: string };
+
+export function TextSimulator({ visits }: { visits: SimulatorVisit[] }) {
+  const [visitId, setVisitId] = useState(visits[0]?.id ?? "");
+  const [kind, setKind] = useState<SimulatedTextKind>("confirmation");
+  const [messageSid, setMessageSid] = useState<string | null>(null);
+  const [result, setResult] = useState<SimulatorResult | null>(null);
+  const [pending, start] = useTransition();
+  const run = (action: () => Promise<SimulatorResult>) =>
+    start(async () => {
+      const out = await action();
+      setResult(out);
+      if (out.messageSid) setMessageSid(out.messageSid);
+    });
+  const choose = (id: string) => {
+    setVisitId(id);
+    setMessageSid(null);
+    setResult(null);
+  };
+
+  return (
+    <section data-testid="text-simulator" className="flex flex-col gap-5 rounded-lg border border-line p-5">
+      <div className="flex flex-col gap-1">
+        <h3 className="text-sm font-semibold">Text simulator</h3>
+        <p className="text-sm">Test studio only. These steps run Hone&apos;s real checks and records, but no real text is sent.</p>
+      </div>
+      {visits.length === 0 ? (
+        <p className="text-sm">Book an upcoming appointment for a client with a mobile number, then come back here.</p>
+      ) : (
+        <>
+          <FieldLabel label="Appointment">
+            <select className={fieldControlClass()} value={visitId} disabled={pending} onChange={(e) => choose(e.target.value)}>
+              {visits.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+            </select>
+          </FieldLabel>
+          <div className="flex flex-col gap-2">
+            <h4 className="text-sm font-medium">1. Client agreement</h4>
+            <div><Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => openSimulatedConsentAction(visitId))}>Get the client&apos;s agreement page</Button></div>
+          </div>
+          <div className="flex flex-col gap-2">
+            <h4 className="text-sm font-medium">2. Send a text</h4>
+            <FieldLabel label="Text">
+              <select className={fieldControlClass()} value={kind} disabled={pending} onChange={(e) => setKind(e.target.value as SimulatedTextKind)}>
+                {Object.entries(SIMULATED_TEXT_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </FieldLabel>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" disabled={pending} onClick={() => run(() => sendSimulatedTextAction({ appointmentId: visitId, kind, carrier: "accepts" }))}>Send simulated text</Button>
+              <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => sendSimulatedTextAction({ appointmentId: visitId, kind, carrier: "unreachable" }))}>Fail this send</Button>
+            </div>
+          </div>
+          <div className="flex flex-col gap-2">
+            <h4 className="text-sm font-medium">3. Delivery report</h4>
+            {messageSid ? (
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => simulateDeliveryAction(messageSid, "delivered"))}>Delivered</Button>
+                <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => simulateDeliveryAction(messageSid, "undelivered"))}>Not delivered</Button>
+                <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => simulateDeliveryAction(messageSid, "carrier_blocked"))}>Blocked by carrier</Button>
+              </div>
+            ) : <p className="text-sm">Send a simulated text first.</p>}
+          </div>
+          <div className="flex flex-col gap-2">
+            <h4 className="text-sm font-medium">4. Client reply</h4>
+            <div className="flex flex-wrap gap-2">
+              {(["STOP", "START", "HELP"] as const).map((reply) => (
+                <Button key={reply} type="button" variant="secondary" disabled={pending} onClick={() => run(() => simulateReplyAction(visitId, reply))}>Reply {reply}</Button>
+              ))}
+            </div>
+          </div>
+          <div role="status" className="flex flex-col gap-2 text-sm">
+            {result ? <p>{result.message}</p> : null}
+            {result?.body ? <p className="whitespace-pre-wrap break-words rounded-md border border-line p-3">{result.body}</p> : null}
+            {result?.consentPath ? <a className="underline" href={result.consentPath} target="_blank" rel="noreferrer">Open the client&apos;s agreement page</a> : null}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

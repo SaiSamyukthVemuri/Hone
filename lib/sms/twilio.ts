@@ -7,6 +7,7 @@ import {
   SMS_OPT_OUT_KEYWORDS,
   SMS_START_KEYWORDS,
 } from "./keywords";
+import { simulatedSend } from "./kappa-simulation";
 
 
 
@@ -91,6 +92,9 @@ export async function sendSmsSafely(
       attempt: "refused",
     };
   }
+
+  const simulated = supportedDestination ? simulatedSend(params) : null;
+  if (simulated) return simulated;
 
   if (!outboundSmsFence().allowed) {
     return {

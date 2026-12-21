@@ -30,6 +30,7 @@ import {
   passesConsentGate,
   type ConsentGateInput,
 } from "./consent-gate";
+import { textSimulationActive } from "./kappa-simulation";
 import { checkAppointmentSmsPermission, noteProviderOptOut, type AppointmentSmsPermission } from "./consent-ledger-store";
 import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderRefusal, type StudioSenderResolution } from "./studio-sender";
 
@@ -371,7 +372,7 @@ async function sendReminder(
   }
 
   const fence = outboundSmsFence();
-  if (!fence.allowed) {
+  if (!fence.allowed && !textSimulationActive()) {
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
@@ -676,7 +677,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   }
 
   const fence = outboundSmsFence();
-  if (!fence.allowed) {
+  if (!fence.allowed && !textSimulationActive()) {
     return { ok: false, skipped: true, reason: fence.reason };
   }
 

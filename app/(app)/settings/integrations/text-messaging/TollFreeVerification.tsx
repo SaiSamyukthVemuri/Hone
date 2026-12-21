@@ -21,7 +21,7 @@ const PATHWAYS = [
   { value: "business", label: "My studio is a registered business" },
 ] as const;
 
-export function TollFreeVerification({ canSubmit }: { canSubmit: boolean }) {
+export function TollFreeVerification({ canSubmit, simulatedPending = false }: { canSubmit: boolean; simulatedPending?: boolean }) {
   const router = useRouter();
   const direct = useSyncExternalStore(subscribeToNothing, hasVerificationDocument, () => true);
   const [pathway, setPathway] = useState<string>("");
@@ -35,7 +35,9 @@ export function TollFreeVerification({ canSubmit }: { canSubmit: boolean }) {
       router.refresh();
     });
 
-  if (session === "synthetic") return <SyntheticVerification title="Toll-free verification" close={() => setSession(null)} />;
+  if (session === "synthetic" || simulatedPending) {
+    return <SyntheticVerification title="Toll-free verification" form="number" submitted={simulatedPending} close={simulatedPending ? undefined : () => setSession(null)} />;
+  }
   if (session) {
     return (
       <div data-testid="toll-free-verification-form" className="flex flex-col gap-3 rounded-lg border border-line p-5">
