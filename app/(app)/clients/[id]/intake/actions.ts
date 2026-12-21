@@ -1,5 +1,7 @@
 "use server";
 
+import { studioAnswerError } from "@/lib/intake/studio-questions";
+
 import { questionnaireForRow, QUESTIONNAIRE_UNAVAILABLE, type Questionnaire } from "@/lib/intake/questionnaire";
 import { isDeepStrictEqual } from "node:util";
 
@@ -605,6 +607,8 @@ export async function saveAssistedIntakeStepAction(payload: {
 
   const merged: Record<string, unknown> = { ...loaded.responses, ...answers };
 
+  const studioError = studioAnswerError(merged, loaded.catalogue.steps);
+  if (studioError) return { ok: false, error: studioError };
   const invalidChoices = findInvalidChoiceAnswers(merged, loaded.catalogue.steps).filter(
     (key) => Object.hasOwn(answers, key) && !isDeepStrictEqual(answers[key], loaded.responses[key]),
   );

@@ -19,7 +19,7 @@ test("core memory loop: booking to next-appointment memory", async ({
   browser,
 }) => {
   await test.step("seed studio, owner, service, availability", async () => {
-    seed = await seedE2eStudio();
+    seed = await seedE2eStudio(undefined, { chartingView: "current" });
   });
   await test.step("public booking succeeds", async () => {
     await bookAppointment(page, seed);
@@ -104,7 +104,7 @@ test("core memory loop: booking to next-appointment memory", async ({
       .fill("15");
     await page.getByRole("button", { name: "Mild discomfort" }).click();
     await page.getByRole("button", { name: "+ Mild redness" }).click();
-    await page.getByRole("button", { name: /save settings block/i }).click();
+    await page.getByRole("button", { name: /^save block$/i }).click();
     await expect(page.getByText(`E2E-LOT-${seed.runId}`).first()).toBeVisible({
       timeout: 20_000,
     });
@@ -117,7 +117,7 @@ test("core memory loop: booking to next-appointment memory", async ({
     ).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("finish-appointment")).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /Done, back to client/ }),
+      page.getByRole("button", { name: /^Finish chart$/ }),
     ).toBeVisible();
     await expect(page.getByTestId("finish-completion-status")).toBeVisible();
     await expect(

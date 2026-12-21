@@ -1,13 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 const up = readFileSync("supabase/migrations/0519_appointment_audit_actor_snapshot.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0519_appointment_audit_actor_snapshot.down.sql", "utf8");
 
 describe("0519 appointment audit actor snapshot (HON-306)", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0519")).toBe(true);
+  it("is the only 0519 migration and orders its apply before the application", () => {
+    expect(countVersion("0519")).toBe(1);
+    expect(fileForVersion("0519")).toBe("0519_appointment_audit_actor_snapshot.sql");
+    expect(up.startsWith("-- ORDER: apply this BEFORE the application change ships\n")).toBe(true);
   });
 
   it("wraps both directions in a transaction with an armed lock timeout", () => {
