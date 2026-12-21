@@ -21,15 +21,15 @@ function groups() {
 describe("grouped email selector", () => {
   it("groups emails by category in a fixed order and lists every email once", () => {
     const shown = groups();
-    expect(shown.map((g) => g.label)).toEqual(["Booking", "Waitlist", "Intake and consent", "Portal", "Payments"]);
+    expect(shown.map((g) => g.label)).toEqual(["Booking", "Waitlist", "Intake and consent", "Portal", "Payments", "Care"]);
     expect(shown.flatMap((g) => g.options).sort()).toEqual([...TEMPLATE_KEYS].sort());
     expect(shown.find((g) => g.label === "Waitlist")?.options).toEqual(["waitlist_invitation", "waitlist_confirmation", "waitlist_invitation_reminder", "waitlist_invitation_withdrawn"]);
     expect(shown.find((g) => g.label === "Intake and consent")?.options).toEqual(["intake_reminder", "intake_request"]);
   });
 
-  it("knows the care category, and hides a category with no emails yet", () => {
+  it("shows only categories that hold an email", () => {
     expect(TEMPLATE_GROUPS).toEqual(["Booking", "Waitlist", "Intake and consent", "Portal", "Payments", "Care"]);
-    expect(groups().map((g) => g.label)).not.toContain("Care");
+    for (const g of groups()) expect(g.options.length, g.label).toBeGreaterThan(0);
   });
 
   it("describes the sample each email previews with", () => {

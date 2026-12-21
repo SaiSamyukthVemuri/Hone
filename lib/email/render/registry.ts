@@ -9,7 +9,7 @@ export const TEMPLATE_KEYS = [
   "booking_confirmation", "appointment_reminder", "appointment_rescheduled", "appointment_cancelled",
   "waitlist_invitation", "waitlist_confirmation", "intake_reminder", "intake_request", "portal_message",
   "appointment_missed", "client_cancel_confirmation", "refund_confirmation", "waitlist_invitation_reminder",
-  "waitlist_invitation_withdrawn",
+  "waitlist_invitation_withdrawn", "postcare_aftercare",
 ] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
@@ -128,6 +128,25 @@ function clientCancelledSections(): Section[] {
       body: para(t("When you're ready, you can book a new time.")),
       label: [t("Book a new appointment")],
     },
+    { id: "closing", kind: "closing" },
+  ];
+}
+
+// Constraint: care wording comes from the aftercare settings; this template only frames it.
+function aftercareSections(): Section[] {
+  return [
+    { id: "hero", kind: "hero", tag: [t("Aftercare")], heading: [t("Thanks for coming in, "), f("client.firstName"), t(".")], details: { duration: false, practitioner: false, service: false } },
+    {
+      id: "lead",
+      kind: "text",
+      title: [],
+      body: para(t("A message from "), f("studio.name"), t(", with what to do for the next little while. Please read it when you have a moment.")),
+    },
+    { id: "aftercare", kind: "careText", source: "aftercare", title: [t("Aftercare")] },
+    { id: "warning-signs", kind: "careText", source: "warningSigns", title: [t("What's not normal")] },
+    { id: "products", kind: "careText", source: "products", title: [t("Product recommendations")] },
+    { id: "disclaimer", kind: "notice", notice: "careDisclaimer" },
+    { id: "review", kind: "review", label: [t("Leave a review")] },
     { id: "closing", kind: "closing" },
   ];
 }
@@ -322,6 +341,24 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
         { id: "lead", kind: "text", title: [], body: para(f("studio.name"), t(" has withdrawn the invitation to book that we sent you. The link in that email no longer works.")) },
         { id: "closing", kind: "closing" },
       ],
+      footer: { contact: true },
+    }),
+  },
+  postcare_aftercare: {
+    key: "postcare_aftercare",
+    sample: "booking",
+    trigger: "After a visit, when aftercare is sent",
+    requirement: "optional",
+    notSentYet: true,
+    label: "Aftercare",
+    group: "Care",
+    description: "Care instructions after a visit. The care wording comes from your aftercare settings, so you never enter it twice. Hone doesn't use this design for aftercare yet.",
+    fields: APPOINTMENT_FIELDS,
+    actions: [],
+    removableSections: ["text", "careText", "review", "closing"],
+    defaultContent: () => ({
+      subject: [t("A message from "), f("studio.name")],
+      sections: aftercareSections(),
       footer: { contact: true },
     }),
   },
