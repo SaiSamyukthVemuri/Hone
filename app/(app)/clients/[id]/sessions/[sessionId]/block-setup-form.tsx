@@ -204,6 +204,7 @@ type Props = {
   retainKey?: string;
   reselect?: boolean;
   newAreaOpen?: boolean;
+  copyLandingId?: string | null;
 };
 
 type Draft = {
@@ -376,6 +377,7 @@ export function BlockSetupForm({
   copyFromSetup,
   reselect = false,
   newAreaOpen = false,
+  copyLandingId = null,
 }: Props) {
   const isEdit = !!block;
   const isNewView = useChartingView() === "new";
@@ -926,6 +928,16 @@ export function BlockSetupForm({
     revisionUnresolved ||
     identityWritePending ||
     Boolean(reuse?.settingsUnavailable || (reuse?.machine.identity && !draftMachineSelected));
+
+  const lastLanding = useRef(copyLandingId);
+  const pristineCreate = !block && !copyFrom && !saveBlocked && !resumeOwnsKey &&
+    !resumedSaveKey && !pendingSaveKey && !hasSettingsToSend && !machineDraft?.blocking &&
+    blockNothingToSave({ dirty, identityDirty, error, saveUnresolved });
+  useEffect(() => {
+    if (lastLanding.current === copyLandingId) return;
+    lastLanding.current = copyLandingId;
+    if (copyLandingId && pristineCreate) onCancel();
+  }, [copyLandingId, pristineCreate, onCancel]);
 
   const heldMessage = multiplexLoad === "loading" ? MULTIPLEX_LOADING_MESSAGE : "This area is not ready to save.";
 
