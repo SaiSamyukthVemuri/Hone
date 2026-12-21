@@ -4,6 +4,7 @@ import { isLoopbackUrl } from "@/lib/net/loopback";
 import type { MachineProfile } from "./profile-contract";
 import { MACHINE_CATALOGUE } from "./catalogue";
 import { APILUS_3G_NATIVE_FIXTURES, APILUS_3G_TEXT_FIXTURES } from "./apilus-3g-fixtures";
+import { XCELL_PRO_PROFILE_ID } from "./studio-machine-settings";
 
 const SYNTHETIC_PROFILE_ID = "synthetic:demo-multineedle";
 
@@ -187,6 +188,20 @@ const SYNTHETIC_SINGLE_PROBE: MachineProfile = {
   ],
 };
 
+const QA_XCELL_PRO: MachineProfile = {
+  ...SYNTHETIC_SINGLE_PROBE,
+  profileId: XCELL_PRO_PROFILE_ID,
+  version: 1_000_001,
+  model: "xCell Pro",
+  variant: "QA fixture",
+};
+
+export function sandboxXcellProEnabled(studioId: string | null, env: NodeJS.ProcessEnv = process.env): boolean {
+  return studioId !== null && studioId !== "" &&
+    studioId === env.HONE_QA_XCELL_PRO_STUDIO_ID &&
+    env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") === "https://ilchljxdcmizltvnjptz.supabase.co";
+}
+
 function deployedEnvironmentSignal(env: NodeJS.ProcessEnv): string | null {
   if (env.VERCEL === "1") return "VERCEL";
   if (env.VERCEL_ENV) return `VERCEL_ENV=${env.VERCEL_ENV}`;
@@ -215,7 +230,9 @@ export function syntheticProfileEnabled(
 
 export function catalogueForRuntime(
   env: NodeJS.ProcessEnv = process.env,
+  studioId: string | null = null,
 ): readonly MachineProfile[] {
+  if (sandboxXcellProEnabled(studioId, env)) return [...MACHINE_CATALOGUE, QA_XCELL_PRO];
   return syntheticProfileEnabled(env)
     ? [...MACHINE_CATALOGUE, SYNTHETIC_DEMO_PROFILE, SYNTHETIC_SINGLE_PROBE, ...APILUS_3G_NATIVE_FIXTURES, ...APILUS_3G_TEXT_FIXTURES]
     : MACHINE_CATALOGUE;

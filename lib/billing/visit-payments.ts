@@ -1,4 +1,5 @@
 import "server-only";
+import { isPreparedChargeExpired, isRecordedExpiry } from "@/lib/billing/prepared-charge-expiry-rule";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { createClient } from "@/lib/supabase/server";
 import { readStudioLive } from "@/lib/billing/studio-live";
@@ -106,7 +107,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).order("recorded_at"),
       supabase.from("payment_refunds").select("id, amount_cents, kind, status, attempt_id, external_payment_id, requested_at, platform_fee_returned_cents, legacy, source")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).order("requested_at"),
-      createAdminClient().from("payment_charge_attempts").select("id, amount_cents, status, created_at, receipt_sent_at, refund_status, refund_amount_cents, stripe_livemode")
+      createAdminClient().from("payment_charge_attempts").select("id, amount_cents, status, created_at, cancelled_reason, receipt_sent_at, refund_status, refund_amount_cents, stripe_livemode")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).eq("charge_reason", "session_payment").not("visit_bill_id", "is", null).order("created_at"),
       supabase.rpc("get_visit_payment_position", { p_studio_id: studioId, p_appointment_id: appointmentId }),
       supabase.from("payment_refund_reviews").select("id, amount_cents, stripe_refund_status")
@@ -180,7 +181,8 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
     const cds: LedgerCard[] = [];
     for (const r of (cards.data ?? []) as Record<string, unknown>[]) {
       if (typeof r.id !== "string" || num(r.amount_cents) === null) return { ok: false };
-      cds.push({ kind: "card", id: r.id, amountCents: r.amount_cents as number, status: String(r.status), at: String(r.created_at), platformFeeCents: null, receiptSent: typeof r.receipt_sent_at === "string", ...(r.stripe_livemode !== true ? { test: true } : {}) });
+      cds.push({ kind: "card", id: r.id, amountCents: r.amount_cents as number, status: String(r.status), at: String(r.created_at), platformFeeCents: null, receiptSent: typeof r.receipt_sent_at === "string", ...(r.stripe_livemode !== true ? { test: true } : {}),
+        ...(splitCardExpired(r) ? { expired: true } : {}) });
     }
     if (liveProbe === null || earlier === null) return { ok: false };
     return { ok: true, ledger: {
@@ -225,4 +227,11 @@ export async function readRefundRow(studioId: string, refundId: string): Promise
   } catch {
     return null;
   }
+}
+
+function splitCardExpired(r: Record<string, unknown>): boolean {
+  const status = String(r.status);
+  const createdAt = typeof r.created_at === "string" ? r.created_at : null;
+  const cancelledReason = typeof r.cancelled_reason === "string" ? r.cancelled_reason : null;
+  return isPreparedChargeExpired({ status, created_at: createdAt }) || isRecordedExpiry({ status, cancelled_reason: cancelledReason });
 }
