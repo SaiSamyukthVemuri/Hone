@@ -2,8 +2,20 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { readRefundFailureReviews } from "@/lib/billing/refund-failure-reviews";
-import { readBillTaxLines, recordedBillTax } from "@/lib/billing/tax/recorded-sale-tax";
+import { readRecordedTaxLines, recordedBillTax, type RecordedTaxLines } from "@/lib/billing/tax/recorded-sale-tax";
 import { aggregateRefundGaps, billedOutstanding, keepsRefundForBilledVisit, type BilledOutstanding, type BilledVisitRows } from "@/lib/billing/visit-payments-core";
+
+// Constraint: tax lines belong to a bill's first version; a price reduction writes later versions without lines.
+export async function readBillTaxLines(supabase: SupabaseClient, studioId: string, appointmentIds: readonly string[]): Promise<RecordedTaxLines> {
+  if (appointmentIds.length === 0) return { ok: true, bySale: new Map() };
+  const first = await readInChunks<{ id: string; appointment_id: string }>(appointmentIds, (chunk) =>
+    supabase.from("visit_bills").select("id, appointment_id").eq("studio_id", studioId).is("supersedes_id", null).in("appointment_id", chunk),
+  );
+  if (!first.ok) return { ok: false };
+  const lines = await readRecordedTaxLines(supabase, studioId, "visit_bill", first.rows.map((b) => b.id));
+  if (!lines.ok) return { ok: false };
+  return { ok: true, bySale: new Map(first.rows.map((b) => [b.appointment_id, lines.bySale.get(b.id) ?? []])) };
+}
 
 export async function readBilledVisits(
   supabase: SupabaseClient,

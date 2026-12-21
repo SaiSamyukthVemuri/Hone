@@ -28,18 +28,6 @@ export async function readRecordedTaxLines(
   return { ok: true, bySale };
 }
 
-// Constraint: tax lines belong to a bill's first version; a price reduction writes later versions without lines.
-export async function readBillTaxLines(supabase: SupabaseClient, studioId: string, appointmentIds: readonly string[]): Promise<RecordedTaxLines> {
-  if (appointmentIds.length === 0) return { ok: true, bySale: new Map() };
-  const first = await readInChunks<{ id: string; appointment_id: string }>(appointmentIds, (chunk) =>
-    supabase.from("visit_bills").select("id, appointment_id").eq("studio_id", studioId).is("supersedes_id", null).in("appointment_id", chunk),
-  );
-  if (!first.ok) return { ok: false };
-  const lines = await readRecordedTaxLines(supabase, studioId, "visit_bill", first.rows.map((b) => b.id));
-  if (!lines.ok) return { ok: false };
-  return { ok: true, bySale: new Map(first.rows.map((b) => [b.appointment_id, lines.bySale.get(b.id) ?? []])) };
-}
-
 // Constraint: only tax recorded with the sale counts, never current settings; null means it cannot be read.
 export function taxOnRecordedFee(feeCents: number, sale: { taxCents?: number | null; taxLines?: ReadonlyArray<RecordedTaxLine> }): RecordedTax | null {
   const recorded = sale.taxLines ?? [];
