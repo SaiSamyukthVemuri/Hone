@@ -90,6 +90,17 @@ describe("Email templates navigation", () => {
     expect(tab?.textContent).toBe("Email templates");
   });
 
+  it.each(["/settings/integrations/text-messaging", "/settings/studio/text-messages"])("%s keeps the one Text messages tab selected", async (pathname) => {
+    nav.pathname = pathname;
+    const props = { sections: await sectionsFor("owner"), studioName: "Sample Studio", roleLabel: "Owner" } as Parameters<typeof SettingsShell>[0];
+    const view = await mount(createElement(SettingsShell, props, createElement("p", null, "texts")));
+    const tabs = [...view.querySelectorAll('nav[aria-label="Settings sections"] a')];
+    expect(tabs.filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent)).toEqual(["Text messages"]);
+    expect(tabs.filter((a) => a.textContent === "Text messages")).toHaveLength(1);
+    const crumb = [...view.querySelector('nav[aria-label="Breadcrumb"]')!.children].map((c) => c.textContent).join(" ");
+    expect(crumb).toBe("Settings / Messages / Text messages");
+  });
+
   it("offers an Email templates button on the Client messages page for owners only", async () => {
     const base = { id: "s-1", name: "Sample Studio", send_confirmation_emails: true, send_24h_reminders: true, send_2h_reminders: false, send_intake_reminders: true, send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false, send_waitlist_invitation_sms: false, postcare_delivery_mode: "manual" };
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://preview.example");

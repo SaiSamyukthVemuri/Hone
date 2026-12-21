@@ -268,7 +268,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   },
   {
     id: "settings-sms",
-    title: "Text message settings",
+    title: "Text messages: what gets sent",
     category: "Settings",
     href: "/settings/studio/text-messages",
     description: "Turn text confirmations and 24-hour or 2-hour text reminders on or off",
@@ -480,11 +480,11 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   },
   {
     id: "settings-sms-sender",
-    title: "Text-message setup",
+    title: "Text messages",
     category: "Settings",
     href: "/settings/integrations/text-messaging",
-    description: "Where this studio's text-message sender stands (report only)",
-    keywords: ["text message setup", "sms setup", "sms sender", "sender status", "text messaging status", "toll free verification"],
+    description: "See whether texting works, your sending number and what is left to do",
+    keywords: ["text message setup", "sms setup", "sms sender", "sender status", "text messaging status", "toll free verification", "text message number", "shared number", "is texting on"],
     visibility: "owner",
     priority: 421,
   },

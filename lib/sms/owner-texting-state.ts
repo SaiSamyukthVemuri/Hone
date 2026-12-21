@@ -49,7 +49,7 @@ const INSTRUCTION: Record<Exclude<OwnerTextingState, "approved">, string> = {
 
 const APPROVED_INSTRUCTION: Record<keyof OwnerTextingGates, string> = {
   eligible: "Contact Hone support, because texting is paused for your studio even though the carrier approved your number.",
-  consent: "Turn on appointment texts under Studio > Text-message preferences, and texting starts from your approved number.",
+  consent: "Turn on appointment texts under Text messages > What gets sent, and texting starts from your approved number.",
   configured: "Nothing to do: Hone is finishing your number's setup, and texting starts automatically once it is done.",
   productionAuthorized: "Nothing to do: texting starts automatically from your approved number once Hone switches on live texting.",
 };
