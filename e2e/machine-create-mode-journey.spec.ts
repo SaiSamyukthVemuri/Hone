@@ -241,7 +241,7 @@ async function openMachinePanel(page: Page): Promise<boolean> {
 test("create mode: choose the machine, save the block, record one save, retrieve it next visit @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1263,7 +1263,7 @@ for (const device of [
       test(`${profile.model} / ${mode.key}: save, retry, reload, history and next visit`, async ({ page }) => {
         test.skip(process.env.HONE_SYNTHETIC_MACHINE_PROFILE !== "1",
           "UNRUN native journey: existing synthetic server gate must explicitly be enabled; closed gate is not native acceptance.");
-        const seed = await seedE2eStudio();
+        const seed = await seedE2eStudio(undefined, { chartingView: "current" });
         const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
         const plan = planContractPublication([profile]);
         expect(plan.publish).toHaveLength(profile.modes.length);
@@ -1589,7 +1589,7 @@ for (const profile of APILUS_3G_TEXT_FIXTURES) {
       "UNRUN recovery: existing synthetic server gate must explicitly be enabled.");
     const mode = profile.modes.find((candidate) => candidate.key === "blend")!;
     expect(mode).toBeDefined();
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     for (const contract of planContractPublication([profile]).publish) {
       await sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [

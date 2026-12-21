@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { loginAsOwner, loginByMagicLink } from "../e2e/helpers/flows";
 import { seedE2eMember } from "../e2e/helpers/seed";
 import {
-  seedEligiblePaymentWithLogin,
+  seedClassicPaymentWithLogin,
   cleanupPaymentScenario,
   adminQuery,
   closePool,
@@ -96,7 +96,7 @@ test.describe("priced booked service", () => {
   let seed: PaymentSeed;
 
   test.beforeAll(async () => {
-    seed = await seedEligiblePaymentWithLogin({
+    seed = await seedClassicPaymentWithLogin({
       label: "default-priced",
       bookedService: { name: `${SERVICE_NAME_PREFIX} Priced`, priceCents: SERVICE_PRICE_CENTS },
     });
@@ -210,7 +210,7 @@ test.describe("custom client pricing precedence", () => {
   let seed: PaymentSeed;
 
   test.beforeAll(async () => {
-    seed = await seedEligiblePaymentWithLogin({
+    seed = await seedClassicPaymentWithLogin({
       label: "default-custom",
       bookedService: { name: `${SERVICE_NAME_PREFIX} Custom`, priceCents: SERVICE_PRICE_CENTS },
       clientPricing: [
@@ -269,7 +269,7 @@ test.describe("no resolvable price", () => {
   });
 
   test("booked service with NO price says no price is configured", async ({ page }) => {
-    const seed = await seedEligiblePaymentWithLogin({
+    const seed = await seedClassicPaymentWithLogin({
       label: "default-unpriced",
       bookedService: { name: `${SERVICE_NAME_PREFIX} Unpriced`, priceCents: null },
     });
@@ -313,7 +313,7 @@ test.describe("no resolvable price", () => {
 
   test("appointment with NULL service_id says the same thing", async ({ page }) => {
     // No bookedService knob → the historical fixture shape: service_id NULL.
-    const seed = await seedEligiblePaymentWithLogin({ label: "default-noservice" });
+    const seed = await seedClassicPaymentWithLogin({ label: "default-noservice" });
     expect(seed.scenario.serviceId).toBeNull();
     await adminQuery(`update public.sessions set price_paid_cents = null where id = $1`, [
       seed.sessionId,
@@ -343,7 +343,7 @@ test.describe("no resolvable price", () => {
   test("a service renamed after booking falls back to the menu price, not the stale custom row", async ({
     page,
   }) => {
-    const seed = await seedEligiblePaymentWithLogin({
+    const seed = await seedClassicPaymentWithLogin({
       label: "default-renamed",
       bookedService: { name: `${SERVICE_NAME_PREFIX} Renamed`, priceCents: SERVICE_PRICE_CENTS },
       // Custom pricing is matched by service NAME; this row names the OLD name.
@@ -384,7 +384,7 @@ test.describe("internal note is optional everywhere", () => {
   let seed: PaymentSeed;
 
   test.beforeAll(async () => {
-    seed = await seedEligiblePaymentWithLogin({
+    seed = await seedClassicPaymentWithLogin({
       label: "note-optional",
       bookedService: { name: `${SERVICE_NAME_PREFIX} Note`, priceCents: SERVICE_PRICE_CENTS },
     });
@@ -456,7 +456,7 @@ test.describe("an operator-authored final charge", () => {
   let seed: PaymentSeed;
 
   test.beforeAll(async () => {
-    seed = await seedEligiblePaymentWithLogin({
+    seed = await seedClassicPaymentWithLogin({
       label: "final-amount",
       bookedService: {
         name: `${SERVICE_NAME_PREFIX} Adjust`,
@@ -526,7 +526,7 @@ test.describe("changing a prepared amount before the charge", () => {
   let seed: PaymentSeed;
 
   test.beforeAll(async () => {
-    seed = await seedEligiblePaymentWithLogin({
+    seed = await seedClassicPaymentWithLogin({
       label: "change-amount",
       bookedService: {
         name: `${SERVICE_NAME_PREFIX} Change`,
@@ -608,7 +608,7 @@ test.describe("a double click on Run charge after an earlier error, at phone wid
   let seed: PaymentSeed;
 
   test.beforeAll(async () => {
-    seed = await seedEligiblePaymentWithLogin({
+    seed = await seedClassicPaymentWithLogin({
       label: "dblclick-after-error",
       bookedService: { name: `${SERVICE_NAME_PREFIX} Phone`, priceCents: SERVICE_PRICE_CENTS },
     });
@@ -700,7 +700,7 @@ test.describe("what $0 means is decided by the agreed price", () => {
   });
 
   test("ALREADY FREE: an explicit $0 service says No payment due and needs no reason, receipt or Stripe attempt", async ({ page }) => {
-    const seed = await seedEligiblePaymentWithLogin({
+    const seed = await seedClassicPaymentWithLogin({
       label: "zero-free",
       bookedService: { name: `${SERVICE_NAME_PREFIX} Free`, priceCents: 0 },
     });
@@ -724,7 +724,7 @@ test.describe("what $0 means is decided by the agreed price", () => {
   });
 
   test("FEE WAIVED: a positive fee reduced to $0 shows the original fee, asks a reason, and records who and why with no money collected", async ({ page }) => {
-    const seed = await seedEligiblePaymentWithLogin({
+    const seed = await seedClassicPaymentWithLogin({
       label: "zero-waived",
       bookedService: { name: `${SERVICE_NAME_PREFIX} Waive`, priceCents: SERVICE_PRICE_CENTS },
     });
@@ -765,7 +765,7 @@ test.describe("what $0 means is decided by the agreed price", () => {
 
   for (const appointmentStatus of ["completed", "confirmed"] as const) {
     test(`explicit waiver inside the ${appointmentStatus} treatment chart records zero without charging`, async ({ page }) => {
-      const seed = await seedEligiblePaymentWithLogin({
+      const seed = await seedClassicPaymentWithLogin({
         label: `explicit-waiver-${appointmentStatus}`, appointmentStatus,
         bookedService: { name: `${SERVICE_NAME_PREFIX} Waive`, priceCents: SERVICE_PRICE_CENTS },
       });
@@ -790,7 +790,7 @@ test.describe("what $0 means is decided by the agreed price", () => {
     });
   }
   test("STILL OWES: a $145 fee with $0 paid today keeps the full $145 outstanding", async ({ page }) => {
-    const seed = await seedEligiblePaymentWithLogin({
+    const seed = await seedClassicPaymentWithLogin({
       label: "zero-owes",
       bookedService: { name: `${SERVICE_NAME_PREFIX} Owes`, priceCents: SERVICE_PRICE_CENTS },
     });
@@ -833,7 +833,7 @@ test.describe("a non-owner practitioner (card charges are owner-only)", () => {
   let memberEmail: string;
 
   test.beforeAll(async () => {
-    seed = await seedEligiblePaymentWithLogin({
+    seed = await seedClassicPaymentWithLogin({
       label: "final-amount-member",
       bookedService: {
         name: `${SERVICE_NAME_PREFIX} Member`,
@@ -859,7 +859,8 @@ test.describe("a non-owner practitioner (card charges are owner-only)", () => {
     await page.goto(`/clients/${seed.clientId}/sessions/${seed.sessionId}`);
     // The chart page itself rendered for her (so an empty payment area is not a
     // blank page): the exit control every practitioner gets is there.
-    await expect(page.getByText(/^(finish chart|back to sessions)$/i).first()).toBeVisible({
+    await expect(page.getByRole("button", { name: "Finish chart", exact: true })
+      .or(page.getByRole("link", { name: "Back to sessions", exact: true }))).toBeVisible({
       timeout: 20_000,
     });
 
