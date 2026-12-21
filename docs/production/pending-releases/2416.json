@@ -1,0 +1,10 @@
+{
+  "pr": 2416,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0574_studio_general_availability.sql"
+  ],
+  "release_receipt": "01-ops/2416-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Apply 0574 under separate approval after Charting and before retiring the admin controls. Confirm all three availability modes and existing owner decisions before deploying the app."
+}
