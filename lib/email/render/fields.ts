@@ -96,5 +96,9 @@ export function resolveField(key: FieldKey, data: EmailData): string | null {
       return present(data.policy?.cancellationFee);
     case "policy.noShowFee":
       return present(data.policy?.noShowFee);
+    case "refund.amount":
+      return present(data.refund?.amountLabel);
+    case "refund.originalAmount":
+      return present(data.refund?.originalAmountLabel);
   }
 }

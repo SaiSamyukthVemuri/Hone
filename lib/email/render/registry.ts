@@ -8,7 +8,8 @@ const para = (...children: Inline[]): RichText => [{ type: "paragraph", children
 export const TEMPLATE_KEYS = [
   "booking_confirmation", "appointment_reminder", "appointment_rescheduled", "appointment_cancelled",
   "waitlist_invitation", "waitlist_confirmation", "intake_reminder", "intake_request", "portal_message",
-  "appointment_missed",
+  "appointment_missed", "client_cancel_confirmation", "refund_confirmation", "waitlist_invitation_reminder",
+  "waitlist_invitation_withdrawn",
 ] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
@@ -20,6 +21,7 @@ const SAMPLE_PHRASE: Readonly<Record<SampleKind, string>> = {
   waitlist: "a sample waitlist client",
   forms: "a sample intake form request",
   portal: "a sample portal message",
+  payment: "a sample refund",
 };
 
 export function sampleCaption(key: TemplateKey): string {
@@ -31,6 +33,7 @@ export type TemplateDefinition = {
   label: string;
   group: TemplateGroup;
   sample: SampleKind;
+  notSentYet?: true;
   description: string;
   trigger: string;
   requirement: "required" | "optional";
@@ -114,6 +117,22 @@ function cancelledSections(): Section[] {
     { id: "closing", kind: "closing" },
   ];
 }
+
+function clientCancelledSections(): Section[] {
+  return [
+    { id: "hero", kind: "hero", tag: [t("Cancellation confirmed")], heading: [t("Your appointment is cancelled, "), f("client.firstName"), t(".")], details: { duration: false, practitioner: true, service: false } },
+    { id: "notice", kind: "cancellationNotice" },
+    {
+      id: "book-again",
+      kind: "bookAgain",
+      body: para(t("When you're ready, you can book a new time.")),
+      label: [t("Book a new appointment")],
+    },
+    { id: "closing", kind: "closing" },
+  ];
+}
+
+const NOT_SENT_YET = " Hone doesn't send it yet: it needs to be switched on first.";
 
 function missedSections(): Section[] {
   return [
@@ -217,6 +236,92 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
     defaultContent: () => ({
       subject: [t("We missed you at "), f("studio.name")],
       sections: missedSections(),
+      footer: { contact: true },
+    }),
+  },
+  client_cancel_confirmation: {
+    key: "client_cancel_confirmation",
+    sample: "booking",
+    trigger: "When a client cancels their own appointment",
+    requirement: "optional",
+    notSentYet: true,
+    label: "Cancellation confirmation",
+    group: "Booking",
+    description: "Confirms to a client that the appointment they cancelled themselves is cancelled." + NOT_SENT_YET,
+    fields: APPOINTMENT_FIELDS,
+    actions: ["bookAgain", "managePreferences"],
+    removableSections: ["text", "closing", "bookAgain"],
+    defaultContent: () => ({
+      subject: [t("You cancelled your appointment with "), f("studio.name")],
+      sections: clientCancelledSections(),
+      footer: { contact: true },
+    }),
+  },
+  refund_confirmation: {
+    key: "refund_confirmation",
+    sample: "payment",
+    trigger: "When a refund of a client's payment is completed",
+    requirement: "optional",
+    notSentYet: true,
+    label: "Refund confirmation",
+    group: "Payments",
+    description: "Tells a client a refund of their payment is complete, in full or in part." + NOT_SENT_YET,
+    fields: [...STUDIO_FIELDS, "refund.amount", "refund.originalAmount"],
+    actions: [],
+    removableSections: NOTICE_ONLY,
+    defaultContent: () => ({
+      subject: [t("Your refund from "), f("studio.name")],
+      sections: [
+        plainHero("Refund", [t("Your refund is on its way.")]),
+        { id: "lead", kind: "text", title: [], body: para(f("studio.name"), t(" refunded "), f("refund.amount"), t(" of your "), f("refund.originalAmount"), t(" payment.")) },
+        { id: "arrival", kind: "text", title: [], body: para(t("A card refund usually reaches your account in 5 to 10 business days.")) },
+        { id: "closing", kind: "closing" },
+      ],
+      footer: { contact: true },
+    }),
+  },
+  waitlist_invitation_reminder: {
+    key: "waitlist_invitation_reminder",
+    sample: "waitlist",
+    trigger: "About a day before a waitlist invitation expires, if it is still open",
+    requirement: "optional",
+    notSentYet: true,
+    label: "Waitlist invitation reminder",
+    group: "Waitlist",
+    description: "Reminds someone on your waitlist that their invitation to book expires soon. It never contains the booking link." + NOT_SENT_YET,
+    fields: STUDIO_FIELDS,
+    actions: [],
+    removableSections: NOTICE_ONLY,
+    defaultContent: () => ({
+      subject: [t("Reminder: your invitation to book with "), f("studio.name"), t(" expires soon")],
+      sections: [
+        plainHero("Waitlist opening", [t("Your invitation expires soon.")]),
+        { id: "lead", kind: "text", title: [], body: para(t("To book, open the invitation email we sent you and use the link in it. For your security, this reminder does not include the link.")) },
+        { id: "expiry", kind: "expiry" },
+        { id: "closing", kind: "closing" },
+      ],
+      footer: { contact: true },
+    }),
+  },
+  waitlist_invitation_withdrawn: {
+    key: "waitlist_invitation_withdrawn",
+    sample: "waitlist",
+    trigger: "When the studio withdraws an invitation or removes someone from the waitlist",
+    requirement: "optional",
+    notSentYet: true,
+    label: "Waitlist invitation withdrawn",
+    group: "Waitlist",
+    description: "Tells someone that you withdrew their invitation or took them off your waitlist." + NOT_SENT_YET,
+    fields: STUDIO_FIELDS,
+    actions: [],
+    removableSections: NOTICE_ONLY,
+    defaultContent: () => ({
+      subject: [t("Your invitation to book with "), f("studio.name"), t(" was withdrawn")],
+      sections: [
+        plainHero("Waitlist", [t("Your invitation was withdrawn.")]),
+        { id: "lead", kind: "text", title: [], body: para(f("studio.name"), t(" has withdrawn the invitation to book that we sent you. The link in that email no longer works.")) },
+        { id: "closing", kind: "closing" },
+      ],
       footer: { contact: true },
     }),
   },

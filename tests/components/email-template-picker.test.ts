@@ -21,15 +21,14 @@ function groups() {
 describe("grouped email selector", () => {
   it("groups emails by category in a fixed order and lists every email once", () => {
     const shown = groups();
-    expect(shown.map((g) => g.label)).toEqual(["Booking", "Waitlist", "Intake and consent", "Portal"]);
+    expect(shown.map((g) => g.label)).toEqual(["Booking", "Waitlist", "Intake and consent", "Portal", "Payments"]);
     expect(shown.flatMap((g) => g.options).sort()).toEqual([...TEMPLATE_KEYS].sort());
-    expect(shown.find((g) => g.label === "Waitlist")?.options).toEqual(["waitlist_invitation", "waitlist_confirmation"]);
+    expect(shown.find((g) => g.label === "Waitlist")?.options).toEqual(["waitlist_invitation", "waitlist_confirmation", "waitlist_invitation_reminder", "waitlist_invitation_withdrawn"]);
     expect(shown.find((g) => g.label === "Intake and consent")?.options).toEqual(["intake_reminder", "intake_request"]);
   });
 
-  it("knows the payments and care categories, and hides a category with no emails yet", () => {
+  it("knows the care category, and hides a category with no emails yet", () => {
     expect(TEMPLATE_GROUPS).toEqual(["Booking", "Waitlist", "Intake and consent", "Portal", "Payments", "Care"]);
-    expect(groups().map((g) => g.label)).not.toContain("Payments");
     expect(groups().map((g) => g.label)).not.toContain("Care");
   });
 
@@ -37,6 +36,7 @@ describe("grouped email selector", () => {
     expect(sampleCaption("appointment_reminder")).toBe("Preview uses a sample booking. Nothing is sent.");
     expect(sampleCaption("waitlist_invitation")).toBe("Preview uses a sample waitlist client. Nothing is sent.");
     expect(sampleCaption("intake_request")).toBe("Preview uses a sample intake form request. Nothing is sent.");
+    expect(sampleCaption("refund_confirmation")).toBe("Preview uses a sample refund. Nothing is sent.");
     expect(sampleCaption("portal_message")).toBe("Preview uses a sample portal message. Nothing is sent.");
   });
 

@@ -38,11 +38,12 @@ describe("buildMessagesOverview", () => {
     }
   });
 
-  it("lists every template except the reminder, which has its own section", () => {
+  it("lists every template Hone sends, except the reminder, which has its own section", () => {
     const o = buildMessagesOverview(defaults);
     const shown = new Set([...o.required, ...o.optional, o.intakeReminder].map((r) => r.templateKey).filter(Boolean));
     shown.add(o.reminderTemplate);
-    expect([...shown].sort()).toEqual(Object.keys(TEMPLATES).sort());
+    const inUse = Object.values(TEMPLATES).filter((t) => !t.notSentYet).map((t) => t.key);
+    expect([...shown].sort()).toEqual(inUse.sort());
   });
 
   it("lists the confirmation email as optional because the studio can switch it off, and says so when off", () => {

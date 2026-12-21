@@ -24,7 +24,7 @@ export function TemplatePicker({ value, path, locked }: { value: TemplateKey; pa
         {GROUPS.map(({ group, keys }) => (
           <optgroup key={group} label={group}>
             {keys.map((k) => (
-              <option key={k} value={k}>{TEMPLATES[k].label}</option>
+              <option key={k} value={k}>{TEMPLATES[k].notSentYet ? `${TEMPLATES[k].label} (not sent yet)` : TEMPLATES[k].label}</option>
             ))}
           </optgroup>
         ))}

@@ -6,7 +6,7 @@ import type { ActionKey, BrandingOverrides, EmailData, StudioFacts } from "./typ
 export const SAMPLE_SCENARIO_KEYS = ["default", "botanical", "multi", "us", "canada", "missing"] as const;
 export type SampleScenarioKey = (typeof SAMPLE_SCENARIO_KEYS)[number];
 
-export type SampleKind = "booking" | "waitlist" | "forms" | "portal";
+export type SampleKind = "booking" | "waitlist" | "forms" | "portal" | "payment";
 
 export type SampleScenario = { label: string; branding: BrandingOverrides; data: EmailData };
 
@@ -64,6 +64,7 @@ export function sampleEmailData(input: {
       completeIntake: SAMPLE_LINK,
     },
     expiresLabel: "tomorrow at 5:00 PM",
+    refund: { amountLabel: "$30.00 CAD", originalAmountLabel: "$90.00 CAD" },
     test: false,
   };
 }
