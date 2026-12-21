@@ -1535,7 +1535,7 @@ The DB/RLS integration lane (PR #220) removed several items from this list: cros
 - A non-owner opening `/financials/analytics/waitlist` receives the owner-only
   Analytics sentence. Do not use live customer messages to exercise this check.
 
-## Studio availability follow-up (0574)
+## Studio availability follow-up (0575)
 
 On an isolated stack, check a prior pilot, a nonmember and a brand new studio without enrolling any of them.
 

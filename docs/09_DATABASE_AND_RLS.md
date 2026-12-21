@@ -681,7 +681,7 @@ trigger. See the [migration ledger](./production/migration-ledger.md) +
 
 `0398_studio_portal_presentations.sql` adds one optional row per studio for the owner’s draft, published copy, and edit revision. The authenticated editing command checks active owner membership within the transaction. Competing edits must use the latest revision. The portal server reads the published column by the studio ID from the client session. The migration performs no backfill. Hosted application is tracked in the production ledger.
 
-## Studio availability follow-up (0574)
+## Studio availability follow-up (0575)
 
 Apply separately after Charting and before removing the admin UI. Confirm the current three modes, machine publication state and expected pilot list first. Stop if an operational hold is active. The migration locks the small platform controls table, removes only the Machines pilot restriction, and uses the existing All resolver for current and future studios. It records the prior modes without editing membership, tax versions, equipment, chart history, grants or policies. An existing All tax setting stays untouched. Expanding a narrower tax setting requires read committed isolation and no enabled collection.
 

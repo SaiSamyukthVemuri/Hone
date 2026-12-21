@@ -4,8 +4,8 @@ import { afterAll, expect, it } from "vitest";
 import { adminTx, closePool, type UserQuery } from "./helpers/harness";
 
 const body = (file: string) => readFileSync(file, "utf8").replace(/^begin;$/m, "").replace(/commit;\s*$/, "");
-const up = body("supabase/migrations/0574_studio_general_availability.sql");
-const down = body("supabase/rollbacks/0574_studio_general_availability.down.sql");
+const up = body("supabase/migrations/0575_studio_general_availability.sql");
+const down = body("supabase/rollbacks/0575_studio_general_availability.down.sql");
 const keys = ["charting_new_view_xcell", "machine_switches", "studio_taxes"];
 afterAll(closePool);
 
