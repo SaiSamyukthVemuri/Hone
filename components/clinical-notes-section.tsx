@@ -7,6 +7,7 @@ import { useActionState, useEffect, useId, useRef, useState, type ReactNode } fr
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ChartLeaveGuard } from "@/components/charting-leave-guard";
 import { discardKey, latestDraft, subscribeSaved, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { DRAFT_COPY, targetFor, type NoteDraftFields, type NoteDraftKey, type StoredNoteDraft } from "@/lib/note-drafts/types";
@@ -506,15 +507,12 @@ function NoteForm({
     start?.fields.areas ? start.fields.areas.join(", ") : revising ? revising.areas.join(", ") : "",
   );
   const [body, setBody] = useState(start?.fields.body ?? (mode === "revise" && revising ? revising.body : ""));
-  function resetBody(next: string) {
-    setBody(next);
-  }
   const [startDate] = useState(todayISODate);
   const [occurredAt, setOccurredAt] = useState(start?.fields.occurred_at ?? startDate);
   const draft = useNoteDraft(draftKey, restored, draftActions ?? NO_DRAFT_ACTIONS, Boolean(draftActions), resetAfterDiscard);
   function resetAfterDiscard() {
     setRestoredAt(null);
-    resetBody(mode === "revise" && revising ? revising.body : "");
+    setBody(mode === "revise" && revising ? revising.body : "");
     setAreasText(revising ? revising.areas.join(", ") : "");
     setOccurredAt(startDate);
   }
@@ -524,7 +522,7 @@ function NoteForm({
   const savedElsewhere = restoredAt && start ? draftSavedElsewhere({ fields: start.fields, savedAt: restoredAt }, sectionNotes, areaEnabled) : null;
   function applyTheirs(t: NoteDraftFields) {
     setYourVersion({ body, areas: areasText, occurredAt });
-    if (t.body !== undefined) resetBody(t.body);
+    if (t.body !== undefined) setBody(t.body);
     if (t.areas !== undefined) setAreasText(t.areas.join(", "));
     if (t.occurred_at !== undefined) setOccurredAt(t.occurred_at);
   }
@@ -545,8 +543,8 @@ function NoteForm({
   const formRef = useRef<HTMLFormElement>(null);
   const startBody = mode === "revise" && revising ? revising.body : "";
   const startAreas = revising ? revising.areas.join(", ") : "";
+  const typed = body !== startBody || areasText !== startAreas || occurredAt !== startDate;
   useRegisterVisitSaver(`clinical-note-${draftKey.kind}-${draftKey.target}`, "Consultation and skin/hair notes", formRef, () => {
-    const typed = body !== startBody || areasText !== startAreas || occurredAt !== startDate;
     if (!typed && !locked) return Promise.resolve<SaveOutcome>({ status: "nothing" });
     return Promise.resolve<SaveOutcome>({ status: "held", message: "This note is not saved yet. Save it or cancel it first." });
   });
@@ -578,6 +576,7 @@ function NoteForm({
       }}
       className="flex flex-col gap-3 rounded-md border border-neutral-300 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-950"
     >
+      <ChartLeaveGuard dirty={typed && !draftActions} />
       <input type="hidden" name="client_id" value={clientId} />
       <input type="hidden" name="kind" value={kind} />
       {mode === "revise" && revising && (

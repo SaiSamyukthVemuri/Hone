@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { leaveDialogCopy } from "@/lib/sessions/leave-dialog-copy";
 import { useUnsavedGuard } from "@/lib/sessions/use-unsaved-guard";
@@ -8,20 +9,22 @@ import { useUnsavedGuard } from "@/lib/sessions/use-unsaved-guard";
 export function ChartLeaveGuard({ dirty }: { dirty: boolean }) {
   const [attempt, setAttempt] = useState<{ proceed: () => void; dirtyCount: number } | null>(null);
   useUnsavedGuard(dirty, (proceed, dirtyCount) => setAttempt({ proceed, dirtyCount }));
-  const copy = leaveDialogCopy(attempt?.dirtyCount ?? 1);
-  return (
+  if (attempt === null) return null;
+  const copy = leaveDialogCopy(attempt.dirtyCount);
+  return createPortal(
     <ConfirmDialog
-      open={attempt !== null}
+      open
       title={copy.title}
       description={copy.description}
       confirmLabel="Leave"
       cancelLabel="Stay"
       onConfirm={() => {
-        const go = attempt?.proceed;
+        const go = attempt.proceed;
         setAttempt(null);
-        go?.();
+        go();
       }}
       onCancel={() => setAttempt(null)}
-    />
+    />,
+    document.body,
   );
 }

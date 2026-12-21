@@ -12,6 +12,7 @@ import {
 import type { LaserEntry } from "@/lib/types/database";
 import { appendComment } from "@/lib/comments";
 import { ChipSelector } from "./chip-selector";
+import { ChartLeaveGuard } from "./charting-leave-guard";
 import { actionFailureMessage, isActionFailure, type ActionResult, type DataResult } from "@/lib/actions/action-result";
 
 type FormState = {
@@ -80,9 +81,9 @@ export function LogLaserEntryForm({
   const [pending, startTransition] = useTransition();
 
   const formRef = useRef<HTMLFormElement>(null);
+  const blank = emptyState();
+  const unadded = (Object.keys(blank) as (keyof FormState)[]).some((k) => state[k] !== blank[k]);
   useRegisterVisitSaver("laser-entry", "Laser entry", formRef, () => {
-    const blank = emptyState();
-    const unadded = (Object.keys(blank) as (keyof FormState)[]).some((k) => state[k] !== blank[k]);
     if (!unadded && !pending) return Promise.resolve<SaveOutcome>({ status: "nothing" });
     return Promise.resolve<SaveOutcome>({ status: "held", message: "This laser entry is not added yet. Add it or clear it first." });
   });
@@ -148,6 +149,7 @@ export function LogLaserEntryForm({
       onSubmit={handleSubmit}
       className="flex flex-col gap-5 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
     >
+      <ChartLeaveGuard dirty={unadded} />
       <div className="flex items-center justify-between">
         <h3 className="text-base font-medium">Add entry</h3>
         <button

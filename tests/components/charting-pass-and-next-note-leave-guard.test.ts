@@ -12,6 +12,9 @@ const { act } = await import("react");
 const { registeredGuardCount } = await import("@/lib/sessions/use-unsaved-guard");
 const { NextVisitNoteForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm");
 const { SimplifiedEntryForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form");
+const { ClinicalNotesSection } = await import("@/components/clinical-notes-section");
+const { LogLaserEntryForm } = await import("@/components/log-laser-entry-form");
+const { ChartingViewContext } = await import("@/components/charting-view-context");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const BLOCK = {
@@ -77,5 +80,58 @@ describe("unsaved charting entries ask before leaving (PERF-02)", () => {
     const ev = await clickAwayLink();
     expect(ev.defaultPrevented).toBe(true);
     expect(document.body.textContent).toMatch(/Leave without saving\?/);
+  });
+
+  it("a next-visit note refused as stale keeps the guard armed", async () => {
+    const action = vi.fn(async () => ({ ok: false as const, code: "stale" as const, error: "This note changed.", latest: "Other text" }));
+    await mount(createElement(NextVisitNoteForm, { sessionId: "s1", clientId: "c1", initialNote: "", action: action as never }));
+    await type(host!.querySelector("textarea") as HTMLTextAreaElement, "Mine");
+    await act(async () => [...host!.querySelectorAll("button")].find((b) => b.textContent === "Save note")!.click());
+    expect(action).toHaveBeenCalledTimes(1);
+    expect((host!.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Mine");
+    expect(registeredGuardCount()).toBe(1);
+  });
+});
+
+const SECTIONS = [{ kind: "consultation", label: "Consultation", description: "d", placeholder: "p", notes: [], total: 0 }];
+const chartNotes = (extra: object = {}) =>
+  createElement(ClinicalNotesSection, { clientId: "c1", variant: "compact", sections: SECTIONS as never, addAction: vi.fn() as never, reviseAction: vi.fn() as never, ...extra });
+
+describe.each(["new", "current"] as const)("the chart's other entries ask before leaving in the %s view", (view) => {
+  const inView = (el: ReturnType<typeof createElement>) =>
+    createElement(ChartingViewContext.Provider, { value: { view, setView: vi.fn(), notice: null } }, el);
+
+  it("a typed consultation note asks, even after its panel is closed", async () => {
+    await mount(inView(createElement("details", { open: true }, createElement("summary", null, "Consultation"), chartNotes())));
+    await act(async () => [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add note")!.click());
+    expect(registeredGuardCount()).toBe(0);
+    await type(host!.querySelector("textarea") as HTMLTextAreaElement, "Coarse regrowth at the chin");
+    expect(registeredGuardCount()).toBe(1);
+    host!.querySelector("details")!.open = false;
+    const ev = await clickAwayLink();
+    expect(ev.defaultPrevented).toBe(true);
+    const dialog = document.querySelector('[data-testid="confirm-dialog"]')!;
+    expect(dialog.textContent).toMatch(/Leave without saving\?/);
+    expect(dialog.closest("details")).toBeNull();
+  });
+
+  it("a laser entry that was not added asks", async () => {
+    await mount(inView(createElement(LogLaserEntryForm, { sessionId: "s1", clientId: "c1", lastEntry: null, treatmentCounts: {}, action: vi.fn() as never })));
+    expect(registeredGuardCount()).toBe(0);
+    await type(host!.querySelector("textarea") as HTMLTextAreaElement, "Mild erythema");
+    expect(registeredGuardCount()).toBe(1);
+    const ev = await clickAwayLink();
+    expect(ev.defaultPrevented).toBe(true);
+    expect(document.body.textContent).toMatch(/Leave without saving\?/);
+  });
+});
+
+describe("a note whose draft autosaves", () => {
+  it("does not ask, because its draft is kept", async () => {
+    const draftActions = { scope: "p:st", save: vi.fn(async () => ({ status: "ok", revision: 1, savedAt: "t" })), discard: vi.fn(async () => ({ ok: true })) };
+    await mount(chartNotes({ drafts: [], draftActions }));
+    await act(async () => [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add note")!.click());
+    await type(host!.querySelector("textarea") as HTMLTextAreaElement, "Kept as a draft");
+    expect(registeredGuardCount()).toBe(0);
   });
 });
