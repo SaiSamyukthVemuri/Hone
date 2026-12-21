@@ -25,7 +25,7 @@ export function validateClientLastMachine(input: {
     return { deviceId: last.deviceId, modeKey: active ? last.modeKey : null, legacy: false };
   }
   // Constraint: an area that stored only a mode never named its machine, so it needs an owned xCell.
-  const xcell = xcellStandingBeside(input.xcell, selectableDevices(input.scope, input.devices, input.catalogue).length > 0);
+  const xcell = xcellStandingBeside(input.xcell, input.devices);
   const xcellKnown = xcell === "owned" || (xcell === "used" && !last.modeOnly);
   if (input.legacyProfileId && last.profileId === input.legacyProfileId && xcellKnown) {
     return { deviceId: null, modeKey: null, legacy: true };

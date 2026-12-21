@@ -5,7 +5,7 @@ import { LEGACY_MACHINE_PROFILE_ID } from "@/lib/machines/legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { createClient } from "@/lib/supabase/server";
 
-// Constraint: call only without a live xCell unit; a retired unit outweighs anything charted before it.
+// Constraint: call only when no unit is registered; a retired xCell outweighs anything charted before it.
 export async function readXcellStanding(studioId: string): Promise<XcellStanding> {
   try {
     const supabase = await createClient();
