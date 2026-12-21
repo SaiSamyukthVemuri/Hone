@@ -435,7 +435,7 @@ export function MachineFirstSetupConnected({
   const hold = holdAutoSelect || reuse !== null;
   const newAreaLast = !hasSaved && !blockId && !hold ? (ctx.clientLastMachine ?? null) : null;
   const autoRemembered = hold ? null : (ctx.remembered ?? null);
-  const freshArea = !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered;
+  const freshArea = !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered && !ctx.manualMachineOnly;
   const onlyChoice =
     freshArea && ctx.scope
       ? ((isNewView ? preselectOnlyChoice(selectableDevices(ctx.scope, ctx.devices, ctx.catalogue.length > 0 ? ctx.catalogue : undefined), ctx.legacyMachine !== null, ctx.multiplexRoute !== null && ctx.legacyMachine !== null) : null) ??

@@ -34,10 +34,11 @@ import {
   type LegacyMachineOffer,
 } from "@/lib/machines/legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
+import { readXcellStanding } from "@/lib/machines/xcell-standing";
 import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
 import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
-import { readStudioMachineSettings, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
-import { applyEnabledMachines } from "@/lib/machines/enabled-machines";
+import { readStudioMachineSwitches, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
+import { applyEnabledMachines, enabledUnits } from "@/lib/machines/enabled-machines";
 import type { Preselect } from "@/lib/machines/preselect";
 import { listUnspecifiedMachines, unspecifiedDeviceFor } from "@/lib/machines/unspecified-machine";
 import {
@@ -130,6 +131,7 @@ export type MachineSetupContext = {
   legacyMachine: LegacyMachineOffer | null;
   multiplexRoute: XcellMultiplexRoute | null;
   defaultMachine: Preselect;
+  manualMachineOnly: boolean;
 };
 
 const ANONYMOUS: MachineSetupContext = {
@@ -153,6 +155,7 @@ const ANONYMOUS: MachineSetupContext = {
   legacyMachine: null,
   multiplexRoute: null,
   defaultMachine: null,
+  manualMachineOnly: false,
 };
 
 async function offeredCatalogue(db: MachineDb, studioId: string, profileIds: readonly string[]): Promise<MachineProfile[]> {
@@ -276,11 +279,15 @@ export async function loadMachineSetupContext(input: {
 
   let multiplexRoute: XcellMultiplexRoute | null = null;
   let switches: StudioMachineSettings | null = null;
+  let switchesUnreadable = false;
   try {
     const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
-    switches = await readStudioMachineSettings(scope.studioId, studioMachineRpc);
+    const read = await readStudioMachineSwitches(scope.studioId, studioMachineRpc);
+    switches = read.kind === "on" ? read.settings : null;
+    switchesUnreadable = read.kind === "failed";
   } catch {
     switches = null;
+    switchesUnreadable = true;
   }
   const xcellSwitch: XcellModelSwitch = switches ? { available: true, enabled: switches.enabled.includes(XCELL_PUR_PROFILE_ID) } : { available: false };
   if (xcellSwitch.available && xcellSwitch.enabled && !legacyMachine) legacyMachine = legacyMachineOffer(catalogue);
@@ -303,6 +310,12 @@ export async function loadMachineSetupContext(input: {
       registeredUnitAllowed = true;
     }
   }
+
+  const xcellStanding = hasLiveXcellUnit
+    ? ("owned" as const)
+    : !input.blockId && (legacyMachine || rolloutUnavailable)
+      ? readXcellStanding(scope.studioId)
+      : ("none" as const);
 
   const purProfile = currentProfile(catalogue, XCELL_PUR_PROFILE_ID);
   let unspecifiedUnits: StudioDevice[] = [];
@@ -339,14 +352,16 @@ export async function loadMachineSetupContext(input: {
   const routeUnit =
     multiplexRoute?.unspecified && purProfile ? unspecifiedDeviceFor(scope.studioId, purProfile.version, unspecifiedUnits) : null;
 
+  const xcell = await xcellStanding;
   let clientLastMachine: MachineSetupContext["clientLastMachine"] = null;
   try {
     clientLastMachine = validateClientLastMachine({
       last: await readClientLastMachine(input.clientId),
       scope,
-      devices: inventory.devices,
+      devices: input.blockId ? inventory.devices : enabledUnits(inventory.devices, switches),
       catalogue,
       legacyProfileId: legacyMachine?.profileId ?? null,
+      xcell,
     });
   } catch {
     clientLastMachine = null;
@@ -385,6 +400,8 @@ export async function loadMachineSetupContext(input: {
     creating: !input.blockId,
     devices: offered.devices,
     legacyOffered: legacyMachine !== null,
+    xcell,
+    unreadable: switchesUnreadable || inventory.source === "unreadable",
     remembered: offered.remembered,
     suggestedMachine: offered.suggestedMachine,
     clientLastMachine: offered.clientLastMachine,
@@ -409,6 +426,7 @@ export async function loadMachineSetupContext(input: {
     unitNames,
     suggestedMachine: enabledOnly.suggestedMachine,
     restoredSelection: offered.restoredSelection,
+    manualMachineOnly: enabledOnly.manualOnly,
     legacyMachine,
     multiplexRoute,
     clientLastMachine: enabledOnly.clientLastMachine,
