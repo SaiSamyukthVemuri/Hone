@@ -49,7 +49,7 @@ describe("payment E2E synchronizes on durable state, not transient copy", () => 
       helper.indexOf("export async function expectPreparedDurable"),
       helper.indexOf("export function sessionPaymentRegion"),
     );
-    expect(fn).toMatch(/checkout with stripe/i);
+    expect(fn).toMatch(/review card charge/i);
     expect(fn).toMatch(/toHaveCount\(0\)/);
   });
   it("the session-detail oracle is scoped to the existing accessible region", () => {

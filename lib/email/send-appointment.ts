@@ -391,6 +391,7 @@ export async function sendBookingConfirmationToClient(params: {
   treatmentTimeLine: string | null;
   appBaseUrl: string;
   nameReader?: unknown;
+  returningClientMatch?: boolean;
 }): Promise<EmailSendResult> {
   if (!params.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
@@ -416,6 +417,7 @@ export async function sendBookingConfirmationToClient(params: {
     rescheduleUrl: links.rescheduleUrl,
     intakeUrl: params.intakeUrl,
     portalLoginUrl: portalLoginUrlForStudio(params.studio),
+    returningClientMatch: params.returningClientMatch === true,
     preCareInstructions: params.service?.pre_care_instructions ?? null,
     treatmentTimeLine: params.treatmentTimeLine,
     bookingReference: emailBookingReference(params.appointment.id),

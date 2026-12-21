@@ -327,9 +327,9 @@ test("charge again after a full refund: a new $60 attempt, the refunded $225 row
   let modal = await openCheckout(page);
   await expect(modal.getByTestId("charge-again-offer")).toHaveCount(0);
   await modal.getByPlaceholder(/note explaining the session payment/i).fill("E2E charge-again first payment");
-  await modal.getByRole("button", { name: /checkout with stripe/i }).click();
+  await modal.getByRole("button", { name: /review card charge/i }).click();
   await modal.getByRole("button", { name: /^run charge$/i }).click();
-  await modal.getByRole("button", { name: `Confirm Stripe charge · ${money(22500)}`, exact: true }).click();
+  await modal.getByRole("button", { name: `Confirm card charge · ${money(22500)}`, exact: true }).click();
   await expect.poll(async () => (await attempts()).map((a) => a.status), { timeout: 30_000 }).toEqual(["succeeded"]);
   const [first] = await attempts();
   const firstRow = async () => (await adminQuery(`select to_jsonb(a) - 'updated_at' as r from public.payment_charge_attempts a where id = $1`, [first.id])).rows[0].r;
