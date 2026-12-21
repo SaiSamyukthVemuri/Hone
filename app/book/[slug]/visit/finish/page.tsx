@@ -134,7 +134,7 @@ export default async function FinishPage({
         }}
         intake={intake}
         consents={consents}
-        policy={policy || null}
+        policy={scoped ? null : policy || null}
         clientName={signaturePlaceholder}
         dueLine={quote.dueLine}
         firstBooking={firstBooking ? { studioName: studio.name, smsFingerprint } : null}

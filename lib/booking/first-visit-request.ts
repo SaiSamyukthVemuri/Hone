@@ -15,6 +15,7 @@ export type FirstVisitRequest = {
   phone: string;
   signatureName: string;
   cardSelected: boolean;
+  policyAccepted: boolean;
 };
 
 const text = (fd: FormData, key: string) => (fd.get(key) ?? "").toString().trim();
@@ -35,10 +36,6 @@ export function contactErrors(contact: Record<ContactField, string>): Partial<Re
   if (!phone) errors.phone = "Enter your phone number.";
   else if (phone.length < 7 || phone.length > 40) errors.phone = "Enter a phone number with at least 7 digits.";
   return errors;
-}
-
-export function signsConsentsAtReview(setup: Pick<FirstVisitSetup, "intakePolicy">): boolean {
-  return setup.intakePolicy === "before_confirmation";
 }
 
 export function parseFirstVisitRequest(fd: FormData): { ok: true; request: FirstVisitRequest } | { ok: false; error: string } {
@@ -67,8 +64,20 @@ export function parseFirstVisitRequest(fd: FormData): { ok: true; request: First
       phone,
       signatureName,
       cardSelected: fd.get("card_selected") === "true",
+      policyAccepted: fd.get("policy_accepted") === "true",
     },
   };
+}
+
+const BEFORE_INTAKE_FORM_TYPES: ReadonlySet<string> = new Set(["card_authorization", "policy_acknowledgement"]);
+
+// Constraint: before an intake only admin forms are signed; others may state health facts.
+export function signedBeforeIntake(form: { form_type: string }): boolean {
+  return BEFORE_INTAKE_FORM_TYPES.has(form.form_type);
+}
+
+export function formsBeforeBooking<F extends { form_type: string }>(setup: { consents: F[]; intakePolicy: FirstVisitSetup["intakePolicy"] }): F[] {
+  return setup.intakePolicy === "before_confirmation" ? setup.consents.filter(signedBeforeIntake) : [...setup.consents];
 }
 
 // Constraint: every before-booking form must be agreed at the exact text shown, or nothing is created.
@@ -83,7 +92,7 @@ export function formsToSign(
       return id && hash && fd.get(`agree_${id}`) === "true" ? [[id, hash] as const] : [];
     }),
   );
-  const forms = signsConsentsAtReview(setup) ? [] : [...setup.consents];
+  const forms = formsBeforeBooking(setup);
   if (request.cardSelected && (setup.cardPolicy === "disabled" || !setup.cardAuthorization)) {
     return { ok: false, error: FIRST_VISIT_FORMS_CHANGED };
   }
