@@ -60,7 +60,7 @@ const STATEMENT_HREF = (clientId: string) => `/financials/statements/${encodeURI
 function MetricBar({ billing }: { billing: Extract<BillingView, { ok: true }> }) {
   const cells: Array<[string, string, string, string | null]> = [
     ["billing-net-collected", STATEMENT_MONEY_LABELS.net, billing.netCollected, `${STATEMENT_MONEY_LABELS.collected} ${billing.grossCollected} · ${STATEMENT_MONEY_LABELS.refunded} ${billing.refunded}`],
-    ["billing-outstanding", "Outstanding", billing.outstanding, null],
+    ["billing-outstanding", "Outstanding", billing.outstanding, billing.outstandingTax],
     ["billing-payments-recorded", "Payments recorded", String(billing.paymentsRecorded), null],
   ];
   return (
@@ -71,7 +71,7 @@ function MetricBar({ billing }: { billing: Extract<BillingView, { ok: true }> })
           <strong className="mt-1 block text-[17px] font-semibold tabular-nums tracking-[-0.8px] text-fg [overflow-wrap:anywhere] min-[391px]:text-xl md:text-2xl">
             {value}
           </strong>
-          {detail ? <span data-testid="billing-collected-breakdown" className="mt-1 block text-xs tabular-nums text-fg-muted [overflow-wrap:anywhere]">{detail}</span> : null}
+          {detail ? <span data-testid={id === "billing-outstanding" ? "billing-outstanding-tax" : "billing-collected-breakdown"} className="mt-1 block text-xs tabular-nums text-fg-muted [overflow-wrap:anywhere]">{detail}</span> : null}
         </div>
       ))}
     </div>

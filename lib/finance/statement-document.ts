@@ -1,5 +1,5 @@
 import { clientDisplayName } from "@/lib/clients/identity";
-import { AMOUNT_KINDS, COLLECTED_KINDS, type StatementKind, type StatementMoneyLine } from "@/lib/finance/statement";
+import { AMOUNT_KINDS, COLLECTED_KINDS, type RecordedTax, type StatementKind, type StatementMoneyLine } from "@/lib/finance/statement";
 
 export const TOTAL_PAID_DEFINITION =
   "Net collected is money recorded as collected and kept, including a cancellation or no-show fee only once its payment is confirmed. Gross collected also counts payments that were later refunded.";
@@ -68,7 +68,7 @@ export function classifyEligibility(a: { status: string; startsAt: string; hasFe
 export type FeeReason = "late_cancellation_fee" | "no_show_fee" | "uncompleted_booking_payment" | "cancelled_booking_payment";
 
 export type FeeSource = "settlement_quote" | "card_attempt" | "legacy_fee";
-export type FeeCandidate = { source: FeeSource; cents: number | null };
+export type FeeCandidate = { source: FeeSource; cents: number | null; tax?: RecordedTax };
 
 export type DocumentVisitInput = {
   appointmentId: string;
@@ -82,6 +82,8 @@ export type DocumentVisitInput = {
   practitionerName: string | null;
   feeCandidates: readonly FeeCandidate[];
   lines: readonly StatementMoneyLine[];
+  partPaymentRecorded?: boolean;
+  cardPending?: boolean;
   eligibility?: "treatment" | "not_completed";
 };
 
@@ -122,7 +124,7 @@ export type BuildDocumentInput = {
 };
 
 export type RecordedFee =
-  | { state: "recorded"; cents: number; source: FeeSource }
+  | { state: "recorded"; cents: number; source: FeeSource; tax?: RecordedTax }
   | { state: "not_recorded"; ambiguous: boolean };
 
 export type DocumentVisit = {
@@ -229,8 +231,9 @@ const FEE_PRIORITY: readonly FeeSource[] = ["settlement_quote", "card_attempt", 
 
 export function resolveRecordedFee(candidates: readonly FeeCandidate[]): RecordedFee {
   for (const source of FEE_PRIORITY) {
-    const amounts = [...new Set(candidates.filter((c) => c.source === source && isCents(c.cents)).map((c) => c.cents as number))];
-    if (amounts.length === 1) return { state: "recorded", cents: amounts[0], source };
+    const recorded = candidates.filter((c) => c.source === source && isCents(c.cents));
+    const amounts = [...new Set(recorded.map((c) => (c.tax ? c.tax.subtotalCents + c.tax.taxCents : (c.cents as number))))];
+    if (amounts.length === 1) return { state: "recorded", cents: amounts[0], source, ...(recorded[0].tax ? { tax: recorded[0].tax } : {}) };
     if (amounts.length > 1) return { state: "not_recorded", ambiguous: true };
   }
   return { state: "not_recorded", ambiguous: false };
@@ -256,10 +259,10 @@ export function classifyVisit(v: DocumentVisitInput): DocumentVisit {
   const has = (k: StatementKind) => lines.some((l) => l.kind === k);
 
   const uncertain: UnknownReason[] = [];
-  if (has("unresolved")) uncertain.push("payment_unresolved");
+  if (has("unresolved") || v.cardPending === true) uncertain.push("payment_unresolved");
   if (has("other_currency")) uncertain.push("other_currency");
   if (has("unreadable")) uncertain.push("unreadable_record");
-  const attestedOwes = has("still_owes_note");
+  const attestedOwes = has("still_owes_note") || v.partPaymentRecorded === true;
   const feeCents = fee.state === "recorded" ? fee.cents : null;
   const quoteRecorded = fee.state === "recorded" && fee.source === "settlement_quote";
 
@@ -287,7 +290,7 @@ export function classifyVisit(v: DocumentVisitInput): DocumentVisit {
     } else {
       state = paid > 0 ? "paid" : "adjusted";
     }
-  } else if (attestedOwes || (has("bill_note") && feeCents !== 0)) {
+  } else if ((attestedOwes || has("bill_note")) && feeCents !== 0) {
     state = "confirmed_unpaid";
     owed = quoteRecorded && feeCents !== null && feeCents > 0 ? feeCents : null;
   } else if (feeCents === 0) {
@@ -489,6 +492,24 @@ export function buildStatementDocument(input: BuildDocumentInput): BuildDocument
   };
 }
 
+export type BalanceBreakdown = { tax: RecordedTax; settledCents: number };
+
+export function balanceBreakdown(visits: readonly DocumentVisit[]): BalanceBreakdown | null {
+  const byLabel = new Map<string, number>();
+  let subtotalCents = 0;
+  let taxCents = 0;
+  let settledCents = 0;
+  for (const v of visits) {
+    if (v.owedCents === null || v.owedCents <= 0 || v.fee.state !== "recorded") continue;
+    subtotalCents += v.fee.tax ? v.fee.tax.subtotalCents : v.fee.cents;
+    taxCents += v.fee.tax?.taxCents ?? 0;
+    settledCents += v.fee.cents - v.owedCents;
+    for (const l of v.fee.tax?.lines ?? []) byLabel.set(l.label, (byLabel.get(l.label) ?? 0) + l.taxCents);
+  }
+  if (taxCents === 0) return null;
+  return { tax: { subtotalCents, taxCents, lines: [...byLabel].map(([label, cents]) => ({ label, taxCents: cents })) }, settledCents };
+}
+
 export function visitCountPhrase(n: number): string {
   return `${n} visit${n === 1 ? "" : "s"}`;
 }
@@ -600,6 +621,7 @@ export function toIssueSnapshot(doc: StatementDocument) {
 
 export const CSV_COLUMNS = ["row_type", "date", "time", "service", "practitioner", "fee_state", "fee_cents", "state", "reasons", "paid_cents", "refunded_cents", "waived_cents", "owed_cents"] as const;
 export const CSV_COLUMNS_V2 = CSV_COLUMNS.map((c) => (c === "paid_cents" ? "gross_collected_cents" : c));
+export const CSV_TAX_COLUMNS_V2 = ["service_subtotal", "tax", "tax_detail"] as const;
 
 export function toCsvRows(doc: StatementDocument, collected: "paid" | "gross" = "paid"): Cell[][] {
   const amount = (x: { paidCents: number; refundedCents: number; lines: readonly StatementMoneyLine[] }) => (collected === "gross" ? grossCollectedCents(x) : x.paidCents);

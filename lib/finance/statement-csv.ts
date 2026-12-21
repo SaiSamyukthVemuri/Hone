@@ -1,8 +1,8 @@
 import { csvCell } from "@/lib/csv";
-import { CSV_COLUMNS, CSV_COLUMNS_V2, collectedFigures, FEE_NOT_RECORDED_COPY, feeBasisLabel, FEE_REASON_COPY, NOT_COMPLETED_COPY, UNKNOWN_REASON_COPY, toCsvRows, type StatementDocument } from "@/lib/finance/statement-document";
+import { CSV_COLUMNS, CSV_COLUMNS_V2, CSV_TAX_COLUMNS_V2, collectedFigures, FEE_NOT_RECORDED_COPY, feeBasisLabel, FEE_REASON_COPY, NOT_COMPLETED_COPY, UNKNOWN_REASON_COPY, toCsvRows, type RecordedFee, type StatementDocument } from "@/lib/finance/statement-document";
 import { monthRange } from "@/lib/finance/statement-period";
 import { offDocumentMoneyNotice } from "@/lib/finance/statement-directory";
-import { FEE_ITEM_STATE_LABEL, VISIT_STATE_LABEL, balanceText } from "@/lib/finance/statement-screen";
+import { FEE_ITEM_STATE_LABEL, VISIT_STATE_LABEL, balanceTaxText, balanceText } from "@/lib/finance/statement-screen";
 
 export const STATEMENT_NOT_AN_INVOICE = "Statement (not an invoice)";
 
@@ -57,7 +57,13 @@ export function statementCsvFileName(scope: StatementDocument["scope"], format: 
 
 const fileColumns = (cols: readonly string[]) => [...cols.map((c) => (MONEY_COLUMNS.has(c) ? c.replace(/_cents$/, "") : c)), "currency"];
 export const STATEMENT_CSV_COLUMNS: readonly string[] = fileColumns(CSV_COLUMNS);
-export const STATEMENT_CSV_COLUMNS_V2: readonly string[] = fileColumns(CSV_COLUMNS_V2);
+export const STATEMENT_CSV_COLUMNS_V2: readonly string[] = [...fileColumns(CSV_COLUMNS_V2), ...CSV_TAX_COLUMNS_V2];
+
+function taxCells(fee: RecordedFee | undefined): string[] {
+  const tax = fee?.state === "recorded" ? fee.tax : undefined;
+  if (!tax) return CSV_TAX_COLUMNS_V2.map(() => "");
+  return [decimalAmount(tax.subtotalCents), decimalAmount(tax.taxCents), tax.lines.map((l) => `${l.label} ${decimalAmount(l.taxCents)}`).join(" + ")];
+}
 
 function collectedRows(doc: StatementDocument, format: StatementCsvFormat): string[][] {
   if (format === "legacy") return [["Paid", decimalAmount(doc.totals.paidCents)], ["Refunded", decimalAmount(doc.totals.refundedCents)]];
@@ -69,6 +75,7 @@ export function statementCsvLines(doc: StatementDocument, offDocumentWithMoney =
   const currency = doc.currency.toUpperCase();
   const balance = balanceText(doc.balanceDue, decimalAmount);
   const balanceLine = balance.hint ? `${balance.text} ${balance.hint}` : balance.text;
+  const balanceTax = balanceTaxText(doc, decimalAmount);
   const notice = offDocumentMoneyNotice(offDocumentWithMoney);
   const header: string[][] = [
     [STATEMENT_NOT_AN_INVOICE],
@@ -82,6 +89,7 @@ export function statementCsvLines(doc: StatementDocument, offDocumentWithMoney =
     ...collectedRows(doc, format),
     ["Waived", decimalAmount(doc.totals.waivedCents)],
     ["Balance", balanceLine],
+    ...(format === "v2" && balanceTax ? [["Balance breakdown", balanceTax]] : []),
     ...(notice ? [["Note", notice]] : []),
     [],
     [...(format === "v2" ? STATEMENT_CSV_COLUMNS_V2 : STATEMENT_CSV_COLUMNS)],
@@ -110,12 +118,12 @@ export function statementCsvLines(doc: StatementDocument, offDocumentWithMoney =
       cells[col("row_type")] = NOT_COMPLETED_COPY;
       cells[col("state")] = NOT_COMPLETED_COPY;
     }
-    return [...cells, currency];
+    return [...cells, currency, ...(format === "v2" ? taxCells((doc.visits[r] ?? doc.feeItems[r - nVisits])?.fee) : [])];
   });
   return [...header, ...body];
 }
 
-const moneyAt = (cols: readonly string[]): ReadonlySet<number> => new Set(cols.map((c, i) => (["fee", "paid", "gross_collected", "refunded", "waived", "owed"].includes(c) ? i : -1)).filter((i) => i >= 0));
+const moneyAt = (cols: readonly string[]): ReadonlySet<number> => new Set(cols.map((c, i) => (["fee", "paid", "gross_collected", "refunded", "waived", "owed", "service_subtotal", "tax"].includes(c) ? i : -1)).filter((i) => i >= 0));
 const MONEY_AT: Record<StatementCsvFormat, ReadonlySet<number>> = { legacy: moneyAt(STATEMENT_CSV_COLUMNS), v2: moneyAt(STATEMENT_CSV_COLUMNS_V2) };
 const PURE_DECIMAL = /^-?\d+\.\d{2}$/;
 

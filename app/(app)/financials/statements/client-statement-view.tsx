@@ -21,6 +21,7 @@ import {
   FINDER_TOO_MANY,
   STATEMENT_READ_UNAVAILABLE,
   visitStateLabel,
+  balanceTaxText,
   balanceText,
   clientStatementHref,
   clientsListHref,
@@ -29,6 +30,8 @@ import {
   statementExportHref,
   statementPrintHref,
   visitFeeWithBasis,
+  visitOwedText,
+  visitTaxText,
   type ClientView,
 } from "@/lib/finance/statement-screen";
 
@@ -98,10 +101,13 @@ function VisitRow({ v, view, format }: { v: DocumentVisit; view: ClientView; for
       <dl className="space-y-1 border-t border-line bg-surface-sunken px-[22px] py-3 text-sm text-fg">
         <div className="flex gap-2"><dt className="w-24 shrink-0 text-fg-muted">Duration</dt><dd>{v.scheduledMinutes ? `${v.scheduledMinutes} min` : "Duration not recorded"}</dd></div>
         <div className="flex gap-2"><dt className="w-24 shrink-0 text-fg-muted">Practitioner</dt><dd>{v.practitionerName ?? "Practitioner not recorded"}</dd></div>
-        <div className="flex gap-2"><dt className="w-24 shrink-0 text-fg-muted">Fee</dt><dd>{visitFeeWithBasis(v, format)}</dd></div>
+        <div className="flex gap-2"><dt className="w-24 shrink-0 text-fg-muted">Fee</dt><dd>{visitFeeWithBasis(v, format)}{visitTaxText(v, format) ? <span data-testid="statement-visit-tax" className="block text-fg-muted">{visitTaxText(v, format)}</span> : null}</dd></div>
         <div className="flex gap-2">
           <dt className="w-24 shrink-0 text-fg-muted">Payment</dt>
-          <dd>{lines.length === 0 ? "No payment recorded" : lines.map((t, i) => <div key={i}>{t}</div>)}</dd>
+          <dd>
+            {lines.length === 0 ? "No payment recorded" : lines.map((t, i) => <div key={i}>{t}</div>)}
+            {visitOwedText(v, format) ? <div data-testid="statement-visit-owed" className="font-medium">{visitOwedText(v, format)}</div> : null}
+          </dd>
         </div>
       </dl>
     </details>
@@ -212,6 +218,7 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
             </ul>
           ) : null}
           <p>{balance.text}{balance.hint ? ` ${balance.hint}` : ""}</p>
+          {balanceTaxText(doc, format) ? <p data-testid="statement-balance-tax" className="text-fg-muted">{balanceTaxText(doc, format)}</p> : null}
           <p className="text-xs text-fg-muted">{TOTAL_PAID_DEFINITION}</p>
         </div>
       </details>

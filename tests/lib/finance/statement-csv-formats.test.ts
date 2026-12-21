@@ -56,8 +56,8 @@ describe("format v2 carries Gross collected, Refunded and Net collected", () => 
     expect(rows.some((r) => r[0] === "Paid")).toBe(false);
     expect(rows.slice(8, 11).map((r) => r[0])).toEqual(["Gross collected", "Refunded", "Net collected"]);
   });
-  it("the columns name gross_collected where legacy says paid; everything else is the legacy column order", () => {
-    expect([...STATEMENT_CSV_COLUMNS_V2]).toEqual([...STATEMENT_CSV_COLUMNS].map((c) => (c === "paid" ? "gross_collected" : c)));
+  it("the columns name gross_collected where legacy says paid; the legacy column order follows, then the recorded tax columns", () => {
+    expect([...STATEMENT_CSV_COLUMNS_V2]).toEqual([...STATEMENT_CSV_COLUMNS].map((c) => (c === "paid" ? "gross_collected" : c)).concat(["service_subtotal", "tax", "tax_detail"]));
     expect(rows[head]).toEqual([...STATEMENT_CSV_COLUMNS_V2]);
   });
   it("each row's gross_collected counts a refunded payment, and the rows sum to the header", () => {
@@ -70,7 +70,7 @@ describe("format v2 carries Gross collected, Refunded and Net collected", () => 
   it("money in gross_collected stays an unquoted number in the file", () => {
     const text = statementCsv(d, 2, "v2");
     expect(text.startsWith(CSV_BOM)).toBe(true);
-    expect(text).toContain("\nVisit,2026-11-04,10:00,Service A,Practitioner One,Agreed fee,100.00,Payment not confirmed,A refund was recorded; what is still owed is not confirmed,100.00,100.00,0.00,,CAD\n");
+    expect(text).toContain("\nVisit,2026-11-04,10:00,Service A,Practitioner One,Agreed fee,100.00,Payment not confirmed,A refund was recorded; what is still owed is not confirmed,100.00,100.00,0.00,,CAD,,,\n");
   });
   it("the v2 file name says v2, so it never overwrites a legacy download", () => {
     expect(statementCsvFileName({ kind: "month", month: "2026-11" }, "v2")).toBe("statement-2026-11-v2.csv");

@@ -1,3 +1,4 @@
+export type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { collectedMoneyLines, type CollectedMoneyRow } from "@/lib/finance/collected-money-lines";
 
 export type StatementAppointment = {
@@ -132,6 +133,10 @@ export function classifyCardRow(row: CollectedMoneyRow, studioCurrency: string):
   if (line.unresolved.count > 0) return { kind: "unresolved", cents: line.unresolved.cents };
   if (line.refundedCents > 0) return { kind: isSession ? "refunded_card_session" : "refunded_card_fee", cents: line.refundedCents };
   return { kind: isSession ? "collected_card_session" : "collected_card_fee", cents: line.collectedCents };
+}
+
+export function cardPaymentPending(row: CollectedMoneyRow): boolean {
+  return row.chargeReason === "session_payment" && row.status === "pending_stripe" && row.stripeLivemode === true;
 }
 
 const METHOD_KIND: Record<string, StatementKind> = {

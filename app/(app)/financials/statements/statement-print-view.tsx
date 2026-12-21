@@ -17,7 +17,7 @@ import { STATEMENT_METHOD_LABELS, STATEMENT_NO_TOTAL } from "@/lib/finance/state
 import { SHORT_METHOD_LABEL, visitCollectedCents } from "@/lib/finance/statement-methods";
 import { formatClock12h, splitCurrency } from "@/lib/finance/statement-money";
 import { latestFirst } from "@/lib/finance/statement-paging";
-import { FEE_ITEM_STATE_LABEL, balanceText, moneyLineTexts, visitFeeWithBasis, visitStateLabel } from "@/lib/finance/statement-screen";
+import { FEE_ITEM_STATE_LABEL, balanceTaxText, balanceText, moneyLineTexts, visitFeeText, visitFeeWithBasis, visitOwedText, visitStateLabel, visitTaxText } from "@/lib/finance/statement-screen";
 
 import { REFUND_PENDING_LABEL, STATEMENT_MONEY_LABELS, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
 import { PrintButton } from "./print-button";
@@ -95,6 +95,7 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
         {moneyRows(money, { statement: true }).notFinalNote ? <p className="text-sm">{moneyRows(money, { statement: true }).notFinalNote}</p> : null}
         {awaitingSummary(doc) ? <p className="text-sm">{awaitingSummary(doc)}</p> : null}
         <p className="text-sm">{balance.text}{balance.hint ? ` ${balance.hint}` : ""}</p>
+        {balanceTaxText(doc, format) ? <p className="text-sm text-fg-muted">{balanceTaxText(doc, format)}</p> : null}
         {awaiting.length > 0 ? <ul className="space-y-1 text-sm">{awaiting.map((v) => <li key={v.appointmentId}>{awaitingVisitLine(v, format)}</li>)}</ul> : null}
         <p className="text-xs text-fg-muted">{TOTAL_PAID_DEFINITION}</p>
         {off ? <p className="text-sm">{off}</p> : null}
@@ -129,6 +130,8 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
                     <td className="py-1 pr-3">
                       {v.state !== "paid" ? <span className="block font-medium">{visitStateLabel(v.state, collected)}</span> : null}
                       {lines.length === 0 ? <span className="block">No payment recorded</span> : lines.map((t, i) => <span key={i} className="block">{t}</span>)}
+                      {visitTaxText(v, format) ? <span className="block text-fg-muted">{`Fee ${visitFeeText(v, format)}: ${visitTaxText(v, format)}`}</span> : null}
+                      {visitOwedText(v, format) ? <span className="block font-medium">{visitOwedText(v, format)}</span> : null}
                     </td>
                     <td className="py-1 text-right tabular-nums">{collected === null ? "N/A" : splitCurrency(format(collected)).amount}</td>
                   </tr>
