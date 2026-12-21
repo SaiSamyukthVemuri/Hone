@@ -3,10 +3,12 @@ import {
   CLINICAL_NOTES_CSV_HEADERS,
 } from "@/lib/export/clinical-notes";
 
+
 export const CUSTOMER_RESOURCE_SCHEMA = "public" as const;
 export const STORAGE_RESOURCE_PREFIX = "storage:" as const;
 
 export const NON_CUSTOMER_SCHEMAS: Readonly<Record<string, string>> = {
+  books_internal: "Books integrity functions only. Studio records belong in the public schema and private receipt bucket.",
   auth: "Supabase Auth. Platform-owned identity tables; a studio owns no row here.",
   storage:
     "Supabase Storage internals. The BUCKETS are enumerated as resources; the object bookkeeping tables are platform-owned.",
@@ -24,6 +26,7 @@ export const NON_CUSTOMER_SCHEMAS: Readonly<Record<string, string>> = {
   pgsodium: "pgsodium key management. Secret material.",
   information_schema: "SQL standard catalog.",
 };
+
 
 export type SourceCountCheck =
   | { readonly kind: "studio_scoped" }
@@ -97,6 +100,7 @@ export type ResourceDisposition =
   | ExcludedDisposition
   | PendingDisposition;
 
+
 export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDisposition>> = {
   clients: {
     kind: "exported",
@@ -156,6 +160,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "preferred_name", reason: "pending_review", note: "0258: the name the client goes by. Studio-owned client data that belongs in this file; adding a CSV column changes the export contract (0242 file map), so it is decided with the legal identity work, not as a side effect of the migration." },
       { column: "name_revision", reason: "internal_state", note: "0281: a counter that rises when the client's name changes, used only to detect a stale save; it is not a customer fact." },
       { column: "preferred_name_revision", reason: "internal_state", note: "0281: the same stale-save counter for the preferred name; not a customer fact." },
+      { column: "awaiting_first_booking", reason: "internal_state", note: "0470: controls the first-booking workflow for a client who verified an email link; the confirmed visit clears it." },
+      { column: "first_visit_isolated_at", reason: "internal_state", note: "0471: marks a client created by the inline first-visit booking so its booking session can only reach that client; a workflow marker, not a customer fact." },
+      { column: "first_visit_match_client_id", reason: "internal_state", note: "0495: points an isolated first-visit client at the existing client whose email it typed, so a verified sign-in can link them; a workflow pointer, not a customer fact." },
+      { column: "first_visit_linked_client_id", reason: "internal_state", note: "0495: the existing client an isolated first visit was linked to after a verified sign-in; link provenance for staff, not a customer fact." },
+      { column: "first_visit_linked_at", reason: "internal_state", note: "0495: when that verified-sign-in link happened; link provenance, not a customer fact." },
+      { column: "pending_email", reason: "pending_review", note: "0471: the address a first-visit client typed when it already belonged to another client of the studio. The studio does not get it in clients.csv; adding a CSV column changes the export contract (0242 file map), so it is decided with the duplicate-client review." },
     ],
     sourceCountCheck: { kind: "studio_scoped" },
     rowScope: "Every client row this studio holds is exported, archived clients included — the read does not filter on archived_at — and archived_at IS emitted, so archived state stays distinguishable from active.",
@@ -508,6 +518,11 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "sms_reminder_2h_sent_at", reason: "delivery_mechanics" },
       { column: "sms_reminder_2h_send_attempts", reason: "delivery_mechanics" },
       { column: "sms_reminder_2h_claimed_at", reason: "delivery_mechanics" },
+      { column: "reminder_generation", reason: "delivery_mechanics", note: "0507 SMS-03: counts start-time changes for the reminder claim." },
+      { column: "sms_reminder_24h_fallback_due_at", reason: "delivery_mechanics", note: "Text-then-email fallback scheduling stamp (migration 0512)." },
+      { column: "sms_reminder_24h_fallback_starts_at", reason: "delivery_mechanics", note: "Text-then-email fallback scheduling stamp (migration 0512)." },
+      { column: "sms_reminder_2h_fallback_due_at", reason: "delivery_mechanics", note: "Text-then-email fallback scheduling stamp (migration 0512)." },
+      { column: "sms_reminder_2h_fallback_starts_at", reason: "delivery_mechanics", note: "Text-then-email fallback scheduling stamp (migration 0512)." },
       { column: "confirmation_claimed_at", reason: "delivery_mechanics" },
       { column: "reminder_24h_claimed_at", reason: "delivery_mechanics" },
       { column: "reminder_2h_claimed_at", reason: "delivery_mechanics" },
@@ -531,6 +546,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "outside_availability_authorized_at", reason: "pending_review", note: "Override authorization (migration 0174)." },
       { column: "created_by_receptionist_id", reason: "pending_review", note: "Front-desk booking attribution (migration 0220)." },
       { column: "cancelled_by_receptionist_id", reason: "pending_review", note: "Front-desk cancellation attribution (migration 0220)." },
+      { column: "postcare_override_text", reason: "pending_review", note: "Aftercare wording written for this one visit (migration 0511); the export does not yet carry it, so the studio does not get a visit's custom aftercare text." },
+      { column: "postcare_skipped_at", reason: "pending_review", note: "When the practitioner chose to send no aftercare for this visit (migration 0511); the export does not yet carry it, so the studio does not get which visits skipped aftercare." },
     ],
     sourceCountCheck: { kind: "studio_scoped" },
     derivedHeaders: {
@@ -862,6 +879,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "The client's CURRENT budget context as recorded by the practitioner: a broad budget level (no_stated_limit / somewhat_limited / severely_limited, or empty when none was recorded) and free-text budget notes, with who last updated it and when. One row per client, and only for clients where something was recorded. This is practitioner-authored planning context, not a financial assessment of the client: it holds no income, no affordability score and no payment data, and it never affected pricing or charges. Historical plan-scoped budget notes written before this record existed remain in treatment_plans.csv and were deliberately not copied here.",
   },
 
+
   dashboard_attention_events: {
     kind: "excluded",
     category: "derived",
@@ -882,6 +900,20 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Transient autosaved text on its way to a note or budget record. Author-private, expires after the retention period and is swept; the saved record is exported from its own table. A draft is never the record and is not exported, searched or shared.",
   },
 
+  sms_destination_blocks: {
+    kind: "excluded",
+    category: "derived",
+    reason:
+      "Derived from SMS delivery-ledger failures (0449): a sender and a one-way digest of a destination that a US carrier refused (Twilio 30034), so Hone stops paying for texts that cannot arrive. Holds counts, timestamps and no phone number, nothing a studio authored; the attempt history is decided with sms_outbound_messages.",
+  },
+
+  sms_send_destinations: {
+    kind: "excluded",
+    category: "derived",
+    reason:
+      "Derived from the SMS delivery ledger (0449): the sender and a one-way digest of the destination each ledger row was sent with, kept so a US carrier block applies to the number actually texted. No phone number and nothing a studio authored; it cascades with its ledger row, whose attempt history is decided with sms_outbound_messages.",
+  },
+
   calendar_connection_secrets: {
     kind: "excluded",
     category: "security",
@@ -899,6 +931,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     category: "security",
     reason:
       "Client-portal login credentials (token hashes and their expiry). Exporting them would export a way to sign in as a client.",
+  },
+  client_portal_signup_links: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "Single-use client sign-up links (0470): token hashes plus the name, email and phone typed before the email was verified. It is a credential for creating a client record, not client data; a verified link becomes a clients row. Expired links carry no lasting meaning; no job removes them yet.",
   },
   client_portal_sessions: {
     kind: "excluded",
@@ -948,6 +986,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     category: "platform",
     reason:
       "Hone operator pilot list (which studios a platform feature is piloted for). Hone's own release configuration, keyed by studio id only; it holds no studio-authored content.",
+  },
+  studio_front_desk_seats: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone operator grants of Front Desk receptionist seats (capacity, a short operator reason, expiry, revocation). Hone's own release and entitlement configuration, keyed by studio id; it holds no studio-authored content and no client data.",
   },
   admin_action_events: {
     kind: "excluded",
@@ -1063,6 +1107,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Pinned private notes, same deliberate withholding and same open departure question as client_personal_notes.",
   },
 
+
   session_blocks: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1090,6 +1135,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     ],
     excludedColumns: [
       { column: "studio_id", reason: "tenant_key" },
+      { column: "postcare_aftercare_text", reason: "pending_review", note: "Aftercare wording written for this service (migration 0511); the export does not yet carry it, so the studio does not get its per-service aftercare text." },
+      { column: "postcare_auto_send", reason: "pending_review", note: "Whether aftercare sends automatically for this service (migration 0511); the export does not yet carry it, so the studio does not get that per-service choice." },
     ],
     sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database - the same posture as the other unverified files. Declaring the gap is what stops the manifest reading as though every file were checked." },
     rowScope: "Every service this studio has defined, active or not.",
@@ -1201,6 +1248,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Treatment photo METADATA (client, session, block, note, capture time). Deferred with the photo files it describes, so metadata and files ship together rather than as a catalogue of things the studio did not receive.",
   },
+  treatment_photo_gallery_details: {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 1,
+    reason: "Internal gallery annotations of archived treatment photos. They travel with the original photo files and photo metadata.",
+  },
   photos: {
     kind: "pending",
     ticket: "TRUTH-01C",
@@ -1252,7 +1305,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "Migration 0244 routine clinical reading correction diffs and actor snapshots. PENDING field review, NOT EXPORTED: old/new values are clinical data; this registry entry grants no new export authority or retention policy. Retired signed-record ledgers and native setup captures remain separate.",
+      "Migrations 0244 and 0542 clinical correction diffs and actor snapshots: readings plus free clinical text and area sets (electrolysis areas, area, comments, observation_chips; treatment area side, primary_area, custom_area_detail, block_notes, reaction_notes, caution_note, numbing_notes, block_areas; laser zone, observation_notes). PENDING field review, NOT EXPORTED: old/new values are clinical data; this registry entry grants no new export authority or retention policy. Retired signed-record ledgers and native setup captures remain separate.",
   },
   session_chart_events: {
     kind: "pending",
@@ -1275,6 +1328,83 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     reason:
       "Provenance for imported_treatment_memories: what was imported, when, and from what.",
+  },
+  practice_expenses: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Recorded purchases and refunds, including free text and original currency. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_recurring_expenses: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Recurring expense templates, vendor details and receipt associations. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_expense_receipts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Private receipt metadata and storage references. Never disclose storage paths. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_expense_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Immutable expense history including previous values and actor identity. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_expense_categories: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Studio category names, ordering and accounting classifications. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_import_batches: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Import provenance and undo history for owner financial records. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_external_income: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Owner-entered income outside Statements, including counterparty details. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_budgets: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Monthly budget amounts per studio category. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_finance_settings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Owner financial targets and budget currency. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_finance_audit: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Private financial history, including original and corrected values. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  "storage:practice-receipts": {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Private receipt uploads. General CSV exports must never include original files or object keys. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
   },
   visit_bills: {
     kind: "pending",
@@ -1339,6 +1469,20 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     fieldReviewRequired: true,
     reason:
       "Each service's tax choice (migrations 0432 and 0442): exempt, or one of the studio's named taxes, always added on top of the price, with who decided and when. A service with no row has no tax configured. Customer-owned configuration with no free text. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
+  },
+  payment_receipts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Introduced by migration 0501 (unified receipts). One receipt per receipted payment (card charge, studio-recorded split payment or settlement, waivers included): the studio's permanent receipt number, the issue time, the frozen snapshot of the sale as issued (amounts, currency, method, tax lines and registration, dates, service, client name and the studio's business details) and the email send state. A number and its snapshot never change. Customer-owned financial record. NOT included in this CSV export yet: field review first, with visit_bills, visit_external_payments and appointment_settlements, because the snapshot is a nested document that repeats client and studio details.",
+  },
+  payment_receipt_counters: {
+    kind: "excluded",
+    category: "derived",
+    reason:
+      "Introduced by migration 0501. The studio's last issued receipt number, kept as a lock row so numbers are issued one at a time with no gaps. It always equals the highest receipt_number of that studio in payment_receipts, so it holds no fact of its own.",
   },
   sale_tax_lines: {
     kind: "pending",
@@ -1439,6 +1583,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     reason:
       "Client acknowledgement of the studio's booking policy. Consent-adjacent evidence.",
+  },
+  booking_policy_acceptances: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    reason:
+      "Introduced by migration 0508. Append-only record of the booking policy a client accepted when they booked: the exact wording, the fee terms in effect, the typed name, and the hashed IP and user agent. Consent-adjacent evidence; the hashes are anti-repudiation material and need the same field review as client_consent_signatures before any export carries them.",
   },
   booking_tracking_consents: {
     kind: "pending",
@@ -1670,6 +1821,79 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The outbound SMS delivery ledger, live since migration 0206 (SMS-00): one row per appointment or waitlist-invitation text attempt, with its purpose, status, skip reason and timestamps. It holds no message body and no phone number. Studio-scoped operational history, so PENDING rather than EXCLUDED, and field-review-required for the same reason as studio_sms_senders: provider_message_sid is Hone's provider identifier for one message and carries no customer meaning, while the status history is what a studio would recognise (whether a reminder reached a client). No export surface ships in SMS-00.",
   },
+  sms_consent_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "The SMS consent ledger, live since migration 0409 (texting self-serve PR1): one append-only row per client agreement, keyed by studio, the client's phone number and purpose, with the exact wording the client saw, its version, the source and the time. Studio-scoped evidence about the studio's own clients, so PENDING rather than EXCLUDED; field-review-required because it holds a phone number and consent wording whose export shape has not been reviewed. Deleted with its client. No export surface ships in PR1.",
+  },
+  waitlist_sms_reconsent_attempts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Code requests on a waitlist client's own texts-choice link (0428): the studio, the waitlist entry, a hash of the link's one-time value, a keyed hash of the number and the STOP ledger position when the code was asked for. No number, code or message. Studio-scoped evidence about the studio's own waitlist, so PENDING rather than EXCLUDED; field-review-required because its hashes mean nothing to a studio. Deleted with its waitlist entry. No export surface ships with 0428.",
+  },
+  waitlist_sms_reconsent_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "A waitlist client's own choice for that studio's waitlist (0428): texts, confirmed by a code texted to the number on the entry, or email only, from the signed link; the exact wording and version, the method, and when. Lifts no STOP. Holds a keyed hash of the number, never the number. Studio-scoped consent evidence, so PENDING rather than EXCLUDED; field-review-required for its consent wording and hashes. Deleted with its waitlist entry. No export surface ships with 0428.",
+  },
+  sms_inbound_receipts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned receipt log (0410): the provider MessageSid of every inbound STOP / START, kept only so a provider retry is recognised as a duplicate. It holds no studio_id, no phone number and no sender number, so a receipt alone says nothing about a studio.",
+  },
+  sms_keyword_events: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned STOP / START ledger, live since migration 0410: one append-only row per inbound keyword, keyed by the sender number and the client's phone (from 0423 kept as a keyed hash, with the plaintext only on rows not yet backfilled), with the provider message id and the time. It has no studio_id column, but from 0423 the sender number is a studio's own number (one active sender per studio, 0191), so a row can identify the studio a person asked to stop hearing from, and the client phone is personal data. It is still not studio-owned data: it is Hone's record of who asked not to be texted from which number, kept across client erasure and studio closure by design (deleting it would text someone who said STOP).",
+  },
+  sms_platform_numbers: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only list (0427) of Hone's own sending identities: its shared number and Messaging Service, who listed them and when. No studio_id and no client data. It keeps Hone's own number from ever becoming a studio sender; a STOP sent to it blocks that number only.",
+  },
+  sms_legacy_stop_attribution: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only, single-row record (0427) of the shared number an operator named for the STOPs received before per-studio senders existed: that number, how many ledger rows took it, who named it and when. No studio_id and no client data.",
+  },
+  sms_shared_stop_carries: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only marker (0427): one row per studio sender and its own number once the shared-number STOPs were carried to it at the move, with the time. No studio_id and no client data. It makes the carry run once and keeps a studio that has moved off the shared number from falling back to it.",
+  },
+  sms_keyword_backfill_runs: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned, append-only record (0423) of each run of the one-time keyed-hash backfill of sms_keyword_events: who ran it, when, the key id and a count. No studio_id, no phone number, no hash. It records the backfill; it is not an input to the send verdict.",
+  },
+  sms_stop_holds: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Platform-owned STOP holds from migration 0410. Each hold records the provider message id, a fallback stamp time, and the client or waitlist entry that stays blocked until the ledger records that STOP. No studio_id and no phone number. It is Hone's safety record, not studio data, and it is deleted with its client or entry.",
+  },
+  appointment_reminder_deliveries: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "The appointment reminder delivery history, added by migration 0507 (SMS-03): one row per 24h or 2h reminder delivered, or possibly delivered, per channel and per start time the appointment had, kept so a rescheduled appointment is reminded about its new time without reminding a time twice. It holds ids, the channel, the interval, the start time and timestamps; no address, phone number, body or provider identifier. Studio-scoped operational history, so PENDING rather than EXCLUDED, decided with sms_outbound_messages and email_outbound_messages. No export surface ships in SMS-03.",
+  },
   email_outbound_messages: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1677,6 +1901,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     fieldReviewRequired: true,
     reason:
       "The outbound email delivery ledger, live since migration 0212 (DELIVERY-EVENTS-01), the email counterpart of sms_outbound_messages. One row per appointment email attempt, with its purpose, status, skip reason, normalised provider reason codes and timestamps. It holds no recipient address, subject or body. It is studio-scoped operational history, so PENDING rather than EXCLUDED. It is field-review-required for the same reason as sms_outbound_messages: provider_email_id is Hone's provider identifier for one message and means nothing to a customer, while the status history is something a studio would recognise (whether a reminder reached a client's mail server). No export surface ships in DELIVERY-EVENTS-01.",
+  },
+  client_email_sends: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Introduced by migration 0514. One send claim per client email that is not keyed by an appointment (the declined fee-charge email first): the template key, a dedupe key built from internal ids, an optional suppression key (a client id or the Stripe payment method id), the claim state, attempt count and timestamps. No recipient, subject, body, name or amount. These emails do not write email_outbound_messages, so this is the only record that one was sent: studio-scoped operational history, PENDING rather than EXCLUDED. Field review first, for the same provider-identifier reason as email_outbound_messages (the suppression key can carry a Stripe payment method id).",
   },
   email_provider_events: {
     kind: "excluded",
@@ -1802,12 +2034,46 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The expiring, hashed capability that lets a prospect update their own availability without an account, live since migration 0193 (WAIT-ADMIT-01). Same verdict and the same reasoning as new_client_waitlist_invitations, which this table deliberately mirrors: the lifecycle is studio-owned truth about who was asked and when, so PENDING rather than EXCLUDED, but token_hash is security material and MUST NEVER be emitted, raw or otherwise, and the row also carries operational attribution and lifecycle stamps (issued_by_practitioner_id, redeemed_at, revoked_at) whose export shape has not been reviewed. Excluding the whole resource on account of one column would hide legitimate history from the backlog; the field review decides the payload column by column. The schema already withholds token_hash from the studio's own browser session by a positive column-level SELECT grant, and an export must not hand out through one door what the schema closes at another. No export surface ships in WAIT-ADMIT-01.",
   },
+  studio_email_template_versions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    reason:
+      "The wording an owner writes for each client email, live since migration 0506 (email templates): one row per draft, published or superseded version, so it holds the published wording and its history. Practice content the studio authored, the same tier 1 class as studio_waitlist_admission_policy. It holds no client data: the client facts in a sent email are filled in at send time and never stored here. No export surface ships with email templates.",
+  },
+  studio_email_branding: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    reason:
+      "A studio's email branding, live since migration 0506 (email templates): the design, colours, font, button shape and logo path the owner chose, plus an unpublished draft of them. Practice configuration the studio authored; no client data. The logo itself is in storage:studio-email-assets. No export surface ships with email templates.",
+  },
+  studio_email_branding_versions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    reason:
+      "Each published version of a studio's email branding, live since migration 0506 (email templates), so an owner can see and restore earlier branding. Practice configuration history the studio authored; no client data. No export surface ships with email templates.",
+  },
+  studio_email_template_counters: {
+    kind: "excluded",
+    category: "derived",
+    reason:
+      "The last version number handed out per studio and email, live since migration 0506, so a discarded draft's version is never reused. Internal allocation state: it holds no wording, branding or client data, and every version it counts is in studio_email_template_versions.",
+  },
   studio_waitlist_admission_policy: {
     kind: "pending",
     ticket: "TRUTH-01B",
     tier: 1,
     reason:
       "How an owner wants their waitlist ranked and how many people they invite at a time, live since migration 0193 (WAIT-ADMIT-01). STANDING BUSINESS CONFIGURATION THE OWNER AUTHORED, which is the tier 1 class studio_availability_default (\"practice configuration it authored\") and studio_recurring_break_rules (\"the rule, not the derived occurrence, is the studio's fact\") already occupy. It is deliberately NOT grouped with studio_waitlist_admission_rounds despite the adjacent name: that table holds THIS ROUND's transient allowance — per-round workflow state — whereas this one holds the durable policy a studio sets once and keeps. Not provider telemetry, not credential material, not audit telemetry, so no field review is required; ranking_policy is the owner's own configuration document rather than a machine-derived payload, and updated_by_practitioner_id is ordinary attribution. Absence of a row means FIFO, so a studio that has configured nothing has nothing here to export. No export surface ships in WAIT-ADMIT-01.",
+  },
+  "storage:studio-email-assets": {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 1,
+    reason:
+      "The public bucket holding the logo each studio uploads for its client emails (0506, email templates), one small PNG or JPEG under the studio's own folder. A studio-owned asset, not client data. It cannot ship on the current path for the same reason as storage:treatment-images: the exporter returns one string from a server action, which is not a mechanism for binaries.",
   },
   "storage:client-identification-photos": {
     kind: "pending",
@@ -1868,6 +2134,40 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The platform's versioned consent wording. The text a client agreed to is identified by version and hash on the consent rows.",
   },
+  first_visit_card_attempts: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "0472 setup bindings tie one held booking to the current card authorization and connected account. They contain internal verification identifiers, not charges or payment records.",
+  },
+  public_booking_holds: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Short-lived booking holds (0470): the slot a client held for 20 minutes while finishing booking steps, and whether it became an appointment. Client data with no lasting meaning once closed; deleted with the client by ON DELETE CASCADE and has no separate removal job.",
+  },
+  client_reminder_preferences: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "A client's own reminder opt-outs (0466): which of the 24h and 2h email and text reminders they turned off. Client personal data, so a client export must carry it once emitted; deleted with the client by ON DELETE CASCADE. It only restricts delivery and is never SMS consent, which stays on clients.",
+  },
+  client_profile_changes: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Append-only audit of a client's own portal profile edits (0469): which fields changed, when, and the portal session. Field names only, never values. Deleted with the client by ON DELETE CASCADE.",
+  },
+  studio_intake_questions: {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 2,
+    reason:
+      "The studio's own added intake questions (0468). Studio-authored configuration with no client data; each issued intake keeps its own copy in client_intake_forms.questionnaire_snapshot, which travels with the intake export. Deleted with the studio.",
+  },
   client_id_photo_pending_object_deletions: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1895,6 +2195,34 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "One row recording Hone's last email delivery-event recovery sweep, live since migration 0215 (DELIVERY-VISIBILITY-01). Platform scheduler health, holding no studio data.",
   },
+  hone_billing_events: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Migration 0387 (paid studio signup). One text id per Stripe billing event Hone has already handled, kept only so a replayed webhook is applied once. It holds no studio, client or owner data and no provider payload, and no API role can read it.",
+  },
+  hone_renewal_invoices: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Migrations 0387 and 0389 (paid studio signup). Hone's own record of each subscription renewal invoice for a studio's paid plan: the provider invoice id, the failure and settlement instants, whether it was paid, and the former subscription id after a plan change. It holds no client data. Whether the owner receives their own Hone invoice history in the export (rather than through the billing portal), and in what form, is decided with the other operational records. It is not exported yet, and the provider ids must not be dumped raw.",
+  },
+  hone_signup_attempts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Migrations 0387 to 0389 (paid studio signup). The owner's own signup and subscription record with Hone: the chosen plan, the owner and studio names and the owner's email, the provider customer, subscription and checkout ids, the paid, canceled and pending-change state and the seat revision. It holds no client data. Whether and how the owner gets this record in the export is decided with the other operational records; it is not exported yet, and the provider ids must not be dumped raw.",
+  },
+  hone_subscription_notices: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Migrations 0387 and 0389 (paid studio signup). Hone's own queue state for the subscription receipt, warning and pause emails: the invoice id, the kind, retry and lease instants, the send time and a payload hash. It holds no message body, no client data and no address, and no API role can read it.",
+  },
   machine_profile_field_contract: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1914,6 +2242,24 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     category: "platform",
     reason:
       "Hone's own operator-alert state for its sales leads, live since migration 0213 (LEAD-ALERT-01): one row per demo_requests or waitlist lead, holding only the alert's status, attempt count, lease and provider message id. The leads it points at are platform records excluded above, and the table carries no studio_id, so it is no studio's content.",
+  },
+  studio_signup_alerts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's own operator-alert state for new studios (migration 0413): one row per studio saying whether Hone's internal signup email was sent, with its attempt count, timestamps and a random provider idempotency key. It is about the studio, not by or for it: it holds no client, clinical or studio-authored data, and no API role can read it, so it is no studio's content.",
+  },
+  studio_welcome_emails: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's own delivery state for the one \"Welcome to Hone\" email it sends a new studio's owner (migration 0430): one row per studio with the plan, whether the studio was paid for or made by Hone's operator, the send status, attempt count, timestamps and a random provider idempotency key. No message, address or client content, and no API role can read it. It is Hone's record of its own email, not data the studio created.",
+  },
+  studio_booking_page_reviews: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's own operator review state for a self-serve studio's public booking page (migration 0437): one row per paid self-serve studio, with when Hone's operator reviewed the page and which operator did. While it is unreviewed the page is marked noindex. It holds no client, clinical or studio-authored data, only the service role can read it, and the reviewer is Hone staff, so it is Hone's record about the studio, not data the studio created.",
   },
   studio_machines: {
     kind: "pending",
@@ -1970,6 +2316,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The studio's front-desk team, live since migration 0216 (STUDIO-READY-02a): who holds receptionist access, under what display name, and whether that access is active. Studio-owned staffing records, so this is PENDING rather than EXCLUDED. It is tier 2 and field-review-required because the row also carries the Supabase auth user identifier — platform identity, which practitioners.csv already withholds — and the owner attribution created_by_practitioner_id, whose export shape has not been reviewed.",
   },
+  studio_sms_pause_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Hone operations' append-only history of pausing and resuming one studio's SMS, live since migration 0427: action, time, the operator's handle, the database role and a free-text reason. Studio-scoped, so PENDING rather than EXCLUDED: whether and when the studio's texts were paused is studio-meaningful, while the operator handle, database role and reason are Hone's own operational notes whose export shape has not been reviewed. Revoked from every client role; written and read only through service-role commands. No export surface ships in 0427.",
+  },
   studio_sms_sender_campaign_bindings: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1977,6 +2331,41 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     fieldReviewRequired: true,
     reason:
       "What a provider check observed about a studio sender's Messaging Service and its US A2P campaign, one current row per sender, live since migration 0229. Studio-scoped and split like studio_sms_sender_registrations: whether the campaign was verified, and when it was checked, are studio-meaningful, while messaging_service_sid and campaign_sid are Hone's provider identifiers with no customer meaning. Decided column by column, not excluded. Revoked from every client role; read only through the service-role snapshot. No export surface ships in SMS-CAMPAIGN-BINDING-01.",
+  },
+  studio_sms_identities: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "A studio's current owner-confirmed texting name and HELP contact (an email address or phone number), with who confirmed it and when, live since migration 0429. Studio-owned configuration, so PENDING rather than EXCLUDED; field-review-required because sms_help_contact_confirmed_by is the Supabase auth user identifier. Read by the service role only; written only by record_studio_sms_sender_owner_consent. No export surface ships yet.",
+  },
+  studio_sms_customer_profiles: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Studio business verification state (0464). Review the status and dates separately from provider profile identifiers before export.",
+  },
+  studio_sms_sender_owner_consents: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "The studio owner's consent to setting up the studio's sending number, live since migration 0429: which owner confirmed, when, the exact wording and version of each statement, the two choices, select/connect, and the texting name and HELP contact confirmed with it. Studio-owned evidence, so PENDING rather than EXCLUDED; field-review-required because owner_user_id is the Supabase auth user identifier. It holds no client data and never the owner's test number; the HELP contact may be the studio's own phone number. Revoked from every client role and the service role; written only by record_studio_sms_sender_owner_consent. No export surface ships yet.",
+  },
+  studio_sms_campaign_sweep_attempts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "When the daily carrier-campaign check last attempted each studio, live since migration 0429: a rotation stamp so every studio is checked in turn, never evidence of approval. Platform bookkeeping, not studio content. Revoked from every client role and the service role; written only by studio_sms_campaign_sweep_batch.",
+  },
+  studio_sms_sender_test_verifications: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "Short-lived results of Twilio Verify checks of the number an owner types for the sender picker's test text, live since migration 0429. Security material, not studio content: the number only as a keyed hash, no code, and stamps, purged an hour after each start. Exporting it would serve no departing studio. Revoked from every client role and the service role; written only by its service-role commands.",
   },
   studio_sms_sender_registrations: {
     kind: "pending",
@@ -2042,6 +2431,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Introduced by migration 0435 (machine switches). One row per studio and supported machine model: whether the OWNER has switched that model on for the studio's charting. It is studio-owned configuration, not a treatment record, and nothing in a client's record depends on it (a treatment keeps the machine it was charted with whatever this says). Not exported yet; a studio leaving would want its machine choices listed with the registered machines, which is a later field review.",
   },
+  studio_default_machine: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Introduced by migration 0520. One row per studio at most: which registered physical unit a new treatment area starts on, set by the owner. Studio-owned configuration, a starting point rather than a record of what was used (what was used is on the treatment). Not exported yet; it belongs with the machine choices in the same later field review.",
+  },
   studio_machine_default: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -2058,6 +2454,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Introduced by migration 0435 (machine switches). An append-only audit log of changes to a studio's machine choices: which model or default changed, the new value, the practitioner account that did it and when, and the creation of a Senior 3G or Junior 3G unit when the owner switches that model on. It carries a user id and a free-form value object, so it must be reviewed field by field before it is dumped raw, which is why it is not exported yet.",
   },
 };
+
 
 export type RegistryEntry<T extends ResourceDisposition = ResourceDisposition> = {
   readonly resource: string;
@@ -2117,6 +2514,7 @@ export function pendingColumns(): ReadonlyArray<{ resource: string; column: stri
   );
 }
 
+
 export type CoverageAudit = {
   readonly ok: boolean;
   readonly unregistered: readonly string[];
@@ -2132,6 +2530,7 @@ export function auditResourceCoverage(
   const stale = [...registered].filter((r) => !live.has(r)).sort();
   return { ok: unregistered.length === 0 && stale.length === 0, unregistered, stale };
 }
+
 
 export type ColumnAudit = {
   readonly ok: boolean;
@@ -2215,6 +2614,7 @@ export function auditColumnCoverage(
   }
   return { ok: problems.length === 0, problems };
 }
+
 
 export type EmissionContractAudit = {
   readonly ok: boolean;
@@ -2439,6 +2839,7 @@ export function duplicateFilenameError(audit: FilenameAudit): string {
   );
 }
 
+
 export type EmissionParity = {
   readonly ok: boolean;
   readonly missing: readonly string[];
@@ -2473,6 +2874,7 @@ export function emissionParityError(parity: EmissionParity): string {
   }
   return `Export aborted: ${parts.join("; ")}. No partial export was produced.`;
 }
+
 
 export type CountCoverageAudit = {
   readonly ok: boolean;

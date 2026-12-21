@@ -44,19 +44,7 @@ Or run them together as one command:
 npm run ci
 ```
 
-All applicable checks must pass. A preview is unnecessary only for a verified documentation-only change meeting every condition below.
-
-- Check the complete diff against the current target, including both sides of renames, and the expected merge result. The trusted base classifier must report `docs_only` and T0. Allow only ordinary, non-executable Markdown under `docs/` or the root `README.md`, plus numbered `docs/production/pending-releases/<PR>.json` receipts validated by the canonical records checks. A refresh may remove only receipts proven absorbed by the record. A new receipt must describe this PR, with `runtime: false` and no migrations.
-- Exclude any runtime, build, published content, configuration, policy, workflow, security, permission, migration or activation effect, regardless of path or author. Unknown impact, incomplete evidence, mode changes, symlinks or mixed changes require the ordinary preview path. A cancelled or ignored preview alone proves nothing.
-- Record the head, base, expected tree, changed files, classification and passing evidence on the PR. Require all applicable CI, record and reader tests, independent Codex review, assigned reviews, resolved threads and branch protections. Recheck before merging with the expected head. Verify the resulting tree and any automatic rebuild and production health. No other gate or authorization changes.
-
-For all other changes, satisfy the preview requirement with either a `READY` Vercel preview on the PR or a verified integrated Kappa preview meeting all conditions below.
-
-- Link a durable verification record from each covered PR. One batch record may cover multiple PRs. Pin the authorized, isolated synthetic Kappa project, immutable `READY` deployment ID, deployed commit and Git tree, configuration and schema fingerprints, and evidence of isolation from customer data and live providers. A moving alias or shared ancestry alone is insufficient.
-- For each PR record the exact head, base, merge order, reviewed conflict resolutions and expected result tree. Verify the ordered integration reproduces the deployed tree and includes each intended change. Each independently releasable intermediate state needs its own qualifying evidence. Hold on any unverified difference.
-- Link passing browser, database, authorization, tenant isolation, migration and recovery evidence for the covered changes, including ordered migration checksums. Reuse passing results only for proven unchanged inputs and dependencies. Requalify affected coverage on drift.
-- Before each merge recheck the pinned head, base and result tree. Require successful CI on each current head, clean independent Codex review, all other required reviews and resolved conversations. Pin the expected head when merging. Record and compare the actual merge commit and tree before advancing. Stop on mismatch.
-- This alternative satisfies only the preview requirement. All required hosted checks, branch protections, manual smoke, security, privacy, cost, migration and production approval gates remain binding. It grants no deployment or activation authority.
+All of them must pass. The Vercel preview deploy on the PR must reach `READY`.
 
 GitHub Actions runs the same set automatically on every PR and every push to `claude/build-hone-saas-hOex7` (see `.github/workflows/ci.yml`, added in PR #154). A failing CI check blocks merge; do not merge a PR with a red workflow even if the local run passed.
 

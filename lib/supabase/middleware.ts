@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isAdmin } from "@/lib/admin";
 import { isDeskEnabled, isDeskPath } from "@/lib/desk/flag";
 import { RETURN_TO_COOKIE, RETURN_TO_COOKIE_MAX_AGE_SECONDS, returnToKeyFor } from "@/lib/auth/return-to";
+import { WAITLIST_TEXTS_RECONSENT_PATH } from "@/lib/waitlist/paths";
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
@@ -42,6 +43,7 @@ export async function updateSession(request: NextRequest) {
   const isPublicRoute =
     pathname === "/" ||
     pathname === "/login" ||
+    pathname === "/signup" ||
     pathname.startsWith("/auth/") ||
     pathname === "/pricing" ||
     pathname === "/demo" ||
@@ -68,14 +70,21 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith("/intake/") ||
     pathname.startsWith("/manage/") ||
     pathname.startsWith("/invitation/") ||
+    pathname.startsWith("/text-consent/") ||
+    pathname.startsWith(`${WAITLIST_TEXTS_RECONSENT_PATH}/`) ||
     // Security: portal routes are a separate auth realm; their pages check the portal session server-side.
     pathname === "/portal" ||
     pathname === "/portal/login" ||
+    pathname === "/portal/profile-photo" ||
     pathname.startsWith("/portal/verify/") ||
+    /^\/portal\/signup\/[^/]+$/.test(pathname) ||
+    /^\/portal\/documents\/(consent|intake)\/[^/]+$/.test(pathname) ||
+    /^\/portal\/receipts\/(charge_attempt|settlement|visit_external_payment)\/[^/]+\/download$/.test(pathname) ||
     pathname.startsWith("/reschedule/") ||
     pathname.startsWith("/calendar-feed/") ||
     pathname.startsWith("/api/cron/") ||
     pathname === "/api/stripe/webhook" ||
+    pathname === "/api/billing/webhook" ||
     pathname === "/api/stripe/webhook-us" ||
     pathname === "/api/twilio/inbound-sms" ||
     pathname === "/api/twilio/message-status";
@@ -104,8 +113,10 @@ export async function updateSession(request: NextRequest) {
     user &&
     !isPublicRoute &&
     !isDeskRoute &&
+    pathname !== "/subscription-paused" &&
     pathname !== "/no-access" &&
-    pathname !== "/accept-invitation"
+    pathname !== "/accept-invitation" &&
+    pathname !== "/open-studio"
   ) {
     const isAdminRoute =
       pathname === "/admin" || pathname.startsWith("/admin/");

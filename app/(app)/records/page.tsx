@@ -9,6 +9,7 @@ import {
   getPractitionersForStudio,
 } from "@/lib/supabase/queries";
 import { todayInTz } from "@/lib/booking/tz";
+import { disinfectantBatchReference } from "@/lib/record-keeping/disinfectant-batch-line";
 import {
   disinfectantDueStatus,
   disinfectantStatusLabel,
@@ -592,11 +593,21 @@ async function DisinfectantsSection({
     name: p.display_name?.trim() || p.email,
   }));
   if (adding) {
+    const openBatches = (await getDisinfectantRecords(studioId).catch(() => []))
+      .filter((r) => r.date_discarded == null)
+      .map((r) => ({
+        id: r.id,
+        disinfectant_name: r.disinfectant_name,
+        concentration: r.concentration,
+        date_prepared: r.date_prepared,
+        date_discarded: r.date_discarded,
+        reference: disinfectantBatchReference(r, timezone),
+      }));
     domain.end();
     return (
       <section className="rounded-xl border border-line p-4 sm:p-6">
         <p className="mb-5 text-sm text-fg-muted">Record the preparation and replacement dates. Add the actual discard date when the batch is discarded.</p>
-        <AddDisinfectantForm action={addDisinfectantRecordAction} staff={staff} currentPractitionerId={currentPractitionerId} />
+        <AddDisinfectantForm action={addDisinfectantRecordAction} staff={staff} currentPractitionerId={currentPractitionerId} openBatches={openBatches} />
       </section>
     );
   }

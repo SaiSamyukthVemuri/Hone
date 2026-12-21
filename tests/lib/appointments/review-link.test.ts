@@ -99,8 +99,19 @@ describe("shouldShowReviewLink", () => {
     const t = db({ pracs: [owner], appts: [appt({ id: "a1", practitioner_id: "gone", created_by_practitioner_id: "gone", sessions: [sess("o")] })] });
     expect(await shouldShowReviewLink("s", t.client)).toBe(true);
   });
-  it("a candidate the page would NOT list (someone else booked it) does not show the link", async () => {
+  it("an open appointment still on a former practitioner shows the link, whoever booked it (PD-P22-01)", async () => {
     const t = db({ pracs: [owner], appts: [appt({ id: "a1", practitioner_id: "gone", created_by_practitioner_id: "other", sessions: [sess("o")] })] });
+    expect(await shouldShowReviewLink("s", t.client)).toBe(true);
+  });
+  it("an open appointment on an inactive team member shows the link even with no chart (PD-P22-01)", async () => {
+    const gone: Prac = { id: "gone", role: "practitioner", active: false, display_name: "Gone", email: null };
+    const t = db({ pracs: [owner, gone], appts: [appt({ id: "a1", practitioner_id: "gone", created_by_practitioner_id: "gone" })] });
+    expect(await shouldShowReviewLink("s", t.client)).toBe(true);
+    const closed = db({ pracs: [owner, gone], appts: [appt({ id: "a1", status: "cancelled", practitioner_id: "gone", created_by_practitioner_id: "gone" })] });
+    expect(await shouldShowReviewLink("s", closed.client)).toBe(false);
+  });
+  it("a candidate the page would NOT list (someone else booked it) does not show the link", async () => {
+    const t = db({ pracs: [owner], appts: [appt({ id: "a1", practitioner_id: "o", created_by_practitioner_id: "other", sessions: [sess("o")] })] });
     expect(await shouldShowReviewLink("s", t.client)).toBe(false);
   });
   it("a soft-deleted chart does not count as something to review", async () => {
@@ -179,6 +190,11 @@ async function legacyShouldShowReviewLink(studioId: string, client: never): Prom
     .eq("status", "confirmed")
     .is("practitioner_id", null);
   if (none.error || (none.count ?? 0) > 0) return true;
+  const inactiveIds = practitioners.filter((p) => !p.active).map((p) => p.id);
+  if (inactiveIds.length > 0) {
+    const left = await supabase.from("appointments").select("id", { count: "exact", head: true }).eq("studio_id", studioId).eq("status", "confirmed").in("practitioner_id", inactiveIds);
+    if (left.error || (left.count ?? 0) > 0) return true;
+  }
   const candidates = () =>
     supabase
       .from("appointments")

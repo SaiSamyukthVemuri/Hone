@@ -10,6 +10,8 @@ import { getNewClientAdmissionMode } from "@/lib/booking/new-client-admission";
 import { newClientWaitlistCommitIsDurable } from "@/lib/booking/new-client-waitlist-durability-bridge";
 import { createClient } from "@/lib/supabase/server";
 import { hasActiveWaitlistEntries } from "@/lib/waitlist/operator-queue-presence";
+import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
+import { billingRuntimeEnabled } from "@/lib/subscriptions/plans";
 import type { SettingsNavContext, SettingsNavEntry } from "./nav";
 
 const BOTH = ["owner", "practitioner"] as const;
@@ -81,6 +83,8 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     ],
     order: 20,
   },
+  { id: "messages-overview", group: "studio", label: "Client messages", href: "/settings/messages", roles: OWNER, order: 24 },
+  { id: "studio-email-templates", group: "studio", label: "Email templates", href: "/settings/messages/email-templates", roles: OWNER, order: 25 },
   { id: "team", group: "studio", label: "Team", href: "/settings/team", roles: OWNER, order: 30 },
   {
     id: "booking",
@@ -115,6 +119,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     roles: OWNER,
     children: [
       { id: "payments-setup", label: "Payment setup", href: "/settings/payments/setup" },
+      { id: "payments-country", label: "Country & currency", href: "/settings/payments/country" },
       {
         id: "payments-taxes",
         label: "Taxes",
@@ -128,6 +133,20 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     order: 100,
   },
   {
+    id: "subscription",
+    group: "studio",
+    label: "Subscription",
+    href: "/settings/subscription",
+    roles: OWNER,
+    visibleWhen: async ({ studio }) => {
+      if (!billingRuntimeEnabled(process.env)) return false;
+      const { billing, error } = await readOwnerBilling(studio.id);
+      return Boolean(billing || error);
+    },
+    reachableWhenHidden: false,
+    order: 105,
+  },
+  {
     id: "integrations",
     group: "studio",
     label: "Integrations",
@@ -135,7 +154,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     roles: OWNER,
     children: [
       { id: "integrations-google", label: "Google Calendar", href: "/settings/integrations/google-calendar" },
-      { id: "integrations-sms", label: "Text-message setup", href: "/settings/integrations/text-messaging" },
+      { id: "integrations-sms", label: "Text messages", href: "/settings/integrations/text-messaging" },
       { id: "integrations-marketing", label: "Marketing & analytics", href: "/settings/integrations/marketing" },
     ],
     order: 110,

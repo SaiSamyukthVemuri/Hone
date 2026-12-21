@@ -11,6 +11,22 @@ export type SettingsControl = {
 };
 export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
   {
+    page: "/settings/messages",
+    label: "Client messages",
+    helper: "Every email and text your studio sends to clients, and when",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-client-messages",
+  },
+  {
+    page: "/settings/messages",
+    label: "Edit template",
+    role: "owner",
+    decision: "excluded",
+    reason:
+      "Per-row link into the email editor, repeated once per message, so it has no single destination; the editor itself is advertised as Email templates. The row's inline email switches write the same columns as the Email notifications toggles, which carry the searchable entries.",
+  },
+  {
     page: "/settings/waitlist",
     label: "Remove",
     role: "owner",
@@ -142,7 +158,7 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
   },
   {
     page: "/settings/studio/email",
-    label: "Send follow-up email to no-shows",
+    label: "Email clients who miss an appointment",
     role: "owner",
     decision: "searchable",
     entryId: "settings-reminders",
@@ -205,6 +221,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     role: "owner",
     decision: "searchable",
     entryId: "settings-booking-horizon",
+  },
+  {
+    page: "/settings/booking/window",
+    label: "New-client intake form",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-booking-intake-policy",
   },
   {
     page: "/settings/booking/window",
@@ -357,6 +380,41 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     entryId: "settings-pending-invitations",
   },
   {
+    page: "/settings/team",
+    label: "Invite a team member",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-invite-practitioner",
+  },
+  {
+    page: "/settings/subscription",
+    label: "Payment method",
+    role: "owner",
+    decision: "excluded",
+    reason: "Billing is available in Settings only for owners of eligible subscribed studios. Global Search has no subscription-eligibility context.",
+  },
+  {
+    page: "/settings/subscription",
+    label: "Tax ID",
+    role: "owner",
+    decision: "excluded",
+    reason: "Tax ID management depends on the studio's eligibility and its Stripe portal configuration.",
+  },
+  {
+    page: "/settings/subscription",
+    label: "Invoices",
+    role: "owner",
+    decision: "excluded",
+    reason: "Subscription invoices are reached through the eligibility-gated Subscription page.",
+  },
+  {
+    page: "/settings/subscription",
+    label: "Cancellation",
+    role: "owner",
+    decision: "excluded",
+    reason: "Cancellation is reached through Billing and is hidden once the subscription is ending.",
+  },
+  {
     page: "/settings/consent",
     label: "Consent forms",
     role: "owner",
@@ -437,6 +495,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     role: "owner",
     decision: "searchable",
     entryId: "settings-payments",
+  },
+  {
+    page: "/settings/payments/country",
+    label: "Country & currency",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-country-currency",
   },
   {
     page: "/settings/payments/taxes",

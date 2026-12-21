@@ -22,6 +22,7 @@ import {
   STUDIO_WIDE_SCOPE,
 } from "@/components/settings/view-heading";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
+import { CountryCurrencyPrompt } from "@/components/settings/country-currency-prompt";
 import { currencyLabel } from "@/lib/billing/payment-jurisdiction";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { MANUAL_FEE_STATE_COPY, manualFeeEffectiveState } from "@/lib/billing/manual-fee-studio-setting";
@@ -30,6 +31,13 @@ export type PaymentsViewKind = "setup" | "card-on-file" | "fees";
 
 export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
+  const bookingCardMessage = studio.booking_all_card_mode != null
+    ? "Every new booking requires an authorized card, including free consultations and staff bookings."
+    : studio.booking_steps_v6_enabled && studio.booking_card_policy === "required"
+      ? "First visits require an authorized card, including free consultations."
+      : studio.booking_steps_v6_enabled && studio.booking_card_policy === "optional"
+        ? "Clients can choose whether to save a card during their first booking."
+        : bookingCardCopy(bookingCardCollection());
   if (practitioner.role !== "owner") {
     return (
       <OwnerOnlyNotice>Only the studio owner can manage payments.</OwnerOnlyNotice>
@@ -178,13 +186,15 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
         publishableKeyOk: await studioPublishableKeyOk(studio.id),
       });
   const banner = connectBannerCopy(runtimeMode, connect);
+  const setupJurisdiction = view === "setup" ? await getStudioPaymentJurisdiction(studio.id) : null;
+  const countryMissing = setupJurisdiction?.ok === false && setupJurisdiction.reason === "missing";
 
   return (
     <section className="flex flex-col gap-8">
       {view === "setup" ? (
         <SettingsViewHeading title="Payment setup" scope={STUDIO_WIDE_SCOPE}>
           Connect this studio to Stripe to accept payments.{" "}
-          {bookingCardCopy(bookingCardCollection())}
+          {bookingCardMessage}
         </SettingsViewHeading>
       ) : (
         <SettingsViewHeading
@@ -192,13 +202,17 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
           scope={STUDIO_WIDE_SCOPE}
         />
       )}
+      {countryMissing && (
+        <CountryCurrencyPrompt>Set your studio&apos;s country and currency before you connect Stripe.</CountryCurrencyPrompt>
+      )}
       <PaymentsSettings
+        bookingCollection={studio.booking_all_card_mode != null || (studio.booking_steps_v6_enabled === true && (studio.booking_card_policy === "required" || studio.booking_card_policy === "optional"))}
         view={view}
         status={status}
         runtimeMode={runtimeMode}
         banner={banner}
         portalCardMessage={portalCardCopy(portalCard)}
-        bookingCardMessage={bookingCardCopy(bookingCardCollection())}
+        bookingCardMessage={bookingCardMessage}
         paidServiceCount={paidServiceCount}
         hasCancellationPolicy={hasCancellationPolicy}
         hasNoShowPolicy={hasNoShowPolicy}

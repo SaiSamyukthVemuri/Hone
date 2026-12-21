@@ -111,6 +111,8 @@ const NAME_IDS = /\b(clientName|clientFirstName|recipientName|inviteeDisplayName
 type Rule = { kind: "no-name" | "type-only" | "staff-or-prospect" | "rendered-via-sender" | "greeting-via-communication-name"; mentions: number; note: string };
 const RULES: Record<string, Rule> = {
   "appointment.ts": { kind: "rendered-via-sender", mentions: 9, note: "client confirmation: type-only; practitioner new-booking and cancellation Client row render clientName; the senders load the communication name" },
+  "card-declined.ts": { kind: "rendered-via-sender", mentions: 2, note: "the greeting renders clientName; lib/billing/card-declined-email.ts passes clientCommunicationName (preferred name first)" },
+  "consent-request.ts": { kind: "no-name", mentions: 0, note: "names the studio and the form titles only" },
   "intake-reminder.ts": { kind: "no-name", mentions: 0, note: "names the studio only" },
   "intake-request.ts": { kind: "no-name", mentions: 0, note: "names the studio only" },
   "invitation.ts": { kind: "staff-or-prospect", mentions: 3, note: "a staff invitee, not a client" },
@@ -124,7 +126,7 @@ const RULES: Record<string, Rule> = {
   "waitlist-decline-owner.ts": { kind: "no-name", mentions: 0, note: "" },
   "waitlist-invitation.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },
   "waitlist-recipient-proof.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },
-  "welcome.ts": { kind: "staff-or-prospect", mentions: 2, note: "the studio owner, not a client" },
+  "studio-welcome.ts": { kind: "staff-or-prospect", mentions: 3, note: "the studio owner, not a client (Welcome to Hone, #1878)" },
 };
 const DIR = "lib/email/templates";
 const code = (p: string) => readFileSync(p, "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
@@ -201,6 +203,25 @@ describe("every caller hands its existing admin client to the sender", () => {
     ["app/(app)/calendar/actions.ts", "sendCancellationEmail", 1], ["app/(app)/calendar/actions.ts", "sendBookingConfirmationToClient", 1], ["app/(app)/calendar/actions.ts", "sendBookingNotificationToPractitioner", 1],
     ["app/cancel/[token]/actions.ts", "sendCancellationEmail", 1], ["app/reschedule/[token]/actions.ts", "sendBookingConfirmationToClient", 1],
   ];
+  // The email reminder call may be awaited directly or deferred behind dispatch; either way it must lead with nameReader: admin.
+  const EMAIL_SENDER = String.raw`const sendFn =\s*opts\.kind === "24h" \? send24hReminderToClient : send2hReminderToClient;\s*`;
+  const CALL = String.raw`(?:result = await|dispatch = \(\) =>) sendFn\(\{\s*`;
+  const emailReminderCalls = (src: string) => [...src.matchAll(new RegExp(EMAIL_SENDER + CALL, "g"))].length;
+  const emailReminderCallsWithReader = (src: string) => [...src.matchAll(new RegExp(EMAIL_SENDER + CALL + "nameReader: admin,", "g"))].length;
+  it("the reminder cron hands its admin client to the reminder sender", () => {
+    const src = code2("app/api/cron/appointment-reminders/route.ts");
+    expect(emailReminderCalls(src)).toBe(1);
+    expect(emailReminderCallsWithReader(src)).toBe(1);
+  });
+  it("control: an email reminder call without nameReader: admin is caught, in either call form", () => {
+    for (const form of ["result = await", "dispatch = () =>"]) {
+      const bad = `const sendFn =\n      opts.kind === "24h" ? send24hReminderToClient : send2hReminderToClient;\n    ${form} sendFn({\n      appointment: appt,`;
+      expect(emailReminderCalls(bad)).toBe(1);
+      expect(emailReminderCallsWithReader(bad)).toBe(0);
+    }
+    const other = `const sendFn =\n      opts.kind === "24h" ? send24hReminderToClient : send2hReminderToClient;\n    dispatch = () => sendFn({\n      nameReader: someoneElse,`;
+    expect(emailReminderCallsWithReader(other)).toBe(0);
+  });
   for (const [file, fn, n] of CALLERS) {
     it(`${file}: ${fn}(...) passes nameReader`, () => {
       const src = code2(file);

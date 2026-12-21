@@ -17,3 +17,11 @@ export function emailBookingReference(appointmentId: string): string {
 export function emailIntakeReference(intakeId: string): string {
   return reference("hone-intake-ref", intakeId);
 }
+
+export function emailPaymentReference(chargeAttemptId: string): string {
+  return reference("hone-payment-ref", chargeAttemptId);
+}
+
+export function emailConsentRequestReference(dedupeKey: string): string {
+  return reference("hone-consent-ref", dedupeKey);
+}

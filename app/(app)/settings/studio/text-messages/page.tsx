@@ -29,7 +29,7 @@ export default async function StudioTextMessagesPage() {
           pendingLabel="Loading settings…"
           className="underline"
         >
-          Integrations &gt; Text-message setup
+          Integrations &gt; Messages
         </PendingLink>
         .
       </SettingsViewHeading>

@@ -318,8 +318,9 @@ for (const w of WIDTHS) {
         const card = page.getByTestId("chart-checkout-unlinked");
         await card.scrollIntoViewIfNeeded();
         await expect(card).toBeVisible({ timeout: T });
-        await expect(card.getByRole("heading")).toHaveText("Not linked to an appointment");
-        await expect(card.getByRole("link", { name: "Open Calendar" })).toHaveAttribute("href", "/calendar");
+        await expect(card.getByRole("heading")).toHaveText("Not linked to a visit");
+        await expect(card.getByRole("link", { name: "Book a visit" })).toHaveAttribute("href", `/clients/${seed.clientId}?book=1`);
+        await expect(card.locator('a[href="/calendar"]')).toHaveCount(0);
         await expect(checkoutButtons(page)).toHaveCount(0);
       } finally {
         await cleanup(seed);

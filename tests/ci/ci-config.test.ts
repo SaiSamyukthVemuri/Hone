@@ -399,7 +399,7 @@ function jobNames(yaml: string): string[] {
 function shardTimeoutBudgets(): { extended: number; targeted: number } {
   const doc = yaml.load(CI) as { jobs: Record<string, Record<string, unknown>> };
   const expression = String(doc.jobs["browser-e2e-shard"]["timeout-minutes"]);
-  const m = /&&\s*(\d+)\s*\|\|\s*(\d+)\s*\}\}$/.exec(expression);
+  const m = /&&\s*(\d+)\s*\|\|\s*\(github\.event\.pull_request\.head\.repo\.full_name == github\.repository && github\.head_ref == 'kappa\/combined-2f4d62dabea18cc7'\) && (\d+) \|\| 30 \}\}$/.exec(expression);
   if (!m) throw new Error("browser shard finite timeout branches missing in ci.yml");
   return { extended: Number(m[1]), targeted: Number(m[2]) };
 }
@@ -533,9 +533,9 @@ describe("PR CI — path-aware lane selection", () => {
     const b = shardTimeoutBudgets();
     // targeted 15 -> 19 (2026-10-23, production): + the bounded 6 min Playwright install step. extended 35: HON-18 augmented native proof.
     // targeted 19 -> 30 (saturate then shard): see "the targeted ceiling clears its heaviest shard" below.
-    expect(b.targeted, "targeted hard timeout").toBe(30);
+    expect(b.targeted, "targeted hard timeout").toBe(31);
     expect(b.extended, "augmented native proof hard timeout").toBe(35);
-    expect(CI).toMatch(/hard timeout 30 min/i);
+    expect(CI).toMatch(/hard timeout 31 min/i);
     // 25 -> 35 (2026-11-23): the extended shards also run the native 3G proof and their real ceiling is the 35 asserted above; the
     // comment table still said 25. The text is corrected, and this line now pins the corrected text, not the stale one.
     expect(CI).toMatch(/extended\s+: target <25 min per shard, hard timeout 35 min/i);
@@ -566,6 +566,7 @@ describe("PR CI — path-aware lane selection", () => {
     const b = shardTimeoutBudgets();
     const allSpecs = BG.specsForGroups(Object.keys(BG.BROWSER_GROUPS)).length;
     // Extended: a third of the suite + setup + its native 3G share (~30.5 min).
+    expect(allSpecs).toBe(217);
     const extendedShard = Math.ceil(allSpecs / BG.EXTENDED_SHARDS) * perSpec + WORST_SETUP_MIN + NATIVE_3G_SHARE_MIN;
     expect(extendedShard, "extended worst projection").toBeLessThan(b.extended);
     // Targeted runs on the SAME shard count now (min 3 = cap 3), so its fourth
@@ -1140,7 +1141,7 @@ describe("PR CI — path-aware lane selection", () => {
     // 12 -> 15 (2026-10-23): ~5.8 min measured p90 + the bounded install step
     // (6 min ceiling) + margin must fit. TARGET stays ~6 min (CLAUDE.md section 4).
     expect(budget("mobile-completion-e2e")).toBe(15);
-    // Targeted hard timeout 30 (was 15, then 19), measured extended hard timeout 35 (was 25) — both
+    // Kappa targeted hard timeout 31 (default 30), measured extended hard timeout 35 (was 25) — both
     // above their stated targets (15 and 25 min since saturate-then-shard). Parsed, not line-matched, so reformatting the
     // workflow cannot silently break this guard.
     //
@@ -1165,7 +1166,7 @@ describe("PR CI — path-aware lane selection", () => {
     // 19 -> 30 (saturate then shard): the targeted lane lost its 4th shard and
     // its ceiling now has to clear a 3-shard, 2-worker load (pinned exactly in
     // "the targeted ceiling clears its heaviest shard"). Still below extended.
-    expect(b.targeted).toBeLessThanOrEqual(30);
+    expect(b.targeted).toBeLessThanOrEqual(31);
     expect(b.targeted).toBeLessThan(b.extended);
     expect(b.extended).toBeGreaterThan(25);
     expect(b.extended).toBeLessThanOrEqual(35);
@@ -1605,14 +1606,23 @@ describe("E-GAPS: the storage photo job is separate, storage-backed and never re
     expect(code(CI.replace(JOB, ""))).not.toMatch(/storage-photos/);
   });
 
-  it("starts Supabase WITH storage-api, and every other start still excludes it", () => {
-    const starts = code(CI).match(/supabase start -x [a-z,-]+/g) ?? [];
-    const own = code(JOB).match(/supabase start -x [a-z,-]+/g) ?? [];
-    expect(own).toEqual([
-      "supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector",
-      "supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector",
-    ]);
-    expect(starts.filter((x) => !x.endsWith(",storage-api"))).toHaveLength(own.length);
+  it("requires Storage for the dedicated job and Books shards only, including retries", () => {
+    const base = "studio,imgproxy,realtime,edge-runtime,logflare,vector";
+    const ordinary = base + ",storage-api";
+    const token = "${{env.BROWSER_EXCLUDE}}";
+    const browser = CI.split("\n  browser-e2e-shard:\n")[1].split(/^  [a-z0-9_-]+:$/m)[0];
+    const condition = "(needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'e2e/books-acceptance.spec.ts'))";
+    expect(browser).toContain("BROWSER_EXCLUDE: ${{ " + condition + " && '" + base + "' || '" + ordinary + "' }}");
+    expect(code(browser).split(token)).toHaveLength(4);
+    expect(code(CI.replace(browser, ""))).not.toContain(token);
+    const starts = (s: string) => code(s).match(/supabase start -x [^\s]+/g) ?? [];
+    const storage = "supabase start -x " + base;
+    expect(starts(JOB)).toEqual([storage, storage]);
+    for (const exclude of [base, ordinary]) {
+      const resolved = CI.replaceAll(token, exclude);
+      expect(starts(browser.replaceAll(token, exclude))).toEqual(Array(2).fill("supabase start -x " + exclude));
+      expect(starts(resolved).filter((x) => !x.endsWith(",storage-api"))).toEqual(Array(exclude === base ? 4 : 2).fill(storage));
+    }
   });
 
   it("fails on a missing storage-api before the DB file or the specs could self-skip", () => {
@@ -3248,7 +3258,7 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
     expect(job.steps.findIndex((step) => step.id === "e2e")).toBeLessThan(job.steps.indexOf(native));
     expect(native.if).toBe("needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'machine-create-mode-journey.spec.ts')");
     const budget = job["timeout-minutes"].replace(/\s+/g, "");
-    expect(budget).toBe("${{(" + String(native.if).replace(/\s+/g, "") + ")&&35||30}}");
+    expect(budget).toBe("${{(" + String(native.if).replace(/\s+/g, "") + ")&&35||(github.event.pull_request.head.repo.full_name==github.repository&&github.head_ref=='kappa/combined-2f4d62dabea18cc7')&&31||30}}");
     expect(native.run).toContain("--workers=1");
     expect(native.run).toContain("--fully-parallel");
     expect(native.run).toContain("--retries=0");

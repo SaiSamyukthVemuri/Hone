@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
+import { claimRowV2 } from "../../../fixtures/reminder-claim-v2";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
@@ -59,13 +61,16 @@ const h = vi.hoisted(() => {
   }
   const admin = {
     from: (table: string) => query(table),
-    rpc: (fn: string) => {
+    rpc: (fn: string, args?: Record<string, unknown>) => {
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       state.rpcs.push(fn);
-      if (fn === "claim_reminder_sms_send") {
+      if (fn === "appointment_reminder_claim_is_current") return Promise.resolve({ data: true, error: null });
+      if (fn === "claim_appointment_reminder_v2") {
         return Promise.resolve(
           state.claim === "error"
             ? { data: null, error: { message: "connection refused" } }
-            : { data: [{ result: "claimed", starts_at: START }], error: null },
+            : { data: [claimRowV2({ result: "claimed", starts_at: START })], error: null },
         );
       }
       if (fn === "begin_appointment_sms_message") {
@@ -152,7 +157,7 @@ describe("the reminder cron counts provider requests, not database misses", () =
     h.state.claim = "error";
     const response = await GET(new Request("https://hone.care/api/cron/appointment-reminders"));
     expect(response.status).toBe(500);
-    expect(h.state.rpcs).toEqual(["claim_reminder_sms_send"]);
+    expect(h.state.rpcs).toEqual(["sms_destination_blocked", "claim_appointment_reminder_v2"]);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.heartbeat).toEqual([]);
     expect(h.state.alerts).toEqual([expect.objectContaining({ event: "cron_route_failed" })]);
@@ -188,6 +193,6 @@ describe("a stalled ledger settle cannot stall the reminder batch (Codex P2 4224
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(body.sms_reminder_24h).toEqual({ attempted: 2, succeeded: 2, failed: 0, skipped: 0, intakeCtaIncluded: 0 });
     expect(h.state.heartbeat).toHaveLength(1);
-    expect(h.state.rpcs.filter((fn) => fn === "record_sms_result")).toHaveLength(2);
+    expect(h.state.rpcs.filter((fn) => fn === "record_appointment_reminder_v2")).toHaveLength(2);
   });
 });

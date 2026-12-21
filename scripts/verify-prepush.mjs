@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
-import { gitOutput as git } from "./lib/git-output.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { scanTrackedFiles } from "./lib/bypass-token-scan.mjs";
 
 const RED = "[31m";
 const GREEN = "[32m";
@@ -11,6 +11,15 @@ const RESET = "[0m";
 
 const failures = [];
 const notes = [];
+
+function git(args, { allowFail = false } = {}) {
+  try {
+    return execFileSync("git", args, { encoding: "utf8" });
+  } catch (err) {
+    if (allowFail) return err.stdout ?? "";
+    throw err;
+  }
+}
 
 function check(name, fn) {
   try {
@@ -64,8 +73,8 @@ check("git diff HEAD is empty (commit matches the tree you tested)", () => {
 });
 
 check("git diff --check (whitespace / conflict markers)", () => {
-  const out = git(["diff", "--check"]).trim();
-  const staged = git(["diff", "--cached", "--check"]).trim();
+  const out = git(["diff", "--check"], { allowFail: true }).trim();
+  const staged = git(["diff", "--cached", "--check"], { allowFail: true }).trim();
   const both = [out, staged].filter(Boolean).join("\n");
   return both || null;
 });
@@ -87,6 +96,19 @@ check("no unresolved conflict markers in tracked files", () => {
   return bad.length ? `conflict markers in:\n${bad.map((f) => `  ${f}`).join("\n")}` : null;
 });
 
+check("no Vercel protection-bypass secret in tracked files", () => {
+  const { withValue, unreadable } = scanTrackedFiles();
+  const list = (paths) => paths.map((f) => `  ${JSON.stringify(f)}`).join("\n");
+  const problems = [];
+  if (withValue.length) {
+    problems.push(
+      `a full bypass value is written in:\n${list(withValue)}\n  -> replace it with an env reference or a masked ****abcd form, then rotate the token`,
+    );
+  }
+  if (unreadable.length) problems.push(`tracked files that could not be read for the scan:\n${list(unreadable)}`);
+  return problems.length ? problems.join("\n") : null;
+});
+
 check("recently edited source files are present in the committed tree", () => {
   const tracked = new Set(git(["ls-tree", "-r", "--name-only", "HEAD"]).split("\n").filter(Boolean));
   const porcelain = git(["status", "--porcelain"]).split("\n").filter(Boolean);
@@ -103,7 +125,7 @@ check("recently edited source files are present in the committed tree", () => {
 
 check("migration state is derivable and consistent", () => {
   try {
-    execFileSync("node", ["scripts/migration-state.mjs"], { encoding: "utf8", stdio: "inherit" });
+    execFileSync("node", ["scripts/migration-state.mjs"], { encoding: "utf8", stdio: "pipe" });
     return null;
   } catch (err) {
     return `scripts/migration-state.mjs failed:\n${(err.stderr || err.message).toString().trim()}`;
@@ -112,7 +134,7 @@ check("migration state is derivable and consistent", () => {
 
 check("schema snapshot matches supabase/migrations", () => {
   try {
-    execFileSync("node", ["scripts/schema-snapshot.mjs"], { encoding: "utf8", stdio: "inherit" });
+    execFileSync("node", ["scripts/schema-snapshot.mjs"], { encoding: "utf8", stdio: "pipe" });
     return null;
   } catch (err) {
     return `${(err.stderr || err.message).toString().trim()}\n(on a merge conflict in supabase/schema-snapshot.json, re-run the command; never hand-merge it)`;
@@ -121,7 +143,7 @@ check("schema snapshot matches supabase/migrations", () => {
 
 check("ledger derived rows are current", () => {
   try {
-    execFileSync("node", ["scripts/ledger-sync.mjs", "--check"], { encoding: "utf8", stdio: "inherit" });
+    execFileSync("node", ["scripts/ledger-sync.mjs", "--check"], { encoding: "utf8", stdio: "pipe" });
     return null;
   } catch (err) {
     return `${(err.stderr || err.stdout || err.message).toString().trim()}\n(run \`npm run ledger:sync\`; on a merge conflict in the derived rows, re-run it, never hand-merge)`;

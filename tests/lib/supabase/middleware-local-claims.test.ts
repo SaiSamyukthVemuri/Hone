@@ -156,4 +156,25 @@ describe("middleware session check", () => {
 
     expect(new URL(res.location!).pathname).toBe("/login");
   });
+
+  it.each([
+    "/portal/documents/consent/00000000-0000-4000-8000-000000000001",
+    "/portal/documents/intake/00000000-0000-4000-8000-000000000001",
+    "/portal/receipts/charge_attempt/00000000-0000-4000-8000-000000000001/download",
+    "/portal/receipts/settlement/00000000-0000-4000-8000-000000000001/download",
+    "/portal/receipts/visit_external_payment/00000000-0000-4000-8000-000000000001/download",
+  ])("lets the handler for %s enforce the separate Portal session", async (path) => {
+    const res = await go(path, "");
+    expect(res.status).toBe(200);
+    expect(res.location).toBeNull();
+    expect(requested).not.toContain("/rest/v1/practitioners");
+  });
+
+  it("keeps other nested routes in the staff authentication realm", async () => {
+    for (const path of ["/portal/documents/manage", "/portal/documents/consent/internal/export",
+      "/portal/documents/receipt/00000000-0000-4000-8000-000000000001", "/portal/receipts", "/portal/receipts/settlement/x"]) {
+      const res = await go(path, "");
+      expect(new URL(res.location!).pathname).toBe("/login");
+    }
+  });
 });

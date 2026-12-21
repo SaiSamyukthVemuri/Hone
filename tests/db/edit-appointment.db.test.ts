@@ -1,0 +1,266 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Client } from "pg";
+import { createHash, randomUUID } from "node:crypto";
+import { adminQuery, asRole, asUser, closePool, resolveLocalDbUrl } from "./helpers/harness";
+import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
+
+let B: SynthStudio;
+let svc15: string;
+let svc30: string;
+const P = (i: number) => B.practitioners[i].practitionerId;
+const owner = () => B.practitioners.find((p) => p.role === "owner")!;
+const staff = () => B.practitioners.find((p) => p.role === "practitioner")!;
+const T = (hhmm: string) => `2031-09-15T${hhmm}:00.000Z`;
+const md5 = (s: string | null) => createHash("md5").update(s ?? "", "utf8").digest("hex");
+const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
+
+async function addService(name: string, minutes: number) {
+  const r = await adminQuery(
+    `insert into public.services (id, studio_id, name, default_duration_minutes, price_cents, active)
+     values ($1,$2,$3,$4,5000,true) returning id`,
+    [randomUUID(), B.studioId, name, minutes],
+  );
+  const id = r.rows[0].id as string;
+  for (const p of B.practitioners) {
+    await adminQuery(
+      `insert into public.service_practitioners (studio_id, service_id, practitioner_id)
+       select $1,$2,$3 where not exists (select 1 from public.service_practitioners where service_id=$2 and practitioner_id=$3)`,
+      [B.studioId, id, p.practitionerId],
+    );
+  }
+  return id;
+}
+
+beforeEach(async () => {
+  B = await seedSynthStudioB();
+  await adminQuery(
+    `update public.studios set practitioner_capacity_enabled = true,
+       practitioner_capacity_booking_enabled = true, timezone = 'UTC', buffer_minutes = 0 where id = $1`,
+    [B.studioId],
+  );
+  await seedStudioWideOpenAllWeek(B.studioId);
+  svc15 = await addService("Electrolysis 15", 15);
+  svc30 = await addService("Electrolysis 30", 30);
+});
+afterEach(async () => {
+  if (B) await dropSynthStudio(B);
+});
+afterAll(async () => {
+  await closePool();
+});
+
+type Seeded = { id: string; s: string; e: string; svc: string; pr: string; notes: string | null };
+async function seedAppt(practitionerId: string, start: string, durMin = 15, serviceId = svc15, notes: string | null = "Bring water"): Promise<Seeded> {
+  const end = new Date(new Date(start).getTime() + durMin * 60_000).toISOString();
+  const r = await adminQuery(
+    `insert into public.appointments
+       (id, studio_id, practitioner_id, client_id, service_id, starts_at, ends_at, duration_minutes, status, notes, cancellation_token_hash)
+     values (gen_random_uuid(),$1,$2,$3,$4,$5::timestamptz,$6::timestamptz,$7,'confirmed',$8,$9)
+     returning id, starts_at::text s, ends_at::text e`,
+    [B.studioId, practitionerId, B.clientId, serviceId, start, end, durMin, notes, hash64()],
+  );
+  return { id: r.rows[0].id, s: r.rows[0].s, e: r.rows[0].e, svc: serviceId, pr: practitionerId, notes };
+}
+
+type Next = { start?: string; service?: string; duration?: number; practitioner?: string | null; setNotes?: boolean; notes?: string | null; override?: boolean };
+function args(a: Seeded, actor: string, n: Next) {
+  return [
+    a.id, B.studioId, actor, a.s, a.e, a.svc, a.pr, md5(a.notes),
+    n.start ?? a.s, n.service ?? a.svc, n.duration ?? null, n.practitioner ?? null,
+    n.setNotes ?? false, n.notes ?? null, n.override ?? false,
+  ];
+}
+const SQL = `select * from public.edit_appointment($1,$2,$3,$4::timestamptz,$5::timestamptz,$6,$7,$8,$9::timestamptz,$10,$11,$12,$13,$14,$15)`;
+type Out = { ok: true; row: Record<string, unknown> } | { ok: false; code: string | undefined };
+const edit = (a: Seeded, actor: string, n: Next): Promise<Out> =>
+  adminQuery(SQL, args(a, actor, n))
+    .then((r) => ({ ok: true as const, row: r.rows[0] as Record<string, unknown> }))
+    .catch((e) => ({ ok: false as const, code: (e as { code?: string }).code }));
+const row = (id: string) =>
+  adminQuery(
+    `select starts_at::text s, ends_at::text e, duration_minutes d, service_id, practitioner_id, notes, sync_version, reminder_generation
+       from public.appointments where id=$1`,
+    [id],
+  ).then((r) => r.rows[0]);
+const audits = (id: string) =>
+  adminQuery(`select action, actor_type, actor_practitioner_id, details from public.appointment_audit where appointment_id=$1 and action='edited'`, [id]).then((r) => r.rows);
+
+describe("0517 edit_appointment", () => {
+  it("turns a 15-minute visit into a 30-minute one in place: same start, new end, one audit row with before and after", async () => {
+    const a = await seedAppt(P(1), T("13:00"));
+    const r = await edit(a, owner().practitionerId, { service: svc30, duration: 30 });
+    expect(r).toMatchObject({ ok: true, row: { result: "edited", appointment_id: a.id } });
+    if (r.ok) expect(r.row.changed).toEqual(["duration", "service"]);
+    const after = await row(a.id);
+    expect(after.s).toContain("13:00:00");
+    expect(after.e).toContain("13:30:00");
+    expect(after.d).toBe(30);
+    expect(after.service_id).toBe(svc30);
+    const log = await audits(a.id);
+    expect(log).toHaveLength(1);
+    expect(log[0].actor_type).toBe("practitioner");
+    expect(log[0].actor_practitioner_id).toBe(owner().practitionerId);
+    expect(log[0].details).toMatchObject({
+      previous_duration_minutes: 15,
+      new_duration_minutes: 30,
+      previous_service_id: svc15,
+      new_service_id: svc30,
+      previous_notes_length: 11,
+      new_notes_length: 11,
+    });
+    expect(JSON.stringify(log[0].details)).not.toContain("Bring water");
+  });
+
+  it("a service change at the same time bumps sync_version; a start change re-arms reminders, a length change does not", async () => {
+    const a = await seedAppt(P(1), T("13:00"));
+    const before = await row(a.id);
+    await edit(a, owner().practitionerId, { service: svc30, duration: 15 });
+    const mid = await row(a.id);
+    expect(Number(mid.sync_version)).toBe(Number(before.sync_version) + 1);
+    expect(Number(mid.reminder_generation)).toBe(Number(before.reminder_generation));
+    const b = { ...a, svc: svc30 };
+    const r = await edit(b, owner().practitionerId, { start: T("15:00") });
+    expect(r).toMatchObject({ ok: true, row: { result: "edited" } });
+    expect(Number((await row(a.id)).reminder_generation)).toBe(Number(before.reminder_generation) + 1);
+  });
+
+  it("refuses a stale edit: changed start, service, practitioner or notes since the form opened", async () => {
+    const a = await seedAppt(P(1), T("13:00"));
+    for (const stale of [
+      { ...a, s: T("12:00") },
+      { ...a, svc: svc30 },
+      { ...a, pr: P(2) },
+      { ...a, notes: "Something else" },
+    ]) {
+      expect(await edit(stale, owner().practitionerId, { duration: 30, service: svc30 })).toMatchObject({
+        ok: true,
+        row: { result: "stale_appointment" },
+      });
+    }
+    expect((await row(a.id)).d).toBe(15);
+    expect(await audits(a.id)).toHaveLength(0);
+  });
+
+  it("two staff saving at once: the second waits for the row lock, then sees stale and writes nothing", async () => {
+    const a = await seedAppt(P(1), T("13:00"));
+    const c1 = new Client({ connectionString: resolveLocalDbUrl() });
+    const c2 = new Client({ connectionString: resolveLocalDbUrl() });
+    await c1.connect();
+    await c2.connect();
+    try {
+      await c1.query("begin");
+      const first = await c1.query(SQL, args(a, owner().practitionerId, { service: svc30, duration: 30 }));
+      expect(first.rows[0].result).toBe("edited");
+      const second = c2.query(SQL, args(a, owner().practitionerId, { notes: "Second writer", setNotes: true }));
+      await new Promise((r) => setTimeout(r, 300));
+      await c1.query("commit");
+      const res = await second;
+      expect(res.rows[0].result).toBe("stale_appointment");
+    } finally {
+      await c1.end();
+      await c2.end();
+    }
+    const after = await row(a.id);
+    expect(after.d).toBe(30);
+    expect(after.notes).toBe("Bring water");
+    expect(await audits(a.id)).toHaveLength(1);
+  });
+
+  it("an extension into the next appointment is refused by the overlap guard and moves nobody", async () => {
+    const a = await seedAppt(P(1), T("13:00"));
+    const next = await seedAppt(P(1), T("13:15"));
+    const r = await edit(a, owner().practitionerId, { service: svc30, duration: 30 });
+    expect(r.ok ? r.row.result : r.code).toMatch(/^(23P01|HB001|buffer_conflict)$/);
+    expect((await row(a.id)).d).toBe(15);
+    expect((await row(next.id)).s).toContain("13:15:00");
+  });
+
+  it("protects charted visits from a service or length change but still allows a time change", async () => {
+    const a = await seedAppt(P(1), T("13:00"));
+    await adminQuery(
+      `insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, appointment_id)
+       values (gen_random_uuid(), $1, $2, $3, 'electrolysis', $4)`,
+      [B.studioId, B.clientId, P(1), a.id],
+    );
+    expect(await edit(a, owner().practitionerId, { service: svc30, duration: 30 })).toMatchObject({
+      ok: true,
+      row: { result: "protected_linked_session" },
+    });
+    expect(await edit(a, owner().practitionerId, { start: T("14:00") })).toMatchObject({ ok: true, row: { result: "edited" } });
+  });
+
+  it("protects completed, cancelled and started appointments", async () => {
+    const done = await seedAppt(P(1), T("13:00"));
+    await adminQuery(`update public.appointments set status='completed' where id=$1`, [done.id]);
+    expect(await edit(done, owner().practitionerId, { duration: 30, service: svc30 })).toMatchObject({
+      ok: true,
+      row: { result: "appointment_not_editable" },
+    });
+    const past = await adminQuery(
+      `insert into public.appointments (id, studio_id, practitioner_id, client_id, service_id, starts_at, ends_at, duration_minutes, status, cancellation_token_hash)
+       values (gen_random_uuid(),$1,$2,$3,$4, now() - interval '1 hour', now() - interval '45 minutes', 15, 'confirmed', $5)
+       returning id, starts_at::text s, ends_at::text e`,
+      [B.studioId, P(1), B.clientId, svc15, hash64()],
+    );
+    const p: Seeded = { id: past.rows[0].id, s: past.rows[0].s, e: past.rows[0].e, svc: svc15, pr: P(1), notes: null };
+    expect(await edit(p, owner().practitionerId, { setNotes: true, notes: "x" })).toMatchObject({
+      ok: true,
+      row: { result: "appointment_not_editable" },
+    });
+  });
+
+  it("checks eligibility: a practitioner not set up for the new service is refused", async () => {
+    const a = await seedAppt(P(1), T("13:00"));
+    await adminQuery(`delete from public.service_practitioners where service_id=$1 and practitioner_id=$2`, [svc30, P(1)]);
+    expect(await edit(a, owner().practitionerId, { service: svc30, duration: 30 })).toMatchObject({
+      ok: true,
+      row: { result: "not_eligible" },
+    });
+  });
+
+  it("applies the role rules: a practitioner edits only their own appointment, at the service length, without reassigning", async () => {
+    const me = staff().practitionerId;
+    const mine = await seedAppt(me, T("13:00"));
+    expect(await edit(mine, me, { service: svc30, duration: 30 })).toMatchObject({ ok: true, row: { result: "edited" } });
+    const mine2 = await seedAppt(me, T("15:00"));
+    expect(await edit(mine2, me, { duration: 45 })).toMatchObject({ ok: true, row: { result: "not_authorized" } });
+    expect(await edit(mine2, me, { practitioner: owner().practitionerId })).toMatchObject({ ok: true, row: { result: "not_authorized" } });
+    expect(await edit(mine2, me, { start: T("16:00"), override: true })).toMatchObject({ ok: true, row: { result: "not_authorized" } });
+    const theirs = await seedAppt(owner().practitionerId, T("17:00"));
+    expect(await edit(theirs, me, { setNotes: true, notes: "x" })).toMatchObject({ ok: true, row: { result: "not_authorized" } });
+  });
+
+  it("owner duration override must be 15 to 360 minutes in steps of 15", async () => {
+    const a = await seedAppt(P(1), T("10:00"));
+    expect(await edit(a, owner().practitionerId, { duration: 20 })).toMatchObject({ ok: true, row: { result: "invalid_duration" } });
+    expect(await edit(a, owner().practitionerId, { duration: 45 })).toMatchObject({ ok: true, row: { result: "edited" } });
+  });
+
+  it("a notes-only edit writes notes, leaves the schedule alone and audits lengths only", async () => {
+    const a = await seedAppt(P(1), T("13:00"));
+    const before = await row(a.id);
+    const r = await edit(a, owner().practitionerId, { setNotes: true, notes: "  New studio note  " });
+    expect(r).toMatchObject({ ok: true, row: { result: "edited" } });
+    if (r.ok) expect(r.row.changed).toEqual(["notes"]);
+    const after = await row(a.id);
+    expect(after.notes).toBe("New studio note");
+    expect(after.sync_version).toBe(before.sync_version);
+    expect(after.reminder_generation).toBe(before.reminder_generation);
+    expect(JSON.stringify((await audits(a.id))[0].details)).not.toContain("New studio note");
+    const same = { ...a, notes: "New studio note" };
+    expect(await edit(same, owner().practitionerId, {})).toMatchObject({ ok: true, row: { result: "no_change" } });
+  });
+
+  it("is service_role only: anon and authenticated are denied (42501)", async () => {
+    const a = await seedAppt(P(1), T("13:00"));
+    const call = (q: (t: string, p?: unknown[]) => Promise<unknown>) => q(SQL, args(a, owner().practitionerId, { duration: 30, service: svc30 }));
+    const code = (p: Promise<unknown>) => p.then(() => "ok").catch((e) => (e as { code?: string }).code);
+    expect(await code(asRole("anon", call))).toBe("42501");
+    expect(await code(asUser(owner().userId, call))).toBe("42501");
+  });
+
+  it("the studio notice for service and length changes is off by default", async () => {
+    const r = await adminQuery(`select appointment_edit_notice_enabled v from public.studios where id=$1`, [B.studioId]);
+    expect(r.rows[0].v).toBe(false);
+  });
+});

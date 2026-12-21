@@ -36,3 +36,76 @@ describe("the header states what is done", () => {
     expect(RUNBOOK).toMatch(/\*\*Pending:\*\*/);
   });
 });
+describe("the launch gate lists Hone's shared number before the first studio is provisioned", () => {
+  const GATE = () => section(/^## 2a\. LAUNCH GATE/m);
+  it("is a section between the configuration check and the first live test", () => {
+    const at = RUNBOOK.search(/^## 2a\. LAUNCH GATE/m);
+    expect(at).toBeGreaterThan(RUNBOOK.search(/^## 2\. Configuration check/m));
+    expect(at).toBeLessThan(RUNBOOK.search(/^## 3\. Controlled live test/m));
+  });
+  it("registers the number AND the Messaging Service, exact E.164, with the script, before any provisioning", () => {
+    expect(GATE()).toMatch(/before the first studio is provisioned/i);
+    expect(GATE()).toContain("node scripts/sms-platform-number.mjs --actor <your handle> --phone <the shared number, E.164> --service <its Messaging Service id>");
+    expect(GATE()).toMatch(/E\.164 exactly/);
+  });
+  it("reads both back read-only and compares them exactly; a miss stops the launch", () => {
+    expect(GATE()).toContain("select phone_e164, messaging_service_sid, actor, created_at from public.sms_platform_numbers order by id;");
+    expect(GATE()).toContain("db query --linked");
+    expect(GATE()).toMatch(/do not provision any studio/i);
+  });
+  it("the 0427 order row points to the gate", () => {
+    expect(ORDER().split("\n").find((l) => l.includes("`0427`")) ?? "").toContain("§2a");
+  });
+});
+
+describe("§2b states the shared-number STOP carry truthfully (HON-93, 0427/0458)", () => {
+  const flat = RUNBOOK.replace(/\s+/g, " ");
+  it("a STOP on the shared number carries to a studio's own number when it is approved; it does not claim the reverse is untouched", () => {
+    expect(flat).not.toContain("never touches the shared number, or the reverse");
+    expect(flat).toContain("A STOP to a studio's own number never touches the shared number.");
+    expect(flat).toContain("a STOP still standing on the shared number is copied onto a studio's own number when that number is approved");
+    expect(flat).toContain("a START to the new number lifts it for that number only");
+  });
+});
+
+describe("rolling back past #2015 after 0428: the precondition is the operator pause, which the owner cannot undo", () => {
+  const RECEIPT = readFileSync(path.join(ROOT, "docs/production/pending-releases/2015.json"), "utf8");
+  const row = () => ORDER().split("\n").find((l) => l.includes("**`0428`**")) ?? "";
+  const rollback = () => RUNBOOK.split("\n").find((l) => l.startsWith("- **Below #2015 after `0428` is applied")) ?? "";
+  it("requires the sender read before the waitlist release and protects recorded choices on rollback", () => {
+    const receipt = JSON.parse(RECEIPT);
+    expect(receipt.deploy_before_apply).toBe("requires_apply_first");
+    expect(receipt.migrations.map((name: string) => path.basename(name).slice(0, 4))).toEqual(["0428", "0476"]);
+    expect(row()).toMatch(/after `0427`.*verify `0428`.*verify `0476`.*before merging #2015/i);
+    expect(row()).not.toContain("Deploy first");
+    expect(rollback()).toContain("0476");
+    expect(rollback()).toContain("export");
+  });
+  it("the 0428 order row, the rollback note and the receipt name set_studio_sms_pause", () => {
+    for (const text of [row(), rollback(), RECEIPT]) expect(text).toContain("set_studio_sms_pause");
+  });
+  it("none of them leans on the owner's waitlist switch", () => {
+    for (const text of [row(), rollback(), RECEIPT]) {
+      expect(text).not.toMatch(/waitlist text switch off|pauses? waitlist texts/i);
+      expect(text).toMatch(/owner can turn it back on/);
+    }
+  });
+  it("both runbook lines say rolling 0428 itself back is refused until those studios are paused", () => {
+    for (const text of [row(), rollback()]) expect(text).toContain("refused (55000)");
+  });
+});
+
+describe("a STOP Hone could not record has a retry and a manual step", () => {
+  it("names the inbound URL's 5xx retry override and the critical alert's by-hand hold", () => {
+    expect(RUNBOOK).toContain("#rc=3&rp=ct,5xx");
+    expect(RUNBOOK).toMatch(/Critical \(paged\)[\s\S]*record_sms_stop_holds\('<MessageSid>'/);
+  });
+});
+
+describe("quiet hours cover waitlist invitations, not confirmations or join texts", () => {
+  it("says an invitation in quiet hours is email only, never texted later, and names the skip", () => {
+    expect(RUNBOOK).toMatch(/A waitlist invitation issued outside the window goes by \*\*email only\*\*/);
+    expect(RUNBOOK).toContain("`skipped` / `quiet_hours` and is never sent later");
+    expect(RUNBOOK).toMatch(/Booking confirmations and waitlist join acknowledgements stay immediate/);
+  });
+});

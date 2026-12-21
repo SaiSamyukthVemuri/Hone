@@ -12,6 +12,10 @@ import {
 } from "@/lib/booking/client-self-service-policy";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { decidePortalAccess, portalLinkForAppointment } from "@/lib/portal/return-link";
+import { appointmentReturn } from "@/lib/portal/appointment-return";
+import { getCurrentPortalSessionState } from "@/lib/portal/session";
+import { resolveStudioSmsName, studioSmsDisplayName } from "@/lib/sms/studio-display-name";
 
 const PUBLIC_MANAGE_GENERIC_ERROR =
   "This manage link can't be used right now.";
@@ -55,6 +59,7 @@ async function resolveAppointmentIdFromToken(
 
 export type ManageSummary = {
   studioName: string;
+  studioDisplayName: string;
   studioTimezone: string;
   serviceName: string;
   startsAt: string;
@@ -63,12 +68,12 @@ export type ManageSummary = {
   freeConsultationWaitlistOnly: boolean;
   cancellationEnabled: boolean;
   rescheduleEnabled: boolean;
-  portalEnabled: boolean;
+  portalHref: string | null;
 };
 
 export type FetchManageResult =
   | { ok: true; summary: ManageSummary }
-  | { ok: false; code?: "manage_disabled"; error: string };
+  | { ok: false; code?: "manage_disabled"; error: string; studioDisplayName?: string };
 
 export async function fetchAppointmentForManageAction(
   token: string,
@@ -142,11 +147,13 @@ export async function fetchAppointmentForManageAction(
     return { ok: false, error: PUBLIC_MANAGE_GENERIC_ERROR };
   }
   const policy = policyRead.policy;
+  const studioDisplayName = studio ? await resolveStudioSmsName(admin, { id: studio.id, name: studio.name }) : studioSmsDisplayName(null);
   if (!clientManagePageAllowed(policy)) {
     return {
       ok: false,
       code: "manage_disabled",
       error: clientManageDisabledMessage(studio?.name ?? null),
+      studioDisplayName,
     };
   }
 
@@ -154,6 +161,7 @@ export async function fetchAppointmentForManageAction(
     ok: true,
     summary: {
       studioName: studio?.name ?? "studio",
+      studioDisplayName,
       studioTimezone: studio?.timezone ?? "UTC",
       serviceName: service?.name ?? "Appointment",
       startsAt: row.starts_at,
@@ -165,7 +173,60 @@ export async function fetchAppointmentForManageAction(
       }),
       cancellationEnabled: policy.cancellation,
       rescheduleEnabled: policy.reschedule,
-      portalEnabled: policy.portal,
+      portalHref: portalLinkForAppointment(token, policy.portal),
     },
   };
+}
+
+export type ManagePortalEntry =
+  | { kind: "render"; arrival: string; studio: { slug: string; name: string } }
+  | { kind: "sign_in" | "switch"; studio: { slug: string; name: string } }
+  | { kind: "unavailable" };
+
+// Security: decided against the session at the moment the link is opened; returns no client or studio id.
+export async function portalEntryForManageToken(token: string): Promise<ManagePortalEntry> {
+  const gate = await limitTokenRoute({
+    routeClass: "cancel_view",
+    token,
+    headers: await headers(),
+  });
+  if (!gate.allowed) return { kind: "unavailable" };
+
+  const resolved = await resolveAppointmentIdFromToken(token);
+  if (!resolved.ok) return { kind: "unavailable" };
+
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("appointments")
+    .select("studio_id, client_id, studio:studios(id, slug, name)")
+    .eq("id", resolved.appointment_id)
+    .maybeSingle();
+  if (error) {
+    logInternal("public_manage_portal_entry_error", { code: dbErrorCode(error) });
+    return { kind: "unavailable" };
+  }
+  if (!data) return { kind: "unavailable" };
+
+  type JoinedStudio = { id: string; slug: string | null; name: string };
+  const row = data as unknown as {
+    studio_id: string;
+    client_id: string;
+    studio: JoinedStudio | JoinedStudio[] | null;
+  };
+  const studio = Array.isArray(row.studio) ? (row.studio[0] ?? null) : row.studio;
+  if (!studio?.slug) return { kind: "unavailable" };
+
+  const policyRead = await loadClientSelfServicePolicy(admin, studio.id);
+  if (!policyRead.ok || !policyRead.policy.portal) return { kind: "unavailable" };
+
+  const state = await getCurrentPortalSessionState({ recordVisit: false });
+  const decision = decidePortalAccess(
+    state,
+    { studioId: row.studio_id, clientId: row.client_id, studioSlug: studio.slug },
+  );
+  if (decision.kind === "render") {
+    if (state.kind !== "active") return { kind: "unavailable" };
+    return { kind: "render", arrival: appointmentReturn(state.session), studio: { slug: studio.slug, name: studio.name } };
+  }
+  return { kind: decision.kind, studio: { slug: studio.slug, name: studio.name } };
 }

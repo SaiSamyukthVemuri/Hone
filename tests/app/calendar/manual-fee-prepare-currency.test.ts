@@ -23,6 +23,7 @@ vi.mock("@/lib/billing/manual-fee-eligibility", async (importOriginal) => ({
   getManualFeeChargeEligibility: async () => eligibility,
 }));
 import { prepareManualFeeChargeAction } from "@/app/(app)/calendar/[id]/manual-fee-actions";
+vi.mock("@/lib/billing/prepared-charge-expiry", async (actual) => ({ ...(await actual<object>()), isPreparedChargeExpired: () => false, expireStalePreparedCharges: async () => ({ ok: true, expired: 0 }) }));
 const eligible = (currency: string) => ({
   eligible: true, cardPaymentMethodId: "cpm-1", cardAuthorizationSignatureId: "sig-1", policyAcknowledgementId: "ack-1",
   policySnapshotHash: "h", amountCents: 5000, feeBasis: { calcMode: "fixed", basisCents: null, percentBp: null }, currency, timingClassification: "practitioner_asserted",
@@ -52,7 +53,7 @@ describe("fee prepare: displayed currency must equal the eligibility currency", 
     expect(inserted).toHaveLength(0);
   });
   it("unknown jurisdiction (ineligible, currency null): refused, nothing inserted", async () => {
-    eligibility = { eligible: false, blockingReasons: ["The studio's payment country and currency could not be verified. Refresh and try again."], currency: null, existingAttempts: [] };
+    eligibility = { eligible: false, blockingReasons: ["The studio's payment country and currency could not be verified. If they are not set yet, the studio owner can set them in Settings, under Country & currency."], currency: null, existingAttempts: [] };
     const res = await prepareManualFeeChargeAction(form("cad"));
     expect(res.ok).toBe(false);
     expect(inserted).toHaveLength(0);

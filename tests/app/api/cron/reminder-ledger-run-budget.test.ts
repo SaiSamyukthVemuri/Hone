@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
+import { claimRowV2 } from "../../../fixtures/reminder-claim-v2";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const RUN_BUDGET_MS = 5_000;
 const TICK_MS = 100;
@@ -73,9 +75,12 @@ const h = vi.hoisted(() => {
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args: Record<string, unknown>) => {
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       state.rpcs.push({ fn, args });
-      if (fn === "claim_reminder_sms_send") {
-        return Promise.resolve({ data: [{ result: "claimed", starts_at: args.p_sms_type === "reminder_2h" ? "2026-10-08T19:00:00.000Z" : START }], error: null });
+      if (fn === "appointment_reminder_claim_is_current") return Promise.resolve({ data: true, error: null });
+      if (fn === "claim_appointment_reminder_v2") {
+        return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: args.p_kind === "reminder_2h" ? "2026-10-08T19:00:00.000Z" : START })], error: null });
       }
       if (fn === "begin_appointment_sms_message") {
         const call = state.calls.begin++;
@@ -180,7 +185,7 @@ describe("the reminder cron holds ONE five-second ledger budget per run", () => 
     h.state.beginDelay = () => "hang";
     const { elapsedMs, body } = await runTimed();
     expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(fns("record_sms_result")).toHaveLength(4);
+    expect(fns("record_appointment_reminder_v2")).toHaveLength(4);
     expect(body.sms_reminder_24h).toMatchObject({ attempted: 2, succeeded: 2, failed: 0 });
     expect(body.sms_reminder_2h).toMatchObject({ attempted: 2, succeeded: 2, failed: 0 });
     expect(h.state.heartbeat).toHaveLength(1);
@@ -195,7 +200,7 @@ describe("the reminder cron holds ONE five-second ledger budget per run", () => 
     h.state.settleDelay = () => LEDGER_STEP_BOUND_MS - 1;
     const { elapsedMs } = await runTimed();
     expect(fetchMock).toHaveBeenCalledTimes(6);
-    expect(fns("record_sms_result")).toHaveLength(6);
+    expect(fns("record_appointment_reminder_v2")).toHaveLength(6);
     expect(h.state.heartbeat).toHaveLength(1);
     expect(elapsedMs, "cumulative ledger wait exceeded the run's budget").toBeLessThanOrEqual(
       RUN_BUDGET_MS + 2 * TICK_MS,
@@ -207,7 +212,7 @@ describe("the reminder cron holds ONE five-second ledger budget per run", () => 
     h.state.settleDelay = () => 2_000;
     const { elapsedMs } = await runTimed();
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fns("record_sms_result")).toHaveLength(2);
+    expect(fns("record_appointment_reminder_v2")).toHaveLength(2);
     expect(elapsedMs).toBeLessThanOrEqual(RUN_BUDGET_MS + TICK_MS);
     expect(fns("begin_appointment_sms_message").map((r) => r.args.p_purpose)).toEqual([
       "appointment_reminder_24h",
@@ -228,7 +233,7 @@ describe("a ledger answer that arrives LATE changes nothing", () => {
     expect(fns("begin_appointment_sms_message")).toHaveLength(1);
     expect(fns("settle_sms_message")).toHaveLength(0);
     expect(fetchMock).toHaveBeenCalledTimes(4);
-    expect(fns("record_sms_result")).toHaveLength(4);
+    expect(fns("record_appointment_reminder_v2")).toHaveLength(4);
     expect(statusCallbacks()).toEqual([false, false, false, false]);
   });
   it("a settle that answers late: the reminder was recorded first, and the run moves on without the ledger", async () => {
@@ -239,10 +244,10 @@ describe("a ledger answer that arrives LATE changes nothing", () => {
     await vi.advanceTimersByTimeAsync(3_000);
     expect(h.state.rpcs.length).toBe(before);
     const order = h.state.rpcs.map((r) => r.fn);
-    expect(order.indexOf("record_sms_result"), "record before settle").toBeLessThan(order.indexOf("settle_sms_message"));
+    expect(order.indexOf("record_appointment_reminder_v2"), "record before settle").toBeLessThan(order.indexOf("settle_sms_message"));
     expect(fns("begin_appointment_sms_message")).toHaveLength(1);
     expect(fns("settle_sms_message")).toHaveLength(1);
-    expect(fns("record_sms_result")).toHaveLength(4);
+    expect(fns("record_appointment_reminder_v2")).toHaveLength(4);
     expect(h.state.heartbeat).toHaveLength(1);
   });
 });

@@ -3587,54 +3587,6 @@
     {
       "version": "0303",
       "apply_record": "01-ops/rmin-0303-apply-20261108/NOTES.md"
-    },
-    {
-      "version": "0387",
-      "apply_record": "01-ops/RECORD-0387-APPLIED-20261207.md"
-    },
-    {
-      "version": "0388",
-      "apply_record": "01-ops/RECORD-0388-APPLIED-20261207.md"
-    },
-    {
-      "version": "0389",
-      "apply_record": "01-ops/RECORD-0389-APPLIED-20261209.md"
-    },
-    {
-      "version": "0390",
-      "apply_record": "01-ops/RECORD-0390-APPLIED-20261127.md"
-    },
-    {
-      "version": "0406",
-      "apply_record": "01-ops/RECORD-0406-APPLIED-20261209.md"
-    },
-    {
-      "version": "0407",
-      "apply_record": "01-ops/RECORD-0407-APPLIED-20261209.md"
-    },
-    {
-      "version": "0413",
-      "apply_record": "01-ops/RECORD-0413-APPLIED-20261209.md"
-    },
-    {
-      "version": "0424",
-      "apply_record": "01-ops/RECORD-0424-APPLIED-20261209.md"
-    },
-    {
-      "version": "0430",
-      "apply_record": "01-ops/RECORD-0430-APPLIED-20261209.md"
-    },
-    {
-      "version": "0437",
-      "apply_record": "01-ops/RECORD-0437-APPLIED-20261213.md"
-    },
-    {
-      "version": "0444",
-      "apply_record": "01-ops/RECORD-0444-APPLIED-20261213.md"
-    },
-    {
-      "version": "0445",
-      "apply_record": "01-ops/RECORD-0445-APPLIED-20261213.md"
     }
   ]
 }

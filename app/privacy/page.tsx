@@ -6,6 +6,7 @@ import {
   UL,
   PolicyLayout,
 } from "@/app/_components/PolicyLayout";
+import { PUBLIC_SMS_STOP_SCOPE } from "@/lib/sms/appointment-sms-copy";
 
 export const metadata: Metadata = {
   title: { absolute: "Privacy Policy | Hone" },
@@ -227,21 +228,22 @@ export default function PrivacyPolicyPage() {
 
       <H3 id="appointment-text-messages">Appointment text messages</H3>
       <P>
-        If you tick the text-message box when you book online, Hone sends you
-        text messages <strong>on behalf of the studio you booked with</strong>:
+        If you tick the text-message box when you book online, or on a consent
+        page the studio sent you by email,{" "}
+        <strong>the studio you booked with sends you text messages, using Hone</strong>:
         appointment confirmations and reminders only. Nothing else is sent
-        under this consent. Hone does not send marketing or promotional texts.
-        Appointment texts go to clients who opted in on that studio&rsquo;s
-        booking form; they then cover that client&rsquo;s appointments at that
+        under this consent, and no marketing or promotional texts are sent.
+        Appointment texts go to clients who agreed on that studio&rsquo;s
+        booking form, or on a consent page the studio sent them by email; they then cover that client&rsquo;s appointments at that
         studio, including ones the studio books for them.
       </P>
       <P>
-        If a studio runs a waitlist for new clients, Hone also texts on that
-        studio&rsquo;s behalf about that waitlist only: usually one text when
+        If a studio runs a waitlist for new clients, that studio also texts you,
+        using Hone, about that waitlist only: usually one text when
         you join and one for each invitation to book. Waitlist texts are sent
-        only to people who agreed: either by answering Yes on the studio&rsquo;s
-        waitlist form, or by telling the studio they agree, which the studio
-        then records in Hone for that studio&rsquo;s waitlist only. Your
+        only to people who agreed by answering Yes on the studio&rsquo;s
+        waitlist form themselves; a consent a studio records on someone&rsquo;s
+        behalf is not enough on its own. Your
         agreement applies to that studio&rsquo;s waitlist only; it does not
         subscribe you to other studios. Answering No still joins the waitlist, with email used
         instead. Rates, HELP and STOP work as described below, and the full
@@ -261,19 +263,32 @@ export default function PrivacyPolicyPage() {
           by your mobile carrier.
         </li>
         <li>
-          <strong>Help and opting out:</strong> reply <strong>HELP</strong> for
-          help, or email support@hone.care. Reply <strong>STOP</strong> at any
-          time to opt out; this opts that number out of every matching client and waitlist record at that time, across studios, and email may still be used for
-          appointment messages.
+          <strong>Help and opting out:</strong> reply <strong>HELP</strong> and
+          the studio&rsquo;s number answers with the studio&rsquo;s name and where
+          to get help, or email Hone support at support@hone.care. Reply <strong>STOP</strong> at any
+          time to opt out. {PUBLIC_SMS_STOP_SCOPE} Email may still be used for
+          appointment messages. See section 9 for what we keep so that we can
+          honour it. If Hone records your opt-out only on a client or waitlist
+          record, the block lasts only while a matching opt-out remains on file.
         </li>
         <li>
           <strong>Not a condition of booking:</strong> the box is optional and
           never pre-ticked, and you can book without it.
         </li>
         <li>
-          <strong>Who decides and who sends:</strong> the studio decides
-          whether to use text messages and which reminders to turn on; Hone
-          sends them, from a Hone phone number, and handles your reply.
+          <strong>Who decides and who sends:</strong> the studio is the
+          sender. It decides whether to use text messages and which reminders
+          to turn on, and its texts leave from the studio&rsquo;s own approved
+          number, which Hone operates for it; Hone&rsquo;s software handles
+          your reply. A studio without an approved number sends no texts.
+        </li>
+        <li>
+          <strong>When a studio owner sets up the number:</strong> Twilio
+          Verify texts a code to the number the owner enters for the test
+          text. We keep only a keyed one-way hash of that number and whether
+          it was confirmed, never the number or the code. That record is due
+          for deletion an hour after it starts and is deleted within about a
+          day.
         </li>
         <li>
           <strong>Your choice:</strong> opting in is optional. Consent you gave
@@ -284,7 +299,8 @@ export default function PrivacyPolicyPage() {
         </li>
         <li>
           <strong>Who handles them:</strong> we use Twilio, our service
-          provider, to deliver the texts. We do not sell your mobile number or
+          provider, to deliver the texts, and a studio&rsquo;s texting number
+          is registered with US carriers through The Campaign Registry. We do not sell your mobile number or
           your text-message consent, and we do not share them with third
           parties for marketing or promotional purposes.
         </li>
@@ -325,6 +341,7 @@ export default function PrivacyPolicyPage() {
         <li>Vercel (web hosting)</li>
         <li>Resend (transactional email delivery)</li>
         <li>Twilio (SMS delivery, when enabled by practitioner)</li>
+        <li>The Campaign Registry (registration of a studio&rsquo;s texting number with US carriers, when enabled by practitioner)</li>
         <li>Stripe (payment processing, when enabled by practitioner)</li>
         <li>Anthropic (AI-assisted features, when enabled, with data minimization)</li>
       </UL>
@@ -547,6 +564,97 @@ export default function PrivacyPolicyPage() {
         Requests for permanent deletion are handled case by case through the
         process above, or through your practitioner where they are the
         controller of the record.
+      </P>
+      <P>
+        <strong>Opt-outs on existing records.</strong> When you
+        reply STOP or ask us to stop texting in your own words, Hone marks
+        existing client and waitlist records that match your phone number.
+        If all matching records are permanently deleted, the block can be lost.
+        Before Hone saves replies separately, replying START does not restore
+        texts in Hone.
+      </P>
+      <P>
+        The following opt-out rules apply only to replies saved in a separate
+        record.
+      </P>
+      <P>
+        <strong>Text-message opt-outs.</strong> When you reply STOP to a text
+        from a studio that uses Hone, or send a clear request such as &ldquo;stop texting
+        me&rdquo;, we keep a short record so that we keep honouring it: your
+        phone number, the studio number you replied to (when we can tell which),
+        whether you sent STOP or START, the time, and the text provider&rsquo;s
+        message ID. We do not keep the words of your reply. This record is not
+        held in any one studio&rsquo;s or client&rsquo;s file. It stays when a
+        studio archives or deletes a client record, when a client record is
+        erased, and when a studio closes, because it is what stops texts to
+        you again from the number you replied to, appointment and waitlist
+        texts alike, including if your number is later added to a new client
+        or waitlist record. Replying START to that same number lifts the block
+        for texts from that number you have already agreed to receive,
+        appointment and waitlist texts alike; it does not delete the record,
+        and it does not give consent you did not give. Because the record
+        exists, we never send a verification code by text to a phone that has
+        ever replied STOP, even after a START; you can use email instead. A
+        studio&rsquo;s waitlist texts also stay off where you chose email only
+        for its waitlist; see <strong>Choosing texts or email for a waitlist</strong>{" "}
+        below.
+      </P>
+      <P>
+        <strong>Choosing texts or email for a waitlist.</strong> A
+        studio&rsquo;s waitlist emails may include a link to choose how that
+        studio reaches you about its waitlist: by text, or by email only. To
+        choose texts, you enter a code we text to the number on your waitlist
+        entry. We send a code only when you ask for one on that page, and never
+        to a phone that has ever replied STOP, even after a START: texting
+        START to the studio&rsquo;s number turns its texts back on by itself, a
+        code never does, and email only is always available. If you choose
+        email only, that studio sends its waitlist messages, including any
+        offer of an appointment, by email and not by text. Either way we keep a
+        record of your choice: a keyed fingerprint of your number (never the
+        number itself), the exact wording shown, the time, and the studio. Each
+        code request is recorded with the same fingerprint, so we can limit
+        how often codes are sent. These records are deleted with your waitlist
+        entry. They never change an opt-out or appointment texts.
+      </P>
+      <P>
+        We keep this record for as long as Hone sends text messages and do not
+        set a fixed deletion date.
+      </P>
+      <P>
+        Twilio and The Campaign Registry keep the registration details of a
+        studio&rsquo;s texting program, such as the studio&rsquo;s business
+        details and sample messages, under their own privacy policies, and
+        Hone cannot promise to delete them there. See{" "}
+        <a className="underline" href="https://www.twilio.com/en-us/legal/privacy">
+          Twilio&rsquo;s privacy policy
+        </a>{" "}
+        and{" "}
+        <a className="underline" href="https://www.campaignregistry.com/privacy-policy/">
+          The Campaign Registry&rsquo;s privacy policy
+        </a>
+        .
+      </P>
+      <P>
+        Because this record is what keeps us from texting you again, we keep it
+        even when you ask us to delete your information. You can still email
+        privacy@hone.care with questions about it. We keep only what we need to
+        honour your opt-out.
+      </P>
+      <P>
+        <strong>Booking consent recorded by date only.</strong>
+        Your client record shows when you agreed to texts. It does not include
+        the exact wording or version of the question. The following description
+        applies only when Hone saves the wording with your agreement.
+      </P>
+      <P>
+        <strong>Text-message consent.</strong> If you agree to appointment
+        texts on a booking form, or on a consent page the studio sent you by
+        email, we keep a record of your agreement for that
+        studio: your phone number, which texts you agreed to, the exact wording
+        you saw and its version, and the time. It is kept with the client
+        record, so it is archived with it and removed if that record is
+        permanently deleted. A log entry for each STOP we act on is kept in the
+        studio&rsquo;s activity log, showing the time.
       </P>
       <P>
         A <strong>stored new-client waitlist entry</strong>, one held for

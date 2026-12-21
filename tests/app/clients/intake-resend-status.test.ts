@@ -89,8 +89,18 @@ describe("stamping helper + every mint path stamps metadata", () => {
     expect(QUERIES).toMatch(/patch\.intake_link_last_sent_at/);
     expect(QUERIES).not.toMatch(/stampIntakeLinkIssued[\s\S]{0,600}responses/);
   });
-  it("booking/reschedule (ensureIntakeForClient) stamps emailed", () => {
-    expect(QUERIES).toMatch(/stampIntakeLinkIssued\(admin, intakeId, \{ emailed: params\.emailed \?\? true \}\)/);
+  it("booking/reschedule (ensureIntakeForClient) stamps every link it issues; the inline view stamps none", () => {
+    const body = (name: string) => {
+      const start = QUERIES.search(new RegExp(`(?:export )?async function ${name}\\(`));
+      expect(start).toBeGreaterThanOrEqual(0);
+      const next = QUERIES.slice(start + 1).search(/\n(?:export )?async function /);
+      return codeOnly(next < 0 ? QUERIES.slice(start) : QUERIES.slice(start, start + 1 + next));
+    };
+    expect(body("ensureIntakeForClient")).toMatch(
+      /const issued = await openIntakeLink\(admin, params\);\s*if \(issued\) await stampIntakeLinkIssued\(admin, issued\.id, \{ emailed: params\.emailed \?\? true \}\);\s*return issued;/,
+    );
+    expect(body("openIntakeForInlineView")).not.toMatch(/stampIntakeLinkIssued|intake_link_/);
+    expect(body("openIntakeLink")).not.toMatch(/stampIntakeLinkIssued|intake_link_/);
   });
   it("resend email stamps emailed=true; copy link stamps emailed=false", () => {
     expect(ACTIONS).toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), intake\.id, \{\s*emailed: true,?\s*\}\)/);

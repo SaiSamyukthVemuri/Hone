@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, adminTx, asRole, closePool, seedMember, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
+import { adminQuery, adminTx, asRole, closePool, retireOpenIntakes, seedMember, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
 let A: SeededStudio;
 let member: { userId: string; practitionerId: string };
 let B: SeededStudio;
 let otherClient: string;
 async function seedIntake(state: "in_progress" | "submitted" | "reviewed"): Promise<string> {
   const id = randomUUID();
+  if (state === "in_progress") await retireOpenIntakes(A.studioId, A.clientId);
   await adminQuery(
     `insert into public.client_intake_forms (id, studio_id, client_id, status, responses, submitted_at, reviewed_at, reviewed_by)
      values ($1, $2, $3, $4, '{"q":"orig"}'::jsonb,
@@ -123,6 +124,7 @@ describe("0340: the legitimate intake writers still work", () => {
     expect(await stored(id)).toMatchObject({ status: "reviewed", client_id: A.clientId, studio_id: A.studioId, deleted_at: null });
   });
   it("creation and link stamping by the service role (new request, reissue, resend, reminder) are unaffected", async () => {
+    await retireOpenIntakes(A.studioId, A.clientId);
     const created = await adminTx(async (q) => {
       await q("set local role service_role");
       const { rows } = await q(

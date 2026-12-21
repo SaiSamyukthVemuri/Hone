@@ -37,7 +37,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-const { disableTaxCollectionAction, confirmTaxCollectionAction, createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction, setServiceTaxAction } = await import("@/app/(app)/settings/payments/tax-actions");
+const { disableTaxCollectionAction, createStudioTaxAction, endStudioTaxAction, withdrawStudioTaxAction, setServiceTaxAction } = await import("@/app/(app)/settings/payments/tax-actions");
 const { taxCardRows } = await import("@/lib/billing/tax/settings-card");
 
 function form(fields: Record<string, string>): FormData {
@@ -278,7 +278,6 @@ describe("setServiceTaxAction (Sam, 7 Dec: taxed on top, or not taxed)", () => {
 });
 
 describe("Owner responsibility for studio tax", () => {
-  const accepted = { responsibility: "on", version: "0" };
   it("disables only the current studio at its expected version, even during a platform stop", async () => {
     h.rollout.data = false;
     h.result = [{ result: "off" }];
@@ -296,27 +295,5 @@ describe("Owner responsibility for studio tax", () => {
     h.role = "owner";
     h.result = [{ result: "stale" }];
     expect((await disableTaxCollectionAction(form(fields))).ok).toBe(false);
-  });
-  it("uses the owner studio, sends null for blank registration and requires a version", async () => {
-    h.result = [{ result: "on", version: 3 }];
-    expect(await confirmTaxCollectionAction(form({ ...accepted, registration: "  ", studio_id: "other" }))).toEqual({ ok: true });
-    expect(h.calls).toEqual([{ fn: "confirm_studio_tax_collection", args: {
-      p_studio_id: "s1", p_expected_version: 0, p_registration_number: null, p_accept_responsibility: true,
-    } }]);
-  });
-  it("blocks missing consent, stale inputs, non-owners and unavailable studios", async () => {
-    for (const fields of [{ ...accepted, responsibility: "" }, { ...accepted, version: "" }]) {
-      expect((await confirmTaxCollectionAction(form(fields))).ok).toBe(false);
-    }
-    h.role = "practitioner";
-    expect((await confirmTaxCollectionAction(form(accepted))).ok).toBe(false);
-    h.role = "owner";
-    h.rollout.data = false;
-    expect((await confirmTaxCollectionAction(form(accepted))).ok).toBe(false);
-    expect(h.calls).toEqual([]);
-  });
-  it("does not treat a stale settings result as success", async () => {
-    h.result = [{ result: "stale" }];
-    expect((await confirmTaxCollectionAction(form(accepted))).ok).toBe(false);
   });
 });

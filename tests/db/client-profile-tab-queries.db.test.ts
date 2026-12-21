@@ -157,6 +157,8 @@ const EXPECTED: Record<string, Record<string, number>> = {
     // next upcoming). Read-only; the Sessions tab keeps its own full list read.
     appointments: 2,
     client_pinned_notes: 1,
+    client_profile_changes: 1,
+    "rpc/resolve_approved_studio_sms_sender": 1, // Kappa C8 d5e8c6f0b: readOwnerNoticeSender judges the resolved sender
     consent_form_templates: 1,
     client_consent_signatures: 1,
     imported_treatment_memories: 1,
@@ -167,6 +169,9 @@ const EXPECTED: Record<string, Record<string, number>> = {
     // intelligence read's, and getSessionBlockAreasByBlockIds de-duplicates ids,
     // so the second call only ever re-fetched rows the first already had.
     session_block_areas: 1,
+    // HON-214: the owner's SMS delivery notice. The suite renders as the owner; with no failed text on file the
+    // follow-up appointments read is skipped.
+    "rpc/owner_delivery_incidents": 1,
   },
   sessions: {
     ...ALWAYS,
@@ -176,7 +181,12 @@ const EXPECTED: Record<string, Record<string, number>> = {
     // before that request when the client has no appointments, which is why
     // this used to read 3.
     sessions: 4,
-    appointments: 3, // the stats' two bounded reads + the Sessions list
+    appointments: 4, // the stats' two bounded reads + the Sessions list + HON-306 booking attribution
+    // HON-306 booking attribution: the audit rows, the studio's practitioners and (owner only) its receptionists.
+    appointment_audit: 1,
+    practitioners: 3,
+    studio_receptionists: 1,
+    "rpc/appointment_audit_actor_names": 1, // 0519: the staff names stored at the time
     treatment_goals: 1,
     treatment_images: 1,
     payment_charge_attempts: 1,
@@ -250,13 +260,15 @@ const EXPECTED: Record<string, Record<string, number>> = {
     clients: 2,
     sessions: 2,
     studio_payment_jurisdictions: 2, // the card block's key read (HON-90, above) + the statement loader's currency read
-    appointment_settlements: 2, // statement and recent recorded receipts
+    // Unified receipts: loadOwnerVisitReceiptLinks puts a Receipt link on each payment-history row. It runs the card and recorded
+    // receipt loaders once more for the listed visits (one chunk of up to 100), so each of their three tables is read once more.
+    appointment_settlements: 3, // statement, recent recorded receipts, and the payment-history receipt links (0501)
     manual_fee_charge_attempts: 1,
-    payment_charge_attempts: 4, // three statement reads and one recent card receipt read
+    payment_charge_attempts: 5, // three statement reads, one recent card receipt read, and the payment-history receipt links (0501)
     payment_refund_reviews: 1,
     payment_refunds: 1,
     visit_bills: 1,
-    visit_external_payments: 2, // statement and recent recorded receipts
+    visit_external_payments: 3, // statement, recent recorded receipts, and the payment-history receipt links (0501)
   },
 };
 
@@ -271,6 +283,7 @@ const TABLE_TABS: Record<string, readonly string[]> = {
   studio_payment_jurisdictions: ["billing"],
   studio_payment_settings: ["billing"],
   imported_treatment_memories: ["overview"],
+  client_profile_changes: ["overview"],
   treatment_images: ["photos", "sessions"],
   appointment_settlements: ["billing", "sessions"],
   manual_fee_charge_attempts: ["billing"],

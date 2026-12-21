@@ -30,6 +30,7 @@ export type Studio = {
   google_calendar_inbound_busy_enabled?: boolean;
   google_calendar_two_way_updates_enabled?: boolean;
   practitioner_capacity_enabled?: boolean;
+  appointment_edit_notice_enabled?: boolean;
   practitioner_capacity_booking_enabled?: boolean;
   onboarding_v2_enabled?: boolean;
   new_client_admission_mode?: string;
@@ -41,6 +42,7 @@ export type Studio = {
   send_intake_reminders?: boolean;
   auto_mark_no_shows: boolean;
   send_no_show_followup: boolean;
+  send_card_declined_email: boolean;
   show_treatment_time_to_clients: boolean;
   public_booking_horizon_months:
     | 1
@@ -56,6 +58,10 @@ export type Studio = {
     | 11
     | 12;
   public_practitioner_choice_enabled?: boolean;
+  booking_steps_v6_enabled?: boolean;
+  booking_all_card_mode?: "test" | "live" | null;
+  booking_card_policy?: "disabled" | "optional" | "required";
+  booking_intake_policy?: "before_confirmation" | "after_booking" | "not_requested";
   birthday_reminder_color: BirthdayReminderColor;
   postcare_aftercare_text: string | null;
   postcare_warning_signs_text: string | null;
@@ -80,6 +86,9 @@ export type Studio = {
   send_confirmation_sms: boolean;
   send_24h_sms_reminders: boolean;
   send_2h_sms_reminders: boolean;
+  confirmation_email_fallback?: boolean;
+  reminder_24h_email_fallback?: boolean;
+  reminder_2h_email_fallback?: boolean;
   send_waitlist_invitation_sms?: boolean;
 
   client_cancellation_enabled: boolean;
@@ -299,6 +308,7 @@ export type Appointment = {
   confirmation_send_attempts: number;
   reminder_24h_send_attempts: number;
   reminder_2h_send_attempts: number;
+  reminder_generation: number;
   no_show_email_send_attempts: number;
   postcare_email_sent_at: string | null;
   postcare_email_send_attempts: number;
@@ -319,6 +329,10 @@ export type Appointment = {
   sms_reminder_2h_sent_at: string | null;
   sms_reminder_2h_send_attempts: number;
   sms_reminder_2h_claimed_at: string | null;
+  sms_reminder_24h_fallback_due_at?: string | null;
+  sms_reminder_2h_fallback_due_at?: string | null;
+  sms_reminder_24h_fallback_starts_at?: string | null;
+  sms_reminder_2h_fallback_starts_at?: string | null;
   confirmation_claimed_at: string | null;
   reminder_24h_claimed_at: string | null;
   reminder_2h_claimed_at: string | null;
@@ -417,6 +431,7 @@ export type ConsentFormTemplate = {
   version: number;
   status: ConsentTemplateStatus;
   is_live: boolean;
+  booking_requirement?: "before_booking" | "after_booking" | "not_requested" | null;
   created_by_practitioner_id: string | null;
   created_at: string;
   updated_at: string;
@@ -526,11 +541,17 @@ export type Client = {
   created_by: string | null;
   archived_at: string | null;
   archived_by: string | null;
+  awaiting_first_booking: boolean;
   sms_consent_at: string | null;
   sms_consent_source: "public_booking" | "practitioner" | "import" | null;
   sms_opted_out_at: string | null;
   sms_opt_out_source: "twilio_stop" | "practitioner" | null;
   normalized_email: string | null;
+  pending_email?: string | null;
+  first_visit_isolated_at?: string | null;
+  first_visit_match_client_id?: string | null;
+  first_visit_linked_client_id?: string | null;
+  first_visit_linked_at?: string | null;
 
   portrait_image_id: string | null;
 };
@@ -900,6 +921,11 @@ export type TreatmentImage = {
   uploaded_by: string | null;
   practitioner_note: string | null;
   capture_stage: "before" | "after" | null;
+  photo_title: string | null;
+  photo_area: string | null;
+  photo_side: SessionBlockSide | null;
+  photo_taken_on: string | null;
+  gallery_stage: "before" | "after" | "other" | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;

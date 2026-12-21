@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
 import type { OnboardingModel } from "@/lib/onboarding/steps";
 import {
   absorbTransportFailure,
@@ -18,12 +19,23 @@ import {
 export function OnboardingSurface({
   model,
   initialOpen,
+  studioName,
+  ownerName,
 }: {
   model: OnboardingModel;
   initialOpen: boolean;
+  studioName?: string;
+  ownerName?: string;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(initialOpen);
   const [, startTransition] = useTransition();
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("setup") !== "resume") return;
+    url.searchParams.delete("setup");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  }, []);
   const [completedLocally, setCompletedLocally] = useState(false);
   const lastModel = useRef(model);
   if (lastModel.current !== model) {
@@ -38,7 +50,7 @@ export function OnboardingSurface({
     });
   }
 
-  function handleComplete() {
+  function handleComplete(destination: "dashboard" | "calendar" = "dashboard") {
     setOpen(false);
     startTransition(async () => {
       let res: OnboardingActionResult;
@@ -48,7 +60,10 @@ export function OnboardingSurface({
         if (!isServerActionTransportFailure(error)) throw error;
         return;
       }
-      if (res.ok) setCompletedLocally(true);
+      if (res.ok) {
+        setCompletedLocally(true);
+        if (destination === "calendar") router.push("/calendar");
+      }
     });
   }
 
@@ -66,6 +81,8 @@ export function OnboardingSurface({
       )}
       <OnboardingWizard
         model={model}
+        studioName={studioName}
+        ownerName={ownerName}
         open={open}
         onDismiss={handleDismiss}
         onComplete={handleComplete}

@@ -45,6 +45,7 @@ describe("fakeResendLedgerPath gate", () => {
     expect(fakeResendLedgerPath(env({ ...base, HONE_E2E_FAKE_RESEND_LEDGER: path.join(dir, "ledger.txt") }))).toBeNull();
     expect(fakeResendLedgerPath(env({ ...base, HONE_E2E_FAKE_RESEND_LEDGER: `${dir}/../../etc/x.jsonl` }))).toBeNull();
     expect(fakeResendLedgerPath(env({ ...base, HONE_E2E_FAKE_RESEND_LEDGER: "relative/ledger.jsonl" }))).toBeNull();
+    expect(fakeResendLedgerPath(env({ ...base, HONE_E2E_FAKE_RESEND_LEDGER: `${dir}/nested/../ledger.jsonl` }))).toBeNull();
   });
 });
 describe("the fake transport records who was emailed", () => {

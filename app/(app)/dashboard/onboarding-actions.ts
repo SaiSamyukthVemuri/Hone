@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { createClient } from "@/lib/supabase/server";
 import { captureServerEvent } from "@/lib/analytics/server";
 import {
   setCurrentStep,
@@ -72,6 +73,28 @@ export async function setOnboardingStepAction(
   if (!isStepKey(step)) return { ok: false, error: "bad_step" };
   const res = await setCurrentStep(ctx.studioId, step);
   return res;
+}
+
+export async function saveStudioDetailsAction(
+  studioName: string,
+  ownerName: string,
+): Promise<OnboardingActionResult> {
+  const ctx = await requireOnboardingOwner();
+  if (!ctx) return NOT_ALLOWED;
+  const name = typeof studioName === "string" ? studioName.trim() : "";
+  const owner = typeof ownerName === "string" ? ownerName.trim() : "";
+  if (!name || name.length > 100 || !owner || owner.length > 100) return { ok: false, error: "invalid" };
+  const supabase = await createClient();
+  const { error } = await supabase.from("studios").update({ name }).eq("id", ctx.studioId);
+  if (error) return { ok: false, error: "save_failed" };
+  const profile = await supabase.rpc("update_own_practitioner_profile", {
+    p_studio_id: ctx.studioId,
+    p_display_name: owner,
+    p_color: null,
+  });
+  if (profile.error || !profile.data) return { ok: false, error: "save_failed" };
+  revalidatePath("/dashboard");
+  return { ok: true };
 }
 
 export async function acknowledgeWelcomeAction(): Promise<OnboardingActionResult> {

@@ -1,3 +1,4 @@
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
@@ -19,6 +20,8 @@ const TREATMENT: ServiceShape = {
   modality: "electrolysis",
   price_cents: 9_000,
 };
+const projections: string[] = [];
+const tableProjections: { table: string; projection: string }[] = [];
 const scenario = {
   tokenResolves: true,
   status: "confirmed" as string,
@@ -49,6 +52,8 @@ function makeQuery(table: string) {
   const chain = {
     select(columns?: string) {
       projection = columns ?? "";
+      projections.push(projection);
+      tableProjections.push({ table, projection });
       return chain;
     },
     eq() {
@@ -77,7 +82,11 @@ function makeQuery(table: string) {
       }
       if (table === "studios") {
         return {
-          data: { id: "22222222-2222-4222-8222-222222222222", name: "Test Studio", ...scenario.flags },
+          data: {
+            id: "22222222-2222-4222-8222-222222222222",
+            name: "Test Studio",
+            ...scenario.flags,
+          },
           error: null,
         };
       }
@@ -121,7 +130,7 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ from: (t: string) => makeQuery(t) }),
 }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/rate-limit/public", () => ({
   limitTokenRoute: async () => ({ allowed: true }),
   RATE_LIMIT_MESSAGE: "rate limited",
@@ -169,7 +178,7 @@ beforeEach(() => {
 });
 const RESCHEDULE = `href="/reschedule/${TOKEN}"`;
 const CANCEL = `href="/cancel/${TOKEN}"`;
-const PORTAL = `href="/portal"`;
+const PORTAL = `href="/manage/${TOKEN}/portal"`;
 describe("each flag withdraws only its own CTA", () => {
   it("rescheduling off", async () => {
     scenario.flags = { client_reschedule_enabled: false };
@@ -207,5 +216,37 @@ describe("all three off (the selected initial policy)", () => {
     const html = await render();
     expect(html).toContain("This manage link can't be used right now.");
     expect(html).not.toContain("Appointments are managed by the studio.");
+  });
+});
+describe("the studio header", () => {
+  const HEADER = 'data-testid="studio-link-header"';
+  it("a manageable appointment: the studio's name heads the page, then what the page is", async () => {
+    const html = await render();
+    expect(html).toContain(HEADER);
+    expect(html.indexOf(HEADER)).toBeLessThan(html.indexOf("Manage appointment"));
+    expect(html).toContain("Your appointment with Test Studio");
+  });
+  it("names the studio by studios.name when no texting name is confirmed, and reads that name only from studio_sms_identities", async () => {
+    const html = await render();
+    expect(html).toContain("reply STOP to any text from Test Studio");
+    const named = tableProjections.filter((p) => p.projection.includes("sms_display_name")).map((p) => p.table);
+    expect(named.every((t) => t === "studio_sms_identities")).toBe(true);
+  });
+  it("the studio-managed state still names the studio", async () => {
+    scenario.flags = { client_cancellation_enabled: false, client_reschedule_enabled: false, client_portal_enabled: false };
+    const html = await render();
+    expect(html).toContain(HEADER);
+    expect(html).toContain("Your appointment with Test Studio");
+  });
+  it("an unknown token or a past appointment names no studio", async () => {
+    scenario.tokenResolves = false;
+    let html = await render();
+    expect(html).not.toContain(HEADER);
+    expect(html).not.toContain("Test Studio");
+    scenario.tokenResolves = true;
+    scenario.startsAt = new Date(Date.now() - 86_400_000).toISOString();
+    html = await render();
+    expect(html).not.toContain(HEADER);
+    expect(html).not.toContain("Test Studio");
   });
 });

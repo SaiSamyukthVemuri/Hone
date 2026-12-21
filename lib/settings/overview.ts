@@ -11,10 +11,10 @@ import type { SettingsNavItem } from "./nav";
 const categories = [
   { name: "Getting started", ids: ["getting-started"] },
   { name: "Booking & availability", ids: ["booking-link", "availability", "booking-window", "studio-client-self-service", "waitlist"] },
-  { name: "Messages", ids: ["studio-email", "studio-text-messages", "integrations-sms"] },
-  { name: "Payments & fees", ids: ["payments-setup", "payments-taxes", "payments-card-on-file", "payments-fees"] },
+  { name: "Messages", ids: ["messages-overview", "studio-email", "studio-text-messages", "integrations-sms", "studio-email-templates"] },
+  { name: "Payments & fees", ids: ["payments-setup", "payments-country", "payments-taxes", "payments-card-on-file", "payments-fees"] },
   { name: "Client forms & care", ids: ["studio-client-portal", "consent", "forms-intake-preview", "forms-postcare", "forms-cancellation-policy"] },
-  { name: "Studio & team", ids: ["studio-details", "team", "calendar-display", "launch"] },
+  { name: "Studio & team", ids: ["studio-details", "team", "subscription", "calendar-display", "launch"] },
   { name: "Services & machines", ids: ["services", "machines"] },
   { name: "Connections & data", ids: ["integrations-google", "integrations-marketing", "import", "data"] },
   { name: "My profile", ids: ["profile-details", "settings-calendar-feed", "settings-google-calendar-own"] },

@@ -3,6 +3,15 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractPdfText } from "./helpers/pdf-text";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
+const frozen = vi.hoisted(() => ({ snapshot: null as unknown, state: "current" }));
+vi.mock("@/lib/billing/receipt-number-issue", () => {
+  const issueNumbers = (refs: Array<{ source: string; id: string }>) =>
+    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: frozen.snapshot, state: frozen.state }]));
+  return {
+    issueReceipts: async (_studio: string, refs: Array<{ source: string; id: string }>) => issueNumbers(refs),
+    issueClientReceipts: async (_studio: string, _client: string, refs: Array<{ source: string; id: string }>) => issueNumbers(refs),
+  };
+});
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => h.deploymentLive }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
@@ -17,8 +26,16 @@ const h = vi.hoisted(() => ({
   last4: "4242" as string | null,
   eqs: [] as Array<{ table: string; col: string; val: unknown }>,
   selects: [] as Array<{ table: string; cols: string }>,
+  taxLines: [] as Array<Record<string, unknown>>,
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => receiptDatabase("admin") }));
+const portal = vi.hoisted(() => ({ active: true }));
+vi.mock("@/lib/portal/session", () => ({
+  requirePortalSessionForAction: async () => portal.active
+    ? { ok: true, session: { studioId: "11111111-1111-4111-8111-111111111111", clientId: "22222222-2222-4222-8222-222222222222" } }
+    : { ok: false, code: "session_expired", error: "expired" },
+}));
+vi.mock("@/lib/portal/queries", () => ({ getPortalIdentity: async () => ({ id: "22222222-2222-4222-8222-222222222222" }) }));
 
 function receiptDatabase(realm: "signed-in" | "admin") {
   return {
@@ -42,6 +59,7 @@ function receiptDatabase(realm: "signed-in" | "admin") {
         if (table === "clients") return { data: h.client, error: null };
         if (table === "studios") return { data: h.studio, error: null };
         if (table === "client_payment_methods") return { data: h.last4 ? { last4: h.last4 } : null, error: null };
+        if (table === "sale_tax_lines") return { data: h.taxLines, error: null };
         return { data: null, error: null };
       };
       q.select = (cols?: string) => {
@@ -58,6 +76,7 @@ function receiptDatabase(realm: "signed-in" | "admin") {
       q.is = () => q;
       q.order = () => q;
       q.limit = () => q;
+      q.overrideTypes = () => q;
       q.maybeSingle = async () => result();
       q.single = async () => result();
       q.then = (resolve: (v: unknown) => unknown) => resolve(result());
@@ -102,6 +121,7 @@ beforeEach(() => {
   h.writes = [];
   h.eqs = [];
   h.selects = [];
+  h.taxLines = [];
   h.last4 = "4242";
   seed();
   vi.spyOn(console, "log").mockImplementation(() => {});
@@ -178,6 +198,7 @@ describe("HON-140 viewing a card payment receipt", () => {
     const r = await view("owner");
     expect(r.ok).toBe(true);
     expect(rowsOf(r)).toEqual({
+      "Receipt number": "000001",
       Studio: "Maple Test Studio",
       Reason: "Session payment",
       Amount: "$225.00 CAD",
@@ -205,7 +226,10 @@ describe("HON-140 viewing a card payment receipt", () => {
     });
     if (!r.ok) throw new Error(r.reason);
     expect(email.subject).toBe(r.document.subject);
-    for (const row of r.document.detailRows) expect(email.text).toContain(`${row.label}: ${row.value}`);
+    // The receipt number is view-only until the emailed card copy is re-approved.
+    for (const row of r.document.detailRows.filter((detail) => detail.label !== "Receipt number")) {
+      expect(email.text).toContain(`${row.label}: ${row.value}`);
+    }
     expect(ledger()).toHaveLength(0);
   });
 
@@ -221,25 +245,55 @@ describe("HON-140 viewing a card payment receipt", () => {
     }
   });
 
-  it("uses the charge's stored tax amount and currency for the owner view without adding it to email copy", async () => {
+  it("uses the charge's stored tax amount and currency for the owner view", async () => {
     const snapshot = { tax_settings_id: TAX_SETTINGS, tax_date: "2026-11-30", subtotal_cents: 20000, tax_cents: 2500 };
     seed({ attempt: { ...snapshot, currency: "usd", visit_bill_id: null } });
     const result = await view("owner");
     const rows = rowsOf(result);
     expect(rows).toMatchObject({ Amount: "$225.00 USD", Subtotal: "$200.00 USD", Tax: "$25.00 USD" });
     expect(result.ok && result.document.taxDisclaimer).toContain("original charge record");
-    const { buildPaymentReceiptEmail } = await import("@/lib/email/templates/payment-receipt");
-    const email = buildPaymentReceiptEmail({
-      studioName: "Maple Test Studio", studioContactEmail: "owner@harness.local", clientName: "Avery Tremblay",
-      chargeReasonLabel: "Session payment", amountCents: 22500, currencyCode: "usd",
-      chargedAt: new Date("2026-11-30T22:09:00.000Z"), stripePaymentIntentId: "pi_test_view_1",
-      stripeChargeId: "ch_test_view_1", last4: "4242", livemode: false,
-    });
-    expect(email.text).toContain("$225.00 USD");
-    expect(email.text).not.toContain("Tax: $25.00 USD");
-    expect(email.text).not.toContain("Subtotal");
     expect(ledger()).toHaveLength(0);
     expect(h.writes).toEqual([]);
+  });
+
+  it("itemizes the charge's own recorded tax lines, in capitals, scoped to the charge", async () => {
+    const snapshot = { tax_settings_id: TAX_SETTINGS, tax_date: "2026-11-30", subtotal_cents: 20000, tax_cents: 2500 };
+    seed({ attempt: { ...snapshot, visit_bill_id: null, receipt_visit: { service: { name: "Laser, underarms" } } } });
+    h.taxLines = [{ label: "gst", rate_milli_pct: 5000, tax_cents: 1000 }, { label: "pst", rate_milli_pct: 7500, tax_cents: 1500 }];
+    expect(rowsOf(await view("owner"))).toMatchObject({ Service: "Laser, underarms", Tax: "$25.00 CAD", "GST (5%)": "$10.00 CAD", "PST (7.5%)": "$15.00 CAD" });
+    const scope = Object.fromEntries(h.eqs.filter((eq) => eq.table === "sale_tax_lines").map((eq) => [eq.col, eq.val]));
+    expect(scope).toEqual({ studio_id: STUDIO, sale_kind: "charge_attempt", sale_id: ATTEMPT, tax_date: "2026-11-30" });
+    h.taxLines = [{ label: "gst", rate_milli_pct: 5000, tax_cents: 1000 }];
+    expect(await view("owner")).toEqual({ ok: false, reason: "not_viewable" });
+  });
+
+  it("draws a card receipt's studio, client, service, tax and dates from the frozen snapshot, not today's rows", async () => {
+    const { parseReceiptSnapshot } = await import("@/lib/billing/receipt-snapshot");
+    seed({ attempt: { tax_settings_id: TAX_SETTINGS, tax_date: "2026-11-30", subtotal_cents: 20000, tax_cents: 2500, visit_bill_id: null,
+      receipt_visit: { service: { name: "Renamed service" } } } });
+    h.taxLines = [{ label: "gst", rate_milli_pct: 5000, tax_cents: 2500 }];
+    frozen.snapshot = parseReceiptSnapshot({
+      v: "1", source: "charge_attempt", method: "card", currency: "cad", amount_paid_cents: 22500, waived_cents: null,
+      paid_at: "2026-11-30T15:00:00Z", tax_scope: "payment", bill: null, subtotal_cents: 20000, tax_cents: 2500, tax_date: "2026-11-30",
+      tax_registration: "123456789RT0001", tax_lines: [{ label: "hst", rate_milli_pct: 12500, tax_cents: 2500 }],
+      appointment_id: APPOINTMENT, appointment_starts_at: "2026-11-30T14:00:00Z", service_name: "Laser, underarms",
+      client_id: CLIENT, client_name: "Frozen Client", client_preferred_name: null,
+      studio: { name: "Frozen Studio", legal_entity_name: "Frozen Studio Inc.", address: "1 Main St", postcare_contact_email: null,
+        owner_email: null, timezone: "America/Toronto" },
+    });
+    frozen.state = "current";
+    try {
+      const result = await view("owner");
+      if (!result.ok) throw new Error(result.reason);
+      expect(result.document.studioDisplayName).toBe("Frozen Studio");
+      expect(rowsOf(result)).toMatchObject({
+        "Receipt number": "000001", Service: "Laser, underarms", "Appointment date": "November 30, 2026",
+        Business: "Frozen Studio Inc., 1 Main St", "HST (12.5%)": "$25.00 CAD", "Tax registration": "123456789RT0001",
+      });
+      expect(JSON.stringify(result.document)).not.toContain("Renamed service");
+    } finally {
+      frozen.snapshot = null;
+    }
   });
 
   it("presents a split card payment separately from the persisted original visit bill, even if the bill was later retired", async () => {
@@ -267,7 +321,7 @@ describe("HON-140 viewing a card payment receipt", () => {
     expect(pdfText).toContain("Tax figures apply to the original visit bill as a whole.");
     expect(h.selects.find((read) => read.table === "payment_charge_attempts")?.cols)
       .toContain("receipt_bill:visit_bills!payment_charge_attempts_visit_bill_id_fkey");
-    expect(h.froms).not.toContain("sale_tax_lines");
+    expect(h.eqs.filter((eq) => eq.table === "sale_tax_lines" && eq.col === "sale_id").map((eq) => eq.val)).toEqual([BILL]);
     expect(h.froms).not.toContain("visit_bills");
   });
 
@@ -333,5 +387,78 @@ describe("HON-140 viewing a card payment receipt", () => {
     expect(r).toEqual({ ok: false, reason: "not_viewable" });
     expect(ledger()).toHaveLength(0);
     expect(h.writes).toEqual([]);
+  });
+});
+
+describe("C4: a portal card receipt comes from its frozen snapshot", () => {
+  const OTHER_CLIENT = "77777777-7777-4777-8777-777777777777";
+  const cardSnapshot = async (over: Record<string, unknown> = {}) => (await import("@/lib/billing/receipt-snapshot")).parseReceiptSnapshot({
+    v: "1", source: "charge_attempt", method: "card", currency: "cad", amount_paid_cents: 22500, waived_cents: null,
+    paid_at: "2026-11-30T22:09:00Z", tax_scope: "payment", bill: null, subtotal_cents: null, tax_cents: null, tax_date: null,
+    tax_registration: null, tax_lines: [], appointment_id: APPOINTMENT, appointment_starts_at: "2026-11-30T21:00:00Z", service_name: "Laser, underarms",
+    client_id: CLIENT, client_name: "Avery Tremblay", client_preferred_name: null,
+    studio: { name: "Maple Test Studio", legal_entity_name: null, address: null, postcare_contact_email: null, owner_email: null, timezone: "America/Toronto" },
+    ...over,
+  });
+  const portalCard = async () => (await import("@/lib/billing/payment-receipt-view")).loadPortalCardReceipt({ studioId: STUDIO, clientId: CLIENT }, ATTEMPT);
+  const rowsOf = (result: Awaited<ReturnType<typeof portalCard>>) => {
+    if (!result.ok) throw new Error(result.reason);
+    return Object.fromEntries(result.document.detailRows.map((row) => [row.label, row.value]));
+  };
+  afterEach(() => { frozen.snapshot = null; });
+
+  it("a card charge on a revised taxed visit bill shows the bill's frozen tax, with no live bill read", async () => {
+    seed({ attempt: { amount_cents: 6780, appointment_id: APPOINTMENT, visit_bill_id: BILL } });
+    frozen.snapshot = await cardSnapshot({ amount_paid_cents: 6780, tax_scope: "visit_bill", bill: { id: BILL, total_cents: 6780 },
+      subtotal_cents: 6000, tax_cents: 780, tax_date: "2026-11-30", tax_registration: "123456789RT0001" });
+    const r = rowsOf(await portalCard());
+    expect(r["Original visit total"]).toBe("$67.80 CAD");
+    expect(r["Visit subtotal"]).toBe("$60.00 CAD");
+    expect(r["Visit tax"]).toBe("$7.80 CAD");
+    expect(h.selects.filter((s) => s.table === "payment_charge_attempts").every((s) => !/visit_bills/.test(s.cols))).toBe(true);
+  });
+
+  it("the issued amount stands even when the live charge row later reads differently", async () => {
+    seed({ attempt: { amount_cents: 1 } });
+    frozen.snapshot = await cardSnapshot();
+    const result = await portalCard();
+    expect(JSON.stringify(result.ok && result.document)).toContain("$225.00");
+    expect(JSON.stringify(result.ok && result.document)).not.toContain("$0.01");
+  });
+
+  it("refuses a snapshot issued for another client", async () => {
+    frozen.snapshot = await cardSnapshot({ client_id: OTHER_CLIENT });
+    expect(await portalCard()).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  it("refuses when no frozen snapshot was issued", async () => {
+    frozen.snapshot = null;
+    expect(await portalCard()).toEqual({ ok: false, reason: "not_viewable" });
+  });
+});
+
+describe("portal receipt download reads only what service_role may read", () => {
+  const portalView = async () => (await import("@/lib/billing/payment-receipt-view")).loadPortalCardReceipt({ studioId: STUDIO, clientId: CLIENT }, ATTEMPT);
+  beforeEach(() => { portal.active = true; });
+  afterEach(() => { frozen.snapshot = null; });
+  it("a card charge with no visit bill opens, and the admin read never embeds visit_bills", async () => {
+    frozen.snapshot = (await import("@/lib/billing/receipt-snapshot")).parseReceiptSnapshot({
+      v: "1", source: "charge_attempt", method: "card", currency: "cad", amount_paid_cents: 22500, waived_cents: null,
+      paid_at: "2026-11-30T22:09:00Z", tax_scope: "payment", bill: null, subtotal_cents: null, tax_cents: null, tax_date: null,
+      tax_registration: null, tax_lines: [], appointment_id: null, appointment_starts_at: null, service_name: null,
+      client_id: CLIENT, client_name: "Avery Tremblay", client_preferred_name: null,
+      studio: { name: "Maple Test Studio", legal_entity_name: null, address: null, postcare_contact_email: null, owner_email: null, timezone: "America/Toronto" },
+    });
+    const result = await portalView();
+    expect(result.ok).toBe(true);
+    const attemptReads = h.selects.filter((s) => s.table === "payment_charge_attempts");
+    expect(attemptReads.length).toBeGreaterThan(0);
+    for (const read of attemptReads) expect(read.cols).not.toMatch(/visit_bills|payment_refunds|payment_refund_reviews/);
+    expect(h.eqs.some((e) => e.col === "receipt_bill.studio_id")).toBe(false);
+  });
+  it("the owner path still reads the bill through the signed-in client", async () => {
+    const { loadPaymentReceiptView } = await import("@/lib/billing/payment-receipt-view");
+    await loadPaymentReceiptView({ viewer: { role: "owner" }, studioId: STUDIO, clientId: CLIENT, attemptId: ATTEMPT });
+    expect(h.selects.some((s) => s.table === "payment_charge_attempts" && /visit_bills/.test(s.cols))).toBe(true);
   });
 });

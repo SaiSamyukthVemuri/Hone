@@ -1,0 +1,10 @@
+{
+  "pr": 2313,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0501_payment_receipts.sql"
+  ],
+  "release_receipt": "01-ops/2313-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Receipt views, downloads and the client portal call the 0501 receipt commands, which must exist before the application ships; 0501 itself needs 0442, 0446 and 0460 applied first."
+}

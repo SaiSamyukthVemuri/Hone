@@ -284,7 +284,7 @@ async function assertShellAt(
   await expect(sheet, `${at}: the Menu opens`).toBeVisible();
   await expect(mobileWorkingSurfaces(page), `${at}: working surfaces`).toHaveText(
     opts.owner
-      ? ["Dashboard", "Clients", "Calendar", "Records", "Statements", "Analytics"]
+      ? ["Dashboard", "Clients", "Calendar", "Records", "Statements", "Analytics", "Books"]
       : ["Dashboard", "Clients", "Calendar", "Records"],
   );
   await expect(
@@ -298,6 +298,7 @@ async function assertShellAt(
   await expect(sheet.locator('a[href="/financials/analytics"]'), `${at}: Analytics is owner-only`).toHaveCount(
     opts.owner ? 1 : 0,
   );
+  await expect(sheet.locator('a[href="/financials/books"]'), `${at}: Books is owner-only`).toHaveCount(opts.owner ? 1 : 0);
   // The account actions the desktop button would have offered.
   await expect(
     sheet.getByRole("link", { name: "Settings" }),
@@ -814,20 +815,23 @@ test("an owner's desktop navigation carries the Business menu, once, and it reac
   // CLOSED, the menu offers no link to either owner surface: nothing is hidden-but-present.
   await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/statement"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/financials/books"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/analytics"]')).toHaveCount(0);
 
   // THE WHOLE ROW, IN ORDER: the four working-surface links untouched, then the Business button.
   await expect(nav.getByRole("link")).toHaveText(["Dashboard", "Clients", "Calendar", "Records"]);
 
-  // Open it: exactly two items, once each BY DESTINATION as well.
+  // Open it: exactly three items, once each BY DESTINATION as well.
   await business.click();
   await expect(business).toHaveAttribute("aria-expanded", "true");
   const panel = nav.getByRole("group", { name: "Business" });
-  await expect(panel.getByRole("link")).toHaveText(["Statements", "Analytics"]);
+  await expect(panel.getByRole("link")).toHaveText(["Statements", "Analytics", "Books"]);
   await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/statement"]')).toHaveCount(1);
   await expect(nav.locator('a[href="/financials/analytics"]')).toHaveCount(1);
   await expect(panel.getByRole("link", { name: "Analytics", exact: true })).toHaveAttribute("href", "/financials/analytics");
+  await expect(nav.locator('a[href="/financials/books"]')).toHaveCount(1);
+  await expect(panel.getByRole("link", { name: "Books", exact: true })).toHaveAttribute("href", "/financials/books");
 
   // Escape closes it and puts focus back on the button.
   await page.keyboard.press("Escape");
@@ -990,6 +994,7 @@ test("a practitioner gets no Business entry on the desktop nav, and the route st
   ).toHaveCount(0);
   await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/statement"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/financials/books"]')).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Business", exact: true })).toHaveCount(0);
 
   // NOT ANYWHERE IN THE SHELL EITHER — by name and by destination. No disabled
@@ -1048,6 +1053,10 @@ test("an owner's mobile menu carries the Business group, and tapping an item clo
   await expect(analytics).toHaveCount(1);
   await expect(analytics).toHaveAttribute("href", "/financials/analytics");
   expect((await analytics.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const books = nav.getByRole("link", { name: "Books", exact: true });
+  await expect(books).toHaveCount(1);
+  await expect(books).toHaveAttribute("href", "/financials/books");
+  expect((await books.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   // Bound to the SHEET'S OWN SUBTREE, so the hidden desktop link is not merely
   // out of the a11y tree — it is out of the search scope entirely.
   await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
@@ -1063,6 +1072,7 @@ test("an owner's mobile menu carries the Business group, and tapping an item clo
     "Records",
     "Statements",
     "Analytics",
+    "Books",
   ]);
   await expect(nav.getByRole("link", { name: "Settings" })).toBeVisible();
 
@@ -1103,6 +1113,7 @@ test("a practitioner's mobile menu has no Business entry", async ({ page }) => {
   ).toHaveCount(0);
   await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/statement"]')).toHaveCount(0);
+  await expect(nav.locator('a[href="/financials/books"]')).toHaveCount(0);
   await expect(nav.getByTestId("mobile-nav-business-heading")).toHaveCount(0);
   // Their account section is untouched, so nothing was withheld wholesale.
   await expect(nav.getByRole("link", { name: "Settings" })).toBeVisible();

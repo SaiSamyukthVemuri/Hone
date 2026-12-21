@@ -1,0 +1,11 @@
+{
+  "pr": 2299,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0509_one_open_intake_per_client.sql"
+  ],
+  "release_receipt": "01-ops/2299-release-receipt.json",
+  "deploy_before_apply": "deploy_first",
+  "deploy_before_apply_reason": "The new application reuses the open intake when creation hits 23505, so it runs with or without 0509, but the old application does not handle 23505.",
+  "deploy_first_rollback_order": "Run the 0509 rollback file before any application rollback past this PR"
+}

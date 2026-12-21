@@ -258,8 +258,8 @@ describe("0385 command census: every function that takes a machine id is classif
     "record_block_machine_identity", "record_setup_group_in_scope", "record_setup_submission_with_identity", "record_treatment_setup_group",
     "record_treatment_setup_submission",
   ]);
-  const REFUSE = new Set(["register_studio_machine", "retire_studio_machine", "set_own_default_machine"]);
-  const OTHER = new Set(["ensure_unspecified_machine", "setup_readings_for_block", "latest_setup_for_client", "setup_capture_history_for_block", "refuse_unspecified_machine_change", "get_studio_machine_choices"]);
+  const REFUSE = new Set(["register_studio_machine", "retire_studio_machine", "set_own_default_machine", "set_studio_default_machine"]);
+  const OTHER = new Set(["ensure_unspecified_machine", "setup_readings_for_block", "latest_setup_for_client", "setup_capture_history_for_block", "refuse_unspecified_machine_change", "get_studio_machine_choices", "get_studio_default_machine"]);
   it("reads pg_proc and fails on any public function that takes a machine / studio_machine id and is not classified", async () => {
     const r = await adminQuery(
       `select distinct p.proname
@@ -284,7 +284,30 @@ describe("0385 the down refuses on every referencing table", () => {
     const referencing = r.rows.map((x) => x.t as string);
     const fs = await import("node:fs");
     const down = fs.readFileSync("supabase/rollbacks/0385_unspecified_machine.down.sql", "utf8");
-    for (const t of referencing) expect(down, `the down must check ${t}`).toContain(t.replace(/^public\./, ""));
+    // The 0385 down is frozen. A table added later that can never name the placeholder is listed here with the
+    // live catalog proof instead: its only writer refuses an unspecified unit, and its row goes with the unit.
+    // Keyed by the bare table name: regclass::text drops "public." while public is on the search_path.
+    const NEVER_PLACEHOLDER: Record<string, string> = { studio_default_machine: "public.set_studio_default_machine(uuid, uuid)" };
+    const bare = (t: string) => t.replace(/^public\./, "");
+    expect(referencing.map(bare), "the exemption names a table that really references studio_machines").toEqual(expect.arrayContaining(Object.keys(NEVER_PLACEHOLDER)));
+    for (const t of referencing) {
+      const writer = NEVER_PLACEHOLDER[bare(t)];
+      if (!writer) {
+        expect(down, `the down must check ${t}`).toContain(bare(t));
+        continue;
+      }
+      const def = (await adminQuery(`select pg_get_functiondef($1::regprocedure) d`, [writer])).rows[0].d as string;
+      expect(def, `${writer} refuses the placeholder unit`).toMatch(/m\.retired_at is null and not m\.is_unspecified/);
+      const fk = (await adminQuery(
+        `select confdeltype from pg_constraint where contype = 'f' and conrelid = $1::regclass and confrelid = 'public.studio_machines'::regclass`, [`public.${bare(t)}`],
+      )).rows.map((x) => x.confdeltype as string);
+      expect(fk, `${t} rows go with their unit`).toEqual(["c"]);
+      const writable = (await adminQuery(
+        `select r.rolname from pg_roles r where r.rolname in ('anon','authenticated','service_role')
+           and has_table_privilege(r.rolname, $1, 'insert,update') order by 1`, [`public.${bare(t)}`],
+      )).rows;
+      expect(writable, `${t} has no direct writer`).toEqual([]);
+    }
   });
 });
 describe("0385 the down with data present", () => {

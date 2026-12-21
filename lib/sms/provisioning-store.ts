@@ -5,7 +5,9 @@ import type {
   ClaimRow,
   FailResult,
   FinalizeResult,
+  ParkResult,
   ProvisioningStore,
+  ReleaseResult,
 } from "./provisioning";
 
 export const CLAIM_RESULTS: readonly ClaimResult[] = [
@@ -31,12 +33,34 @@ export const FINALIZE_RESULTS: readonly FinalizeResult[] = [
   "invalid_input",
 ];
 
+export const PARK_RESULTS: readonly ParkResult[] = [
+  "awaiting_verification",
+  "already_awaiting",
+  "already_active",
+  "conflict",
+  "lease_lost",
+  "claim_not_found",
+  "not_provisioning",
+  "not_toll_free",
+  "invalid_input",
+];
+
 export const FAIL_RESULTS: readonly FailResult[] = [
   "failed",
   "lease_lost",
   "already_active",
   "not_provisioning",
   "claim_not_found",
+  "invalid_input",
+];
+
+export const RELEASE_RESULTS: readonly ReleaseResult[] = [
+  "released",
+  "sender_changed",
+  "not_releasable",
+  "no_live_sender",
+  "not_a_member",
+  "not_owner",
   "invalid_input",
 ];
 
@@ -121,6 +145,19 @@ export function createProvisioningStore(
       return data as FinalizeResult;
     },
 
+    async parkForVerification(input): Promise<ParkResult> {
+      const { data, error } = await admin.rpc("park_studio_sms_toll_free_for_verification", {
+        p_studio_id: input.studioId,
+        p_claim_key: input.claimKey,
+        p_lease_generation: input.leaseGeneration,
+        p_phone_number: input.phoneNumber,
+        p_phone_number_sid: input.phoneNumberSid,
+        p_messaging_service_sid: input.messagingServiceSid,
+      });
+      if (error || typeof data !== "string" || !(PARK_RESULTS as readonly string[]).includes(data)) return "invalid_input";
+      return data as ParkResult;
+    },
+
     async fail(input): Promise<FailResult> {
       const { data, error } = await admin.rpc("fail_studio_sms_provisioning", {
         p_studio_id: input.studioId,
@@ -147,6 +184,18 @@ export function createProvisioningStore(
       });
       if (error) return false;
       return data === true;
+    },
+
+    async releaseUnpurchased(input): Promise<ReleaseResult> {
+      const { data, error } = await admin.rpc("release_unpurchased_studio_sms_claim", {
+        p_studio_id: input.studioId,
+        p_actor_user_id: input.actorUserId,
+        p_expected_sender_id: input.senderId,
+        p_claim_key: input.claimKey,
+        p_lease_generation: input.leaseGeneration,
+      });
+      if (error || typeof data !== "string" || !(RELEASE_RESULTS as readonly string[]).includes(data)) return "invalid_input";
+      return data as ReleaseResult;
     },
   };
 }

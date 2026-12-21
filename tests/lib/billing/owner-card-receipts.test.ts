@@ -82,7 +82,7 @@ describe("owner card receipt list", () => {
       error: null,
     });
     const markup = renderToStaticMarkup(await renderOwnerReceipts({ ...renderArgs, studioTimezone: "America/Toronto" }));
-    expect(markup).toContain("Original payment amounts");
+    expect(markup).toContain("Paid amounts, newest first. Outstanding balances are not receipts.");
     expect(markup).toContain(`dateTime="${chargedAt}">Dec 12, 2026</time> · $65.00 CAD`);
     expect(markup).toContain(`href="/clients/${clientId}/receipts/${attemptId}/download?page_studio=${studioId}"`);
     expect(markup).toContain("Download PDF for Session payment, $65.00 CAD, Dec 12, 2026");

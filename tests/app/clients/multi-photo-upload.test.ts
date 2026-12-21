@@ -12,7 +12,8 @@ describe("UI: multi-select + per-file processing (no all-or-nothing, no silent l
     expect(MGR).toMatch(/type="file"[\s\S]*?multiple/);
   });
   it("onPick reads ALL chosen files", () => {
-    expect(MGR).toMatch(/setSelectedFiles\(selectUploads\(Array\.from\(e\.target\.files \?\? \[\]\), \(\) => crypto\.randomUUID\(\)\)\)/);
+    expect(MGR).toMatch(/const picked = selectUploads\(Array\.from\(e\.target\.files \?\? \[\]\), \(\) => crypto\.randomUUID\(\)\)/);
+    expect(MGR).toContain("setSelectedFiles(picked)");
   });
   it("each file is validated per-file, then uploaded on its OWN action call (one file per call)", () => {
     expect(MGR).toMatch(/await runUploadBatch\(\{\s*files,\s*validate: validateTreatmentImageUpload,/);

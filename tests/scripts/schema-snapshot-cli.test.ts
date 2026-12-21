@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { closeSync, openSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const ROOT = path.resolve(__dirname, "../..");
@@ -17,19 +17,8 @@ function copyRoot(): string {
   cpSync(path.join(ROOT, "supabase/schema-snapshot.json"), path.join(dir, "supabase/schema-snapshot.json"));
   return dir;
 }
-function cli(dir: string, ...args: string[]) {
-  const stderr = path.join(dir, "snapshot.stderr");
-  const fd = openSync(stderr, "w", 0o600);
-  try {
-    const result = spawnSync(process.execPath, [path.join(dir, "scripts/schema-snapshot.mjs"), ...args], {
-      stdio: ["ignore", "ignore", fd], timeout: 30_000,
-    });
-    if (result.error) throw result.error;
-    return { status: result.status, stderr: readFileSync(stderr, "utf8") };
-  } finally {
-    closeSync(fd);
-  }
-}
+const cli = (dir: string, ...args: string[]) =>
+  spawnSync(process.execPath, [path.join(dir, "scripts/schema-snapshot.mjs"), ...args], { encoding: "utf8", timeout: 30_000 });
 describe("schema snapshot: the command every migration PR runs", () => {
   it("check mode passes on the committed snapshot, fails actionably on a new migration, and --write repairs it", () => {
     const dir = copyRoot();

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
+import { SAME_DAY_ACK_FIELD, type SameDayWarning } from "@/lib/booking/same-day-shared";
 import {
   fetchNextAvailableDateForRescheduleAction,
   fetchRescheduleSlotsAction,
@@ -94,6 +96,7 @@ export function RescheduleForm({
   requiresAcknowledgement,
   presentedPolicyHash,
 }: Props) {
+  const detailsHref = `/manage/${encodeURIComponent(token)}`;
   const horizon = horizonInStudio(
     studioTimezone,
     studioPublicBookingHorizonMonths,
@@ -105,10 +108,12 @@ export function RescheduleForm({
   const [done, setDone] = useState<{
     when: string;
     manageUrl: string;
+    portalUrl: string | null;
     emailStatus: "sent" | "failed" | "disabled";
   } | null>(null);
   const [loadingSlots, startLoading] = useTransition();
   const [submitting, startSubmitting] = useTransition();
+  const [sameDay, setSameDay] = useState<{ warning: SameDayWarning; slot: Slot } | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   const [findingNext, startFindingNext] = useTransition();
   const [noneInHorizon, setNoneInHorizon] = useState(false);
@@ -172,10 +177,15 @@ export function RescheduleForm({
       );
       return;
     }
+    send(picked, null);
+  }
+
+  function send(chosen: Slot, sameDayAck: string | null) {
     setError(null);
     const fd = new FormData();
     fd.set("token", token);
-    fd.set("starts_at", picked.start);
+    fd.set("starts_at", chosen.start);
+    if (sameDayAck) fd.set(SAME_DAY_ACK_FIELD, sameDayAck);
     if (requiresAcknowledgement) {
       fd.set("acknowledged_policy", "true");
       if (presentedPolicyHash) {
@@ -185,12 +195,19 @@ export function RescheduleForm({
     startSubmitting(async () => {
       const r = await rescheduleAppointmentViaTokenAction(fd);
       if (!r.ok) {
+        if ("sameDay" in r) {
+          setSameDay({ warning: r.sameDay, slot: chosen });
+          return;
+        }
+        setSameDay(null);
         setError(r.error);
         return;
       }
+      setSameDay(null);
       setDone({
-        when: picked.startLabel,
+        when: chosen.startLabel,
         manageUrl: r.manageUrl,
+        portalUrl: r.portalUrl,
         emailStatus: r.confirmationEmailStatus,
       });
     });
@@ -226,17 +243,19 @@ export function RescheduleForm({
           Manage new appointment
         </a>
 
-        <a
-          href="/portal"
-          className="self-start px-6 py-3 text-[13px] font-medium uppercase"
-          style={{
-            border: "1px solid #0A0A0A",
-            color: "#0A0A0A",
-            letterSpacing: "0.1em",
-          }}
-        >
-          Back to client portal
-        </a>
+        {done.portalUrl ? (
+          <a
+            href={done.portalUrl}
+            className="self-start px-6 py-3 text-[13px] font-medium uppercase"
+            style={{
+              border: "1px solid #0A0A0A",
+              color: "#0A0A0A",
+              letterSpacing: "0.1em",
+            }}
+          >
+            View my appointments
+          </a>
+        ) : null}
       </div>
     );
   }
@@ -351,13 +370,33 @@ export function RescheduleForm({
         >
           {submitting ? "Rescheduling…" : "Confirm new time"}
         </button>
+        {!submitting && (
+          <a
+            href={detailsHref}
+            className="inline-flex min-h-11 items-center rounded-md border border-[#0A0A0A] px-5 py-3 text-base font-medium text-[#0A0A0A]"
+          >
+            Cancel
+          </a>
+        )}
       </div>
-
       {blockedReason && (
         <p id={BLOCKED_HINT_ID} className="text-sm text-neutral-600">
           {blockedReason}
         </p>
       )}
+      <SameDayWarningDialog
+        warning={sameDay?.warning ?? null}
+        audience="client"
+        pending={submitting}
+        onKeepBoth={(ack) => sameDay && send(sameDay.slot, ack)}
+        onChooseAnother={() => {
+          setSameDay(null);
+          setPicked(null);
+        }}
+      />
+      <p className="text-sm text-neutral-600">
+        Your current appointment stays booked until the new time is confirmed.
+      </p>
     </form>
   );
 }

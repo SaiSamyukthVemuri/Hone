@@ -17,6 +17,8 @@ import {
 import { moveConfirmState, parseCustomMoveTime } from "./move-confirm-state";
 import { isServerActionTransportFailure } from "@/lib/reliability/server-action-transport";
 import { buttonClasses } from "@/components/ui/button";
+import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
+import type { SameDayWarning } from "@/lib/booking/same-day-shared";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, NAV_ROW_FEEDBACK, PRESS_TRANSITION, cx } from "@/components/ui/control-base";
 
 const TILE_SELECTED = "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900";
@@ -60,6 +62,11 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
   const [moveError, setMoveError] = useState<string | null>(null);
   const [loadingSlots, startLoad] = useTransition();
   const [submitting, setSubmitting] = useState(false);
+  const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
+  const sameDayOpenRef = useRef(false);
+  useEffect(() => {
+    sameDayOpenRef.current = sameDay !== null;
+  }, [sameDay]);
   const submittingRef = useRef(false);
 
   const [mode, setMode] = useState<Mode>("available_slot");
@@ -159,6 +166,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
+      if (sameDayOpenRef.current) return;
       if (e.key === "Escape" && !submitting) {
         e.preventDefault();
         onClose();
@@ -273,7 +281,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
       : "Confirm reassign"
     : "Confirm move";
 
-  const confirmMove = () => {
+  const confirmMove = (sameDayAck: string | null = null) => {
     if (submittingRef.current || !canConfirm) return;
     let localTime: string;
     let ack = false;
@@ -302,6 +310,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
           mode: submitMode,
           outsideAvailabilityConfirmed: ack,
           targetPractitionerId: reassignEnabled ? target : null,
+          sameDayAck,
         });
       } catch {
         submittingRef.current = false;
@@ -310,11 +319,17 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
         return;
       }
       if (res.ok) {
+        setSameDay(null);
         onMoved(res);
         return;
       }
       submittingRef.current = false;
       setSubmitting(false);
+      if ("sameDay" in res) {
+        setSameDay(res.sameDay);
+        return;
+      }
+      setSameDay(null);
       setMoveError(res.error);
       if (res.code === "conflict" && submitMode === "available_slot") {
         setSelected(null);
@@ -543,7 +558,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
           )}
           <div className="flex items-center justify-end gap-3">
             <button type="button" onClick={() => { if (!submitting) onClose(); }} disabled={submitting} className={buttonClasses({ variant: "quiet" })}>Keep current time</button>
-            <button type="button" onClick={confirmMove} disabled={!canConfirm || submitting} aria-busy={submitting} aria-describedby={disabledReason ? "move-confirm-reason" : undefined} className={buttonClasses({ variant: "primary" })}>
+            <button type="button" onClick={() => confirmMove()} disabled={!canConfirm || submitting} aria-busy={submitting} aria-describedby={disabledReason ? "move-confirm-reason" : undefined} className={buttonClasses({ variant: "primary" })}>
               {submitting && (
                 <span aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-white/40 border-t-white dark:border-neutral-900/40 dark:border-t-neutral-900" />
               )}
@@ -552,6 +567,19 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
           </div>
         </div>
       </div>
+      <SameDayWarningDialog
+        warning={sameDay}
+        audience="staff"
+        pending={submitting}
+        onKeepBoth={(ack) => {
+          setSameDay(null);
+          confirmMove(ack);
+        }}
+        onChooseAnother={() => {
+          setSameDay(null);
+          setSelected(null);
+        }}
+      />
     </div>
   );
 }

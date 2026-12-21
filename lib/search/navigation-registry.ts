@@ -262,7 +262,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     category: "Settings",
     href: "/settings/studio/email",
     description: "Confirmation messages, 24-hour and 2-hour reminders, and no-show follow-ups",
-    keywords: ["reminder", "reminders", "sms", "text message", "texts", "messaging", "email notifications", "notification settings", "confirmation email", "24 hour reminder", "2 hour reminder", "no show follow up", "remind", "send confirmation emails when appointments are booked", "send confirmation emails", "email me when a new booking is created", "notify me of new bookings", "send 24 hour reminders", "send 2 hour reminders", "automatically mark no shows", "auto no show", "send follow up email to no shows", "no show follow up email", "show treatment time to clients in emails", "treatment time in emails"],
+    keywords: ["reminder", "reminders", "sms", "text message", "texts", "messaging", "email notifications", "notification settings", "confirmation email", "24 hour reminder", "2 hour reminder", "no show follow up", "remind", "send confirmation emails when appointments are booked", "send confirmation emails", "email me when a new booking is created", "notify me of new bookings", "send 24 hour reminders", "send 2 hour reminders", "automatically mark no shows", "auto no show", "send follow up email to no shows", "email clients who miss an appointment", "missed appointment email", "no show follow up email", "show treatment time to clients in emails", "treatment time in emails"],
     visibility: "owner",
     priority: 310,
   },
@@ -275,6 +275,26 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["text message settings", "text confirmation", "text reminders", "sms reminders", "sms confirmation", "text a confirmation when an appointment is booked", "send 24 hour text reminders", "send 2 hour text reminders"],
     visibility: "owner",
     priority: 305,
+  },
+  {
+    id: "settings-client-messages",
+    title: "Client messages",
+    category: "Settings",
+    href: "/settings/messages",
+    description: "See every email and text sent to clients, when it is sent, and turn optional ones on or off",
+    keywords: ["client messages", "notifications", "notification settings", "reminders", "reminder timing", "required messages", "optional messages", "send test email", "preview email"],
+    visibility: "owner",
+    priority: 308,
+  },
+  {
+    id: "settings-email-templates",
+    title: "Email templates",
+    category: "Settings",
+    href: "/settings/messages/email-templates",
+    description: "Design the emails your clients get: branding, wording and sections",
+    keywords: ["email templates", "email design", "email branding", "email wording", "reminder email", "confirmation email", "waitlist email", "invitation email", "intake email", "email logo", "email colours"],
+    visibility: "owner",
+    priority: 309,
   },
   {
     id: "settings-client-self-service",
@@ -427,6 +447,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["payments", "payment", "pay", "stripe", "stripe connection", "card", "card on file", "card on file readiness", "card authorization", "checkout", "fees", "fee", "fee amounts", "cancellation and no show fee amounts", "late cancellation fee", "cancellation fee", "no show fee", "deposit", "billing", "payout", "invoice"],
     visibility: "owner",
     priority: 410,
+  },
+  {
+    id: "settings-country-currency",
+    title: "Country & currency",
+    category: "Settings",
+    href: "/settings/payments/country",
+    description: "Where your studio operates and the currency your clients pay in",
+    keywords: ["country", "currency", "country and currency", "payment currency", "client currency", "canada", "united states", "cad", "usd", "canadian dollars", "us dollars"],
+    visibility: "owner",
+    priority: 413,
   },
   {
     id: "settings-card-on-file",
@@ -612,6 +642,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 342,
   },
   {
+    id: "settings-booking-intake-policy",
+    title: "New-client intake form",
+    category: "Settings",
+    href: "/settings/booking/window",
+    description: "Choose when new clients complete the intake form during online booking",
+    keywords: ["new-client intake form", "intake form", "intake", "questionnaire", "health form", "new client form", "before confirmation", "after booking", "booking requirements"],
+    visibility: "owner",
+    priority: 343,
+  },
+  {
     id: "settings-public-address",
     title: "Public address",
     category: "Settings",
@@ -700,7 +740,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     category: "Settings",
     href: "/settings/team#invite-practitioner",
     description: "Send an invitation so a colleague can join your studio",
-    keywords: ["invite", "invite a practitioner", "add practitioner", "add someone", "new practitioner", "invitation", "join", "add staff"],
+    keywords: ["invite", "invite a practitioner", "invite a team member", "add practitioner", "add someone", "new practitioner", "invitation", "join", "add staff"],
     visibility: "owner",
     priority: 371,
   },
@@ -814,6 +854,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   reason: string;
 }> = [
   {
+    route: "/settings/subscription",
+    reason: "Subscription appears in Settings for an owner with an eligible software subscription.",
+  },
+  {
     route: "/settings/payments/taxes",
     reason: "Tax settings are available only to owners in the studio taxes rollout. Global Search cannot check that rollout, so use the gated Payments navigation.",
   },
@@ -824,6 +868,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   {
     route: "/financials/analytics",
     reason: "Owner-only Analytics is reached from the Business menu. Global Search discovery is outside this menu change.",
+  },
+  {
+    route: "/financials/books",
+    reason: "Owner-only Books (expenses, profit and loss, accountant export) is reached from the Business menu. Global Search discovery is a separate decision.",
   },
   {
     route: "/financials/analytics/clients",

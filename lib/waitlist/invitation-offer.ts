@@ -12,6 +12,7 @@ import type {
   ResolveOutcome,
 } from "@/lib/booking/waitlist-invitation";
 
+
 export type OfferedSlot = {
   start: string;
   end: string;
@@ -28,6 +29,7 @@ export type OfferedDay = {
 
 export type OfferPresentation = {
   studioName: string;
+  studioDisplayName?: string;
   serviceName: string;
   serviceDurationMinutes: number;
   studioTimezone: string;
@@ -58,6 +60,7 @@ export type ProofStage =
 export type UnprovenProofStage = Exclude<ProofStage, { kind: "proven" }>;
 
 export type BookingRefusal =
+  | "card_required"
   | "slot_taken"
   | "not_permitted"
   | "unavailable"

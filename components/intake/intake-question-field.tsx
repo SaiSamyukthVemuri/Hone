@@ -1,5 +1,6 @@
 "use client";
 
+import { studioAnswerLimit } from "@/lib/intake/studio-questions";
 import { NONE_VALUE, type Question } from "@/lib/intake/questions";
 
 type FieldProps = {
@@ -22,12 +23,17 @@ export function IntakeQuestionField({
   error,
 }: FieldProps) {
   const showTopLabel = q.type !== "checkbox";
+  const isGroup = GROUP_TYPES.has(q.type);
   return (
-    <div className="flex flex-col gap-2">
+    <div
+      data-question={q.key}
+      className={`flex scroll-mt-6 flex-col gap-2 rounded-md ${error ? "outline outline-2 outline-offset-4 outline-red-600" : ""}`}
+    >
       {showTopLabel && (
         <div className="flex flex-col gap-0.5">
           <label
-            htmlFor={q.key}
+            id={`${q.key}_label`}
+            htmlFor={isGroup ? undefined : q.key}
             className="text-sm font-medium text-neutral-800"
           >
             {q.label}
@@ -68,6 +74,26 @@ export function IntakeQuestionField({
   );
 }
 
+const GROUP_TYPES = new Set<Question["type"]>(["yes_no", "single_select", "multi_select"]);
+
+function groupProps(q: Question, error?: string) {
+  return {
+    id: q.key,
+    role: "group",
+    "aria-labelledby": `${q.key}_label`,
+    "aria-invalid": error ? true : undefined,
+    "aria-describedby": error ? `${q.key}_error` : undefined,
+  } as const;
+}
+
+function textProps(q: Question, error?: string) {
+  return {
+    id: q.key,
+    "aria-invalid": error ? true : undefined,
+    "aria-describedby": error ? `${q.key}_error` : undefined,
+  } as const;
+}
+
 export function shouldShowFollowUp(q: Question, value: unknown): boolean {
   if (q.type === "yes_no") return value === "yes";
   return false;
@@ -86,7 +112,8 @@ function renderControl(
   if (q.type === "short_text") {
     return (
       <input
-        id={q.key}
+        {...textProps(q, error)}
+        maxLength={studioAnswerLimit(q)}
         type="text"
         value={typeof value === "string" ? value : ""}
         onChange={(e) => onChange(e.target.value)}
@@ -107,7 +134,8 @@ function renderControl(
   if (q.type === "long_text") {
     return (
       <textarea
-        id={q.key}
+        {...textProps(q, error)}
+        maxLength={studioAnswerLimit(q)}
         value={typeof value === "string" ? value : ""}
         onChange={(e) => onChange(e.target.value)}
         rows={4}
@@ -118,7 +146,7 @@ function renderControl(
   if (q.type === "date") {
     return (
       <input
-        id={q.key}
+        {...textProps(q, error)}
         type="date"
         value={typeof value === "string" ? value : ""}
         onChange={(e) => onChange(e.target.value)}
@@ -129,7 +157,7 @@ function renderControl(
   if (q.type === "yes_no") {
     const sel = value;
     return (
-      <div className="flex gap-2">
+      <div {...groupProps(q, error)} className="flex gap-2">
         {[
           { v: "yes", label: "Yes" },
           { v: "no", label: "No" },
@@ -137,6 +165,7 @@ function renderControl(
           <button
             key={opt.v}
             type="button"
+            aria-pressed={sel === opt.v}
             onClick={() => onChange(opt.v)}
             className={`min-h-[44px] flex-1 rounded-md border px-4 py-2 text-sm font-medium ${
               sel === opt.v
@@ -152,13 +181,14 @@ function renderControl(
   }
   if (q.type === "single_select") {
     return (
-      <div className="flex flex-col gap-2">
+      <div {...groupProps(q, error)} className="flex flex-col gap-2">
         {(q.options ?? []).map((opt) => {
           const selected = value === opt.value;
           return (
             <button
               key={opt.value}
               type="button"
+              aria-pressed={selected}
               onClick={() => onChange(opt.value)}
               className={`min-h-[44px] rounded-md border px-4 py-3 text-left text-sm ${
                 selected
@@ -178,7 +208,7 @@ function renderControl(
       Array.isArray(value) ? (value as unknown[]).filter((v): v is string => typeof v === "string") : [],
     );
     return (
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div {...groupProps(q, error)} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {(q.options ?? []).map((opt) => {
           const isSel = selected.has(opt.value);
           const isNone = opt.value === noneValue;
@@ -186,6 +216,7 @@ function renderControl(
             <button
               key={opt.value}
               type="button"
+              aria-pressed={isSel}
               onClick={() => {
                 if (isNone) {
                   onChange(isSel ? [] : [noneValue]);
