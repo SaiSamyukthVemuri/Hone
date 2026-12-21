@@ -61,10 +61,22 @@ it("never re-renders the reschedule page from the action", () => {
 });
 
 it("keeps the success screen and links to the refreshed appointments", async () => {
-  fake.reschedule.mockResolvedValueOnce({ ok: true, newAppointmentId: "new", manageUrl: "/manage/next", confirmationEmailStatus: "sent" });
+  fake.reschedule.mockResolvedValueOnce({ ok: true, newAppointmentId: "new", manageUrl: "/manage/next", portalUrl: "/manage/next/portal?view=appointments", confirmationEmailStatus: "sent" });
   await pickAndConfirm();
   expect(host.textContent).toContain("You’re rescheduled.");
-  expect(link("View my appointments")?.getAttribute("href")).toBe("/portal?view=appointments");
+  expect(link("View my appointments")?.getAttribute("href")).toBe("/manage/next/portal?view=appointments");
+});
+
+it("offers no portal link after rescheduling when the studio's portal is off", async () => {
+  fake.reschedule.mockResolvedValueOnce({ ok: true, newAppointmentId: "new", manageUrl: "/manage/next", portalUrl: null, confirmationEmailStatus: "sent" });
+  await pickAndConfirm();
+  expect(host.textContent).toContain("You’re rescheduled.");
+  expect(link("View my appointments")).toBeFalsy();
+});
+
+it("binds the success screen's portal link to the NEW appointment's token", () => {
+  const source = readFileSync("app/reschedule/[token]/actions.ts", "utf8");
+  expect(source).toMatch(/portalUrl: portalLinkForAppointment\(newToken, [^)]*, "appointments"\)/);
 });
 
 it("HON-301: a same-day warning offers Keep both, which resends with the acknowledgement", async () => {

@@ -10,6 +10,7 @@ import { saveProfile } from "@/app/portal/profile-actions";
 import { changeProfilePhoto } from "@/app/portal/profile-photo-actions";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/server", () => ({ after: (task: () => void) => task() }));
 vi.mock("@/lib/portal/session", () => ({ requirePortalSessionForAction: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 const session = { id:"s", clientId:"c", studioId:"org", expiresAt:"2099-01-01" };

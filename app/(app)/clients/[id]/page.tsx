@@ -780,7 +780,7 @@ export default async function ClientCheatSheetPage({
                 <p data-testid="client-first-visit-match" className="mt-1 text-xs text-fg-muted">
                   {firstVisitMatch.linked
                     ? "This first-visit booking moved to the client who signed in with its email. "
-                    : "Possible existing client: this first-visit booking used an email that belongs to another client. It moves there when they sign in to the portal. "}
+                    : "Possible existing client: this first-visit booking used an email that belongs to another client. The records stay separate until the client confirms it is them. "}
                   <PendingLink
                     href={`/clients/${firstVisitMatch.clientId}`}
                     pendingLabel="Opening the matching client…"

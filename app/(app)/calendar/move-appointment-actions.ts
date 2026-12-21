@@ -344,10 +344,10 @@ export async function moveAppointmentAction(input: {
   });
 
   if (error) {
-    if (
-      (error as { code?: string }).code === "23P01" ||
-      (error as { code?: string }).code === "HB001"
-    ) {
+    if ((error as { code?: string }).code === "23P01") {
+      return { ok: false, code: "conflict", error: "This time overlaps another appointment or a block. Choose a different time." };
+    }
+    if ((error as { code?: string }).code === "HB001") {
       return { ok: false, code: "conflict", error: "That time is no longer available. Choose another time." };
     }
     console.error(JSON.stringify({ event: "move_appointment_rpc_error", code: dbErrorCode(error) }));

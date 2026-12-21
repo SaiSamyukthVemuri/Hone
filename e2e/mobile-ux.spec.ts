@@ -143,7 +143,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
   browser,
 }) => {
   await test.step("seed + book one appointment at phone width", async () => {
-    seed = await seedE2eStudio();
+    seed = await seedE2eStudio(undefined, { chartingView: "current" });
     await bookAppointment(page, seed);
     clientId = (await getClientIdByEmail(seed.studioId, seed.clientEmail))!;
     expect(clientId).toBeTruthy();
@@ -463,7 +463,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
         page.getByRole("button", { name: /procedure risks explained/i }),
         "aftercare mark",
       ],
-      [page.getByRole("button", { name: /save settings block/i }), "save"],
+      [page.getByRole("button", { name: /^save block$/i }), "save"],
     ];
     for (const [locator, label] of controls) {
       await locator.scrollIntoViewIfNeeded();
@@ -480,7 +480,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       .fill("10");
     await page.getByRole("button", { name: "Mild discomfort" }).click();
     await page.getByRole("button", { name: "+ Mild redness" }).click();
-    await page.getByRole("button", { name: /save settings block/i }).click();
+    await page.getByRole("button", { name: /^save block$/i }).click();
     await expect(page.getByText(`E2E-M-${seed.runId}`).first()).toBeVisible({
       timeout: 20_000,
     });
@@ -516,7 +516,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(page.getByTestId("finish-completion-status")).toHaveText(
       "No booked appointment linked",
     );
-    const doneCharting = page.getByRole("button", { name: /Done, back to client/ });
+    const doneCharting = page.getByRole("button", { name: /^Finish chart$/ });
     await expect(doneCharting).toBeVisible();
     await expectInsideViewport(page, doneCharting, "done charting button");
     await expect(

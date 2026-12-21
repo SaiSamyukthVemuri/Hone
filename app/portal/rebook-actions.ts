@@ -1,5 +1,7 @@
 "use server";
 
+import { getNewClientAdmissionMode, newClientMayBook } from "@/lib/booking/new-client-admission";
+import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { notificationClientName } from "@/lib/notifications/client-name";
@@ -96,6 +98,7 @@ export type PortalRebookResult =
       confirmationEmailStatus: ConfirmationEmailStatus;
       confirmationEmailQueued?: boolean;
       selfService: { cancellation: boolean; reschedule: boolean };
+      refreshPage?: boolean;
     }
   | Refusal
   | SameDayRefusal;
@@ -430,6 +433,9 @@ export async function holdPortalSlotAction(formData: FormData): Promise<PortalHo
   if (studio.booking_steps_v6_enabled !== true) {
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
   }
+  if (resolved.ctx.firstVisit && !newClientMayBook(await getNewClientAdmissionMode(studio))) {
+    return refuse("new_clients_closed", PORTAL_BOOKING_NEW_CLIENTS_CLOSED);
+  }
   const serviceId = trimmed(formData.get("serviceId"));
   const start = new Date(trimmed(formData.get("startsAt")));
   if (!serviceId || Number.isNaN(start.getTime())) {
@@ -496,6 +502,9 @@ export async function bookAnotherAppointmentAction(
   } = resolved.ctx;
 
   const stepsRequired = studio.booking_steps_v6_enabled === true || resolved.ctx.scopedFirstVisit;
+  if (resolved.ctx.firstVisit && !newClientMayBook(await getNewClientAdmissionMode(studio))) {
+    return refuse("new_clients_closed", PORTAL_BOOKING_NEW_CLIENTS_CLOSED);
+  }
   const holdId = trimmed(formData.get("holdId"));
   let serviceId = trimmed(formData.get("serviceId"));
   let startsAtRaw = trimmed(formData.get("startsAt"));
@@ -610,6 +619,9 @@ export async function bookAnotherAppointmentAction(
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
   }
 
+  if (studio.booking_all_card_mode != null && !await verifySavedBookingCard(studio.id, clientId, studio.booking_all_card_mode)) {
+    return refuse("steps_pending", "We could not verify your saved card. Review your payment method in the portal and try again.");
+  }
   const appointmentToken = generateAppointmentToken();
   const { data: rpcRows, error: rpcErr } = stepsRequired
     ? await admin.rpc("confirm_public_booking_hold", {
@@ -638,6 +650,7 @@ export async function bookAnotherAppointmentAction(
       ? (commandRow.appointment_id as string)
       : null;
 
+  if (rpcErr?.code === "HB071") return refuse("steps_pending", "Save and authorize a valid card in your portal before confirming.");
   if (rpcErr || !createdId) {
     const collided = rpcErr?.code === "23P01" || rpcErr?.code === "HB001";
     const SLOT_CODES = new Set([
@@ -884,14 +897,11 @@ export async function bookAnotherAppointmentAction(
   }
 
   await postCommit("portal_rebook_revalidate_threw", undefined, () => {
-    const revalidateBookingViews = () => {
+    after(() => postCommit("portal_rebook_revalidate_threw", undefined, () => {
       revalidatePath("/portal");
       revalidatePath("/calendar");
       revalidatePath("/calendar/upcoming");
-    };
-    // Constraint: A same-response refresh sees the consumed hold and unmounts the confirmation.
-    if (stepsRequired) after(revalidateBookingViews);
-    else revalidateBookingViews();
+    }));
   });
 
   const selfServicePolicy = clientSelfServicePolicyFromStudio(studio);
@@ -908,6 +918,8 @@ export async function bookAnotherAppointmentAction(
       cancellation: selfServicePolicy.cancellation,
       reschedule: selfServicePolicy.reschedule,
     },
+    // Constraint: a refresh sees a held booking's consumed hold and unmounts its confirmation.
+    refreshPage: !stepsRequired,
   };
 }
 

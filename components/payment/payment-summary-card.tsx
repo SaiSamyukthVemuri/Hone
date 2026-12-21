@@ -13,11 +13,13 @@ export function PaymentSummaryCard({
   summary,
   heading = "Payment",
   subLine,
+  receiptHref = null,
   children,
 }: {
   summary: PaymentSummary;
   heading?: string;
   subLine?: React.ReactNode;
+  receiptHref?: string | null;
   children?: React.ReactNode;
 }) {
   const amount = summary.amountCents == null ? "" : formatMoney(summary.amountCents, summary.currency);
@@ -45,6 +47,11 @@ export function PaymentSummaryCard({
           <p className="text-xs text-neutral-500 dark:text-neutral-400">
             {subLine}
           </p>
+        ) : null}
+        {receiptHref ? (
+          <a href={receiptHref} data-testid="payment-summary-receipt-link" className="text-sm font-medium underline underline-offset-2">
+            View receipt
+          </a>
         ) : null}
       </div>
       {children}

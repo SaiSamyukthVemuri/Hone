@@ -15,7 +15,7 @@ function body(source: string, name: string) {
 
 describe.each([
   ["app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts", "prepareSessionPaymentChargeAction", "getSessionPaymentEligibility(", "sessionId"],
-  ["app/(app)/visit-payment-actions.ts", "prepareSplitCardPaymentAction", "getSessionPaymentEligibility(", "sessionId"],
+  ["app/(app)/visit-payment-actions.ts", "prepareSplitCardPaymentAction", "getSessionPaymentEligibility(", "appointmentId"],
   ["app/(app)/calendar/[id]/manual-fee-actions.ts", "prepareManualFeeChargeAction", "getManualFeeChargeEligibility(", "appointmentId"],
 ])("%s %s", (file, name, eligibility, scope) => {
   it("records expired preparations before checking eligibility", () => {
@@ -24,5 +24,16 @@ describe.each([
     expect(expire, "expiry call").toBeGreaterThan(-1);
     expect(expire).toBeLessThan(fn.indexOf(eligibility));
     expect(fn.slice(expire, expire + 200)).toContain(scope);
+  });
+});
+
+describe("prepareSessionPaymentChargeAction clears the whole visit's stale preparations before the cross-chart guard", () => {
+  it("expires session-payment preparations by appointment before checkAppointmentCardMoney counts them", () => {
+    const fn = body(read("app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts"), "prepareSessionPaymentChargeAction");
+    const guard = fn.indexOf("checkAppointmentCardMoney(");
+    expect(guard, "cross-chart guard").toBeGreaterThan(-1);
+    const visitExpiry = fn.search(/expireStalePreparedCharges\(createAdminClient\(\), \{[^}]*appointmentId[^}]*chargeReason: "session_payment"[^}]*\}/);
+    expect(visitExpiry, "visit-scoped session-payment expiry").toBeGreaterThan(-1);
+    expect(visitExpiry).toBeLessThan(guard);
   });
 });

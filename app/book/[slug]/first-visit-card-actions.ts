@@ -9,6 +9,7 @@ import { createCardOnFileSetupIntent, getOrCreateStripeCustomerForCardOnFile } f
 import { requireStripeForStudio } from "@/lib/stripe/studio-platform";
 
 type Start =
+  | { kind: "not_required" }
   | { kind: "ready"; resume: boolean; clientSecret: string; setupIntentId: string; stripeAccountId: string }
   | { kind: "waiting"; setupIntentId: string }
   | { kind: "error"; message: string };
@@ -16,12 +17,20 @@ type Start =
 const retry = { kind: "error", message: "We couldn’t verify your card. Your visit is not confirmed. Please try again." } as const;
 const expired = { kind: "error", message: "Your reservation is no longer available. Please choose a time again." } as const;
 
+async function disabledHoldAllowed(scope: { studioId: string; clientId: string; holdId: string }) {
+  const result = await createAdminClient().rpc("booking_card_requirement_met", {
+    p_studio_id: scope.studioId, p_client_id: scope.clientId, p_hold_id: scope.holdId,
+  });
+  return !result.error && result.data === true;
+}
+
 export async function beginFirstVisitCard(expectedHold: string): Promise<Start> {
   try {
     const scope = await getFirstVisitCapability();
     if (!scope || scope.holdId !== expectedHold) return expired;
     const { clientId, studioId, holdId, sessionId } = scope;
     const config = await loadFirstVisitCardConfig(studioId);
+    if (config.kind === "disabled") return await disabledHoldAllowed(scope) ? { kind: "not_required" } : retry;
     if (config.kind !== "ready") return retry;
     const { stripeAccountId } = config;
     const stripeLivemode = inferStripeLivemode();
@@ -68,12 +77,13 @@ export async function beginFirstVisitCard(expectedHold: string): Promise<Start> 
   } catch { return retry; }
 }
 
-export async function checkFirstVisitCard(setupIntentId: string): Promise<"pending" | "saved" | "rejected"> {
+export async function checkFirstVisitCard(setupIntentId: string, expectedHold: string): Promise<"not_required" | "pending" | "saved" | "rejected"> {
   if (typeof setupIntentId !== "string" || !/^seti_[a-zA-Z0-9]{1,120}$/.test(setupIntentId)) return "rejected";
   try {
     const scope = await getFirstVisitCapability();
-    if (!scope) return "rejected";
+    if (!scope || scope.holdId !== expectedHold) return "rejected";
     const config = await loadFirstVisitCardConfig(scope.studioId);
+    if (config.kind === "disabled") return await disabledHoldAllowed(scope) ? "not_required" : "rejected";
     if (config.kind !== "ready") return "rejected";
     const admin = createAdminClient();
     const attempt = await admin.from("first_visit_card_attempts").select("hold_id,stripe_livemode")

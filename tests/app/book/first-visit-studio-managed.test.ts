@@ -50,3 +50,20 @@ it("still reaches the service check when the studio takes online bookings", asyn
   });
   expect(await firstVisitPractitionersAction({ slug: "studio", serviceId: SERVICE })).toEqual({ ok: false, error: "Service not found." });
 });
+
+it("blocks direct first visits under the legacy waitlist override before creating a hold", async () => {
+  studio.row = { ...studio.row, studio_managed_appointments: false };
+  vi.stubEnv("NEW_CLIENT_WAITLIST_STUDIO_SLUGS", "studio");
+  try {
+    admin.from.mockReturnValue({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({
+        data: { new_client_admission_mode: "open", new_client_admission_mode_set_at: null }, error: null,
+      }) }) }),
+    });
+    expect(await startFirstVisitBookingAction(startForm())).toEqual({ ok: false, error: UNAVAILABLE });
+    expect(admin.from.mock.calls).toEqual([["studios"]]);
+    expect(admin.rpc).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});

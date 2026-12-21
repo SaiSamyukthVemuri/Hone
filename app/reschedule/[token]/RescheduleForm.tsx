@@ -108,6 +108,7 @@ export function RescheduleForm({
   const [done, setDone] = useState<{
     when: string;
     manageUrl: string;
+    portalUrl: string | null;
     emailStatus: "sent" | "failed" | "disabled";
   } | null>(null);
   const [loadingSlots, startLoading] = useTransition();
@@ -206,6 +207,7 @@ export function RescheduleForm({
       setDone({
         when: chosen.startLabel,
         manageUrl: r.manageUrl,
+        portalUrl: r.portalUrl,
         emailStatus: r.confirmationEmailStatus,
       });
     });
@@ -241,17 +243,19 @@ export function RescheduleForm({
           Manage new appointment
         </a>
 
-        <a
-          href="/portal?view=appointments"
-          className="self-start px-6 py-3 text-[13px] font-medium uppercase"
-          style={{
-            border: "1px solid #0A0A0A",
-            color: "#0A0A0A",
-            letterSpacing: "0.1em",
-          }}
-        >
-          View my appointments
-        </a>
+        {done.portalUrl ? (
+          <a
+            href={done.portalUrl}
+            className="self-start px-6 py-3 text-[13px] font-medium uppercase"
+            style={{
+              border: "1px solid #0A0A0A",
+              color: "#0A0A0A",
+              letterSpacing: "0.1em",
+            }}
+          >
+            View my appointments
+          </a>
+        ) : null}
       </div>
     );
   }
@@ -375,15 +379,14 @@ export function RescheduleForm({
           </a>
         )}
       </div>
-      <p className="text-sm text-neutral-600">
-        Your current appointment stays booked until the new time is confirmed.
-      </p>
-
       {blockedReason && (
         <p id={BLOCKED_HINT_ID} className="text-sm text-neutral-600">
           {blockedReason}
         </p>
       )}
+      <p className="text-sm text-neutral-600">
+        Your current appointment stays booked until the new time is confirmed.
+      </p>
       <SameDayWarningDialog
         warning={sameDay?.warning ?? null}
         audience="client"

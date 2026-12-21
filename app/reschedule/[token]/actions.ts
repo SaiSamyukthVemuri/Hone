@@ -72,11 +72,14 @@ import {
   getTreatmentTimeContextForEmail,
 } from "@/lib/treatment-time/queries";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { portalLinkForAppointment } from "@/lib/portal/return-link";
 
 type RescheduleClientRow = {
   name: string;
   preferred_name?: string | null;
-  email: string;
+  email: string | null;
+  pending_email: string | null;
+  first_visit_isolated_at: string | null;
   phone: string | null;
   sms_consent_at: string | null;
   sms_opted_out_at: string | null;
@@ -142,6 +145,7 @@ type ReschedulableOriginal = {
   duration_minutes: number;
   practitioner_id: string | null;
   starts_at: string;
+  portal_enabled: boolean;
 };
 
 export type RescheduleRefusal = {
@@ -234,6 +238,7 @@ async function assertReschedulableOriginal(
       duration_minutes: data.duration_minutes,
       practitioner_id: data.practitioner_id ?? null,
       starts_at: data.starts_at,
+      portal_enabled: selfService.policy.portal,
     },
   };
 }
@@ -514,6 +519,7 @@ export type RescheduleResult =
       ok: true;
       newAppointmentId: string;
       manageUrl: string;
+      portalUrl: string | null;
       confirmationEmailStatus: ConfirmationEmailStatus;
     }
   | {
@@ -585,13 +591,15 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}name, email, phone, sms_consent_at, sms_opted_out_at`)
+      .select(`${preferredNameColumn(includePreferred)}name, email, pending_email, first_visit_isolated_at, phone, sms_consent_at, sms_opted_out_at`)
       .eq("id", asserted.original.client_id)
       .eq("studio_id", asserted.original.studio_id)
       .maybeSingle(),
   );
   const clientRow = clientRowRaw as RescheduleClientRow | null;
-  if (clientErr || !clientRow || !clientRow.email || clientRow.email.trim() === "") {
+  // Security: Delivery only. Never resolve a different client by this address.
+  const deliveryEmail = clientRow?.email ?? (clientRow?.first_visit_isolated_at ? clientRow.pending_email : null);
+  if (clientErr || !clientRow || !deliveryEmail || deliveryEmail.trim() === "") {
     logInternal("public_reschedule_client_metadata_unavailable", {
       code: dbErrorCode(clientErr),
       studioId: asserted.original.studio_id,
@@ -741,6 +749,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       ok: true,
       newAppointmentId: salvagedId,
       manageUrl,
+      portalUrl: portalLinkForAppointment(newToken, asserted.original.portal_enabled, "appointments"),
       confirmationEmailStatus: "failed",
     };
   }
@@ -859,7 +868,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
           studio: studioRow,
           practitionerDisplayName,
           clientName: clientRow.name,
-          clientEmail: clientRow.email,
+          clientEmail: deliveryEmail,
           cancellationUrl,
           rescheduleUrl,
           intakeUrl: intake?.url ?? null,
@@ -923,6 +932,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
     ok: true,
     newAppointmentId,
     manageUrl,
+    portalUrl: portalLinkForAppointment(newToken, asserted.original.portal_enabled, "appointments"),
     confirmationEmailStatus,
   };
 }

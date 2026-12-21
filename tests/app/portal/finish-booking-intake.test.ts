@@ -27,7 +27,7 @@ vi.mock("@/lib/booking/holds", () => ({ loadOpenHold: async () => ({ ok: true, h
 vi.mock("@/lib/booking/required-steps", () => ({ loadPendingBookingSteps: async () => ({
   ok: true, steps: { intake: !state.saved, consents: state.consents.filter((c) => !state.sign.mock.calls.some(([i]) => i.interaction.templateId === c.id)), card: false },
 }) }));
-vi.mock("@/lib/intake/queries", () => ({ ensureIntakeForClient: state.issue }));
+vi.mock("@/lib/intake/queries", () => ({ ensureIntakeForClient: state.issue, openIntakeForInlineView: state.issue }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.test" }));
 vi.mock("@/lib/consent/sign-consent-form", () => ({ recordConsentSignature: state.sign }));
 vi.mock("@/app/intake/[token]/actions", () => ({ submitBookingIntakeAction: state.submit }));

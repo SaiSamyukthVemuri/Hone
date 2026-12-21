@@ -1,5 +1,6 @@
 "use server";
 
+import { getNewClientAdmissionMode, newClientMayBook } from "@/lib/booking/new-client-admission";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
@@ -14,7 +15,7 @@ import { hashFingerprint } from "@/lib/portal/tokens";
 import { recordConsentSignature } from "@/lib/consent/sign-consent-form";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { loadFirstVisitSetup } from "@/lib/booking/first-visit-setup";
-import { formsToSign, parseFirstVisitRequest, signsConsentsAtReview } from "@/lib/booking/first-visit-request";
+import { formsToSign, parseFirstVisitRequest } from "@/lib/booking/first-visit-request";
 import {
   getFirstVisitCapability,
   newFirstVisitSessionToken,
@@ -160,6 +161,8 @@ export async function startFirstVisitBookingAction(formData: FormData): Promise<
 
   const studio = await firstVisitStudio(request.slug);
   if (!studio) return { ok: false, error: UNAVAILABLE };
+  // Security: Invitation redemption is a separate, token-bound operation.
+  if (!newClientMayBook(await getNewClientAdmissionMode(studio))) return { ok: false, error: UNAVAILABLE };
   const service = await newClientService(studio.id, request.serviceId);
   if (!service) return { ok: false, error: "That service isn't available for a first visit." };
   if (request.practitionerId) {
@@ -168,7 +171,7 @@ export async function startFirstVisitBookingAction(formData: FormData): Promise<
   }
   const setup = await loadFirstVisitSetup(studio.id);
   if (!setup) return { ok: false, error: GENERIC };
-  if (setup.policyText && !signsConsentsAtReview(setup) && formData.get("policy_accepted") !== "true") {
+  if (setup.policyText && !request.policyAccepted) {
     return { ok: false, error: "Please accept the studio's booking policy." };
   }
   const signing = formsToSign(formData, setup, request);

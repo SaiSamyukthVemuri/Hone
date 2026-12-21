@@ -38,7 +38,12 @@ describe("First visit Stripe field",()=>{
         expect(await first).toEqual({ok:true});
       });
       expect(f.confirm).toHaveBeenCalledTimes(2);
-      expect(f.check).toHaveBeenCalledWith("seti_X");
+      expect(f.check).toHaveBeenCalledWith("seti_X", "h");
+      f.check.mockResolvedValueOnce("not_required");
+      await act(async()=>{ expect(await ref.current!.confirm("h")).toEqual({ok:true}); });
+      f.begin.mockResolvedValueOnce({kind:"not_required"});
+      await act(async()=>{ expect(await ref.current!.confirm("other")).toEqual({ok:true}); });
+      expect(f.confirm).toHaveBeenCalledTimes(2);
       await act(async()=>root.render(createElement(FirstVisitCardPolicy,{disabled:false,value:"required",ready:false,onChange})));
       expect([...div.querySelectorAll("input")].map(e=>[e.value,e.disabled,e.checked])).toEqual([["disabled",false,false],["optional",true,false],["required",true,true]]);
     }finally{await act(async()=>root.unmount());vi.unstubAllGlobals();}

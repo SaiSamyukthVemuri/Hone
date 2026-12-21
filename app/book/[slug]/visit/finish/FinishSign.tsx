@@ -68,7 +68,7 @@ export function FinishSign({
   scopedFirstVisit = false,
   hiddenIntakeKeys = NO_KEYS,
   askReferral = firstBooking !== null,
-  portal = scopedFirstVisit ? null : { kind: "session" },
+  portal = scopedFirstVisit || !hold ? null : { kind: "session", studioSlug: hold.slug },
 }: {
   holdId: string;
   hold?: HeldVisit | null;
@@ -103,6 +103,7 @@ export function FinishSign({
   const router = useRouter();
 
   const accuracyFromIntake = intakeReady?.responses.ack_accurate === true;
+  const signing = consents.length > 0;
   const showReview = phase === "review" && (!needsIntake || intakeReady !== null);
 
   function clearError(key: string) {
@@ -119,7 +120,7 @@ export function FinishSign({
     if (!accuracyFromIntake && !accuracy) errors.accuracy = "Check the box to confirm your health information is accurate.";
     for (const c of consents) if (!agreed[c.id]) errors[`agree-${c.id}`] = `Check the box to agree to “${c.title}”.`;
     if (!policyOk) errors.policy = "Check the box to accept the booking policy.";
-    if (signature.trim().length < 2) errors.signature = "Type your full name to sign.";
+    if (signing && signature.trim().length < 2) errors.signature = "Type your full name to sign.";
     return errors;
   }
 
@@ -145,7 +146,7 @@ export function FinishSign({
     if (revealFirstInvalid(Object.keys(problems), problems, fieldId)) return;
     const fd = new FormData();
     fd.set("holdId", holdId);
-    fd.set("signature_name", signature.trim());
+    fd.set("signature_name", signing ? signature.trim() : "");
     fd.set("accuracy_confirmed", "true");
     fd.set("policy_accepted", "true");
     if (notes.trim()) fd.set("notes", notes.trim());
@@ -241,7 +242,7 @@ export function FinishSign({
       {showReview ? (
         <div id="finish-review" tabIndex={-1}>
           <StepCard title="Review & sign">
-            <p className="text-sm text-fg-muted">Check each item, then sign once to confirm your visit.</p>
+            <p className="text-sm text-fg-muted">{signing ? "Check each item, then sign once to confirm your visit." : "Check each item, then confirm your visit."}</p>
             {needsIntake ? (
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-sm">
                 <p>{accuracyFromIntake ? "Your intake answers and acknowledgements are ready." : "Your intake answers are ready."}</p>
@@ -300,26 +301,30 @@ export function FinishSign({
             <p id="booking-finish-note-help" className="text-[13px] text-fg-muted">
               Include any areas you’d like treated or anything else you’d like the studio to know.
             </p>
-            <div>
-              <label className="text-[13px] font-semibold">
-                Type your name to sign
-                <input
-                  id={fieldId("signature")}
-                  className="mt-1.5 block min-h-11 w-full rounded-md border border-line-strong px-3 font-normal"
-                  autoComplete="name"
-                  placeholder={clientName || "Your full name"}
-                  value={signature}
-                  aria-invalid={fieldErrors.signature ? true : undefined}
-                  aria-describedby={`finish-signature-hint${fieldErrors.signature ? " finish-signature-error" : ""}`}
-                  onChange={(e) => { setSignature(e.target.value); clearError("signature"); }}
-                />
-              </label>
-              <p id="finish-signature-hint" className="mt-1 text-[13px] text-fg-muted">One signature covers every form and acknowledgement above.</p>
-              {fieldErrors.signature ? <p id="finish-signature-error" className="mt-1 text-[13px] text-danger-fg">{fieldErrors.signature}</p> : null}
-            </div>
+            {signing ? (
+              <div>
+                <label className="text-[13px] font-semibold">
+                  Type your name to sign
+                  <input
+                    id={fieldId("signature")}
+                    className="mt-1.5 block min-h-11 w-full rounded-md border border-line-strong px-3 font-normal"
+                    autoComplete="name"
+                    placeholder={clientName || "Your full name"}
+                    value={signature}
+                    aria-invalid={fieldErrors.signature ? true : undefined}
+                    aria-describedby={`finish-signature-hint${fieldErrors.signature ? " finish-signature-error" : ""}`}
+                    onChange={(e) => { setSignature(e.target.value); clearError("signature"); }}
+                  />
+                </label>
+                <p id="finish-signature-hint" className="mt-1 text-[13px] text-fg-muted">
+                  One signature covers every form you ticked above. Forms that rely on your health answers are signed here, after your intake.
+                </p>
+                {fieldErrors.signature ? <p id="finish-signature-error" className="mt-1 text-[13px] text-danger-fg">{fieldErrors.signature}</p> : null}
+              </div>
+            ) : null}
             <p className="text-sm font-semibold">{dueLine}</p>
             <Button variant="primary" pending={pending} onClick={() => confirm()}>
-              {scopedFirstVisit ? "Confirm appointment" : <>Sign &amp; confirm booking</>}
+              {scopedFirstVisit ? "Confirm appointment" : signing ? <>Sign &amp; confirm booking</> : "Confirm booking"}
             </Button>
             <span role="alert" className="text-sm text-danger-fg">{error ?? ""}</span>
           </StepCard>

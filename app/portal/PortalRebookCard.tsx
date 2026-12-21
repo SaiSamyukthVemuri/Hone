@@ -10,6 +10,7 @@ import {
 } from "@/lib/booking/confirmation-presentation";
 import { PORTAL_REBOOK_GENERIC_REFUSAL } from "@/lib/portal/rebook-copy";
 import { nextCalendarDay } from "@/lib/portal/rebook-dates";
+import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
 import {
   bookAnotherAppointmentAction,
   loadPortalRebookNextAvailableAction,
@@ -66,6 +67,7 @@ export function PortalRebookCard({
   const [findingNext, startFindingNext] = useTransition();
   const [booking, startBooking] = useTransition();
   const [sameDay, setSameDay] = useState<{ warning: SameDayWarning; slot: Slot } | null>(null);
+  const { requestPageRefresh, pageUpdateStale } = usePageRefreshAfterAction(services, booking);
 
   const submittedRef = useRef(false);
 
@@ -218,6 +220,7 @@ export function PortalRebookCard({
         emailStatus: res.confirmationEmailStatus,
         selfService: res.selfService,
       });
+      if (res.refreshPage) requestPageRefresh();
     });
   }
 
@@ -264,7 +267,9 @@ export function PortalRebookCard({
           {copy.manageLabel}
         </a>
         <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
-          It is now listed with your upcoming appointments.
+          {pageUpdateStale
+            ? "Reload the page to see it with your upcoming appointments."
+            : "It is now listed with your upcoming appointments."}
         </p>
       </div>
     );

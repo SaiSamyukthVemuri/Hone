@@ -168,6 +168,7 @@ export async function prepareSessionPaymentChargeAction(
         error: SETTLED_EXTERNALLY_ERROR,
       };
     }
+    await expireStalePreparedCharges(createAdminClient(), { studioId, appointmentId, chargeReason: "session_payment" });
     const cardGuard = await checkAppointmentCardMoney({
       studioId, appointmentId, sessionId, livemode: inferStripeLivemode(), countPrepared: true,
     });
