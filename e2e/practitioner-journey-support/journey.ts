@@ -87,7 +87,8 @@ export async function chartOneBlock(page: Page, clientId: string, appointmentId:
   await page.goto(`/clients/${clientId}/sessions/new?appointment_id=${appointmentId}`);
   await page.getByRole("button", { name: /electrolysis/i }).click();
   await page.waitForURL(/sessions\//, { timeout: T });
-  await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+  // The freshly invited practitioner has no saved view. V11 opens the first block directly.
+  await expect(page.getByTestId("charting-view-root")).toHaveAttribute("data-charting-view", "new", { timeout: T });
   await expect(page.getByRole("heading", { name: /add settings block/i })).toBeVisible({ timeout: T });
   await page.getByRole("button", { name: "Chin", exact: true }).click();
   await page.getByRole("button", { name: "13.56 MHz" }).click();

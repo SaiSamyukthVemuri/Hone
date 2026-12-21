@@ -21,7 +21,7 @@ async function expectNoHorizontalOverflow(page: Page) {
 test("collapse CTA, no-write open/cancel, one-block save, merged observation+reaction chips, multiline notes @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;

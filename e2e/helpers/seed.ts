@@ -63,7 +63,12 @@ export async function sql<T = Record<string, unknown>>(
   }
 }
 
-export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2eSeed> {
+// Only fixtures exercising the saved Classic layout opt in. New practitioners
+// otherwise have no preference and must receive the application default.
+export async function seedE2eStudio(
+  studioId: string = randomUUID(),
+  options: { chartingView?: "current" } = {},
+): Promise<E2eSeed> {
   const runId = randomUUID().slice(0, 8);
   const slug = `e2e-studio-${runId}`;
   const studioName = `E2E Studio ${runId}`;
@@ -121,7 +126,10 @@ export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2
       Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ email: ownerEmail, email_confirm: true }),
+    body: JSON.stringify({
+      email: ownerEmail, email_confirm: true,
+      ...(options.chartingView ? { user_metadata: { charting_view: options.chartingView } } : {}),
+    }),
   });
   if (!response.ok) {
     throw new Error(
@@ -171,7 +179,7 @@ export async function seedE2eMember(
   // A fake-Resend mode prefix for the member's address (e.g. "success+"). The
   // lane defaults the fake to `reject`, so a spec that needs the member's mail
   // ACCEPTED asks for it here. Default: nothing, exactly as before.
-  options: { recipientModePrefix?: string } = {},
+  options: { recipientModePrefix?: string; chartingView?: "current" } = {},
 ): Promise<{ email: string; displayName: string; practitionerId: string }> {
   const uniq = randomUUID().slice(0, 8);
   const email = `${options.recipientModePrefix ?? ""}e2e-member-${seed.runId}-${uniq}@harness.local`;
@@ -188,7 +196,10 @@ export async function seedE2eMember(
       Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ email, email_confirm: true }),
+    body: JSON.stringify({
+      email, email_confirm: true,
+      ...(options.chartingView ? { user_metadata: { charting_view: options.chartingView } } : {}),
+    }),
   });
   if (!response.ok) {
     throw new Error(
