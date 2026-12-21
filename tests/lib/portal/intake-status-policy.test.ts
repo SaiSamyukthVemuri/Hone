@@ -1,10 +1,10 @@
 import { createClient } from "@supabase/supabase-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { openIntakeForInlineView } from "@/lib/intake/queries";
 import { getPortalIntakeStatus } from "@/lib/portal/queries";
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
-vi.mock("@/lib/intake/queries", () => ({ ensureIntakeForClient: vi.fn(async () => ({ id: "intake", url: "https://app.test/intake/t" })) }));
+vi.mock("@/lib/intake/queries", () => ({ openIntakeForInlineView: vi.fn(async () => ({ id: "intake", url: "https://app.test/intake/t" })) }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.test" }));
 
 function database(intake: Record<string, unknown> | null, policy: string) {
@@ -26,7 +26,7 @@ describe("portal intake status honours the studio's intake policy", () => {
     expect(await getPortalIntakeStatus("studio", "client")).toEqual({ kind: "not_requested" });
     database({ id: "old", status: "draft", requested_at: null }, "not_requested");
     expect(await getPortalIntakeStatus("studio", "client")).toEqual({ kind: "not_requested" });
-    expect(ensureIntakeForClient).not.toHaveBeenCalled();
+    expect(openIntakeForInlineView).not.toHaveBeenCalled();
   });
 
   it("still shows an intake staff requested, and a submitted one as complete", async () => {
@@ -39,6 +39,6 @@ describe("portal intake status honours the studio's intake policy", () => {
   it.each(["before_confirmation", "after_booking"])("keeps asking on sign-in under %s", async (policy) => {
     database(null, policy);
     expect(await getPortalIntakeStatus("studio", "client")).toEqual({ kind: "outstanding", url: "https://app.test/intake/t" });
-    expect(ensureIntakeForClient).toHaveBeenCalledTimes(1);
+    expect(openIntakeForInlineView).toHaveBeenCalledTimes(1);
   });
 });

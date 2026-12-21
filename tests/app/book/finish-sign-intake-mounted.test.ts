@@ -62,14 +62,14 @@ it("shows Review & sign only after the intake, as its own step, and lets the cli
       consents: [], policy: null, clientName: "Test client", reminders: null, dueLine: "Nothing is charged today.",
     })));
     expect(host.textContent).not.toContain("Review & sign");
-    expect(hasButton("Sign & confirm booking")).toBe(false);
+    expect(hasButton("Confirm booking")).toBe(false);
     expect(hasButton("Done with intake")).toBe(false);
 
     await click(findButton("Continue to review"));
     expect(host.textContent).toContain("Review & sign");
     expect(host.querySelector("#finish-intake")?.hasAttribute("hidden")).toBe(true);
     expect(host.querySelector('input[name="accuracy"]')).toBeNull();
-    await edit(host.querySelector<HTMLInputElement>('input[autocomplete="name"]')!, "Test client");
+    expect(host.querySelector('input[autocomplete="name"]')).toBeNull();
 
     await click(findButton("Edit intake answers"));
     expect(host.textContent).not.toContain("Review & sign");
@@ -80,7 +80,7 @@ it("shows Review & sign only after the intake, as its own step, and lets the cli
     await click(findButton("Continue to review"));
     const note = "Please treat my chin and upper lip.";
     await edit(host.querySelector<HTMLTextAreaElement>('textarea[aria-describedby="booking-finish-note-help"]')!, note);
-    await click(findButton("Sign & confirm booking"));
+    await click(findButton("Confirm booking"));
 
     expect(calls.submitIntake).not.toHaveBeenCalled();
     expect(calls.finish).toHaveBeenCalledOnce();
@@ -138,7 +138,7 @@ it("does not ask again for contact details already given on the booking page", a
 
 it("asks how they heard about the studio once and keeps that answer on the intake too", async () => {
   calls.finish.mockReset().mockResolvedValue({ ok: false, error: "Synthetic booking reply" });
-  const { host, root, findButton, click, edit } = harness();
+  const { host, root, findButton, click } = harness();
   try {
     await act(async () => root.render(createElement(FinishSign, {
       holdId: "synthetic-hold", intake: intakeAt(INTAKE_STEPS.length, completeResponses()),
@@ -153,8 +153,7 @@ it("asks how they heard about the studio once and keeps that answer on the intak
       referral[0]!.value = "instagram";
       referral[0]!.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    await edit(host.querySelector<HTMLInputElement>('input[autocomplete="name"]')!, "Test client");
-    await click(findButton("Sign & confirm booking"));
+    await click(findButton("Confirm booking"));
     const sent = calls.finish.mock.calls[0][0] as FormData;
     expect(sent.get("referral_source")).toBe("instagram");
     expect(JSON.parse(String(sent.get("intake_responses"))).referral_source).toBe("Instagram");
@@ -226,11 +225,8 @@ it.each([
     }
     await act(async () => {
       host.querySelector<HTMLInputElement>('input[name="accuracy"]')!.click();
-      const signature = host.querySelector('input[autocomplete="name"]')!;
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(signature, "Test client");
-      signature.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () => [...host.querySelectorAll("button")].find((item) => item.textContent?.trim() === "Sign & confirm booking")!.click());
+    await act(async () => [...host.querySelectorAll("button")].find((item) => item.textContent?.trim() === "Confirm booking")!.click());
     expect(calls.finish).toHaveBeenCalledOnce();
     const payload = calls.finish.mock.calls[0][0] as FormData;
     expect(payload.get("sms_phone_fingerprint")).toBe(sms ? "synthetic-fingerprint" : null);
@@ -256,12 +252,7 @@ it("replaces the reserved-time banner with the confirmed visit once booked", asy
       intake: null, consents: [], policy: null, clientName: "Test client", reminders: null, dueLine: "$0 due today", scopedFirstVisit: true,
     })));
     expect(host.querySelector('[data-testid="booking-hold"]')?.textContent).toContain("Time reserved");
-    await act(async () => {
-      host.querySelector<HTMLInputElement>('input[name="accuracy"]')!.click();
-      const signature = host.querySelector('input[autocomplete="name"]')!;
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(signature, "Test client");
-      signature.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await act(async () => host.querySelector<HTMLInputElement>('input[name="accuracy"]')!.click());
     await act(async () => [...host.querySelectorAll("button")].find((item) => item.textContent?.trim() === "Confirm appointment")!.click());
     expect(host.textContent).toContain("You're booked.");
     expect(host.querySelector('[data-testid="booking-hold"]')).toBeNull();
@@ -270,6 +261,79 @@ it("replaces the reserved-time banner with the confirmed visit once booked", asy
     expect(host.querySelector('[data-testid="booking-confirmed-visit"]')?.textContent).toContain("Tue, Dec 15 · 4:00 p.m. · New York");
   } finally {
     act(() => root.unmount());
+    host.remove();
+  }
+});
+
+it("asks for no second typed name when every form was signed at the start", async () => {
+  calls.finish.mockReset().mockResolvedValue({ ok: false, error: "Synthetic booking reply" });
+  const { host, root, findButton, click, frame } = harness();
+  try {
+    await act(async () => root.render(createElement(FinishSign, {
+      holdId: "synthetic-hold", intake: null, consents: [], policy: null, clientName: "Test client", reminders: null,
+      dueLine: "$0 due today", scopedFirstVisit: true,
+    })));
+    expect(host.querySelector('input[autocomplete="name"]')).toBeNull();
+    expect(host.textContent).not.toContain("Type your name");
+    await click(findButton("Confirm appointment"));
+    expect(calls.finish).not.toHaveBeenCalled();
+    await frame();
+    expect(document.activeElement).toBe(host.querySelector('input[name="accuracy"]'));
+    await click(host.querySelector<HTMLInputElement>('input[name="accuracy"]')!);
+    await click(findButton("Confirm appointment"));
+    expect(calls.finish).toHaveBeenCalledOnce();
+    const sent = calls.finish.mock.calls[0][0] as FormData;
+    expect(sent.get("accuracy_confirmed")).toBe("true");
+    expect(sent.getAll("template")).toEqual([]);
+    expect(sent.get("signature_name")).toBe("");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("explains why it asks for a signature when a form is still owed at the review", async () => {
+  const { host, root } = harness();
+  try {
+    await act(async () => root.render(createElement(FinishSign, {
+      holdId: "synthetic-hold", intake: null, clientName: "Test client", reminders: null, dueLine: "$0 due today", scopedFirstVisit: true,
+      consents: [{ id: "t1", title: "Treatment consent", body: "Synthetic text.", templateHash: "h1" }], policy: null,
+    })));
+    expect(host.querySelector("#finish-signature")).not.toBeNull();
+    expect(host.querySelector("#finish-signature-hint")?.textContent).toMatch(/after your intake/i);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("requires fresh agreement when the policy changes during a scoped visit", async () => {
+  calls.finish.mockReset().mockResolvedValue({ ok: false, error: "Synthetic booking reply" });
+  const { host, root, findButton, click, frame } = harness();
+  const renderTerms = async (policy: string, displayedPolicyHash: string) => {
+    await act(async () => root.render(createElement(FinishSign, {
+      holdId: "synthetic-hold", intake: null, consents: [], policy, policyHash: "a".repeat(64),
+      displayedPolicyHash, clientName: "Test client", reminders: null, dueLine: "$0 due today", scopedFirstVisit: true,
+    })));
+  };
+  try {
+    await renderTerms("Updated terms", "b".repeat(64));
+    await click(host.querySelector<HTMLInputElement>('input[name="accuracy"]')!);
+    await click(findButton("Confirm appointment"));
+    await frame();
+    expect(calls.finish).not.toHaveBeenCalled();
+    expect(host.querySelector("#finish-policy-error")).not.toBeNull();
+    await click(host.querySelector<HTMLInputElement>("#finish-policy")!);
+    await renderTerms("Revised again", "c".repeat(64));
+    await click(findButton("Confirm appointment"));
+    await frame();
+    expect(calls.finish).not.toHaveBeenCalled();
+    await click(host.querySelector<HTMLInputElement>("#finish-policy")!);
+    await click(findButton("Confirm appointment"));
+    expect(calls.finish).toHaveBeenCalledOnce();
+    expect(calls.finish.mock.calls[0][0].get("policy_hash")).toBe("c".repeat(64));
+  } finally {
+    await act(async () => root.unmount());
     host.remove();
   }
 });

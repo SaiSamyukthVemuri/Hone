@@ -10,7 +10,7 @@ import { fieldControlClass } from "@/components/ui/field";
 import type { Service } from "@/lib/types/database";
 import type { Slot } from "@/lib/booking/slots";
 import type { FirstVisitConsent, FirstVisitSetup } from "@/lib/booking/first-visit-setup";
-import { contactErrors, signsConsentsAtReview } from "@/lib/booking/first-visit-request";
+import { contactErrors, formsBeforeBooking } from "@/lib/booking/first-visit-request";
 import { revealFirstInvalid } from "@/lib/forms/reveal-first-invalid";
 import { addDays } from "@/lib/booking/tz";
 import { monthYearLabel, dayOfMonth } from "@/lib/booking/month-grid";
@@ -32,6 +32,7 @@ import {
   type FirstVisitPractitioner,
 } from "./first-visit-actions";
 import { finishBookingAction } from "./visit/finish/actions";
+import { firstVisitFinishHref } from "@/lib/booking/finish-policy-hash";
 
 type Props = {
   slug: string;
@@ -172,13 +173,13 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
   const service = services.find((s) => s.id === serviceId) ?? null;
   const single = practitioners?.length === 1 ? practitioners[0]! : null;
   const practitionerId = single ? single.id : practitionerChoice === ANY ? null : practitionerChoice;
-  const intakeNext = signsConsentsAtReview(setup);
+  const intakeNext = setup.intakePolicy === "before_confirmation";
   const forms = useMemo(
-    () => [...(intakeNext ? [] : setup.consents), ...(setup.cardAuthorization && cardSelected ? [setup.cardAuthorization] : [])],
-    [setup, cardSelected, intakeNext],
+    () => [...formsBeforeBooking(setup), ...(setup.cardAuthorization && cardSelected ? [setup.cardAuthorization] : [])],
+    [setup, cardSelected],
   );
-  const askPolicy = setup.policyText != null && !intakeNext;
-  const cardOnlySignature = forms.length > 0 && forms.every((f) => f.form_type === "card_authorization");
+  const askPolicy = setup.policyText != null;
+  const signsAfterIntake = intakeNext && setup.consents.length > formsBeforeBooking(setup).length;
 
   useEffect(() => {
     if (!serviceId) return;
@@ -312,13 +313,14 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
           }
         }
         if (started.intakeNext) {
-          router.push(`/book/${slug}/visit/finish?hold=${started.holdId}`);
+          router.push(firstVisitFinishHref(slug, started.holdId, askPolicy && policyOk ? setup.policyHash ?? null : null));
           return;
         }
         const confirm = new FormData();
         confirm.set("holdId", started.holdId);
         confirm.set("signature_name", signature.trim() || name.trim());
         confirm.set("policy_accepted", "true");
+        if (askPolicy && policyOk && setup.policyHash) confirm.set("policy_hash", setup.policyHash);
         confirm.set("accuracy_confirmed", "true");
         const done = await finishBookingAction(confirm);
         if (!done.ok) {
@@ -521,8 +523,12 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
           {forms.length > 0 ? (
             <TextField
               id={fieldId("signature")}
-              label={cardOnlySignature ? "Type your name to authorize your card" : "Type your name to sign"}
-              hint={cardOnlySignature ? "This signature covers the card authorization only. You sign your visit forms once, at the end." : undefined}
+              label="Type your name to sign"
+              hint={signsAfterIntake
+                ? "This signature covers each agreement you checked above. Treatment forms that rely on your health answers are signed once, after your intake."
+                : intakeNext
+                  ? "This is your only signature. It covers each agreement you checked above. After your intake you only confirm that your answers are accurate."
+                  : "One signature covers each agreement you checked above."}
               autoComplete="name"
               maxLength={200}
               placeholder={name || "Your full name"}

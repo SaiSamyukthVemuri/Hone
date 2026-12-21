@@ -8,7 +8,7 @@ import { getCurrentPortalSession } from "@/lib/portal/session";
 import { getFirstVisitCapability } from "@/lib/booking/first-visit-capability";
 import { loadOpenHold } from "@/lib/booking/holds";
 import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { openIntakeForInlineView } from "@/lib/intake/queries";
 import { loadIntakeForToken } from "@/lib/intake/load-for-token";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { Suspense } from "react";
@@ -21,6 +21,8 @@ import { VisitShell, StepCard } from "../VisitShell";
 import { FinishSign } from "./FinishSign";
 import { prefillIntakeFromBooking } from "@/lib/intake/booking-prefill";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
+import { buildPolicySnapshot } from "@/lib/booking/policy-acknowledgement";
+import { finishPolicyHash } from "@/lib/booking/finish-policy-hash";
 
 export const metadata: Metadata = { robots: { index: false, follow: false } };
 
@@ -45,10 +47,10 @@ export default async function FinishPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ hold?: string }>;
+  searchParams: Promise<{ hold?: string; policy?: string }>;
 }) {
   const { slug } = await params;
-  const { hold: holdId = "" } = await searchParams;
+  const { hold: holdId = "", policy: carriedPolicyHash } = await searchParams;
   const studio = await getStudioBySlug(slug);
   if (!studio) notFound();
   if (studio.booking_steps_v6_enabled !== true) redirect(`/book/${slug}`);
@@ -103,19 +105,23 @@ export default async function FinishPage({
   }
   let intake: Awaited<ReturnType<typeof loadIntakeForToken>> | null = null;
   if (steps.steps.intake) {
-    const issued = await ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin: getRequiredAppOrigin() });
+    const issued = await openIntakeForInlineView({ studioId: studio.id, clientId, appOrigin: getRequiredAppOrigin() });
     const token = issued?.url.split("/intake/")[1] ?? null;
     intake = token ? await loadIntakeForToken(token, "booking") : { ok: false, error: "Your intake couldn't be opened. Please contact the studio." };
   }
   const prefill = intake?.ok
     ? prefillIntakeFromBooking(intake.initialResponses, {
-      name: client?.name ?? null, email: client?.email ?? null, pendingEmail: client?.pending_email ?? null, phone: client?.phone ?? null,
+      name: signaturePlaceholder || null, email: client?.email ?? null, pendingEmail: client?.pending_email ?? null, phone: client?.phone ?? null,
     }, { firstBooking })
     : null;
   if (intake?.ok && prefill) intake = { ...intake, initialResponses: prefill.responses };
   const bookedEmail = client?.email ?? client?.pending_email ?? null;
   const portalEnabled = clientSelfServicePolicyFromStudio(studio).portal;
   const policy = [studio.cancellation_policy_text, studio.no_show_policy_text].map((t) => (t ?? "").trim()).filter(Boolean).join("\n\n");
+  const policyHash = buildPolicySnapshot({
+    cancellationPolicyText: studio.cancellation_policy_text,
+    noShowPolicyText: studio.no_show_policy_text,
+  }).policySnapshotHash;
 
   const intakeConsentIds = new Set(intake?.ok ? intake.consentForms.map((f) => f.templateId) : []);
   const consents = steps.steps.consents
@@ -134,7 +140,9 @@ export default async function FinishPage({
         }}
         intake={intake}
         consents={consents}
-        policy={policy || null}
+        policy={scoped && carriedPolicyHash === policyHash ? null : policy || null}
+        displayedPolicyHash={policy ? policyHash : null}
+        policyHash={finishPolicyHash({ scoped, policy: policy || null, currentHash: policyHash, carriedHash: carriedPolicyHash })}
         clientName={signaturePlaceholder}
         dueLine={quote.dueLine}
         firstBooking={firstBooking ? { studioName: studio.name, smsFingerprint } : null}
