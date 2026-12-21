@@ -94,8 +94,8 @@ async function holdNavigation(
 /** The mark PendingLink paints on the control the finger is on. */
 const ack = (control: Locator): Locator => control.locator("[data-link-pending]");
 
-async function seedFixture() {
-  const seed = await seedE2eStudio();
+async function seedFixture(options: { chartingView?: "current" } = {}) {
+  const seed = await seedE2eStudio(undefined, options);
   const { clientId, previousSessionId } =
     await seedE2eClientWithPreviousAreas(seed);
   // TWO intakes, so the history list has more than one row: the no-op probe
@@ -191,7 +191,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the clinical navigation slice acknowledges
       control,
       matches: (url) => url.pathname === `/clients/${clientId}/sessions/new`,
       holdPrefetch: true,
-      destinationHeading: page.getByRole("heading", { name: "New session" }),
+      destinationHeading: page.getByRole("heading", { name: "Walk-in session", exact: true }),
       expectUrl: `/clients/${clientId}/sessions/new`,
       survivesFor: 600,
     });
@@ -203,7 +203,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the clinical navigation slice acknowledges
   test("Client Profile → previous session acknowledges before the chart exists", async ({
     page,
   }) => {
-    const { seed, clientId, previousSessionId } = await seedFixture();
+    const { seed, clientId, previousSessionId } = await seedFixture({ chartingView: "current" });
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${clientId}?tab=sessions`);
 
@@ -574,7 +574,7 @@ test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
 
     gate.release();
     await expect(
-      page.getByRole("heading", { name: "New session" }),
+      page.getByRole("heading", { name: "Walk-in session", exact: true }),
     ).toBeVisible({ timeout: 20_000 });
     await page.unrouteAll({ behavior: "ignoreErrors" });
   });

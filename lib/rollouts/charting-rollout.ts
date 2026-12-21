@@ -28,7 +28,7 @@ export async function readChartingRollout(studioId: string | null | undefined, d
     const t = now();
     if (t - lastAlertAt >= ALERT_EVERY_MS) {
       lastAlertAt = t;
-      alert("The platform rollout could not be read; New view and the xCell offer are hidden until it can.");
+      alert("Hone hid the xCell offer because it could not read the rollout setting.");
     }
     return "error";
   }

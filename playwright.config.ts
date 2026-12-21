@@ -17,6 +17,7 @@ import { E2E_APP_ORIGIN, E2E_WEB_SERVER_ENV } from "./e2e/helpers/local-env";
 // respects the 0087 clinical delete hardening: no hard deletes.
 // Only this synthetic mailbox exposes a portal URL to the recovery journey.
 const recoveryMailbox = process.env.HONE_E2E_PORTAL_RECOVERY_MAILBOX ??= `success+portal-${randomUUID()}@harness.local`;
+const signupMailbox = process.env.HONE_E2E_PORTAL_SIGNUP_MAILBOX ??= `success+portal-signup-${randomUUID()}@harness.local`;
 
 export default defineConfig({
   // E2E SCHEMA PREFLIGHT. Refuses to run when the local Supabase stack's applied
@@ -110,6 +111,7 @@ export default defineConfig({
     env: {
       ...E2E_WEB_SERVER_ENV,
       HONE_E2E_PORTAL_RECOVERY_MAILBOX: recoveryMailbox,
+      HONE_E2E_PORTAL_SIGNUP_MAILBOX: signupMailbox,
     },
     // TEST-PORT-01. This was `!process.env.CI`, i.e. TRUE locally, which is how
     // a run started in one worktree attached to another worktree's server on the

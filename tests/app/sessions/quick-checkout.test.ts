@@ -10,6 +10,8 @@ vi.mock("@/lib/billing/appointment-settlement", () => ({
   resolveAppointmentQuotedAmountCents: async () => 9000,
 }));
 vi.mock("@/lib/billing/tax/sale-tax-rate-server", () => ({ getAppointmentSaleTax: async () => ({ kind: "off" }) }));
+vi.mock("@/lib/billing/session-payment-eligibility", () => ({ getSessionPaymentEligibility: async () => ({ eligible: true, existingAttempts: [], card: null, client: null }) }));
+vi.mock("@/lib/billing/authoritative-session-payment", () => ({ getAuthoritativeSessionPaymentAmount: async () => ({ ok: false }) }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({
   getStudioPaymentJurisdiction: async () => ({ ok: true, jurisdiction: { currency: "cad" } }),
 }));
@@ -37,6 +39,20 @@ it.each([true, false])("keeps settlement closed only when the chart lookup fails
   } else {
     expect(ctx).toMatchObject({ clientId: "client", settlement: { appointmentId: "appointment", canRecord: true, quotedAmountCents: 9000 } });
   }
+});
+it("a charted visit's settlement carries the studio currency, so Checkout names it", async () => {
+  const rows: Record<string, unknown> = { appointments: { id: "appointment", client_id: "client", status: "completed" }, sessions: { id: "session" } };
+  vi.mocked(createClient).mockResolvedValue({
+    from(table: string) {
+      const query = {
+        select: () => query, eq: () => query, is: () => query, order: () => query, limit: () => query,
+        maybeSingle: async () => ({ data: rows[table] ?? null, error: null }),
+      };
+      return query;
+    },
+  } as unknown as Awaited<ReturnType<typeof createClient>>);
+  const ctx = await resolveQuickCheckoutContext({ studioId: "studio", appointmentId: "appointment", studioTimezone: "America/Toronto", viewerIsOwner: true });
+  expect(ctx).toMatchObject({ ok: true, sessionId: "session", settlement: { appointmentId: "appointment", currency: "cad" } });
 });
 describe("resolver reuses the existing eligibility + amount path (no duplicated payment logic)", () => {
   it("delegates to getSessionPaymentEligibility + the SHARED authoritative loader", () => {
