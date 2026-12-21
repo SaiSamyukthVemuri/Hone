@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 323,
-    "last": "0500_owner_studio_country_currency.sql",
-    "sha256": "830d2ad30074d415b92ca9dab573e2fbaa9ac1ccff932def9afc03972ed89222"
+    "count": 324,
+    "last": "0515_atomic_tax_setup_confirmation.sql",
+    "sha256": "9070b0515d2db019962308dbf687b6a3d4c90c142b7ff9bdfa37cdcf407fbbdf"
   },
   "public": {
     "tables": [
@@ -306,6 +306,7 @@
       "complete_waitlist_profile_by_grant",
       "complete_waitlist_profile_by_grant_v2",
       "confirm_studio_tax_collection",
+      "confirm_studio_tax_setup",
       "confirm_visit_external_payment",
       "consume_payment_recovery_tokens_for_charge_attempt",
       "copy_session_setup",

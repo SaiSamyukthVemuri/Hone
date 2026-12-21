@@ -67,11 +67,16 @@ for (const vp of VIEWPORTS) {
       await expect(page.getByText("Clients pay in Canadian dollars (CAD).")).toBeVisible();
       await page.getByRole("button", { name: "Save country" }).click();
 
-      await expect(page.getByTestId("country-currency-saved")).toContainText("Canada · Canadian dollars (CAD)");
+      await expect(page.getByTestId("country-currency-saved")).toContainText("Country: Canada · Currency: CAD");
       await expect.poll(() => stored(seed)).toEqual([{ payment_country: "CA", payment_currency: "cad" }]);
       await page.reload();
-      await expect(page.getByTestId("country-currency-saved")).toContainText("Canada · Canadian dollars (CAD)");
+      await expect(page.getByTestId("country-currency-saved")).toContainText("Country: Canada · Currency: CAD");
+      await expect(countrySelect(page)).toHaveCount(0);
+      await page.getByRole("button", { name: "Change", exact: true }).click();
+      await expect(countrySelect(page)).toHaveValue("CA");
       await expect(page.getByRole("button", { name: "Change country" })).toBeDisabled();
+      await page.getByRole("button", { name: "Cancel" }).click();
+      await expect(countrySelect(page)).toHaveCount(0);
     });
 
     test("a studio whose payments conflict with the choice is refused and flagged for support", async ({ page }) => {
@@ -102,6 +107,7 @@ for (const vp of VIEWPORTS) {
 
       // A payment recorded after the page loaded: the save itself is refused.
       await settlement(seed, "cad");
+      await page.getByRole("button", { name: "Change", exact: true }).click();
       await countrySelect(page).selectOption("US");
       await page.getByRole("button", { name: "Change country" }).click();
       await expect(refusal(page, "Your studio already has payments")).toContainText(
@@ -131,7 +137,7 @@ for (const vp of VIEWPORTS) {
       expect(await stored(seed)).toEqual([]);
     });
 
-    test("the Taxes prompt links to the section", async ({ page }) => {
+    test("Taxes asks for the country inline when setup starts", async ({ page }) => {
       const seed = await seedE2eStudio();
       await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'studio_taxes' and mode = 'off'`);
       await sql(
@@ -141,14 +147,9 @@ for (const vp of VIEWPORTS) {
       const [taxes] = await sql<{ on: boolean }>(`select public.platform_rollout_enabled_for('studio_taxes', $1) as on`, [seed.studioId]);
       expect(taxes.on).toBe(true);
       await loginAsOwner(page, seed);
-      await page.goto("/settings");
-      await expect(page.getByRole("link", { name: "Country & currency" }).first()).toBeAttached();
-
       await page.goto("/settings/payments/taxes");
-      const prompt = page.getByTestId("country-currency-prompt");
-      await expect(prompt).toContainText("Set your studio's country and currency before you turn on tax collection.");
-      await prompt.getByRole("link", { name: "Set country & currency" }).click();
-      await expect(page).toHaveURL(new RegExp(`${PAGE}$`));
+      await page.getByRole("button", { name: "Enable tax collection" }).click();
+      await expect(page.getByText("First, choose your studio's country")).toBeVisible();
       await expect(countrySelect(page)).toBeVisible();
     });
   });

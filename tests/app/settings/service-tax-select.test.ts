@@ -21,8 +21,8 @@ import { ServiceTaxSelect } from "@/app/(app)/settings/payments/TaxForms";
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 const TAXES = [
-  { id: "t-hst", label: "HST", rate: "13%", starts: null, withdrawable: false },
-  { id: "future", label: "HST", rate: "12%", starts: "Starts Jan 1, 2027", withdrawable: true },
+  { id: "t-hst", label: "HST", rate: "13%", rateMilliPct: 13000, effectiveFrom: "2026-01-01", starts: null, withdrawable: false },
+  { id: "future", label: "HST", rate: "12%", rateMilliPct: 12000, effectiveFrom: "2027-01-01", starts: "Starts Jan 1, 2027", withdrawable: true },
 ];
 
 function mount(props: { taxId: string | null; decided: boolean }) {

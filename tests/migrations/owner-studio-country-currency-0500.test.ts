@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 const up = readFileSync("supabase/migrations/0500_owner_studio_country_currency.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0500_owner_studio_country_currency.down.sql", "utf8");
@@ -19,10 +18,6 @@ function arrayLiteral(sql: string, name: string): string[] {
 }
 
 describe("0500 owner studio country and currency", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0500")).toBe(true);
-  });
-
   it("applies before the app and wraps both directions in a transaction with a lock timeout", () => {
     expect(up.startsWith("-- ORDER: apply this BEFORE the application change ships\n")).toBe(true);
     for (const sql of [up, down]) {

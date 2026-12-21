@@ -10,7 +10,7 @@ import { currencyLabel, currencyName } from "@/lib/billing/payment-jurisdiction"
 import {
   COUNTRY_BLOCK_MESSAGES,
   COUNTRY_OPTIONS,
-  describeJurisdiction,
+  countryLabel,
   jurisdictionFor,
   parseCountry,
   type CountryFix,
@@ -31,6 +31,7 @@ export function CountryCurrencyForm({ view }: { view: StudioCountryView }) {
   const [choice, setChoice] = useState<string>(savedCountry);
   const [message, setMessage] = useState<Message>(null);
   const [pending, startTransition] = useTransition();
+  const [editing, setEditing] = useState(false);
   const chosen = parseCountry(choice);
   const target = chosen ? jurisdictionFor(chosen) : null;
   const dirty = choice !== savedCountry;
@@ -41,16 +42,22 @@ export function CountryCurrencyForm({ view }: { view: StudioCountryView }) {
   return (
     <div className="flex flex-col gap-4">
       {view.saved && (
-        <p data-testid="country-currency-saved" className="rounded-lg border border-line bg-surface p-4 text-sm text-fg">
-          <span className="font-medium">Saved:</span> {describeJurisdiction(view.saved)}
-        </p>
+        <div data-testid="country-currency-saved" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface p-4">
+          <p className="text-sm text-fg">
+            <span className="text-fg-muted">Country:</span> <span className="font-medium">{countryLabel(view.saved.country)}</span>
+            <span className="text-fg-muted"> · Currency:</span> <span className="font-medium">{currencyLabel(view.saved.currency)}</span>
+          </p>
+          {!changeBlocked && !editing && (
+            <Button type="button" size="sm" variant="secondary" onClick={() => setEditing(true)}>Change</Button>
+          )}
+        </div>
       )}
 
       {changeBlocked ? (
         <p data-testid="country-currency-locked" className="text-sm text-fg-muted">
           {COUNTRY_BLOCK_MESSAGES[view.blocked!]}
         </p>
-      ) : (
+      ) : (view.saved === null || editing) && (
         <form
           className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-5"
           onSubmit={(event) => {
@@ -130,10 +137,24 @@ export function CountryCurrencyForm({ view }: { view: StudioCountryView }) {
             )
           )}
 
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" variant="primary" pending={pending} busyLabel="Saving…" disabled={!chosen || !dirty}>
               {view.saved ? "Change country" : "Save country"}
             </Button>
+            {view.saved && (
+              <Button
+                type="button"
+                variant="quiet"
+                disabled={pending}
+                onClick={() => {
+                  setChoice(savedCountry);
+                  setMessage(null);
+                  setEditing(false);
+                }}
+              >
+                Cancel
+              </Button>
+            )}
           </div>
         </form>
       )}
