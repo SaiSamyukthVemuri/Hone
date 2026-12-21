@@ -29,7 +29,7 @@ export function BusinessProfile({ statusLine, canSubmit, simulatedPending = fals
     });
 
   if (session === "synthetic" || simulatedPending) {
-    return <SyntheticVerification title="Business profile" form="business_profile" submitted={simulatedPending} close={simulatedPending ? undefined : () => setSession(null)} />;
+    return <SyntheticVerification title="Business profile" form="business_profile" recorded={simulatedPending ? "Pending" : "Draft"} close={simulatedPending ? undefined : () => setSession(null)} />;
   }
   if (session) {
     return (

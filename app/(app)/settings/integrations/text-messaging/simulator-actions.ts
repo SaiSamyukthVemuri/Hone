@@ -3,7 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { POST as receiveInboundText } from "@/app/api/twilio/inbound-sms/route";
 import { POST as receiveDeliveryStatus } from "@/app/api/twilio/message-status/route";
+import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
+import { readSmsPermissionFacts } from "@/lib/sms/consent-ledger-store";
 import { generateSmsConsentRequestToken } from "@/lib/sms/consent-request-token";
+import { openDeliveryReceipt, sealDeliveryReceipt } from "@/lib/sms/kappa-delivery-receipt";
 import { recordSimulatedReview, type SimulatedReview, type SimulatedReviewForm } from "@/lib/sms/kappa-carrier-review";
 import {
   isSyntheticSender,
@@ -64,6 +67,21 @@ async function readVisit({ session, studio }: SimulatorOwner, appointmentId: unk
   return client.error || !client.data ? null : { id: visit.data.id, startsAt: new Date(visit.data.starts_at), client: client.data };
 }
 
+type VisitClient = NonNullable<Awaited<ReturnType<typeof readVisit>>>["client"];
+
+// Constraint: the booking page stamps a first agreement on the client; here only a recorded one earns it.
+async function withFirstAgreement({ admin, studio }: SimulatorOwner, client: VisitClient): Promise<VisitClient> {
+  const phone = normalizePhoneForSms(client.phone);
+  if (!phone || client.sms_consent_at || client.sms_opted_out_at) return client;
+  // Security: the ledger knows a phone, not a person, so a number two clients share stamps neither.
+  const sharers = await admin.from("clients").select("id").eq("studio_id", studio.id).eq("sms_phone", phone).limit(2);
+  if (sharers.error || sharers.data.length !== 1 || sharers.data[0].id !== client.id) return client;
+  const read = await readSmsPermissionFacts(admin, studio.id, phone);
+  if (!read.ok || read.facts.purposes.length === 0) return client;
+  const stamp = await stampPublicBookingConsent(admin, client.id, new Date().toISOString());
+  return stamp.result === "error" ? client : { ...client, sms_consent_at: stamp.smsConsentAt, sms_opted_out_at: stamp.smsOptedOutAt };
+}
+
 export async function answerSimulatedReviewAction(form: SimulatedReviewForm, review: SimulatedReview): Promise<SimulatorResult> {
   const owner = await simulatorOwner();
   if (!owner || !FORMS.includes(form) || !REVIEWS.includes(review)) return REFUSED;
@@ -101,7 +119,7 @@ export async function sendSimulatedTextAction(input: {
   const visit = await readVisit(owner, input?.appointmentId);
   if (!visit) return { ok: false, message: "That appointment could not be read. Reload and try again." };
   const { admin, studio } = owner;
-  const currentClient = visit.client;
+  const currentClient = await withFirstAgreement(owner, visit.client);
   const shared = { admin, appointmentId: visit.id, timezone: studio.timezone, studio, intakeUrl: null };
   const startsAt = visit.startsAt.getTime();
   const window = { startIso: new Date(startsAt - 60_000).toISOString(), endIso: new Date(startsAt + 60_000).toISOString() };
@@ -113,7 +131,7 @@ export async function sendSimulatedTextAction(input: {
   const { outcome, texts } = await simulateTexts(input.carrier === "unreachable" ? "unreachable" : "accepts", send);
   if (outcome.ok) {
     const text = texts.at(-1);
-    return { ok: true, message: "Simulated. No real text was sent.", body: text?.body, messageSid: outcome.messageSid };
+    return { ok: true, message: "Simulated. No real text was sent.", body: text?.body, receipt: text && sealDeliveryReceipt(studio.id, text) };
   }
   if (outcome.skipped) return { ok: false, message: simulatedSkipMessage(outcome.reason) };
   return {
@@ -124,20 +142,15 @@ export async function sendSimulatedTextAction(input: {
   };
 }
 
-export async function simulateDeliveryAction(messageSid: string, delivery: SimulatedDelivery): Promise<SimulatorResult> {
+export async function simulateDeliveryAction(receipt: string, delivery: SimulatedDelivery): Promise<SimulatorResult> {
   const owner = await simulatorOwner();
   const answer = Object.hasOwn(DELIVERY, delivery) ? DELIVERY[delivery] : null;
   if (!owner || !answer) return REFUSED;
-  const row = await owner.admin
-    .from("sms_outbound_messages")
-    .select("id")
-    .eq("studio_id", owner.studio.id)
-    .eq("provider_message_sid", String(messageSid))
-    .maybeSingle();
-  if (row.error || !row.data) return { ok: false, message: "That simulated text could not be found." };
+  const text = openDeliveryReceipt(receipt, owner.studio.id);
+  if (!text) return { ok: false, message: "That simulated text could not be found." };
   const response = await receiveDeliveryStatus(
-    simulatedWebhookRequest(`/api/twilio/message-status?m=${row.data.id}`, {
-      MessageSid: String(messageSid),
+    simulatedWebhookRequest(`/api/twilio/message-status?m=${text.ledgerId}`, {
+      MessageSid: text.messageSid,
       MessageStatus: answer.status,
       ...(answer.errorCode ? { ErrorCode: answer.errorCode } : {}),
     }),

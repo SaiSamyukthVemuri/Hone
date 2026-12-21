@@ -3,23 +3,23 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import type { SimulatedReview, SimulatedReviewForm } from "@/lib/sms/kappa-carrier-review";
+import type { SimulatedRegistration, SimulatedReview, SimulatedReviewForm } from "@/lib/sms/kappa-carrier-review";
 import { answerSimulatedReviewAction } from "./simulator-actions";
 
 // Security: the status shown is the server's recorded answer, and no provider iframe is ever opened.
 export function SyntheticVerification({
   title,
   form,
-  submitted = false,
+  recorded = "Draft",
   close,
 }: {
   title: string;
   form: SimulatedReviewForm;
-  submitted?: boolean;
+  recorded?: SimulatedRegistration;
   close?: () => void;
 }) {
   const router = useRouter();
-  const [status, setStatus] = useState<"Draft" | SimulatedReview>(submitted ? "Pending" : "Draft");
+  const [status, setStatus] = useState<SimulatedRegistration>(recorded);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const answer = (review: SimulatedReview) =>

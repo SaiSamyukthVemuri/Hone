@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import {
@@ -9,25 +9,54 @@ import {
   simulateDeliveryAction,
   simulateReplyAction,
 } from "./simulator-actions";
-import { SIMULATED_TEXT_LABELS, type SimulatedTextKind, type SimulatorResult } from "./simulator-copy";
+import { SIMULATED_TEXT_LABELS, type SimulatedDelivery, type SimulatedTextKind, type SimulatorResult } from "./simulator-copy";
 
 export type SimulatorVisit = { id: string; label: string };
+
+// Constraint: kept per appointment in this tab only, so a reload can still answer the last text sent.
+const receiptKey = (visitId: string) => `hone-simulated-text:${visitId}`;
+function savedReceipt(visitId: string): string | null {
+  try {
+    return window.sessionStorage.getItem(receiptKey(visitId));
+  } catch {
+    return null;
+  }
+}
+function saveReceipt(visitId: string, receipt: string | null) {
+  try {
+    if (receipt) window.sessionStorage.setItem(receiptKey(visitId), receipt);
+    else window.sessionStorage.removeItem(receiptKey(visitId));
+  } catch {
+    return;
+  }
+}
 
 export function TextSimulator({ visits }: { visits: SimulatorVisit[] }) {
   const [visitId, setVisitId] = useState(visits[0]?.id ?? "");
   const [kind, setKind] = useState<SimulatedTextKind>("confirmation");
-  const [messageSid, setMessageSid] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<string | null>(null);
   const [result, setResult] = useState<SimulatorResult | null>(null);
   const [pending, start] = useTransition();
+  useEffect(() => setReceipt(savedReceipt(visitId)), [visitId]);
+  const keep = (next: string | null) => {
+    saveReceipt(visitId, next);
+    setReceipt(next);
+  };
   const run = (action: () => Promise<SimulatorResult>) =>
     start(async () => {
       const out = await action();
       setResult(out);
-      if (out.messageSid) setMessageSid(out.messageSid);
+      if (out.receipt) keep(out.receipt);
+    });
+  const report = (delivery: SimulatedDelivery) =>
+    start(async () => {
+      if (!receipt) return;
+      const out = await simulateDeliveryAction(receipt, delivery);
+      setResult(out);
+      if (out.ok) keep(null);
     });
   const choose = (id: string) => {
     setVisitId(id);
-    setMessageSid(null);
     setResult(null);
   };
 
@@ -64,13 +93,13 @@ export function TextSimulator({ visits }: { visits: SimulatorVisit[] }) {
           </div>
           <div className="flex flex-col gap-2">
             <h4 className="text-sm font-medium">3. Delivery report</h4>
-            {messageSid ? (
+            {receipt ? (
               <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => simulateDeliveryAction(messageSid, "delivered"))}>Delivered</Button>
-                <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => simulateDeliveryAction(messageSid, "undelivered"))}>Not delivered</Button>
-                <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => simulateDeliveryAction(messageSid, "carrier_blocked"))}>Blocked by carrier</Button>
+                <Button type="button" variant="secondary" disabled={pending} onClick={() => report("delivered")}>Delivered</Button>
+                <Button type="button" variant="secondary" disabled={pending} onClick={() => report("undelivered")}>Not delivered</Button>
+                <Button type="button" variant="secondary" disabled={pending} onClick={() => report("carrier_blocked")}>Blocked by carrier</Button>
               </div>
-            ) : <p className="text-sm">Send a simulated text first.</p>}
+            ) : <p className="text-sm">Send a simulated text first. Each text takes one delivery report.</p>}
           </div>
           <div className="flex flex-col gap-2">
             <h4 className="text-sm font-medium">4. Client reply</h4>

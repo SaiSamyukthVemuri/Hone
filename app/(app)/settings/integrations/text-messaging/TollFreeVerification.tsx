@@ -36,7 +36,7 @@ export function TollFreeVerification({ canSubmit, simulatedPending = false }: { 
     });
 
   if (session === "synthetic" || simulatedPending) {
-    return <SyntheticVerification title="Toll-free verification" form="number" submitted={simulatedPending} close={simulatedPending ? undefined : () => setSession(null)} />;
+    return <SyntheticVerification title="Toll-free verification" form="number" recorded={simulatedPending ? "Pending" : "Draft"} close={simulatedPending ? undefined : () => setSession(null)} />;
   }
   if (session) {
     return (

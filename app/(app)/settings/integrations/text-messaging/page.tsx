@@ -17,6 +17,8 @@ import { SyntheticVerification } from "./SyntheticVerification";
 import { TextSimulator } from "./TextSimulator";
 import { readSimulatorVisits } from "./simulator-visits";
 import { isSyntheticSender, onSyntheticKappa } from "@/lib/sms/kappa-simulation";
+import { readSimulatedRegistration } from "@/lib/sms/kappa-carrier-review";
+import { SIMULATED_REGISTRATION_COPY } from "./simulator-copy";
 import { createCustomerProfileStore, customerProfileStatusLine } from "@/lib/sms/customer-profile";
 import { TOLL_FREE_E164 } from "@/lib/sms/provider/types";
 import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
@@ -67,7 +69,9 @@ export default async function TextMessagingSetupPage() {
   const profileStatus = profile && profile !== "error" ? profile.status : null;
   const sender = smsRead.ok ? smsRead.sender : null;
   const simulated = onSyntheticKappa() && isSyntheticSender(sender?.phone_number ?? null);
-  const simulatedLocalReview = simulated && sender?.status === "active" && !tollFree && reading.approval !== "approved";
+  const simulatedLocalReview = simulated && sender?.status === "active" && !tollFree && !["approved", "paused", "unknown"].includes(reading.approval);
+  const registration = simulatedLocalReview ? await readSimulatedRegistration(admin, studio.id, sender.phone_number) : null;
+  const step = registration === "Draft" || registration === "Needs changes" ? SIMULATED_REGISTRATION_COPY[registration] : null;
   const simulatorVisits = simulated && sender?.status === "active" && reading.approval === "approved"
     ? await createClient().then((supabase) => readSimulatorVisits(supabase, studio))
     : null;
@@ -103,7 +107,10 @@ export default async function TextMessagingSetupPage() {
         </PendingLink>
         .
       </SettingsViewHeading>
-      <SmsSenderStatusCard view={view} owner={owner} />
+      <SmsSenderStatusCard
+        view={step ? { ...view, tone: step.tone, headline: step.headline, detail: step.detail, recovery: "none" } : view}
+        owner={owner && step ? { ...owner, label: step.label, instruction: step.instruction } : owner}
+      />
       {verificationOpen && profile !== "error" ? (
         <BusinessProfile
           key={studio.id}
@@ -113,7 +120,7 @@ export default async function TextMessagingSetupPage() {
         />
       ) : null}
       {verificationOpen ? <TollFreeVerification key={studio.id} canSubmit={canSubmitVerification} simulatedPending={simulated && reading.approval === "pending"} /> : null}
-      {simulatedLocalReview ? <SyntheticVerification title="Carrier registration" form="number" /> : null}
+      {registration ? <SyntheticVerification title="Carrier registration" form="number" recorded={registration} /> : null}
       {simulatorVisits ? <TextSimulator visits={simulatorVisits} /> : null}
       {recoveryUnavailable && view.recovery === "retry" && (
         <p className="text-sm">Hone could not load the saved setup. Reload to try again.</p>

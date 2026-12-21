@@ -6,9 +6,11 @@ import { createCustomerProfileStore, refreshCustomerProfile } from "./customer-p
 import { isSyntheticSender, onSyntheticKappa } from "./kappa-simulation";
 import { FakeSmsProvisioningProvider } from "./provider";
 import type { CampaignStatusReader } from "./provider/types";
+import { campaignStatusForSender } from "./sender-status";
 
 export type SimulatedReview = "Pending" | "Needs changes" | "Approved";
 export type SimulatedReviewForm = "number" | "business_profile";
+export type SimulatedRegistration = "Draft" | SimulatedReview;
 
 const TOLL_FREE_ANSWER = {
   Pending: { status: "PENDING_REVIEW", editAllowed: false, errorCodes: [] },
@@ -17,6 +19,16 @@ const TOLL_FREE_ANSWER = {
 } as const;
 const CAMPAIGN_ANSWER = { Pending: "PENDING", "Needs changes": "FAILED", Approved: "VERIFIED" } as const;
 const PROFILE_ANSWER = { Pending: "pending_review", "Needs changes": "rejected", Approved: "approved" } as const;
+
+const RECORDED: Record<string, SimulatedRegistration> = {
+  pending: "Pending", in_progress: "Pending", unrecognized: "Pending", failed: "Needs changes", suspended: "Needs changes", verified: "Approved",
+};
+
+export async function readSimulatedRegistration(admin: SupabaseClient, studioId: string, phone: string | null): Promise<SimulatedRegistration | null> {
+  const state = await admin.rpc("get_live_studio_sms_sender_registration_state", { p_studio_id: studioId });
+  if (state.error) return null;
+  return RECORDED[campaignStatusForSender(state.data, phone) ?? ""] ?? "Draft";
+}
 
 function simulatedCarrier(review: SimulatedReview): CampaignStatusReader {
   return {

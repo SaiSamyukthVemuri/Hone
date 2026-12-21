@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import type { SendSmsResult } from "./twilio";
 
 export type SimulatedCarrier = "accepts" | "unreachable";
-export type SimulatedText = { to: string; from: string; body: string; messageSid: string };
+export type SimulatedText = { to: string; from: string; body: string; messageSid: string; ledgerId: string | null };
 type Simulation = { carrier: SimulatedCarrier; texts: SimulatedText[] };
 
 const active = new AsyncLocalStorage<Simulation>();
@@ -34,12 +34,13 @@ export function simulatedMessageSid(): string {
 }
 
 // Constraint: outside an explicit simulation this answers null, so every other Kappa send stays fenced.
-export function simulatedSend(params: { to: string; from: string | null; body: string }): SendSmsResult | null {
+export function simulatedSend(params: { to: string; from: string | null; body: string; statusCallbackUrl?: string | null }): SendSmsResult | null {
   const simulation = active.getStore();
   if (!onSyntheticKappa() || !simulation || !isSyntheticSender(params.from)) return null;
   if (simulation.carrier === "unreachable") return { ok: false, error: "twilio_unreachable", retryable: true, attempt: "refused" };
   const messageSid = simulatedMessageSid();
-  simulation.texts.push({ to: params.to, from: params.from, body: params.body, messageSid });
+  const ledgerId = params.statusCallbackUrl ? new URL(params.statusCallbackUrl).searchParams.get("m") : null;
+  simulation.texts.push({ to: params.to, from: params.from, body: params.body, messageSid, ledgerId });
   return { ok: true, messageSid };
 }
 

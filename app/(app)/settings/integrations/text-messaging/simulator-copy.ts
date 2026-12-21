@@ -1,6 +1,6 @@
 export type SimulatedTextKind = "confirmation" | "reminder_24h" | "reminder_2h";
 export type SimulatedDelivery = "delivered" | "undelivered" | "carrier_blocked";
-export type SimulatorResult = { ok: boolean; message: string; body?: string; messageSid?: string; consentPath?: string };
+export type SimulatorResult = { ok: boolean; message: string; body?: string; receipt?: string; consentPath?: string };
 
 export const SIMULATED_TEXT_LABELS: Record<SimulatedTextKind, string> = {
   confirmation: "Booking confirmation",
@@ -16,11 +16,16 @@ const SKIPPED: Record<string, string> = {
   stopped: "This client replied STOP.",
   phone_opted_out: "This client replied STOP.",
   client_opted_out: "This client has turned texts off.",
-  destination_blocked: "A carrier blocked this number, so Hone no longer texts it from this sender.",
-  not_claimed: "This text was already sent for this appointment.",
+  destination_blocked: "Hone does not text this client from this number: a carrier blocked it, or it is a US number and the studio texts from a Canadian one.",
+  not_claimed: "This text was already sent for this appointment, or it has used its three attempts.",
   already_delivered: "This text was already sent for this appointment.",
   no_approved_sender: "This studio has no approved number yet.",
 };
+
+export const SIMULATED_REGISTRATION_COPY = {
+  Draft: { tone: "working", label: "Setup in progress", instruction: "Submit the simulated registration below to continue.", headline: "Registration not submitted yet", detail: "The number is connected. It can send texts once its registration is approved." },
+  "Needs changes": { tone: "attention", label: "Rejected", instruction: "Resubmit the simulated registration below.", headline: "The simulated carrier rejected this registration", detail: "The number is still connected. It can send texts once its registration is approved." },
+} as const;
 
 export function simulatedSkipMessage(reason: string): string {
   return `Not sent. ${SKIPPED[reason] ?? `Reason: ${reason.replace(/_/g, " ")}.`}`;
