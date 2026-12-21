@@ -87,7 +87,12 @@ export async function chartOneBlock(page: Page, clientId: string, appointmentId:
   await page.goto(`/clients/${clientId}/sessions/new?appointment_id=${appointmentId}`);
   await page.getByRole("button", { name: /electrolysis/i }).click();
   await page.waitForURL(/sessions\//, { timeout: T });
-  await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+  // The freshly invited practitioner has no saved view. V11 opens the first block directly.
+  await expect(page.getByTestId("charting-view-root")).toHaveAttribute("data-charting-view", "new", { timeout: T });
+  await expect(page.getByRole("heading", { name: "New treatment area" })).toBeVisible({ timeout: T });
+  // This journey records a manual frequency, a Classic-only control. Switch the open form in place.
+  await page.getByTestId("charting-view-toggle").click();
+  await expect(page.getByTestId("charting-view-root")).toHaveAttribute("data-charting-view", "current", { timeout: T });
   await expect(page.getByRole("heading", { name: /add settings block/i })).toBeVisible({ timeout: T });
   await page.getByRole("button", { name: "Chin", exact: true }).click();
   await page.getByRole("button", { name: "13.56 MHz" }).click();
@@ -95,7 +100,7 @@ export async function chartOneBlock(page: Page, clientId: string, appointmentId:
   await page.getByPlaceholder("e.g. 460941").fill(lot);
   await page.getByRole("spinbutton", { name: /minutes performed/i }).fill("15");
   await page.getByRole("button", { name: "Mild discomfort" }).click();
-  await page.getByRole("button", { name: /save settings block/i }).click();
+  await page.getByRole("button", { name: /^save block$/i }).click();
   await expect(page.getByText(lot).first()).toBeVisible({ timeout: T });
 }
 export async function paymentFootprint(studioId: string, appointmentId: string, sessionId: string) {

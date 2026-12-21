@@ -22,6 +22,7 @@ import { buildBeforeToday } from "@/lib/sessions/before-today";
 import { getImportedTreatmentMemoriesForClient } from "@/lib/imported-treatment-memory";
 import { attachStructuredAreas } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { renderClientPortalChanges } from "./_profile/ClientPortalChanges";
 
 const BEFORE_TODAY_IMPORTED_CAP = 5;
 import {
@@ -98,6 +99,7 @@ import {
 } from "./treatment-plans-actions";
 import { updateClientPersonalNotesAction } from "./personal-notes-actions";
 import { getClientPersonalNotes } from "@/lib/clients/personal-notes-queries";
+import { firstVisitMatchFor } from "@/lib/clients/first-visit-match";
 import { ClientPersonalNotesEditor } from "@/components/client-personal-notes-editor";
 import {
   addClinicalNoteAction,
@@ -227,6 +229,7 @@ export default async function ClientCheatSheetPage({
 
   const { client, pricing, sessions, practitioners, attributionRoster } = data;
   const clientDisplay = clientDisplayName(client);
+  const firstVisitMatch = firstVisitMatchFor(client);
   const sessionsByRecency = orderByRecency(sessions);
   const newestSession = pickNewestNonVoidSession(sessionsByRecency);
   const today = todayInTz(studio.timezone);
@@ -274,6 +277,7 @@ export default async function ClientCheatSheetPage({
     billingView,
     receipts,
     photosData,
+    portalChanges,
   ] = await Promise.all([
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
@@ -347,6 +351,7 @@ export default async function ClientCheatSheetPage({
         })
       : Promise.resolve(null),
     loadPhotosTabData({ activeTab, studioId: studio.id, clientId: client.id, timeZone: studio.timezone, photoSession: sp.photo_session }),
+    isOverview ? renderClientPortalChanges({ studioId: studio.id, clientId: client.id, timeZone: studio.timezone }) : null,
   ]);
 
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -369,7 +374,7 @@ export default async function ClientCheatSheetPage({
 
   const portalPendingTasks = computePortalPendingTasks({
     intakeStatus: intake?.status ?? null,
-    activeConsentTemplates: consentTemplatesAll,
+    activeConsentTemplates: consentTemplatesAll.filter((t) => t.form_type !== "treatment_consent" || t.is_live),
     latestSignatures: consentLatestSignatures,
     portalMessages,
     consentUnavailable: consentTemplatesUnavailable,
@@ -771,6 +776,20 @@ export default async function ClientCheatSheetPage({
                   <span> · First treated {formatStudioDate(firstTreated, studio.timezone)}</span>
                 )}
               </p>
+              {firstVisitMatch && (
+                <p data-testid="client-first-visit-match" className="mt-1 text-xs text-fg-muted">
+                  {firstVisitMatch.linked
+                    ? "This first-visit booking moved to the client who signed in with its email. "
+                    : "Possible existing client: this first-visit booking used an email that belongs to another client. The records stay separate until the client confirms it is them. "}
+                  <PendingLink
+                    href={`/clients/${firstVisitMatch.clientId}`}
+                    pendingLabel="Opening the matching client…"
+                    className="font-medium text-fg underline"
+                  >
+                    Open that client
+                  </PendingLink>
+                </p>
+              )}
               {isOwner && sessionsWithPrice > 0 && (
                 <p className="mt-0.5 text-xs text-fg-muted">
                   <span className="font-medium text-fg">
@@ -912,6 +931,7 @@ export default async function ClientCheatSheetPage({
 
             <ClientInformationPanel
               clientId={client.id}
+              portalChanges={portalChanges}
               email={client.email}
               phone={client.phone}
               address={client.address}
@@ -1046,6 +1066,7 @@ export default async function ClientCheatSheetPage({
               title: t.title,
               form_type: t.form_type,
               version: t.version,
+              is_live: t.is_live,
             }))}
           latestSignatures={consentLatestSignatures}
           consentUnavailable={consentTemplatesUnavailable}

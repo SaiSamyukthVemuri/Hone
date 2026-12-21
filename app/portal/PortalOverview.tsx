@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { buildIcs } from "@/lib/booking/ical";
 import type { PortalUpcomingAppointment } from "@/lib/portal/queries";
 import { formatPortalCopy, type PortalPresentation } from "@/lib/portal/presentation";
 import { AppointmentReadFailure } from "./AppointmentReadFailure";
 import styles from "./portal-home.module.css";
+import { PortalIcon, type PortalIconName } from "./portal-icons";
 
 type WelcomeProps = {
   presentation: PortalPresentation;
@@ -15,10 +17,15 @@ export type OverviewProps = WelcomeProps & {
   timezone: string;
   upcoming: PortalUpcomingAppointment[] | null;
   formsDue: number;
+  repeatService?: { name: string; default_duration_minutes: number };
+  intakeStatus?: "unavailable" | "outstanding" | "complete";
+  paymentSummary?: string;
   unreadCount: number;
   hasTasks: boolean;
+  hasCardTask?: boolean;
   hasPayment: boolean;
   canBook: boolean | null;
+  visitBookingHref?: string | null;
   hasCare: boolean;
   signedFormsCount: number | null;
   preview?: boolean;
@@ -35,6 +42,7 @@ function studioCopy(props: WelcomeProps, text: string) {
 export function PortalGreeting(props: WelcomeProps) {
   return (
     <div className={styles.intro}>
+      <span className={styles.eyebrow}>Your client portal</span>
       <h1>{studioCopy(props, props.presentation.welcomeHeading)}</h1>
       {props.presentation.welcomeMessage && <p>{studioCopy(props, props.presentation.welcomeMessage)}</p>}
     </div>
@@ -49,7 +57,17 @@ function PortalAction({ href, preview, children, prominent }: {
 }) {
   const className = prominent ? styles.primaryLink : styles.actionLink;
   if (preview) return <span className={className}>{children}</span>;
-  return <a data-portal-nav href={href} className={className}>{children}<span aria-hidden="true"> →</span></a>;
+  return <a data-portal-nav={href.startsWith("/portal?") ? true : undefined} href={href} className={className}>{children}<span aria-hidden="true"> →</span></a>;
+}
+
+function TaskRow({ task, icon, title, detail, action }: { task: string; icon: PortalIconName; title: string; detail: string; action: ReactNode }) {
+  return (
+    <div className={styles.taskRow} data-task={task}>
+      <span className={styles.taskIcon}><PortalIcon name={icon} /></span>
+      <div className={styles.taskText}><h3>{title}</h3><p>{detail}</p></div>
+      {action}
+    </div>
+  );
 }
 
 function VisitTime({ appointment, timezone }: { appointment: PortalUpcomingAppointment; timezone: string }) {
@@ -62,6 +80,16 @@ function VisitTime({ appointment, timezone }: { appointment: PortalUpcomingAppoi
       }).format(new Date(appointment.startsAt))}
     </time>
   );
+}
+
+function CalendarDownload({ appointment, studioName }: { appointment: PortalUpcomingAppointment; studioName: string }) {
+  const calendar = buildIcs({
+    uid: appointment.id,
+    start: new Date(appointment.startsAt),
+    end: new Date(appointment.endsAt),
+    summary: `Appointment at ${studioName}`,
+  });
+  return <a className={styles.actionLink} download="appointment.ics" href={`data:text/calendar;charset=utf-8,${encodeURIComponent(calendar)}`}>+ Add to calendar</a>;
 }
 
 export function PortalAppointments({ upcoming, studioName, timezone, title, description, preview }: {
@@ -97,9 +125,10 @@ export function PortalAppointments({ upcoming, studioName, timezone, title, desc
               <p>{next.durationMinutes} min · {studioName}</p>
             </div>
           </div>
-          {next.manageToken && !preview && (
+          {!preview && (
             <div className={styles.cardFoot}>
-              <Link prefetch={false} className={styles.actionLink} href={`/manage/${next.manageToken}`}>Manage appointment →</Link>
+              {next.manageToken && <Link prefetch={false} className={styles.actionLink} href={`/manage/${next.manageToken}`}>Manage appointment →</Link>}
+              <CalendarDownload appointment={next} studioName={studioName} />
             </div>
           )}
           {upcoming.length > 1 && (
@@ -108,6 +137,7 @@ export function PortalAppointments({ upcoming, studioName, timezone, title, desc
               <ul>{upcoming.slice(1).map(appointment => (
                 <li key={appointment.id} data-portal-appointment-id={appointment.id}>
                   <div><strong>{appointment.serviceName}</strong><p><VisitTime appointment={appointment} timezone={timezone} /> · {appointment.durationMinutes} min</p></div>
+                  {!preview && <CalendarDownload appointment={appointment} studioName={studioName} />}
                   {appointment.manageToken && !preview && <Link prefetch={false} className={styles.actionLink} href={`/manage/${appointment.manageToken}`}>Manage</Link>}
                 </li>
               ))}</ul>
@@ -121,10 +151,14 @@ export function PortalAppointments({ upcoming, studioName, timezone, title, desc
 
 export function PortalOverview(props: OverviewProps) {
   const { presentation, formsDue, unreadCount, hasTasks, signedFormsCount, preview } = props;
-  const featured = formsDue > 0 ? "tasks" : "appointments";
+  const featured = formsDue > 0 || props.intakeStatus === "outstanding" ? "tasks" : "appointments";
   const sections = presentation.sections.filter(section => section.visible);
   const first = sections.find(section => section.id === featured);
   const ordered = first ? [first, ...sections.filter(section => section !== first)] : sections;
+  if (ordered[0]?.id === "appointments" && ordered[1]?.id === "tasks" && ordered[2]?.id === "booking") {
+    [ordered[1], ordered[2]] = [ordered[2], ordered[1]];
+  }
+  const shortcuts: { id: string; href: string; title: string; detail: string; icon: PortalIconName }[] = [];
   return (
     <div className={styles.grid}>
       {ordered.map(section => {
@@ -139,29 +173,62 @@ export function PortalOverview(props: OverviewProps) {
           return (
             <section key={id} className={styles.bookCard}>
               <h2>{title}</h2>
+              {props.repeatService && <div>
+                <strong className={styles.service}>{props.repeatService.name}</strong>
+                <p>{props.repeatService.default_duration_minutes} min · Your last service</p>
+              </div>}
               <p>{description || (props.canBook === null ? "Booking availability couldn’t load." : "Choose a service and see available times.")}</p>
-              <PortalAction href="/portal?view=booking" preview={preview} prominent>{props.canBook === null ? "View booking" : "Find a time"}</PortalAction>
+              <PortalAction href={props.visitBookingHref ?? "/portal?view=booking"} preview={preview} prominent>{props.canBook === null ? "View booking" : props.repeatService ? "Book again" : "Find a time"}</PortalAction>
             </section>
           );
         }
         if (id === "tasks") {
-          if (!hasTasks) return null;
+          if (!hasTasks && !props.intakeStatus) return null;
+          const formsUnavailable = signedFormsCount === null;
+          const actionNeeded = formsDue > 0 || props.intakeStatus === "outstanding" || props.hasCardTask || unreadCount > 0;
+          const settled = !actionNeeded && props.intakeStatus === "complete" && !formsUnavailable;
+          const reviewForms = !formsUnavailable && formsDue > 0;
+          const formsDetail = formsUnavailable
+            ? "We couldn’t check your treatment forms."
+            : reviewForms
+              ? `${formsDue} ${formsDue === 1 ? "form" : "forms"} to complete`
+              : `${signedFormsCount} completed ${signedFormsCount === 1 ? "form" : "forms"}`;
           return (
             <section key={id} className={styles.taskCard}>
-              <h2>{title}</h2>
+              <div className={styles.taskHead}>
+                <h2>{title}</h2>
+                {(actionNeeded || settled) && <span className={actionNeeded ? styles.tagAmber : styles.tagGreen}>{actionNeeded ? "Action needed" : "Up to date"}</span>}
+              </div>
               {description && <p>{description}</p>}
-              {formsDue > 0 && <p className={styles.taskCount}>{formsDue} {formsDue === 1 ? "form" : "forms"} to complete</p>}
-              {unreadCount > 0 && <p>{unreadCount} unread {unreadCount === 1 ? "message" : "messages"}</p>}
-              <PortalAction href="/portal?view=records#portal-tasks" preview={preview} prominent>{formsDue ? "Review forms" : "View tasks"}</PortalAction>
+              {props.intakeStatus && <TaskRow task="intake" icon="file" title="Health intake"
+                detail={props.intakeStatus === "complete" ? "Your information is on file." : props.intakeStatus === "outstanding" ? "Complete your history before your visit." : "We couldn’t check your intake."}
+                action={<PortalAction href="/portal?view=records" preview={preview}>{props.intakeStatus === "outstanding" ? "Complete" : "View"}</PortalAction>} />}
+              <TaskRow task="forms" icon="shield" title="Treatment forms" detail={formsDetail}
+                action={<PortalAction href={reviewForms || formsUnavailable ? "/portal?view=records#portal-tasks" : "/portal?view=records"} preview={preview}>{reviewForms ? "Review forms" : "View forms"}</PortalAction>} />
+              {props.hasCardTask && <TaskRow task="card" icon="card" title="Payment setup"
+                detail="Review what the studio needs before your visit."
+                action={<PortalAction href="/portal?view=records#portal-tasks" preview={preview}>Review payment setup</PortalAction>} />}
+              {unreadCount > 0 && <TaskRow task="messages" icon="message" title="Messages"
+                detail={`${unreadCount} unread ${unreadCount === 1 ? "message" : "messages"}`}
+                action={<PortalAction href="/portal?view=records#portal-tasks" preview={preview}>View</PortalAction>} />}
             </section>
           );
         }
         if ((id === "care" && !props.hasCare) || (id === "payment" && !props.hasPayment)) return null;
-        const href = id === "care" ? "/portal?view=care" : id === "payment" ? "/portal?view=records#portal-payment" : "/portal?view=records";
-        const detail = id === "records" && signedFormsCount !== null ? `${signedFormsCount} completed ${signedFormsCount === 1 ? "form" : "forms"}` : "";
-        const content = <><span><strong>{title}</strong>{(description || detail) && <small>{description || detail}</small>}</span><span aria-hidden="true">→</span></>;
-        return preview ? <div key={id} className={styles.resource}>{content}</div> : <a key={id} className={styles.resource} href={href} data-portal-nav>{content}</a>;
+        const href = id === "care" ? "/portal?view=care" : id === "payment" ? "/portal?view=payments" : "/portal?view=records";
+        const detail = id === "records" && signedFormsCount !== null ? `${signedFormsCount} completed ${signedFormsCount === 1 ? "form" : "forms"}` : id === "payment" ? props.paymentSummary : "";
+        shortcuts.push({ id, href, title, detail: description || detail || "", icon: id === "care" ? "heart" : id === "payment" ? "card" : "file" });
+        return null;
       })}
+      {(shortcuts.length > 0 || !preview) && <div className={styles.quickGrid} data-testid="portal-shortcuts">
+        {[...shortcuts, ...(preview ? [] : [
+          { id: "notifications", href: "/portal?view=notifications", title: "Reminders", detail: "Choose how we contact you", icon: "bell" as const },
+          { id: "profile", href: "/portal?view=profile", title: "Your profile", detail: "Address and emergency contact", icon: "user" as const },
+        ])].map((item) => {
+          const content = <><PortalIcon name={item.icon} /><strong>{item.title}</strong>{item.detail && <small>{item.detail}</small>}</>;
+          return preview ? <div key={item.id} className={styles.resource}>{content}</div> : <a key={item.id} className={styles.resource} href={item.href} data-portal-nav>{content}</a>;
+        })}
+      </div>}
     </div>
   );
 }

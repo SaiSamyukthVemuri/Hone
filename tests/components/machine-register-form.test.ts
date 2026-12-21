@@ -22,9 +22,11 @@ describe("the registration form", () => {
 });
 describe("the owner route stays reviewed-only and owner-only", () => {
   const page = read("app/(app)/settings/machines/page.tsx");
-  it("lists only ACTIVE profiles from the server's catalogue", () => {
-    expect(page).toMatch(/activeProfiles\(catalogue\)/);
-    expect(page).toMatch(/catalogueForRuntime\(\)/);
+  it("lists only active runtime profiles for the signed-in studio", () => {
+    expect(page).toMatch(/switches\.kind === "off" && await legacyRegistration\(studio\.id\)/);
+    const legacy = page.slice(page.indexOf("async function legacyRegistration"));
+    expect(legacy).toMatch(/const catalogue = catalogueForRuntime\(process\.env, studioId\);\s*const active = activeProfiles\(catalogue\);/);
+    expect(legacy).toMatch(/listableProfiles\(active,/);
   });
   it("refuses a non-owner before reading or rendering anything", () => {
     const gate = page.indexOf('practitioner.role !== "owner"');
