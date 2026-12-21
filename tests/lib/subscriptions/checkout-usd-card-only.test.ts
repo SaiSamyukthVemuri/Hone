@@ -92,3 +92,38 @@ describe("treatment-payment Stripe code is untouched", () => {
     expect(readFileSync("lib/subscriptions/billing-client.ts", "utf8").match(/checkout\.sessions\.create\(/g)).toHaveLength(1);
   });
 });
+
+// HON-89 (Sam, 7 Dec): automatic tax is the setting HONE_BILLING_AUTOMATIC_TAX, off unless it is exactly "true".
+describe("automatic tax follows HONE_BILLING_AUTOMATIC_TAX, off by default", () => {
+  const checkout = (env: Record<string, string>, restart?: { id: string; customer: string }) =>
+    createSubscriptionCheckout({
+      client: createBillingStripeClient(env), env, plan: "solo", origin: "https://app.example.test",
+      user: { id: "user-1", email: "owner@example.test" }, attemptId: "00000000-0000-4000-8000-000000000001", generation: 1,
+      nowSeconds: 1_800_000_000, ...(restart ? { restart } : {}),
+    });
+
+  it.each([undefined, "", "false", "1", "TRUE", "on"])("%j leaves tax off, with no customer address update", async (value) => {
+    const env = value === undefined ? { ...ENV } : { ...ENV, HONE_BILLING_AUTOMATIC_TAX: value };
+    await checkout(env, { id: "00000000-0000-4000-8000-000000000009", customer: "cus_1" });
+    const [params] = create.mock.calls[0];
+    expect(params.automatic_tax).toEqual({ enabled: false });
+    expect(params).not.toHaveProperty("customer_update");
+  });
+
+  it("\"true\" turns tax on; a new customer is asked for an address by Checkout itself", async () => {
+    await checkout({ ...ENV, HONE_BILLING_AUTOMATIC_TAX: "true" });
+    const [params] = create.mock.calls[0];
+    expect(params.automatic_tax).toEqual({ enabled: true });
+    expect(params).not.toHaveProperty("customer_update");
+    expect(params.payment_method_types).toEqual(["card"]);
+    expect(params.adaptive_pricing).toEqual({ enabled: false });
+  });
+
+  it("\"true\" on a restart for an existing customer saves the address Checkout collects to that customer", async () => {
+    await checkout({ ...ENV, HONE_BILLING_AUTOMATIC_TAX: "true" }, { id: "00000000-0000-4000-8000-000000000009", customer: "cus_1" });
+    const [params] = create.mock.calls[0];
+    expect(params.automatic_tax).toEqual({ enabled: true });
+    expect(params.customer).toBe("cus_1");
+    expect(params.customer_update).toEqual({ address: "auto", name: "auto" });
+  });
+});
