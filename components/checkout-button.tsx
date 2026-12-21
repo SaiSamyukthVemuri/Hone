@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
+import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
 
 export function CheckoutButton({
   appointmentId,
@@ -35,11 +35,7 @@ export function CheckoutButton({
       >
         {label}
       </button>
-      <QuickCheckoutModal
-        appointmentId={appointmentId}
-        open={open}
-        onClose={() => setOpen(false)}
-      />
+      {open && <CompletedVisitCheckout appointmentId={appointmentId} onClose={() => setOpen(false)} />}
     </>
   );
 }

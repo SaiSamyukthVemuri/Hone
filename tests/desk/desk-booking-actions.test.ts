@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const { guard, rpc, refresh } = vi.hoisted(() => ({ guard: vi.fn(), rpc: vi.fn(), refresh: vi.fn() }));
+const { guard, rpc, refresh, card } = vi.hoisted(() => ({ card: vi.fn(), guard: vi.fn(), rpc: vi.fn(), refresh: vi.fn() }));
+vi.mock("@/lib/booking/verify-saved-card", () => ({ verifyDeskBookingCard: card }));
 vi.mock("@/lib/desk/guard", () => ({ requireReceptionistWithStudio: guard }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc }) }));
 vi.mock("next/cache", () => ({ revalidatePath: refresh }));
@@ -17,9 +18,19 @@ const request = { studioId, serviceId, practitionerId, clientId, start, end };
 const dates = { studioId, serviceId, practitionerIds: [practitionerId], earliest: "00:00", latestEnd: null, fromDate: "2099-01-05", toDate: "2099-01-06" };
 beforeEach(() => {
   vi.resetAllMocks();
+  card.mockResolvedValue(true);
   guard.mockResolvedValue({ studioId, receptionistId: id(6) });
 });
 describe("receptionist booking", () => {
+  it("blocks unverified cards before scheduling and checks only the authenticated studio", async () => {
+    card.mockResolvedValue(false);
+    expect((await bookDeskOpeningAction({ ...request, studioId: id(8) })).ok).toBe(false);
+    expect(card).not.toHaveBeenCalled();
+    expect((await bookDeskOpeningAction(request)).ok).toBe(false);
+    expect(card).toHaveBeenCalledExactlyOnceWith({ studioId, receptionistId: id(6) }, request);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it("reads only the permitted booking options and validated studio clock", async () => {
     rpc.mockImplementation(async (name: string) => ({ error: null, data: name === "receptionist_studio_timezone"
       ? "America/Toronto" : [{ id: serviceId, name: "Electrolysis", duration_minutes: 45, kind: "service", price: "SECRET" },
@@ -64,6 +75,13 @@ describe("receptionist booking", () => {
     });
     expect(refresh).not.toHaveBeenCalled();
   });
+  it("sends a single scoped proof on the guarded RPC without exposing it in the result", async () => {
+    card.mockResolvedValueOnce(id(7));
+    const setHeader = vi.fn();
+    rpc.mockReturnValueOnce({ setHeader, data: [{ result: "created", appointment_id: id(9) }] });
+    expect(await bookDeskOpeningAction(request)).toEqual({ ok: true });
+    expect(setHeader).toHaveBeenCalledExactlyOnceWith("x-hone-card-proof", id(7));
+  });
   it("submits the displayed service, practitioner, start and end to the single guarded write", async () => {
     rpc.mockResolvedValue({ data: [{ result: "created", appointment_id: id(9) }], error: null });
     expect(await bookDeskOpeningAction(request)).toEqual({ ok: true });
@@ -102,6 +120,14 @@ describe("receptionist booking", () => {
       ok: false, error: "We couldn’t confirm whether this booking was saved. Check the desk schedule before trying again.",
     });
     expect(rpc).toHaveBeenCalledTimes(3);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+  it("returns an actionable refusal without revealing payment details or retrying", async () => {
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "HB071", message: "private details" } });
+    expect(await bookDeskOpeningAction(request)).toEqual({
+      ok: false, error: "Ask the client to authorize a card in their portal before booking. No appointment was created.",
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
     expect(refresh).not.toHaveBeenCalled();
   });
   it("checks membership on every entry, even if a caller bypasses the page", async () => {

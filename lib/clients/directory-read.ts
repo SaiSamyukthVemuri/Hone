@@ -40,7 +40,8 @@ export async function readDirectoryClients(
       let q = supabase
         .from("clients")
         .select(`${preferredNameColumn(includePreferred)}${DIRECTORY_CLIENT_COLUMNS}`)
-        .eq("studio_id", studioId);
+        .eq("studio_id", studioId)
+        .eq("awaiting_first_booking", false);
       q = inView(q, view);
       if (afterId !== null) q = q.gt("id", afterId);
       return q.order("id", { ascending: true }).range(0, BLOCK - 1);
@@ -122,7 +123,7 @@ export async function readCurrentIntake(
 }
 
 type CountQuery = {
-  eq: (c: string, v: string) => CountQuery;
+  eq: (c: string, v: string | boolean) => CountQuery;
   is: (c: string, v: null) => CountQuery;
   not: (c: string, op: string, v: null) => CountQuery;
 } & PromiseLike<{ count: number | null; error: unknown }>;
@@ -136,7 +137,8 @@ export async function readDirectoryCount(
   view: ClientListView,
 ): Promise<number | null> {
   try {
-    const res = await inView(supabase.from("clients").select("id", { count: "exact", head: true }).eq("studio_id", studioId), view);
+    const base = supabase.from("clients").select("id", { count: "exact", head: true }).eq("studio_id", studioId).eq("awaiting_first_booking", false);
+    const res = await inView(base, view);
     return res.error || typeof res.count !== "number" ? null : res.count;
   } catch {
     return null;

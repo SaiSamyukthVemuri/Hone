@@ -1,14 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 const up = readFileSync("supabase/migrations/0559_client_paused_status.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0559_client_paused_status.down.sql", "utf8");
 const code = (sql: string) => sql.replace(/--.*$/gm, "");
 
 describe("0559 client Paused status", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0559")).toBe(true);
+  it("is the only 0559 file", () => {
+    expect(countVersion("0559")).toBe(1);
+    expect(fileForVersion("0559")).toBe("0559_client_paused_status.sql");
   });
   it("ships before the application that reads it", () => {
     expect(up).toMatch(/^-- ORDER: apply this BEFORE the application change ships/m);

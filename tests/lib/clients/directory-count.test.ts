@@ -19,6 +19,7 @@ describe("directory tab counts", () => {
     expect(calls).toEqual([
       ["select", "clients", "id", { count: "exact", head: true }],
       ["eq", "studio_id", "studio-1"],
+      ["eq", "awaiting_first_booking", false],
       ["not", "archived_at", "is", null],
     ]);
     const active = fake({ count: 7, error: null });
