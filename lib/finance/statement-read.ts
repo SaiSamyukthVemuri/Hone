@@ -123,7 +123,8 @@ export async function loadStatementView(
   const settlementQuotes: Record<string, number> = {};
   const disagreeing = new Set<string>();
   for (const r of settlementRows) {
-    const quoted = r.quotedAmountCents;
+    if (r.quotedTax === null) continue;
+    const quoted = r.quotedTax ? r.quotedTax.subtotalCents + r.quotedTax.taxCents : r.quotedAmountCents;
     if (typeof quoted !== "number" || !Number.isInteger(quoted) || quoted < 0) continue;
     const prior = settlementQuotes[r.appointmentId];
     if (prior !== undefined && prior !== quoted) disagreeing.add(r.appointmentId);
