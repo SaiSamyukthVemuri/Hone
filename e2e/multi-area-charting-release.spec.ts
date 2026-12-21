@@ -17,7 +17,7 @@ const T = 20_000;
 test("multi-area + probe lot: save, display everywhere, edit-down, conflict, legacy", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await seedE2eProbeInventoryItem(seed, {
     lotNumber: "460941",

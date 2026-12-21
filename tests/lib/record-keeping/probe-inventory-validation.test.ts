@@ -409,3 +409,32 @@ describe("discarded-lot policy (0182)", () => {
     }
   });
 });
+
+describe("used-up lot policy (0518, HON-307)", () => {
+  const usedUpRow = {
+    id: ITEM,
+    studio_id: STUDIO,
+    lot_number: "FINISHED-LOT",
+    probe_key: F3,
+    expiry_date: TOMORROW,
+    date_discarded: null,
+    used_up_on: "2026-12-10",
+  };
+
+  it("a USED-UP lot is refused without explicit confirmation", async () => {
+    const r = await resolveProbeInventorySelection(fakeSupabase(usedUpRow), STUDIO, { ...base, probeLotConfirmed: false });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error).toMatch(/used up/i);
+  });
+
+  it("a USED-UP lot links for a past treatment with explicit confirmation", async () => {
+    const r = await resolveProbeInventorySelection(fakeSupabase(usedUpRow), STUDIO, { ...base, probeLotConfirmed: true });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.probeInventoryItemId).toBe(ITEM);
+  });
+
+  it("POSITIVE CONTROL: the same row with no used-up date links with no confirmation", async () => {
+    const r = await resolveProbeInventorySelection(fakeSupabase({ ...usedUpRow, used_up_on: null }), STUDIO, { ...base, probeLotConfirmed: false });
+    expect(r.ok).toBe(true);
+  });
+});

@@ -333,6 +333,7 @@ describe("PREPARE and the owner-only write use the same gate (source pins)", () 
   });
 });
 import { readdirSync, statSync } from "node:fs";
+vi.mock("@/lib/billing/prepared-charge-expiry", async (actual) => ({ ...(await actual<object>()), isPreparedChargeExpired: () => false, expireStalePreparedCharges: async () => ({ ok: true, expired: 0 }) }));
 describe("no automatic fee charge path exists", () => {
   const root = path.resolve(__dirname, "../../..");
   const walk = (dir: string, out: string[] = []): string[] => {

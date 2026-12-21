@@ -166,3 +166,29 @@ export function hydrateLegacyChips(comments: string | null | undefined): {
   }
   return { chips, freeText: rest.join(", ") };
 }
+
+export type ObservationChipGroupKey = "redness" | "swelling" | "sensitivity" | "more";
+export type ObservationChipGroup = { key: ObservationChipGroupKey; label: string; chips: string[] };
+
+const GROUP_LABELS: ReadonlyArray<[ObservationChipGroupKey, string]> = [
+  ["redness", "Redness"],
+  ["swelling", "Swelling"],
+  ["sensitivity", "Sensitivity"],
+  ["more", "Other observations"],
+];
+
+const CHIP_GROUP: Readonly<Record<string, ObservationChipGroupKey>> = {
+  "redness (erythema)": "redness",
+  "mild redness": "redness",
+  "moderate redness": "redness",
+  "slight swelling (edema)": "swelling",
+  swelling: "swelling",
+  "sensitive skin": "sensitivity",
+  sensitivity: "sensitivity",
+};
+
+export function observationChipGroups(chips: ReadonlyArray<string>): ObservationChipGroup[] {
+  const buckets = new Map<ObservationChipGroupKey, string[]>(GROUP_LABELS.map(([k]) => [k, []]));
+  for (const c of chips) buckets.get(CHIP_GROUP[c.trim().toLowerCase()] ?? "more")!.push(c);
+  return GROUP_LABELS.filter(([k]) => buckets.get(k)!.length > 0).map(([key, label]) => ({ key, label, chips: buckets.get(key)! }));
+}

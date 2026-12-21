@@ -63,8 +63,8 @@ async function enter(id: string, value: string) {
   });
 }
 async function submitPrepare() {
-  const [submit] = buttons("Checkout with Stripe");
-  if (!submit) throw new Error("Missing Checkout with Stripe");
+  const [submit] = buttons("Review card charge");
+  if (!submit) throw new Error("Missing Review card charge");
   await act(async () => submit.click());
   expect(prepare).toHaveBeenCalledTimes(1);
 }
@@ -79,7 +79,7 @@ describe("session payment card after its own prepare, in the same view", () => {
     await show([attempt("failed", 12000)]);
     expect(preparedNotice()).toBe(false);
     expect(visibleFinalCharge()).not.toBeNull();
-    expect(buttons("Checkout with Stripe")).toHaveLength(1);
+    expect(buttons("Review card charge")).toHaveLength(1);
   });
 
   it.each(["ready", "pending_stripe"] as const)(
@@ -91,7 +91,7 @@ describe("session payment card after its own prepare, in the same view", () => {
       await submitPrepare();
       const offered = () => ({
         retryForm: finalCharge() !== null,
-        checkout: buttons("Checkout with Stripe").length,
+        checkout: buttons("Review card charge").length,
         settlement: q("appointment-settlement-controls") !== null,
         runCharge: buttons("Run charge").length,
       });

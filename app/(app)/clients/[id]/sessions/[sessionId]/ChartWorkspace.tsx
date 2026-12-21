@@ -1,0 +1,199 @@
+"use client";
+
+import { createContext, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { DashboardCheckoutEntry } from "@/components/dashboard-checkout-entry";
+import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
+import { useChartingView } from "@/components/charting-view-context";
+import { useVisitSave } from "@/components/charting-visit-save";
+import { markAftercareExplainedAction } from "@/app/(app)/records/actions";
+import { DoneChartingButton } from "./DoneChartingButton";
+import type { PaymentDueSummary, VisitStates } from "./visit-states";
+import { FOCUS_RING } from "@/components/ui/control-base";
+import type { ChartCheckoutEntry } from "./chart-checkout-entry";
+import styles from "./workspace.module.css";
+
+const OpenCheckout = createContext<(() => void) | null>(null);
+const FinishFlow = createContext<{ resultAppointmentId: string | null; entry: ChartCheckoutEntry | null; trigger: RefObject<(() => void) | null> } | null>(null);
+
+export function ChartCheckout({ children, entry, resultAppointmentId = null }: {
+  resultAppointmentId?: string | null;
+  children: ReactNode;
+  entry: ChartCheckoutEntry | null;
+}) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const visibleId = entry?.kind === "checkout" ? entry.appointmentId : resultAppointmentId;
+  if (openId && openId !== visibleId) setOpenId(null);
+  const trigger = useRef<(() => void) | null>(null);
+  const router = useRouter();
+  const opener = entry?.kind === "checkout" ? () => setOpenId(entry.appointmentId)
+    : entry?.kind === "finish_and_checkout" ? () => trigger.current?.()
+    : null;
+  return (
+    <OpenCheckout.Provider value={opener}>
+      <FinishFlow.Provider value={{ entry, trigger, resultAppointmentId }}>
+        {children}
+      </FinishFlow.Provider>
+      {openId && openId === visibleId && (
+        <CompletedVisitCheckout stayOnPage appointmentId={openId} onClose={() => {
+          setOpenId(null);
+          router.refresh();
+        }} />
+      )}
+    </OpenCheckout.Provider>
+  );
+}
+
+// Constraint: stays mounted after the visit completes, so its open checkout survives the refresh.
+export function ChartFinishCheckout() {
+  const flow = useContext(FinishFlow);
+  const entry = flow?.entry ?? null;
+  const [started, setStarted] = useState(entry?.kind === "finish_and_checkout" ? entry : null);
+  if (entry?.kind === "finish_and_checkout" && entry.appointmentId !== started?.appointmentId) setStarted(entry);
+  if (!flow || !started) return null;
+  const finished = entry?.kind === "checkout"
+    ? entry.appointmentId === started.appointmentId
+    : !entry && flow.resultAppointmentId === started.appointmentId;
+  if (!finished && entry?.kind !== "finish_and_checkout") return null;
+  return (
+    <DashboardCheckoutEntry
+      key={started.appointmentId}
+      appointmentId={started.appointmentId}
+      startsAt={started.startsAt}
+      status={finished ? "completed" : "confirmed"}
+      paymentState={started.paymentState}
+      externalTrigger={flow.trigger}
+      stayOnPage
+    >
+      {null}
+    </DashboardCheckoutEntry>
+  );
+}
+
+export function ChartCheckoutButton() {
+  const open = useContext(OpenCheckout);
+  const view = useChartingView();
+  if (view !== "new" || !open) return null;
+  return (
+    <button type="button" onClick={open} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-neutral-900 px-5 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+        <rect x="2" y="5" width="20" height="14" rx="3" /><path d="M2 10h20M6 15h4"/>
+      </svg>
+      Checkout
+    </button>
+  );
+}
+
+export function ChartPaymentDue({ due }: { due: PaymentDueSummary | null }) {
+  const open = useContext(OpenCheckout);
+  if (useChartingView() !== "new" || !open) return null;
+  return (
+    <section className={styles.paymentDue} data-testid="chart-payment-due">
+      <div>
+        <h2>{due ? `Payment due · ${due.total}` : "Payment due"}</h2>
+        {due?.tax ? (
+          <dl className={styles.dueBreakdown} data-testid="chart-payment-breakdown">
+            <div><dt>Subtotal</dt><dd>{due.subtotal}</dd></div>
+            <div><dt>{due.tax.label}</dt><dd>{due.tax.amount}</dd></div>
+            <div><dt>Total</dt><dd>{due.total}</dd></div>
+          </dl>
+        ) : (
+          <p>Checkout is available before or after charting.</p>
+        )}
+      </div>
+      <ChartCheckoutButton />
+    </section>
+  );
+}
+
+export function ChartUnlinkedCheckout() {
+  if (useChartingView() !== "new") return null;
+  return (
+    <section className={styles.paymentDue} data-testid="chart-checkout-unlinked">
+      <div>
+        <h2>Not linked to an appointment</h2>
+        <p>Checkout needs an appointment. Check out from the client&rsquo;s appointment on the Calendar.</p>
+      </div>
+      <Link href="/calendar" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-neutral-300 px-5 py-2 text-sm font-medium dark:border-neutral-700">
+        Open Calendar
+      </Link>
+    </section>
+  );
+}
+
+export function ChartPaymentDetails({ needsAttention, children }: {
+  needsAttention: boolean;
+  children: ReactNode;
+}) {
+  const view = useChartingView();
+  return (
+    <details className={styles.paymentDetails} open={view !== "new" || needsAttention}>
+      <summary className={FOCUS_RING}>Payment details</summary>
+      {children}
+    </details>
+  );
+}
+
+export type ChartFinish = {
+  completion?: { clientId: string; action: (fd: FormData) => Promise<{ ok: true } | { ok: false; error: string }> };
+  sessionId: string;
+  doneHref: string;
+  aftercareExplained: boolean;
+};
+
+const UNSAVED = new Set(["held", "failed", "unknown"]);
+
+// Constraint: Finish chart saves open sections first; it never completes the appointment or takes payment.
+export function FinishChartButton({ finish, view }: { finish: ChartFinish; view: "new" | "classic" }) {
+  const save = useVisitSave();
+  if ((useChartingView() === "new") !== (view === "new")) return null;
+  async function saveFirst() {
+    const results = save?.hasSections ? await save.saveVisit() : [];
+    if (results === null) return "Saving is already running. Try again in a moment.";
+    if (results.some(r => UNSAVED.has(r.outcome.status))) return "Some sections were not saved. See the message on that section.";
+    return null;
+  }
+  return (
+    <DoneChartingButton
+      sessionId={finish.sessionId}
+      doneHref={finish.doneHref}
+      aftercareExplained={finish.aftercareExplained}
+      markAction={markAftercareExplainedAction}
+      beforeDone={saveFirst}
+      completeAction={finish.completion?.action}
+      clientId={finish.completion?.clientId}
+      label="Finish chart"
+    />
+  );
+}
+
+export function VisitStateStrip({ states, placement = "bar" }: { states: VisitStates; placement?: "header" | "bar" }) {
+  const items = [
+    ["appointment", "Appointment", states.appointment],
+    ["chart", "Chart", states.chart],
+    ["payment", "Payment", states.payment],
+  ] as const;
+  const header = placement === "header";
+  return (
+    <ul className={header ? styles.headerStates : styles.visitStates} data-testid={header ? "header-states" : "visit-states"}>
+      {items.map(([key, name, state]) => state && (
+        <li key={key} className={header ? styles.badgeGroup : undefined} data-testid={`${header ? "header-state" : "visit-state"}-${key}`} data-done={state.done}>
+          <small>{name}</small>
+          <span className={header ? styles.badge : undefined}>{state.done ? "✓ " : ""}{state.label}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ChartActionBar({ states, finish }: { states: VisitStates; finish: ChartFinish }) {
+  if (useChartingView() !== "new") return null;
+  return (
+    <div className={styles.actions}>
+      <VisitStateStrip states={states} />
+      <ChartCheckoutButton />
+      <FinishChartButton finish={finish} view="new" />
+    </div>
+  );
+}
