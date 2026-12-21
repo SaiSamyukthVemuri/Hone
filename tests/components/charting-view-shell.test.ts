@@ -362,6 +362,34 @@ const step = (n: number) => host!.querySelector(`[data-testid="new-view-step-${n
 const areasEl = () => host!.querySelector('[data-testid="selected-areas"]') as HTMLElement;
 const machineOpenEl = () => host!.querySelector('[data-testid="machine-first-open"]') as HTMLElement;
 const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+describe("landing in the first copied treatment area", () => {
+  it.each([false, true])("closes only the untouched initial form, edited=%s", async (edited) => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const onCancel = vi.fn();
+    const render = (copyLandingId: string | null) => act(async () => {
+      root!.render(createElement(ChartingViewShell, {
+        initialView: "new",
+        summary: null,
+        children: createElement(BlockSetupForm, {
+          sessionId: "s1", clientId: "c1", previousBlock: null,
+          copyLandingId, onCancel,
+        }),
+      }));
+    });
+    await render(null);
+    if (edited) await setInput(notes(), "Keep this note");
+    await render("copied");
+    expect(onCancel).toHaveBeenCalledTimes(edited ? 0 : 1);
+    if (edited) {
+      expect(notes().value).toBe("Keep this note");
+      await setInput(notes(), "");
+    }
+    await render("copied");
+    expect(onCancel).toHaveBeenCalledTimes(edited ? 0 : 1);
+  });
+});
 describe("the one-choice preselect (both views, Sam 17 Dec)", () => {
   const only = { ...DEVICE };
   async function mountCreate(

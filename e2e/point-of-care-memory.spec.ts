@@ -138,7 +138,7 @@ test.describe("point-of-care treatment memory", () => {
   test("the Last treatment card is on the charting screen and shows the real previous treatment", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await test.step("open the CURRENT charting session", async () => {
@@ -243,7 +243,7 @@ test.describe("point-of-care treatment memory", () => {
   test("with NO newer empty session, the card does not claim one exists", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await sql(`delete from public.sessions where id = $1`, [
       fx.newerEmptySessionId,
@@ -265,7 +265,7 @@ test.describe("point-of-care treatment memory", () => {
   test("a LASER prior visit says what it is instead of claiming nothing was recorded", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     const prac = (
       await sql<{ id: string }>(
@@ -300,7 +300,7 @@ test.describe("point-of-care treatment memory", () => {
   test("the new-session context also uses the charted session, not the newest row", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/new`);
@@ -324,7 +324,7 @@ test.describe("point-of-care treatment memory", () => {
   test("/sessions/new: a LASER-only newest charted visit gets a truthful fallback", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     const prac = (
       await sql<{ id: string }>(
@@ -367,7 +367,7 @@ test.describe("point-of-care treatment memory", () => {
   test("/sessions/new: a LEGACY entry-only electrolysis visit gets its own fallback", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const prac = (
       await sql<{ id: string }>(
         `select id from public.practitioners where studio_id = $1 and role = 'owner' limit 1`,
@@ -422,7 +422,7 @@ test.describe("point-of-care treatment memory", () => {
   test("/sessions/new: a visit WITH blocks still renders the ordinary area summary", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/new`);
@@ -434,7 +434,7 @@ test.describe("point-of-care treatment memory", () => {
   test("multi-area treatment time is credited to the combined area exactly once", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}?tab=sessions`);
@@ -464,7 +464,7 @@ test.describe("narrow mobile — 390px", () => {
   test("the headline is readable, nothing scrolls sideways, and Save stays usable", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/${fx.currentSessionId}`);
@@ -508,7 +508,7 @@ test.describe("iPad — 820px, Chloe's device", () => {
   test("the card is default-expanded and does not crowd the charting form", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${fx.clientId}/sessions/${fx.currentSessionId}`);
@@ -566,7 +566,7 @@ test.describe("clinical dates hydrate deterministically (fr-CA browser)", () => 
   test("the note date is stable, correct and hydration-clean at fr-CA / Toronto", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     const prac = (
       await sql<{ id: string }>(
@@ -620,7 +620,7 @@ test.describe("clinical dates hydrate deterministically (fr-CA browser)", () => 
   test("the memory card's note date is deterministic while the session time stays an instant", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const fx = await seedMemoryFixture(seed);
     const { errors, hydration } = captureConsole(page);
     await loginAsOwner(page, seed);

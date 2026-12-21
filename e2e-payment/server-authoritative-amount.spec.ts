@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { loginAsOwner } from "../e2e/helpers/flows";
 import {
-  seedEligiblePaymentWithLogin,
+  seedClassicPaymentWithLogin,
   cleanupPaymentScenario,
   adminQuery,
   closePool,
@@ -44,7 +44,7 @@ async function openSession(page: Page, seed: PaymentSeed) {
 }
 
 async function seed(label: string, priceCents?: number) {
-  const s: PaymentSeed = await seedEligiblePaymentWithLogin({
+  const s: PaymentSeed = await seedClassicPaymentWithLogin({
     label,
     bookedService: { name: `AUTH ${label}`, priceCents: priceCents ?? PRICE },
   });

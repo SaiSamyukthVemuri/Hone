@@ -1,7 +1,7 @@
 import { test, expect, type Request, type Route } from "@playwright/test";
 import { loginAsOwner } from "../e2e/helpers/flows";
 import {
-  seedEligiblePaymentWithLogin,
+  seedClassicPaymentWithLogin,
   getSessionPaymentAttemptRows,
   readClinicalIntegritySnapshot,
   idempotencySelectorForAttempt,
@@ -55,7 +55,7 @@ test.beforeAll(async () => {
   // field — the historical fallback this PR retires. Without a priced service
   // the card now (correctly) renders its blocked state and withdraws the
   // prepare form, which is why this spec failed before ever reaching Prepare.
-  seed = await seedEligiblePaymentWithLogin({
+  seed = await seedClassicPaymentWithLogin({
     label: "ambig",
     bookedService: { name: "Ambiguous Response Service", priceCents: 22500 },
   });

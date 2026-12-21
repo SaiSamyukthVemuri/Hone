@@ -19,7 +19,7 @@ async function expectEntry(page: Page) {
 }
 async function seedCopy() {
   const s = await seedE2eStudio();
-  const member = await seedE2eMember(s);
+  const member = await seedE2eMember(s, { chartingView: "current" });
   for (const c of planContractPublication().publish.filter((p) => p.p_machine_profile_id === XCELL)) {
     await publishMachineContractFixture(c);
   }

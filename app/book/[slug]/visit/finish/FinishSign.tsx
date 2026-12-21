@@ -63,6 +63,7 @@ export function FinishSign({
   consents,
   policy,
   policyHash = null,
+  displayedPolicyHash = null,
   clientName,
   reminders,
   dueLine,
@@ -78,6 +79,7 @@ export function FinishSign({
   consents: Consent[];
   policy: string | null;
   policyHash?: string | null;
+  displayedPolicyHash?: string | null;
   clientName: string;
   reminders: ReactNode;
   dueLine: string;
@@ -92,7 +94,10 @@ export function FinishSign({
   const [intakeReady, setIntakeReady] = useState<IntakeReady | null>(null);
   const [agreed, setAgreed] = useState<Record<string, boolean>>({});
   const [accuracy, setAccuracy] = useState(false);
-  const [policyOk, setPolicyOk] = useState(policy == null);
+  // Constraint: A refresh can change the terms while the component stays mounted.
+  const [acceptedTerms, setAcceptedTerms] = useState<string | null>(null);
+  const terms = displayedPolicyHash ?? policy;
+  const policyOk = policy == null || acceptedTerms === terms;
   const [signature, setSignature] = useState("");
   const [notes, setNotes] = useState("");
   const [smsConsent, setSmsConsent] = useState(false);
@@ -152,7 +157,8 @@ export function FinishSign({
     fd.set("signature_name", signing ? signature.trim() : "");
     fd.set("accuracy_confirmed", "true");
     fd.set("policy_accepted", "true");
-    if (policyHash) fd.set("policy_hash", policyHash);
+    const acceptedHash = policy ? displayedPolicyHash ?? policyHash : policyHash;
+    if (acceptedHash) fd.set("policy_hash", acceptedHash);
     if (notes.trim()) fd.set("notes", notes.trim());
     if (firstBooking) {
       if (smsConsent && firstBooking.smsFingerprint) {
@@ -276,12 +282,13 @@ export function FinishSign({
             ))}
             {policy ? (
               <div className="border-t border-line pt-3">
-                <details>
+                {scopedFirstVisit && <p>Please review the current booking policy before confirming.</p>}
+                <details open={scopedFirstVisit}>
                   <summary className="cursor-pointer text-sm font-semibold">Booking policy</summary>
                   <p className="mt-3 whitespace-pre-wrap text-sm">{policy}</p>
                 </details>
                 <Tick id={fieldId("policy")} name="policy" label="I accept the studio's booking policy." checked={policyOk}
-                  error={fieldErrors.policy} onChange={(v) => { setPolicyOk(v); clearError("policy"); }} />
+                  error={fieldErrors.policy} onChange={(v) => { setAcceptedTerms(v ? terms : null); clearError("policy"); }} />
               </div>
             ) : null}
             {reminders || firstBooking ? (
