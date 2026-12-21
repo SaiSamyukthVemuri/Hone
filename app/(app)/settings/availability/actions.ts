@@ -334,7 +334,7 @@ export async function deleteOverrideAction(formData: FormData): Promise<ActionRe
 export type AvailabilityConflictView = { date: string; start: string; end: string };
 
 export type AvailabilityActionResult =
-  | { ok: true; conflicts?: AvailabilityConflictView[] }
+  | { ok: true; conflicts?: AvailabilityConflictView[]; conflictsUnchecked?: true }
   | { ok: false; error: string };
 
 async function scheduleEditorFor(
@@ -356,23 +356,26 @@ function revalidateAvailabilityViews(): void {
   revalidatePath("/calendar");
 }
 
-async function conflictsAfterSave(
+async function savedWithConflicts(
   admin: SupabaseClient,
   studio: Studio,
   practitionerId: string | null,
-): Promise<AvailabilityConflictView[]> {
-  if (!practitionerId) return [];
+): Promise<AvailabilityActionResult> {
+  if (!practitionerId) return { ok: true, conflicts: [] };
   try {
     const rows = await findPractitionerAvailabilityConflicts(admin, studio, practitionerId);
     const format = resolveTimeFormat(studio);
-    return rows.map((r) => ({
-      date: formatDateInTz(r.startsAt, studio.timezone),
-      start: formatTimeInTz(r.startsAt, studio.timezone, format),
-      end: formatTimeInTz(r.endsAt, studio.timezone, format),
-    }));
+    return {
+      ok: true,
+      conflicts: rows.map((r) => ({
+        date: formatDateInTz(r.startsAt, studio.timezone),
+        start: formatTimeInTz(r.startsAt, studio.timezone, format),
+        end: formatTimeInTz(r.endsAt, studio.timezone, format),
+      })),
+    };
   } catch {
     logAvailabilityDbError("availability_conflicts", "read", undefined);
-    return [];
+    return { ok: true, conflictsUnchecked: true };
   }
 }
 
@@ -453,7 +456,7 @@ export async function upsertScopedDayDefaultAction(
   if (error || data !== "ok")
     return { ok: false, error: scheduleCommandFailure(data, "Could not save these hours.") };
   revalidateAvailabilityViews();
-  return { ok: true, conflicts: await conflictsAfterSave(admin, studio, scope.practitionerId) };
+  return savedWithConflicts(admin, studio, scope.practitionerId);
 }
 
 export async function resetPractitionerDayAction(
@@ -482,7 +485,7 @@ export async function resetPractitionerDayAction(
   if (error || data !== "ok")
     return { ok: false, error: scheduleCommandFailure(data, "Could not reset this day.") };
   revalidateAvailabilityViews();
-  return { ok: true, conflicts: await conflictsAfterSave(admin, studio, scope.practitionerId) };
+  return savedWithConflicts(admin, studio, scope.practitionerId);
 }
 
 export async function customizePractitionerWeekAction(
@@ -534,7 +537,7 @@ export async function customizePractitionerWeekAction(
   if (error || data !== "ok")
     return { ok: false, error: scheduleCommandFailure(data, "Could not customize the week.") };
   revalidateAvailabilityViews();
-  return { ok: true, conflicts: await conflictsAfterSave(admin, studio, scope.practitionerId) };
+  return savedWithConflicts(admin, studio, scope.practitionerId);
 }
 
 export async function resetPractitionerWeekAction(
@@ -560,7 +563,7 @@ export async function resetPractitionerWeekAction(
   if (error || data !== "ok")
     return { ok: false, error: scheduleCommandFailure(data, "Could not reset the week.") };
   revalidateAvailabilityViews();
-  return { ok: true, conflicts: await conflictsAfterSave(admin, studio, scope.practitionerId) };
+  return savedWithConflicts(admin, studio, scope.practitionerId);
 }
 
 export async function upsertScopedOverrideAction(
@@ -598,7 +601,7 @@ export async function upsertScopedOverrideAction(
   if (error || data !== "ok")
     return { ok: false, error: scheduleCommandFailure(data, "Could not save this date override.") };
   revalidateAvailabilityViews();
-  return { ok: true, conflicts: await conflictsAfterSave(admin, studio, scope.practitionerId) };
+  return savedWithConflicts(admin, studio, scope.practitionerId);
 }
 
 export async function resetPractitionerOverrideAction(
@@ -628,7 +631,7 @@ export async function resetPractitionerOverrideAction(
   if (error || data !== "ok")
     return { ok: false, error: scheduleCommandFailure(data, "Could not reset this date override.") };
   revalidateAvailabilityViews();
-  return { ok: true, conflicts: await conflictsAfterSave(admin, studio, scope.practitionerId) };
+  return savedWithConflicts(admin, studio, scope.practitionerId);
 }
 
 export async function createBlockoutAction(
