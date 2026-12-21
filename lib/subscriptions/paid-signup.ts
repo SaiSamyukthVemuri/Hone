@@ -5,6 +5,7 @@ import {
 } from "./plans";
 import { isUserId, decideBillingEvent } from "./webhook";
 import type { BillingStripeClient, createBillingStripeClient } from "./billing-client";
+import type { BillingOperatorAlert } from "./paid-studio-alert";
 
 type Client = ReturnType<typeof createBillingStripeClient>;
 export type PaidInvoiceCommand = {
@@ -33,6 +34,12 @@ function unmatched(event: string, attempt: string, subscription: string): void {
   console.error(JSON.stringify({ event, attempt_id: attempt, subscription_id: subscription, timestamp: new Date().toISOString() }));
 }
 
+export type BillingInvoiceHooks = {
+  recordCancellation?: (command: { p_subscription: string; p_customer: string; p_attempt: string; p_user: string }) => Promise<boolean>;
+  recordSchedule?: (command: ScheduleCommand) => Promise<boolean>;
+  reportUnrecognized?: (alert: BillingOperatorAlert) => Promise<boolean>;
+};
+
 export async function acceptBillingInvoice(
   raw: string,
   signature: string,
@@ -40,9 +47,9 @@ export async function acceptBillingInvoice(
     Pick<Client, "readInvoice">,
   env: SubscriptionEnv,
   apply: (command: PaidInvoiceCommand) => Promise<string>,
-  recordCancellation?: (command: { p_subscription: string; p_customer: string; p_attempt: string; p_user: string }) => Promise<boolean>,
-  recordSchedule?: (command: ScheduleCommand) => Promise<boolean>,
+  hooks: BillingInvoiceHooks = {},
 ): Promise<number> {
+  const { recordCancellation, recordSchedule, reportUnrecognized } = hooks;
   let event;
   try {
     event = client.constructEvent(raw, signature);
@@ -94,14 +101,25 @@ export async function acceptBillingInvoice(
   if (
     !attempt ||
     !isUserId(attempt) ||
-    !plan ||
     subscription.id !== invoice.subscription ||
     !invoice.customer ||
-    subscription.customer !== invoice.customer ||
-    invoice.currency !== "usd" ||
-    invoice.total !== PLANS[plan].unitAmount
+    subscription.customer !== invoice.customer
   )
     return 200;
+  const unrecognized = !plan ? "unrecognized_price" : invoice.currency !== "usd" ? "unrecognized_currency"
+    : invoice.total !== PLANS[plan].unitAmount ? "unrecognized_amount" : null;
+  if (unrecognized) {
+    // Constraint: collected money Hone cannot apply leaves no row, so the stored alert is its only record.
+    if (invoice.status !== "paid" || !(invoice.collected > 0) || !reportUnrecognized ||
+        (invoice.reason !== "subscription_create" && invoice.reason !== "subscription_cycle")) return 200;
+    const stored = await reportUnrecognized({
+      event: "paid_invoice_unrecognized_for_operator",
+      stripeEventId: event.id,
+      details: { attempt_id: attempt, subscription_id: subscription.id, invoice_id: invoice.id, reason: unrecognized },
+    });
+    return stored ? 200 : 503;
+  }
+  if (!plan) return 200;
   const decision = decideBillingEvent({
     event,
     subscription,
