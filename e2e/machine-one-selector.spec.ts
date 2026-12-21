@@ -431,19 +431,16 @@ for (const device of [
       await expect.poll(async () => (await blocksOf(old[0]!.session_id))[0]!.machine_profile_id, { timeout: T }).toBe("dectro-apilus:xcell");
       expect((await blocksOf(old[0]!.session_id))[0]).toMatchObject({ mode: "thermo", energy_level: "7", studio_machine_id: null });
     });
-    test("a studio with xCell history and no registered native unit can choose and save xCell Pur", async ({ page }) => {
+    test("a studio with xCell history and no registered native unit shows its sole xCell choice and saves it", async ({ page }) => {
       const s = await seedStudio();
       await sql(`delete from public.studio_machines where studio_id=$1`, [s.seed.studioId]);
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await openPanel(page);
-      const select = page.getByTestId("machine-select");
-      await expect(select).toBeEnabled();
-      const options = await select.locator("option").evaluateAll((els) => els.map((e) => (e as HTMLOptionElement).value));
-      expect(options).toContain("legacy:xcell");
-      expect(options.filter((v) => v && v !== "legacy:xcell"), "no native unit is registered").toEqual([]);
-      await select.selectOption("legacy:xcell");
+      await expect(page.getByTestId("machine-single")).toHaveText("Dectro xCell", { timeout: T });
+      await expect(page.getByTestId("machine-select")).toHaveCount(0);
+      await expect(page.getByTestId("machine-chosen")).toHaveCount(0);
       await expect(page.getByTestId("machine-legacy-chosen")).toBeVisible({ timeout: T });
       await expect(page.getByText("Machine frequency")).toBeVisible();
       await page.getByRole("button", { name: "Thermolysis", exact: true }).click();

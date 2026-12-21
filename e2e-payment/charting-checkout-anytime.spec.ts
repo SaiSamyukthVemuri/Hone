@@ -23,7 +23,7 @@ import {
 
 // HON-129 round 2: one checkout with one next action, tax-inclusive amounts, three independent visit states and one
 // Finish chart, at desktop, iPad and phone widths. FAKE-STRIPE lane, synthetic data only; the browser is watched for any
-// request to Stripe. Each test enrolls only the studio it seeds in the charting rollout.
+// request to Stripe. No pilot enrollment or shared rollout changes.
 
 const T = 20_000;
 const NOTE = "unsaved note, typed before checkout";
@@ -52,21 +52,27 @@ async function shot(page: Page, name: string) {
 async function withTax(seed: PaymentSeed, choice: "named_tax" | "exempt") {
   const owner = (await adminQuery(`select user_id from public.practitioners where studio_id = $1 and role = 'owner' limit 1`, [seed.studioId])).rows[0].user_id as string;
   const service = (await adminQuery(`select service_id from public.appointments where id = $1`, [seed.appointmentId])).rows[0].service_id as string;
-  await adminQuery(`update public.platform_rollouts set mode = 'pilot' where key = 'studio_taxes' and mode = 'off'`);
-  await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('studio_taxes', $1) on conflict do nothing`, [seed.studioId]);
   const q = <R,>(sql: string, params: unknown[]) => asUser(owner, (run) => run(sql, params)) as Promise<R>;
-  await q(`select * from public.set_studio_tax_settings($1,0,$2,'2020-01-01'::date)`, [seed.studioId, "123456789RT0001"]);
-  await adminQuery(`select * from public.record_studio_tax_rules($1,1,'visit_date',true,true,'Synthetic accountant','2026-12-01'::date,'REF-1',$2,$3)`,
-    [seed.studioId, randomUUID(), "support@example.test"]);
-  const tax = choice === "named_tax"
-    ? (await q<{ rows: Array<{ studio_tax_id: string }> }>(`select * from public.create_studio_tax($1,'hst',13000,'2020-01-01'::date,true)`, [seed.studioId])).rows[0].studio_tax_id
-    : null;
-  await q(`select * from public.set_studio_tax_service_choice($1,$2,$3,$4,$5)`, [seed.studioId, service, choice, tax, tax ? "exclusive" : null]);
-  await q(`select * from public.set_studio_tax_collection($1,2,true)`, [seed.studioId]);
+  const tax = (await q<{ rows: Array<{ studio_tax_id: string }> }>(
+    `select * from public.create_studio_tax($1,'hst',13000,'2020-01-01'::date,true)`, [seed.studioId],
+  )).rows[0].studio_tax_id;
+  // An exempt booking exercises the exemption only if the studio actually collects tax.
+  let taxable = service;
+  if (choice === "exempt") {
+    taxable = (await adminQuery(
+      `insert into public.services (studio_id, name, default_duration_minutes, price_cents, active, modality)
+       values ($1,'Taxable test service',30,4000,true,'electrolysis') returning id`, [seed.studioId],
+    )).rows[0].id;
+    await q(`select * from public.set_studio_tax_service_choice($1,$2,'exempt',null,null)`, [seed.studioId, service]);
+  }
+  await q(`select * from public.set_studio_tax_service_choice($1,$2,'named_tax',$3,'exclusive')`, [seed.studioId, taxable, tax]);
+  const confirmation = await q<{ rows: Array<{ result: string }> }>(
+    `select * from public.confirm_studio_tax_collection($1,0,'123456789RT0001',true)`, [seed.studioId],
+  );
+  expect(confirmation.rows[0].result).toBe("on");
 }
 
 async function cleanup(seed: PaymentSeed) {
-  await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'studio_taxes' and studio_id = $1`, [seed.studioId]).catch(() => undefined);
   await cleanupPaymentScenario(seed.studioId);
 }
 

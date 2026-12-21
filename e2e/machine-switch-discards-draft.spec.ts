@@ -1,4 +1,4 @@
-import { showMachinePanel } from "./helpers/machine-panel";
+import { disableXcellForSyntheticProfile, showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
@@ -162,6 +162,7 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
   page,
 }) => {
   const seed = await seedE2eStudio();
+  await disableXcellForSyntheticProfile(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const unitA = await registerUnit(
     seed.studioId,

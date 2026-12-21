@@ -57,6 +57,25 @@ async function chooseMultiplex(page: Page) {
   if ((await page.locator('[data-testid="modality-select"] option[value="Multiplex"]').count()) === 0) await pill(page, "Thermolysis").click();
   await modality(page).selectOption("Multiplex");
 }
+async function openAreaWithPendingMachineLoad(page: Page, clientId: string, sessionId: string) {
+  // Machines loads when the area opens. MultiPlex joins that same request.
+  const response = Promise.withResolvers<"continue" | "abort">();
+  let intercepted = false;
+  await page.route(`**/clients/${clientId}/sessions/${sessionId}**`, async route => {
+    const req = route.request();
+    if (intercepted || req.method() !== "POST" || !req.headers()["next-action"]) return route.fallback();
+    const body = req.postData();
+    if (!body?.startsWith("[{")) return route.fallback();
+    const [input] = JSON.parse(body);
+    if (input.clientId !== clientId || input.sessionId !== sessionId || input.blockId !== null) return route.fallback();
+    intercepted = true;
+    if (await response.promise === "abort") return route.abort("failed");
+    await route.continue();
+  });
+  await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+  await expect.poll(() => intercepted, { timeout: T }).toBe(true);
+  return response.resolve;
+}
 const V = { el: "12", slowDur: "1.85", slowInt: "30", flashDur: "0.033", flashInt: "60", pulses: "3" };
 async function reopenAndRecall(page: Page, s: { clientId: string; seed: { studioId: string } }, sessionId: string, blockId: string) {
   await expect.poll(async () => Object.keys(await readingsOf(blockId)).length, { timeout: T }).toBeGreaterThan(0);
@@ -192,14 +211,18 @@ for (const device of DEVICES) {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
-      await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+      const finishLoad = await openAreaWithPendingMachineLoad(page, s.clientId, sessionId);
       await page.getByRole("button", { name: "Chin", exact: true }).click();
       await page.getByTestId("laterality-Chin-left").click();
       await pill(page, "Thermolysis").click();
       await page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first().fill("42");
       await chooseMultiplex(page);
-      await page.getByTestId("save-treatment-area").click({ force: true, timeout: T }).catch(() => undefined);
-      expect((await blocksOf(sessionId)).filter((b) => b.mode !== null).length, "no legacy area was written by the early Save").toBe(0);
+      const save = page.getByTestId("save-treatment-area");
+      await expect(save).toHaveText("Loading MultiPlex…");
+      await expect(save).toBeDisabled();
+      await save.click({ force: true, timeout: T });
+      expect(await blocksOf(sessionId), "no area was written by the early Save").toHaveLength(0);
+      finishLoad("continue");
       await expect(modality(page)).toHaveValue("Multiplex", { timeout: T });
       await expect(page.getByTestId("save-treatment-area")).toBeEnabled({ timeout: T });
       await expect(draft(page)).toHaveCount(7, { timeout: T });
@@ -222,26 +245,21 @@ for (const device of DEVICES) {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
-      await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+      const finishLoad = await openAreaWithPendingMachineLoad(page, s.clientId, sessionId);
       await page.getByRole("button", { name: "Chin", exact: true }).click();
       await page.getByTestId("laterality-Chin-left").click();
       await pill(page, "Thermolysis").click();
       const intensity = page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first();
       await intensity.fill("42");
-      let refuse = true;
-      await page.route("**/*", async (route) => {
-        const req = route.request();
-        if (refuse && req.method() === "POST" && req.headers()["next-action"]) { await route.abort("failed").catch(() => undefined); return; }
-        await route.continue().catch(() => undefined);
-      });
       await chooseMultiplex(page);
+      await expect(page.getByTestId("save-treatment-area")).toHaveText("Loading MultiPlex…");
+      finishLoad("abort");
+      await expect(page.getByTestId("machine-first-trigger")).toContainText("Your machines could not be loaded", { timeout: T });
       await expect(modality(page)).not.toHaveValue("Multiplex");
       await page.getByTestId("save-treatment-area").click({ timeout: T });
       await expect(page.locator("body")).toContainText("MultiPlex could not be loaded", { timeout: T });
       expect((await blocksOf(sessionId)).length, "nothing was saved, legacy or otherwise").toBe(0);
       await expect(intensity, "the typed value is still there").toHaveValue("42");
-      refuse = false;
-      await page.unroute("**/*");
       await chooseMultiplex(page);
       await expect(modality(page)).toHaveValue("Multiplex", { timeout: T });
       await expect(draft(page)).toHaveCount(7, { timeout: T });

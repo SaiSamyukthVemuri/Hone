@@ -1,4 +1,4 @@
-import { showMachinePanel } from "./helpers/machine-panel";
+import { disableXcellForSyntheticProfile, showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
@@ -243,6 +243,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
   page,
 }) => {
   const seed = await seedE2eStudio();
+  await disableXcellForSyntheticProfile(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
