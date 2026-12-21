@@ -6,5 +6,5 @@
   ],
   "release_receipt": "01-ops/2418-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "Verify 0574 after the previous batch follow-up and Portal V6 deployment before relying on the new studio default. Existing studio enablement remains a separate authorized operation."
+  "deploy_before_apply_reason": "Apply 0574 only after the cumulative read, Portal V6 deployment and verified 0508 policy recording. Verify the new-studio default before release. Existing studio enablement remains a separate authorized operation."
 }
