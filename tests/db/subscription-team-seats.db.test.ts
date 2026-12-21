@@ -366,24 +366,28 @@ describe("expired pending invitations hold no seat", () => {
 
   it("leaves expired reservations out of the paid-signup seat check", async () => {
     const t = await signup("studio");
-    const blocker = async () =>
+    const blocker = async (plan = "studio") =>
       (
-        await adminQuery("select public.hone_paid_attempt_blocker('studio',$1,'US') as b", [t.studio])
+        await adminQuery("select public.hone_paid_attempt_blocker($2,$1,'US') as b", [t.studio, plan])
       ).rows[0].b;
     await invite(t, "practitioner");
     const expired = [await invite(t, "practitioner")];
     await lapse(t, expired);
-    expired.push(await invite(t, "practitioner"));
-    await lapse(t, expired);
+    const second = await invite(t, "practitioner");
+    await lapse(t, [second]);
+    expired.push(second);
     // Owner + one unexpired reservation fit Studio's three; counting the two expired ones would not.
     expect(await blocker()).toBeNull();
     await invite(t, "practitioner");
     expect(await blocker()).toBeNull();
-    await adminQuery(
+    // The two unexpired reservations still count: with the owner they exceed Solo's one.
+    expect(await blocker("solo")).toBe("seat_limit");
+    // 0555: an expired reservation cannot be moved back into its window to take a seat.
+    await expect(adminQuery(
       "update public.pending_invitations set expires_at=now() + interval '1 day' where studio_id=$1 and email=$2",
       [t.studio, expired[0]],
-    );
-    expect(await blocker()).toBe("seat_limit");
+    )).rejects.toMatchObject({ code: "23514" });
+    expect(await blocker()).toBeNull();
   });
 });
 
