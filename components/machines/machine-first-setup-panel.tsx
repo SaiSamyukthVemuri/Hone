@@ -1,6 +1,6 @@
 "use client";
 
-import { machineModelLabel, machineUnitLabel } from "@/lib/machines/display-name";
+import { machineModelLabel, machineUnitLabel, shownUnitName } from "@/lib/machines/display-name";
 import { recordedSummary } from "@/lib/machines/recorded-count";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -336,7 +336,7 @@ function MachineFirstSetupPanelImpl({
       : Boolean(blockId) && savedDeviceId !== null
         ? `${unitNames[savedDeviceId] ?? "Saved machine"} (no longer available)`
         : null;
-  const chosenUnitName = chosen && machineUnitLabel(chosen.device, chosen.profile) === chosenModel ? chosenModel : chosen?.device.displayName;
+  const chosenUnitName = chosen ? shownUnitName(chosen.device.displayName, chosen.profile.profileId) : null;
   useEffect(() => {
     onChosenModel?.(chosenModel);
   }, [onChosenModel, chosenModel]);
@@ -538,7 +538,7 @@ function MachineFirstSetupPanelImpl({
       )}
       {scope && nativeLocked && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="machine-native-locked">
-          {xcellRouted ? "This area already has readings saved in the other xCell modes. Add a new area to chart MultiPlex." : "This area already has xCell Pur readings. Add a new area to chart another machine."}
+          {xcellRouted ? "This area already has readings saved in the other xCell modes. Add a new area to chart MultiPlex." : "This area already has Apilus XCell readings. Add a new area to chart another machine."}
         </p>
       )}
 

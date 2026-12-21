@@ -22,10 +22,15 @@ export function machineModelLabel(p: Named): string {
   return `${p.manufacturer} ${p.model}${p.variant ? ` (${p.variant})` : ""}`;
 }
 
+export function shownUnitName(storedName: string, profileId: string): string {
+  const autoNamed = profileId === XCELL_PUR_PROFILE_ID && storedName === XCELL_ONE_CHOICE_LABEL;
+  return autoNamed ? (SETTINGS_NAMES.get(profileId) ?? storedName) : storedName;
+}
+
 export function machineUnitLabel(device: { displayName: string }, p: Named): string {
   const model = machineModelLabel(p);
-  const autoNamed = device.displayName === model || (p.profileId === XCELL_PUR_PROFILE_ID && device.displayName === XCELL_ONE_CHOICE_LABEL);
-  return autoNamed ? model : `${device.displayName} · ${model}`;
+  const unit = shownUnitName(device.displayName, p.profileId);
+  return unit === model ? model : `${unit} · ${model}`;
 }
 
 export function registrableProfiles<T extends Pick<MachineProfile, "profileId">>(
