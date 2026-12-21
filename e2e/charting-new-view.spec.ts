@@ -9,13 +9,17 @@ import {
   seedE2eChartedThermolysisBlock,
   getSessionBlockCount,
   getSavedBlockSetup,
+  seedPinnedNote,
   sql,
+  chartingRolloutEnabledFor,
   enrollStudioInChartingRollout,
 } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { sessionPaymentRegion } from "../e2e-payment/helpers/checkout-flow";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
+import { planContractPublication } from "../lib/machines/contract-publication";
 const T = 20_000;
 const root = (page: Page) => page.getByTestId("charting-view-root");
 async function expectNoHorizontalOverflow(page: Page) {
@@ -44,8 +48,7 @@ async function setView(page: Page, view: "current" | "new") {
   await toggle.click();
   await expect(root(page)).toHaveAttribute("data-charting-view", view, { timeout: T });
 }
-async function addBlock(page: Page, area: string, note: string) {
-  await page.getByTestId("add-settings-block-cta").click();
+async function saveBlock(page: Page, area: string, note: string) {
   await page.getByRole("button", { name: area, exact: true }).click();
   await page.getByTestId("additional-notes").fill(note);
   await page.getByTestId("save-treatment-area").click();
@@ -62,31 +65,45 @@ async function storedView(email: string): Promise<string | null> {
   const rows = await sql<{ v: string | null }>(`select raw_user_meta_data->>'charting_view' as v from auth.users where email = $1`, [email]);
   return rows[0]?.v ?? null;
 }
-test("the switch: Current by default, steps and summary only in New, unsaved values and DOM nodes survive, one record saves from either view, the choice is remembered", async ({ page }, testInfo) => {
+test("an owner outside the machine rollout can switch, keep drafts and remember Focus", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
-  await enrollStudioInChartingRollout(seed.studioId);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(false);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   const toggle = page.getByTestId("charting-view-toggle");
-  await test.step("Current is the default: the switch is shown, off, at least 44px tall, and no New view furniture exists", async () => {
+  const nextVisitDraft = page.getByPlaceholder(/Upper lip: start lower/);
+  await test.step("V11 is the default without writing a preference, even outside the machine rollout", async () => {
+    expect(await storedView(seed.ownerEmail)).toBeNull();
     await page.goto(url);
-    await expect(toggle, "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
+    await expect(toggle).toBeVisible({ timeout: T });
     await expect(toggle).toHaveAttribute("role", "switch");
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(root(page)).toHaveAttribute("data-charting-view", "new");
+    await expectTouchFloorAndNoOverflow(page, "new, default");
+    expect(await storedView(seed.ownerEmail)).toBeNull();
+  });
+  await test.step("an explicit Classic choice survives reload, with an accessible switch and no New view steps", async () => {
+    await setView(page, "current");
+    await expect.poll(() => storedView(seed.ownerEmail), { timeout: T }).toBe("current");
+    await page.reload();
+    await expect(toggle).toBeVisible({ timeout: T });
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expect(root(page)).toHaveAttribute("data-charting-view", "current");
     for (const n of [1, 2, 3, 4, 5]) await expect(page.getByTestId(`new-view-step-${n}`)).toHaveCount(0);
     await expect(page.getByTestId("charting-view-summary")).toHaveCount(0);
+    await expect(page.getByTestId("session-photo-upload")).toBeHidden();
     await expectNoHorizontalOverflow(page);
-    await expectTouchFloorAndNoOverflow(page, "current, default");
-    await shot(page, testInfo, "1-current-default");
+    await expectTouchFloorAndNoOverflow(page, "current, saved");
+    await shot(page, testInfo, "1-current-saved");
   });
   await test.step("open the block form and type unsaved values", async () => {
     await page.getByTestId("add-settings-block-cta").click();
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await page.getByTestId("obs-chip-Coarse hair").click();
     await page.getByTestId("additional-notes").fill("unsaved note, not yet saved");
+    await nextVisitDraft.fill("synthetic unsaved next-visit note");
     await expectTouchFloorAndNoOverflow(page, "current, block form open");
   });
   await test.step("switch to New: no charting request, no navigation, the same DOM node, the unsaved values kept, no row written", async () => {
@@ -107,18 +124,46 @@ test("the switch: Current by default, steps and summary only in New, unsaved val
     await expect(page.getByTestId("charting-view-content")).toHaveAttribute("data-e2e-same-node", "1");
     await expect(page.getByTestId("additional-notes")).toHaveValue("unsaved note, not yet saved");
     await expect(page.getByTestId("obs-chip-Coarse hair")).toHaveAttribute("aria-pressed", "true");
+    await expect(nextVisitDraft).toHaveValue("synthetic unsaved next-visit note");
+    for (const view of ["current", "new"] as const) {
+      await setView(page, view);
+      await expect(page.getByTestId("charting-view-content")).toHaveAttribute("data-e2e-same-node", "1");
+      await expect(page.getByTestId("additional-notes")).toHaveValue("unsaved note, not yet saved");
+      await expect(page.getByTestId("obs-chip-Coarse hair")).toHaveAttribute("aria-pressed", "true");
+      await expect(nextVisitDraft).toHaveValue("synthetic unsaved next-visit note");
+    }
+    await expect.poll(() => posts.length, { timeout: T }).toBe(3);
+    expect(posts.map(({ body }) => JSON.parse(body ?? "null"))).toEqual([["new"], ["current"], ["new"]]);
     expect(await getSessionBlockCount(sessionId)).toBe(0);
+    expect((await sql<{ next_session_note: string | null }>(`select next_session_note from public.sessions where id = $1`, [sessionId]))[0]?.next_session_note).toBeNull();
     await expectTouchFloorAndNoOverflow(page, "new, block form open");
     await shot(page, testInfo, "2-new-after-switch-unsaved-kept");
   });
-  await test.step("New view shows steps 1-5 in order and the read-only This visit summary", async () => {
-    for (const n of [1, 2, 3, 4, 5]) await expect(page.getByTestId(`new-view-step-${n}`)).toBeVisible();
-    await expect(page.getByTestId("charting-view-summary")).toBeVisible();
+  await test.step("New view shows one column, no This visit rail, and offers payment details on demand", async () => {
+    for (const n of [1, 2, 3, 4]) await expect(page.getByTestId(`new-view-step-${n}`)).toBeVisible();
+    await expect(page.getByTestId("charting-view-summary")).toHaveCount(0);
+    await expect(page.getByTestId("focus-action-row")).toBeVisible();
+    const upload = page.getByTestId("session-photo-upload");
+    await expect(upload).toBeVisible();
+    await expect(upload.locator("label")).toBeVisible();
+    const photoInput = upload.locator('input[type="file"]');
+    await expect(photoInput).toHaveAccessibleName("Upload photos");
+    await expect(photoInput).toBeEnabled();
     await expect(toggle).toHaveAttribute("aria-checked", "true");
+    const paymentDetails = page.locator("#session-payment details").first();
+    const paymentSummary = paymentDetails.locator("summary").first();
+    await expect(paymentSummary).toHaveText("Payment details");
+    const paymentStep = page.getByTestId("new-view-step-5");
+    await expect(paymentStep).toBeAttached();
+    await expect(paymentStep).toBeHidden();
+    await paymentSummary.click();
+    await expect(paymentStep).toBeVisible();
     await expectNoHorizontalOverflow(page);
     const ys = await Promise.all([1, 2, 3, 4, 5].map(async (n) => (await page.getByTestId(`new-view-step-${n}`).boundingBox())!.y));
     expect([...ys].sort((a, b) => a - b)).toEqual(ys);
-    await shot(page, testInfo, "3-new-steps-and-summary");
+    await paymentSummary.click();
+    await expect(paymentStep).toBeHidden();
+    await shot(page, testInfo, "3-new-steps-focus");
   });
   await test.step("the choice is remembered: stored for the user, and still New after a reload", async () => {
     await expect.poll(() => storedView(seed.ownerEmail), { timeout: T }).toBe("new");
@@ -152,13 +197,18 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
+  await expect(page.getByTestId("charting-view-toggle")).toBeVisible({ timeout: T });
   await test.step("save two blocks with different areas and notes from New", async () => {
     await setView(page, "new");
-    await addBlock(page, "Chin", "chin note A");
+    await expect(page.getByRole("heading", { name: "New treatment area" })).toBeVisible();
+    await saveBlock(page, "Chin", "chin note A");
     await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(1);
-    await addBlock(page, "Upper lip", "lip note B");
+    await expect(page.getByRole("heading", { name: "New treatment area" })).toHaveCount(0, { timeout: T });
+    await page.getByTestId("focus-action-row").getByRole("button", { name: /New settings block/ }).click();
+    await saveBlock(page, "Upper lip", "lip note B");
     await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(2);
+    // The block count is persisted before the pending edit form unmounts.
+    await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, { timeout: T });
     await expectTouchFloorAndNoOverflow(page, "new, two blocks saved");
   });
   await test.step("Current shows both, with the same areas and notes", async () => {
@@ -194,37 +244,133 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
     expect(await getSessionBlockCount(sessionId)).toBe(2);
   });
 });
+test("Focus reuses native settings for another area and the exact machine and readings survive reopening", async ({ page }, testInfo) => {
+  test.skip(!["chromium", "desktop-chromium"].includes(testInfo.project.name), "database persistence is covered once on the desktop project");
+  const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
+  const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
+  const profile = "dectro-apilus:junior-3g";
+  const version = 3;
+  const mode = "flash";
+  const contracts = planContractPublication().publish.filter((row) =>
+    row.p_machine_profile_id === profile && row.p_machine_profile_version === version
+    && ["thermolysis", mode].includes(row.p_mode_key));
+  expect(contracts.map((row) => row.p_mode_key).sort()).toEqual([mode, "thermolysis"]);
+  for (const publication of contracts) {
+    await publishMachineContractFixture(publication);
+  }
+  const machineName = "Focus treatment room Junior";
+  const machines = await sql<{ id: string; display_name: string }>(
+    `insert into public.studio_machines (studio_id, machine_profile_id, machine_profile_version, display_name)
+     values ($1,$2,$3,$4), ($1,$2,$3,'Spare Junior') returning id, display_name`,
+    [seed.studioId, profile, version, machineName],
+  );
+  const deviceId = machines.find((machine) => machine.display_name === machineName)!.id;
+  const readAreas = () => sql<{ id: string; primary_area: string; studio_machine_id: string; machine_profile_id: string; machine_mode_key: string; minutes_performed: number | null; comments: string | null }>(
+    `select b.id, b.primary_area, b.studio_machine_id, b.machine_profile_id, b.machine_mode_key, b.minutes_performed, e.comments
+     from public.session_blocks b left join lateral (
+       select comments from public.electrolysis_entries where block_id=b.id and deleted_at is null order by created_at limit 1
+     ) e on true where b.session_id=$1 and b.deleted_at is null order by b.sort_order, b.created_at`, [sessionId],
+  );
+  const readSettings = (blockId: string) => sql<{ studio_machine_id: string; machine_profile_id: string; machine_profile_version: number; mode_key: string; field_key: string; value: string }>(
+    `select studio_machine_id, machine_profile_id, machine_profile_version, mode_key, field_key,
+            coalesce(value_text, trim_scale(value_numeric)::text) as value
+     from public.treatment_setup_readings where session_block_id=$1 order by field_key`, [blockId],
+  );
+
+  await loginAsOwner(page, seed);
+  const url = `/clients/${clientId}/sessions/${sessionId}`;
+  await page.goto(url);
+  await setView(page, "new");
+  const sourceArea = page.getByRole("button", { name: "Chin", exact: true });
+  await sourceArea.click();
+  const select = page.getByTestId("machine-select");
+  const open = page.getByTestId("machine-first-open");
+  await expect(select.or(open)).toBeVisible({ timeout: T });
+  if (await open.isVisible()) await open.click();
+  await select.selectOption(deviceId);
+  await expect(page.getByTestId("machine-mode-thermolysis")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId(`machine-mode-${mode}`).click();
+  await expect(page.getByTestId(`machine-mode-${mode}`)).toHaveAttribute("aria-pressed", "true");
+  const values = { hf_pulse_time: "0.3", hf_intensity: "42", pulse_count: "1", program_identifier: "007" };
+  for (const [field, value] of Object.entries(values)) await page.getByTestId(`reading-${field}`).fill(value);
+  await page.getByTestId("additional-notes").fill("Synthetic note on the source treatment");
+  await page.getByTestId("save-treatment-area").click();
+  await expect.poll(async () => (await readAreas()).length, { timeout: T }).toBe(1);
+  const [original] = await readAreas();
+  const sourceSettings = await readSettings(original.id);
+  expect(sourceSettings).toHaveLength(4);
+  expect(original).toMatchObject({ primary_area: "Chin", studio_machine_id: deviceId, machine_profile_id: profile, machine_mode_key: mode });
+  await expect(page.getByRole("heading", { name: "New treatment area" })).toHaveCount(0, { timeout: T });
+
+  await page.getByRole("button", { name: "Reuse for another area", exact: true }).click();
+  await expect(select).toHaveValue(deviceId, { timeout: T });
+  await expect(select).toBeEnabled();
+  await expect(page.getByTestId(`machine-mode-${mode}`)).toHaveAttribute("aria-pressed", "true");
+  for (const [field, value] of Object.entries(values)) await expect(page.getByTestId(`reading-${field}`)).toHaveValue(value);
+  await expect(page.getByTestId("additional-notes")).toHaveValue("");
+  await page.getByRole("button", { name: "Upper lip", exact: true }).click();
+  await page.getByTestId("reading-hf_intensity").fill("45");
+  await page.getByTestId("save-treatment-area").click();
+  await expect.poll(async () => (await readAreas()).length, { timeout: T }).toBe(2);
+  const [, reused] = await readAreas();
+  expect(reused).toMatchObject({ primary_area: "Upper lip", studio_machine_id: deviceId, machine_profile_id: profile, machine_mode_key: mode, minutes_performed: null, comments: null });
+  expect(await readSettings(reused.id)).toEqual(sourceSettings.map((reading) => reading.field_key === "hf_intensity" ? { ...reading, value: "45" } : reading));
+  expect(await readSettings(original.id)).toEqual(sourceSettings);
+
+  await page.goto(url);
+  await page.getByTestId(`edit-area-${reused.id}`).click();
+  await expect(page.getByTestId("machine-select")).toHaveValue(deviceId, { timeout: T });
+  await expect(page.getByTestId(`machine-mode-${mode}`)).toHaveAttribute("aria-pressed", "true");
+  const record = page.getByTestId("machine-first-panel").getByTestId("machine-recorded-setups");
+  await expect(record).toContainText(machineName);
+  await expect(record).toContainText("45");
+  await expect(record).toContainText("007");
+});
+
 test("history: sessions saved before the machine-first model, and an older machine block, open and read the same in both views", async ({ page }) => {
   const seed = await seedE2eStudio();
   await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
-  await seedE2eLegacyBlock(seed, sessionId, { primaryArea: "Chin", sortOrder: 0 });
-  await seedE2eChartedThermolysisBlock(seed, sessionId, {
+  const { blockId: legacyId } = await seedE2eLegacyBlock(seed, sessionId, { primaryArea: "Chin", sortOrder: 0 });
+  const { blockId: thermoId } = await seedE2eChartedThermolysisBlock(seed, sessionId, {
     primaryArea: "Upper lip", energyLevel: 3, machineFrequency: "13.56 MHz", thermolysisIntensityPercent: 40, thermolysisDurationSeconds: 2, pulseCount: 1, minutesPerformed: 7,
   });
+  const readStoredHistory = () => sql(
+    `select b.id, b.primary_area, b.mode, b.machine_frequency, trim_scale(b.energy_level)::text as energy_level,
+            b.minutes_performed, e.id as entry_id, trim_scale(e.thermolysis_intensity_percent)::text as intensity,
+            trim_scale(e.thermolysis_duration_seconds)::text as duration, e.pulse_count
+     from public.session_blocks b
+     left join public.electrolysis_entries e on e.block_id = b.id and e.deleted_at is null
+     where b.session_id = $1 and b.deleted_at is null
+     order by b.sort_order`, [sessionId],
+  );
+  const storedHistory = await readStoredHistory();
+  expect(storedHistory).toMatchObject([
+    { id: legacyId, primary_area: "Chin", mode: null, machine_frequency: null },
+    {
+      id: thermoId, primary_area: "Upper lip", mode: "thermo", machine_frequency: "13.56 MHz",
+      energy_level: "3", minutes_performed: 7, intensity: "40", duration: "2", pulse_count: 1,
+    },
+  ]);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
-  const read = async () => {
-    const sections = page.getByTestId(/^edit-area-/).locator("xpath=ancestor::section[1]");
-    return {
-      edits: await page.getByTestId(/^edit-area-/).count(),
-      sections: (await sections.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()),
-      body: (await page.locator("main").innerText()).includes("Application error"),
-    };
-  };
-  await setView(page, "current");
-  const current = await read();
-  await setView(page, "new");
-  const next = await read();
-  expect(current.edits).toBe(2);
-  expect(next.edits, "New view lists the same saved blocks as Current").toBe(current.edits);
-  expect(current.sections.length, "block sections were found").toBeGreaterThan(0);
-  expect(current.sections.join(" "), "the old-style area is shown").toContain("Chin");
-  expect(current.sections.join(" "), "the older machine block's area and frequency are shown").toMatch(/Upper lip[\s\S]*13\.56|13\.56[\s\S]*Upper lip/);
-  expect(next.sections, "each block's text (areas, machine, settings) is identical in New and Current").toEqual(current.sections);
-  expect(current.body || next.body, "neither view shows an error screen").toBe(false);
+  await expect(page.getByTestId("charting-view-toggle")).toBeVisible({ timeout: T });
+  const legacyArea = page.getByTestId(`area-section-${legacyId}`);
+  const thermoArea = page.getByTestId(`area-section-${thermoId}`);
+  for (const view of ["current", "new"] as const) {
+    await setView(page, view);
+    await expect(page.getByTestId(/^edit-area-/)).toHaveCount(2);
+    await expect(legacyArea.getByRole("heading", { name: "Chin", exact: true })).toBeVisible();
+    await expect(thermoArea.getByRole("heading", { name: "Upper lip", exact: true })).toBeVisible();
+    await expect(thermoArea).toContainText(/Thermolysis.*EL 3.*7 min/);
+    await expect(thermoArea).toContainText(/Thermolysis:\s*2 seconds\s*·\s*40%\s*·\s*1 pulse/);
+    if (view === "current") await expect(thermoArea).toContainText("13.56 MHz");
+    else await expect(thermoArea).not.toContainText("13.56 MHz");
+    await expect(page.locator("main")).not.toContainText("Application error");
+    expect(await readStoredHistory()).toEqual(storedHistory);
+  }
   expect(await getSessionBlockCount(sessionId)).toBe(2);
   await expectTouchFloorAndNoOverflow(page, "new, historical blocks");
 });
@@ -232,10 +378,51 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   const seed = await seedE2eStudio();
   await enrollStudioInChartingRollout(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
+  const previousNote = "Synthetic previous visit note";
+  const caution = "Synthetic caution on the left chin";
+  const pinnedNote = "Synthetic pinned note for this client";
+  const [previousVisit] = await sql<{ id: string }>(
+    `insert into public.sessions (studio_id, client_id, practitioner_id, modality, started_at, next_session_note)
+     select studio_id, client_id, practitioner_id, modality, started_at - interval '7 days', $2
+     from public.sessions where id = $1 returning id`,
+    [sessionId, previousNote],
+  );
+  await sql(
+    `insert into public.session_blocks
+       (studio_id, session_id, sort_order, primary_area, side, mode, minutes_performed, caution_for_next_session, caution_note)
+     values ($1,$2,1,'Chin','left','blend',12,true,$3), ($1,$2,2,'Neck','center','blend',5,true,null)`,
+    [seed.studioId, previousVisit.id, caution],
+  );
+  await seedPinnedNote(seed.studioId, clientId, pinnedNote);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
   await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
+  const previousNoteText = page.getByText(previousNote, { exact: true });
+  const previousVisitLink = page.getByTestId("from-last-visit-link");
+  const cautions = page.getByTestId("previous-treatment-cautions");
+  for (const view of ["current", "new"] as const) {
+    await setView(page, view);
+    await expect(previousNoteText).toBeVisible();
+    await expect(previousNoteText).toHaveCount(1);
+    await expect(previousVisitLink).toHaveAttribute("href", `/clients/${clientId}/sessions/${previousVisit.id}`);
+    await expect(cautions).toHaveCount(1);
+    await expect(cautions).toBeVisible();
+    await expect(cautions).toContainText(caution);
+    await expect(cautions).toContainText("flagged to watch.");
+    await expect(cautions).not.toContainText(previousNote);
+    await expect(cautions).not.toContainText(pinnedNote);
+  }
+  const settings = page.getByText("View previous settings", { exact: true });
+  const settingsCard = page.getByTestId("last-treatment-memory");
+  await expect(settingsCard).toBeHidden();
+  await expect(page.getByText(pinnedNote, { exact: true })).toBeVisible();
+  await settings.click();
+  await expect(settingsCard).toBeVisible();
+  await expect(settingsCard.getByTestId("previous-treatment-cautions")).toHaveCount(0);
+  await expect(cautions).toBeVisible();
+  await settings.click();
+  await expect(settingsCard).toBeHidden();
   const note = async () => (await sql<{ n: string | null }>(`select next_session_note as n from public.sessions where id = $1`, [sessionId]))[0]?.n;
   await setView(page, "new");
   const box = page.getByPlaceholder(/Upper lip: start lower/);
@@ -253,23 +440,28 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   await expect(page.getByPlaceholder(/Upper lip: start lower/)).toHaveValue("from Current: keep the same settings", { timeout: T });
   await expectTouchFloorAndNoOverflow(page, "new, next-visit note");
 });
-test("roles: a practitioner sees no payment or price in either view; a receptionist cannot open the chart at all", async ({ page }) => {
+test("outside the machine rollout, practitioners have their own view preference and receptionists cannot open the chart", async ({ page }) => {
   test.setTimeout(240_000);
   const seed = await seedE2eStudio();
-  await enrollStudioInChartingRollout(seed.studioId);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(false);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   const member = await seedE2eMember(seed);
+  const ownerView = await storedView(seed.ownerEmail);
   await loginByMagicLink(page, member.email);
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist for a practitioner: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
+  await expect(page.getByTestId("charting-view-toggle")).toBeVisible({ timeout: T });
   for (const view of ["current", "new"] as const) {
     await setView(page, view);
     await expect(sessionPaymentRegion(page), `${view}: no payment region for a practitioner (the owner positive control is in the payment-lane spec)`).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /checkout with stripe|run charge/i }), `${view}: no charge controls`).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /review card charge|run charge/i }), `${view}: no charge controls`).toHaveCount(0);
     expect(await page.getByTestId("charting-view-root").innerText(), `${view}: no price shown`).not.toMatch(/\$\s?\d/);
     await expectTouchFloorAndNoOverflow(page, `${view}, practitioner`);
   }
+  await expect.poll(() => storedView(member.email), { timeout: T }).toBe("new");
+  expect(await storedView(seed.ownerEmail)).toBe(ownerView);
+  await page.reload();
+  await expect(root(page)).toHaveAttribute("data-charting-view", "new", { timeout: T });
   const r = await seedNoStudioAuthUser();
   const uid = (await sql<{ id: string }>(`select id from auth.users where lower(email) = lower($1)`, [r.email]))[0]!.id;
   await sql(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1, $2, 'Synthetic Front Desk', true)`, [seed.studioId, uid]);
