@@ -24,7 +24,7 @@ beforeEach(() => {
 describe("readClientLastMachine", () => {
   it("a most recent block with NO identity but a legacy mode is the existing xCell workflow", async () => {
     results = [{ data: [{ machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, mode: "thermo" }], error: null }];
-    expect(await readClientLastMachine("c1")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null });
+    expect(await readClientLastMachine("c1")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null, modeOnly: true });
     expect(calls.join(" ")).toContain("or:machine_profile_id.not.is.null,mode.in.(thermo,galv,blend)");
   });
   it("a saved identity still wins as itself", async () => {
@@ -60,7 +60,7 @@ describe("readClientLastMachine", () => {
       { data: null, error: { code: "42703" } },
       { data: [{ mode: "galv" }], error: null },
     ];
-    expect(await readClientLastMachine("c1")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null });
+    expect(await readClientLastMachine("c1")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null, modeOnly: true });
     results = [
       { data: null, error: { code: "42703" } },
       { data: [], error: null },
