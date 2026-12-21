@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { CheckoutButton } from "@/components/checkout-button";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
-import { loadOutstandingBalances, pageOf, type OutstandingClient } from "@/lib/billing/outstanding-list";
+import { loadOutstandingBalances, pageOf, type OutstandingClient, type OutstandingVisit } from "@/lib/billing/outstanding-list";
+import { formatRecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { dashboardUnpaidEnabled } from "@/lib/dashboard/unpaid-gate";
+import { splitCurrency } from "@/lib/finance/statement-money";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +19,10 @@ function fmtDate(iso: string, tz: string): string {
 
 function money(cents: number, currency: string): string {
   return formatMoney(cents, currency === "cad" || currency === "usd" ? (currency as PaymentCurrency) : null);
+}
+
+function taxLine(v: OutstandingVisit): string | null {
+  return formatRecordedTax(v.tax, (c) => splitCurrency(money(c, v.currency)).amount, v.settledCents);
 }
 
 function totalLine(c: OutstandingClient): string {
@@ -105,6 +111,7 @@ function OutstandingBody({
                     <li key={v.appointmentId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                       <span>
                         Ended {fmtDate(v.endsAt, timezone)} · {money(v.outstandingCents, v.currency)} owed{v.atCurrentPrice ? " at today’s price" : ""}
+                        {v.tax && <span data-testid="outstanding-visit-tax" className="block text-xs text-fg-muted">{taxLine(v)}</span>}
                       </span>
                       <CheckoutButton appointmentId={v.appointmentId} status="completed" label="Collect" variant="compact" />
                     </li>

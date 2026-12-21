@@ -241,7 +241,7 @@ describe("no second copy of the money logic", () => {
   it("evaluates balances only through the dashboard's shared evaluator", () => {
     expect(src).toMatch(/from "@\/lib\/dashboard\/unpaid-attention"/);
     expect(src).toContain("evaluateFinishedVisits(");
-    for (const forbidden of ["outstanding-balance", "visit-payments-core", "billed-visits", "appointment_settlements", "payment_charge_attempts"]) {
+    for (const forbidden of ["outstanding-balance", "tax/engine", "visit-payments-core", "billed-visits", "appointment_settlements", "payment_charge_attempts"]) {
       expect(src).not.toContain(forbidden);
     }
   });

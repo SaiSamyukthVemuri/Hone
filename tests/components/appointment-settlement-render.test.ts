@@ -98,3 +98,16 @@ describe("0446: a taxed settlement is compared before tax, like for like", () =>
     expect(html).not.toContain("Part paid");
   });
 });
+describe("the recorded tax is part of what is still owed", () => {
+  const settledFeeTax = { subtotalCents: 10000, taxCents: 1300, lines: [{ label: "HST", taxCents: 1300 }] };
+  it("$50.00 collected on a $100.00 visit with $13.00 HST shows $63.00 owed of $113.00 and the breakdown", () => {
+    const html = render({ settledMethod: "paid_cash", settledAmountCents: 5000, settledSubtotalCents: 4425, settledQuotedCents: 10000, settledFeeTax });
+    expect(html).toMatch(/Part paid · \$63\.00 still owed of \$113\.00/);
+    expect(html).toContain("Service $100.00 + HST $13.00, less $50.00 already settled");
+    expect(html).not.toContain("before tax");
+  });
+  it("a visit marked still owing shows the taxed amount with its breakdown; a waived one shows none", () => {
+    expect(render({ settledMethod: "still_owes", settledAmountCents: 11300, settledSubtotalCents: 10000, settledQuotedCents: 10000, settledFeeTax })).toMatch(/\$113\.00.*Service \$100\.00 \+ HST \$13\.00</);
+    expect(render({ settledMethod: "waived", settledAmountCents: 10000, settledQuotedCents: 10000, settledFeeTax: null })).not.toContain("settled-fee-tax");
+  });
+});

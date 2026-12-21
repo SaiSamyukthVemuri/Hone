@@ -107,6 +107,7 @@ import { PostcareSection } from "@/components/appointment/postcare-section";
 import { shouldAutoSendPostcare } from "@/app/(app)/calendar/postcare-auto-send";
 import { ClinicalNotesSection } from "@/components/clinical-notes-section";
 import { getAppointmentSettlements } from "@/lib/billing/appointment-settlement";
+import { readSettledFeeTax } from "@/lib/billing/settled-fee-tax";
 import {
   FAST_CHART_PARAM,
   resolveAutoEditBlockId,
@@ -328,6 +329,8 @@ export default async function SessionDetailPage({
     settlementLoad?.ok && linkedAppointmentId
       ? (settlementLoad.byAppointmentId.get(linkedAppointmentId) ?? null)
       : null;
+
+  const settledFeeTax = await readSettledFeeTax(studio.id, liveSettlement);
 
   const visitBilled = linkedAppointmentId && isOwner ? await visitIsBilled(studio.id, linkedAppointmentId) : false;
   const billedLedger = visitBilled && linkedAppointmentId ? await loadVisitLedger(studio.id, linkedAppointmentId) : null;
@@ -1003,6 +1006,7 @@ export default async function SessionDetailPage({
             settledAmountCents={liveSettlement?.amountCents ?? null}
             settledQuotedCents={liveSettlement?.quotedAmountCents ?? null}
             settledSubtotalCents={liveSettlement?.subtotalCents ?? null}
+            settledFeeTax={settledFeeTax}
             settlementQuotedAmountCents={settlementQuotedAmountCents}
             saleTax={checkoutSaleTax}
             canRecordSettlement={finishAppt?.status === "completed" && !visitBilled}

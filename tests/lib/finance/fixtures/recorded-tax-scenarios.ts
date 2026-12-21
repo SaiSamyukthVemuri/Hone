@@ -3,7 +3,7 @@ export type Rows = Record<string, Row[]>;
 
 export const SCENARIO_NOW = new Date("2026-11-04T12:00:00Z");
 export const STUDIO = { id: "s1", timezone: "America/Toronto" };
-export const CLIENT_ID = "c1";
+export const CLIENT_ID = "11111111-1111-4111-8111-111111111111";
 const APPT = "a1";
 
 const HST = { studio_id: "s1", label: "hst", rate_milli_pct: 13000 };
@@ -73,6 +73,7 @@ export const SCENARIOS: Scenario[] = [
 export function scenarioRows(s: Scenario): Rows {
   return {
     appointments: [{ id: APPT, studio_id: "s1", client_id: CLIENT_ID, service_id: "svc", practitioner_id: null, duration_minutes: 60, starts_at: "2026-10-01T14:00:00Z", ends_at: "2026-10-01T15:00:00Z", status: "completed", clients: { name: "Synthetic Client", preferred_name: null } }],
+    clients: [{ id: CLIENT_ID, studio_id: "s1", name: "Synthetic Client", preferred_name: null }],
     sessions: [{ id: "ss1", studio_id: "s1", appointment_id: APPT, deleted_at: null, price_paid_cents: null }],
     services: [{ id: "svc", studio_id: "s1", name: "Facial", price_cents: 10000 }],
     ...s.rows,
@@ -98,8 +99,9 @@ export function fakeSupabase(db: { rows: Rows; queried: string[] }) {
       b.gte = (c: string, v: string) => where((r) => String(r[c]) >= v);
       b.lte = (c: string, v: string) => where((r) => String(r[c]) <= v);
       b.lt = (c: string, v: string) => where((r) => String(r[c]) < v);
-      b.then = (res: (v: unknown) => unknown) =>
-        Promise.resolve({ data: (db.rows[table] ?? []).filter((r) => filters.every((f) => f(r))).slice(0, limit), error: null }).then(res);
+      const matched = () => (db.rows[table] ?? []).filter((r) => filters.every((f) => f(r))).slice(0, limit);
+      b.maybeSingle = async () => ({ data: matched()[0] ?? null, error: null });
+      b.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: matched(), error: null }).then(res);
       return b;
     },
   };

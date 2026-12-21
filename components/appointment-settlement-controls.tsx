@@ -22,6 +22,7 @@ import {
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { formatCadFromCents } from "@/lib/billing/cad-amount";
 import { settlementCoverage } from "@/lib/billing/settlement-coverage";
+import { formatRecordedTax, type RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
 type Props = {
@@ -44,6 +45,7 @@ type Props = {
   settledAmountCents?: number | null;
   settledQuotedCents?: number | null;
   settledSubtotalCents?: number | null;
+  settledFeeTax?: RecordedTax | null;
   defaultAmountCents?: number | null;
   saleTax?: AppointmentSaleTax | null;
   onRecorded?: () => void | Promise<void>;
@@ -69,6 +71,7 @@ export function AppointmentSettlementControls({
   settledAmountCents = null,
   settledQuotedCents = null,
   settledSubtotalCents = null,
+  settledFeeTax = null,
   defaultAmountCents = null,
   saleTax = null,
   onRecorded,
@@ -115,6 +118,20 @@ export function AppointmentSettlementControls({
         {typeof settledAmountCents === "number" &&
           (() => {
             const cover = settlementCoverage(settledMethod, settledAmountCents, settledQuotedCents, settledSubtotalCents);
+            const taxText = formatRecordedTax(settledFeeTax, formatCadFromCents, cover.kind === "part" ? settledAmountCents : 0);
+            if (settledFeeTax && taxText && (cover.kind === "part" || settledMethod === "still_owes")) {
+              const totalCents = settledFeeTax.subtotalCents + settledFeeTax.taxCents;
+              return (
+                <>
+                  {cover.kind === "part" && (
+                    <p className="mt-1 font-medium">
+                      Part paid {"·"} {formatCadFromCents(totalCents - settledAmountCents)} still owed of {formatCadFromCents(totalCents)}
+                    </p>
+                  )}
+                  <p data-testid="settled-fee-tax" className="mt-1">{taxText}</p>
+                </>
+              );
+            }
             return cover.kind === "part" ? (
               <p className="mt-1 font-medium">
                 Part paid {"·"} {formatCadFromCents(cover.shortfallCents)} still owed of{" "}

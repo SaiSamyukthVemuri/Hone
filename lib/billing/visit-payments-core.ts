@@ -1,4 +1,5 @@
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
+import type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import type { BillTax } from "@/lib/billing/tax/refund-breakdown";
 import { TAX_REDUCTION_UNSUPPORTED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 import { REFUND_REVIEW_HEADING } from "@/lib/payments/payment-summary-presenter";
@@ -365,6 +366,7 @@ export const showCheckingStatus = (s: CardPhase) => s.phase === "unknown";
 
 export type BilledVisitRows = {
   totalCents: number;
+  tax?: RecordedTax | null;
   currency: string;
   externals: ReadonlyArray<{ amountCents: number; state: string }>;
   refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; uncounted?: boolean; attemptId?: string | null; externalPaymentId?: string | null; reviewed?: RefundReviewMark }>;

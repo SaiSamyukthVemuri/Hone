@@ -7,7 +7,7 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { resolveAuthoritativeSessionPaymentAmount } from "@/lib/billing/session-payment-amount";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { outstandingForAppointment } from "@/lib/billing/outstanding-balance";
-import { readRecordedTaxLines, type RecordedTaxLine } from "@/lib/billing/tax/recorded-sale-tax";
+import { readRecordedTaxLines, taxOnRecordedFee, type RecordedTax, type RecordedTaxLine } from "@/lib/billing/tax/recorded-sale-tax";
 import type { UnpaidAttention } from "./needs-attention-model";
 import { readInChunks } from "./in-chunks";
 import { readOtherMoneyForms } from "./other-money-forms";
@@ -38,8 +38,9 @@ export type FinishedVisitOutcome = {
   clientId: string;
   clientName: string;
   balance: { kind: "owed"; outstandingCents: number; currency: string } | { kind: "unverifiable" };
-  // True when no fee was recorded for the visit, so the amount is the studio's current price before tax.
   atCurrentPrice: boolean;
+  tax: RecordedTax | null;
+  settledCents: number;
 };
 
 export async function loadUnpaidAttention(opts: {
@@ -267,6 +268,10 @@ export async function evaluateFinishedVisits(
     const firstCharged = cards.find((c) => c.status === "succeeded");
     if (!billed.has(a.id) && firstCharged && firstCharged.refundStatus !== "succeeded") continue;
     const c = Array.isArray(a.clients) ? a.clients[0] : a.clients;
+    const quote = result.kind === "owed" ? result.quoteCents : 0;
+    const bill = billed.get(a.id);
+    const recorded = bill ? (bill.tax ?? null) : ((settlements.get(a.id) ?? []).map((s) => taxOnRecordedFee(quote, s))[0] ?? null);
+    const tax = recorded && recorded.taxCents > 0 ? recorded : null;
     outcomes.push({
       visit: a,
       clientId: a.client_id ?? `appointment:${a.id}`,
@@ -276,6 +281,8 @@ export async function evaluateFinishedVisits(
           ? { kind: "owed", outstandingCents: result.outstandingCents, currency: result.currency.toLowerCase() }
           : { kind: "unverifiable" },
       atCurrentPrice: !billed.has(a.id) && !settledQuote.has(a.id),
+      tax,
+      settledCents: result.kind === "owed" ? (tax ? tax.subtotalCents + tax.taxCents : quote) - result.outstandingCents : 0,
     });
   }
   return { ok: true, outcomes };

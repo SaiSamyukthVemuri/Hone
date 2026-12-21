@@ -50,6 +50,7 @@ import { ReceiptStatus } from "@/components/payment/receipt-status";
 import { TechnicalPaymentDetails } from "@/components/payment/technical-payment-details";
 import { AppointmentSettlementControls } from "@/components/appointment-settlement-controls";
 import { CheckoutTaxRows } from "@/components/checkout-tax-rows";
+import type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { savedCardLabel } from "@/lib/payment-methods/card-label";
 import { saleTaxBreakdown, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
@@ -155,6 +156,7 @@ export function SessionPaymentPrepareCard({
   settledAmountCents = null,
   settledQuotedCents = null,
   settledSubtotalCents = null,
+  settledFeeTax = null,
   settlementQuotedAmountCents = null,
   saleTax = null,
   canRecordSettlement = true,
@@ -187,6 +189,7 @@ export function SessionPaymentPrepareCard({
   settledAmountCents?: number | null;
   settledQuotedCents?: number | null;
   settledSubtotalCents?: number | null;
+  settledFeeTax?: RecordedTax | null;
   settlementQuotedAmountCents?: number | null;
   saleTax?: AppointmentSaleTax | null;
   canRecordSettlement?: boolean;
@@ -458,6 +461,7 @@ export function SessionPaymentPrepareCard({
           settledAmountCents={settledAmountCents}
           settledQuotedCents={settledQuotedCents}
           settledSubtotalCents={settledSubtotalCents}
+          settledFeeTax={settledFeeTax}
           saleTax={saleTax}
           defaultAmountCents={
             presentation.prepareFormAmount?.amountCents ??
