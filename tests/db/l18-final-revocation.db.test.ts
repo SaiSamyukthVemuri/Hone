@@ -180,7 +180,7 @@ describe("0169 — the command surface is untouched", () => {
         group by c.relname order by c.relname`,
     );
     const byTable = Object.fromEntries(r.rows.map((x) => [x.t, x.n]));
-    expect(byTable.sessions).toBe(5);
+    expect(byTable.sessions).toBe(6);
     const sessionTriggers = await adminQuery(
       "select tgname from pg_trigger where tgrelid='public.sessions'::regclass and not tgisinternal order by tgname",
     );
@@ -189,9 +189,10 @@ describe("0169 — the command surface is untouched", () => {
       "sessions_guard_finalized",
       "sessions_guard_retired_finalization",
       "sessions_immutable_lineage",
+      "sessions_note_chart_edit",
       "sessions_price_jurisdiction_lock",
     ]);
-    expect(byTable.treatment_images).toBe(4);
+    expect(byTable.treatment_images).toBe(5);
     for (const t of ["session_blocks", "electrolysis_entries", "laser_entries"]) {
       expect(byTable[t], `${t} triggers`).toBeGreaterThan(0);
     }
