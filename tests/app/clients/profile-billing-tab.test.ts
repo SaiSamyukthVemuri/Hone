@@ -195,8 +195,7 @@ describe("the Billing tab matches the reference layout", () => {
     const out = render({ billing: { ...billingViewFromStatement(doc, fmt), netCollected: "$70.00", grossCollected: "$100.00", refunded: "$30.00" } });
     const net = out.split('data-testid="billing-net-collected"')[1]!.split('data-testid="billing-outstanding"')[0]!;
     expect(net).toMatch(/<strong[^>]*>\$70\.00<\/strong>/);
-    const breakdown = net.split('data-testid="billing-collected-breakdown"')[1]!.replace(/^[^>]*>/, "");
-    expect(breakdown.replace(/<[^>]+>/g, "")).toMatch(/^Gross collected \$100\.00 · Refunded \$30\.00/);
+    expect(net).toMatch(/data-testid="billing-collected-breakdown"[^>]*>Gross collected \$100\.00 · Refunded \$30\.00<\/span>/);
     expect(out).not.toContain("billing-total-paid");
   });
 
