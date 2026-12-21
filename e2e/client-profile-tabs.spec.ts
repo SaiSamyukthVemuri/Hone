@@ -222,6 +222,33 @@ test("HON-303: Send portal link from the profile header, on any tab, at desktop,
   await expect(page.getByTestId("client-profile-header").getByTestId("profile-send-portal-link")).toBeVisible();
 });
 
+test("HON-303: a refused send is explained in place without resizing the header controls", async ({ page }, testInfo) => {
+  const seed = await seedE2eStudio();
+  const { clientId } = await seedE2eClient(seed);
+  await sql(`update public.clients set email = $2 where id = $1`, [clientId, `reject+hon303-${seed.runId}@harness.local`]);
+  await loginAsOwner(page, seed);
+
+  for (const [w, h] of [[1440, 900], [390, 844]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto(`/clients/${clientId}?tab=sessions`);
+    const header = page.getByTestId("client-profile-header");
+    const send = header.getByTestId("profile-send-portal-link");
+    const statement = header.getByRole("link", { name: "View statement" });
+    await expect(send).toBeVisible({ timeout: PT });
+    const sendBefore = (await send.boundingBox())!;
+    const statementBefore = (await statement.boundingBox())!;
+    expect(sendBefore.height).toBeGreaterThanOrEqual(44);
+    await send.click();
+    await expect(header.getByTestId("profile-portal-link-error")).toHaveText("The portal link email could not be sent. Please try again.", { timeout: PT });
+    await expect(header.getByTestId("profile-portal-link-sent")).toHaveCount(0);
+    await expect(send).toBeEnabled();
+    expect(Math.abs((await send.boundingBox())!.width - sendBefore.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await statement.boundingBox())!.height - statementBefore.height)).toBeLessThanOrEqual(1);
+    await noSideScroll(page);
+    await page.screenshot({ path: testInfo.outputPath(`hon303-refused-${w}.png`), fullPage: false });
+  }
+});
+
 test("HON-303: a client with no email is offered Add email instead of a send", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);

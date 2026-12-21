@@ -804,7 +804,7 @@ export default async function ClientCheatSheetPage({
           </div>
           <div
             data-testid="client-profile-actions"
-            className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end has-[>[data-booking]>div]:basis-full"
+            className="grid w-full grid-cols-2 items-start gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end has-[>[data-booking]>div]:basis-full"
           >
             <PendingLink
               href={`/clients/${client.id}/sessions/new`}

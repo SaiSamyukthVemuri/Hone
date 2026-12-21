@@ -95,6 +95,18 @@ describe("HON-303: Send portal link in the client profile header", () => {
     await act(async () => b.click());
     expect(action.fn).not.toHaveBeenCalled();
   });
+  it("a long message never widens the button or pushes the header row", async () => {
+    action.fn.mockResolvedValue({ ok: false, error: "Too many portal links sent to this client recently. Please try again later." });
+    const sent = mount();
+    await act(async () => btn(sent).click());
+    await settle();
+    const note = sent.querySelector('[data-testid="profile-portal-link-error"]')!.parentElement!;
+    const off = mount({ portalEnabled: false }).querySelector('[data-testid="profile-portal-link-off"]')!;
+    for (const el of [note, off]) {
+      expect(el.classList.contains("w-0")).toBe(true);
+      expect(el.classList.contains("min-w-full")).toBe(true);
+    }
+  });
   it("no email: offers a direct way to add one instead of a send", () => {
     const host = mount({ clientHasEmail: false });
     const link = host.querySelector<HTMLAnchorElement>('[data-testid="profile-portal-link-add-email"]')!;
@@ -113,6 +125,9 @@ describe("HON-303: placement and permission on the profile page", () => {
   it("sits in the header, outside every tab condition, so it shows on every tab", () => {
     expect(header).toContain("<ProfilePortalLinkButton");
     expect(header).not.toMatch(/activeTab ===/);
+  });
+  it("on a phone, a message under the button does not stretch the control beside it", () => {
+    expect(header).toMatch(/data-testid="client-profile-actions"\s*className="grid w-full grid-cols-2 items-start /);
   });
   it("renders only for a viewer the action would accept (active practitioner), with the studio's portal policy", () => {
     expect(header).toMatch(/\{practitioner\.active && \(\s*<ProfilePortalLinkButton/);

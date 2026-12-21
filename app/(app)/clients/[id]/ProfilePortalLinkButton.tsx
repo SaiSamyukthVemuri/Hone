@@ -4,7 +4,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { PendingLink } from "@/components/pending-link";
 import { usePortalLinkSend } from "./use-portal-link-send";
 
-const NOTE = "text-[11px] leading-snug";
+const NOTE = "w-0 min-w-full text-[11px] leading-snug";
 
 export function ProfilePortalLinkButton({
   clientId,
