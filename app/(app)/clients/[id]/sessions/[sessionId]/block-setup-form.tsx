@@ -936,8 +936,8 @@ export function BlockSetupForm({
   useEffect(() => {
     if (lastLanding.current === copyLandingId) return;
     lastLanding.current = copyLandingId;
-    if (copyLandingId && pristineCreate) onCancel();
-  }, [copyLandingId, pristineCreate, onCancel]);
+    if (copyLandingId && pristineCreate) closeForm();
+  });
 
   const heldMessage = multiplexLoad === "loading" ? MULTIPLEX_LOADING_MESSAGE : "This area is not ready to save.";
 
