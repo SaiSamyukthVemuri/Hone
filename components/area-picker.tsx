@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AREA_REGIONS, OTHER_AREA } from "@/lib/constants";
 import { isCanonicalTreatmentArea } from "@/lib/sessions/area-validation";
 import { CUSTOM_AREA_MAX, canCommitCustomArea } from "@/lib/sessions/area-input";
 
 const PRIMARY_AREA_MAX = CUSTOM_AREA_MAX;
+const REGION_AREAS = new Set(AREA_REGIONS.flatMap(({ areas }) => areas));
 
 function isCanonicalArea(value: string): boolean {
   return isCanonicalTreatmentArea(value);
@@ -15,6 +16,8 @@ export function AreaPicker({
   value,
   onChange,
   idPrefix,
+  selectedAreas,
+  renderAreaDetails,
   customCommit = "live",
   onCommitCustom,
   customAddLabel = "Add area",
@@ -22,6 +25,8 @@ export function AreaPicker({
   value: string;
   onChange: (next: string) => void;
   idPrefix: string;
+  selectedAreas?: readonly string[];
+  renderAreaDetails?: (area: string) => ReactNode;
   customCommit?: "live" | "explicit";
   onCommitCustom?: (raw: string) => boolean;
   customAddLabel?: string;
@@ -69,32 +74,37 @@ export function AreaPicker({
   const canCommit = canCommitCustomArea(customValue);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div data-regions="" className="flex flex-col gap-2">
       {AREA_REGIONS.map((group) => (
-        <div key={group.region} className="flex flex-col gap-1">
+        <div key={group.region} data-region={group.region} className="flex flex-col gap-1">
           <span className="text-[10px] uppercase tracking-wider text-neutral-500">
             {group.region}
           </span>
-          <div className="flex flex-wrap gap-1.5">
-            {group.areas.map((area) => {
-              const selected = !showOtherInput && value === area;
-              return (
-                <button
-                  key={area}
-                  type="button"
-                  onClick={() => pickCanonical(area)}
-                  aria-pressed={selected}
-                  className={
-                    "rounded-full border px-2.5 py-1 text-xs " +
-                    (selected
-                      ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
-                      : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300")
-                  }
-                >
-                  {area}
-                </button>
-              );
-            })}
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <div className="flex flex-wrap gap-1.5">
+              {group.areas.map((area) => {
+                const selected = selectedAreas?.includes(area) ?? (!showOtherInput && value === area);
+                return (
+                  <button
+                    key={area}
+                    type="button"
+                  data-area-choice=""
+                    onClick={() => pickCanonical(area)}
+                    disabled={Boolean(selectedAreas && selected)}
+                    aria-pressed={selected}
+                    className={
+                      "rounded-full border px-2.5 py-1 text-xs " +
+                      (selected
+                        ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900"
+                        : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300")
+                    }
+                  >
+                    {area}
+                  </button>
+                );
+              })}
+            </div>
+            {renderAreaDetails && group.areas.map(renderAreaDetails)}
           </div>
         </div>
       ))}
@@ -162,6 +172,7 @@ export function AreaPicker({
             className="rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
           />
         ))}
+      {renderAreaDetails && selectedAreas?.filter((area) => !REGION_AREAS.has(area)).map(renderAreaDetails)}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
+import { useRegisterVisitSaver, useVisitSave, type SaveOutcome } from "@/components/charting-visit-save";
 import type { NextSessionNoteResult } from "./actions";
 import { useReportVisitDraft } from "@/components/charting-visit-draft";
 
@@ -10,7 +10,8 @@ type Status =
   | { kind: "dirty" }
   | { kind: "saving" }
   | { kind: "saved"; cleared: boolean }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string }
+  | { kind: "stale"; message: string; latest: string; loaded: boolean };
 
 export function NextVisitNoteForm({
   sessionId,
@@ -24,14 +25,17 @@ export function NextVisitNoteForm({
   action: (formData: FormData) => Promise<NextSessionNoteResult>;
 }) {
   const [note, setNote] = useState(initialNote);
+  const [savedBase, setBase] = useState(initialNote);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [pending, startTransition] = useTransition();
   const [edits, setEdits] = useState(0);
+  const revision = useRef(0);
+  const visit = useVisitSave();
   useReportVisitDraft("next-visit-note", {
     machine: null,
     draftAreas: [],
-    unsaved: status.kind === "dirty" || status.kind === "saving" || status.kind === "error",
-    attention: status.kind === "error",
+    unsaved: status.kind === "dirty" || status.kind === "saving" || status.kind === "error" || status.kind === "stale",
+    attention: status.kind === "error" || status.kind === "stale",
     activity: `${note.length}:${edits}`,
   });
 
@@ -41,10 +45,22 @@ export function NextVisitNoteForm({
     formData.set("session_id", sessionId);
     formData.set("client_id", clientId);
     formData.set("next_session_note", note);
+    formData.set("expected_next_session_note", savedBase);
+    const sent = note;
+    const sentRevision = revision.current;
     const result = await action(formData);
     if (result.ok) {
+      setBase(sent);
+      if (revision.current !== sentRevision) {
+        setStatus({ kind: "dirty" });
+        return { status: "held", message: "The next-visit note changed during saving. Save the newer text before finishing." };
+      }
       setStatus({ kind: "saved", cleared: result.cleared });
       return { status: "saved" };
+    }
+    if (result.code === "stale") {
+      setStatus({ kind: "stale", message: result.error, latest: result.latest, loaded: false });
+      return { status: "failed", message: result.error };
     }
     setStatus({ kind: "error", message: result.error });
     return { status: "failed", message: result.error };
@@ -72,7 +88,7 @@ export function NextVisitNoteForm({
   const rootRef = useRef<HTMLDivElement>(null);
   useRegisterVisitSaver("note", "Next-visit note", rootRef, () => {
     if (pending || status.kind === "saving") return Promise.resolve<SaveOutcome>({ status: "held", message: "A save is already in progress." });
-    if (status.kind !== "dirty" && status.kind !== "error") return Promise.resolve<SaveOutcome>({ status: "nothing" });
+    if (status.kind !== "dirty" && status.kind !== "error" && status.kind !== "stale") return Promise.resolve<SaveOutcome>({ status: "nothing" });
     return startSave();
   });
 
@@ -81,7 +97,9 @@ export function NextVisitNoteForm({
       <textarea
         rows={2}
         value={note}
+        readOnly={visit?.running}
         onChange={(e) => {
+          revision.current += 1;
           setNote(e.target.value);
           setEdits((n) => n + 1);
           if (status.kind !== "dirty") setStatus({ kind: "dirty" });
@@ -89,6 +107,12 @@ export function NextVisitNoteForm({
         placeholder="e.g. Upper lip: start lower and check sensitivity. Chin: continue same settings."
         className="rounded-md border border-neutral-300 bg-white px-3 py-3 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
       />
+      {status.kind === "stale" && status.loaded && (
+        <div className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm dark:border-neutral-800 dark:bg-neutral-900" role="status">
+          <p className="text-neutral-600 dark:text-neutral-400">Latest saved note. Saving now replaces it with your text above.</p>
+          <p className="mt-1 whitespace-pre-wrap text-neutral-900 dark:text-neutral-100">{status.latest || "(empty)"}</p>
+        </div>
+      )}
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -109,6 +133,23 @@ export function NextVisitNoteForm({
         {status.kind === "dirty" && (
           <span className="text-sm text-neutral-500" role="status">
             Unsaved changes
+          </span>
+        )}
+        {status.kind === "stale" && (
+          <span className="flex flex-wrap items-center gap-2 text-sm text-red-600 dark:text-red-400" role="alert">
+            {status.message}
+            {!status.loaded && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBase(status.latest);
+                  setStatus({ ...status, loaded: true });
+                }}
+                className="rounded-md border border-neutral-300 px-3 py-1 text-sm text-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-100 dark:hover:bg-neutral-900"
+              >
+                Load latest
+              </button>
+            )}
           </span>
         )}
         {status.kind === "error" && (

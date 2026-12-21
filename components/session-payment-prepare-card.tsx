@@ -50,8 +50,10 @@ import { ReceiptStatus } from "@/components/payment/receipt-status";
 import { TechnicalPaymentDetails } from "@/components/payment/technical-payment-details";
 import { AppointmentSettlementControls } from "@/components/appointment-settlement-controls";
 import { CheckoutTaxRows } from "@/components/checkout-tax-rows";
+import { savedCardLabel } from "@/lib/payment-methods/card-label";
 import { saleTaxBreakdown, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
+import { plainCardBlock } from "@/lib/billing/session-payment-blocked-copy";
 
 type PrepareResult =
   | { ok: true; attemptId: string }
@@ -126,6 +128,7 @@ const STATUS_LABEL: Record<string, string> = {
   failed: "Failed",
   cancelled: "Cancelled",
   blocked: "Blocked",
+  expired: "Expired",
 };
 
 const ACTIVE_STATUSES = new Set([
@@ -137,6 +140,7 @@ const TERMINAL_RETRY_STATUSES = new Set([
   "failed",
   "cancelled",
   "blocked",
+  "expired",
 ]);
 
 export function SessionPaymentPrepareCard({
@@ -170,7 +174,9 @@ export function SessionPaymentPrepareCard({
   sendReceiptAction,
   refundAction,
   cancelReadyAction,
+  receiptHrefFor,
 }: {
+  receiptHrefFor?: ReceiptHrefFor;
   sessionId: string;
   clientId: string;
   eligibility: SessionPaymentEligibility;
@@ -374,10 +380,11 @@ export function SessionPaymentPrepareCard({
   const stripeUnavailable = freeVisit || stripeForm
     ? undefined
     : needsSavedCard
-      ? "Stripe needs an authorized saved card."
-      : "Stripe is unavailable for this visit.";
+      ? "Card payment needs an authorized saved card."
+      : "Card payment is unavailable for this visit.";
 
   return (
+    <ReceiptHrefContext.Provider value={receiptHrefFor ?? null}>
     <VisitBilledContext.Provider value={visitBilled}>
     <section
       className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
@@ -442,6 +449,7 @@ export function SessionPaymentPrepareCard({
           currency={eligibility.jurisdiction?.currency ?? null}
           stripeForm={offerFinishWaiver ? undefined : stripeForm}
           stripeUnavailable={offerFinishWaiver ? undefined : stripeUnavailable}
+          savedCard={savedCardLabel(eligibility.card)}
           preparingCard={preparePending}
           appointmentId={appointmentId}
           isOwner={isOwner}
@@ -506,6 +514,7 @@ export function SessionPaymentPrepareCard({
 
     </section>
     </VisitBilledContext.Provider>
+    </ReceiptHrefContext.Provider>
   );
 }
 
@@ -525,6 +534,8 @@ function PreviousTerminalCallout({
       return <CancelledPanel attempt={attempt} />;
     case "blocked":
       return <BlockedAttemptPanel attempt={attempt} />;
+    case "expired":
+      return <ExpiredAttemptPanel attempt={attempt} />;
     default:
       return null;
   }
@@ -577,13 +588,11 @@ function NoCardOnFilePanel({
 
 function BlockedPanel({ reasons }: { reasons: string[] }) {
   return (
-    <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-      <p className="font-medium">
-        Session payment cannot be prepared right now.
-      </p>
+    <div data-testid="session-payment-blocked" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+      <p className="font-medium">Card payment is not available yet.</p>
       <ul className="mt-2 flex flex-col gap-1">
-        {reasons.map((r, idx) => (
-          <li key={idx}>{r}</li>
+        {plainCardBlock(reasons).map((line) => (
+          <li key={line}>{line}</li>
         ))}
       </ul>
     </div>
@@ -692,6 +701,7 @@ function ReadyPanel({
   reopenPending: boolean;
 }) {
   const visitBilled = useContext(VisitBilledContext);
+  const receiptHrefFor = useContext(ReceiptHrefContext);
   const [changePending, startChangeTransition] = useTransition();
   const [changeError, setChangeError] = useState<string | null>(null);
   const [confirmExecute, setConfirmExecute] = useState(false);
@@ -743,6 +753,7 @@ function ReadyPanel({
           currency: attempt.currency,
         }}
         subLine="Refresh to see the full receipt options."
+        receiptHref={receiptHrefFor?.({ kind: "card_charge", attemptId: attempt.id }) ?? null}
       >
         <TechnicalPaymentDetails
           isOwner={isOwner}
@@ -926,7 +937,7 @@ function ReadyPanel({
               >
                 {executePending
                   ? "Running charge..."
-                  : `Confirm Stripe charge · ${charging}`}
+                  : `Confirm card charge · ${charging}`}
               </button>
             </div>
           </div>
@@ -994,6 +1005,7 @@ function SucceededPanel({
 }) {
   const summary = derivePaymentSummary(attempt);
   const refunded = summary.kind === "refunded";
+  const receiptHrefFor = useContext(ReceiptHrefContext);
   return (
     <div
       className={
@@ -1006,6 +1018,7 @@ function SucceededPanel({
     >
       <PaymentSummaryCard
         summary={summary}
+        receiptHref={receiptHrefFor?.({ kind: "card_charge", attemptId: attempt.id }) ?? null}
         subLine={
           refunded ? (
             attempt.refundedAt ? (
@@ -1167,6 +1180,8 @@ function ReceiptSubPanel({
 }
 
 const VisitBilledContext = createContext(false);
+export type ReceiptHrefFor = (payment: { kind: "card_charge"; attemptId: string }) => string | null;
+const ReceiptHrefContext = createContext<ReceiptHrefFor | null>(null);
 
 function RefundSubPanelGate(props: RefundSubPanelProps) {
   const billed = useContext(VisitBilledContext);
@@ -1444,6 +1459,27 @@ function CancelledPanel({
   );
 }
 
+function ExpiredAttemptPanel({
+  attempt,
+}: {
+  attempt: SessionPaymentExistingAttemptSummary;
+}) {
+  return (
+    <div data-testid="session-payment-expired" className="rounded-md border border-neutral-300 bg-neutral-50 p-3 text-xs text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
+      <p className="font-medium">Expired</p>
+      <p className="mt-1">
+        Amount: {formatMoney(attempt.amountCents, attempt.currency)}
+        {" · "}
+        Prepared: <FormattedDateTime iso={attempt.createdAt} />
+      </p>
+      <p className="mt-1">This charge was never sent, so it expired after 24 hours. Nothing was taken.</p>
+      <a href="#session-payment-prepare" className="mt-2 inline-block font-medium underline underline-offset-2">
+        Prepare a new charge
+      </a>
+    </div>
+  );
+}
+
 function BlockedAttemptPanel({
   attempt,
 }: {
@@ -1539,6 +1575,7 @@ function PrepareForm({
 
   return (
     <form
+      id="session-payment-prepare"
       onSubmit={(e) => {
         e.preventDefault();
         const fd = new FormData(e.currentTarget);
@@ -1717,9 +1754,6 @@ function PrepareForm({
 
       {!confirmWaiver && <div className="flex flex-col gap-1 rounded-md border border-neutral-200 bg-neutral-50 p-2 text-[11px] text-neutral-600 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-400">
         <p>
-          Card on file: {eligibility.card.brand} ending in {eligibility.card.last4}.
-        </p>
-        <p>
           Card authorization v{eligibility.cardAuthorization.templateVersion}{" "}
           signed{" "}
           <FormattedDateTime iso={eligibility.cardAuthorization.signedAt} />.
@@ -1734,7 +1768,7 @@ function PrepareForm({
         disabled={pending}
         className="inline-flex min-h-[44px] items-center justify-center self-start rounded-md bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
       >
-        {pending ? (confirmWaiver ? "Recording..." : "Preparing...") : confirmWaiver ? "Record waiver" : "Checkout with Stripe"}
+        {pending ? (confirmWaiver ? "Recording..." : "Preparing...") : confirmWaiver ? "Record waiver" : "Review card charge"}
       </button>
     </form>
   );
