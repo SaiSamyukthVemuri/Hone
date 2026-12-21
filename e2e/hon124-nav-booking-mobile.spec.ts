@@ -12,7 +12,7 @@ test.use({
 });
 let seed: E2eSeed;
 test.beforeAll(async () => {
-  seed = await seedE2eStudio();
+  seed = await seedE2eStudio(undefined, "legacy");
 });
 const SHOTS = process.env.HON124_SHOTS_DIR;
 async function shot(page: Page, name: string) {

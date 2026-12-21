@@ -7,7 +7,7 @@ async function reachSlots(page: import("@playwright/test").Page, slug: string) {
   await expect(page.locator("select").first()).toBeVisible({ timeout: T });
 }
 test("a failed slot read shows a could-not-load state, never No availability", async ({ page }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, "legacy");
   const faultSlug = `e2e-slot-fault-${seed.runId}`;
   await sql(`update public.studios set slug = $1 where id = $2`, [faultSlug, seed.studioId]);
   await reachSlots(page, faultSlug);
@@ -21,7 +21,7 @@ test("a failed slot read shows a could-not-load state, never No availability", a
   await expect(page.getByText(/No availability on/i)).toHaveCount(0);
 });
 test("control: an unmarked studio on the same server loads times", async ({ page }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, "legacy");
   await reachSlots(page, seed.slug);
   await expect(page.getByTestId("slots-load-failed")).toHaveCount(0);
   await expect(page.getByText(/Available times for/i)).toBeVisible({ timeout: T });

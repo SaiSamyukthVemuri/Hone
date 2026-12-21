@@ -16,7 +16,7 @@ async function openBookingForm(page: Page, slug: string) {
 test.describe("the public booking page after a staff change", () => {
   test.setTimeout(T * 3);
   test("an owner moving a consultation to the top also moves it in the new-client picker", async ({ page }) => {
-    const studio = await seedE2eStudio();
+    const studio = await seedE2eStudio(undefined, "legacy");
     const services = await seedE2eTiedServices(studio.studioId, ["Alpha consultation", "Zulu consultation"]);
     const first = services["Alpha consultation"];
     const last = services["Zulu consultation"];
@@ -39,7 +39,7 @@ test.describe("the public booking page after a staff change", () => {
     expect(await orderInPicker()).toEqual([last, first]);
   });
   test("the opening one buffer after an existing visit is listed, and the gap is not", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, "legacy");
     const tz = (await sql<{ timezone: string }>(`select timezone from public.studios where id = $1`, [seed.studioId]))[0]!.timezone;
     const today = (await sql<{ d: string }>(`select to_char((now() at time zone $1)::date, 'YYYY-MM-DD') as d`, [tz]))[0]!.d;
     const day = addDays(today, 2);

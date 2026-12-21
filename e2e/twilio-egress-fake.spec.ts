@@ -26,7 +26,7 @@ async function bookWithSmsConsent(page: Page, s: E2eSeed, phone: string): Promis
   });
 }
 async function seedSmsStudio(): Promise<E2eSeed> {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, "legacy");
   await sql(`update public.studios set send_confirmation_sms = true where id = $1`, [seed.studioId]);
   return seed;
 }
