@@ -40,7 +40,7 @@ async function noOverflow(page: Page) {
 test("ONE tap goes from repeat-client chart to typing today's facts; setup copies, outcomes do not @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId, previousSessionId } =
     await seedE2eRepeatClientTwoAreas(seed);
   await loginAsOwner(page, seed);

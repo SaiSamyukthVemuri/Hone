@@ -65,6 +65,10 @@ export async function sql<T = Record<string, unknown>>(
 
 // Only fixtures exercising the saved Classic layout opt in. New practitioners
 // otherwise have no preference and must receive the application default.
+export function syntheticClassicView() {
+  return { user_metadata: { charting_view: "current" } };
+}
+
 export async function seedE2eStudio(
   studioId: string = randomUUID(),
   options: { chartingView?: "current" } = {},
@@ -128,7 +132,7 @@ export async function seedE2eStudio(
     },
     body: JSON.stringify({
       email: ownerEmail, email_confirm: true,
-      ...(options.chartingView ? { user_metadata: { charting_view: "current" } } : {}),
+      ...(options.chartingView ? syntheticClassicView() : {}),
     }),
   });
   if (!response.ok) {
@@ -198,7 +202,7 @@ export async function seedE2eMember(
     },
     body: JSON.stringify({
       email, email_confirm: true,
-      ...(options.chartingView ? { user_metadata: { charting_view: "current" } } : {}),
+      ...(options.chartingView ? syntheticClassicView() : {}),
     }),
   });
   if (!response.ok) {

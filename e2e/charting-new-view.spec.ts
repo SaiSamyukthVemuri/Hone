@@ -207,6 +207,8 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
     await page.getByTestId("focus-action-row").getByRole("button", { name: /New settings block/ }).click();
     await saveBlock(page, "Upper lip", "lip note B");
     await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(2);
+    // The block count is persisted before the pending edit form unmounts.
+    await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, { timeout: T });
     await expectTouchFloorAndNoOverflow(page, "new, two blocks saved");
   });
   await test.step("Current shows both, with the same areas and notes", async () => {

@@ -50,9 +50,10 @@ describe("the charting view preference is display only", () => {
     const writes = source.split("\n").filter((line) =>
       /charting_view|CHARTING_VIEW_KEY|HONE_CHARTING_NEW_VIEW/.test(line),
     );
-    expect(writes.map((line) => line.trim())).toEqual(
-      Array(2).fill('...(options.chartingView ? { user_metadata: { charting_view: "current" } } : {}),'),
-    );
+    expect(writes.map((line) => line.trim())).toEqual([
+      'return { user_metadata: { charting_view: "current" } };',
+    ]);
+    expect(source.match(/options\.chartingView \? syntheticClassicView\(\) : \{\}/g)).toHaveLength(2);
   });
   it("is named in no other source file", () => {
     const out = execFileSync("git", ["grep", "-l", "-E", "charting_view|CHARTING_VIEW_KEY|HONE_CHARTING_NEW_VIEW", "--", "app", "lib", "components", "tests", "middleware.ts", "e2e", "e2e-payment", "playwright.charting.config.ts", "playwright.charting-payment.config.ts"], {

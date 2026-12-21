@@ -4,7 +4,7 @@ import { markResendLedger, readResendLedger } from "../e2e/helpers/resend-ledger
 import { captureActionPosts, replayAction } from "./helpers/action-replay";
 import { seedE2eMember } from "../e2e/helpers/seed";
 import {
-  seedEligiblePaymentWithLogin,
+  seedClassicPaymentWithLogin,
   getSessionPaymentAttemptRows,
   idempotencySelectorForAttempt,
   cleanupPaymentScenario,
@@ -151,10 +151,10 @@ test.beforeAll(async () => {
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
   const bookedService = { name: "Receipt Journey", priceCents: 22500 };
-  success = await seedEligiblePaymentWithLogin({ label: "receipt-ok", bookedService });
-  failed = await seedEligiblePaymentWithLogin({ label: "receipt-fail", bookedService });
-  ambiguous = await seedEligiblePaymentWithLogin({ label: "receipt-amb", bookedService });
-  nonOwner = await seedEligiblePaymentWithLogin({ label: "receipt-member", bookedService });
+  success = await seedClassicPaymentWithLogin({ label: "receipt-ok", bookedService });
+  failed = await seedClassicPaymentWithLogin({ label: "receipt-fail", bookedService });
+  ambiguous = await seedClassicPaymentWithLogin({ label: "receipt-amb", bookedService });
+  nonOwner = await seedClassicPaymentWithLogin({ label: "receipt-member", bookedService });
 });
 
 test.afterAll(async () => {
