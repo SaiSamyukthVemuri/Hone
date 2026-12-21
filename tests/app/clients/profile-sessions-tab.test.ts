@@ -5,7 +5,6 @@ import { buildLastSessionSummary } from "@/lib/sessions/clinical-summary";
 import type { ClientAppointmentTimelineRow, SessionWithEntries } from "@/lib/supabase/queries";
 
 vi.mock("server-only", () => ({}));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {}, push: () => {} }) }));
 vi.mock("@/components/pending-link", () => ({
   PendingLink: ({ children, ...rest }: Record<string, unknown> & { children: unknown }) =>
     createElement("a", { href: rest.href, className: rest.className }, children as never),
@@ -67,8 +66,8 @@ const base: Props = {
     { id: "recorder", display_name: "Synthetic Recorder", email: "recorder@example.test" },
   ] as never,
   attachments: { photos: new Map([[chartId, 2]]), payments: {
-    cards: new Map([[chartId, [{ id: paymentId, receipt: { source: "charge_attempt" as const, id: paymentId }, label: "Original card payment", amount: { cents: 10000, currency: "usd" } }]]]),
-    visits: new Map([["a-charted", [{ id: "cash", receipt: null, label: "Studio-recorded cash", amount: { cents: 2500, currency: "usd" } }]]]),
+    cards: new Map([[chartId, [{ id: paymentId, receiptId: paymentId, label: "Original card payment", amount: { cents: 10000, currency: "usd" } }]]]),
+    visits: new Map([["a-charted", [{ id: "cash", receiptId: null, label: "Studio-recorded cash", amount: { cents: 2500, currency: "usd" } }]]]),
   } },
 };
 const html = (over: Partial<Props> = {}) => renderToStaticMarkup(createElement(SessionsTab, { ...base, ...over }));

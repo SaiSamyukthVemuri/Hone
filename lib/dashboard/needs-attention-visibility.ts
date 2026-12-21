@@ -108,13 +108,13 @@ export function headingCount(needs: NeedsAttention): { clients: number; items: n
   return { clients: needs.clients.length, items: needs.itemCount };
 }
 
-const STUDIO_REMINDER_KEY = /^(?:[a-z]+_setup:studio|no_services:studio|supply_expiry:[A-Za-z0-9_.-]+|disinfectant_due:[A-Za-z0-9_.-]+)$/;
+const STUDIO_REMINDER_KEY = /^(?:[a-z]+_setup:studio|no_services:studio|supply_expiry:[A-Za-z0-9_.-]+)$/;
 export const RESOLVED_CLEAR_CAP = 25;
 
 export function resolvedStudioDismissalKeys(
   needs: NeedsAttention,
   dismissals: ReadonlyArray<StoredDismissal>,
-  options: { suppliesMayBeCapped?: boolean; disinfectantsMayBeCapped?: boolean } = {},
+  options: { suppliesMayBeCapped?: boolean } = {},
 ): string[] {
   if (needs.unavailableChecks.length > 0 || needs.notReturnedCount > 0) return [];
   const live = new Set(needs.studioItems.map((i) => i.id));
@@ -122,7 +122,6 @@ export function resolvedStudioDismissalKeys(
   for (const d of dismissals) {
     if (!STUDIO_REMINDER_KEY.test(d.itemKey) || live.has(d.itemKey)) continue;
     if (options.suppliesMayBeCapped && d.itemKey.startsWith("supply_expiry:")) continue;
-    if (options.disinfectantsMayBeCapped && d.itemKey.startsWith("disinfectant_due:")) continue;
     keys.add(d.itemKey);
   }
   return [...keys].sort().slice(0, RESOLVED_CLEAR_CAP);

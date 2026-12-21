@@ -31,17 +31,6 @@ export async function shouldShowReviewLink(studioId: string, client?: Db): Promi
     .is("practitioner_id", null);
   if (none.error || (none.count ?? 0) > 0) return true;
 
-  const inactiveIds = practitioners.filter((p) => !p.active).map((p) => p.id);
-  if (inactiveIds.length > 0) {
-    const left = await supabase
-      .from("appointments")
-      .select("id", { count: "exact", head: true })
-      .eq("studio_id", studioId)
-      .eq("status", "confirmed")
-      .in("practitioner_id", inactiveIds);
-    if (left.error || (left.count ?? 0) > 0) return true;
-  }
-
   const ids = new Set<string>();
   let cursor: string | null = null;
   for (let page = 0; ; page++) {

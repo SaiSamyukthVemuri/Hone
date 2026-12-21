@@ -1,8 +1,4 @@
-import type { Metadata } from "next";
-import { getCurrentPortalSessionState } from "@/lib/portal/session";
-import { PortalLoginForm } from "@/app/portal/login/LoginForm";
-import { notFound, redirect } from "next/navigation";
-import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
+import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { clientSelfServicePolicyFromStudio, studioManagesAppointments, clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
@@ -12,7 +8,6 @@ import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { PublicBookForm } from "./PublicBookForm";
-import { SignedInChoice } from "./SignedInChoice";
 import {
   getNewClientAdmissionMode,
   publicNewClientSurface,
@@ -24,19 +19,6 @@ import {
   UNAVAILABLE_PUBLIC_BOOKING_MESSAGE,
 } from "@/lib/booking/readiness";
 import { dbErrorCode } from "@/lib/logging/error-class";
-import { loadFirstVisitCardConfig } from "@/lib/booking/first-visit-card";
-import { loadFirstVisitSetup } from "@/lib/booking/first-visit-setup";
-import { AWAITING_REVIEW_ROBOTS, bookingPageAwaitingReview } from "@/lib/booking/page-review";
-
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}): Promise<Metadata> {
-  const { slug } = await params;
-  return (await bookingPageAwaitingReview(slug)) ? { robots: AWAITING_REVIEW_ROBOTS } : {};
-}
-
 
 export default async function PublicBookingPage({
   params,
@@ -82,7 +64,6 @@ export default async function PublicBookingPage({
   ).length;
 
   const publicAdmission = await getNewClientAdmissionMode(studio);
-  const smsStudioName = await resolveStudioSmsName(admin, studio);
 
   const bookable = isPubliclyBookable({
     activeServicesCount: services.length,
@@ -95,26 +76,6 @@ export default async function PublicBookingPage({
     structurallyBookable: bookable,
   });
   const showAdmissionAwareForm = surface !== "setup_notice";
-
-  const portalEnabled = clientSelfServicePolicyFromStudio(studio).portal;
-  const canSignIn = bookable && portalEnabled && !studioManagesAppointments(studio);
-  if (canSignIn) {
-    const access = await getCurrentPortalSessionState({ recordVisit: false });
-    if (access.kind === "active" && access.session.studioId === studio.id) {
-      if (studio.booking_steps_v6_enabled !== true) redirect(`/portal?studio=${encodeURIComponent(studio.slug)}&view=booking`);
-      return <SignedInChoice slug={studio.slug} studioName={studio.name} />;
-    }
-  }
-
-  const firstVisitSetup = studio.booking_steps_v6_enabled === true ? await loadFirstVisitSetup(studio.id) : null;
-  if (studio.booking_steps_v6_enabled === true && !firstVisitSetup) throw new Error("first_visit_setup_read_failed");
-
-  if (firstVisitSetup?.cardAuthorization && firstVisitSetup.cardPolicy !== "disabled") {
-    const card = await loadFirstVisitCardConfig(studio.id);
-    if (card.kind === "ready" && card.policy === firstVisitSetup.cardPolicy) {
-      firstVisitSetup.cardConnection = { stripeAccountId: card.stripeAccountId, publishableKey: card.publishableKey };
-    }
-  }
 
   const today = todayInTz(studio.timezone);
   const horizon = horizonRangeInStudioTz(
@@ -131,12 +92,12 @@ export default async function PublicBookingPage({
       }}
       className="min-h-screen font-[var(--font-inter)]"
     >
-      <section className="px-4 py-9 md:px-12 md:py-14 lg:px-16">
-        <div className="mx-auto max-w-[860px] flex flex-col gap-10">
+      <section className="px-6 py-20 md:px-12 lg:px-16">
+        <div className="mx-auto max-w-[760px] flex flex-col gap-10">
           <div>
             <EyebrowCaption>Book an appointment</EyebrowCaption>
             <h1
-              className="font-[var(--font-fraunces)] mt-4 text-[40px] font-bold leading-[0.95] md:text-[56px]"
+              className="font-[var(--font-fraunces)] mt-8 text-[44px] font-bold leading-[0.95] md:text-[64px]"
               style={{ letterSpacing: "-0.03em" }}
             >
               {studio.name}
@@ -159,14 +120,9 @@ export default async function PublicBookingPage({
             <PublicBookForm
               slug={studio.slug}
               studioName={studio.name}
-              smsStudioName={smsStudioName}
               structurallyBookable={bookable}
               newClientAdmission={admissionMode}
-              clientPortalEnabled={portalEnabled}
-              returningLogin={canSignIn ? <PortalLoginForm studioSlug={studio.slug} /> : null}
-              timeZone={studio.timezone}
-              stepsFirst={studio.booking_steps_v6_enabled === true}
-              firstVisitSetup={firstVisitSetup}
+              clientPortalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
               studioAddress={studio.address ?? null}
               services={services}
               defaultDate={today}

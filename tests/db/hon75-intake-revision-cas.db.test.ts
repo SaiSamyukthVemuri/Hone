@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, adminTx, closePool, retireOpenIntakes, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, adminTx, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 afterAll(async () => {
   await closePool();
 });
@@ -16,7 +16,6 @@ const rowOf = async (id: string) =>
   (await adminQuery(`select to_jsonb(f) - 'updated_at' as r from public.client_intake_forms f where id = $1`, [id])).rows[0].r as Record<string, unknown>;
 const seed = async (studio: SeededStudio, state: "in_progress" | "submitted" | "reviewed") => {
   const id = randomUUID();
-  if (state === "in_progress") await retireOpenIntakes(studio.studioId, studio.clientId);
   if (state === "in_progress") await adminQuery(`insert into public.client_intake_forms (id, studio_id, client_id, status, responses) values ($1, $2, $3, 'in_progress', '{"q":"draft"}'::jsonb)`, [id, studio.studioId, studio.clientId]);
   else if (state === "submitted") await adminQuery(`insert into public.client_intake_forms (id, studio_id, client_id, status, responses, submitted_at) values ($1, $2, $3, 'submitted', '{"q":"orig"}'::jsonb, now())`, [id, studio.studioId, studio.clientId]);
   else await adminQuery(`insert into public.client_intake_forms (id, studio_id, client_id, status, responses, submitted_at, reviewed_at, reviewed_by) values ($1, $2, $3, 'reviewed', '{"q":"orig"}'::jsonb, now(), now(), $4)`, [id, studio.studioId, studio.clientId, studio.practitionerId]);

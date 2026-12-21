@@ -5,17 +5,15 @@ import {
   type ReceiptDetailRow,
   type ReceiptDocument,
 } from "@/lib/billing/receipt-document";
-import { withReceiptNumber } from "@/lib/billing/receipt-number";
-import { receiptTaxLineRows } from "@/lib/billing/receipt-tax-rows";
 import { SETTLEMENT_ACTION_LABEL } from "@/lib/billing/settlement-types";
+import { displayTaxLabel } from "@/lib/billing/tax/tax-label";
 
 export type RecordedPaymentSource = "settlement" | "visit_external_payment";
 export type RecordedPaymentReference = { source: RecordedPaymentSource; id: string };
-export type RecordedReceiptMethod = ExternallyCollectedMethod | "waived";
 
 export type RecordedPaymentSummary = RecordedPaymentReference & {
   appointmentId: string;
-  method: RecordedReceiptMethod;
+  method: ExternallyCollectedMethod;
   amountCents: number;
   currency: "cad" | "usd";
   recordedAt: string;
@@ -31,7 +29,6 @@ export type RecordedPaymentTax = {
 };
 
 export type RecordedPaymentDetails = RecordedPaymentSummary & {
-  serviceName?: string | null;
   tax: RecordedPaymentTax | null;
   visitBill: { id: string; totalCents: number } | null;
   refunds: ReadonlyArray<{
@@ -55,51 +52,7 @@ export type RecordedPaymentIdentity = {
 export function buildRecordedPaymentReceiptDocument(
   payment: RecordedPaymentDetails,
   identity: RecordedPaymentIdentity,
-  receiptNumber: string,
 ): ReceiptDocument {
-  const document = payment.method === "waived" ? waiverDocument(payment, identity) : paymentDocument(payment, identity);
-  return withReceiptNumber(document, receiptNumber, payment.serviceName);
-}
-
-// Constraint: a waiver is not a sale, so it totals $0.00 and carries no tax.
-function waiverDocument(payment: RecordedPaymentDetails, identity: RecordedPaymentIdentity): ReceiptDocument {
-  const studio = identity.studioName.trim() || "Your studio";
-  const client = identity.clientName.trim() || "there";
-  const documentClient = identity.documentClientName?.replace(/\s+/g, " ").trim();
-  const contactEmail = identity.studioContactEmail?.trim();
-  const money = (cents: number) => formatReceiptAmount(cents, payment.currency);
-  const date = new Date(payment.recordedAt);
-  const row = (label: string, value: string): ReceiptDetailRow => ({ label, value, monospace: false });
-  const detailRows = [row("Studio", studio)];
-  if (documentClient) detailRows.push(row("Client", documentClient));
-  detailRows.push(
-    row("Fee", money(payment.amountCents)),
-    row("Waived", money(payment.amountCents)),
-    row("Total paid", money(0)),
-    row("Payment method", "Waived, no payment taken"),
-    row("Date", formatReceiptTimestamp(date)),
-  );
-  return {
-    subject: `Fee waiver receipt from ${studio}`,
-    headline: "Fee waiver receipt",
-    greeting: `Hi ${client},`,
-    lead: `${studio} waived ${money(payment.amountCents)}. Nothing was charged.`,
-    detailRows,
-    contact: contactEmail ? { studioName: studio, email: contactEmail, line: `Questions? Contact ${studio} at ${contactEmail}.` } : null,
-    taxDisclaimer: "No tax applies to a waived fee.",
-    supportLine: contactEmail ? "" : `Contact ${studio} with questions about this waiver.`,
-    platformNote: null,
-    footer: `${studio} via Hone`,
-    studioDisplayName: studio,
-    pdfHeading: "Fee waiver receipt",
-    pdfFooter: "Powered by Hone",
-    issuedAt: date,
-    pdfTitle: "Fee waiver receipt",
-    pdfFileName: `fee-waiver-receipt-${date.toISOString().slice(0, 10)}.pdf`,
-  };
-}
-
-function paymentDocument(payment: RecordedPaymentDetails, identity: RecordedPaymentIdentity): ReceiptDocument {
   const studio = identity.studioName.trim() || "Your studio";
   const client = identity.clientName.trim() || "there";
   const documentClient = identity.documentClientName?.replace(/\s+/g, " ").trim();
@@ -137,7 +90,9 @@ function paymentDocument(payment: RecordedPaymentDetails, identity: RecordedPaym
       row(payment.visitBill ? "Visit tax" : "Tax", money(taxCents)),
     );
     if (payment.tax.registration && taxCents > 0) detailRows.push(row("Tax registration", payment.tax.registration));
-    detailRows.push(...receiptTaxLineRows(lines, money));
+    for (const line of lines) {
+      detailRows.push(row("Tax detail", `${displayTaxLabel(line.label)}, ${line.rateMilliPct / 1000}% · ${money(line.taxCents)}`));
+    }
   }
 
   const refundStatus = payment.netCents === 0 ? "full" : "partial";

@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { bookAppointment, loginAsOwner } from "./helpers/flows";
 import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
 import {
-  getAppointmentsForClient, getClientIdByEmail, seedE2eActiveCardOnFile, seedE2eCardOnFileCapability,
+  getAppointmentsForClient, getClientIdByEmail, seedE2eActiveCardOnFile,
   seedE2eDashboardClient, seedE2eStudio, sql,
   type E2eSeed,
 } from "./helpers/seed";
@@ -119,19 +119,6 @@ test("original link shows the rescheduled visit once across the default portal, 
        from public.practitioners where studio_id = $1 and role = 'owner'`,
     [studio.studioId, clientId, message],
   );
-  // The studio takes cards online and the client signed its card authorization, so the saved card can be replaced.
-  await seedE2eCardOnFileCapability(studio);
-  await sql(
-    `insert into public.client_consent_signatures
-       (id, studio_id, client_id, template_id, template_title_snapshot, template_body_snapshot,
-        template_version, template_hash, signature_name, response)
-     select gen_random_uuid(), $1, $2, t.id, t.title, t.body, t.version,
-            encode(digest(t.title || E'\\n---\\n' || t.body || E'\\n---\\n' || t.version::text, 'sha256'), 'hex'),
-            'E2E Client', 'accepted'
-       from public.consent_form_templates t
-      where t.studio_id = $1 and t.form_type = 'card_authorization'`,
-    [studio.studioId, clientId],
-  );
   await seedE2eActiveCardOnFile(studio, clientId);
   const originalLink = await portalLink(studio, clientId);
   await enterPortal(page, originalLink);
@@ -146,8 +133,8 @@ test("original link shows the rescheduled visit once across the default portal, 
   await page.getByRole("checkbox", { name: "I have read and agree to this form." }).check();
   await page.getByRole("button", { name: "Sign form" }).click();
   const signature = () => sql<{ id: string; template_version: number }>(
-    "select id, template_version from public.client_consent_signatures where studio_id = $1 and client_id = $2 and template_title_snapshot = $3",
-    [studio.studioId, clientId, title],
+    "select id, template_version from public.client_consent_signatures where studio_id = $1 and client_id = $2",
+    [studio.studioId, clientId],
   );
   await expect.poll(async () => (await signature()).length).toBe(1);
   const [signed] = await signature();
@@ -196,9 +183,7 @@ test("original link shows the rescheduled visit once across the default portal, 
     await expect(page.locator(`[data-portal-appointment-id="${appointmentId}"]`)).toHaveCount(0);
     await page.goto("/portal?view=records");
     await expect(page.getByText(message, { exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: new RegExp("Download " + title + " · v1") })).toBeVisible();
-    await page.getByRole("navigation", { name: "Client portal" }).getByRole("link", { name: "Payments" }).click();
-    await expectPortalPath(page, "/portal?view=payments");
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
     await expect(page.getByText(/visa ending in 4242/i)).toBeVisible();
     await expect(page.getByRole("button", { name: "Replace card" })).toBeVisible();
 
@@ -208,7 +193,7 @@ test("original link shows the rescheduled visit once across the default portal, 
     await expect(firstPage.getByTestId("studio-portal")).toBeVisible();
     await firstPage.getByRole("link", { name: "Review forms" }).click();
     await expectPortalPath(firstPage, "/portal?view=records#portal-tasks");
-    await expect(firstPage.locator("li").filter({ hasText: title }).getByRole("button", { name: "Review and sign" })).toBeVisible();
+    await expect(firstPage.getByRole("button", { name: "Review and sign" })).toBeVisible();
     await expect(firstPage.getByText(message, { exact: true })).toHaveCount(0);
     await expect(firstPage.getByText(/visa ending in 4242/i)).toHaveCount(0);
 
@@ -244,7 +229,7 @@ test("original link shows the rescheduled visit once across the default portal, 
     await checkActiveSession(page, originalSession);
     await assertAppointment(page, confirmed[0]);
     await expect(page.getByText(message, { exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: new RegExp("Download " + title + " · v1") })).toBeVisible();
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
     await expect(page.getByText(/visa ending in 4242/i)).toBeVisible();
     expect(await signature()).toEqual([signed]);
     const [unread] = await sql<{ client_reviewed_at: Date | null }>(

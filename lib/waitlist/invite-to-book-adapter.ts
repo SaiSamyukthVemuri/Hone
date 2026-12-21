@@ -9,7 +9,6 @@ import {
   type DeliveryStudio,
 } from "@/lib/waitlist/delivery/send";
 import { sendWaitlistInvitationSms } from "@/lib/waitlist/delivery/sms";
-import { offerWaitlistReconsentLink } from "@/lib/waitlist/sms-reconsent";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { WAIT_INVITATION_TTL_HOURS } from "@/lib/waitlist/invitation-window";
 import { computeConsultationFit } from "@/lib/waitlist/send-time-fit";
@@ -30,8 +29,6 @@ import {
   INDETERMINATE_ADMISSION,
   INVITE_TO_BOOK_FAILURES,
 } from "@/lib/waitlist/invite-to-book-contract";
-import { deliveryStudio } from "@/lib/waitlist/delivery/studio";
-
 
 const FAILURE_SET = new Set<string>(INVITE_TO_BOOK_FAILURES);
 
@@ -62,7 +59,14 @@ async function resolveSession(): Promise<
         studioId: studio.id,
         actorUserId,
         timezone: studio.timezone ?? "UTC",
-        studio: deliveryStudio(studio.id, studio as unknown as Record<string, unknown>),
+        studio: {
+          id: studio.id,
+          name: studio.name ?? null,
+          timezone: studio.timezone ?? null,
+          postcare_contact_email:
+            (studio as { postcare_contact_email?: string | null }).postcare_contact_email ?? null,
+          owner_email: (studio as { owner_email?: string | null }).owner_email ?? null,
+        },
       },
     };
   } catch {
@@ -160,21 +164,10 @@ export async function deliverInvitation(args: {
   expiresAt: Date;
 }): Promise<DeliveryAttempt> {
   try {
-    let textsReconsentUrl: string | null = null;
-    try {
-      textsReconsentUrl = await offerWaitlistReconsentLink(
-        createAdminClient(),
-        { studioId: args.studio.id, invitationId: args.invitationId },
-        new Date(),
-      );
-    } catch {
-      textsReconsentUrl = null;
-    }
     const result = await sendWaitlistInvitationEmail({
       studio: args.studio,
       invitationId: args.invitationId,
       recipientEmail: args.recipientEmail,
-      textsReconsentUrl,
       invitationUrl: invitationUrlFor(args.rawToken),
       issuedAt: args.issuedAt,
       expiresAt: args.expiresAt,
@@ -365,7 +358,6 @@ class AdmissionCommandAdapter implements WaitlistInvitationAdapter {
     const result = (row as { result?: unknown } | null)?.result ?? data;
     return result === "released" ? { ok: true } : { ok: false, code: asFailure(result) };
   }
-
 
   async resendInvitation(_input: ResendInvitationInput): Promise<InvitationOutcome> {
     void _input;

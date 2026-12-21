@@ -6,14 +6,11 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { parseRatePercent } from "@/lib/billing/tax/engine";
 import { isCalendarDate, studioYesterday } from "@/lib/billing/tax/settings-card";
 import { studioTaxesEnabled } from "@/lib/billing/tax/settings-card-server";
-import { EXEMPT, parseDraft, RATES_CONFIRM_ERROR, rateErrors, rateRef, type TaxSetupDraft } from "@/lib/billing/tax/setup-draft";
 
-export type TaxActionResult = { ok: true } | { ok: false; error: string; fix?: "country" };
+export type TaxActionResult = { ok: true } | { ok: false; error: string };
 
 const TRY_AGAIN = "We couldn't save the tax. Please try again.";
-const SETTINGS_CHANGED = "Tax settings have changed. Refresh and review them before continuing.";
 const CONFIRM_RATE = "Confirm that the rate is correct before saving.";
-const COUNTRY_FIRST = "Set your studio's country and currency before you turn on tax collection.";
 
 async function ownerStudio(): Promise<{ id: string; timezone: string } | { error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
@@ -32,71 +29,6 @@ function firstRow(data: unknown): Record<string, unknown> | null {
   return row && typeof row === "object" ? (row as Record<string, unknown>) : null;
 }
 
-type Supabase = Awaited<ReturnType<typeof createClient>>;
-
-async function createTax(studioId: string, input: { label: string; rateMilliPct: number; effectiveFrom: string }, client?: Supabase): Promise<{ id: string } | { error: string }> {
-  try {
-    const supabase = client ?? (await createClient());
-    const { data, error } = await supabase.rpc("create_studio_tax", {
-      p_studio_id: studioId,
-      p_label: input.label,
-      p_rate_milli_pct: input.rateMilliPct,
-      p_effective_from: input.effectiveFrom,
-      p_rate_confirmed: true,
-    });
-    const row = firstRow(data);
-    if (!error && row?.result === "not_confirmed") return { error: CONFIRM_RATE };
-    if (error || row?.result !== "created" || typeof row.studio_tax_id !== "string") return { error: TRY_AGAIN };
-    return { id: row.studio_tax_id };
-  } catch {
-    return { error: TRY_AGAIN };
-  }
-}
-
-async function setServiceChoice(studioId: string, serviceId: string, taxId: string | null, client?: Supabase): Promise<string | null> {
-  try {
-    const supabase = client ?? (await createClient());
-    const { data, error } = await supabase.rpc("set_studio_tax_service_choice", {
-      p_studio_id: studioId,
-      p_service_id: serviceId,
-      p_choice: taxId ? "named_tax" : "exempt",
-      p_studio_tax_id: taxId,
-      p_pricing_mode: taxId ? "exclusive" : null,
-    });
-    const result = error ? null : firstRow(data)?.result;
-    if (result === "tax_ended") return "That tax has ended. Choose another.";
-    return result === "saved" ? null : TRY_AGAIN;
-  } catch {
-    return TRY_AGAIN;
-  }
-}
-
-type Refusal = { error: string; fix?: "country" };
-
-type SetupChoice = { service_id: string; choice: "exempt" | "named_tax"; studio_tax_id: string | null };
-
-async function confirmTaxSetup(studioId: string, version: number, registration: string, choices: SetupChoice[], client: Supabase): Promise<Refusal | null> {
-  try {
-    const { data, error } = await client.rpc("confirm_studio_tax_setup", {
-      p_studio_id: studioId, p_expected_version: version, p_choices: choices,
-      p_registration_number: registration || null, p_accept_responsibility: true,
-    });
-    const result = firstRow(data)?.result;
-    if (error) return { error: TRY_AGAIN };
-    if (result === "stale") return { error: SETTINGS_CHANGED };
-    if (result === "tax_ended") return { error: "That tax has ended. Choose another." };
-    if (result === "not_found") return { error: SETTINGS_CHANGED };
-    if (result === "invalid_input") return { error: "Check the registration number or leave it blank." };
-    if (result === "services_undecided") return { error: "Choose a rate or Exempt for every active service." };
-    if (result === "no_taxed_service") return { error: "Assign a current or scheduled tax to an active service." };
-    if (result === "jurisdiction_missing") return { error: COUNTRY_FIRST, fix: "country" };
-    if (result !== "on") return { error: "Collection could not be enabled. Review the studio’s payment and tax settings." };
-    return null;
-  } catch {
-    return { error: "Refresh to check the current collection status before trying again." };
-  }
-}
-
 export async function createStudioTaxAction(formData: FormData): Promise<TaxActionResult> {
   const studio = await ownerStudio();
   if ("error" in studio) return { ok: false, error: studio.error };
@@ -109,8 +41,21 @@ export async function createStudioTaxAction(formData: FormData): Promise<TaxActi
   if (!isCalendarDate(effectiveFrom)) return { ok: false, error: "Enter the date the tax starts." };
   if (formData.get("rate_confirmed") !== "on") return { ok: false, error: CONFIRM_RATE };
 
-  const created = await createTax(studio.id, { label, rateMilliPct: rate.value, effectiveFrom });
-  if ("error" in created) return { ok: false, error: created.error };
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("create_studio_tax", {
+      p_studio_id: studio.id,
+      p_label: label,
+      p_rate_milli_pct: rate.value,
+      p_effective_from: effectiveFrom,
+      p_rate_confirmed: true,
+    });
+    const result = firstRow(data)?.result;
+    if (!error && result === "not_confirmed") return { ok: false, error: CONFIRM_RATE };
+    if (error || result !== "created") return { ok: false, error: TRY_AGAIN };
+  } catch {
+    return { ok: false, error: TRY_AGAIN };
+  }
   revalidatePath("/settings/payments/taxes");
   return { ok: true };
 }
@@ -189,8 +134,49 @@ export async function setServiceTaxAction(formData: FormData): Promise<TaxAction
   if (!picked) return { ok: false, error: TRY_AGAIN };
   const taxId = picked === "exempt" ? null : picked;
 
-  const refused = await setServiceChoice(studio.id, serviceId, taxId);
-  if (refused) return { ok: false, error: refused };
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("set_studio_tax_service_choice", {
+      p_studio_id: studio.id,
+      p_service_id: serviceId,
+      p_choice: taxId ? "named_tax" : "exempt",
+      p_studio_tax_id: taxId,
+      p_pricing_mode: taxId ? "exclusive" : null,
+    });
+    const result = error ? null : firstRow(data)?.result;
+    if (result === "tax_ended") return { ok: false, error: "That tax has ended. Choose another." };
+    if (result !== "saved") return { ok: false, error: TRY_AGAIN };
+  } catch {
+    return { ok: false, error: TRY_AGAIN };
+  }
+  revalidatePath("/settings/payments/taxes");
+  return { ok: true };
+}
+
+export async function confirmTaxCollectionAction(formData: FormData): Promise<TaxActionResult> {
+  const studio = await ownerStudio();
+  if ("error" in studio) return { ok: false, error: studio.error };
+  if (formData.get("responsibility") !== "on") return { ok: false, error: "Confirm your tax responsibilities to continue." };
+  const expected = text(formData, "version");
+  if (!/^(0|[1-9][0-9]{0,8})$/.test(expected)) return { ok: false, error: "Reload your tax settings." };
+  const registration = text(formData, "registration");
+  if (registration.length > 50 || /\p{Cc}/u.test(registration)) return { ok: false, error: "Check the registration number or leave it blank." };
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("confirm_studio_tax_collection", {
+      p_studio_id: studio.id, p_expected_version: Number(expected),
+      p_registration_number: registration || null, p_accept_responsibility: true,
+    });
+    const result = firstRow(data)?.result;
+    if (error) return { ok: false, error: TRY_AGAIN };
+    if (result === "stale") return { ok: false, error: "Tax settings have changed. Refresh and review them before continuing." };
+    if (result === "invalid_input") return { ok: false, error: "Check the registration number or leave it blank." };
+    if (result === "services_undecided") return { ok: false, error: "Choose a rate or Exempt for every active service." };
+    if (result === "no_taxed_service") return { ok: false, error: "Assign a current or scheduled tax to an active service." };
+    if (result !== "on") return { ok: false, error: "Collection could not be enabled. Review the studio’s payment and tax settings." };
+  } catch {
+    return { ok: false, error: "Refresh to check the current collection status before trying again." };
+  }
   revalidatePath("/settings/payments/taxes");
   return { ok: true };
 }
@@ -211,47 +197,6 @@ export async function disableTaxCollectionAction(formData: FormData): Promise<Ta
   } catch {
     return { ok: false, error: "Refresh to check the current tax settings." };
   }
-  revalidatePath("/settings/payments/taxes");
-  return { ok: true };
-}
-
-export type TaxSetupResult = { ok: true } | { ok: false; error: string; fix?: "country"; created: Record<string, string> };
-
-export async function enableTaxesFromSetupAction(input: { draft: unknown; version: number; responsibility: boolean }): Promise<TaxSetupResult> {
-  const created: Record<string, string> = {};
-  const refuse = (error: string, fix?: "country"): TaxSetupResult => ({ ok: false, error, ...(fix ? { fix } : {}), created });
-  const studio = await ownerStudio();
-  if ("error" in studio) return refuse(studio.error);
-  if (input.responsibility !== true) return refuse("Confirm your tax responsibilities to continue.");
-  if (!Number.isInteger(input.version) || input.version < 0) return refuse("Reload your tax settings.");
-  const draft: TaxSetupDraft | null = parseDraft(input.draft);
-  if (!draft) return refuse(TRY_AGAIN);
-  const errors = rateErrors(draft, null);
-  if (errors.confirm) return refuse(RATES_CONFIRM_ERROR);
-  if (Object.keys(errors).length > 0) return refuse(errors.registration ?? "Check the tax rates before you continue.");
-  const refs = new Set(draft.rates.map(rateRef));
-  if (Object.values(draft.assignments).some((ref) => ref !== EXEMPT && !refs.has(ref))) return refuse(TRY_AGAIN);
-
-  const supabase = await createClient();
-  const current = await supabase.from("studio_tax_settings").select("collection, version").eq("studio_id", studio.id)
-    .order("version", { ascending: false }).limit(1);
-  if (current.error || !Array.isArray(current.data)) return refuse(TRY_AGAIN);
-  const latest = current.data[0] as { collection?: unknown; version?: unknown } | undefined;
-  if ((latest?.version ?? 0) !== input.version || (latest !== undefined && latest.collection !== "off")) return refuse(SETTINGS_CHANGED);
-  for (const rate of draft.rates) {
-    if (rate.kind !== "new") continue;
-    const rateMilliPct = parseRatePercent(rate.ratePercent);
-    if (!rateMilliPct.ok) return refuse(TRY_AGAIN);
-    const saved = await createTax(studio.id, { label: rate.label.trim(), rateMilliPct: rateMilliPct.value, effectiveFrom: rate.effectiveFrom }, supabase);
-    if ("error" in saved) return refuse(saved.error);
-    created[rate.key] = saved.id;
-  }
-  const choices: SetupChoice[] = Object.entries(draft.assignments).map(([serviceId, ref]) =>
-    ref === EXEMPT
-      ? { service_id: serviceId, choice: "exempt", studio_tax_id: null }
-      : { service_id: serviceId, choice: "named_tax", studio_tax_id: created[ref] ?? ref });
-  const refused = await confirmTaxSetup(studio.id, input.version, draft.registration.trim(), choices, supabase);
-  if (refused) return refuse(refused.error, refused.fix);
   revalidatePath("/settings/payments/taxes");
   return { ok: true };
 }

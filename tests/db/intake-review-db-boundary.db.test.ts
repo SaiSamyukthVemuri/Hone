@@ -7,7 +7,6 @@ import {
   adminTx,
   closePool,
   resolveLocalDbUrl,
-  retireOpenIntakes,
   seedMember,
   seedStudio,
   userQuery,
@@ -88,9 +87,6 @@ async function seedIntake(
   } = {},
 ): Promise<string> {
   const id = randomUUID();
-  if ((over.status ?? "submitted") === "in_progress" && !over.deleted_at) {
-    await retireOpenIntakes(studio.studioId, over.clientId ?? studio.clientId);
-  }
   await adminQuery(
     `insert into public.client_intake_forms
        (id, studio_id, client_id, status, responses,

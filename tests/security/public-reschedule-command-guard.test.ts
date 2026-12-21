@@ -151,7 +151,7 @@ describe("public reschedule route — token-delivery gate", () => {
 
   it("refuses before the mutation on lookup error, missing row OR missing email", () => {
     expect(SUBMIT).toMatch(
-      /if\s*\(\s*clientErr\s*\|\|\s*!clientRow\s*\|\|\s*!deliveryEmail\s*\|\|\s*deliveryEmail\.trim\(\) === ""/,
+      /if\s*\(\s*clientErr\s*\|\|\s*!clientRow\s*\|\|\s*!clientRow\.email/,
     );
   });
 
@@ -186,8 +186,6 @@ describe("public reschedule route — token-delivery gate", () => {
     const call = SUBMIT.slice(idx, SUBMIT.indexOf("});", idx));
     for (const pii of [
       "clientRow.email",
-      "clientRow.pending_email",
-      "deliveryEmail",
       "clientRow.name",
       "clientRow.phone",
       "newToken",
@@ -690,7 +688,7 @@ describe("public reschedule — the success UI is truthful", () => {
 
   it("keeps the client-portal link as a SECONDARY exit", () => {
     const manage = FORM_CODE.indexOf("Manage new appointment");
-    const portal = FORM_CODE.indexOf("View my appointments");
+    const portal = FORM_CODE.indexOf("Back to client portal");
     expect(manage).toBeGreaterThan(-1);
     expect(portal).toBeGreaterThan(manage);
   });

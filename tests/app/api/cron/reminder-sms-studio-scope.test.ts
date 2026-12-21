@@ -1,6 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
-import { claimRowV2 } from "../../../fixtures/reminder-claim-v2";
 import { matchesPostgrestOr } from "../../../fixtures/postgrest-or-filter";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async (_admin: unknown, phone: string) => ({ ok: true, suppressed: phone.endsWith("5550100") }) }));
 const h = vi.hoisted(() => {
@@ -91,18 +89,15 @@ const h = vi.hoisted(() => {
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args: Record<string, unknown>) => {
-      const permission = permissionRpc(fn, args);
-      if (permission) return Promise.resolve(permission) as never;
       const a = state.appts.find((x) => x.id === args.p_appointment_id);
-      const kind = kindOfType(args.p_kind);
-      if (fn === "appointment_reminder_claim_is_current") return Promise.resolve({ data: true, error: null });
-      if (fn === "claim_appointment_reminder_v2") {
-        if (!a) return Promise.resolve({ data: [claimRowV2({ result: "not_found", starts_at: null })], error: null });
-        if (a.sent[kind] || a.claimed[kind]) return Promise.resolve({ data: [claimRowV2({ result: "not_claimed", starts_at: a.starts_at })], error: null });
+      const kind = kindOfType(args.p_sms_type);
+      if (fn === "claim_reminder_sms_send") {
+        if (!a) return Promise.resolve({ data: [{ result: "not_found", starts_at: null }], error: null });
+        if (a.sent[kind] || a.claimed[kind]) return Promise.resolve({ data: [{ result: "not_claimed", starts_at: a.starts_at }], error: null });
         a.claimed[kind] = true;
-        return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: a.starts_at })], error: null });
+        return Promise.resolve({ data: [{ result: "claimed", starts_at: a.starts_at }], error: null });
       }
-      if (fn === "record_appointment_reminder_v2") {
+      if (fn === "record_sms_result") {
         if (a) {
           a.claimed[kind] = false;
           if (args.p_success === true) { a.sent[kind] = new Date().toISOString(); state.sends.push({ id: a.id, kind, at: Date.now() }); }

@@ -14,8 +14,8 @@ type Fixture = {
 };
 async function seedMemoryFixture(seed: E2eSeed): Promise<Fixture> {
   const prac = (
-    await sql<{ id: string; user_id: string }>(
-      `select id, user_id from public.practitioners where studio_id = $1 and role = 'owner' limit 1`,
+    await sql<{ id: string }>(
+      `select id from public.practitioners where studio_id = $1 and role = 'owner' limit 1`,
       [seed.studioId],
     )
   )[0];
@@ -84,8 +84,6 @@ async function seedMemoryFixture(seed: E2eSeed): Promise<Fixture> {
         set observation_chips = $2::jsonb
       where session_id = $1 and created_at = '2026-01-01T10:05:00Z'`,
     [previousSessionId, JSON.stringify(["Sensitive skin", "Coarse hair"])],
-    // 0542 records who corrects observation chips, so the fixture edits them as the studio's practitioner.
-    prac.user_id,
   );
   await sql(
     `insert into public.client_clinical_notes

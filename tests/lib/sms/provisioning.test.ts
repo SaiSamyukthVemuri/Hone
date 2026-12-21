@@ -8,14 +8,12 @@ import {
   type FailResult,
   type FinalizeResult,
   type ProvisioningStore,
-  type ParkResult,
-  ReleaseResult,
 } from "@/lib/sms/provisioning";
 import {
   FakeSmsProvisioningProvider,
   type FakeProviderScript,
 } from "@/lib/sms/provider/fake-provider";
-import { SEARCH_LIMITS, type ProviderErrorCode } from "@/lib/sms/provider/types";
+import type { ProviderErrorCode } from "@/lib/sms/provider/types";
 
 // COMMS-01B — per-studio SMS sender provisioning.
 //
@@ -344,15 +342,6 @@ class InMemoryStore implements ProvisioningStore {
     return "failed";
   }
 
-  async parkForVerification(): Promise<ParkResult> {
-
-    return "not_toll_free";
-
-  }
-
-  async releaseUnpurchased(): Promise<ReleaseResult> {
-    return "not_releasable";
-  }
   async renewLease(input: {
     studioId: string;
     claimKey: string;
@@ -678,9 +667,7 @@ describe("at most one purchase per studio attempt", () => {
         claim: async () => ({ ...claim, result: "claimed" as const }),
         finalize: store.finalize.bind(store),
         fail: store.fail.bind(store),
-        parkForVerification: async () => "not_toll_free" as const,
         renewLease: store.renewLease.bind(store),
-        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
@@ -736,9 +723,7 @@ describe("at most one purchase per studio attempt", () => {
         claim: async () => ({ ...claim, result: "claimed" as const }),
         finalize: store.finalize.bind(store),
         fail: store.fail.bind(store),
-        parkForVerification: async () => "not_toll_free" as const,
         renewLease: store.renewLease.bind(store),
-        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
@@ -792,9 +777,7 @@ describe("at most one purchase per studio attempt", () => {
         fail: store.fail.bind(store),
         // Fence check passes so the flow reaches the failure write, which is
         // where the database reveals the takeover.
-        parkForVerification: async () => "not_toll_free" as const,
         renewLease: async () => true,
-        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
@@ -842,9 +825,7 @@ describe("at most one purchase per studio attempt", () => {
         claim: async () => ({ ...claim, result: "claimed" as const }),
         finalize: store.finalize.bind(store),
         fail: store.fail.bind(store),
-        parkForVerification: async () => "not_toll_free" as const,
         renewLease: store.renewLease.bind(store),
-        releaseUnpurchased: store.releaseUnpurchased.bind(store),
       },
       provider,
       studioId: STUDIO_A,
@@ -1328,7 +1309,7 @@ describe("number search", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.candidates.length).toBeGreaterThanOrEqual(3);
-    expect(result.candidates.length).toBeLessThanOrEqual(SEARCH_LIMITS.max);
+    expect(result.candidates.length).toBeLessThanOrEqual(10);
 
     for (const candidate of result.candidates) {
       expect(candidate.phoneNumber).toMatch(/^\+[1-9][0-9]{7,14}$/);
@@ -1354,7 +1335,7 @@ describe("number search", () => {
       limit: 500,
     });
     expect(result.ok).toBe(true);
-    if (result.ok) expect(result.candidates.length).toBeLessThanOrEqual(SEARCH_LIMITS.max);
+    if (result.ok) expect(result.candidates.length).toBeLessThanOrEqual(10);
   });
 
   it("refuses a malformed country or area code without calling the provider", async () => {

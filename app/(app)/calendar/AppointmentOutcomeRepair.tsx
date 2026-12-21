@@ -31,12 +31,9 @@ export function AppointmentOutcomeRepair({
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const replacement = repairState.repairable ? repairState.replacement : undefined;
-  const [replacementId, setReplacementId] = useState("");
 
   const currentLabel = STATUS_LABEL[status];
-  const reasonReady =
-    reason.trim().length >= MIN_REPAIR_REASON_LENGTH && (!replacement || replacementId !== "");
+  const reasonReady = reason.trim().length >= MIN_REPAIR_REASON_LENGTH;
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -46,7 +43,6 @@ export function AppointmentOutcomeRepair({
         appointmentId,
         expectedStatus: status,
         reason,
-        ...(replacement ? { replacementPractitionerId: replacementId } : {}),
       });
       if (!res.ok) {
         setError(res.error);
@@ -68,13 +64,7 @@ export function AppointmentOutcomeRepair({
       {!repairState.repairable ? (
         <p className="text-xs text-neutral-500">{repairState.reason}</p>
       ) : !open ? (
-        <div className="flex flex-col gap-2">
-          {replacement && (
-            <p data-testid="outcome-repair-replacement-note" className="text-xs text-neutral-600 dark:text-neutral-400">
-              {replacement.formerName} is no longer on the team. Choose who will see this client when you restore it.
-            </p>
-          )}
-          <div>
+        <div>
           <button
             type="button"
             onClick={() => {
@@ -85,7 +75,6 @@ export function AppointmentOutcomeRepair({
           >
             Correct outcome
           </button>
-          </div>
         </div>
       ) : (
         <form onSubmit={submit} className="mt-1 flex flex-col gap-3">
@@ -106,35 +95,6 @@ export function AppointmentOutcomeRepair({
               </dd>
             </div>
           </dl>
-
-          {replacement && (
-            <label className="flex flex-col gap-1">
-              <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
-                Restore with
-              </span>
-              {replacement.options.length === 0 ? (
-                <span className="text-xs text-neutral-600 dark:text-neutral-400">
-                  No practitioner is available. Invite one first.
-                </span>
-              ) : (
-                <select
-                  name="replacement"
-                  data-testid="outcome-repair-replacement"
-                  required
-                  value={replacementId}
-                  onChange={(e) => setReplacementId(e.target.value)}
-                  className="min-h-[44px] rounded-md border border-neutral-300 bg-white px-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
-                >
-                  <option value="">Choose a practitioner</option>
-                  {replacement.options.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.displayName}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </label>
-          )}
 
           <label className="flex flex-col gap-1">
             <span className="text-xs font-medium text-neutral-700 dark:text-neutral-300">

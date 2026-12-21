@@ -1,5 +1,4 @@
 import { PendingGetForm, PendingSubmit } from "@/components/pending-get-form";
-import { PendingLink } from "@/components/pending-link";
 import { ProfilePanel, PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import { buttonClasses } from "@/components/ui/button";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, cx } from "@/components/ui/control-base";
@@ -10,7 +9,7 @@ import { describeReceiptPeriodDownload, PERIOD_RECEIPT_PDF_MAX_RECEIPTS, RECEIPT
 import { loadOwnerCardReceipts } from "@/lib/billing/owner-card-receipts";
 import { loadOwnerRecordedPaymentReceipts } from "@/lib/billing/owner-recorded-payment-receipts";
 import { formatReceiptAmount } from "@/lib/billing/receipt-document";
-import { receiptDownloadHref, receiptViewHref, recordedPaymentReceiptDownloadHref, recordedPaymentReceiptViewHref, selectedReceiptDownloadHref } from "@/lib/billing/receipt-view-href";
+import { receiptDownloadHref, recordedPaymentReceiptDownloadHref, selectedReceiptDownloadHref } from "@/lib/billing/receipt-view-href";
 import { SETTLEMENT_ACTION_LABEL } from "@/lib/billing/settlement-types";
 import { chargeReasonLabel } from "@/lib/email/templates/payment-receipt";
 
@@ -44,7 +43,6 @@ export async function renderOwnerReceipts({ studioTimezone, params, filterAction
     date: row.charged_at,
     amount: formatReceiptAmount(row.amount_cents, row.currency),
     href: receiptDownloadHref(scope.clientId, row.id, scope.studioId),
-    viewHref: receiptViewHref(scope.clientId, row.id),
   })) : [];
   const recordedRows = recorded?.ok ? recorded.rows.map((row) => ({
     key: `${row.source}:${row.id}`,
@@ -52,11 +50,10 @@ export async function renderOwnerReceipts({ studioTimezone, params, filterAction
     name: "recorded",
     value: `${row.source}:${row.id}`,
     label: SETTLEMENT_ACTION_LABEL[row.method],
-    detail: row.method === "waived" ? `${formatReceiptAmount(row.amountCents, row.currency)} waived` : "Studio-recorded",
+    detail: "Studio-recorded",
     date: row.confirmedAt ?? row.recordedAt,
-    amount: formatReceiptAmount(row.method === "waived" ? 0 : row.amountCents, row.currency),
+    amount: formatReceiptAmount(row.amountCents, row.currency),
     href: recordedPaymentReceiptDownloadHref(scope.clientId, row, scope.studioId),
-    viewHref: recordedPaymentReceiptViewHref(scope.clientId, row),
   })) : [];
   const allRows = [...cardRows, ...recordedRows].sort((a, b) => Date.parse(b.date) - Date.parse(a.date) || b.key.localeCompare(a.key));
   const rows = kind === "recent" ? allRows.slice(0, 10) : allRows;
@@ -73,7 +70,7 @@ export async function renderOwnerReceipts({ studioTimezone, params, filterAction
   const yearInput = typeof params.receipt_year === "string" && /^\d{4}$/.test(params.receipt_year) ? params.receipt_year : currentYear;
 
   return (
-    <ProfilePanel title="Receipts" description="Paid amounts, newest first. Outstanding balances are not receipts." testId="owner-card-receipts">
+    <ProfilePanel title="Receipts" description="Original payment amounts, newest first." testId="owner-card-receipts">
       <PendingGetForm action={filterAction} className="group mb-4 flex flex-wrap items-end gap-3" aria-label="Receipt period" noValidate>
         {Object.entries(navigation).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
         <label className="flex flex-col gap-1 text-xs text-fg-muted">
@@ -163,14 +160,14 @@ export async function renderOwnerReceipts({ studioTimezone, params, filterAction
                       </span>
                     </span>
                   </label>
-                  <span className="flex shrink-0 items-center gap-3">
-                    <PendingLink href={row.viewHref} pendingLabel="Opening the receipt…" aria-label={`View receipt for ${label}`} className={PROFILE_TEXT_ACTION}>
-                      View
-                    </PendingLink>
-                    <a download href={row.href} aria-label={`Download PDF for ${label}`} className={PROFILE_TEXT_ACTION}>
-                      Download PDF
-                    </a>
-                  </span>
+                  <a
+                    download
+                    href={row.href}
+                    aria-label={`Download PDF for ${label}`}
+                    className={`${PROFILE_TEXT_ACTION} shrink-0`}
+                  >
+                    Download PDF
+                  </a>
                 </li>
               );
             })}

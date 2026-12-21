@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
-vi.mock("@/lib/billing/prepared-charge-expiry", async (actual) => ({ ...(await actual<object>()), isPreparedChargeExpired: () => false, expireStalePreparedCharges: async () => ({ ok: true, expired: 0 }) }));
 
 const identity = {
   practitioner: { id: "prac-1", role: "owner" as string, active: true },

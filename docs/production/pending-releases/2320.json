@@ -1,8 +1,0 @@
-{
-  "pr": 2320,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0506_studio_email_templates.sql"],
-  "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The application change that reads the new branding and template tables ships after this migration is applied.",
-  "release_receipt": "01-ops/2320-release-receipt.json"
-}

@@ -4,13 +4,6 @@ import { LEGACY_WAITLIST_PATH, WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { redirectForLegacyWaitlistPath } from "@/lib/waitlist/path-redirects";
 
 export async function middleware(request: NextRequest) {
-  if (
-    process.env.KAPPA_OWNER_ACCEPTANCE === "true" &&
-    (request.nextUrl.pathname === "/api/cron" || request.nextUrl.pathname.startsWith("/api/cron/"))
-  ) {
-    return new NextResponse(null, { status: 404 });
-  }
-
   if (request.nextUrl.pathname.startsWith(LEGACY_WAITLIST_PATH)) {
     const target = redirectForLegacyWaitlistPath(request.nextUrl.pathname, request.nextUrl.search, WAITLIST_PATH);
     if (target) {

@@ -1,8 +1,0 @@
-{
-  "pr": 2325,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0514_client_email_sends.sql"],
-  "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The declined-charge email reads studios.send_card_declined_email and calls the 0514 claim commands; apply 0514 before this application change ships (without it the claim fails closed and no email is sent).",
-  "release_receipt": "01-ops/2325-release-receipt.json"
-}

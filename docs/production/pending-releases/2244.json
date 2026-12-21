@@ -1,8 +1,0 @@
-{
-  "pr": 2244,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0513_sms_allowlist_alarm_daily_claim.sql"],
-  "release_receipt": "01-ops/2244-release-receipt.json",
-  "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The allowlist alarm treats its insert as the daily claim, so the 0513 unique index must exist before the alarm change ships."
-}

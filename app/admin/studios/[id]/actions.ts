@@ -46,26 +46,14 @@ export async function resendWelcomeEmailAction(
     return { ok: false, error: "Studio not found." };
   }
 
-  const { data: owner, error: ownerErr } = await admin
-    .from("practitioners")
-    .select("id")
-    .eq("studio_id", studio.id)
-    .eq("role", "owner")
-    .eq("active", true)
-    .not("user_id", "is", null)
-    .limit(1)
-    .maybeSingle();
-  if (ownerErr) {
-    return { ok: false, error: "Could not check the studio owner." };
-  }
   const status = await deliverWelcomeEmail(admin, {
     studioId: studio.id,
     ownerDisplayName: null,
     ownerEmail: studio.owner_email,
     studioName: studio.name,
-    plan: null,
-    invited: !owner,
-    origin: getRequiredAppOrigin(),
+    bookingUrl: studio.slug
+      ? `${getRequiredAppOrigin()}/book/${studio.slug}`
+      : "",
   });
 
   await logAdminAction({
@@ -81,43 +69,4 @@ export async function resendWelcomeEmailAction(
 
   revalidatePath(`/admin/studios/${studioId}`);
   return { ok: status !== "failed", status };
-}
-
-export async function markBookingPageReviewedAction(formData: FormData): Promise<void> {
-  const studioId = formData.get("studio_id");
-  if (typeof studioId !== "string" || !studioId) return;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user || !isAdmin(user)) {
-    await logAdminAction({
-      actorUserId: user?.id ?? null,
-      actorEmail: user?.email ?? null,
-      action: "booking_page_reviewed",
-      targetType: "studio",
-      targetId: studioId,
-      outcome: "blocked",
-    });
-    return;
-  }
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("studio_booking_page_reviews")
-    .update({ reviewed_at: new Date().toISOString(), reviewed_by: user.email ?? user.id })
-    .eq("studio_id", studioId)
-    .is("reviewed_at", null)
-    .select("studio_id");
-  const changed = (data?.length ?? 0) > 0;
-  await logAdminAction({
-    actorUserId: user.id,
-    actorEmail: user.email ?? null,
-    studioId,
-    targetType: "studio",
-    targetId: studioId,
-    action: "booking_page_reviewed",
-    outcome: error ? "failed" : changed ? "succeeded" : "blocked",
-    ...(error || changed ? {} : { metadata: { reason: "no_unreviewed_row" } }),
-  });
-  revalidatePath(`/admin/studios/${studioId}`);
 }

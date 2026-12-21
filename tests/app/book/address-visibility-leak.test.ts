@@ -7,8 +7,6 @@ if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-vi.mock("@/lib/portal/session", () => ({ getCurrentPortalSessionState: async () => ({ kind: "none" }) }));
-vi.mock("@/app/portal/login/LoginForm", () => ({ PortalLoginForm: () => null }));
 class NotFoundSignal extends Error {}
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -34,7 +32,7 @@ vi.mock("@/app/book/[slug]/PublicBookForm", async () => {
   };
 });
 type Answer = { rows: unknown[] } | { fail: true };
-type Table = "studio" | "admission" | "services" | "availability" | "sms_identity";
+type Table = "studio" | "admission" | "services" | "availability";
 const OK = (rows: unknown[]): Answer => ({ rows });
 const STUDIO = {
   id: "studio-1",
@@ -72,7 +70,6 @@ function healthy(): Record<Table, Answer> {
     admission: OK([OPEN_ADMISSION]),
     services: OK([SERVICE]),
     availability: OK([OPEN_DAY]),
-    sms_identity: OK([]),
   };
 }
 function tableFor(url: URL): Table | null {
@@ -82,7 +79,6 @@ function tableFor(url: URL): Table | null {
   }
   if (url.pathname === "/rest/v1/services") return "services";
   if (url.pathname === "/rest/v1/studio_availability_default") return "availability";
-  if (url.pathname === "/rest/v1/studio_sms_identities") return "sms_identity";
   return null;
 }
 beforeAll(async () => {
@@ -195,22 +191,9 @@ describe("source guards for the public booking tree", () => {
     expect(page).toMatch(/const studio = forPublicBookingPage\(studioRow\);/);
     expect(page.match(/\bstudioRow\b/g)).toHaveLength(3);
   });
-  // AUD1878-07 (0437): the one metadata allowed is robots noindex while a self-serve page awaits review. It carries no
-  // studio field, so it cannot leak an address; anything else in metadata is still refused.
-  const ROBOTS_ONLY_METADATA =
-    "return (await bookingPageAwaitingReview(slug)) ? { robots: AWAITING_REVIEW_ROBOTS } : {};";
-  it("no file in the public booking tree exports metadata or JSON-LD, except robots-only noindex", () => {
+  it("no file in the public booking tree exports metadata or JSON-LD", () => {
     for (const f of files) {
-      let src = readFileSync(`${dir}/${f}`, "utf8");
-      if (f === "page.tsx") {
-        const start = src.indexOf("export async function generateMetadata(");
-        expect(start, "page.tsx keeps its robots-only generateMetadata").toBeGreaterThan(-1);
-        const end = src.indexOf("\n}\n", start) + 3;
-        const block = src.slice(start, end);
-        expect(block.split("return ").length - 1, "one return").toBe(1);
-        expect(block).toContain(ROBOTS_ONLY_METADATA);
-        src = src.slice(0, start) + src.slice(end);
-      }
+      const src = readFileSync(`${dir}/${f}`, "utf8");
       expect(src, f).not.toMatch(/generateMetadata|export const metadata|ld\+json|openGraph/);
     }
   });

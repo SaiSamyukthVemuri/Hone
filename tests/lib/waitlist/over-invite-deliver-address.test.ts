@@ -2,23 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({
   studio: { id: "s", name: "S", postcare_contact_email: null, owner_email: null } as unknown,
-  deliveries: [] as { recipientEmail: string; studio?: unknown }[],
+  deliveries: [] as { recipientEmail: string }[],
   deliverState: "accepted" as string,
   readerCalls: [] as string[],
   retryDeliver: [] as unknown[],
-  absentColumns: [] as string[],
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     const q: Record<string, unknown> = {};
-    let columns: string[] = [];
-    for (const k of ["from", "eq"]) q[k] = () => q;
-    q.select = (cols: string) => { columns = cols.split(","); return q; };
-    q.maybeSingle = async () => {
-      const absent = columns.find((c) => h.absentColumns.includes(c));
-      if (absent) return { data: null, error: { code: "42703", message: `column studios.${absent} does not exist` } };
-      return { data: h.studio && Object.fromEntries(Object.entries(h.studio as object).filter(([k]) => columns.includes(k))), error: null };
-    };
+    for (const k of ["from", "select", "eq"]) q[k] = () => q;
+    q.maybeSingle = async () => ({ data: h.studio, error: null });
     return q;
   },
 }));
@@ -37,7 +30,7 @@ const reader = (answer: { data: unknown; error: unknown }) => {
   q.maybeSingle = async () => answer;
   return { from: (t: string) => { h.readerCalls.push(t); return q; } } as never;
 };
-beforeEach(() => { h.absentColumns = []; h.deliveries = []; h.readerCalls = []; h.deliverState = "accepted"; h.studio = { id: "s", name: "S", postcare_contact_email: null, owner_email: null }; });
+beforeEach(() => { h.deliveries = []; h.readerCalls = []; h.deliverState = "accepted"; h.studio = { id: "s", name: "S", postcare_contact_email: null, owner_email: null }; });
 describe("deliverIssued: where the recipient address comes from", () => {
   it("uses the address the admit command returned, and reads nothing else", async () => {
     expect(await deliverIssued("s", issued("a@b.co"), "e", reader({ data: { email: "other@b.co" }, error: null }))).toBe("accepted");
@@ -65,19 +58,3 @@ describe("deliverIssued: where the recipient address comes from", () => {
     expect(h.deliveries).toEqual([]);
   });
 });
-describe("deliverIssued: the studio's location reaches the invitation email", () => {
-  it("reads the address and who may see it, and hands both to the email", async () => {
-    h.studio = { id: "s", name: "S", postcare_contact_email: null, owner_email: null, address: "12 Sample Lane", address_visibility: "both" };
-    expect(await deliverIssued("s", issued("a@b.co"), "e")).toBe("accepted");
-    expect(h.deliveries[0]!.studio).toMatchObject({ address: "12 Sample Lane", address_visibility: "both" });
-  });
-});
-describe("deliverIssued: a database without the address visibility setting", () => {
-  it("still delivers, with the address", async () => {
-    h.absentColumns = ["address_visibility"];
-    h.studio = { id: "s", name: "S", postcare_contact_email: null, owner_email: null, address: "12 Sample Lane" };
-    expect(await deliverIssued("s", issued("a@b.co"), "e")).toBe("accepted");
-    expect(h.deliveries[0]!.studio).toMatchObject({ address: "12 Sample Lane" });
-  });
-});
-

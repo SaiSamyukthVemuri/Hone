@@ -1,20 +1,15 @@
 import "server-only";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { openIntakeForInlineView } from "@/lib/intake/queries";
-import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
+import { ensureIntakeForClient } from "@/lib/intake/queries";
 import type { ClientPortalMessage } from "@/lib/types/database";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { generateCancellationToken } from "@/lib/booking/tokens";
-import { todayInTz } from "@/lib/booking/tz";
-import { dueTodayLine } from "@/lib/booking/visit-display";
 import { isPubliclyBookable } from "@/lib/booking/readiness";
 import { isFreeConsultWaitlistOnlyReschedule } from "@/lib/booking/free-consult-reschedule-policy";
 import { isConsultationService } from "@/lib/booking/consultation";
 import { getNewClientAdmissionMode, newClientMayBook } from "@/lib/booking/new-client-admission";
 import { dbErrorCode } from "@/lib/logging/error-class";
-import { isMissingColumnError } from "@/lib/db/missing-column";
 import { fetchAllRows } from "@/lib/export/paginate";
 
 export type PortalClientSummary = {
@@ -50,7 +45,6 @@ export type PortalUpcomingAppointment = {
 export type PortalIntakeStatus =
   | { kind: "complete" }
   | { kind: "outstanding"; url: string }
-  | { kind: "not_requested" }
   | { kind: "unavailable" };
 
 export async function getPortalIdentity(
@@ -240,23 +234,20 @@ export async function getPortalIntakeStatus(
 ): Promise<PortalIntakeStatus> {
   const admin = createAdminClient();
 
-  const [{ data: latest, error: latestErr }, { data: studio, error: studioErr }] = await Promise.all([
-    admin
-      .from("client_intake_forms")
-      .select("id, status, requested_at")
-      .eq("studio_id", studioId)
-      .eq("client_id", clientId)
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-    admin.from("studios").select("booking_intake_policy").eq("id", studioId).maybeSingle(),
-  ]);
-  if (latestErr || studioErr) {
+  const { data: latest, error: latestErr } = await admin
+    .from("client_intake_forms")
+    .select("id, status")
+    .eq("studio_id", studioId)
+    .eq("client_id", clientId)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (latestErr) {
     console.error(
       JSON.stringify({
         event: "portal_intake_status_failed",
-        code: dbErrorCode(latestErr ?? studioErr),
+        code: dbErrorCode(latestErr),
         timestamp: new Date().toISOString(),
       }),
     );
@@ -265,12 +256,8 @@ export async function getPortalIntakeStatus(
   if (latest && (latest.status === "submitted" || latest.status === "reviewed")) {
     return { kind: "complete" };
   }
-  // Constraint: "Don't ask online" creates no intake on sign-in; only a staff request is shown.
-  if (parseBookingIntakePolicy(studio?.booking_intake_policy) === "not_requested" && !latest?.requested_at) {
-    return { kind: "not_requested" };
-  }
 
-  const ensured = await openIntakeForInlineView({
+  const ensured = await ensureIntakeForClient({
     studioId,
     clientId,
     appOrigin: getRequiredAppOrigin(),
@@ -558,49 +545,6 @@ export async function getPortalBookableServices(
   }));
 }
 
-export async function getPortalBookingQuote(
-  admin: SupabaseClient,
-  { studioId, clientId, serviceId, studioTimezone }: {
-    studioId: string;
-    clientId: string;
-    serviceId: string;
-    studioTimezone: string;
-  },
-): Promise<{ ok: true; serviceName: string | null; dueLine: string } | { ok: false }> {
-  const { data: service, error: serviceError } = await admin
-    .from("services")
-    .select("name, price_cents, active")
-    .eq("studio_id", studioId)
-    .eq("id", serviceId)
-    .maybeSingle();
-  if (serviceError) {
-    console.error(JSON.stringify({ event: "portal_booking_quote_service_read_failed", code: dbErrorCode(serviceError) }));
-    return { ok: false };
-  }
-  const serviceName = (service?.name as string | undefined) ?? null;
-  const dueOnly = { ok: true as const, serviceName, dueLine: dueTodayLine(null) };
-  if (!serviceName || !service?.active || service.price_cents == null) return dueOnly;
-
-  const today = todayInTz(studioTimezone);
-  const { data: rules, error } = await fetchAllRows<{ service_name: string }>((from, to) =>
-    admin
-      .from("client_pricing")
-      .select("service_name")
-      .eq("studio_id", studioId)
-      .eq("client_id", clientId)
-      .lte("effective_from", today)
-      .order("id")
-      .range(from, to),
-  );
-  if (error || rules == null) {
-    console.error(JSON.stringify({ event: "portal_booking_quote_pricing_read_failed", code: dbErrorCode(error) }));
-    return dueOnly;
-  }
-  const serviceKey = serviceName.trim().toLowerCase();
-  if (rules.some((row) => row.service_name.trim().toLowerCase() === serviceKey)) return dueOnly;
-  return { ok: true, serviceName, dueLine: dueTodayLine(service.price_cents as number) };
-}
-
 const ESTABLISHED_SESSION_PAGE = 100;
 async function readClientEstablished(
   admin: ReturnType<typeof createAdminClient>,
@@ -665,23 +609,17 @@ export function pickPortalBookableService(
 export type PortalBookingWindow = {
   timezone: string;
   publicBookingHorizonMonths: number | null;
-  visitBookingHref: string | null;
 };
 
 export async function getPortalBookingWindow(
   studioId: string,
 ): Promise<PortalBookingWindow | null> {
   const admin = createAdminClient();
-  const readWindow = (includeRollout: boolean) => admin.from("studios")
-    .select(includeRollout ? "timezone, public_booking_horizon_months, slug, booking_steps_v6_enabled" : "timezone, public_booking_horizon_months")
-    .eq("id", studioId).maybeSingle<{
-      timezone: string;
-      public_booking_horizon_months: number | null;
-      slug?: string | null;
-      booking_steps_v6_enabled?: boolean;
-    }>();
-  const first = await readWindow(true);
-  const { data, error } = isMissingColumnError(first.error, "booking_steps_v6_enabled") ? await readWindow(false) : first;
+  const { data, error } = await admin
+    .from("studios")
+    .select("timezone, public_booking_horizon_months")
+    .eq("id", studioId)
+    .maybeSingle();
   if (error || !data) {
     console.error(
       JSON.stringify({
@@ -692,12 +630,10 @@ export async function getPortalBookingWindow(
     );
     return null;
   }
-  const slug = data.slug?.trim();
-  if (data.booking_steps_v6_enabled && !slug) return null;
   return {
-    timezone: data.timezone,
-    publicBookingHorizonMonths: data.public_booking_horizon_months ?? null,
-    visitBookingHref: data.booking_steps_v6_enabled && slug ? `/book/${encodeURIComponent(slug)}/visit` : null,
+    timezone: data.timezone as string,
+    publicBookingHorizonMonths:
+      (data.public_booking_horizon_months as number | null) ?? null,
   };
 }
 

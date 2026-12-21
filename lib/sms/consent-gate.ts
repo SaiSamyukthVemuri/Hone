@@ -1,7 +1,6 @@
 import type { Client, Studio, SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./twilio";
 
-
 export type ConsentGateInput = {
   studio: Pick<
     Studio,
@@ -10,9 +9,7 @@ export type ConsentGateInput = {
     | "send_24h_sms_reminders"
     | "send_2h_sms_reminders"
   >;
-  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & {
-    sms_opt_out_source?: string | null;
-  };
+  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at">;
   smsType: SmsType;
 };
 
@@ -31,7 +28,7 @@ export function passesConsentGate(input: ConsentGateInput): ConsentGateResult {
         : studio.send_2h_sms_reminders;
   if (toggleOn !== true) return { ok: false, reason: "studio_toggle_off" };
 
-  if (client.sms_opted_out_at && client.sms_opt_out_source !== "twilio_stop") {
+  if (client.sms_opted_out_at) {
     return { ok: false, reason: "client_opted_out" };
   }
   if (!client.sms_consent_at) {

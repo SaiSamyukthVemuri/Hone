@@ -23,7 +23,7 @@ const descriptions: Record<string, string> = {
   "My profile": "Update your personal details and calendar preferences.",
 };
 const admissionLabels = {
-  closed: "Returning clients only",
+  closed: "Not accepting new clients",
   waitlist: "Taking waitlist requests",
   open: "Accepting new bookings",
 };

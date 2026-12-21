@@ -7,12 +7,10 @@ import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PublicPolicyReminderCard } from "@/app/_components/PublicPolicyReminderCard";
 import { FREE_CONSULT_WAITLIST_ONLY_HEADLINE } from "@/lib/booking/free-consult-reschedule-policy";
 import { fetchAppointmentForManageAction } from "./actions";
-import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
-
 
 export default async function ManageAppointmentPage({
   params,
@@ -35,7 +33,6 @@ export default async function ManageAppointmentPage({
         <div className="mx-auto max-w-[640px] flex flex-col gap-10">
           {result.ok ? (
             <>
-              <StudioLinkHeader studioName={result.summary.studioDisplayName} purpose="appointment" />
               <div>
                 <h1
                   className="font-[var(--font-fraunces)] text-[36px] font-bold leading-tight md:text-[48px]"
@@ -127,10 +124,10 @@ export default async function ManageAppointmentPage({
                 )}
               </div>
 
-              {result.summary.portalHref && (
+              {result.summary.portalEnabled && (
               <div className="pt-2">
                 <Link
-                  href={result.summary.portalHref}
+                  href="/portal"
                   className="inline-flex items-center gap-2 text-[13px] font-medium uppercase"
                   style={{
                     letterSpacing: "0.12em",
@@ -145,14 +142,11 @@ export default async function ManageAppointmentPage({
               )}
             </>
           ) : result.code === "manage_disabled" ? (
-            <>
-            {result.studioDisplayName && <StudioLinkHeader studioName={result.studioDisplayName} purpose="appointment" />}
             <UnavailableMessage
               eyebrow="Manage appointment"
               headline="Appointments are managed by the studio."
               body={result.error}
             />
-            </>
           ) : (
             <UnavailableMessage
               eyebrow="Manage appointment"
@@ -162,7 +156,7 @@ export default async function ManageAppointmentPage({
           )}
         </div>
       </section>
-      <MarketingFooter variant="studio-link" />
+      <MarketingFooter />
     </main>
   );
 }

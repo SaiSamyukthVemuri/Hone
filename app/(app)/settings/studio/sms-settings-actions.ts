@@ -4,7 +4,6 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
-import { fallbacksClearedBy } from "@/lib/messages/channel-mode";
 
 export type SmsSettingsResult = { ok: true } | { ok: false; error: string };
 
@@ -36,7 +35,7 @@ export async function setStudioSmsSettingsAction(
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.from("studios").update({ ...next, ...fallbacksClearedBy(next) }).eq("id", studio.id);
+  const { error } = await supabase.from("studios").update(next).eq("id", studio.id);
   if (error) {
     console.error(
       JSON.stringify({

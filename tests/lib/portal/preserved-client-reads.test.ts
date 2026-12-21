@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { checkActiveConsentTemplatesForPortal, getLatestSignaturesByTemplateForPortal } from "@/lib/consent/queries";
 import { readActiveCardForStudioClient, getActiveCardForStudioClient } from "@/lib/payment-methods/queries";
-import { getPortalBookingWindow, getPortalIdentity } from "@/lib/portal/queries";
+import { getPortalIdentity } from "@/lib/portal/queries";
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 function database(fetch: typeof globalThis.fetch) {
@@ -40,31 +40,5 @@ describe("portal record lookup failures", () => {
     expect(await getActiveCardForStudioClient("studio", "client")).toBeNull();
     database(async () => Response.json([]));
     expect(await readActiveCardForStudioClient("studio", "client")).toBeNull();
-  });
-});
-
-describe("portal booking entry", () => {
-  it("gets the enabled visit URL from the scoped studio row", async () => {
-    database(async (request) => {
-      const read = new URL(String(request));
-      expect(read.searchParams.get("id")).toBe("eq.studio");
-      return Response.json([{ timezone: "UTC", public_booking_horizon_months: 2, slug: "harbour", booking_steps_v6_enabled: true }]);
-    });
-    expect(await getPortalBookingWindow("studio")).toEqual({
-      timezone: "UTC", publicBookingHorizonMonths: 2, visitBookingHref: "/book/harbour/visit",
-    });
-  });
-
-  it("keeps existing booking available on a database without the rollout column", async () => {
-    database(async (request) => {
-      const projection = new URL(String(request)).searchParams.get("select");
-      if (projection?.includes("booking_steps_v6_enabled")) {
-        return Response.json({ code: "42703", message: "column booking_steps_v6_enabled does not exist" }, { status: 400 });
-      }
-      return Response.json([{ timezone: "UTC", public_booking_horizon_months: null }]);
-    });
-    expect(await getPortalBookingWindow("studio")).toEqual({
-      timezone: "UTC", publicBookingHorizonMonths: null, visitBookingHref: null,
-    });
   });
 });

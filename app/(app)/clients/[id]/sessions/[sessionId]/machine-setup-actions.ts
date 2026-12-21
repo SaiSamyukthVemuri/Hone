@@ -38,7 +38,6 @@ import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
 import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
 import { readStudioMachineSettings, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
 import { applyEnabledMachines } from "@/lib/machines/enabled-machines";
-import { readStudioDefaultUnit, resolveStudioDefault } from "@/lib/machines/studio-default-unit";
 import type { Preselect } from "@/lib/machines/preselect";
 import { listUnspecifiedMachines, unspecifiedDeviceFor } from "@/lib/machines/unspecified-machine";
 import {
@@ -66,16 +65,25 @@ import {
   type SetupSubmissionGroup,
 } from "@/lib/machines/machine-queries";
 import {
+  resolveSelection,
+  selectDevice,
   selectableDevices,
   type SelectionScope,
   type StudioDevice,
 } from "@/lib/machines/selection";
 import {
+  createDatabaseStore,
+  createVerifyingStore,
   DATABASE_PERSISTENCE,
   NO_PERSISTENCE,
+  PersistenceUnavailableError,
+  ScopeMismatchError,
   type PersistenceCapability,
 } from "@/lib/machines/selection-store";
-import { listStudioDevices } from "@/lib/machines/studio-devices";
+import {
+  inventoryUnavailable,
+  listStudioDevices,
+} from "@/lib/machines/studio-devices";
 import { xcellRegistrationState } from "@/lib/machines/xcell-registration-gate";
 import { readChartingRollout, ROLLOUT_UNAVAILABLE_MESSAGE, xcellRouteDecision } from "@/lib/rollouts/charting-rollout";
 import { listStudioMachines, machinesByIds, recordBlockMachineIdentity } from "@/lib/machines/machine-queries";
@@ -92,6 +100,13 @@ async function identity(): Promise<SelectionScope | null> {
   const who = await getCurrentPractitionerWithStudio();
   if (!who) return null;
   return { studioId: who.studio.id, practitionerId: who.practitioner.id };
+}
+
+function store(db: MachineDb) {
+  return createVerifyingStore(
+    identity,
+    createDatabaseStore(db, (scope) => scope.practitionerId),
+  );
 }
 
 export type MachineSetupContext = {
@@ -171,10 +186,48 @@ export async function loadMachineSetupContext(input: {
   const inventory = await listStudioDevices(db, scope.studioId);
   const catalogue = await offeredCatalogue(db, scope.studioId, inventory.devices.map((d) => d.profileId));
 
-  // Constraint: a practitioner's last pick is never a default (Sam, 17 Dec); only one she sets on purpose would be.
-  const remembered: MachineSetupContext["remembered"] = null;
-  const rememberedUnavailable: MachineSetupContext["rememberedUnavailable"] = null;
-  const persistence = DATABASE_PERSISTENCE;
+  let remembered: MachineSetupContext["remembered"] = null;
+  let rememberedUnavailable: MachineSetupContext["rememberedUnavailable"] = null;
+  let persistence = DATABASE_PERSISTENCE;
+  let rememberedReadFailed = false;
+  try {
+    if (inventoryUnavailable(inventory)) {
+      const stored = await store(db).read(scope);
+      if (stored) {
+        rememberedUnavailable = {
+          deviceId: stored.deviceId,
+          reason:
+            "Your machines could not be read just now, so the one remembered for you could not be confirmed. Nothing is selected - try again before charting.",
+        };
+      }
+    } else {
+      const resolved = await resolveSelection(
+        scope,
+        inventory.devices,
+        store(db),
+        catalogue,
+      );
+      if (resolved.state === "ready") {
+        remembered = {
+          deviceId: resolved.device.deviceId,
+          modeKey: resolved.mode?.key ?? null,
+        };
+      } else if (resolved.state === "unavailable") {
+        rememberedUnavailable = {
+          deviceId: resolved.deviceId,
+          reason: resolved.reason,
+        };
+      } else if (resolved.state === "not-verified") {
+        rememberedUnavailable = {
+          deviceId: resolved.device.deviceId,
+          reason: resolved.reason,
+        };
+      }
+    }
+  } catch {
+    persistence = NO_PERSISTENCE;
+    rememberedReadFailed = true;
+  }
 
   const prior = await latestRecordedSetup(
     db,
@@ -187,7 +240,13 @@ export async function loadMachineSetupContext(input: {
 
   const suggestedMachine = suggestMachineFromPriorSetup({
     scope,
-    remembered: "none",
+    remembered: rememberedReadFailed
+      ? "not-verified"
+      : remembered === null && rememberedUnavailable === null
+        ? "none"
+        : remembered === null
+          ? "unavailable"
+          : "selected",
     priorDeviceIds: priorSetup.map((r) => r.deviceId),
     devices: inventory.devices,
     catalogue,
@@ -283,7 +342,7 @@ export async function loadMachineSetupContext(input: {
   let clientLastMachine: MachineSetupContext["clientLastMachine"] = null;
   try {
     clientLastMachine = validateClientLastMachine({
-      last: await readClientLastMachine(input.clientId, { sessionId: input.sessionId }),
+      last: await readClientLastMachine(input.clientId),
       scope,
       devices: inventory.devices,
       catalogue,
@@ -297,12 +356,24 @@ export async function loadMachineSetupContext(input: {
   const needNames = [
     ...priorSetup.map((r) => r.deviceId),
     ...recordedSetup.map((r) => r.deviceId),
+    ...(rememberedUnavailable ? [rememberedUnavailable.deviceId] : []),
   ].filter((id): id is string => typeof id === "string" && id.length > 0);
 
   if (needNames.length > 0) {
     const named = await machinesByIds(db, scope.studioId, needNames);
     if (named.ok) {
       for (const m of named.value) unitNames[m.deviceId] = m.displayName;
+      if (rememberedUnavailable) {
+        const stored = named.value.find(
+          (m) => m.deviceId === rememberedUnavailable!.deviceId,
+        );
+        if (stored?.retiredAt) {
+          rememberedUnavailable = {
+            deviceId: stored.deviceId,
+            reason: `${stored.displayName} was taken out of service. Choose a replacement - nothing is selected for you.`,
+          };
+        }
+      }
     }
   }
 
@@ -320,22 +391,6 @@ export async function loadMachineSetupContext(input: {
     isSelectable: (d) => selectableIds.has(d.deviceId),
   });
   if (!enabledOnly.legacyOffered) legacyMachine = null;
-  let unitDefault: Awaited<ReturnType<typeof readStudioDefaultUnit>> | null = null;
-  if (!input.blockId) {
-    try {
-      const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
-      unitDefault = await readStudioDefaultUnit(scope.studioId, studioMachineRpc);
-    } catch {
-      unitDefault = null;
-    }
-  }
-  const defaultMachine = resolveStudioDefault({
-    creating: !input.blockId,
-    unitId: unitDefault?.kind === "ok" ? unitDefault.unitId : null,
-    devices: enabledOnly.devices,
-    isSelectable: (d) => selectableIds.has(d.deviceId),
-    modelDefault: enabledOnly.defaultMachine,
-  });
 
   return {
     scope,
@@ -357,7 +412,7 @@ export async function loadMachineSetupContext(input: {
     legacyMachine,
     multiplexRoute,
     clientLastMachine: enabledOnly.clientLastMachine,
-    defaultMachine,
+    defaultMachine: enabledOnly.defaultMachine,
   };
 }
 
@@ -371,6 +426,66 @@ export type ActionResult =
       code: "unauthenticated" | "rejected" | "unknown" | "not_persisted";
       error: string;
     };
+
+export async function rememberMachineSelectionAction(choice: {
+  deviceId: string;
+  modeKey: string | null;
+}): Promise<ActionResult> {
+  const scope = await identity();
+  if (!scope) {
+    return {
+      ok: false,
+      code: "unauthenticated",
+      error: "Sign in to choose a machine.",
+    };
+  }
+
+  const db = await machineDb();
+  const inventory = await listStudioDevices(db, scope.studioId);
+
+  try {
+    const picked = await selectDevice(
+      scope,
+      choice.deviceId,
+      choice.modeKey,
+      inventory.devices,
+      store(db),
+      catalogueForRuntime(process.env, scope.studioId),
+    );
+    if (!picked.ok) return { ok: false, code: "rejected", error: picked.message };
+    return { ok: true };
+  } catch (e) {
+    if (e instanceof PersistenceUnavailableError) {
+      return {
+        ok: false,
+        code: "not_persisted",
+        error: "Your machine choice could not be saved just now. Try again.",
+      };
+    }
+    if (e instanceof ScopeMismatchError) {
+      return {
+        ok: false,
+        code: "rejected",
+        error: "That machine choice could not be checked for your account.",
+      };
+    }
+    throw e;
+  }
+}
+
+export async function clearMachineSelectionAction(): Promise<ActionResult> {
+  const scope = await identity();
+  if (!scope) {
+    return { ok: false, code: "unauthenticated", error: "Sign in first." };
+  }
+  const db = await machineDb();
+  try {
+    await store(db).write(scope, null);
+    return { ok: true };
+  } catch {
+    return { ok: false, code: "not_persisted", error: "Could not clear it." };
+  }
+}
 
 export async function recordBlockMachineIdentityAction(input: {
   clientId: string;

@@ -137,13 +137,11 @@ describe("scope: the 0232 capture-stage control is a LABEL, never a comparison",
     expect(CONTROL).not.toMatch(/before\s*[\/-]\s*after/i);
   });
 
-  it("offers only Before and After as quick label choices and uses the gallery's display names", () => {
+  it("its before/after vocabulary is exactly the two label values and their display text", () => {
     const words = CONTROL.match(/\b(before|after)\b/gi) ?? [];
     expect(words.length).toBeGreaterThan(0);
-    expect(read("app/(app)/clients/[id]/images/photo-details.ts")).toMatch(
-      /const PHOTO_TYPES = \{ before: "Before", after: "After", other: "Other" \} as const;/,
-    );
-    expect(CONTROL).toMatch(/\{PHOTO_TYPES\[s\]\}/);
+    // Only these forms: the stored values and the display labels.
+    expect(CONTROL).toMatch(/const LABEL: Record<TreatmentImageCaptureStage, string> = \{ before: "Before", after: "After" \};/);
     expect(CONTROL).toMatch(/\(\["before", "after"\] as const\)/);
   });
 });

@@ -27,7 +27,6 @@ const ok = {
   upcomingVisitClients: () => Promise.resolve(new Set<string>()) as never,
   followUpAssistant: () => Promise.resolve({ items: [], hasItems: false, totalFound: 0 }) as never,
   expiringSupplies: () => Promise.resolve([]) as never,
-  disinfectantNotices: () => Promise.resolve({ status: "ok", alerts: [] }) as never,
 };
 type Key = keyof typeof ok;
 
@@ -50,7 +49,6 @@ const CASES: Array<{ loader: Key; named: string; clientAffecting: boolean }> = [
   { loader: "followUpAssistant", named: "missing records", clientAffecting: true },
   { loader: "procedureActions", named: "record details", clientAffecting: true },
   { loader: "expiringSupplies", named: "expiring supplies", clientAffecting: false },
-  { loader: "disinfectantNotices", named: "disinfectant dates", clientAffecting: false },
 ];
 
 describe("one failing Needs attention loader degrades to its own unavailable state", () => {

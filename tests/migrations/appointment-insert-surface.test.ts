@@ -47,8 +47,6 @@ describe("the real migrations", () => {
 
   it("the functions that reach an insert only by calling another command are exactly these (the booking request key has to be threaded through each)", () => {
     expect(surface.viaCalls).toEqual([
-      "confirm_public_booking_hold/7",
-      "confirm_public_booking_hold_with_policy/11",
       "create_internal_appointment_v2/10",
       "create_public_appointment_for_new_client/13",
       "create_public_appointment_for_new_client_v2/14",

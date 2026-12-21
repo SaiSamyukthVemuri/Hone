@@ -1,6 +1,5 @@
-import { OwnerBillingNotice } from "@/lib/subscriptions/OwnerBillingNotice";
-import { PendingLink } from "@/components/pending-link";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
+import { PendingLink } from "@/components/pending-link";
 import { PrimaryNavLink } from "./PrimaryNavLink";
 import { AppMain } from "./AppMain";
 import { NavigationProgress } from "./NavigationProgress";
@@ -21,7 +20,7 @@ import {
 } from "@/lib/supabase/queries";
 import { isAdmin } from "@/lib/admin";
 import { todayInTz } from "@/lib/booking/tz";
-import { loadDisinfectantNotices } from "@/lib/notifications/disinfectant-alerts";
+import { loadOverdueDisinfectantAlerts } from "@/lib/notifications/disinfectant-alerts";
 import { AppFooter } from "@/app/_components/AppFooter";
 import { SkipLink } from "@/app/_components/marketing/SkipLink";
 import { SafeAnalytics } from "@/app/_components/SafeAnalytics";
@@ -158,7 +157,6 @@ export default async function AppLayout({
       </SearchProvider>
       </NotificationsProvider>
       </SignOutFlightProvider>
-      {practitioner.role === "owner" && <OwnerBillingNotice studioId={studio.id} timeZone={studio.timezone} />}
       <AppMain>{children}</AppMain>
       <AppFooter />
       <SafeAnalytics />
@@ -191,7 +189,7 @@ async function loadOverdueDisinfectantCount(
 ): Promise<number> {
   try {
     const supabase = await createClient();
-    const alerts = await loadDisinfectantNotices(
+    const alerts = await loadOverdueDisinfectantAlerts(
       supabase,
       studioId,
       todayInTz(timezone),

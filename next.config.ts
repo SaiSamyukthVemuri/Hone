@@ -1,6 +1,6 @@
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
-import { buildGlobalSecurityHeaders, buildTokenRoutePrivacyHeaders, senderVerificationHeaders } from "./lib/security/headers";
+import { buildGlobalSecurityHeaders, buildTokenRoutePrivacyHeaders,  } from "./lib/security/headers";
 import { TOKEN_ROUTE_PATTERNS } from "./lib/security/token-routes";
 import { localE2eBuildSentryOverrides } from "./lib/observability/e2e-build-sentry-overrides";
 import { ciBuildSkipsSourcemaps } from "./lib/observability/ci-build-sourcemaps";
@@ -86,10 +86,6 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: GLOBAL_SECURITY_HEADERS,
-      },
-      {
-        source: "/settings/integrations/text-messaging",
-        headers: senderVerificationHeaders(),
       },
       // Token-route block. Layered on top of the global block.
       // The Referrer-Policy: no-referrer entry here overrides the

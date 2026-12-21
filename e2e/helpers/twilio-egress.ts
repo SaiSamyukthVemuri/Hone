@@ -16,8 +16,6 @@ export type TwilioEgressRecord = {
   path?: string | null;
   mode: "refuse" | "ambiguous_503" | "accept";
   toLast4?: string | null;
-  fromLast4?: string | null;
-  viaService?: boolean;
   bodyBytes?: number;
 };
 

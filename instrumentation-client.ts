@@ -55,9 +55,6 @@ import {
   AUTOCAPTURE_URL_ALLOWLIST,
   guardBrowserEvent,
 } from "@/lib/analytics/client-boundary";
-import { clearLegacyPostHogStorage } from "@/lib/analytics/legacy-posthog-storage";
-
-clearLegacyPostHogStorage();
 
 posthog.init(process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN!, {
   api_host: "/ingest",
@@ -65,11 +62,6 @@ posthog.init(process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN!, {
   defaults: "2026-01-30",
 
   // Explicit safety switches (do not rely on SDK defaults):
-  // No cookie, localStorage or sessionStorage. The SDK default writes a 365-day
-  // ph_<token>_posthog cookie on every route, clinical and token routes too,
-  // holding the first page loaded; the Privacy Policy allows only auth, session
-  // and security cookies. Pinned by tests/lib/security/posthog-browser-storage.test.ts.
-  persistence: "memory",
   disable_session_recording: true, // never record the live DOM
   disable_surveys: true, // no remotely-injected UI in a clinical product
   // No /flags request at all (#828 G-07/G-26). Hone uses no feature flags, and

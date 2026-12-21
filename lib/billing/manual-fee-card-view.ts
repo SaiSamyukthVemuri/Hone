@@ -64,8 +64,6 @@ export function projectFeeAttempt(
       stripe_charge_id: a.stripe_charge_id ?? null,
       charged_at: a.charged_at,
       updated_at: a.updated_at ?? null,
-      created_at: a.created_at,
-      cancelled_reason: a.cancelled_reason ?? null,
     },
     now,
   );

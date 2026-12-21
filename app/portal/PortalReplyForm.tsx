@@ -2,7 +2,6 @@
 
 import { useState, useTransition } from "react";
 import { createPortalMessageReplyAction } from "./portal-message-actions";
-import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
 
 const REPLY_BODY_MAX = 5000;
 const NOT_MONITORED_COPY =
@@ -11,17 +10,14 @@ const NOT_MONITORED_COPY =
 export function PortalReplyForm({
   messageId,
   studioName,
-  replyCount,
 }: {
   messageId: string;
   studioName: string;
-  replyCount: number;
 }) {
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const { requestPageRefresh, pageUpdateStale } = usePageRefreshAfterAction(replyCount, pending);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -47,7 +43,6 @@ export function PortalReplyForm({
       }
       setBody("");
       setSuccess("Reply sent.");
-      requestPageRefresh();
     });
   }
 
@@ -104,7 +99,7 @@ export function PortalReplyForm({
           style={{ color: "#0A0A0A" }}
           role="status"
         >
-          {pageUpdateStale ? "Reply sent. Reload the page to see it in the conversation." : success}
+          {success}
         </p>
       )}
 

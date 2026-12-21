@@ -1,11 +1,8 @@
 import { OwnerOnlyNotice, SettingsViewHeading, STUDIO_WIDE_SCOPE } from "@/components/settings/view-heading";
-import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
-import { loadStudioCountryView } from "@/lib/billing/studio-country-server";
 import { loadTaxCardRows } from "@/lib/billing/tax/settings-card-server";
-import { EXEMPT } from "@/lib/billing/tax/setup-draft";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { CollectionForm } from "../TaxForms";
 import { TaxesCard } from "../TaxesCard";
-import { TaxSetupFlow } from "./TaxSetupFlow";
 
 export const dynamic = "force-dynamic";
 
@@ -16,34 +13,26 @@ export default async function TaxesPage() {
   }
 
   const settings = await loadTaxCardRows({ practitioner, studio });
-  const read = settings ? await getStudioPaymentJurisdiction(studio.id) : null;
-  const jurisdiction = read?.ok ? read.jurisdiction : null;
-  const countryView = settings && !jurisdiction ? await loadStudioCountryView(studio.id) : null;
   return (
     <section className="flex flex-col gap-8">
       <SettingsViewHeading title="Taxes" scope={STUDIO_WIDE_SCOPE}>
-        {settings ? "Charge tax on your services and show it on client receipts." : "Tax settings are unavailable for this studio right now."}
+        {settings ? "Add a rate, then select it for each taxable service." : "Tax settings are unavailable for this studio right now."}
       </SettingsViewHeading>
-      {settings && (settings.collection === "on" ? (
-        <TaxesCard rows={settings.rows} services={settings.services} currency={jurisdiction?.currency ?? null} version={settings.version} />
-      ) : (
-        <TaxSetupFlow
-          studioId={studio.id}
-          userId={practitioner.id}
-          version={settings.version}
-          country={jurisdiction?.country ?? null}
-          currency={jurisdiction?.currency ?? null}
-          countryView={countryView}
-          registration={settings.registration}
-          savedRates={settings.rows.map((row) => ({ id: row.id, label: row.label, rateMilliPct: row.rateMilliPct, effectiveFrom: row.effectiveFrom }))}
-          services={settings.services.map((s) => ({
-            serviceId: s.serviceId,
-            name: s.name,
-            priceCents: s.priceCents,
-            choice: s.taxId ?? (s.decided ? EXEMPT : null),
-          }))}
-        />
-      ))}
+      {settings && (
+        <>
+          <p className="rounded-lg border border-line bg-surface p-4 text-sm text-fg">
+            {settings.collection === "on" ? (
+              <><strong>Tax collection is on.</strong> Hone adds the selected tax to the service price at checkout from its start date.</>
+            ) : (
+              <><strong>Tax collection is off.</strong> You can save rates and preview totals. Choose a tax or Exempt for every active service before enabling collection.</>
+            )}
+          </p>
+          <TaxesCard rows={settings.rows} services={settings.services} />
+          {(settings.collection === "on" || (settings.services.some(s => s.taxId) && settings.services.every(s => s.decided))) && (
+            <CollectionForm enabled={settings.collection === "on"} key={settings.version} version={settings.version} registration={settings.registration} />
+          )}
+        </>
+      )}
     </section>
   );
 }

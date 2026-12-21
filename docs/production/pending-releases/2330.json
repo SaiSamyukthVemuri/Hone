@@ -1,8 +1,0 @@
-{
-  "pr": 2330,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0512_notification_channel_modes.sql"],
-  "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The message settings, booking confirmations and reminder job read and write the 0512 columns and call its command, so 0512 must be applied before this deploys.",
-  "release_receipt": "01-ops/2330-release-receipt.json"
-}

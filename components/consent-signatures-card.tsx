@@ -1,15 +1,15 @@
+import type {
+  ConsentFormTemplate,
+} from "@/lib/types/database";
 import type { PractitionerSignatureSummary } from "@/lib/consent/queries";
 import {
   consentRowState,
   summarizeConsent,
-  TREATMENT_CONSENT_STATUS_LABEL,
-  type ConsentTemplateLite,
 } from "@/lib/consent/signature-status";
 import { formatStudioDateTime } from "@/lib/clients/last-visit";
 import { SignedConsentViewer } from "@/components/signed-consent-viewer";
 import { PROFILE_PANEL } from "@/components/profile-panel";
 import { cx } from "@/components/ui/control-base";
-import { AskToSignButton } from "@/components/ask-to-sign-button";
 
 export function ConsentSignaturesCard({
   clientName,
@@ -17,12 +17,13 @@ export function ConsentSignaturesCard({
   latestSignatures,
   unavailable = false,
   timeZone,
-  askToSignClientId = null,
 }: {
-  askToSignClientId?: string | null;
   timeZone: string;
   clientName: string;
-  activeTemplates: ConsentTemplateLite[];
+  activeTemplates: Pick<
+    ConsentFormTemplate,
+    "id" | "title" | "form_type" | "version"
+  >[];
   latestSignatures: PractitionerSignatureSummary[];
   unavailable?: boolean;
 }) {
@@ -34,10 +35,6 @@ export function ConsentSignaturesCard({
   }
 
   const summary = summarizeConsent(unavailable ? [] : activeTemplates, latestByTemplateId);
-  const liveNeedingSignature = summarizeConsent(
-    unavailable ? [] : activeTemplates.filter((t) => t.is_live === true),
-    latestByTemplateId,
-  ).needsAttention;
 
   return (
     <section data-testid="consent-forms-panel" className={cx(PROFILE_PANEL, "flex flex-col gap-3")}>
@@ -85,10 +82,6 @@ export function ConsentSignaturesCard({
           </p>
         ))}
 
-      {askToSignClientId && liveNeedingSignature > 0 && (
-        <AskToSignButton clientId={askToSignClientId} />
-      )}
-
       {unavailable ? (
         <p role="status" data-testid="consent-forms-unavailable" className="rounded-md bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-200">
           Couldn’t check consent forms. Reload to try again.
@@ -109,8 +102,6 @@ export function ConsentSignaturesCard({
           {activeTemplates.map((t) => {
             const sig = latestByTemplateId.get(t.id);
             const isPhoto = t.form_type === "photo_consent";
-            const isTreatment = t.form_type === "treatment_consent";
-            const treatmentPaused = isTreatment && t.is_live === false;
             const state = consentRowState(t, sig);
             const EMERALD =
               "whitespace-nowrap rounded-full bg-success-surface px-2 py-[3px] text-[11px] font-medium text-success-fg";
@@ -119,11 +110,11 @@ export function ConsentSignaturesCard({
             const NEUTRAL =
               "whitespace-nowrap rounded-full bg-status-neutral-surface px-2 py-[3px] text-[11px] font-medium text-status-neutral-fg";
             const badge = {
-              signed: { style: EMERALD, label: isTreatment ? TREATMENT_CONSENT_STATUS_LABEL.signed : "Signed" },
+              signed: { style: EMERALD, label: "Signed" },
               granted: { style: EMERALD, label: "Consent granted" },
               denied: { style: AMBER, label: "Consent denied" },
-              outdated: { style: AMBER, label: isTreatment ? TREATMENT_CONSENT_STATUS_LABEL.outdated : "Outdated" },
-              not_signed: { style: NEUTRAL, label: isTreatment ? TREATMENT_CONSENT_STATUS_LABEL.not_signed : "Not signed" },
+              outdated: { style: AMBER, label: "Outdated" },
+              not_signed: { style: NEUTRAL, label: "Not signed" },
               not_answered: { style: NEUTRAL, label: "Not answered" },
             }[state];
             const subline =
@@ -151,14 +142,14 @@ export function ConsentSignaturesCard({
                       {sig.signature_name}
                       {" · "}
                       v{sig.template_version}
-                      {state === "outdated" && !treatmentPaused && (
+                      {state === "outdated" && (
                         <span className="text-amber-700 dark:text-amber-300">
                           {" · "}re-sign needed (current v{t.version})
                         </span>
                       )}
                     </p>
                   ) : (
-                    !isTreatment && <p className="text-[11px] text-neutral-500">
+                    <p className="text-[11px] text-neutral-500">
                       {isPhoto ? "Not answered" : "Not signed"}
                     </p>
                   )}
@@ -170,9 +161,7 @@ export function ConsentSignaturesCard({
                     />
                   )}
                 </div>
-                <span className={treatmentPaused ? NEUTRAL : badge.style}>
-                  {treatmentPaused ? "Not requested in the portal" : badge.label}
-                </span>
+                <span className={badge.style}>{badge.label}</span>
               </li>
             );
           })}

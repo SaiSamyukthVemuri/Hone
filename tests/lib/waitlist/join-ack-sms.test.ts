@@ -6,7 +6,6 @@ import {
 } from "@/lib/waitlist/delivery/join-ack-sms";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
-import { permissionRpc, TEST_STUDIO_SENDER, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (input: Record<string, unknown>) => {
@@ -34,7 +33,6 @@ const h: {
   optedOutClients: Candidate[];
   prospectCandidates: Candidate[];
   lookupFails: boolean;
-  keywords: Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null }>;
 } = {
   claim: { data: [target()], error: null },
   settle: "ok",
@@ -42,7 +40,6 @@ const h: {
   optedOutClients: [],
   prospectCandidates: [],
   lookupFails: false,
-  keywords: [],
 };
 function admin(): SupabaseClient {
   const clients = pagedSource(() => h.optedOutClients, { fail: () => h.lookupFails });
@@ -53,11 +50,6 @@ function admin(): SupabaseClient {
       return clients.query();
     },
     rpc(fn: string, args: Record<string, unknown>) {
-      const permission = permissionRpc(fn, args);
-      if (permission && fn === "sms_send_permission_facts") {
-        return Promise.resolve({ data: { ...(permission.data as object), keywords: withRowStampFacts(h.keywords, args.p_row_stop_at) }, error: null }) as never;
-      }
-      if (permission) return Promise.resolve(permission) as never;
       h.rpcs.push({ fn, args });
       if (fn === "claim_waitlist_join_ack_sms") return Promise.resolve(h.claim);
       if (fn === "settle_sms_message") {
@@ -80,7 +72,7 @@ const send = () =>
       sleeps.push(ms);
     },
   });
-const ENV_KEYS = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_WEBHOOK_BASE_URL"] as const;
+const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_WEBHOOK_BASE_URL"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
 let logs: string[] = [];
@@ -98,7 +90,6 @@ beforeEach(() => {
   h.optedOutClients = [];
   h.prospectCandidates = [];
   h.lookupFails = false;
-  h.keywords = [];
   sleeps.length = 0;
   alerts.length = 0;
   logs = [];
@@ -135,8 +126,6 @@ describe("a claimed join is texted once", () => {
     expect(form().get("Body")).toBe(buildWaitlistJoinAckSms({ studioName: "Willow" }));
     expect(form().get("To")).toBe("+16045550199");
     expect(form().get("StatusCallback")).toBe(`https://hone.care/api/twilio/message-status?m=${ROW}`);
-    expect(form().get("MessagingServiceSid")).toBe(TEST_STUDIO_SENDER.messaging_service_sid);
-    expect(form().get("From")).toBe(TEST_STUDIO_SENDER.phone_number);
     expect(settled()).toEqual([
       expect.objectContaining({ p_message_id: ROW, p_outcome: "accepted", p_provider_message_sid: SID }),
     ]);
@@ -225,7 +214,6 @@ describe("after the claim: the invitation text's protections, in the same order"
   });
   it("THE PRODUCTION FENCE: a preview deployment records the skip and calls no provider", async () => {
     process.env.VERCEL_ENV = "preview";
-    process.env.SMS_PHONE_HASH_KEYS = JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") });
     expect(await send()).toEqual({ state: "skipped", reason: "non_production_deployment" });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(settled()).toEqual([
@@ -312,49 +300,5 @@ describe("MSG-007 success-path log privacy", () => {
     expect(logs.events()).toContainEqual(
       expect.objectContaining({ event: "waitlist_join_ack_sms", outcome: "accepted", messageSid: SID }),
     );
-  });
-});
-describe("Sam 11 Dec 2026: the join acknowledgement follows the per-number STOP and START", () => {
-  const STOPPED_AT = "2026-10-10T15:01:00.000Z";
-  it("a STOP to another studio's number, which stamped this entry, does not block it; a STOP to this studio's number does until START", async () => {
-    h.claim = { data: [target({ sms_opted_out_at: STOPPED_AT })], error: null };
-    h.keywords = [{ sender: "+15550009999", last_stop_at: STOPPED_AT, last_start_at: null }];
-    expect(await send()).toEqual({ state: "accepted" });
-    h.keywords = [{ sender: TEST_STUDIO_SENDER.phone_number, last_stop_at: STOPPED_AT, last_start_at: null }];
-    expect(await send()).toEqual({ state: "skipped", reason: "opted_out" });
-    h.keywords = [{ sender: TEST_STUDIO_SENDER.phone_number, last_stop_at: STOPPED_AT, last_start_at: "2026-10-11T15:01:00.000Z" }];
-    expect(await send()).toEqual({ state: "accepted" });
-  });
-});
-
-describe("the join acknowledgement is an immediate reply to the client's own action, so quiet hours do not hold it (owner, 13 Dec)", () => {
-  for (const at of ["2026-10-09T03:00:00.000Z", "2026-10-08T10:30:00.000Z"]) {
-    it(`sends at ${at} (night in Toronto and Vancouver)`, async () => {
-      vi.useFakeTimers({ toFake: ["Date"] });
-      vi.setSystemTime(new Date(at));
-      try {
-        expect(await send()).toEqual({ state: "accepted" });
-        expect(fetchMock).toHaveBeenCalledTimes(1);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-  }
-});
-
-describe("a texts agreement covers only the number it named (Codex P2, #2015)", () => {
-  const sendWith = (agreementSender: string) =>
-    sendWaitlistJoinAckSms({
-      admin: admin(),
-      studio: { id: "studio-1", name: "Willow" },
-      entryId: "entry-1",
-      textChoice: async () => ({ ok: true, emailOnly: false, agreementSender }),
-    });
-  it("an agreement naming another number: no text, recorded skipped (no_consent)", async () => {
-    expect(await sendWith("+15550002222")).toEqual({ state: "skipped", reason: "no_consent" });
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-  it("an agreement naming the number the studio sends from now: sent", async () => {
-    expect((await sendWith(TEST_STUDIO_SENDER.phone_number)).state).toBe("accepted");
   });
 });

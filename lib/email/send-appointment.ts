@@ -9,8 +9,8 @@ import { buildTreatmentTimeLine } from "@/lib/treatment-time/format";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { loadCommunicationName, loadCommunicationNameForAppointment } from "@/lib/clients/communication-name-loader";
 import { isMissingColumnError } from "@/lib/db/missing-column";
-import { clientCommunicationName, type ClientIdentityFields } from "@/lib/clients/identity";
-import { isE2eFakeResendEnabled, type MinimalEmailTransport } from "./e2e-fake-resend";
+import type { ClientIdentityFields } from "@/lib/clients/identity";
+import { isE2eFakeResendEnabled } from "./e2e-fake-resend";
 import { safeLog } from "@/lib/logging/safe-log";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FROM_ADDRESS, getResendTransport } from "@/lib/email/client";
@@ -40,8 +40,6 @@ import {
   type IntakeReminderKind,
 } from "@/lib/email/templates/intake-reminder";
 import { buildIcs } from "@/lib/booking/ical";
-import { readPublishedSnapshot, resolveClientEmail, resolveClientEmailFromRead, startSnapshotRead, type SnapshotRead } from "@/lib/email/render/send-resolver";
-import { clientEmailData, sendStudioContact, type SendAppointment, type SendStudioContact } from "@/lib/email/render/send-data";
 import {
   clientSelfServicePolicyFromStudio,
   studioManagesAppointments,
@@ -126,18 +124,6 @@ function classifyResendError(err: RawResendError): {
   return { error: "unknown", retryable: true };
 }
 
-function sendWithIdempotencyKey(
-  transport: MinimalEmailTransport,
-  payload: Parameters<MinimalEmailTransport["emails"]["send"]>[0],
-  idempotencyKey: string,
-): ReturnType<MinimalEmailTransport["emails"]["send"]> {
-  const send = transport.emails.send.bind(transport.emails) as (
-    p: typeof payload,
-    options: Readonly<{ idempotencyKey: string }>,
-  ) => ReturnType<MinimalEmailTransport["emails"]["send"]>;
-  return send(payload, { idempotencyKey });
-}
-
 export async function sendEmailSafely(opts: {
   to: string;
   subject: string;
@@ -146,7 +132,6 @@ export async function sendEmailSafely(opts: {
   icsContent?: string;
   attachments?: ReadonlyArray<{ filename: string; content: Buffer }>;
   studioIdentity?: StudioEmailIdentity;
-  idempotencyKey?: string;
 }): Promise<EmailSendResult> {
   const transport = getResendTransport();
   if (!transport) {
@@ -195,9 +180,7 @@ export async function sendEmailSafely(opts: {
   const timeout = setTimeout(() => controller.abort(), RESEND_TIMEOUT_MS);
 
   try {
-    const sendPromise = opts.idempotencyKey
-      ? sendWithIdempotencyKey(transport, payload, opts.idempotencyKey)
-      : transport.emails.send(payload);
+    const sendPromise = transport.emails.send(payload);
     const timeoutPromise = new Promise<never>((_, reject) => {
       controller.signal.addEventListener("abort", () =>
         reject(new Error("__timeout__")),
@@ -408,7 +391,6 @@ export async function sendBookingConfirmationToClient(params: {
   treatmentTimeLine: string | null;
   appBaseUrl: string;
   nameReader?: unknown;
-  returningClientMatch?: boolean;
 }): Promise<EmailSendResult> {
   if (!params.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
@@ -419,10 +401,7 @@ export async function sendBookingConfirmationToClient(params: {
   const end = new Date(params.appointment.ends_at);
   const serviceName = params.service?.name ?? "Appointment";
   const links = selfServiceLinksFor(params.studio, params);
-  const bookingReference = emailBookingReference(params.appointment.id);
-  const pending = startSnapshotRead(params.studio.id, "booking_confirmation");
-  const attendeeName = await communicationNameAtSendBoundary(params.nameReader, params.studio.id, params.appointment.client_id, params.clientName);
-  const fallbackEmail = buildClientConfirmationEmail({
+  const { subject, html, text } = buildClientConfirmationEmail({
     clientName: params.clientName,
     studioName: params.studio.name,
     studioAddress: params.studio.address,
@@ -437,29 +416,12 @@ export async function sendBookingConfirmationToClient(params: {
     rescheduleUrl: links.rescheduleUrl,
     intakeUrl: params.intakeUrl,
     portalLoginUrl: portalLoginUrlForStudio(params.studio),
-    returningClientMatch: params.returningClientMatch === true,
     preCareInstructions: params.service?.pre_care_instructions ?? null,
     treatmentTimeLine: params.treatmentTimeLine,
-    bookingReference,
-  });
-  const { subject, html, text } = await resolveClientEmail({
-    studioId: params.studio.id,
-    templateKey: "booking_confirmation",
-    fallback: fallbackEmail,
-    subjectReference: bookingReference,
-    pending,
-    data: () => clientEmailData({
-      studio: params.studio,
-      clientName: attendeeName,
-      appointment: { startsAt: start, endsAt: end, durationMinutes: params.appointment.duration_minutes, serviceName, practitionerName: params.practitionerDisplayName },
-      preparation: params.service?.pre_care_instructions ?? null,
-      intakeOutstanding: Boolean(params.intakeUrl),
-      bookingReference,
-      actions: { reschedule: links.rescheduleUrl, cancel: links.cancellationUrl, completeIntake: params.intakeUrl, openPortal: portalLoginUrlForStudio(params.studio) },
-      addToCalendar: true,
-    }),
+    bookingReference: emailBookingReference(params.appointment.id),
   });
 
+  const attendeeName = await communicationNameAtSendBoundary(params.nameReader, params.studio.id, params.appointment.client_id, params.clientName);
   const ics = buildIcs({
     uid: params.appointment.id,
     start,
@@ -542,14 +504,10 @@ export async function sendCancellationEmail(params: {
   nameReader?: unknown;
 }): Promise<EmailSendResult> {
   if (!params.to) return { ok: false, error: "no_recipient", retryable: false };
-  const bookingReference = emailBookingReference(params.appointmentId);
-  const studioCancelledForClient = params.isClient && params.actorRole !== "client";
-  const pending = studioCancelledForClient ? startSnapshotRead(params.studio.id, "appointment_cancelled") : undefined;
-  const clientName = await communicationNameForAppointmentAtSendBoundary(params.nameReader, params.studio.id, params.appointmentId, params.clientName);
-  const fallbackEmail = buildCancellationEmail({
-    bookingReference,
+  const { subject, html, text } = buildCancellationEmail({
+    bookingReference: emailBookingReference(params.appointmentId),
     recipientName: params.recipientName,
-    clientName,
+    clientName: await communicationNameForAppointmentAtSendBoundary(params.nameReader, params.studio.id, params.appointmentId, params.clientName),
     studioName: params.studio.name,
     serviceName: params.serviceName,
     durationMinutes: params.durationMinutes,
@@ -561,29 +519,6 @@ export async function sendCancellationEmail(params: {
     isClient: params.isClient,
     rebookUrl: rebookUrlFor(params.studio, params.rebookUrl),
   });
-  const { subject, html, text } = pending
-    ? await resolveClientEmail({
-        studioId: params.studio.id,
-        templateKey: "appointment_cancelled",
-        fallback: fallbackEmail,
-        subjectReference: bookingReference,
-        pending,
-        data: () => clientEmailData({
-          studio: params.studio,
-          clientName,
-          appointment: {
-            startsAt: params.startsAt,
-            endsAt: new Date(params.startsAt.getTime() + params.durationMinutes * 60_000),
-            durationMinutes: params.durationMinutes,
-            serviceName: params.serviceName,
-            practitionerName: null,
-          },
-          bookingReference,
-          change: { previousStartsAt: null, cancelledBy: "studio" },
-          actions: { bookAgain: rebookUrlFor(params.studio, params.rebookUrl) },
-        }),
-      })
-    : fallbackEmail;
   return sendEmailSafely({
     studioIdentity: params.isClient
       ? identityFor(params.studio)
@@ -609,34 +544,7 @@ type ReminderInput = {
   rescheduleUrl: string | null;
   treatmentTimeLine: string | null;
   intakeUrl?: string | null;
-  nameReader?: unknown;
 };
-
-function resolveReminder(
-  p: ReminderInput,
-  start: Date,
-  end: Date,
-  fallback: { subject: string; html: string; text: string },
-  bookingReference: string,
-) {
-  const links = selfServiceLinksFor(p.studio, p);
-  return resolveClientEmail({
-    studioId: p.studio.id,
-    templateKey: "appointment_reminder",
-    fallback,
-    subjectReference: bookingReference,
-    data: () => clientEmailData({
-      studio: p.studio,
-      clientName: p.clientName,
-      appointment: { startsAt: start, endsAt: end, durationMinutes: p.appointment.duration_minutes, serviceName: p.service?.name ?? null, practitionerName: p.practitionerDisplayName },
-      preparation: p.service?.pre_care_instructions ?? null,
-      intakeOutstanding: Boolean(p.intakeUrl),
-      bookingReference,
-      actions: { reschedule: links.rescheduleUrl, cancel: links.cancellationUrl, completeIntake: p.intakeUrl, openPortal: portalLoginUrlForStudio(p.studio) },
-      addToCalendar: true,
-    }),
-  });
-}
 
 export async function send24hReminderToClient(
   p: ReminderInput,
@@ -644,14 +552,12 @@ export async function send24hReminderToClient(
   if (!p.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
   }
-  p = { ...p, clientName: await communicationNameAtSendBoundary(p.nameReader, p.studio.id, p.appointment.client_id, p.clientName) };
   p = { ...p, studio: forAppointmentEmail(p.studio) };
 
   const start = new Date(p.appointment.starts_at);
   const end = new Date(p.appointment.ends_at);
-  const reminderReference = emailBookingReference(p.appointment.id);
-  const fallbackEmail = build24hReminderEmail({
-    bookingReference: reminderReference,
+  const { subject, html, text } = build24hReminderEmail({
+    bookingReference: emailBookingReference(p.appointment.id),
     clientName: p.clientName,
     studioName: p.studio.name,
     studioAddress: p.studio.address,
@@ -667,7 +573,6 @@ export async function send24hReminderToClient(
     treatmentTimeLine: p.treatmentTimeLine,
     intakeUrl: p.intakeUrl ?? null,
   });
-  const { subject, html, text } = await resolveReminder(p, start, end, fallbackEmail, reminderReference);
   return sendEmailSafely({ studioIdentity: identityFor(p.studio), to: p.clientEmail, subject, html, text });
 }
 
@@ -677,14 +582,12 @@ export async function send2hReminderToClient(
   if (!p.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
   }
-  p = { ...p, clientName: await communicationNameAtSendBoundary(p.nameReader, p.studio.id, p.appointment.client_id, p.clientName) };
   p = { ...p, studio: forAppointmentEmail(p.studio) };
 
   const start = new Date(p.appointment.starts_at);
   const end = new Date(p.appointment.ends_at);
-  const reminderReference = emailBookingReference(p.appointment.id);
-  const fallbackEmail = build2hReminderEmail({
-    bookingReference: reminderReference,
+  const { subject, html, text } = build2hReminderEmail({
+    bookingReference: emailBookingReference(p.appointment.id),
     clientName: p.clientName,
     studioName: p.studio.name,
     studioAddress: p.studio.address,
@@ -700,21 +603,14 @@ export async function send2hReminderToClient(
     treatmentTimeLine: p.treatmentTimeLine,
     intakeUrl: p.intakeUrl ?? null,
   });
-  const { subject, html, text } = await resolveReminder(p, start, end, fallbackEmail, reminderReference);
   return sendEmailSafely({ studioIdentity: identityFor(p.studio), to: p.clientEmail, subject, html, text });
 }
 
 export async function sendIntakeReminderToClient(p: {
-  studioId?: string;
   kind: IntakeReminderKind;
   clientEmail: string;
   studioName: string;
-  studioContact: SendStudioContact;
   startsAt: Date;
-  endsAt: Date;
-  durationMinutes: number;
-  serviceName: string | null;
-  practitionerName: string | null;
   timezone: string;
   intakeUrl: string;
   appointmentId: string;
@@ -722,31 +618,14 @@ export async function sendIntakeReminderToClient(p: {
   if (!p.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
   }
-  const bookingReference = emailBookingReference(p.appointmentId);
-  const fallbackEmail = buildIntakeReminderEmail({
-    bookingReference,
+  const { subject, html, text } = buildIntakeReminderEmail({
+    bookingReference: emailBookingReference(p.appointmentId),
     kind: p.kind,
     studioName: p.studioName,
     intakeUrl: p.intakeUrl,
     startsAt: p.startsAt,
     timezone: p.timezone,
   });
-  const { subject, html, text } = p.studioId
-    ? await resolveClientEmail({
-        studioId: p.studioId,
-        templateKey: "intake_reminder",
-        fallback: fallbackEmail,
-        subjectReference: bookingReference,
-        data: () => clientEmailData({
-          studio: { ...p.studioContact, name: p.studioName, timezone: p.timezone },
-          clientName: null,
-          appointment: { startsAt: p.startsAt, endsAt: p.endsAt, durationMinutes: p.durationMinutes, serviceName: p.serviceName, practitionerName: p.practitionerName },
-          intakeOutstanding: true,
-          bookingReference,
-          actions: { completeIntake: p.intakeUrl },
-        }),
-      })
-    : fallbackEmail;
   return sendEmailSafely({ studioIdentity: { displayName: p.studioName, replyTo: null }, to: p.clientEmail, subject, html, text });
 }
 
@@ -756,33 +635,17 @@ export async function sendNoShowFollowupToClient(params: {
   studio: Studio;
   rebookUrl: string | null;
   appointmentId: string;
-  appointment?: SendAppointment | null;
 }): Promise<EmailSendResult> {
   if (!params.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
   }
-  const bookingReference = emailBookingReference(params.appointmentId);
-  const fallbackEmail = buildNoShowFollowupEmail({
-    bookingReference,
+  const { subject, html, text } = buildNoShowFollowupEmail({
+    bookingReference: emailBookingReference(params.appointmentId),
     clientName: params.clientName,
     studioName: params.studio.name,
     rebookUrl: rebookUrlFor(params.studio, params.rebookUrl) ?? null,
   });
-  const { subject, html, text } = await resolveClientEmail({
-    studioId: params.studio.id,
-    templateKey: "appointment_missed",
-    fallback: fallbackEmail,
-    subjectReference: bookingReference,
-    data: () => clientEmailData({ studio: params.studio, clientName: params.clientName, appointment: params.appointment ?? null, bookingReference, actions: { bookAgain: rebookUrlFor(params.studio, params.rebookUrl) ?? null } }),
-  });
-  return sendEmailSafely({
-    studioIdentity: identityFor(params.studio),
-    to: params.clientEmail,
-    subject,
-    html,
-    text,
-    idempotencyKey: `no-show:${params.appointmentId}`,
-  });
+  return sendEmailSafely({ studioIdentity: identityFor(params.studio), to: params.clientEmail, subject, html, text });
 }
 
 export async function sendPostcareToClient(params: {
@@ -839,31 +702,19 @@ function identityFor(studio: {
 }
 
 export async function sendIntakeUpdateRequestToClient(params: {
-  studioId?: string;
   clientEmail: string;
   studioName: string;
-  studioContact: SendStudioContact;
   intakeUrl: string;
   intakeId: string;
 }): Promise<EmailSendResult> {
   if (!params.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
   }
-  const intakeReference = emailIntakeReference(params.intakeId);
-  const fallbackEmail = buildIntakeRequestEmail({
-    intakeReference,
+  const { subject, html, text } = buildIntakeRequestEmail({
+    intakeReference: emailIntakeReference(params.intakeId),
     studioName: params.studioName,
     intakeUrl: params.intakeUrl,
   });
-  const { subject, html, text } = params.studioId
-    ? await resolveClientEmail({
-        studioId: params.studioId,
-        templateKey: "intake_request",
-        fallback: fallbackEmail,
-        subjectReference: intakeReference,
-        data: () => clientEmailData({ studio: { ...params.studioContact, name: params.studioName, timezone: "UTC" }, clientName: null, actions: { completeIntake: params.intakeUrl } }),
-      })
-    : fallbackEmail;
   return sendEmailSafely({ studioIdentity: { displayName: params.studioName, replyTo: null }, to: params.clientEmail, subject, html, text });
 }
 
@@ -903,52 +754,26 @@ export function resolveOperationStudioManaged(read: VisibilityRead): boolean {
   return studioManagesAppointments(read.data as object);
 }
 
-function withResolved<T extends { subject: string; html: string; text: string }>(code: T, resolved: { subject: string; html: string; text: string }): T {
-  return { ...code, subject: resolved.subject, html: resolved.html, text: resolved.text };
-}
-
-export type OperationPublished = { read: SnapshotRead; now: Date; studioContact: SendStudioContact; appointment?: SendAppointment | null };
-
-export function buildAppointmentEmailOperationPayload(projection: EmailOperationRender, purpose: "reminder_24h" | "reminder_2h", appointmentId: string, addressVisibility: unknown, nameFields: ClientIdentityFields | undefined, portalEnabled: boolean, studioManaged = false, published?: OperationPublished): EmailPayload | null {
+export function buildAppointmentEmailOperationPayload(projection: EmailOperationRender, purpose: "reminder_24h" | "reminder_2h", appointmentId: string, addressVisibility: unknown, nameFields: ClientIdentityFields | undefined, portalEnabled: boolean, studioManaged = false): EmailPayload | null {
   const origin = getRequiredAppOrigin();
   const kind = purpose === "reminder_24h" ? "24h" : "2h";
   const intakeUrl = projection.intake ? generateIntakeLinkUrl(projection.intake.id, origin) : null;
   if ("kind" in projection) {
     if (projection.kind !== purpose || !intakeUrl) return null;
-    const bookingReference = emailBookingReference(appointmentId);
-    const code = buildIntakeReminderEmail({ kind, studioName: projection.studioName,
-      startsAt: new Date(projection.startsAt), timezone: projection.timezone, intakeUrl, bookingReference });
-    const content = published && published.appointment
-      ? withResolved(code, resolveClientEmailFromRead({
-          templateKey: "intake_reminder", fallback: code, subjectReference: bookingReference, now: published.now,
-          data: () => clientEmailData({
-            studio: { ...published.studioContact, name: projection.studioName, timezone: projection.timezone },
-            clientName: null, appointment: published.appointment, intakeOutstanding: true, bookingReference,
-            actions: { completeIntake: intakeUrl },
-          }),
-        }, published.read))
-      : code;
+    const content = buildIntakeReminderEmail({ kind, studioName: projection.studioName,
+      startsAt: new Date(projection.startsAt), timezone: projection.timezone, intakeUrl,
+      bookingReference: emailBookingReference(appointmentId) });
     return { from: buildFromHeader(projection.studioName), to: projection.clientEmail, ...content };
   }
   const p = projection;
   const token = generateCancellationToken(p.appointment.id, new Date(p.appointment.starts_at));
   if (!token) return null;
-  const links = selfServiceLinksFor(
-    { client_cancellation_enabled: p.studio.client_cancellation_enabled ?? undefined, client_reschedule_enabled: p.studio.client_reschedule_enabled ?? undefined, studio_managed_appointments: studioManaged },
-    { cancellationUrl: `${origin}/cancel/${token}`, rescheduleUrl: `${origin}/reschedule/${token}` },
-  );
-  const portalLoginUrl = p.studio.slug?.trim() ? portalLoginUrlForStudio({ slug: p.studio.slug.trim(), client_portal_enabled: portalEnabled }) : null;
-  const bookingReference = emailBookingReference(appointmentId);
-  const practitionerName = clientFacingPractitionerName(p.practitioner);
-  const start = new Date(p.appointment.starts_at);
-  const end = new Date(p.appointment.ends_at);
-  const storedName = p.client.name;
-  const code = (kind === "24h" ? build24hReminderEmail : build2hReminderEmail)({
-    clientName: storedName, studioName: p.studio.name,
+  const content = (kind === "24h" ? build24hReminderEmail : build2hReminderEmail)({
+    clientName: p.client.name, studioName: p.studio.name,
     studioAddress: appointmentEmailAddress({ address: p.studio.address, address_visibility: addressVisibility }),
-    practitionerName,
+    practitionerName: clientFacingPractitionerName(p.practitioner),
     serviceName: p.service?.name ?? "Appointment", preCareInstructions: p.service?.pre_care_instructions ?? null,
-    durationMinutes: p.appointment.duration_minutes, startsAt: start, endsAt: end,
+    durationMinutes: p.appointment.duration_minutes, startsAt: new Date(p.appointment.starts_at), endsAt: new Date(p.appointment.ends_at),
     timezone: p.studio.timezone,
     ...selfServiceLinksFor(
       { client_cancellation_enabled: p.studio.client_cancellation_enabled ?? undefined, client_reschedule_enabled: p.studio.client_reschedule_enabled ?? undefined, studio_managed_appointments: studioManaged },
@@ -957,52 +782,11 @@ export function buildAppointmentEmailOperationPayload(projection: EmailOperation
     portalLoginUrl: p.studio.slug?.trim() ? portalLoginUrlForStudio({ slug: p.studio.slug.trim(), client_portal_enabled: portalEnabled }) : null,
     treatmentTimeLine: p.treatmentTime ? buildTreatmentTimeLine({ enabled: true, client: nameFields ?? { name: p.client.name }, context: p.treatmentTime }) : null,
     intakeUrl,
-    bookingReference,
+    bookingReference: emailBookingReference(appointmentId),
   });
-  const content = published
-    ? withResolved(code, resolveClientEmailFromRead({
-        templateKey: "appointment_reminder", fallback: code, subjectReference: bookingReference, now: published.now,
-        data: () => clientEmailData({
-          studio: { ...p.studio, address_visibility: addressVisibility },
-          clientName: nameFields ? clientCommunicationName(nameFields) : storedName,
-          appointment: { startsAt: start, endsAt: end, durationMinutes: p.appointment.duration_minutes, serviceName: p.service?.name ?? null, practitionerName },
-          preparation: p.service?.pre_care_instructions ?? null,
-          intakeOutstanding: Boolean(intakeUrl),
-          bookingReference,
-          actions: { reschedule: links.rescheduleUrl, cancel: links.cancellationUrl, completeIntake: intakeUrl, openPortal: portalLoginUrl },
-          addToCalendar: true,
-        }),
-      }, published.read))
-    : code;
   const identity = identityFor(p.studio);
   return { from: buildFromHeader(identity.displayName), to: p.client.email, ...content,
     ...(identity.replyTo ? { replyTo: identity.replyTo } : {}) };
-}
-
-async function loadOperationIntakeAppointment(admin: SupabaseClient, studioId: string, appointmentId: string, startsAt: string): Promise<SendAppointment | null> {
-  let read: { data: unknown; error: unknown };
-  try {
-    read = await admin
-      .from("appointments")
-      .select("starts_at, ends_at, duration_minutes, service:services(name), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name, email)")
-      .eq("id", appointmentId)
-      .eq("studio_id", studioId)
-      .maybeSingle();
-  } catch {
-    return null;
-  }
-  const { data, error } = read;
-  if (error || !data) return null;
-  const row = data as { starts_at: string; ends_at: string; duration_minutes: number; service: unknown; practitioner: unknown };
-  if (Date.parse(row.starts_at) !== Date.parse(startsAt)) return null;
-  const one = <T,>(v: unknown) => (Array.isArray(v) ? v[0] : v) as T | null | undefined;
-  return {
-    startsAt: new Date(row.starts_at),
-    endsAt: new Date(row.ends_at),
-    durationMinutes: row.duration_minutes,
-    serviceName: one<{ name: string | null }>(row.service)?.name ?? null,
-    practitionerName: clientFacingPractitionerName(one<{ display_name: string | null; email: string | null }>(row.practitioner) ?? null),
-  };
 }
 
 export async function sendAppointmentReminderOperation(admin: SupabaseClient, studioId: string, appointmentId: string, purpose: "reminder_24h" | "reminder_2h") {
@@ -1038,16 +822,10 @@ export async function sendAppointmentReminderOperation(admin: SupabaseClient, st
     const nameFields = "kind" in render ? undefined : await loadTreatmentTimeNameFields(admin, studioId, render.client.id, render.client.name);
     const intakeOnly = "kind" in render;
     if (intakeOnly ? p.composition !== "intake_only" : p.composition !== (render.intake ? "reminder_with_intake" : "reminder_only")) return held;
-    const published: OperationPublished = {
-      read: await startSnapshotRead(studioId, intakeOnly ? "intake_reminder" : "appointment_reminder", (id, key) => readPublishedSnapshot(id, key, admin as never)),
-      now: new Date(),
-      studioContact: { ...sendStudioContact((selfServiceRead.data ?? {}) as Record<string, unknown>), address_visibility: addressVisibility },
-      appointment: "kind" in render ? await loadOperationIntakeAppointment(admin, studioId, appointmentId, render.startsAt) : null,
-    };
     let attemptNumber = 0; let projection: "current" | "superseded" | "unverified" | "unchanged" | undefined;
     const sendWithIdempotency: (payload: EmailPayload, options: Readonly<{ idempotencyKey: string }>) => Promise<unknown> = transport.emails.send.bind(transport.emails);
     const adapter = createProjectedEmailOperationDispatchAdapter({
-      render: (original) => buildAppointmentEmailOperationPayload(original, purpose, appointmentId, addressVisibility, nameFields, portalEnabled, studioManaged, published),
+      render: (original) => buildAppointmentEmailOperationPayload(original, purpose, appointmentId, addressVisibility, nameFields, portalEnabled, studioManaged),
       currentRuntimeBinding: () => operationRuntime(transport).binding,
       authorize: async (binding, original) => {
         const { data, error } = await rpc("authorize_appointment_email_operation", {

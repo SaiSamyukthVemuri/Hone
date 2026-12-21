@@ -39,23 +39,7 @@ describe("signed-out redirect", () => {
   it("the plain page remembers the plain key", async () => {
     expect((await updateSession(req("/waitlist"))).headers.get("set-cookie") ?? "").toContain("hone_return_to=waitlist;");
   });
-  // #1878, found on the Twin: deployed, the middleware sees the billing link's query re-serialized
-  // (`next=%2Fsettings%2Fsubscription`), so the encoded spelling must be remembered too, as the same key.
   it.each([
-    "/open-studio?studio=0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b&next=/settings/subscription",
-    "/open-studio?studio=0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b&next=%2Fsettings%2Fsubscription",
-  ])("the billing link %s remembers the billed studio's subscription page", async (target) => {
-    const res = await updateSession(req(target));
-    expect(res.status).toBe(307);
-    expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/login");
-    expect(res.headers.get("set-cookie") ?? "").toContain(
-      "hone_return_to=open_studio_subscription_0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b;",
-    );
-  });
-  it.each([
-    "/open-studio?studio=0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b&next=%2F%2Fevil.example",
-    "/open-studio?studio=0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b&next=%2Fdashboard",
-    "/open-studio?studio=0b1c2d3e-4f50-4a61-8b72-9c8d7e6f5a4b&next=%2Fsettings%2Fsubscription&x=1",
     "/settings/team",
     "/dashboard",
     "/waitlist?followup=1&x=//evil.com",
@@ -67,28 +51,6 @@ describe("signed-out redirect", () => {
     expect(res.status).toBe(307);
     expect(new URL(res.headers.get("location") ?? "").pathname).toBe("/login");
     expect((res.headers.get("set-cookie") ?? "").includes("hone_return_to")).toBe(false);
-  });
-});
-describe("the emailed portal signup link is public by exact shape", () => {
-  const redirectsToLogin = (res: Response) => res.status >= 300 && res.status < 400 && new URL(res.headers.get("location") ?? "/", ORIGIN).pathname === "/login";
-  const token = "a".repeat(43);
-  it("a signed-out new client can open /portal/signup/<token>", async () => {
-    expect(redirectsToLogin(await updateSession(req(`/portal/signup/${token}`)))).toBe(false);
-  });
-  it.each(["/portal/signup", `/portal/signupx/${token}`, `/portal/signup/${token}/extra`])(
-    "%s is NOT public: a signed-out request is redirected to /login",
-    async (path) => {
-      expect(redirectsToLogin(await updateSession(req(path)))).toBe(true);
-    },
-  );
-});
-describe("the portal profile photo is admitted to the portal realm by exact path", () => {
-  const redirectsToLogin = (res: Response) => res.status >= 300 && res.status < 400 && new URL(res.headers.get("location") ?? "/", ORIGIN).pathname === "/login";
-  it("/portal/profile-photo reaches its own portal-session check", async () => {
-    expect(redirectsToLogin(await updateSession(req("/portal/profile-photo?v=1")))).toBe(false);
-  });
-  it.each(["/portal/profile-photox", "/portal/profile-photo/x"])("%s is NOT public", async (path) => {
-    expect(redirectsToLogin(await updateSession(req(path)))).toBe(true);
   });
 });
 describe("Stripe webhook routes are public by EXACT path only", () => {

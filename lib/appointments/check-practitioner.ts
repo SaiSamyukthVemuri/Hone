@@ -1,4 +1,4 @@
-export type CheckReason = "no_practitioner" | "inactive_practitioner" | "owner_default" | "booker_session_differs";
+export type CheckReason = "no_practitioner" | "owner_default" | "booker_session_differs";
 
 export type OpenAppointment = {
   id: string;
@@ -45,7 +45,6 @@ export function classifyForCheck(
   for (const r of rows) {
     const reasons: CheckReason[] = [];
     if (r.practitionerId === null) reasons.push("no_practitioner");
-    if (r.practitionerId !== null && !active.some((p) => p.id === r.practitionerId)) reasons.push("inactive_practitioner");
     if (r.practitionerId !== null && multi && activeOwnerIds.has(r.practitionerId)) reasons.push("owner_default");
     const other = r.performedBy.find((id) => id !== r.practitionerId) ?? null;
     if (r.practitionerId !== null && r.createdByPractitionerId === r.practitionerId && other !== null) {
@@ -73,7 +72,6 @@ export function classifyForCheck(
 
 export const CHECK_REASON_TEXT: Record<CheckReason, string> = {
   no_practitioner: "No practitioner is recorded.",
-  inactive_practitioner: "The recorded practitioner is no longer on the team.",
   owner_default: "Assigned to the owner; your studio has other practitioners.",
   booker_session_differs: "Assigned to whoever booked it, but the chart was written by someone else.",
 };
@@ -103,22 +101,3 @@ export const PHASE_TEXT: Record<AssignmentPhase, { heading: string; explain: str
       "A treatment record exists for these, whatever the appointment date. Their practitioner is not changed here, so the chart and the appointment cannot disagree. Open the appointment to complete it.",
   },
 };
-
-export type RemovalItem = {
-  id: string;
-  startsAt: string;
-  phase: Extract<AssignmentPhase, "upcoming" | "treatment_recorded">;
-  treatmentStartedAt: string | null;
-};
-
-export function upcomingForRemoval(rows: OpenAppointment[], practitionerId: string, now: Date): RemovalItem[] {
-  return rows
-    .filter((r) => r.practitionerId === practitionerId && new Date(r.startsAt).getTime() > now.getTime())
-    .map((r) => ({
-      id: r.id,
-      startsAt: r.startsAt,
-      phase: (r.linkedSessionCount ?? 0) > 0 ? ("treatment_recorded" as const) : ("upcoming" as const),
-      treatmentStartedAt: r.treatmentStartedAt ?? null,
-    }))
-    .sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
-}

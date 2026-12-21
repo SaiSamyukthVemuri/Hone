@@ -1,6 +1,4 @@
 import type { SenderStatusView } from "@/lib/sms/sender-status";
-import type { OwnerTextingProjection } from "@/lib/sms/owner-texting-state";
-
 
 const TONE_CLASSES: Record<SenderStatusView["tone"], string> = {
   none: "border-neutral-300 dark:border-neutral-700",
@@ -20,7 +18,7 @@ const TONE_LABEL: Record<SenderStatusView["tone"], string> = {
   unknown: "Unavailable",
 };
 
-export function SmsSenderStatusCard({ view, owner }: { view: SenderStatusView; owner?: OwnerTextingProjection }) {
+export function SmsSenderStatusCard({ view }: { view: SenderStatusView }) {
   return (
     <div
       data-testid="sms-sender-status"
@@ -34,13 +32,6 @@ export function SmsSenderStatusCard({ view, owner }: { view: SenderStatusView; o
           {TONE_LABEL[view.tone]}
         </span>
       </div>
-
-      {owner ? (
-        <div data-testid="sms-owner-state" data-owner-state={owner.state} className="mt-2">
-          <p className="text-sm font-semibold">{owner.label}</p>
-          <p className="text-sm">{owner.instruction}</p>
-        </div>
-      ) : null}
 
       <p className="mt-2 text-sm font-medium">{view.headline}</p>
       <p className="mt-1 text-sm text-neutral-500">{view.detail}</p>
@@ -61,11 +52,10 @@ export function SmsSenderStatusCard({ view, owner }: { view: SenderStatusView; o
         </p>
       ) : null}
 
-      {view.recovery === "support" ? (
-        <p className="mt-3 text-xs text-neutral-500" data-testid="sms-sender-support">
-          Contact Hone support about this number.
-        </p>
-      ) : null}
+      <p className="mt-3 text-xs text-neutral-500">
+        Setting up a studio number is not available in Hone yet. This panel
+        reports the current state only.
+      </p>
     </div>
   );
 }

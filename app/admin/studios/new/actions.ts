@@ -10,7 +10,7 @@ import { SUPPORTED_JURISDICTIONS } from "@/lib/billing/jurisdiction-setup";
 import { logAdminAction } from "@/lib/audit/admin-actions";
 import { captureServerEvent } from "@/lib/analytics/server";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { welcomeNewAdminStudio } from "@/lib/email/send-welcome";
+import { deliverWelcomeEmail } from "@/lib/email/send-welcome";
 
 const BASE = "/admin/studios/new";
 
@@ -50,19 +50,9 @@ export async function createStudioWithOwnerInvite(
 
   const country = formData.get("payment_country");
   const jurisdiction = SUPPORTED_JURISDICTIONS.find((pair) => pair.country === country);
-  if (!jurisdiction) {
-    fail("Choose the payment country and currency the owner confirmed.");
+  if (country !== null && country !== "" && !jurisdiction) {
+    fail("Choose a supported payment country and currency.");
   }
-
-  const billingArrangement = formData.get("billing_arrangement");
-  const plan = formData.get("plan");
-  if (
-    (billingArrangement !== "pilot_agreement" && billingArrangement !== "complimentary") ||
-    (plan !== "solo" && plan !== "studio")
-  ) {
-    fail("Choose the billing arrangement and plan agreed with the owner.");
-  }
-  const secondStudioConfirmed = formData.get("confirm_second_studio") === "yes";
 
   const enableOnboardingV2 = formData.get("enable_onboarding_v2") != null;
 
@@ -98,19 +88,6 @@ export async function createStudioWithOwnerInvite(
     );
   }
 
-  const { data: ownerState, error: ownerStateErr } = await admin.rpc("hone_owner_signup_state", {
-    p_email: input.ownerEmail,
-  });
-  const state = ownerState as { owned_studios?: number; open_attempt?: boolean; held_attempt?: boolean; paid_attempt?: boolean } | null;
-  if (ownerStateErr || !state) fail("Could not check this owner's existing studios. Nothing was created.");
-  const hasStudioOrPurchase =
-    (state.owned_studios ?? 0) > 0 || state.open_attempt === true || state.held_attempt === true || state.paid_attempt === true;
-  if (hasStudioOrPurchase && !secondStudioConfirmed) {
-    fail(
-      `${input.ownerEmail} already has a studio or a paid signup. To give this owner a second studio, tick "Create a second studio for this owner" and submit again. A Checkout still open will then pay for the new studio.`,
-    );
-  }
-
   const { data: studio, error: studioErr } = await admin
     .from("studios")
     .insert({
@@ -141,7 +118,7 @@ export async function createStudioWithOwnerInvite(
   const actor = user;
   async function failSetup(
     studioId: string,
-    reason: "payment_jurisdiction_failed" | "owner_invite_failed" | "owner_needs_confirmation",
+    reason: "payment_jurisdiction_failed" | "owner_invite_failed",
     message: string,
   ): Promise<never> {
     const { error: cleanupErr } = await admin
@@ -189,20 +166,13 @@ export async function createStudioWithOwnerInvite(
     }
   }
 
-  const { data: invited, error: inviteErr } = await admin.rpc("hone_admin_invite_studio_owner", {
-    p_studio: studio.id,
-    p_email: input.ownerEmail,
-    p_display_name: input.ownerDisplayName,
-    p_second_studio: secondStudioConfirmed,
+  const { error: inviteErr } = await admin.from("pending_invitations").insert({
+    studio_id: studio.id,
+    email: input.ownerEmail,
+    role: "owner",
+    display_name: input.ownerDisplayName,
   });
-  if (!inviteErr && invited === "needs_confirmation") {
-    return failSetup(
-      studio.id,
-      "owner_needs_confirmation",
-      `${input.ownerEmail} now has a studio or a paid signup. The studio was not kept. To give this owner a second studio, tick "Create a second studio for this owner" and submit again.`,
-    );
-  }
-  if (inviteErr || invited !== "invited") {
+  if (inviteErr) {
     return failSetup(studio.id, "owner_invite_failed", "Failed to create the owner invitation. The studio was not kept.");
   }
 
@@ -214,13 +184,7 @@ export async function createStudioWithOwnerInvite(
     targetId: studio.id,
     action: "studio_created",
     outcome: "succeeded",
-    metadata: {
-      slug: input.slug,
-      billing_arrangement: billingArrangement,
-      plan,
-      payment_country: jurisdiction.country,
-      second_studio: hasStudioOrPurchase,
-    },
+    metadata: { slug: input.slug },
   });
 
   captureServerEvent({
@@ -229,16 +193,15 @@ export async function createStudioWithOwnerInvite(
     properties: { studio_id: studio.id },
   });
 
-  await welcomeNewAdminStudio(admin, {
-    studioId: studio.id,
-    ownerDisplayName: input.ownerDisplayName,
-    ownerEmail: input.ownerEmail,
-    studioName: input.name,
-    plan,
-    invited: true,
-    origin: getRequiredAppOrigin(),
-    onboarding: enableOnboardingV2,
-  });
+  if (enableOnboardingV2) {
+    await deliverWelcomeEmail(admin, {
+      studioId: studio.id,
+      ownerDisplayName: input.ownerDisplayName,
+      ownerEmail: input.ownerEmail,
+      studioName: input.name,
+      bookingUrl: `${getRequiredAppOrigin()}/book/${input.slug}`,
+    });
+  }
 
   redirect(`${BASE}?created=${studio.id}`);
 }

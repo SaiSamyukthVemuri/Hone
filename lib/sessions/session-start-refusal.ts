@@ -1,14 +1,8 @@
-import {
-  BILLING_LOCK_OWNER_CANCELED_MESSAGE,
-  BILLING_LOCK_OWNER_MESSAGE,
-  BILLING_LOCK_STAFF_MESSAGE,
-} from "@/lib/subscriptions/lock-message";
 export const SESSION_START_REFUSALS = [
   "assigned_elsewhere",
   "other_client",
   "appointment_missing",
   "check_failed",
-  "billing_paused",
 ] as const;
 
 export type SessionStartRefusal = (typeof SESSION_START_REFUSALS)[number];
@@ -20,19 +14,12 @@ export function parseSessionStartRefusal(value: unknown): SessionStartRefusal | 
     : null;
 }
 
-export type BillingPauseOwnerReason = "unpaid" | "canceled";
-
-const OWNER_PAUSE_MESSAGE: Record<BillingPauseOwnerReason, string> = {
-  unpaid: BILLING_LOCK_OWNER_MESSAGE,
-  canceled: BILLING_LOCK_OWNER_CANCELED_MESSAGE,
-};
-
 export const ASSIGNED_ELSEWHERE_RAISED = "Appointment is assigned to a different practitioner.";
 
 export function sessionStartRefusalCopy(
   code: SessionStartRefusal,
   assignedName: string | null,
-  opts: { assigneeInactive?: boolean; billingOwnerReason?: BillingPauseOwnerReason | null } = {},
+  opts: { assigneeInactive?: boolean } = {},
 ): { title: string; body: string } {
   switch (code) {
     case "assigned_elsewhere": {
@@ -62,13 +49,6 @@ export function sessionStartRefusalCopy(
         title: "This appointment could not be checked just now",
         body: "Reload the page to try again. Nothing has been started or changed.",
       };
-    case "billing_paused":
-      return {
-        title: "New chart entries are paused",
-        body:
-          (opts.billingOwnerReason ? OWNER_PAUSE_MESSAGE[opts.billingOwnerReason] : BILLING_LOCK_STAFF_MESSAGE) +
-          " Existing records stay open to view.",
-      };
     case "appointment_missing":
       return {
         title: "That appointment could not be found",
@@ -93,11 +73,6 @@ export function sessionStartRefusalHref(
   code: SessionStartRefusal,
 ): string {
   const q = new URLSearchParams({ appointment_id: isAppointmentUuid(appointmentId) ? appointmentId : "invalid", refused: code });
-  return `/clients/${encodeURIComponent(clientId)}/sessions/new?${q.toString()}`;
-}
-
-export function sessionStartBillingPausedHref(clientId: string, appointmentId: string | null): string {
-  const q = new URLSearchParams({ ...(isAppointmentUuid(appointmentId) ? { appointment_id: appointmentId } : {}), refused: "billing_paused" });
   return `/clients/${encodeURIComponent(clientId)}/sessions/new?${q.toString()}`;
 }
 

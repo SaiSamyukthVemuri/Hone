@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { candidateRows, pagedSource, type PagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
-import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 type Row = { id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null };
 const h: {
   clients: Row[];
@@ -54,8 +53,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       };
     },
     rpc(fn: string, args?: Record<string, unknown>) {
-      const permission = permissionRpc(fn, args);
-      if (permission) return Promise.resolve(permission) as never;
       if (fn === "waitlist_prospect_suppression_candidates") return h.prospectSource.query();
       if (fn === "suppress_waitlist_prospects") {
         const ids = (args?.p_entry_ids as string[]) ?? [];
@@ -113,22 +110,6 @@ describe("a prospect-only phone is suppressed", () => {
     const audit = h.audits.find((a) => a.entity_id === "e1");
     expect(audit?.entity_type).toBe("new_client_waitlist_entry");
     expect(audit?.metadata.suppression_scope).toBe("phone_wide");
-  });
-});
-describe("a STOP audit row keeps no part of the person's number", () => {
-  it("neither the client nor the prospect audit row has a from field, or any digits of the sender", async () => {
-    h.clients = [P("c1", "s1", "+16475551234")];
-    h.prospects = [P("e1", "s1", "647-555-1234")];
-    const res = await stop("+16475551234");
-    expect(res.status).toBe(200);
-    const rows = h.audits.filter((a) => a.entity_id === "c1" || a.entity_id === "e1");
-    expect(rows.map((a) => a.entity_type).sort()).toEqual(["client", "new_client_waitlist_entry"]);
-    for (const row of rows) {
-      expect(row.metadata, row.entity_type).not.toHaveProperty("from");
-      expect(JSON.stringify(row.metadata), row.entity_type).not.toMatch(/34\b|\*\*\*34/);
-      expect(row.metadata.twilio_message_sid, row.entity_type).toBeDefined();
-      expect(row.metadata.suppression_scope, row.entity_type).toBe("phone_wide");
-    }
   });
 });
 describe("the client path is unchanged", () => {

@@ -1,12 +1,10 @@
 "use server";
 
-
 import { cookies, headers } from "next/headers";
 import { after } from "next/server";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import { studioManagesAppointments } from "@/lib/booking/client-self-service-policy";
-import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { TIMES_FEEDBACK_NOTE_MAX, waitlistTimesFeedbackEnabled } from "@/lib/waitlist/times-feedback";
 import { waitlistDeclineAnswersEnabled } from "@/lib/waitlist/decline-answers-gate";
@@ -63,10 +61,8 @@ import {
 } from "@/lib/waitlist/delivery/send";
 import type { BeginProofOutcome } from "@/lib/booking/waitlist-invitation";
 
-
 const CAPABILITY_COOKIE = "wl_proof_capability";
 const CAPABILITY_COOKIE_MAX_AGE_SECONDS = 30 * 60;
-
 
 function proofSecret(): string | null {
   const secret = process.env.APPOINTMENT_SIGNING_SECRET;
@@ -145,7 +141,6 @@ async function clearCapability(): Promise<void> {
   } catch {
   }
 }
-
 
 type StudioContext = {
   managedAppointments: boolean;
@@ -235,7 +230,6 @@ async function loadStudioContext(
     },
     presentation: {
       studioName: studio.name as string,
-      studioDisplayName: await resolveStudioSmsName(admin, { id: studioId, name: studio.name as string }),
       serviceName: service.name as string,
       serviceDurationMinutes: (service.default_duration_minutes as number) ?? 0,
       studioTimezone: studio.timezone as string,
@@ -366,7 +360,6 @@ async function loadContext(
   return { ok: true, resolve: resolved, studio };
 }
 
-
 async function offeredDays(
   resolve: Extract<ResolveOutcome, { kind: "live" }>,
   studio: StudioContext,
@@ -467,7 +460,6 @@ async function offerState(
     noTimeDays: offered.noTimeDays,
   });
 }
-
 
 export async function loadInvitationAction(
   rawToken: string,
@@ -921,8 +913,6 @@ function bookingRefusalFor(result: {
   switch (result.code) {
     case "slot_taken":
       return "slot_taken";
-    case "invitation_card_required":
-      return "card_required";
     case "invitation_refused":
       return "not_permitted";
     default:

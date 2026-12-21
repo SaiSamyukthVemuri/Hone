@@ -45,24 +45,6 @@ const NO_SUCH_ROW = "00000000-0000-0000-0000-000000000000";
 const TABLES = ["appointments", "appointment_audit"] as const;
 const CLIENT_ROLES = ["anon", "authenticated"] as const;
 
-const AUDIT_COLUMN_GRANT_0519 = [
-  "action",
-  "actor_id",
-  "actor_practitioner_id",
-  "actor_receptionist_id",
-  "actor_role",
-  "actor_type",
-  "appointment_id",
-  "created_at",
-  "details",
-  "id",
-  "studio_id",
-] as const;
-const AUDIT_WITHHELD_0519 = ["actor_display_name"] as const;
-
-const columnGrantOnly = (table: string, role: string) =>
-  table === "appointment_audit" && role === "authenticated";
-
 /** Every verb 0172 revokes. SELECT is deliberately absent. */
 const REVOKED_VERBS = [
   "INSERT",
@@ -240,16 +222,7 @@ describe("0172 — SELECT is RETAINED on both tables for both browser roles", ()
           role,
           `public.${table}`,
         ]);
-        expect(r.rows[0].p).toBe(!columnGrantOnly(table, role));
-        if (!columnGrantOnly(table, role)) return;
-        // Constraint: 0519 swaps authenticated's table SELECT for a column grant that withholds the staff name snapshot.
-        const cols = await adminQuery(
-          `select c, has_column_privilege($1, $2, c, 'SELECT') p
-             from unnest($3::text[]) c`,
-          [role, `public.${table}`, [...AUDIT_COLUMN_GRANT_0519, ...AUDIT_WITHHELD_0519]],
-        );
-        const readable = cols.rows.filter((x) => x.p).map((x) => x.c).sort();
-        expect(readable).toEqual([...AUDIT_COLUMN_GRANT_0519]);
+        expect(r.rows[0].p).toBe(true);
       });
 
       it(`${table}: a ${role} SELECT statement is not refused at the privilege layer`, async () => {
@@ -579,22 +552,10 @@ describe("0172 — PUBLIC holds no grant, and the resulting ACL is exactly SELEC
           group by a.grantee`,
         [table],
       );
-      const tableRoles = CLIENT_ROLES.filter((role) => !columnGrantOnly(table, role));
-      expect(r.rows.map((row) => row.role).sort(), `${table}: browser roles in the table ACL`).toEqual([...tableRoles]);
+      expect(r.rowCount, `${table}: both browser roles must still appear in the ACL`).toBe(2);
       for (const row of r.rows) {
         expect(row.privs, `${table} ${row.role} must hold SELECT and nothing else`).toBe("SELECT");
       }
-      if (table !== "appointment_audit") return;
-      const cols = await adminQuery(
-        `select a.attname::text col, string_agg(x.privilege_type, ',' order by x.privilege_type) privs
-           from pg_attribute a
-           cross join lateral aclexplode(a.attacl) x
-          where a.attrelid = 'public.appointment_audit'::regclass
-            and x.grantee::regrole::text = 'authenticated'
-          group by a.attname`,
-      );
-      expect(cols.rows.map((row) => row.col).sort()).toEqual([...AUDIT_COLUMN_GRANT_0519]);
-      for (const row of cols.rows) expect(row.privs, `authenticated on ${row.col}`).toBe("SELECT");
     });
   }
 });
@@ -911,11 +872,9 @@ describe("0172 — no trigger or function drift", () => {
         order by g.tgname`,
     );
     expect(apptTriggers.rows.map((x) => x.tgname as string)).toEqual([
-      "appointments_clear_awaiting_first_booking", // 0470: clears the Portal signup workflow marker for this client.
       "appointments_enforce_buffer_trg",
       // B6 / 0175: refuses illegal lifecycle edges. Writes no audit row.
       "appointments_enforce_transition_trg",
-      "appointments_require_new_booking_card",
       "appointments_set_capacity_enabled_trg",
       // B6 / 0175: DB-authoritative updated_at. Writes no audit row.
       "appointments_set_updated_at_trg",
@@ -924,11 +883,8 @@ describe("0172 — no trigger or function drift", () => {
       "appointments_sync_version_bump_trg",
       "appointments_zzz_outbound_enqueue_delete_trg",
       "appointments_zzz_outbound_enqueue_trg",
-      // 0387 (paid studio signup): refuses a NEW appointment while the studio's Hone subscription is canceled or seven days unpaid. Insert only;
-      // existing appointments stay readable and editable. Writes no audit row.
-      "subscription_allows_new_booking",
     ]);
-    expect(byTable.appointments, "appointments non-internal triggers").toBe(11);
+    expect(byTable.appointments, "appointments non-internal triggers").toBe(9);
     // B5/0174 added EXACTLY TWO triggers to appointment_audit, and they are
     // named here rather than counted loosely so a third one cannot arrive
     // unnoticed. Neither writes an audit EVENT — one derives trusted FIELDS at

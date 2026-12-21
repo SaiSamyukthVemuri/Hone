@@ -6,12 +6,10 @@ import { acceptChosenInvitationAction, acceptInvitationAction } from "./actions"
 export function AcceptForm({
   studioName,
   role,
-  studio,
   invitationId,
 }: {
   studioName: string;
   role: string;
-  studio?: string;
   invitationId?: string;
 }) {
   const [state, formAction, pending] = useActionState(
@@ -22,7 +20,6 @@ export function AcceptForm({
 
   return (
     <form action={formAction} className="mt-6 flex flex-col gap-4">
-      {studio && <input type="hidden" name="studio" value={studio} />}
       {invitationId && <input type="hidden" name="invitation_id" value={invitationId} />}
       <label className="flex items-start gap-3 text-sm text-neutral-700 dark:text-neutral-200">
         <input

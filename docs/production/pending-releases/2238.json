@@ -1,8 +1,0 @@
-{
-  "pr": 2238,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0463_studio_sms_toll_free_awaiting_verification.sql"],
-  "release_receipt": "01-ops/2238-release-receipt.json",
-  "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The application parks a bought toll-free number and activates it on approval through the status and functions 0463 adds, so 0463 is applied and verified before this deploys; applied first it changes nothing for the current application, because no sender is parked in the new status."
-}

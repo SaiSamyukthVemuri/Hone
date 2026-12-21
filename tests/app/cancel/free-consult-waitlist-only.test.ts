@@ -168,7 +168,7 @@ const admin = {
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => admin,
 }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/rate-limit/public", () => ({
   limitTokenRoute: async () => ({ allowed: true }),
   RATE_LIMIT_MESSAGE: "rate limited",
@@ -247,7 +247,7 @@ function renderNudge(
 function renderSuccess(waitlistBookingSlug: string | null, notificationUnconfirmed = false): string {
   return decode(
     renderToStaticMarkup(
-      createElement(CancelledSuccess, { waitlistBookingSlug, portalHref: "/portal/login?studio=s", notificationUnconfirmed }),
+      createElement(CancelledSuccess, { waitlistBookingSlug, notificationUnconfirmed }),
     ),
   );
 }

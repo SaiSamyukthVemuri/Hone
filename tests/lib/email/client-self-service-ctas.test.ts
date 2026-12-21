@@ -1,10 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Appointment, Studio } from "@/lib/types/database";
 import type { ClientSelfServiceStudioFlags } from "@/lib/booking/client-self-service-policy";
-vi.mock("@/lib/email/render/published-snapshot", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/email/render/published-snapshot")>();
-  return { ...real, readPublishedSnapshot: async () => real.INACTIVE_SNAPSHOT };
-});
 const sent = vi.hoisted(
   () => [] as Array<{ to: string; subject: string; html: string; text: string; attachments?: Array<{ content: Buffer }> }>,
 );

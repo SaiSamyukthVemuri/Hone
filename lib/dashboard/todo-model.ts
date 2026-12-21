@@ -2,7 +2,6 @@ import type { ClientsNeedingAttention } from "./clients-needing-attention";
 import type { MissingRecordsAssistant } from "./missing-records-assistant";
 import type { ProcedureActionMetrics } from "./practice-metrics";
 import { supplyExpiryState } from "@/lib/record-keeping/expiry";
-import type { DisinfectantNotice } from "@/lib/notifications/disinfectant-alerts";
 
 export type TodoKind =
   | "intake_review"
@@ -14,8 +13,7 @@ export type TodoKind =
   | "intake_incomplete"
   | "treatment_memory"
   | "records_details"
-  | "supply_expiry"
-  | "disinfectant_due";
+  | "supply_expiry";
 
 export type TodoSubjectKind = "client" | "supply" | "studio";
 
@@ -46,7 +44,6 @@ export type DashboardTodoItem = {
 export const TODO_PRIORITY: Record<TodoKind, number> = {
   intake_review: 10,
   no_services: 11,
-  disinfectant_due: 12,
   supply_expiry: 12,
   charting: 20,
   aftercare: 21,
@@ -58,7 +55,6 @@ export const TODO_PRIORITY: Record<TodoKind, number> = {
 };
 
 const SUPPLY_EXPIRING_SOON_PRIORITY = 31;
-const DISINFECTANT_DUE_TODAY_PRIORITY = 13;
 
 function newerFirst(a: string | null, b: string | null): number {
   if (a === b) return 0;
@@ -100,7 +96,6 @@ export type BuildDashboardTodoInput = {
   assistant: MissingRecordsAssistant;
   attention?: ClientsNeedingAttention;
   supplies: ReadonlyArray<TodoSupplyInput>;
-  disinfectants?: ReadonlyArray<DisinfectantNotice>;
   metrics: ProcedureActionMetrics;
   studio: TodoStudioSignals;
   todayLocal: string;
@@ -270,22 +265,6 @@ export function buildDashboardTodo(
         : SUPPLY_EXPIRING_SOON_PRIORITY,
       occurredAt: s.expiry_date,
       tone: expired ? "urgent" : "normal",
-    });
-  }
-
-  for (const d of input.disinfectants ?? []) {
-    const overdue = d.state === "overdue";
-    items.push({
-      id: `disinfectant_due:${d.recordId}`,
-      kind: "disinfectant_due",
-      subject: { kind: "supply", id: d.recordId, label: d.contextLabel },
-      reason: overdue ? d.statusText : "Replacement due today",
-      detail: `Disinfectant · replace by ${d.dueDate}`,
-      action: { href: d.href, label: "Open record" },
-      priority: overdue ? TODO_PRIORITY.disinfectant_due : DISINFECTANT_DUE_TODAY_PRIORITY,
-      occurredAt: d.dueDate,
-      state: `${d.state}-${d.dueDate}`,
-      tone: overdue ? "urgent" : "normal",
     });
   }
 

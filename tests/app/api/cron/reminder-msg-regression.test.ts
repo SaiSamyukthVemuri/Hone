@@ -62,7 +62,6 @@ vi.mock("@/lib/intake/queries", () => ({ generateIntakeLinkUrl: () => "https://e
 vi.mock("@/lib/booking/tokens", () => ({ generateCancellationToken: () => "synthetic-token" }));
 vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: h.heartbeat }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: h.alerts }));
-vi.mock("@/lib/reminders/appointment-reminder-claim", async (importOriginal) => (await import("../../../fixtures/reminder-claim-v2")).legacyEmailClaimAdapter(importOriginal as never));
 vi.mock("@/lib/email/send-appointment", () => ({
   claimEmailSendOutcome: h.claim,
   recordEmailResult: h.record,
@@ -106,8 +105,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         filter: () => b,
         range: () => b,
         limit: (n: number) => { limit = n; return b; },
-        or: (filter: string, opts?: { referencedTable?: string }) => {
-          if (opts?.referencedTable === "client") return b;
+        or: (filter: string) => {
           const match = filter.match(/id\.gt\.("[^"]+")/);
           if (!match && !filter.includes("starts_at.gte.")) throw new Error("Expected keyset tie-breaker");
           if (match) cursor = JSON.parse(match[1]);
@@ -126,7 +124,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         },
         then: (resolve: (value: unknown) => unknown) => {
           if (table === "studios") return Promise.resolve({ data: [{ id: "synthetic-studio", timezone: "UTC" }], error: null }).then(resolve);
-          if (table === "client_reminder_preferences") return Promise.resolve({ data: [], error: null }).then(resolve);
           if (table !== "appointments" || !selected.startsWith("*")) throw new Error(`Unexpected list read on ${table}`);
           h.candidateQueries.push(f);
           const t = (iso: string) => Date.parse(iso);

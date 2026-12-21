@@ -11,7 +11,7 @@ import {
 } from "@/lib/marketing/content";
 import { MK_FONT_DISPLAY } from "./tokens";
 
-export function MobileNav({ selfServe = false }: { selfServe?: boolean } = {}) {
+export function MobileNav() {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -130,12 +130,12 @@ export function MobileNav({ selfServe = false }: { selfServe?: boolean } = {}) {
             </Link>
           ))}
           <Link
-            href={selfServe ? "/pricing" : WALKTHROUGH.href}
+            href={WALKTHROUGH.href}
             onClick={close}
             data-event={ANALYTICS_EVENTS.primaryCtaClick}
             className="mt-4 inline-flex min-h-[48px] items-center justify-center rounded-[8px] bg-mineral px-5 text-[1rem] font-semibold text-paper"
           >
-            {selfServe ? "Sign up" : WALKTHROUGH.primaryLabelShort}
+            {WALKTHROUGH.primaryLabelShort}
           </Link>
         </nav>
       </div>

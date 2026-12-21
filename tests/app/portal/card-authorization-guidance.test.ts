@@ -14,7 +14,7 @@ describe("portal gating computes the new card-authorization-needed placeholder",
   });
   it("the flag participates in the Needs you visibility decision", () => {
     expect(PORTAL_SOURCE).toMatch(
-      /const hasCardTask = [^;]*\bshowCardAuthorizationNeeded\b[^;]*;\s*const hasNeedsYou =[^;]*\|\| hasCardTask\b/,
+      /const hasNeedsYou =[\s\S]*?\|\| showCardAuthorizationNeeded\b/,
     );
   });
   it("preserves the original showAddCardInNeedsYou gating shape (still requires signed at current version)", () => {
@@ -48,7 +48,7 @@ describe("portal renders the State C supporting copy in the Add card block", () 
 describe("portal State A: no template configured copy", () => {
   it("explains the studio has not enabled online card setup", () => {
     expect(PORTAL_SOURCE).toContain(
-      "doesn’t take cards online yet. Contact the studio with any payment questions.",
+      "the studio has not activated its card authorization form",
     );
   });
 });

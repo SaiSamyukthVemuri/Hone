@@ -1,6 +1,7 @@
 import "server-only";
 import {
   normalizeEmailForMeta,
+  normalizePhoneForMeta,
   safeServiceCategory,
   sha256Hex,
   buildCapiRequestBody,
@@ -31,6 +32,8 @@ export const metaAdapter: ConversionProviderAdapter = {
     const user_data: MetaScheduleEvent["user_data"] = {};
     const em = normalizeEmailForMeta(event.email);
     if (em) user_data.em = [sha256Hex(em)];
+    const ph = normalizePhoneForMeta(event.phone);
+    if (ph) user_data.ph = [sha256Hex(ph)];
     if (event.clientIp) user_data.client_ip_address = event.clientIp;
     if (event.userAgent) user_data.client_user_agent = event.userAgent;
 

@@ -11,13 +11,11 @@ import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { isSupportedSmsDestination, SMS_CA_US_ONLY } from "@/lib/sms/phone";
 import { normalizePhoneForSms } from "@/lib/sms/twilio";
 import {
-  OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN,
   PRACTITIONER_CONSENT_FIELDS,
   parsePractitionerSmsConsentInput,
 } from "@/lib/waitlist/prospect-sms-consent";
 
-
-export type WaitlistConsentActionResult = { ok: true; notice?: string } | { ok: false; message: string };
+export type WaitlistConsentActionResult = { ok: true } | { ok: false; message: string };
 
 type RecordConsentResult =
   | "recorded"
@@ -158,7 +156,7 @@ export async function recordProspectSmsConsentAction(
   }
 
   revalidatePath(WAITLIST_PATH);
-  return { ok: true, notice: OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN };
+  return { ok: true };
 }
 
 export async function recordProspectSmsConsentFormAction(

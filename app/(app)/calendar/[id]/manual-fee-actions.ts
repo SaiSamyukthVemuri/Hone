@@ -1,6 +1,5 @@
 "use server";
 
-import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
@@ -101,7 +100,6 @@ export async function prepareManualFeeChargeAction(
     return { ok: false, error: NOTE_TOO_LONG_ERROR };
   }
 
-  await expireStalePreparedCharges(createAdminClient(), { studioId, appointmentId, chargeReason: rawChargeType === "no_show" ? "no_show_fee" : "late_cancellation_fee" });
   const eligibility = await getManualFeeChargeEligibility({
     studioId,
     appointmentId,

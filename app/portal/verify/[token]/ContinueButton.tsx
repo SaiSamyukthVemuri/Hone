@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 // Constraint: no-referrer makes a pre-hydration native POST send Origin: null, which Next rejects.
 const subscribeToNothing = () => () => {};
 
-export function ContinueButton({ label = "Continue to portal" }: { label?: string } = {}) {
+export function ContinueButton() {
   const hydrated = useSyncExternalStore(subscribeToNothing, () => true, () => false);
   return (
     <button
@@ -18,7 +18,7 @@ export function ContinueButton({ label = "Continue to portal" }: { label?: strin
         letterSpacing: "0.1em",
       }}
     >
-      {label}
+      Continue to portal
     </button>
   );
 }

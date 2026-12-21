@@ -32,13 +32,7 @@ export const UNTRACKED_BUILD_INPUTS = ["node_modules/.package-lock.json"];
 
 const OUTER_ENV = /^(?:NEXT_|NODE_|SENTRY|VERCEL|CI$|GITHUB_ACTIONS$|HONE_|E2E_|STRIPE_|TMPDIR$)/;
 
-const RUN_SCOPED_ENV = new Set([
-  "HONE_E2E_PORTAL_RECOVERY_MAILBOX",
-  "HONE_E2E_PORTAL_SIGNUP_MAILBOX",
-  "HONE_E2E_REUSE_BUILD",
-  "HONE_TSC_LOCK",
-  "HONE_TSC_CACHE_DIR",
-]);
+const RUN_SCOPED_ENV = new Set(["HONE_E2E_PORTAL_RECOVERY_MAILBOX", "HONE_E2E_REUSE_BUILD", "HONE_TSC_LOCK", "HONE_TSC_CACHE_DIR"]);
 
 export function isServerEnvSource(path) {
   return SERVER_ENV_SOURCES.includes(path) || BUILD_INPUT_PREFIXES.some((p) => path.startsWith(p));

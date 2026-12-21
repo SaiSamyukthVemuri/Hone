@@ -1,4 +1,3 @@
-import { isCredentialKey, redactCredentials } from "@/lib/logging/webhook-secret";
 import { replaceDecodedMatches, type Detector } from "@/lib/logging/encoded-match";
 
 const RECORD_ID_PLACEHOLDER = "[id]";
@@ -21,7 +20,7 @@ function replaceEncodedAware(text: string, detectors: readonly Detector[]): stri
 const RECORD_ID_DETECTORS: readonly Detector[] = [{ re: RECORD_ID_RE, placeholder: RECORD_ID_PLACEHOLDER }];
 
 function scrubText(text: string): string {
-  return replaceEncodedAware(redactCredentials(text, REDACTED), RECORD_ID_DETECTORS);
+  return replaceEncodedAware(text, RECORD_ID_DETECTORS);
 }
 
 function scrubKey(key: string, taken: Record<string, unknown>): string {
@@ -45,7 +44,7 @@ function scrubValue(value: unknown, seen: WeakSet<object>, depth: number): unkno
     const extra = Object.entries(value).filter(([k]) => k !== "message" && k !== "stack" && k !== "name");
     for (const [k, v] of extra) {
       (copy as unknown as Record<string, unknown>)[scrubKey(k, copy as unknown as Record<string, unknown>)] =
-        isCredentialKey(k) ? REDACTED : scrubValue(v, seen, depth + 1);
+        scrubValue(v, seen, depth + 1);
     }
     return copy;
   }
@@ -54,7 +53,7 @@ function scrubValue(value: unknown, seen: WeakSet<object>, depth: number): unkno
 
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {
-    out[scrubKey(k, out)] = isCredentialKey(k) ? REDACTED : scrubValue(v, seen, depth + 1);
+    out[scrubKey(k, out)] = scrubValue(v, seen, depth + 1);
   }
   return out;
 }

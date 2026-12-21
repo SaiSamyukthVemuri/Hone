@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPortalSession } from "@/lib/portal/session";
 import { sendEmailSafely } from "@/lib/email/send-appointment";
@@ -245,6 +244,6 @@ export async function createPortalMessageReplyAction(
     );
   }
 
-  after(() => revalidatePath("/portal"));
+  revalidatePath("/portal");
   return { ok: true, replyId: created.id, emailSent };
 }

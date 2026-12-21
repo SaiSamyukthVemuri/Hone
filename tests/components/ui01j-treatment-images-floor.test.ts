@@ -8,8 +8,8 @@ const read = (file = "TreatmentImagesManager.tsx") => readFileSync(join(ROOT, DI
 const MANAGER = "TreatmentImagesManager.tsx";
 const UPLOAD = "PhotoUploadForm.tsx";
 const NOTE = "PhotoNoteEditor.tsx";
-describe("UI-01J: short controls are on the primitive", () => {
-  it.each([[MANAGER, 2], ["DeletePhotoButton.tsx", 3], [UPLOAD, 2], [NOTE, 4]] as const)("%s uses the shared button for all %i controls", (file, count) => {
+describe("UI-01J: the seven short controls are on the primitive", () => {
+  it.each([[MANAGER, 3], [UPLOAD, 1], [NOTE, 4]] as const)("%s uses the shared button for all %i controls", (file, count) => {
     const src = read(file);
     expect((src.match(/<Button\b/g) ?? []).length).toBe(count);
     expect((src.match(/<\/Button>/g) ?? []).length).toBe(count);
@@ -28,8 +28,7 @@ describe("UI-01J: short controls are on the primitive", () => {
     const profile = readFileSync(join(ROOT, DIRECTORY, "../_profile/tabs/PhotosTab.tsx"), "utf8");
     expect(profile).toMatch(/<PhotoUploadForm\b/);
     expect(profile).toMatch(/<PhotoManagementControls\b/);
-    expect(read("PhotoManagementControls.tsx")).toMatch(/<PhotoDetailsEditor\b/);
-    expect(read(MANAGER)).toMatch(/<PhotoDetailsEditor\b/);
+    expect(read("PhotoManagementControls.tsx")).toMatch(/<PhotoNoteEditor\b/);
   });
 });
 describe("UI-01J: the thumbnail wrapper is deliberately NOT converted", () => {
@@ -44,10 +43,9 @@ describe("UI-01J: the thumbnail wrapper is deliberately NOT converted", () => {
 });
 describe("UI-01J: intent and behaviour preserved", () => {
   it("Archive reports in-flight through the primitive, per image", () => {
-    expect(read()).toContain("<DeletePhotoButton");
-    const src = read("DeletePhotoButton.tsx");
-    expect(src).toContain("pending={pending}");
-    expect(src).toContain('busyLabel="Deleting…"');
+    const src = read();
+    expect(src).toMatch(/pending=\{busyId === img\.id\}/);
+    expect(src).toMatch(/busyLabel="Archiving…"/);
   });
   it("the upload submit keeps its count-aware label AND gains a busy label", () => {
     const src = read(UPLOAD);
@@ -62,9 +60,8 @@ describe("UI-01J: intent and behaviour preserved", () => {
     expect(src).toMatch(/variant="primary"[\s\S]{0,120}busyLabel="Saving…"/);
     expect(src).toMatch(/variant="secondary"[\s\S]{0,80}disabled=\{pending\}/);
   });
-  it("View larger stays underlined and Delete uses a labelled button", () => {
-    expect((read().match(/className="underline"/g) ?? []).length).toBe(1);
-    expect(read("DeletePhotoButton.tsx")).toContain("aria-label={`Delete");
+  it("the two text actions keep their underline affordance", () => {
+    expect((read().match(/className="underline"/g) ?? []).length).toBe(2);
   });
   it("the close-preview control keeps its accessible name and shrink-0", () => {
     const src = read();

@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { readFileSync } from "node:fs";
-import { photoDetailsFromRow } from "@/app/(app)/clients/[id]/images/photo-details";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock("@/components/pending-link", () => ({
@@ -17,10 +16,6 @@ vi.mock("@/app/(app)/clients/[id]/images/PhotoManagementControls", () => ({
   PhotoManagementControls: ({ photo }: { photo: { id: string; note: string | null } }) =>
     createElement("section", { "data-photo": photo.id }, photo.note),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-const archivePhoto = vi.hoisted(() => vi.fn());
-const savePhoto = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
-vi.mock("@/app/(app)/clients/[id]/images/actions", () => ({ updateTreatmentImageDetailsAction: savePhoto, archiveTreatmentImageAction: archivePhoto }));
 const recoveryCalls: Array<{ imageId: string; thumbUrl: string | null }> = [];
 vi.mock("@/lib/images/use-grid-photo-recovery", () => ({
   // A full-size image (no thumbnail) gets a "#recovered" marker, so a dialog image that bypasses the
@@ -42,8 +37,6 @@ const photo = (id: string, stage: "before" | "after" | null, area: string | null
   day: id === "p1" ? "2026-10-14" : "2026-12-11",
   sessionId: id === "p1" ? "session-1" : null,
   visitPhoto: id === "p1",
-  details: photoDetailsFromRow({ capture_stage: stage, practitioner_note: note }),
-  history: null,
   dateLabel: date,
   areaLabel: area,
   note,
@@ -137,11 +130,9 @@ describe("the Photos tab matches the reference", () => {
     expect(first.querySelector("h3")!.textContent).toBe("Chin");
     expect(first.querySelector("time")!.textContent).toBe("Oct 14, 2026");
     expect(first.textContent).toContain("Baseline documentation");
-    expect(first.querySelector('button[aria-label="Edit Chin from Oct 14, 2026"] svg')).toBeTruthy();
-    expect(first.textContent).toContain("Select for compare");
-    expect(first.textContent).toContain("Open");
+    expect([...first.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Select for compare", "Open"]);
     expect(cards()[2]!.querySelector("h3")!.textContent).toBe("Client photo");
-    expect(cards()[2]!.querySelector("p")).toBeNull();
+    expect(cards()[2]!.textContent).toContain("No note");
   });
 
   it("filters by label: Before, After and Other (no label)", () => {
@@ -155,23 +146,6 @@ describe("the Photos tab matches the reference", () => {
     expect(cards().map((c) => c.querySelector("time")!.textContent)).toEqual(["Dec 12, 2026"]);
     click(chip("All"));
     expect(cards()).toHaveLength(3);
-  });
-
-  it("edits from a card without loading the full image and respects locked sessions", async () => {
-    mount({ ...DATA, photos: [{ ...DATA.photos[0]!, visitPhoto: false }, ...DATA.photos.slice(1)] });
-    expect(cards()[0]!.querySelector('button[aria-label^="Edit "]')).toBeNull();
-    const pencil = cards()[1]!.querySelector('button[aria-label^="Edit "]')!;
-    click(pencil);
-    const dialog = cards()[1]!.querySelector('dialog[aria-label="Edit photo details"]')!;
-    expect(dialog.querySelector("img")).toBeNull();
-    expect(dialog.querySelector("textarea")!.value).toBe("Progress documentation");
-    click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Cancel")!);
-    expect(savePhoto).not.toHaveBeenCalled();
-    expect(dialog.querySelector("form")).toBeNull();
-    click(pencil);
-    await act(async () => { dialog.querySelector("form")!.requestSubmit(); });
-    expect(savePhoto).toHaveBeenCalledWith(expect.objectContaining({ imageId: "p2", clientId: "c1" }));
-    expect(dialog.querySelector("form")).toBeNull();
   });
 
   it("Open shows the full photo in a dialog", () => {
@@ -196,44 +170,6 @@ describe("compare two photos (owner decision 12 Dec 2026)", () => {
   const compareBtn = () => q('[data-testid="photos-compare"]') as HTMLButtonElement;
   const selectBtn = (i: number) =>
     [...cards()[i]!.querySelectorAll("button")].find((b) => /Select for compare|Selected/.test(b.textContent ?? ""))! as HTMLButtonElement;
-
-  it("confirms the exact photo and clears only its selection on success", async () => {
-    mount();
-    click(selectBtn(0));
-    click(selectBtn(1));
-    const card = cards()[1]!;
-    const remove = card.querySelector('button[aria-label="Delete Chin from Dec 11, 2026"]')!;
-    click(remove);
-    const dialog = card.querySelector<HTMLDialogElement>("dialog[aria-label='Delete photo']")!;
-    expect(dialog.textContent).toContain("Chin from Dec 11, 2026");
-    expect(dialog.querySelector("img")?.getAttribute("src")).toBe("https://storage.invalid/p2-thumb.jpg");
-    dialog.close = () => dialog.dispatchEvent(new Event("close"));
-    click(dialog.querySelector("button")!);
-    expect(card.querySelector("dialog[aria-label='Delete photo']")).toBeNull();
-    expect(archivePhoto).not.toHaveBeenCalled();
-    expect(compareBtn().textContent).toContain("2/2");
-    click(remove);
-    const confirm = card.querySelector<HTMLButtonElement>("dialog[aria-label='Delete photo'] button:last-child")!;
-    archivePhoto.mockResolvedValueOnce({ ok: false, error: "Unable to archive" });
-    await act(async () => { confirm.click(); });
-    expect(card.querySelector('[role="alert"]')?.textContent).toBe("Unable to archive");
-    expect(compareBtn().textContent).toContain("2/2");
-    archivePhoto.mockResolvedValueOnce({ ok: true });
-    await act(async () => { confirm.click(); });
-    expect(archivePhoto).toHaveBeenLastCalledWith({ imageId: "p2", clientId: "c1" });
-    expect(compareBtn().textContent).toContain("1/2");
-    expect(selectBtn(0).getAttribute("aria-pressed")).toBe("true");
-    expect(card.querySelector("dialog[aria-label='Delete photo']")).toBeNull();
-  });
-
-  it("does not offer deletion for locked or historical photos", () => {
-    const original = DATA.photos[0]!;
-    mount({ ...DATA, photos: [
-      { ...original, visitPhoto: false },
-      { ...original, id: "historical", visitPhoto: false, history: { annotation: original.details, note: "Original", stage: "before" } },
-    ] });
-    expect(q('button[aria-label^="Delete "]')).toBeNull();
-  });
 
   it("starts at Compare (0/2), disabled", () => {
     mount();
@@ -261,19 +197,14 @@ describe("compare two photos (owner decision 12 Dec 2026)", () => {
 
   it("opens the two photos side by side, full size, labelled", () => {
     mount();
-    click(selectBtn(1));
     click(selectBtn(0));
+    click(selectBtn(1));
     click(compareBtn());
     const dialog = q('[data-testid="photos-compare-dialog"]')!;
     const imgs = [...dialog.querySelectorAll("img")].map((i) => i.getAttribute("src"));
     expect(imgs).toEqual(["https://storage.invalid/p1.jpg#recovered", "https://storage.invalid/p2.jpg#recovered"]);
     expect(recoveryCalls).toContainEqual({ imageId: "p1", thumbUrl: null });
-    const captions = [...dialog.querySelectorAll("figcaption")];
-    expect(captions.map((f) => f.querySelector("time")?.textContent)).toEqual(["Oct 14, 2026", "Dec 11, 2026"]);
-    expect(captions.map((f) => f.querySelector("p")?.textContent)).toEqual(["Chin", "Chin"]);
-    expect(captions[0].textContent).toContain("Baseline documentation");
-    expect(captions[1].textContent).toContain("Progress documentation");
-    expect(dialog.textContent).toContain("58 days apart");
+    expect([...dialog.querySelectorAll("figcaption")].map((f) => f.textContent)).toEqual(["Chin · Oct 14, 2026", "Chin · Dec 11, 2026"]);
     expect(dialog.textContent).toContain("Display only. Nothing is saved.");
   });
 

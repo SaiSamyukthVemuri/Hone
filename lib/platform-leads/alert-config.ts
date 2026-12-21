@@ -21,11 +21,8 @@ export function isPlainAddress(address: string): boolean {
 }
 
 export function resolveLeadAlertRecipients(env: Env = process.env): LeadAlertRecipients {
-  return resolveStrictRecipientList(env[LEAD_ALERT_RECIPIENTS_ENV], MAX_LEAD_ALERT_RECIPIENTS);
-}
-
-export function resolveStrictRecipientList(raw: string | undefined, max: number): LeadAlertRecipients {
-  if (!raw || raw.trim().length === 0) return { ok: false, code: "recipient_not_configured" };
+  const raw = env[LEAD_ALERT_RECIPIENTS_ENV] ?? "";
+  if (raw.trim().length === 0) return { ok: false, code: "recipient_not_configured" };
   const seen = new Set<string>();
   for (const piece of raw.split(",")) {
     const address = piece.trim().toLowerCase();
@@ -34,7 +31,7 @@ export function resolveStrictRecipientList(raw: string | undefined, max: number)
     }
     seen.add(address);
   }
-  if (seen.size > max) return { ok: false, code: "recipient_not_allowlisted" };
+  if (seen.size > MAX_LEAD_ALERT_RECIPIENTS) return { ok: false, code: "recipient_not_allowlisted" };
   return { ok: true, recipients: [...seen] };
 }
 

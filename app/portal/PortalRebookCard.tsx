@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
-import { SAME_DAY_ACK_FIELD, type SameDayWarning } from "@/lib/booking/same-day-shared";
 import { useRouter } from "next/navigation";
 import {
   buildBookingConfirmationCopy,
@@ -10,7 +8,6 @@ import {
 } from "@/lib/booking/confirmation-presentation";
 import { PORTAL_REBOOK_GENERIC_REFUSAL } from "@/lib/portal/rebook-copy";
 import { nextCalendarDay } from "@/lib/portal/rebook-dates";
-import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
 import {
   bookAnotherAppointmentAction,
   loadPortalRebookNextAvailableAction,
@@ -66,8 +63,6 @@ export function PortalRebookCard({
   const [loadingSlots, startLoadingSlots] = useTransition();
   const [findingNext, startFindingNext] = useTransition();
   const [booking, startBooking] = useTransition();
-  const [sameDay, setSameDay] = useState<{ warning: SameDayWarning; slot: Slot } | null>(null);
-  const { requestPageRefresh, pageUpdateStale } = usePageRefreshAfterAction(services, booking);
 
   const submittedRef = useRef(false);
 
@@ -170,19 +165,15 @@ export function PortalRebookCard({
       setError("Please choose a time first.");
       return;
     }
-    send(picked, null);
-  }
-
-  function send(chosen: Slot, sameDayAck: string | null) {
     setError(null);
     submittedRef.current = true;
 
     const fd = new FormData();
     fd.set("serviceId", serviceId);
-    fd.set("startsAt", chosen.start);
+    fd.set("startsAt", picked.start);
     fd.set("notes", notes.trim());
-    if (sameDayAck) fd.set(SAME_DAY_ACK_FIELD, sameDayAck);
 
+    const chosen = picked;
     startBooking(async () => {
       let res: Awaited<ReturnType<typeof bookAnotherAppointmentAction>>;
       try {
@@ -194,11 +185,6 @@ export function PortalRebookCard({
       }
       if (!res.ok) {
         submittedRef.current = false;
-        if ("sameDay" in res) {
-          setSameDay({ warning: res.sameDay, slot: chosen });
-          return;
-        }
-        setSameDay(null);
         if (res.code === "session_expired") {
           router.push("/portal/login");
           return;
@@ -210,7 +196,6 @@ export function PortalRebookCard({
         }
         return;
       }
-      setSameDay(null);
       setDone({
         startsAt: res.startsAt,
         whenLabel: chosen.startLabel,
@@ -220,7 +205,6 @@ export function PortalRebookCard({
         emailStatus: res.confirmationEmailStatus,
         selfService: res.selfService,
       });
-      if (res.refreshPage) requestPageRefresh();
     });
   }
 
@@ -267,9 +251,7 @@ export function PortalRebookCard({
           {copy.manageLabel}
         </a>
         <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
-          {pageUpdateStale
-            ? "Reload the page to see it with your upcoming appointments."
-            : "It is now listed with your upcoming appointments."}
+          It is now listed with your upcoming appointments.
         </p>
       </div>
     );
@@ -429,16 +411,6 @@ export function PortalRebookCard({
       >
         {booking ? "Booking…" : "Book appointment"}
       </button>
-      <SameDayWarningDialog
-        warning={sameDay?.warning ?? null}
-        audience="client"
-        pending={booking}
-        onKeepBoth={(ack) => sameDay && send(sameDay.slot, ack)}
-        onChooseAnother={() => {
-          setSameDay(null);
-          setPicked(null);
-        }}
-      />
     </form>
   );
 }

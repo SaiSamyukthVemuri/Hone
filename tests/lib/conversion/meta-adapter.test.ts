@@ -12,6 +12,7 @@ function event(over: Partial<ConversionEvent> = {}): ConversionEvent {
     eventId: "hone_booking_appt_9",
     eventTimeUnixSeconds: 1_780_000_000,
     email: "Jane.Doe@Gmail.com",
+    phone: "(416) 555-1234",
     serviceCategory: "electrolysis",
     eventSourceUrl: "https://hone.care/book/willow-electrolysis",
     ...over,
@@ -27,22 +28,14 @@ describe("meta adapter — buildPayload", () => {
     expect(ev.action_source).toBe("website");
     expect(p.eventId).toBe("hone_booking_appt_9");
   });
-  it("hashes the email (never raw in the payload)", () => {
+  it("hashes email + phone (never raw in the payload)", () => {
     const p = metaAdapter.buildPayload(event(), config)!;
-    const ev = (p.body as { data: Array<{ user_data: { em?: string[] } }> }).data[0];
+    const ev = (p.body as { data: Array<{ user_data: { em?: string[]; ph?: string[] } }> }).data[0];
     expect(ev.user_data.em).toEqual([sha256Hex(normalizeEmailForMeta("Jane.Doe@Gmail.com")!)]);
+    expect(ev.user_data.ph).toEqual([sha256Hex("14165551234")]);
     const json = JSON.stringify(p);
     expect(json).not.toContain("Jane.Doe@Gmail.com");
     expect(json).not.toContain("jane.doe@gmail.com");
-  });
-  it("never sends a phone number, hashed or raw, even if one reaches the adapter", () => {
-    const withPhone = { ...event(), phone: "(416) 555-1234" } as ConversionEvent;
-    const p = metaAdapter.buildPayload(withPhone, config)!;
-    const ev = (p.body as { data: Array<{ user_data: Record<string, unknown> }> }).data[0];
-    expect(ev.user_data).not.toHaveProperty("ph");
-    const json = JSON.stringify(p);
-    expect(json).not.toContain(sha256Hex("14165551234"));
-    expect(json).not.toContain(sha256Hex("4165551234"));
     expect(json).not.toContain("4165551234");
   });
   it("sends only a GENERIC service_category — a free-text name collapses to 'other'", () => {

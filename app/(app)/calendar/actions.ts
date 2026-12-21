@@ -1,9 +1,5 @@
 "use server";
 
-import { loadAftercareOverrides, resolveVisitAftercare } from "@/lib/postcare/visit-aftercare";
-import { sendMissedAppointmentEmailOnMark } from "./missed-appointment-send";
-import { BILLING_LOCK_STAFF_MESSAGE, billingLockOwnerMessage, isBillingLockError } from "@/lib/subscriptions/lock-message";
-import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
@@ -20,7 +16,7 @@ import {
   generateAppointmentToken,
   hashAppointmentToken,
 } from "@/lib/booking/appointment-token";
-import { ensureIntakeForClient, stampIntakeLinkEmailed } from "@/lib/intake/queries";
+import { ensureIntakeForClient } from "@/lib/intake/queries";
 import {
   buildTreatmentTimeLine,
   getTreatmentTimeContextForEmail,
@@ -34,20 +30,15 @@ import {
   sendPostcareToClient,
 } from "@/lib/email/send-appointment";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
-import { deliverConfirmation } from "@/lib/messages/channel-mode";
 import { confirmationSmsWillPass } from "@/lib/sms/consent-gate";
-import { checkAppointmentSmsPermission } from "@/lib/sms/consent-ledger-store";
-import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { localDateString } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
-import { checkSameDay, sameDayAckFrom, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
 
 export type BookResult =
   | { ok: true; appointmentId: string }
-  | { ok: false; error: string; code?: "slot_taken" }
-  | { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
+  | { ok: false; error: string; code?: "slot_taken" };
 
 type BookingRpcRow = {
   result: string;
@@ -175,7 +166,7 @@ export async function bookAppointmentForClientAction(
 
   const { data: client, error: clientErr } = await supabase
     .from("clients")
-    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source")
+    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at")
     .eq("id", clientId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -232,22 +223,6 @@ export async function bookAppointmentForClientAction(
     }
   }
 
-  const sameDay = await checkSameDay(supabase, {
-    studioId: studio.id,
-    clientId,
-    timezone: studio.timezone,
-    proposedStart: start,
-    durationMinutes: effectiveDurationMinutes,
-    ack: sameDayAckFrom(formData),
-    audience: "staff",
-  });
-  if (sameDay.kind === "warn") {
-    return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
-  }
-
-  if (studio.booking_all_card_mode != null && !await verifySavedBookingCard(studio.id, clientId, studio.booking_all_card_mode)) {
-    return { ok: false, error: "Could not verify an authorized card. Ask the client to check their card in the portal before booking." };
-  }
   const appointmentToken = generateAppointmentToken();
   const admin = createAdminClient();
   const { data: rpcRows, error: rpcErr } = await admin.rpc(
@@ -266,7 +241,6 @@ export async function bookAppointmentForClientAction(
     },
   );
   if (rpcErr) {
-    if (rpcErr.code === "HB071") return { ok: false, error: "Ask the client to save and authorize a valid card in their portal before booking. No appointment was created." };
     if (rpcErr.code === "23P01") {
       console.error(
         JSON.stringify({
@@ -283,10 +257,6 @@ export async function bookAppointmentForClientAction(
         error: "This time overlaps another appointment or a block. Choose a different time.",
         code: "slot_taken",
       };
-    }
-    if (isBillingLockError(rpcErr)) {
-      logBookingDbError("book_appointment", "billing_lock", dbErrorCode(rpcErr));
-      return { ok: false, error: practitioner.role === "owner" ? billingLockOwnerMessage(rpcErr) : BILLING_LOCK_STAFF_MESSAGE };
     }
     logBookingDbError("book_appointment", "rpc", dbErrorCode(rpcErr));
     return { ok: false, error: "Could not create the appointment. Please try again." };
@@ -337,7 +307,6 @@ export async function bookAppointmentForClientAction(
       clientPhone: client.phone,
       clientSmsConsentAt: client.sms_consent_at,
       clientSmsOptedOutAt: client.sms_opted_out_at,
-      clientSmsOptOutSource: client.sms_opt_out_source ?? null,
       notes,
     });
   } catch (e) {
@@ -588,8 +557,6 @@ export async function markAppointmentNoShowAction(
     };
   }
 
-  await sendMissedAppointmentEmailOnMark(admin, appointmentId, studio.id);
-
   revalidatePath("/calendar");
   revalidatePath("/calendar/upcoming");
   revalidatePath(`/calendar/${appointmentId}`);
@@ -752,7 +719,6 @@ type DispatchParams = {
   clientPhone: string | null;
   clientSmsConsentAt?: string | null;
   clientSmsOptedOutAt?: string | null;
-  clientSmsOptOutSource?: string | null;
   notes: string | null;
 };
 
@@ -768,40 +734,23 @@ async function dispatchBookingEmails(p: DispatchParams) {
   const appointmentUrl = `${appOrigin}/calendar`;
 
   const emailWanted = Boolean(p.clientEmail && p.studio.send_confirmation_emails);
-  const fallback = p.studio.confirmation_email_fallback === true;
-  const smsRowGate = confirmationSmsWillPass(p.studio, {
+  const smsCanCarry = confirmationSmsWillPass(p.studio, {
     phone: p.clientPhone,
     sms_consent_at: p.clientSmsConsentAt ?? null,
     sms_opted_out_at: p.clientSmsOptedOutAt ?? null,
-    sms_opt_out_source: p.clientSmsOptOutSource ?? null,
   });
-  const smsPhone = normalizePhoneForSms(p.clientPhone ?? null);
-  const smsCanCarry =
-    smsRowGate && smsPhone !== null
-      ? (
-          await checkAppointmentSmsPermission((await import("@/lib/supabase/admin-server")).createAdminClient(), {
-            studioId: p.studio.id,
-            phone: smsPhone,
-            smsType: "confirmation",
-            rowStopAt: p.clientSmsOptOutSource === "twilio_stop" ? (p.clientSmsOptedOutAt ?? null) : null,
-            rowConsentAt: p.clientSmsConsentAt ?? null,
-          })
-        ).ok
-      : false;
   const intake =
     emailWanted || smsCanCarry
       ? await ensureIntakeForClient({
           studioId: p.studio.id,
           clientId: p.appointment.client_id,
           appOrigin,
-          // Constraint: in fallback mode the email may not go; it marks the link emailed only once it has.
-          emailed: emailWanted && !fallback,
+          emailed: emailWanted,
         })
       : null;
   const { createAdminClient } = await import("@/lib/supabase/admin-server");
   const admin = createAdminClient();
-  const sendEmail = async () => {
-    if (!emailWanted || !p.clientEmail) return;
+  if (emailWanted && p.clientEmail) {
     const treatmentTimeLine = p.studio.show_treatment_time_to_clients
       ? buildTreatmentTimeLine({
           enabled: true,
@@ -827,7 +776,6 @@ async function dispatchBookingEmails(p: DispatchParams) {
       appBaseUrl: appOrigin,
     });
     await recordEmailAttempt(admin, p.appointment.id, "confirmation", result.ok);
-    if (result.ok && fallback && intake) await stampIntakeLinkEmailed(admin, intake.id);
     if (!result.ok) {
       logEmailFailure({
         appointmentId: p.appointment.id,
@@ -837,9 +785,9 @@ async function dispatchBookingEmails(p: DispatchParams) {
         attemptNumber: 1,
       });
     }
-  };
+  }
 
-  const sendSms = () => sendBookingConfirmationSmsToClient({
+  await sendBookingConfirmationSmsToClient({
     admin,
     appointmentId: p.appointment.id,
     startsAt: new Date(p.appointment.starts_at),
@@ -849,12 +797,10 @@ async function dispatchBookingEmails(p: DispatchParams) {
       phone: p.clientPhone,
       sms_consent_at: p.clientSmsConsentAt ?? null,
       sms_opted_out_at: p.clientSmsOptedOutAt ?? null,
-      sms_opt_out_source: p.clientSmsOptOutSource ?? null,
     },
     intakeUrl: intake?.url ?? null,
     manageUrl,
   });
-  await deliverConfirmation({ fallback, sendEmail, sendSms });
 
   if (p.studio.notify_practitioner_on_new_booking === false) {
     return;
@@ -874,7 +820,6 @@ async function dispatchBookingEmails(p: DispatchParams) {
     referralSourceLabel: null,
   });
 }
-
 
 function postcareClaimRefusalCopy(result: string): string {
   switch (result) {
@@ -958,22 +903,16 @@ export async function sendPostcareEmailAction(
   if (!studioRow) {
     return { ok: false, error: "Could not send postcare. Please try again." };
   }
-  const overrides = await loadAftercareOverrides(admin, appointmentId, studio.id);
-  if (!overrides.ok) {
-    return { ok: false, error: "Could not send postcare. Please try again." };
-  }
-  const aftercareText = resolveVisitAftercare(
-    { aftercareText: studioRow.postcare_aftercare_text, deliveryMode: null },
-    overrides.overrides,
-  ).aftercareText;
-  if (!aftercareText || aftercareText.trim().length === 0) {
+  if (
+    !studioRow.postcare_aftercare_text ||
+    studioRow.postcare_aftercare_text.trim().length === 0
+  ) {
     return {
       ok: false,
       error:
         "Add postcare aftercare text in Studio settings before sending postcare.",
     };
   }
-
 
   const { data: claimRows, error: claimRpcErr } = await admin.rpc(
     "claim_postcare_send",
@@ -1004,22 +943,6 @@ export async function sendPostcareEmailAction(
   }
   const claimToken = claim.claimed_at;
 
-  const current = await loadAftercareOverrides(admin, appointmentId, studio.id);
-  const currentText = current.ok
-    ? resolveVisitAftercare(
-        { aftercareText: studioRow.postcare_aftercare_text, deliveryMode: null },
-        current.overrides,
-      ).aftercareText
-    : null;
-  if (!currentText || currentText.trim().length === 0) {
-    await admin.rpc("release_postcare_claim", {
-      p_appointment_id: appointmentId,
-      p_studio_id: studio.id,
-      p_claimed_at: claimToken,
-    });
-    return { ok: false, error: "Could not send postcare. Please try again." };
-  }
-
   const startsAt = appt.starts_at ? new Date(appt.starts_at) : null;
   const result = await sendPostcareToClient({
     appointmentId,
@@ -1029,7 +952,7 @@ export async function sendPostcareEmailAction(
     practitionerName: clientFacingPractitionerName(performer),
     serviceName: service?.name ?? null,
     startsAt,
-    aftercareText: currentText,
+    aftercareText: studioRow.postcare_aftercare_text ?? null,
     warningSignsText: studioRow.postcare_warning_signs_text ?? null,
     productRecommendationsText:
       studioRow.postcare_product_recommendations_text ?? null,
@@ -1115,42 +1038,4 @@ export async function sendPostcareEmailAction(
 function pickPostcareRel<T>(v: T | T[] | null | undefined): T | null {
   if (v == null) return null;
   return Array.isArray(v) ? (v[0] ?? null) : v;
-}
-
-const VISIT_AFTERCARE_REFUSALS: Record<string, string> = {
-  already_sent: "Aftercare was already sent for this visit, so it can't be changed.",
-  in_flight: "Aftercare is sending right now. Try again in a few minutes.",
-  too_long: "Keep this visit's aftercare under 5,000 characters.",
-  invalid: "Choose either your own text or skip, not both.",
-  not_authorized: "You can't change aftercare for this visit.",
-  not_found: "You can't change aftercare for this visit.",
-};
-
-export async function setVisitAftercareAction(input: {
-  appointmentId: string;
-  text: string | null;
-  skip: boolean;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  if (!practitioner.active) return { ok: false, error: VISIT_AFTERCARE_REFUSALS.not_authorized };
-  if (typeof input?.appointmentId !== "string" || !input.appointmentId) {
-    return { ok: false, error: VISIT_AFTERCARE_REFUSALS.not_found };
-  }
-  const text = typeof input.text === "string" && input.text.trim().length > 0 ? input.text : null;
-  const { data, error } = await createAdminClient().rpc("set_postcare_visit_override", {
-    p_appointment_id: input.appointmentId,
-    p_studio_id: studio.id,
-    p_actor_practitioner_id: practitioner.id,
-    p_text: text,
-    p_skip: input.skip === true,
-  });
-  if (error) {
-    logPostcare("set_visit_aftercare_failed", { code: dbErrorCode(error), appointmentId: input.appointmentId });
-    return { ok: false, error: "Could not save. Please try again." };
-  }
-  if (data !== "saved") {
-    return { ok: false, error: VISIT_AFTERCARE_REFUSALS[String(data)] ?? "Could not save. Please try again." };
-  }
-  revalidatePath(`/calendar/${input.appointmentId}`);
-  return { ok: true };
 }

@@ -1,6 +1,5 @@
 "use server";
 
-import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { inferStripeLivemode } from "@/lib/stripe/server";
@@ -76,7 +75,6 @@ export async function recordExternalPaymentAction(formData: FormData): Promise<S
   const submissionId = str(formData.get("submission_id"));
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(submissionId) || !METHODS.includes(method) || cents === null) return refuse("invalid_input");
-  await expireStalePreparedCharges(createAdminClient(), { studioId: who.studioId, appointmentId, chargeReason: "session_payment" });
   const row = await callCommand("record_visit_external_payment", {
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_method: method, p_amount_cents: cents,
     p_submission_id: submissionId, p_note: str(formData.get("note")) || null,
@@ -178,7 +176,6 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
     return splitFail(who.studioId, appointmentId, "no_session", "Card payment needs a chart entry for this visit. Add one first, or record the payment as cash or a transfer.");
   }
   const sessionId = sess.data.id as string;
-  await expireStalePreparedCharges(admin, { studioId: who.studioId, appointmentId, chargeReason: "session_payment" });
   const eligibility = await getSessionPaymentEligibility({ studioId: who.studioId, sessionId, allowActiveAttempt: true });
   if (!eligibility.eligible) {
     return splitFail(who.studioId, appointmentId, "not_eligible", eligibility.blockingReasons[0] ?? "This visit cannot take a card payment right now.");

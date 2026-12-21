@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { BUFFER_PRESET_MINUTES } from "@/lib/booking/buffer-presets";
 import { PUBLIC_BOOKING_HORIZON_MONTHS_VALUES } from "@/lib/booking/horizon";
@@ -9,9 +8,6 @@ import {
 import { getNewClientAdmissionMode } from "@/lib/booking/new-client-admission";
 import { BookingLinkCard } from "./BookingLinkCard";
 import { SaveButton } from "./SaveButton";
-import FirstVisitCardPolicy from "@/components/booking/FirstVisitCardPolicy";
-import { isFirstVisitCardReady } from "@/lib/booking/first-visit-card";
-import { parseBookingCardPolicy, parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { bookingSettingsErrorSentence } from "@/lib/booking/settings-error-codes";
 import { FormDirtyGuard } from "@/components/settings/form-dirty-guard";
@@ -82,7 +78,6 @@ export async function BookingView({
   const appOrigin = getRequiredAppOrigin();
 
   if (view === "window") {
-    const cardReady = await isFirstVisitCardReady(studio.id);
     return (
       <div className="flex flex-col gap-8">
         <SettingsViewHeading title="Booking window" scope={STUDIO_WIDE_SCOPE}>
@@ -178,39 +173,6 @@ export async function BookingView({
           </span>
         </label>
 
-        <div id="booking-card-policy" className="max-w-md scroll-mt-24 text-sm">
-          {studio.booking_all_card_mode != null ? (
-            <p>Every new booking requires an authorized card, including staff bookings and free consultations. Clients can manage cards in their portal. Saving a card does not charge it.</p>
-          ) : <FirstVisitCardPolicy
-            value={parseBookingCardPolicy(studio.booking_card_policy)}
-            ready={cardReady}
-            disabled={false}
-          />}
-          {!cardReady && (
-            <p role="status">
-              Before requiring cards, <Link className="underline" href="/settings/payments/setup">finish Stripe setup</Link>
-              {" "}and <Link className="underline" href="/settings/consent">publish a card authorization form</Link>.
-              Clients can then sign and save a card in their portal.
-            </p>
-          )}
-        </div>
-
-        <label id="booking-intake-policy" className="flex max-w-md scroll-mt-24 flex-col gap-1.5">
-          <span className="text-sm font-medium">New-client intake form</span>
-          <select
-            name="booking_intake_policy"
-            defaultValue={parseBookingIntakePolicy(studio.booking_intake_policy)}
-            className={fieldControlClass({ fullWidth: false })}
-          >
-            <option value="before_confirmation">Complete before the visit is confirmed</option>
-            <option value="after_booking">Complete after booking</option>
-            <option value="not_requested">Don&rsquo;t ask online</option>
-          </select>
-          <span className="text-xs text-neutral-500">
-            Applies when the new booking flow is on. Each consent form has its own setting on the Consent forms page.
-          </span>
-        </label>
-
         <label
           id="public-address"
           className="flex scroll-mt-24 flex-col gap-1.5"
@@ -302,9 +264,9 @@ export async function BookingView({
                 },
                 {
                   value: "closed",
-                  label: "Returning clients only",
+                  label: "Not accepting new clients",
                   consequence:
-                    "Only existing clients can book. Your booking page tells new clients you aren\u2019t taking them, with no waitlist.",
+                    "Your booking page says you aren\u2019t taking new clients. They can\u2019t book and can\u2019t join a waitlist.",
                 },
               ] as const
             ).map((opt) => (

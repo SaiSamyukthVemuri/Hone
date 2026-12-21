@@ -1,6 +1,5 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { isPreparedChargeExpired } from "@/lib/billing/prepared-charge-expiry-rule";
 
 export type AppointmentCardGuard = "clear" | "card_money_elsewhere" | "unavailable";
 
@@ -11,7 +10,6 @@ export const CARD_GUARD_UNAVAILABLE_ERROR =
 
 type AttemptRow = {
   id: string;
-  created_at: string | null;
   session_id: string | null;
   status: string | null;
   stripe_livemode: boolean | null;
@@ -24,7 +22,7 @@ type AttemptRow = {
 };
 
 const ATTEMPT_COLUMNS =
-  "id, created_at, session_id, status, stripe_livemode, stripe_payment_intent_id, charged_at, refund_status, refund_amount_cents, amount_cents, visit_bill_id";
+  "id, session_id, status, stripe_livemode, stripe_payment_intent_id, charged_at, refund_status, refund_amount_cents, amount_cents, visit_bill_id";
 
 function rowsOf<T>(data: unknown): T[] {
   if (Array.isArray(data)) return data as T[];
@@ -39,10 +37,6 @@ function holdsCardMoney(a: AttemptRow, countPrepared: boolean): boolean {
     return !fullyRefunded;
   }
   return false;
-}
-
-function isExpiredNeverSent(a: AttemptRow): boolean {
-  return a.stripe_payment_intent_id == null && a.charged_at == null && isPreparedChargeExpired(a);
 }
 
 // Constraint: one unbilled card charge per visit, on any chart incl. deleted; billed ones follow the bill.
@@ -107,5 +101,5 @@ export async function checkChartCardMoney(args: { studioId: string; sessionId: s
     .eq("charge_reason", "session_payment")
     .eq("session_id", args.sessionId);
   if (error) return "unavailable";
-  return rowsOf<AttemptRow>(data).some((a) => holdsCardMoney(a, true) && !isExpiredNeverSent(a)) ? "holds_card_money" : "clear";
+  return rowsOf<AttemptRow>(data).some((a) => holdsCardMoney(a, true)) ? "holds_card_money" : "clear";
 }

@@ -72,6 +72,7 @@ function params(over: Record<string, unknown> = {}) {
     eventTimeUnixSeconds: 1_780_000_000,
     consentGranted: true,
     email: "jane@example.com",
+    phone: "4165551234",
     serviceModality: "electrolysis",
     eventSourceUrl: "https://hone.care/book/willow",
     ...over,
@@ -149,32 +150,7 @@ describe("dispatchBookingConversion — gates", () => {
     expect(state.updates.at(-1)!.patch.status).toBe("failed");
     expect(alerts[0].severity).toBe("warning");
   });
-  it("never passes a client phone to a provider adapter", async () => {
-    const events: unknown[] = [];
-    const a = fakeAdapter({
-      buildPayload: (e) => {
-        events.push(e);
-        return { provider: "meta", eventId: e.eventId, body: { data: [] } };
-      },
-    });
-    const state = mkState([enabledRow], [true]);
-    await dispatchBookingConversion(
-      {
-        studioId: "studio_A",
-        appointmentId: "appt_1",
-        eventTimeUnixSeconds: 1_780_000_000,
-        consentGranted: true,
-        email: "jane@example.com",
-        // @ts-expect-error a booking conversion carries no phone
-        phone: "4165551234",
-      },
-      { admin: makeAdmin(state), adapters: { meta: a }, decrypt: okDecrypt },
-    );
-    expect(events).toHaveLength(1);
-    expect(events[0]).not.toHaveProperty("phone");
-    expect(JSON.stringify(events)).not.toContain("4165551234");
-  });
-  it("never writes a raw token / email into delivery status rows", async () => {
+  it("never writes a raw token / email / phone into delivery status rows", async () => {
     const a = fakeAdapter();
     const state = mkState([enabledRow], [true]);
     await dispatchBookingConversion(params(), {
@@ -185,5 +161,6 @@ describe("dispatchBookingConversion — gates", () => {
     const json = JSON.stringify(state.updates);
     expect(json).not.toContain("DECRYPTED");
     expect(json).not.toContain("jane@example.com");
+    expect(json).not.toContain("4165551234");
   });
 });

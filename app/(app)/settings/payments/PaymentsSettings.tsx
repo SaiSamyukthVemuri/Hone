@@ -26,7 +26,6 @@ export type PaymentsSettingsProps = {
     detail: string;
   };
   portalCardMessage: string;
-  bookingCollection?: boolean;
   bookingCardMessage: string;
   paidServiceCount: number;
   hasCancellationPolicy: boolean;
@@ -61,7 +60,7 @@ function statusCopy(status: StripeStatusView): {
       return {
         headline: "Connected to Stripe",
         detail:
-          "Your studio is set up in Stripe. Review card requirements under Booking.",
+          "Your studio is set up in Stripe. Public booking still doesn't ask clients for a card. We'll let you know before that changes.",
       };
     case "rejected":
       return {
@@ -88,7 +87,6 @@ export function PaymentsSettings({
   banner,
   portalCardMessage,
   bookingCardMessage,
-  bookingCollection = false,
   paidServiceCount,
   hasCancellationPolicy,
   hasNoShowPolicy,
@@ -280,7 +278,6 @@ export function PaymentsSettings({
 
       {view === "card-on-file" && (
       <CardOnFileReadiness
-        bookingCollection={bookingCollection}
         connectComplete={
           status.chargesEnabled && status.onboardingCompletedAt != null
         }
@@ -379,14 +376,12 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function CardOnFileReadiness({
-  bookingCollection,
   connectComplete,
   paidServiceCount,
   runtimeMode,
   hasCancellationPolicy,
   hasNoShowPolicy,
 }: {
-  bookingCollection: boolean;
   connectComplete: boolean;
   paidServiceCount: number;
   runtimeMode: "test" | "live";
@@ -403,11 +398,11 @@ function CardOnFileReadiness({
         <div className="flex flex-wrap items-baseline justify-between gap-3">
           <h3 className="text-base font-medium">Card-on-file readiness</h3>
           <span className="rounded-full bg-neutral-200 px-2.5 py-0.5 text-xs font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
-            {bookingCollection ? "Booking collection enabled" : "Booking collection off"}
+            Booking collection off
           </span>
         </div>
         <p className="text-sm text-neutral-700 dark:text-neutral-300">
-          {!bookingCollection && "Public booking does not collect cards from clients. "}Card-on-file is
+          Public booking does not collect cards from clients. Card-on-file is
           available through the client portal: after a client signs the
           card-on-file authorization, they can save a card the studio may
           charge for authorized fees. This checklist tracks that readiness.
@@ -431,8 +426,8 @@ function CardOnFileReadiness({
         />
         <ReadinessItem
           ok={true}
-          okLabel="Saving a card for a free consultation never charges it"
-          notYetLabel="Saving a card for a free consultation never charges it"
+          okLabel="Free consultations remain card-free"
+          notYetLabel="Free consultations remain card-free"
         />
         <ReadinessItem
           ok={hasBothPolicies}
@@ -453,7 +448,7 @@ function CardOnFileReadiness({
           notYetLabel=""
         />
         <ReadinessItem
-          ok={bookingCollection}
+          ok={false}
           okLabel="Booking-time card collection enabled"
           notYetLabel="Booking-time card collection not enabled (portal card-on-file is separate and available)"
         />
@@ -461,7 +456,8 @@ function CardOnFileReadiness({
 
       <div className="rounded-md border border-neutral-200 bg-neutral-50 p-3 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
         <p>
-          Hone does not charge clients at booking. Manual
+          Card-on-file applies to paid services only; free consultations
+          stay card-free. Hone does not charge clients at booking. Manual
           no-show and late-cancellation fees are configuration only: money
           is never charged automatically, and a practitioner runs each fee
           explicitly against a saved, authorized card. During the supervised

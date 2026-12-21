@@ -36,14 +36,11 @@ beforeEach(() => {
   state.revalidated.length = 0;
 });
 describe("setStudioSmsSettingsAction", () => {
-  it("an owner writes the three text columns, plus the email fallback of any text turned off, for their own studio only", async () => {
+  it("an owner writes exactly the three columns, for their own studio only", async () => {
     const r = await setStudioSmsSettingsAction(form(ALL));
     expect(r).toEqual({ ok: true });
     expect(state.updates).toEqual([
-      {
-        id: "studio-a",
-        patch: { send_confirmation_sms: true, send_24h_sms_reminders: false, send_2h_sms_reminders: true, reminder_24h_email_fallback: false },
-      },
+      { id: "studio-a", patch: { send_confirmation_sms: true, send_24h_sms_reminders: false, send_2h_sms_reminders: true } },
     ]);
     expect(state.revalidated).toEqual(["/settings/studio"]);
   });
@@ -79,7 +76,6 @@ describe("cross-studio isolation (action level)", () => {
     await setStudioSmsSettingsAction(f);
     expect(state.updates.map((u) => u.id)).toEqual(["studio-a"]);
     expect(Object.keys(state.updates[0].patch).sort()).toEqual([
-      "reminder_24h_email_fallback",
       "send_24h_sms_reminders",
       "send_2h_sms_reminders",
       "send_confirmation_sms",

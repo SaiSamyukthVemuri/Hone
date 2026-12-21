@@ -15,11 +15,6 @@ export const BASELINE_ACTION: Record<RevertibleStatus, string> = {
 
 export type RepairResult = { ok: true } | { ok: false; error: string };
 
-export type ReplacementChoice = {
-  formerName: string;
-  options: { id: string; displayName: string }[];
-};
-
 export type AppointmentRepairState =
-  | { repairable: true; replacement?: ReplacementChoice }
+  | { repairable: true }
   | { repairable: false; reason: string };

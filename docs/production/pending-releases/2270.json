@@ -1,8 +1,0 @@
-{
-  "pr": 2270,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0490_treatment_photo_details.sql"],
-  "release_receipt": "01-ops/2270-release-receipt.json",
-  "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The galleries read photo details and archived-photo annotations added by 0490. Photo actions use its scoped write commands."
-}

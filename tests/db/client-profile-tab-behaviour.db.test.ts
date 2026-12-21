@@ -8,14 +8,7 @@ import {
   E2E_SUPABASE_URL,
   E2E_WEB_SERVER_ENV,
 } from "@/e2e/helpers/local-env";
-import { adminQuery, adminTx, seedSession, seedStudio } from "@/tests/db/helpers/harness";
-
-// 0542 records who corrected an audited clinical field, so a fixture edit runs as a studio practitioner.
-const editAs = (userId: string, text: string, params: unknown[]) =>
-  adminTx(async (q) => {
-    await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: userId, role: "authenticated" })]);
-    return q(text, params);
-  });
+import { adminQuery, seedSession, seedStudio } from "@/tests/db/helpers/harness";
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -126,7 +119,7 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     const seed = await seedStudio(`perf2b-${randomUUID().slice(0, 6)}`);
     clientId = seed.clientId;
     const { blockId } = await seedSession(seed);
-    await editAs(seed.userId, "update public.session_blocks set primary_area = $2, reaction_notes = $3 where id = $1", [
+    await adminQuery("update public.session_blocks set primary_area = $2, reaction_notes = $3 where id = $1", [
       blockId,
       T.lastTreatment,
       T.lastTreatmentDetail,
@@ -243,7 +236,7 @@ describe("Client Profile — what each tab shows a practitioner", () => {
     expect(rendered.notes).toContain(T.budget);
     expect(rendered.sessions).toContain(T.goal);
     expect(rendered.health).toContain("Awaiting review");
-    expect(rendered.billing).toContain("Paid amounts, newest first. Outstanding balances are not receipts.");
+    expect(rendered.billing).toContain("Original payment amounts, newest first.");
     expect(rendered.billing).toContain("No receipts yet.");
   });
   it("keeps Overview's deliberately shared dependencies rendering", () => {

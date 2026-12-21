@@ -83,7 +83,6 @@ export function IntakeConsentForms({
           <section
             key={form.templateId}
             className="flex flex-col gap-3"
-            id={`consent-form-${form.templateId}`}
             data-testid="intake-consent-form"
             data-form-type={form.formType}
           >

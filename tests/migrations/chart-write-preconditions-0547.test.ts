@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax, versionsAbove, countVersion } from "./helpers/migration-state";
+import { countVersion, fileForVersion, versionsAbove } from "./helpers/migration-state";
 
 const UP = readFileSync("supabase/migrations/0547_chart_write_preconditions.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0547_chart_write_preconditions.down.sql", "utf8");
@@ -13,10 +13,10 @@ const FORMS = [
 ];
 
 describe("0547 chart write preconditions", () => {
-  it("has exactly the expected successors on the integrated branch", () => {
+  it("remains uniquely identified below the chart completion migration", () => {
     expect(countVersion("0547")).toBe(1);
-    expect(versionsAbove("0547").sort()).toEqual(["0558", "0569", "0570", "0571", "0572", "0573"]);
-    expect(isRepoMax("0573")).toBe(true);
+    expect(fileForVersion("0547")).toBe("0547_chart_write_preconditions.sql");
+    expect(versionsAbove("0547")).toContain("0558");
   });
 
   it("opens its own transaction with a lock timeout in both directions, and ships before the app", () => {

@@ -4,8 +4,6 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
-import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
-import { seatLimitMessage } from "@/lib/subscriptions/team-seats";
 import type { InvitationRole } from "@/lib/types/database";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
@@ -13,7 +11,6 @@ import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { seatRefusalMessage } from "@/lib/team-seats/errors";
-import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action-result";
 import { STUDIO_DAILY_INVITATION_LIMIT, limitStudioInvitations } from "@/lib/rate-limit/public";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -119,10 +116,10 @@ export async function invitePractitionerAction(
   const email = rawEmail.toLowerCase();
 
   const roleRaw = formData.get("role");
-  const role = roleRaw ?? "practitioner";
-  if (typeof role !== "string" || !VALID_ROLES.includes(role as InvitationRole)) {
-    return { ok: false, error: "Choose a valid team role." };
-  }
+  const role =
+    typeof roleRaw === "string" && VALID_ROLES.includes(roleRaw as InvitationRole)
+      ? (roleRaw as InvitationRole)
+      : "practitioner";
   const displayName = nullableString(formData.get("display_name"));
 
   let context: OwnerContext;
@@ -156,19 +153,19 @@ export async function invitePractitionerAction(
   }
 
   if (role === "receptionist") {
-    let seats;
-    try {
-      seats = await getOwnerTeamSeats(studioId);
-    } catch {
-      return { ok: false, error: "Could not check the studio’s team seats. Try again." };
+    const { data: existingDesk, error: deskErr } = await supabase
+      .from("studio_receptionists")
+      .select("id")
+      .eq("studio_id", studioId)
+      .eq("email", email)
+      .eq("active", true)
+      .maybeSingle();
+    if (deskErr) {
+      return { ok: false, error: "Could not check the front desk team." };
     }
-    if (seats && seats.receptionist_limit === 0) {
-      return { ok: false, error: "Receptionist invitations are unavailable for this studio." };
+    if (existingDesk) {
+      return { ok: false, error: `${email} is already on this studio's front desk.` };
     }
-    const { data: existingDesk, error: deskErr } = await supabase.from("studio_receptionists")
-      .select("id").eq("studio_id", studioId).eq("email", email).eq("active", true).maybeSingle();
-    if (deskErr) return { ok: false, error: "Could not check the front desk team." };
-    if (existingDesk) return { ok: false, error: "This receptionist is already active at your studio." };
   }
 
   const { data: existingInvite, error: inviteErr } = await supabase
@@ -207,8 +204,6 @@ export async function invitePractitionerAction(
   });
 
   if (error) {
-    const seatError = seatLimitMessage(error.code);
-    if (seatError) return { ok: false, error: seatError };
     const seatRefusal = error.code === PG_RAISE_EXCEPTION ? seatRefusalMessage(error) : null;
     if (seatRefusal) return { ok: false, error: seatRefusal };
     if (error.code === PG_UNIQUE_VIOLATION) {
@@ -251,14 +246,7 @@ export async function revokeInvitationAction(formData: FormData): Promise<void> 
   revalidatePath("/settings/team");
 }
 
-const REMOVE_REFUSALS: Record<string, string> = {
-  has_future_appointments:
-    "This practitioner still has upcoming appointments. Reassign or cancel them first, then remove them.",
-  cannot_modify_owner: "The studio owner cannot be removed.",
-  invalid_practitioner: "Practitioner not found in this studio.",
-};
-
-export async function removePractitionerAction(formData: FormData): Promise<ActionResult> {
+export async function removePractitionerAction(formData: FormData): Promise<void> {
   const id = formData.get("id");
   if (typeof id !== "string" || !id) {
     throw new Error("Missing practitioner id.");
@@ -266,7 +254,7 @@ export async function removePractitionerAction(formData: FormData): Promise<Acti
 
   const { studioId, practitionerId } = await assertOwner();
   if (id === practitionerId) {
-    return actionFailed("You cannot remove yourself.");
+    throw new Error("You cannot remove yourself.");
   }
 
   const admin = createAdminClient();
@@ -280,10 +268,11 @@ export async function removePractitionerAction(formData: FormData): Promise<Acti
     console.error(
       `team_action_db_error:remove_practitioner:${error ? dbErrorCode(error) : failureCode(null, data)}`,
     );
-    const known = !error && typeof data === "string" ? REMOVE_REFUSALS[data] : undefined;
-    return actionFailed(known ?? "Could not remove the practitioner. Please try again.");
+    if (data === "cannot_modify_owner")
+      throw new Error("The studio owner cannot be removed.");
+    if (data === "invalid_practitioner")
+      throw new Error("Practitioner not found in this studio.");
+    throw new Error("Could not remove the practitioner. Please try again.");
   }
   revalidatePath("/settings/team");
-  revalidatePath("/calendar/check-practitioner");
-  return ACTION_OK;
 }

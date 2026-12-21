@@ -1,8 +1,0 @@
-{
-  "pr": 2338,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0519_appointment_audit_actor_snapshot.sql"],
-  "release_receipt": "01-ops/2338-release-receipt.json",
-  "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The application reads appointment_audit.actor_role and calls appointment_audit_actor_names, which exist only after 0519 is applied."
-}

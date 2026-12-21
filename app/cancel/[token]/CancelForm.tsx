@@ -17,7 +17,6 @@ type Props = {
   freeConsultationWaitlistOnly: boolean;
   waitlistBookingSlug: string | null;
   rescheduleEnabled: boolean;
-  portalHref: string | null;
 };
 
 export function CancelForm({
@@ -27,7 +26,6 @@ export function CancelForm({
   freeConsultationWaitlistOnly,
   waitlistBookingSlug,
   rescheduleEnabled,
-  portalHref,
 }: Props) {
   const router = useRouter();
   const [reason, setReason] = useState<"" | CancellationReasonValue>("");
@@ -42,7 +40,7 @@ export function CancelForm({
   const rescheduleHref = `/reschedule/${encodeURIComponent(token)}`;
 
   if (done === "cancelled") {
-    return <CancelledSuccess waitlistBookingSlug={waitlistBookingSlug} portalHref={portalHref} notificationUnconfirmed={notificationUnconfirmed} />;
+    return <CancelledSuccess waitlistBookingSlug={waitlistBookingSlug} notificationUnconfirmed={notificationUnconfirmed} />;
   }
 
   function submit(e: React.FormEvent) {
@@ -292,11 +290,9 @@ export function CancellationNudge({
 
 export function CancelledSuccess({
   waitlistBookingSlug,
-  portalHref,
   notificationUnconfirmed = false,
 }: {
   waitlistBookingSlug: string | null;
-  portalHref: string | null;
   notificationUnconfirmed?: boolean;
 }) {
   return (
@@ -329,9 +325,9 @@ export function CancelledSuccess({
             Join the waitlist
           </a>
         </>
-      ) : portalHref ? (
+      ) : (
         <a
-          href={portalHref}
+          href="/portal"
           className="self-start px-6 py-3 text-[13px] font-medium uppercase"
           style={{
             border: "1px solid #0A0A0A",
@@ -341,7 +337,7 @@ export function CancelledSuccess({
         >
           Back to client portal
         </a>
-      ) : null}
+      )}
     </div>
   );
 }

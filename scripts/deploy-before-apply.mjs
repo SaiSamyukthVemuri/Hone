@@ -83,9 +83,7 @@ export const PROOF_KINDS = ["old_app_new_schema", "new_app_old_schema", "partial
 export const SMS_PROOF_KINDS = ["consent", "stop_suppression"];
 export const PROOF_FILE = /^(?:tests\/(?!db\/)(?:[\w-]+\/)*[\w-][\w.-]*\.test\.ts|tests\/db\/(?:[\w-]+\/)*[\w-][\w.-]*\.db\.test\.ts|e2e(?:-mobile|-payment|-google)?\/(?:[\w-]+\/)*[\w-][\w.-]*\.spec\.ts)$/;
 const SMS_OR_CONSENT = /sms|consent|opt(?:ed)?_(?:in|out)|suppress|twilio/i;
-export const DEPLOY_THEN_APPLY_HEADER = "-- ORDER: deploy-first (deploy the application, then apply; the old application on this schema is NOT supported, so an application rollback after the apply runs this migration's rollback first)";
-export const ROLLBACK_ORDER = /\b(?:roll ?back|rollback|down file)\b[^.]*\bbefore\b[^.]*\b(?:app|application)\b/i;
-const LABEL = { apply_first: "apply-first", deploy_first_compatible: "deploy-first-compatible", deploy_first: "deploy-first", app_independent: "app-independent" };
+const LABEL = { apply_first: "apply-first", deploy_first_compatible: "deploy-first-compatible", app_independent: "app-independent" };
 
 export function orderClass(sql) {
   if (declaresApplyFirst(sql)) return "apply_first";
@@ -95,7 +93,6 @@ export function orderClass(sql) {
     block.push(line.trim());
   }
   if (block.includes(DEPLOY_FIRST_HEADER)) return "deploy_first_compatible";
-  if (block.includes(DEPLOY_THEN_APPLY_HEADER)) return "deploy_first";
   if (declaresAppIndependent(sql)) return "app_independent";
   return null;
 }
@@ -142,22 +139,18 @@ function checkProofs(file, proofs, versions, needSms, fileAt, where) {
 export function checkDeployFields(file, receipt, declared, { migrationText, isNew = () => false, isHosted = () => false, baseText = () => null, baseVersionText = () => [], fileAt = () => null }) {
   const mode = receipt.deploy_before_apply;
   const proofs = receipt.deploy_first_compatible_proofs;
-  const rollbackOrder = receipt.deploy_first_rollback_order;
   if (!declared.length) {
-    if (mode !== undefined || receipt.deploy_before_apply_reason !== undefined || proofs !== undefined || rollbackOrder !== undefined) {
+    if (mode !== undefined || receipt.deploy_before_apply_reason !== undefined || proofs !== undefined) {
       return { ok: false, reason: `${file}: deploy_before_apply belongs only on a receipt whose migrations are not empty` };
     }
     return { ok: true };
   }
   const why = receipt.deploy_before_apply_reason;
-  if ((mode !== "safe" && mode !== "requires_apply_first" && mode !== "deploy_first_compatible" && mode !== "deploy_first") || typeof why !== "string" || !why.trim()) {
+  if ((mode !== "safe" && mode !== "requires_apply_first" && mode !== "deploy_first_compatible") || typeof why !== "string" || !why.trim()) {
     return {
       ok: false,
-      reason: `${file}: a receipt with migrations needs deploy_before_apply ("safe", "requires_apply_first", "deploy_first_compatible" or "deploy_first") and deploy_before_apply_reason (one sentence); see ${RECEIPT_DOCS}`,
+      reason: `${file}: a receipt with migrations needs deploy_before_apply ("safe", "requires_apply_first" or "deploy_first_compatible") and deploy_before_apply_reason (one sentence); see ${RECEIPT_DOCS}`,
     };
-  }
-  if (rollbackOrder !== undefined && mode !== "deploy_first") {
-    return { ok: false, reason: `${file}: deploy_first_rollback_order belongs only on a receipt whose deploy_before_apply is "deploy_first"` };
   }
   if (proofs !== undefined && mode !== "deploy_first_compatible") {
     return { ok: false, reason: `${file}: deploy_first_compatible_proofs belongs only on a receipt whose deploy_before_apply is "deploy_first_compatible"` };
@@ -167,7 +160,7 @@ export function checkDeployFields(file, receipt, declared, { migrationText, isNe
   if (unordered.length) {
     return {
       ok: false,
-      reason: `${file}: ${unordered.join(", ")} has no ORDER header; every new migration, and every migration above ${ORDER_RULE_CUTOFF}, states its order in its leading comment: "${APPLY_FIRST_HEADER}", "${DEPLOY_FIRST_HEADER}", "${DEPLOY_THEN_APPLY_HEADER}" or "${APP_INDEPENDENT_HEADER}"; see ${RECEIPT_DOCS}`,
+      reason: `${file}: ${unordered.join(", ")} has no ORDER header; every new migration, and every migration above ${ORDER_RULE_CUTOFF}, states its order in its leading comment: "${APPLY_FIRST_HEADER}", "${DEPLOY_FIRST_HEADER}" or "${APP_INDEPENDENT_HEADER}"; see ${RECEIPT_DOCS}`,
     };
   }
   for (const m of declared) {
@@ -177,34 +170,16 @@ export function checkDeployFields(file, receipt, declared, { migrationText, isNe
     const bases = own === null || own === undefined ? baseVersionText(versionOf(m)) : [own];
     for (const before of bases) {
       const was = orderClass(before);
-      if (was === "apply_first" || ((was === "deploy_first_compatible" || was === "deploy_first") && now !== was)) {
+      if (was === "apply_first" || (was === "deploy_first_compatible" && now !== was)) {
         return { ok: false, reason: `${file}: ${m} already exists at the merge base as ${LABEL[was]} and keeps that order; write a new migration instead; see ${RECEIPT_DOCS}` };
       }
-      if ((now === "deploy_first_compatible" || now === "deploy_first") && was !== now) {
-        return { ok: false, reason: `${file}: ${m} already exists at the merge base as ${was ? LABEL[was] : "a migration without an ORDER header"}; only a NEW migration can be ${LABEL[now]}` };
+      if (now === "deploy_first_compatible" && was !== now) {
+        return { ok: false, reason: `${file}: ${m} already exists at the merge base as ${was ? LABEL[was] : "a migration without an ORDER header"}; only a NEW migration can be deploy-first-compatible` };
       }
     }
   }
   const applyFirst = declared.filter((m) => classOf.get(m) === "apply_first");
   const deployFirst = declared.filter((m) => classOf.get(m) === "deploy_first_compatible");
-  const deployThenApply = declared.filter((m) => classOf.get(m) === "deploy_first");
-  if (deployThenApply.length && mode !== "deploy_first") {
-    return { ok: false, reason: `${file}: ${deployThenApply.join(", ")} is deploy-first, so deploy_before_apply must be "deploy_first" and the receipt states the rollback order; see ${RECEIPT_DOCS}` };
-  }
-  if (mode === "deploy_first") {
-    if (!deployThenApply.length) {
-      return { ok: false, reason: `${file}: deploy_before_apply is "deploy_first", so one of its migrations must say so in its header: "${DEPLOY_THEN_APPLY_HEADER}"; see ${RECEIPT_DOCS}` };
-    }
-    if (applyFirst.length || deployFirst.length) {
-      return { ok: false, reason: `${file}: a deploy-first migration ships alone; ${[...applyFirst, ...deployFirst].join(", ")} needs its own PR` };
-    }
-    const versions = [...new Set(deployThenApply.map(versionOf))].sort();
-    const missing = typeof rollbackOrder !== "string" || !ROLLBACK_ORDER.test(rollbackOrder) ? versions : versions.filter((v) => !new RegExp(`(?<![0-9])${v}(?![0-9])`).test(rollbackOrder));
-    if (missing.length) {
-      return { ok: false, reason: `${file}: deploy_before_apply is "deploy_first", so deploy_first_rollback_order must say that ${missing.join(", ")}'s rollback runs before any application rollback; see ${RECEIPT_DOCS}` };
-    }
-    return { ok: true };
-  }
   if (mode !== "requires_apply_first" && applyFirst.length) {
     return {
       ok: false,

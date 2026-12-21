@@ -56,7 +56,6 @@ const RESTRICTED_SETTINGS = [
   "/settings/payments/setup",
   "/settings/payments/fees",
   "/settings/payments/taxes",
-  "/settings/payments/country",
 ];
 
 const RESTRICTED_BUSINESS = [

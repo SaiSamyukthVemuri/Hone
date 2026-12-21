@@ -32,12 +32,6 @@ const emailAttempts: Array<{ appointmentId: string; ok: boolean }> = [];
 const smsCalls: Array<Record<string, unknown>> = [];
 
 // Behaviour switches the individual tests flip.
-const fallbackIntake = {
-  row: { id: "intake-1", url: "https://intake.example.test/intake/t" } as { id: string; url: string } | null,
-  ensures: [] as Array<Record<string, unknown>>,
-  emailed: [] as string[],
-  smsResult: undefined as unknown,
-};
 const scenario = {
   clientLookupError: null as { code?: string; message: string } | null,
   clientRow: null as Record<string, unknown> | null,
@@ -190,13 +184,9 @@ vi.mock("@/lib/app-origin", () => ({
 }));
 
 vi.mock("@/lib/intake/queries", () => ({
-  ensureIntakeForClient: async (p: Record<string, unknown>) => {
+  ensureIntakeForClient: async () => {
     if (scenario.intakeThrows) throw new Error("intake exploded");
-    fallbackIntake.ensures.push(p);
-    return fallbackIntake.row;
-  },
-  stampIntakeLinkEmailed: async (_admin: unknown, intakeId: string) => {
-    fallbackIntake.emailed.push(intakeId);
+    return null;
   },
 }));
 vi.mock("@/lib/treatment-time/queries", () => ({
@@ -224,7 +214,6 @@ vi.mock("@/lib/sms/send-appointment", () => ({
   sendBookingConfirmationSmsToClient: async (p: Record<string, unknown>) => {
     if (scenario.smsThrows) throw new Error("sms exploded");
     smsCalls.push(p);
-    return fallbackIntake.smsResult;
   },
 }));
 
@@ -248,10 +237,6 @@ beforeEach(() => {
   notifications.length = 0;
   emailAttempts.length = 0;
   smsCalls.length = 0;
-  fallbackIntake.ensures.length = 0;
-  fallbackIntake.emailed.length = 0;
-  fallbackIntake.smsResult = undefined;
-  fallbackIntake.row = null;
   Object.assign(scenario, {
     clientLookupError: null,
     clientRow: {
@@ -320,21 +305,6 @@ describe("0171 — the reschedule does not commit without a deliverable credenti
     // No false claim that the client can manage a successor.
     expect(sentEmails).toHaveLength(0);
     expect(notifications).toHaveLength(0);
-  });
-
-  it("delivers the successor only to the scoped isolated first visit address", async () => {
-    scenario.clientRow = { ...scenario.clientRow, email: null, pending_email: "isolated@example.test", first_visit_isolated_at: "2026-12-01T10:00:00Z" };
-    expect((await rescheduleAppointmentViaTokenAction(form())).ok).toBe(true);
-    expect(rpcCalls).toHaveLength(1);
-    expect(sentEmails).toHaveLength(1);
-    expect(sentEmails[0]).toMatchObject({ clientEmail: "isolated@example.test", rescheduleUrl: "https://hone.test/reschedule/RAW-SUCCESSOR-TOKEN" });
-  });
-
-  it("never substitutes a pending address on an ordinary client", async () => {
-    scenario.clientRow = { ...scenario.clientRow, email: null, pending_email: "other@example.test" };
-    expect((await rescheduleAppointmentViaTokenAction(form())).ok).toBe(false);
-    expect(rpcCalls).toHaveLength(0);
-    expect(sentEmails).toHaveLength(0);
   });
 
   it("proceeds normally when the client metadata IS available", async () => {
@@ -611,34 +581,4 @@ describe("HON-48 reschedule: the client confirmation never names the practitione
     expectNoPractitionerEmail(renderClientConfirmation(sentEmails[0].practitionerDisplayName as string));
   });
 
-});
-
-describe("confirmation fallback mode keeps intake email metadata truthful (reschedule)", () => {
-  const fallbackStudio = () => {
-    scenario.studioRow = { ...scenario.studioRow, send_confirmation_sms: true, confirmation_email_fallback: true };
-    fallbackIntake.row = { id: "intake-1", url: "https://hone.test/intake/t" };
-  };
-
-  it("a confirmation that went by text does not mark the intake link emailed", async () => {
-    fallbackStudio();
-    fallbackIntake.smsResult = { ok: true, messageSid: "SM-synthetic" };
-    expect((await rescheduleAppointmentViaTokenAction(form())).ok).toBe(true);
-    expect(sentEmails).toHaveLength(0);
-    expect(fallbackIntake.ensures).toEqual([expect.objectContaining({ emailed: false })]);
-    expect(fallbackIntake.emailed).toEqual([]);
-  });
-
-  it("a confirmation that fell back to email marks the link emailed once the email went", async () => {
-    fallbackStudio();
-    fallbackIntake.smsResult = { ok: false, skipped: true, reason: "client_no_consent" };
-    expect((await rescheduleAppointmentViaTokenAction(form())).ok).toBe(true);
-    expect(sentEmails).toHaveLength(1);
-    expect(fallbackIntake.emailed).toEqual(["intake-1"]);
-  });
-
-  it("control: outside fallback mode the link is issued as emailed, as today", async () => {
-    await rescheduleAppointmentViaTokenAction(form());
-    expect(fallbackIntake.ensures[0]?.emailed).not.toBe(false);
-    expect(fallbackIntake.emailed).toEqual([]);
-  });
 });

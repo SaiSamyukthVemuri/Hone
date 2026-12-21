@@ -11,7 +11,6 @@ import {
 import { AdminModeBadge } from "@/app/admin/mode-badge";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { ResendWelcomeButton } from "./ResendWelcomeButton";
-import { BookingPageReviewSection } from "./booking-page-review";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { loadStudioActivity } from "@/lib/admin/studio-activity";
 import { loadStaffSignIns } from "@/lib/admin/staff-sign-in";
@@ -300,10 +299,6 @@ export default async function AdminStudioPage({
           Delivery/opened status is not tracked.
         </p>
       </section>
-
-      <Suspense fallback={null}>
-        <BookingPageReviewSection studioId={studio.id} />
-      </Suspense>
 
       <Suspense fallback={<p role="status">Loading payment details…</p>}>
         {paymentReport.then((payments) => <PaymentsSection payments={payments} />)}

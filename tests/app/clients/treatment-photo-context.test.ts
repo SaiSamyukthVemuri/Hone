@@ -87,17 +87,6 @@ describe("treatmentPhotoAreaLabel", () => {
       }),
     ).toBe("Treatment area: Left Cheeks · Right Sideburns");
   });
-  it("can describe inherited areas without the block's sides when a photo supplies its own", () => {
-    expect(treatmentPhotoAreaLabel("b1", {
-      primary_area: "Cheek", side: "left", custom_area_detail: "upper",
-      structured_areas: [
-        { area: "Cheek", laterality: "left" }, { area: "Cheek", laterality: "right" },
-        { area: "Upper lip", laterality: "midline" },
-      ],
-    }, { omitLaterality: true })).toBe("Treatment area: Cheek · Upper lip · upper");
-    expect(treatmentPhotoAreaLabel("b2", { primary_area: "Cheek", side: "left", custom_area_detail: null },
-      { omitLaterality: true, includeScope: false })).toBe("Cheek");
-  });
 });
 describe("UI wiring: context tags rendered, no raw IDs/paths/URLs", () => {
   const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
@@ -106,7 +95,7 @@ describe("UI wiring: context tags rendered, no raw IDs/paths/URLs", () => {
   );
   it("page computes labels server-side and embeds the session block area", () => {
     expect(PAGE).toMatch(/treatmentPhotoScopeLabel/);
-    expect(PAGE).toMatch(/photoAreaDescription\(details, m\.session_block_id, block, \{ includeScope: true \}\)/);
+    expect(PAGE).toMatch(/treatmentPhotoAreaLabel/);
     expect(PAGE).toMatch(/session_blocks \( primary_area, side, custom_area_detail \)/);
     expect(PAGE).toMatch(/getSessionBlockAreasByBlockIds/);
     expect(PAGE).toMatch(/structured_areas/);

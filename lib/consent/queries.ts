@@ -14,7 +14,7 @@ export type CardAuthorizationScope = { includeCardAuthorization: boolean };
 
 const CARD_AUTHORIZATION_FORM_TYPE = "card_authorization";
 
-export const NON_FINANCE_FORM_TYPES = [
+const NON_FINANCE_FORM_TYPES = [
   "general",
   "treatment_consent",
   "policy_acknowledgement",
@@ -100,7 +100,6 @@ export type PortalSignatureSummary = {
   signed_at: string;
   signature_name: string;
   template_version: number;
-  template_hash: string;
   response: ClientConsentSignatureResponse;
 };
 
@@ -112,7 +111,7 @@ export async function getLatestSignaturesByTemplateForPortal(
   const { data, error } = await admin
     .from("client_consent_signatures")
     .select(
-      "template_id, signed_at, signature_name, template_version, template_hash, response",
+      "template_id, signed_at, signature_name, template_version, response",
     )
     .eq("studio_id", studioId)
     .eq("client_id", clientId)
@@ -133,27 +132,6 @@ export async function getLatestSignaturesByTemplateForPortal(
     if (!map.has(r.template_id)) map.set(r.template_id, r);
   }
   return map;
-}
-
-export async function getLatestIntakeResponsesForPortal(studioId: string, clientId: string): Promise<{ responses: unknown } | null> {
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("client_intake_forms")
-    .select("responses")
-    .eq("studio_id", studioId)
-    .eq("client_id", clientId)
-    .in("status", ["submitted", "reviewed"])
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) {
-    console.error(
-      JSON.stringify({ event: "intake_responses_for_portal_failed", code: dbErrorCode(error), timestamp: new Date().toISOString() }),
-    );
-    return null;
-  }
-  return { responses: data?.responses ?? null };
 }
 
 export type PractitionerSignatureSummary = Pick<

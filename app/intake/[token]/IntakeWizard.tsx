@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { questionnaireForRow, QUESTIONNAIRE_UNAVAILABLE } from "@/lib/intake/questionnaire";
 import { useRouter } from "next/navigation";
 import {
@@ -14,7 +14,6 @@ import {
   type IntakeConsentResponse,
 } from "@/lib/intake/consent-forms";
 import { IntakeQuestionField } from "@/components/intake/intake-question-field";
-import { firstInvalid, revealField, revealTop } from "@/lib/forms/reveal-first-invalid";
 import {
   buildIntakeConsentClaims,
   findIncompleteConsentForms,
@@ -24,9 +23,6 @@ import {
 import { saveIntakeStepAction, submitIntakeAction } from "./actions";
 
 type Responses = Record<string, unknown>;
-type Reveal = { to: { field: string } | "top"; n: number };
-
-const NO_KEYS: readonly string[] = [];
 
 type Props = {
   questionnaireSnapshot: unknown;
@@ -37,9 +33,6 @@ type Props = {
   initialRevision: string | null;
   alreadySubmitted: boolean;
   consentForms: RenderedConsentForm[];
-  submittedHref?: string;
-  onDeferredChange?: (payload: { expectedRevision: string | null; responses: Responses }) => void;
-  hiddenKeys?: readonly string[];
 };
 
 export function IntakeWizard({
@@ -51,9 +44,6 @@ export function IntakeWizard({
   initialRevision,
   alreadySubmitted,
   consentForms,
-  submittedHref = "/intake/thank-you",
-  onDeferredChange,
-  hiddenKeys = NO_KEYS,
 }: Props) {
   const catalogue = useMemo(() => questionnaireForRow(questionnaireSnapshot), [questionnaireSnapshot]);
   const INTAKE_STEPS = catalogue.steps;
@@ -73,18 +63,6 @@ export function IntakeWizard({
     Record<string, IntakeConsentResponse>
   >({});
   const [consentErrors, setConsentErrors] = useState<Record<string, string>>({});
-  const [reveal, setReveal] = useState<Reveal | null>(null);
-  const topRef = useRef<HTMLDivElement>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
-
-  useEffect(() => {
-    if (!reveal) return;
-    if (reveal.to === "top") {
-      if (topRef.current && headingRef.current) revealTop(topRef.current, headingRef.current);
-    } else revealField(reveal.to.field);
-  }, [reveal]);
-
-  const revealNext = (to: Reveal["to"]) => setReveal((prev) => ({ to, n: (prev?.n ?? 0) + 1 }));
 
   const hasConsentPhase = consentForms.length > 0;
   const lastPhase = hasConsentPhase ? CONSENT_PHASE : TOTAL_STEPS;
@@ -125,9 +103,10 @@ export function IntakeWizard({
   const onConsentPhase = step === CONSENT_PHASE;
   const current: Step | undefined = stepById(step, INTAKE_STEPS);
 
-  const askedOnStep = (stepId: number) =>
-    visibleQuestionsForStep(stepId, responses, INTAKE_STEPS).filter((q) => !hiddenKeys.includes(q.key));
-  const visibleQuestions = askedOnStep(step);
+  const visibleQuestions = useMemo(
+    () => visibleQuestionsForStep(step, responses, INTAKE_STEPS),
+    [step, responses, INTAKE_STEPS],
+  );
 
   if (catalogue.kind === "invalid") return <p>{QUESTIONNAIRE_UNAVAILABLE}</p>;
 
@@ -158,7 +137,6 @@ export function IntakeWizard({
     const nextStep = step - 1;
     setSavingError(null);
     setStep(nextStep);
-    revealNext("top");
     startTransition(async () => {
       const res = await saveIntakeStepAction({
         token,
@@ -171,32 +149,7 @@ export function IntakeWizard({
     });
   }
 
-  function showErrors(stepErrors: Record<string, string>, questions: ReadonlyArray<{ key: string }>) {
-    setErrors(stepErrors);
-    const key = firstInvalid(questions.map((q) => q.key), stepErrors);
-    if (key) revealNext({ field: key });
-  }
-
-  function firstIncompleteStep(): { stepId: number; stepErrors: Record<string, string>; questions: ReadonlyArray<{ key: string }> } | null {
-    for (const s of INTAKE_STEPS) {
-      const questions = askedOnStep(s.id);
-      const stepErrors = validateVisibleAnswers(questions, responses, Date.now());
-      if (Object.keys(stepErrors).length > 0) return { stepId: s.id, stepErrors, questions };
-    }
-    return null;
-  }
-
   function submit() {
-    const incomplete = firstIncompleteStep();
-    if (incomplete) {
-      setStep(incomplete.stepId);
-      showErrors(incomplete.stepErrors, incomplete.questions);
-      return;
-    }
-    if (onDeferredChange) {
-      onDeferredChange({ expectedRevision: revision, responses: outbound() });
-      return;
-    }
     startTransition(async () => {
       const res = await submitIntakeAction({ token, expectedRevision: revision, responses: outbound() });
       if (!res.ok) {
@@ -204,7 +157,7 @@ export function IntakeWizard({
         setConflict(res.code === "conflict" || res.code === "terminal");
         return;
       }
-      router.push(submittedHref);
+      router.push("/intake/thank-you");
     });
   }
 
@@ -216,8 +169,6 @@ export function IntakeWizard({
       );
       if (Object.keys(incomplete).length > 0) {
         setConsentErrors(incomplete);
-        const id = firstInvalid(consentForms.map((f) => f.templateId), incomplete);
-        if (id) revealNext({ field: `consent-form-${id}` });
         return;
       }
       setConsentErrors({});
@@ -232,7 +183,7 @@ export function IntakeWizard({
       Date.now(),
     );
     if (Object.keys(stepErrors).length > 0) {
-      showErrors(stepErrors, visibleQuestions);
+      setErrors(stepErrors);
       return;
     }
     setErrors({});
@@ -254,7 +205,6 @@ export function IntakeWizard({
         }
         setRevision(res.revision);
         setStep(nextStep);
-        revealNext("top");
       });
       return;
     }
@@ -263,11 +213,11 @@ export function IntakeWizard({
   }
 
   return (
-    <div ref={topRef} data-intake-top className="flex scroll-mt-4 flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <StepIndicator steps={INTAKE_STEPS} currentStep={step} showConsent={hasConsentPhase} />
 
       <div>
-        <h2 ref={headingRef} tabIndex={-1} className="text-[24px] font-semibold leading-tight tracking-tight focus-visible:outline-hidden">
+        <h2 className="text-[24px] font-semibold leading-tight tracking-tight">
           {onConsentPhase ? "Consent forms" : current!.title}
         </h2>
         {onConsentPhase ? (
@@ -336,7 +286,7 @@ export function IntakeWizard({
           {isPending
             ? "Saving..."
             : step === lastPhase
-              ? onDeferredChange ? "Continue to review" : "Submit intake"
+              ? "Submit intake"
               : "Continue"}
         </button>
       </div>

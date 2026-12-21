@@ -5,7 +5,6 @@ import {
   STUDIO_WIDE_SCOPE,
 } from "@/components/settings/view-heading";
 import { EmailSettingsForm } from "../EmailSettingsForm";
-import { noShowEmailFlagOn } from "@/lib/email/no-show-email-flag";
 
 export default async function StudioEmailPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
@@ -23,7 +22,6 @@ export default async function StudioEmailPage() {
         scope={STUDIO_WIDE_SCOPE}
       />
       <EmailSettingsForm
-        noShowEmailAvailable={noShowEmailFlagOn()}
         initial={{
           send_confirmation_emails: studio.send_confirmation_emails,
           notify_practitioner_on_new_booking:

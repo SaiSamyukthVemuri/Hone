@@ -45,7 +45,7 @@ afterEach(() => {
   outside = null;
 });
 describe("the Business menu, mounted", () => {
-  it("is closed to begin with, and the button opens it to exactly the three links", () => {
+  it("is closed to begin with, and the button opens it to exactly the two links", () => {
     mount();
     expect(trigger().getAttribute("aria-expanded")).toBe("false");
     expect(panel()).toBeNull();
@@ -54,7 +54,6 @@ describe("the Business menu, mounted", () => {
     expect(links().map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
       ["Statements", "/financials/statement"],
       ["Analytics", "/financials/analytics"],
-      ["Books", "/financials/books"],
     ]);
   });
   it("Escape closes it and returns focus to the button", () => {

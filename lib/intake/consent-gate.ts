@@ -30,16 +30,8 @@ type LiveConsentTemplateRow = {
   version: number;
 };
 
-export type IntakeConsentScope = "intake" | "booking";
-
-// Constraint: inside booking, treatment consents are signed by typed name on the review, not intake clicks.
-function inScope(row: LiveConsentTemplateRow, scope: IntakeConsentScope): boolean {
-  return scope === "intake" || row.form_type !== "treatment_consent";
-}
-
 async function loadLiveIntakeConsentTemplates(
   studioId: string,
-  scope: IntakeConsentScope = "intake",
 ): Promise<LiveConsentTemplateRow[] | null> {
   const admin = createAdminClient();
   const { data, error } = await admin
@@ -61,9 +53,9 @@ async function loadLiveIntakeConsentTemplates(
     );
     return null;
   }
-  return ((data ?? []) as unknown as LiveConsentTemplateRow[]).filter(
-    (row) => isIntakeConsentCollectedFormType(row.form_type) && inScope(row, scope),
-  );
+  return (data ?? []).filter((row) =>
+    isIntakeConsentCollectedFormType(row.form_type),
+  ) as LiveConsentTemplateRow[];
 }
 
 export type IntakeConsentPortalCompletion = {
@@ -154,9 +146,8 @@ export type IntakeConsentFormForRender = {
 export async function getIntakeConsentFormsForRender(
   studioId: string,
   clientId: string,
-  scope: IntakeConsentScope = "intake",
 ): Promise<IntakeConsentFormForRender[]> {
-  const rows = await loadLiveIntakeConsentTemplates(studioId, scope);
+  const rows = await loadLiveIntakeConsentTemplates(studioId);
   if (!rows) return [];
   const portal = await loadCurrentPortalCompletions({
     studioId,
@@ -253,9 +244,8 @@ export async function validateIntakeConsentResponses(input: {
   responses: Record<string, unknown>;
   respondedAtIso: string | null;
   storedResponses?: Record<string, unknown> | null;
-  scope?: IntakeConsentScope;
 }): Promise<IntakeConsentGateResult> {
-  const rows = await loadLiveIntakeConsentTemplates(input.studioId, input.scope);
+  const rows = await loadLiveIntakeConsentTemplates(input.studioId);
   if (!rows) return reject("lookup_failed", ERR_LOOKUP);
 
   const retained = retainedHistoricalConsentForms(input.storedResponses);

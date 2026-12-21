@@ -23,8 +23,6 @@ import {
   fetchLastServiceForClientAction,
 } from "./actions";
 import { buttonClasses } from "@/components/ui/button";
-import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
-import { SAME_DAY_ACK_FIELD, type SameDayWarning } from "@/lib/booking/same-day-shared";
 import { CONTROL_COMPACT_FINE_POINTER, CONTROL_MIN_TOUCH, FOCUS_RING, NAV_ROW_FEEDBACK, NAV_ROW_FOCUS, PRESS_TRANSITION, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 
 type LastService = {
@@ -161,7 +159,6 @@ export function QuickBookDrawer({
   const [error, setError] = useState<string | null>(null);
   const [loadingSlots, startLoadingSlots] = useTransition();
   const [booking, startBooking] = useTransition();
-  const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -268,13 +265,13 @@ export function QuickBookDrawer({
   }, [open, selectedClient?.id, rebook]);
 
   useEffect(() => {
-    if (!open || sameDay) return;
+    if (!open) return;
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose, sameDay]);
+  }, [open, onClose]);
 
   useEffect(() => {
     if (!open || !draft || !serviceId || (showSelector && !target)) {
@@ -413,7 +410,7 @@ export function QuickBookDrawer({
     });
   }
 
-  function handleSubmit(sameDayAck: string | null = null) {
+  function handleSubmit() {
     if (!selectedClient || !serviceId) return;
     if (showSelector && !eligible.some((p) => p.id === target)) return;
     if (overrideEnabled) {
@@ -444,15 +441,9 @@ export function QuickBookDrawer({
       fd.set("starts_at", pickedSlot!.start);
     }
     if (notes.trim().length > 0) fd.set("notes", notes);
-    if (sameDayAck) fd.set(SAME_DAY_ACK_FIELD, sameDayAck);
     const targetDate = draft!.localDate;
     startBooking(async () => {
       const r = await bookAppointmentForClientAction(fd);
-      if (!r.ok && "sameDay" in r) {
-        setSameDay(r.sameDay);
-        return;
-      }
-      setSameDay(null);
       if (!r.ok) {
         setError(r.error);
         setOverrideEnabled(false);
@@ -988,7 +979,7 @@ export function QuickBookDrawer({
           </button>
           <button
             type="button"
-            onClick={() => handleSubmit()}
+            onClick={handleSubmit}
             disabled={!canBook}
             className={buttonClasses({ variant: "primary" })}
           >
@@ -996,16 +987,6 @@ export function QuickBookDrawer({
           </button>
         </footer>
       </div>
-      <SameDayWarningDialog
-        warning={sameDay}
-        audience="staff"
-        pending={booking}
-        onKeepBoth={(ack) => handleSubmit(ack)}
-        onChooseAnother={() => {
-          setSameDay(null);
-          setPickedSlot(null);
-        }}
-      />
     </div>
   );
 }

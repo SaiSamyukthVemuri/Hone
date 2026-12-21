@@ -8,8 +8,6 @@ import type {
   PendingInvitation,
   Practitioner,
 } from "@/lib/types/database";
-import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
-import { PLANS } from "@/lib/subscriptions/plans";
 import { InviteForm } from "./InviteForm";
 import {
   removePractitionerAction,
@@ -35,7 +33,6 @@ async function getReceptionists(studioId: string): Promise<ReceptionistRow[]> {
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { shouldShowReviewLink } from "@/lib/appointments/review-link";
-import { countUpcomingByPractitioner } from "@/lib/appointments/upcoming-count";
 import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
 
 function relativeTime(iso: string): string {
@@ -77,19 +74,14 @@ export default async function TeamSettingsPage() {
     return <OwnerOnlyNotice>Only studio owners can manage the team.</OwnerOnlyNotice>;
   }
 
-  const [practitioners, invitations, seats, receptionists, receptionistInvites] = await Promise.all([
+  const [practitioners, invitations, receptionists, receptionistInvites] = await Promise.all([
     getPractitionersForStudio(studio.id),
     getPendingInvitations(studio.id),
-    getOwnerTeamSeats(studio.id),
     getReceptionists(studio.id),
     readReceptionistInvites(studio.id),
   ]);
 
-  const removableIds = practitioners.filter((p) => p.role !== "owner" && p.id !== practitioner.id).map((p) => p.id);
-  const [showReviewLink, upcoming] = await Promise.all([
-    shouldShowReviewLink(studio.id),
-    countUpcomingByPractitioner(studio.id, removableIds),
-  ]);
+  const showReviewLink = await shouldShowReviewLink(studio.id);
 
   return (
     <div className="flex flex-col gap-12">
@@ -98,28 +90,20 @@ export default async function TeamSettingsPage() {
         practitioners={practitioners}
         currentPractitionerId={practitioner.id}
         showReviewLink={showReviewLink}
-        upcoming={upcoming}
       />
 
       <section className="flex flex-col gap-4">
         <div>
           <h2 id="invite-practitioner" className="scroll-mt-24 text-xl font-medium">
-            {seats ? <>Invite a team member</> : <>Invite a practitioner</>}
+            Invite a practitioner
           </h2>
           <p className="mt-1 text-sm text-neutral-500">
-            Teammates sign in with the email on their invitation. You can also copy the invitation instructions to share with them.
+            We don&rsquo;t send the email automatically. Share the message we
+            give you with your teammate. They sign in with the same email and
+            join your studio.
           </p>
         </div>
-        {seats && (
-          <div className="space-y-1 text-sm" aria-label="Plan seats">
-            <p className="font-medium">{PLANS[seats.plan].label} plan</p>
-            <p>Practitioners: {seats.practitioner_used} of {seats.practitioner_limit} seats used</p>
-            <p>{seats.receptionist_limit === 0 ? "Receptionists are not included in Solo." :
-              `Receptionists: ${seats.receptionist_used} of ${seats.receptionist_limit} seats used`}</p>
-            <p className="text-neutral-500">The owner counts as a practitioner. Pending invites reserve seats until accepted or revoked.</p>
-          </div>
-        )}
-        <InviteForm seats={seats} receptionistInvites={receptionistInvites} />
+        <InviteForm receptionistInvites={receptionistInvites} />
       </section>
 
       <PendingInvitations invitations={invitations} />
@@ -188,10 +172,8 @@ function CurrentPractitioners({
   practitioners,
   currentPractitionerId,
   showReviewLink,
-  upcoming,
 }: {
   showReviewLink: boolean;
-  upcoming: Map<string, number | null>;
   practitioners: Practitioner[];
   currentPractitionerId: string;
 }) {
@@ -252,30 +234,14 @@ function CurrentPractitioners({
                   {p.email}
                 </div>
               </div>
-              {p.role !== "owner" && !isSelf && (upcoming.get(p.id) ?? 0) > 0 && (
-                <div className="flex w-full flex-col gap-1 sm:w-auto sm:items-end">
-                  <p data-testid="team-upcoming-count" className="text-sm">
-                    {`${upcoming.get(p.id)} upcoming appointment${upcoming.get(p.id) === 1 ? "" : "s"}`}
-                  </p>
-                  <Link
-                    href={`/calendar/check-practitioner?practitioner=${p.id}`}
-                    data-testid="team-upcoming-review"
-                    aria-label={`Review and reassign ${p.display_name}'s upcoming appointments`}
-                    className="inline-flex min-h-[44px] items-center text-sm font-medium underline underline-offset-2"
-                  >
-                    Review and reassign
-                  </Link>
-                  <p className="text-xs text-neutral-500">Reassign or cancel them before removing {p.display_name}.</p>
-                </div>
-              )}
-              {p.role !== "owner" && !isSelf && (upcoming.get(p.id) ?? 0) === 0 && (
+              {p.role !== "owner" && !isSelf && (
                 <ConfirmActionForm
                   action={removePractitionerAction}
                   fields={{ id: p.id }}
                   triggerLabel="Remove"
                   triggerAriaLabel={`Remove ${p.display_name}`}
                   title={`Remove ${p.display_name} from the team?`}
-                  description={`${p.display_name} will be deactivated and lose access to this studio. ${upcoming.get(p.id) === 0 ? "They have no upcoming appointments. " : ""}Past appointments and treatment records keep their name.`}
+                  description={`${p.display_name} will be deactivated and lose access to this studio. Their existing appointments and records are kept.`}
                   confirmLabel="Remove"
                   busyLabel="Removing…"
                   afterSuccess={{ focusId: "practitioners", announceId: "team-live", message: `${p.display_name} was removed from the team.` }}
@@ -347,7 +313,7 @@ function PendingInvitations({
   );
 }
 
-function RoleBadge({ role }: { role: PendingInvitation["role"] }) {
+function RoleBadge({ role }: { role: "owner" | "practitioner" | "receptionist" }) {
   return (
     <span
       className={`rounded-sm px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider ${

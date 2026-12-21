@@ -7,7 +7,6 @@ import {
   adminTx,
   asRole,
   closePool,
-  retireOpenIntakes,
   seedStudio,
   userQuery,
   type SeededStudio,
@@ -47,7 +46,6 @@ async function seedIntake(
 ): Promise<string> {
   const id = randomUUID();
   if (state === "in_progress") {
-    await retireOpenIntakes(studio.studioId, studio.clientId);
     await adminQuery(
       `insert into public.client_intake_forms (id, studio_id, client_id, status, responses)
        values ($1, $2, $3, 'in_progress', $4::jsonb)`,

@@ -23,7 +23,6 @@ export type LedgerCard = {
   platformFeeCents: number | null;
   receiptSent?: boolean;
   test?: boolean;
-  expired?: boolean;
 };
 export type LedgerExternal = {
   kind: "external"; id: string; method: ExternalMethod; amountCents: number; state: "confirmed" | "pending_confirmation" | "voided"; at: string; note: string | null;
@@ -73,10 +72,10 @@ function positionOf(l: VisitLedger, studioLive: boolean): (Omit<VisitBalance, "c
   const confirmedCents = sum(l.externals.filter((e) => e.state === "confirmed").map((e) => e.amountCents));
   const pendingCents = sum(l.externals.filter((e) => e.state === "pending_confirmation").map((e) => e.amountCents));
   const countsCard = (c: { test?: boolean }) => !(studioLive && c.test === true);
-  const cardCents = sum(l.cards.filter((c) => ["ready", "pending_stripe", "succeeded"].includes(c.status) && c.expired !== true && countsCard(c)).map((c) => c.amountCents));
+  const cardCents = sum(l.cards.filter((c) => ["ready", "pending_stripe", "succeeded"].includes(c.status) && countsCard(c)).map((c) => c.amountCents));
   const refundedCents = sum(l.refunds.filter((r) => r.status === "succeeded").map((r) => r.amountCents));
   const reducedCents = sum(l.refunds.filter((r) => r.status === "succeeded" && r.kind === "price_reduction" && countsCard(r)).map((r) => r.amountCents));
-  const liveCardCents = sum(l.cards.filter((c) => ["ready", "pending_stripe", "succeeded"].includes(c.status) && c.expired !== true && c.test !== true).map((c) => c.amountCents));
+  const liveCardCents = sum(l.cards.filter((c) => ["ready", "pending_stripe", "succeeded"].includes(c.status) && c.test !== true).map((c) => c.amountCents));
   const reducedRealCents = sum(l.refunds.filter((r) => r.status === "succeeded" && r.kind === "price_reduction" && r.test !== true).map((r) => r.amountCents));
   const collectableCents = Math.max(0, l.bill.totalCents - confirmedCents - pendingCents - liveCardCents + reducedRealCents);
   const testCardRoomCents = Math.max(0, l.bill.totalCents - confirmedCents - pendingCents - cardCents + reducedCents);
@@ -90,7 +89,7 @@ export type HistoryLine = {
   label: string;
   amountCents: number;
   direction: "in" | "out";
-  status: "received" | "pending" | "voided" | "failed" | "in_progress" | "refund_in_progress" | "refund_needs_review" | "refund_reviewed" | "not_sent" | "cancelled" | "expired";
+  status: "received" | "pending" | "voided" | "failed" | "in_progress" | "refund_in_progress" | "refund_needs_review" | "refund_reviewed" | "not_sent" | "cancelled";
   at: string;
   test?: boolean;
   reviewed?: RefundReviewMark;
@@ -134,7 +133,7 @@ export function historyLines(l: VisitLedger): HistoryLine[] {
   for (const c of l.cards) {
     lines.push({
       key: `card:${c.id}`, label: c.test ? TEST_PAYMENT_LABEL : "Card", test: c.test === true, amountCents: c.amountCents, direction: "in", at: c.at,
-      status: c.expired === true ? "expired" : c.status === "succeeded" ? "received" : c.status === "pending_stripe" ? "in_progress" : c.status === "ready" ? "not_sent" : c.status === "cancelled" ? "cancelled" : "failed",
+      status: c.status === "succeeded" ? "received" : c.status === "pending_stripe" ? "in_progress" : c.status === "ready" ? "not_sent" : c.status === "cancelled" ? "cancelled" : "failed",
     });
   }
   for (const e of l.externals) {
@@ -158,7 +157,7 @@ export function historyLines(l: VisitLedger): HistoryLine[] {
 }
 
 export const STATUS_LABEL: Record<HistoryLine["status"], string> = {
-  received: "Received", pending: "Waiting for confirmation", voided: "Voided", failed: "Failed", refund_needs_review: REFUND_REVIEW_HEADING, refund_reviewed: "Refund reviewed", in_progress: "Checking payment status", refund_in_progress: "Checking refund status", not_sent: "Prepared, not charged (holds this amount)", cancelled: "Cancelled", expired: "Expired",
+  received: "Received", pending: "Waiting for confirmation", voided: "Voided", failed: "Failed", refund_needs_review: REFUND_REVIEW_HEADING, refund_reviewed: "Refund reviewed", in_progress: "Checking payment status", refund_in_progress: "Checking refund status", not_sent: "Prepared, not charged (holds this amount)", cancelled: "Cancelled",
 };
 
 export const historyStatusText = (l: HistoryLine) => (l.reviewed ? refundReviewedLabel(l.reviewed) : STATUS_LABEL[l.status]);

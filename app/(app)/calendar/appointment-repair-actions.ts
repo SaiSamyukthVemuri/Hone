@@ -13,9 +13,7 @@ import {
   type RevertibleStatus,
   type RepairResult,
   type AppointmentRepairState,
-  type ReplacementChoice,
 } from "./appointment-repair-contract";
-import { practitionerLabel } from "@/lib/appointments/check-practitioner";
 
 const UUID_RE =
   /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -48,15 +46,6 @@ const REVERT_MESSAGES: Record<string, string> = {
     "Postcare is currently being sent or its send status is unresolved. Refresh before correcting this appointment outcome.",
   slot_conflict:
     "That time is now booked by another appointment, so this one cannot be restored.",
-  practitioner_inactive:
-    "The practitioner on this appointment is no longer on the team. Choose who will see this client, then restore it.",
-  invalid_replacement: "That practitioner is not available. Choose another practitioner.",
-  not_eligible: "That practitioner does not offer this service. Choose another practitioner.",
-  outside_availability: "That practitioner is not working at this appointment's time. Choose another practitioner.",
-  practitioner_closed: "That practitioner is not working at this appointment's time. Choose another practitioner.",
-  buffer_conflict: "That practitioner has another appointment too close to this one. Choose another practitioner.",
-  replacement_not_needed:
-    "This appointment changed while you were looking at it. Refresh and try again.",
 };
 
 const NOTES_MESSAGES: Record<string, string> = {
@@ -96,7 +85,7 @@ export async function loadAppointmentRepairStateAction(
 
   const { data: appt, error: apptErr } = await admin
     .from("appointments")
-    .select("status, starts_at, practitioner_id")
+    .select("status")
     .eq("id", appointmentId)
     .eq("studio_id", studioId)
     .maybeSingle();
@@ -144,41 +133,13 @@ export async function loadAppointmentRepairStateAction(
     return { repairable: false, reason: REVERT_MESSAGES.repair_window_expired };
   }
 
-  if (new Date(appt.starts_at as string).getTime() <= Date.now()) return { repairable: true };
-  const replacement = await replacementChoice(admin, studioId, appt.practitioner_id as string | null);
-  if (replacement === "error") return { repairable: false, reason: GENERIC_FAILURE };
-  return replacement ? { repairable: true, replacement } : { repairable: true };
-}
-
-async function replacementChoice(
-  admin: ReturnType<typeof createAdminClient>,
-  studioId: string,
-  assigneeId: string | null,
-): Promise<ReplacementChoice | null | "error"> {
-  const { data, error } = await admin
-    .from("practitioners")
-    .select("id, display_name, email, active, role")
-    .eq("studio_id", studioId);
-  if (error) return "error";
-  const rows = (data ?? []) as { id: string; display_name: string | null; email: string | null; active: boolean }[];
-  const assignee = rows.find((p) => p.id === assigneeId);
-  if (assignee?.active === true) return null;
-  const label = (p: { display_name: string | null; email: string | null }) =>
-    practitionerLabel({ displayName: p.display_name, email: p.email }).name;
-  return {
-    formerName: assignee ? label(assignee) : "A former practitioner",
-    options: rows
-      .filter((p) => p.active === true)
-      .map((p) => ({ id: p.id, displayName: label(p) }))
-      .sort((a, b) => a.displayName.localeCompare(b.displayName)),
-  };
+  return { repairable: true };
 }
 
 export type RevertAppointmentOutcomeInput = {
   appointmentId: string;
   expectedStatus: RevertibleStatus;
   reason: string;
-  replacementPractitionerId?: string;
 };
 
 export async function revertAppointmentOutcomeAction(
@@ -204,10 +165,6 @@ export async function revertAppointmentOutcomeAction(
     return { ok: false, error: GENERIC_FAILURE };
   }
   const reason = typeof input?.reason === "string" ? input.reason : "";
-  const replacement = input?.replacementPractitionerId;
-  if (replacement !== undefined && !UUID_RE.test(replacement)) {
-    return { ok: false, error: REVERT_MESSAGES.invalid_replacement };
-  }
 
   const admin = createAdminClient();
   if (await visitHasSplitMoney(studioId, input.appointmentId, me)) {
@@ -219,7 +176,6 @@ export async function revertAppointmentOutcomeAction(
     p_actor_user_id: actorUserId,
     p_expected_status: input.expectedStatus,
     p_reason: reason,
-    ...(replacement !== undefined ? { p_replacement_practitioner_id: replacement } : {}),
   });
   if (error) return { ok: false, error: GENERIC_FAILURE };
 

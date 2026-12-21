@@ -1,10 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
-import Page from "@/app/portal/page";
-
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const state = vi.hoisted(() => ({ consent: { status: "ok", templates: [] } as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/portal/presentation-server", () => ({ getPublishedPortalPresentation: async () => null }));
-vi.mock("@/lib/portal/visit-history", () => ({ getRecentPortalVisits: async () => [] }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("redirect"); } }));
 vi.mock("next/link", () => ({ default: (p: { children?: unknown }) => p.children ?? null }));
 vi.mock("@/app/_components/MarketingFooter", () => ({ MarketingFooter: () => null }));
@@ -23,24 +21,25 @@ vi.mock("@/lib/portal/queries", () => ({
   getPortalBookingReadiness: async () => false,
   getPortalBookingWindow: async () => null,
   getPortalIdentity: async () => ({ client: { id: "c", firstName: "Synthetic", first_name: "Synthetic" }, studio: { name: "Studio", timezone: "UTC" } }),
-  getPortalIntakeStatus: async () => ({ kind: "complete" }),
+  getPortalIntakeStatus: async () => ({ kind: "none" }),
   getPortalMessagesForClient: async () => [],
   getPortalRepliesForClient: async () => [],
   getPortalUpcomingAppointments: async () => [],
   getPortalUpcomingPreCare: async () => [],
 }));
 vi.mock("@/lib/consent/queries", () => ({
-  checkActiveConsentTemplatesForPortal: async () => ({ status: "unavailable" }),
+  checkActiveConsentTemplatesForPortal: async () => state.consent,
   getLatestSignaturesByTemplateForPortal: async () => new Map(),
-  getLatestIntakeResponsesForPortal: async () => ({ responses: null }),
 }));
-vi.mock("@/lib/payment-methods/in-flight-charge", () => ({ readCardChargeInFlight: async () => false }));
-vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient: async () => ({ id: "card", brand: "visa", last4: "4242", expMonth: 2, expYear: 2030 }) }));
+vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient: async () => ({ id: "card" }) }));
 vi.mock("@/lib/stripe/studio-publishable-key", () => ({ resolveStudioPublishableKey: async () => ({ ok: false, reason: "missing" }) }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 const PORTAL = "We couldn’t check for forms just now. Please reload this page to try again.";
+beforeEach(() => vi.resetModules());
 describe("portal home with nothing else pending", () => {
   it("a failed consent read shows the notice and NOT 'all caught up'", async () => {
+    state.consent = { status: "unavailable" };
+    const { default: Page } = await import("@/app/portal/page");
     const html = renderToStaticMarkup(await Page({}));
     expect(html).toContain("portal-forms-unavailable");
     expect(html).toContain(PORTAL);

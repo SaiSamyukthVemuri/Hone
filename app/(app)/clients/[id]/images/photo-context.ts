@@ -1,4 +1,4 @@
-import { blockAreasLabel, resolveBlockAreas, type BlockArea } from "@/lib/sessions/block-areas";
+import { blockAreasLabel, type BlockArea } from "@/lib/sessions/block-areas";
 import type { SessionBlockSide } from "@/lib/types/database";
 
 export type PhotoScopeLabel =
@@ -13,15 +13,11 @@ export type SessionBlockAreaInput = {
   structured_areas?: ReadonlyArray<BlockArea> | null;
 } | null;
 
-function composeBlockAreaText(block: SessionBlockAreaInput, omitLaterality = false): string | null {
-  const areas = block?.structured_areas;
-  const legacy = {
+function composeBlockAreaText(block: SessionBlockAreaInput): string | null {
+  const label = blockAreasLabel(block?.structured_areas ?? null, {
     primary_area: block?.primary_area ?? null,
     side: block?.side ?? null,
-  };
-  const label = omitLaterality
-    ? [...new Set(resolveBlockAreas(areas, legacy).map(({ area }) => area.trim()).filter(Boolean))].join(" · ")
-    : blockAreasLabel(areas, legacy);
+  });
   if (!label) return null;
   const detail = block?.custom_area_detail?.trim();
   return detail ? `${label} · ${detail}` : label;
@@ -39,12 +35,11 @@ export function treatmentPhotoScopeLabel(input: {
 export function treatmentPhotoAreaLabel(
   sessionBlockId: string | null,
   block: SessionBlockAreaInput,
-  { omitLaterality = false, includeScope = true }: { omitLaterality?: boolean; includeScope?: boolean } = {},
 ): string | null {
   if (!sessionBlockId) return null;
-  const text = composeBlockAreaText(block, omitLaterality);
+  const text = composeBlockAreaText(block);
   if (!text) return "Area not recorded";
-  return includeScope ? `Treatment area: ${text}` : text;
+  return `Treatment area: ${text}`;
 }
 
 export function sessionBlockOptionLabel(block: SessionBlockAreaInput): string {

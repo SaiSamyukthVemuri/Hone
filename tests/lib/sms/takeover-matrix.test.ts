@@ -5,8 +5,6 @@ import {
   type FailResult,
   type FinalizeResult,
   type ProvisioningStore,
-  type ParkResult,
-  ReleaseResult,
 } from "@/lib/sms/provisioning";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import {
@@ -47,12 +45,6 @@ class TakeoverStore implements ProvisioningStore {
       input.leaseGeneration === LIVE ? "failed" : "lease_lost";
     this.writes.push({ call: "fail", generation: input.leaseGeneration, result });
     return result;
-  }
-  async parkForVerification(): Promise<ParkResult> {
-    return "not_toll_free";
-  }
-  async releaseUnpurchased(): Promise<ReleaseResult> {
-    return "not_releasable";
   }
   async renewLease(): Promise<boolean> {
     this.fenceChecks += 1;

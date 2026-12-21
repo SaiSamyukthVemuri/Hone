@@ -1,6 +1,5 @@
 import type { ReceiptPeriodParams } from "@/lib/billing/receipt-period";
 import { renderOwnerReceipts } from "@/components/payment/owner-card-receipts";
-import { loadOwnerVisitReceiptLinks } from "@/lib/billing/owner-visit-receipt-links";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import { localDateString } from "@/lib/booking/tz";
 import { loadOwnerClientStatement } from "@/lib/finance/owner-client-statement";
@@ -44,7 +43,7 @@ export default async function ClientStatementPage({
     );
   }
   const { month, view, currency } = result;
-  const [finder, receipts, receiptLinks] = await Promise.all([
+  const [finder, receipts] = await Promise.all([
     loadFinderState(practitioner, studio),
     renderOwnerReceipts({
       viewer: practitioner,
@@ -54,13 +53,6 @@ export default async function ClientStatementPage({
       params: sp,
       filterAction: `/financials/statements/${encodeURIComponent(result.document.client.id)}`,
       navigation: { month, view },
-    }),
-    loadOwnerVisitReceiptLinks({
-      viewer: practitioner,
-      studioId: studio.id,
-      clientId: result.document.client.id,
-      studioTimezone: studio.timezone,
-      appointmentIds: [...result.document.visits, ...result.document.feeItems].map((item) => item.appointmentId),
     }),
   ]);
 
@@ -78,7 +70,6 @@ export default async function ClientStatementPage({
       finder={finder}
       studioName={studio.name}
       receipts={receipts}
-      receiptLinks={receiptLinks}
     />
   );
 }

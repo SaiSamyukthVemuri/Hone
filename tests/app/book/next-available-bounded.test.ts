@@ -318,29 +318,3 @@ describe("BOOK-NEXT-FAST-01: the early exit is a shortcut, not a different answe
     expect(early.byDate[0]?.slots).toEqual(full.byDate[0]?.slots);
   });
 });
-
-describe("public week picker", () => {
-  it("loads one week inclusively, distinguishing empty days from failed reads", async () => {
-    const { fetchPublicSlotsAction } = await import("@/app/book/[slug]/actions");
-    const request = { ...CALL, date: "2026-10-06", week: true };
-    scenario.blockouts = [{ starts_on: request.date, ends_on: request.date }];
-    const result = await fetchPublicSlotsAction(request);
-    expect(result.ok).toBe(true);
-    if (!result.ok) throw new Error(result.error);
-    expect(result.days).toHaveLength(7);
-    expect(result.days?.[0]).toEqual({ date: request.date, slots: [] });
-    expect(result.days?.[6].date).toBe("2026-10-12");
-    expect(result.days?.[6].slots.length).toBeGreaterThan(0);
-    expect(queries.filter(q => q.table === "studio_calendar_reservations")).toHaveLength(1);
-    scenario.reservationError = { code: "42501" };
-    expect(await fetchPublicSlotsAction(request)).toMatchObject({ ok: false });
-  });
-  it("bounds the last week to the studio horizon and rejects malformed dates", async () => {
-    const { fetchPublicSlotsAction } = await import("@/app/book/[slug]/actions");
-    const { horizonRangeInStudioTz } = await import("@/lib/booking/horizon");
-    const date = horizonRangeInStudioTz("America/Toronto", 3).maxDateStr;
-    const result = await fetchPublicSlotsAction({ ...CALL, date, week: true });
-    expect(result.ok && result.days?.length).toBe(1);
-    expect(await fetchPublicSlotsAction({ ...CALL, date: "2026-10-40", week: true })).toMatchObject({ ok: false });
-  });
-});

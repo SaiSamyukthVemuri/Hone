@@ -120,6 +120,9 @@
   "lib/billing/payment-partial-refund.ts": [
     "refundCardPaymentPartial { data: attempt } from(\"payment_charge_attempts\")"
   ],
+  "lib/billing/payment-receipt-view.ts": [
+    "loadPaymentReceiptView { data: cardRow } from(\"client_payment_methods\")"
+  ],
   "lib/billing/payment-receipt.ts": [
     "sendPaymentChargeReceipt { data: attemptRow } from(\"payment_charge_attempts\")",
     "sendPaymentChargeReceipt { data: cardRow } from(\"client_payment_methods\")",
@@ -152,6 +155,9 @@
   "lib/cron/reminder-heartbeat.ts": [
     "recordReminderSchedulerHealthAlert { data: existing } from(\"ops_alerts\")"
   ],
+  "lib/email/notify-appointment-moved.ts": [
+    "notifyAppointmentMoved { data } from(\"appointments\")"
+  ],
   "lib/google-calendar/connection.ts": [
     "disconnectConnection { data: conn } from(\"calendar_connections\")",
     "getConnectionAccountId { data } from(\"calendar_connections\")",
@@ -183,6 +189,9 @@
   ],
   "lib/supabase/middleware.ts": [
     "updateSession { data: memberships } from(\"practitioners\")"
+  ],
+  "lib/waitlist/over-invite-deliver.ts": [
+    "deliverIssued { data: studio } from(\"studios\")"
   ],
   "lib/waitlist/over-invite-run.ts": [
     "stillRetryable { data } from(\"waitlist_invitation_batch_items\")"

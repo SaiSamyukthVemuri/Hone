@@ -81,7 +81,6 @@ describe("Needs attention shows ONE count, in its heading, from the model the ow
     upcomingVisitClients: Promise.resolve(new Set<string>()) as never,
     followUpAssistant: Promise.resolve({ items: [], totalFound: 0 }) as never,
     expiringSupplies: Promise.resolve([]) as never,
-    disinfectantNotices: Promise.resolve({ status: "ok" as const, alerts: [] }),
     isOwner: false,
     todayLocal: "2026-11-02",
     studioId: "studio-1",

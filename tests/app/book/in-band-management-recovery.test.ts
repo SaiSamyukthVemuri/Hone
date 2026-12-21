@@ -57,13 +57,6 @@ const confirmationEmails: unknown[] = [];
 const practitionerEmails: unknown[] = [];
 const clientUpdates: unknown[] = [];
 
-const fallbackIntake = {
-  row: { id: "intake-1", url: "https://intake.example.test/intake/t" } as { id: string; url: string } | null,
-  ensures: [] as Array<Record<string, unknown>>,
-  emailed: [] as string[],
-  smsResult: undefined as unknown,
-};
-const scenarioFallback = { on: false };
 const scenario = {
   sendConfirmationEmails: true,
   emailOk: true,
@@ -248,7 +241,6 @@ vi.mock("@/lib/booking/queries", () => ({
     send_confirmation_emails: scenario.sendConfirmationEmails,
     show_treatment_time_to_clients: scenario.showTreatmentTime,
     notify_practitioner_on_new_booking: scenario.notifyPractitioner,
-    ...(scenarioFallback.on ? { send_confirmation_sms: true, confirmation_email_fallback: true } : {}),
   }),
 }));
 vi.mock("@/lib/booking/slots", () => ({
@@ -268,13 +260,9 @@ vi.mock("@/lib/booking/horizon", () => ({
   maxPublicBookingHorizonDays: () => 400,
 }));
 vi.mock("@/lib/intake/queries", () => ({
-  ensureIntakeForClient: async (p: Record<string, unknown>) => {
+  ensureIntakeForClient: async () => {
     if (scenario.intakeThrows) throw boom("intake");
-    fallbackIntake.ensures.push(p);
     return { id: "intake-1", url: `${ORIGIN}/intake/abc` };
-  },
-  stampIntakeLinkEmailed: async (_admin: unknown, intakeId: string) => {
-    fallbackIntake.emailed.push(intakeId);
   },
 }));
 vi.mock("@/lib/treatment-time/queries", () => ({
@@ -313,7 +301,7 @@ vi.mock("@/lib/email/send-appointment", () => ({
 vi.mock("@/lib/sms/send-appointment", () => ({
   sendBookingConfirmationSmsToClient: async (payload: unknown) => {
     smsCalls.push(payload);
-    return fallbackIntake.smsResult ?? { ok: false, skipped: true };
+    return { ok: false, skipped: true };
   },
 }));
 vi.mock("@/lib/conversion/dispatch", () => ({
@@ -383,10 +371,6 @@ beforeEach(() => {
   conversions.length = 0;
   practitionerNotifications.length = 0;
   smsCalls.length = 0;
-  fallbackIntake.ensures.length = 0;
-  fallbackIntake.emailed.length = 0;
-  fallbackIntake.smsResult = undefined;
-  scenarioFallback.on = false;
   confirmationEmails.length = 0;
   clientUpdates.length = 0;
   practitionerEmails.length = 0;
@@ -790,38 +774,5 @@ describe("SCH-002 public submit advisory availability failures", () => {
   it.each([new Error("unexpected programming error"), "availability_read_failed:blockouts"])("propagates unclassified/non-Error throws without command", async (failure) => {
     scenario.slotError = failure;
     await expect(book()).rejects.toBe(failure); expect(rpcCalls).toEqual([]);
-  });
-});
-
-describe("confirmation fallback mode keeps intake email metadata truthful (public booking)", () => {
-  it("a confirmation that went by text does not mark the intake link emailed", async () => {
-    scenarioFallback.on = true;
-    fallbackIntake.smsResult = { ok: true, messageSid: "SM-synthetic" };
-    expect((await book()).ok).toBe(true);
-    expect(confirmationEmails).toHaveLength(0);
-    expect(fallbackIntake.ensures).toEqual([expect.objectContaining({ emailed: false })]);
-    expect(fallbackIntake.emailed).toEqual([]);
-  });
-
-  it("a confirmation that fell back to email marks the link emailed once the email went", async () => {
-    scenarioFallback.on = true;
-    fallbackIntake.smsResult = { ok: false, skipped: true, reason: "client_no_consent" };
-    expect((await book()).ok).toBe(true);
-    expect(confirmationEmails).toHaveLength(1);
-    expect(fallbackIntake.emailed).toEqual(["intake-1"]);
-  });
-
-  it("a fallback email the provider refused does not mark the link emailed", async () => {
-    scenarioFallback.on = true;
-    scenario.emailOk = false;
-    fallbackIntake.smsResult = { ok: false, skipped: true, reason: "client_no_consent" };
-    await book();
-    expect(fallbackIntake.emailed).toEqual([]);
-  });
-
-  it("control: outside fallback mode the link is issued as emailed, as today", async () => {
-    await book();
-    expect(fallbackIntake.ensures[0]?.emailed).not.toBe(false);
-    expect(fallbackIntake.emailed).toEqual([]);
   });
 });

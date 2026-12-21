@@ -80,8 +80,3 @@ describe("signConsentFormAction: PR #177 form_type gate (Add Card / non-card pat
     expect(refreshCallCount).toBe(2);
   });
 });
-describe("signConsentFormAction: the sign result does not wait on a page re-render", () => {
-  it("does not revalidate /portal, so the action response carries no tree for the client to commit", () => {
-    expect(ACTION).not.toMatch(/revalidatePath|revalidateTag/);
-  });
-});

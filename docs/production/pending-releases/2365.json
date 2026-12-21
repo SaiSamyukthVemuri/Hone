@@ -1,8 +1,0 @@
-{
-  "pr": 2365,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0527_practitioner_removal_future_appointments.sql"],
-  "release_receipt": "01-ops/2365-release-receipt.json",
-  "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The server refusal to remove a practitioner with future appointments lives in 0527's set_practitioner_active_locked; apply 0527 before deploying so removal is never allowed to orphan appointments."
-}

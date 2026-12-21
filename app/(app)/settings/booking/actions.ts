@@ -15,7 +15,6 @@ import { BUFFER_PRESET_MINUTES } from "@/lib/booking/buffer-presets";
 import { PUBLIC_BOOKING_HORIZON_MONTHS_VALUES } from "@/lib/booking/horizon";
 import { STUDIO_SLUG_RE, isReservedStudioSlug } from "@/lib/studios/reserved-identity";
 import { parseStudioTimezone } from "@/lib/studios/studio-timezone";
-import { BOOKING_INTAKE_POLICIES } from "@/lib/booking/card-slot-contract";
 
 function trimmed(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value.trim() : "";
@@ -117,24 +116,6 @@ export async function updateStudioBookingPrefsAction(
         throw new BookingSettingsError("slug_reserved");
       }
       update.slug = slugRaw;
-    }
-    if (formData.has("booking_card_policy")) {
-      const policy = trimmed(formData.get("booking_card_policy"));
-      if (policy !== "disabled" && policy !== "optional" && policy !== "required") {
-        throw new BookingSettingsError("card_policy_unavailable");
-      }
-      if (policy !== "disabled") {
-        const { isFirstVisitCardReady } = await import("@/lib/booking/first-visit-card");
-        if (!(await isFirstVisitCardReady(studioId))) throw new BookingSettingsError("card_policy_unavailable");
-      }
-      update.booking_card_policy = policy;
-    }
-    if (formData.has("booking_intake_policy")) {
-      const policy = trimmed(formData.get("booking_intake_policy"));
-      if (!(BOOKING_INTAKE_POLICIES as readonly string[]).includes(policy)) {
-        throw new BookingSettingsError("intake_policy_invalid");
-      }
-      update.booking_intake_policy = policy;
     }
     if (formData.has("address")) update.address = nullable(formData.get("address"));
     if (formData.has("booking_description")) {

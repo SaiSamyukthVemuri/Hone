@@ -6,8 +6,7 @@ import { formatStudioDate } from "@/lib/clients/last-visit";
 import type { PractitionerSignatureSummary } from "@/lib/consent/queries";
 import { INTAKE_LINK_TTL_DAYS } from "@/lib/intake/queries";
 import { computeIntakeLinkStatus } from "@/lib/intake/link-status";
-import type { ConsentTemplateLite } from "@/lib/consent/signature-status";
-import type { ClientIntakeForm, ClinicalNoteWithAuthor } from "@/lib/types/database";
+import type { ClientIntakeForm, ClinicalNoteWithAuthor, ConsentFormTemplate } from "@/lib/types/database";
 import { IntakeResendCard } from "../../intake/IntakeResendCard";
 import { StartAssistedIntakeButton } from "../../intake/StartAssistedIntakeButton";
 import { ListRow, SplitWide, TabContent, TabTop, Tag, type TagTone } from "./tab-layout";
@@ -25,10 +24,9 @@ export type HealthTabProps = {
   fitzpatrickConfirmed: string;
   fitzpatrickSelfReported: string;
   clinicalNotes: { consultation: KindSummary; skin_hair_analysis: KindSummary } | null;
-  consentTemplates: ConsentTemplateLite[];
+  consentTemplates: Pick<ConsentFormTemplate, "id" | "title" | "form_type" | "version">[];
   latestSignatures: PractitionerSignatureSummary[];
   consentUnavailable: boolean;
-  canAskToSign?: boolean;
   nowMs: number;
 };
 
@@ -53,7 +51,6 @@ export function HealthTab({
   consentTemplates,
   latestSignatures,
   consentUnavailable,
-  canAskToSign = false,
   nowMs,
 }: HealthTabProps) {
   const date = (iso: string | null | undefined) => (iso ? formatStudioDate(iso, timeZone) : "");
@@ -122,7 +119,6 @@ export function HealthTab({
               latestSignatures={latestSignatures}
               unavailable={consentUnavailable}
               timeZone={timeZone}
-              askToSignClientId={canAskToSign ? clientId : null}
             />
 
             <ProfilePanel title="Intake history" description="Previous submissions and reviews" testId="health-intake-history">

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { countVersion, fileForVersion, versionsAbove } from "./helpers/migration-state";
 
 const up = readFileSync("supabase/migrations/0518_sterile_item_used_up.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0518_sterile_item_used_up.down.sql", "utf8");
@@ -7,6 +8,11 @@ const upCode = up.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n
 const FN = "public.set_sterile_item_used_up(uuid, uuid, boolean)";
 
 describe("0518 sterile item used up (HON-307)", () => {
+  it("remains uniquely identified below the chart completion migration", () => {
+    expect(countVersion("0518")).toBe(1);
+    expect(fileForVersion("0518")).toBe("0518_sterile_item_used_up.sql");
+    expect(versionsAbove("0518")).toContain("0558");
+  });
 
   it("orders the apply before the application change and wraps both directions in a transaction", () => {
     expect(up).toMatch(/^-- ORDER: apply this BEFORE the application change ships/);

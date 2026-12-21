@@ -11,7 +11,6 @@ import type {
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { SectionLabel } from "@/components/ui/section-label";
 import { fieldControlClass } from "@/components/ui/field";
-import { effectiveBookingRequirement } from "@/lib/booking/required-steps-rules";
 
 const TITLE_MAX = 160;
 const BODY_MAX = 20000;
@@ -45,7 +44,6 @@ export function ConsentTemplatesEditor({
   updateAction,
   setStatusAction,
   setLiveAction,
-  setBookingRequirementAction,
 }: {
   templates: ConsentFormTemplate[];
   unavailable?: boolean;
@@ -53,7 +51,6 @@ export function ConsentTemplatesEditor({
   updateAction: ActionCreate;
   setStatusAction: ActionStatus;
   setLiveAction: ActionStatus;
-  setBookingRequirementAction?: ActionStatus;
 }) {
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -78,18 +75,6 @@ export function ConsentTemplatesEditor({
     fd.set("is_live", nextIsLive ? "true" : "false");
     startTransition(async () => {
       const r = await setLiveAction(fd);
-      if (!r.ok) setError(r.error);
-    });
-  }
-
-  function handleBookingRequirement(id: string, requirement: string) {
-    if (!setBookingRequirementAction) return;
-    setError(null);
-    const fd = new FormData();
-    fd.set("id", id);
-    fd.set("booking_requirement", requirement);
-    startTransition(async () => {
-      const r = await setBookingRequirementAction(fd);
       if (!r.ok) setError(r.error);
     });
   }
@@ -215,22 +200,6 @@ export function ConsentTemplatesEditor({
                         <p className="text-[11px] text-neutral-500">
                           Updated <FormattedDateTime iso={t.updated_at} />
                         </p>
-                        {setBookingRequirementAction && t.form_type !== "card_authorization" && (
-                          <label className="mt-1 flex flex-wrap items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300">
-                            <span>During online booking</span>
-                            <select
-                              aria-label={`When ${t.title} is completed during online booking`}
-                              value={effectiveBookingRequirement(t)}
-                              disabled={pending}
-                              onChange={(e) => handleBookingRequirement(t.id, e.target.value)}
-                              className={fieldControlClass({ fullWidth: false })}
-                            >
-                              {t.form_type !== "photo_consent" && <option value="before_booking">Before booking</option>}
-                              <option value="after_booking">After booking, in the portal</option>
-                              <option value="not_requested">Not part of booking</option>
-                            </select>
-                          </label>
-                        )}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 text-[11px]">
                         <button

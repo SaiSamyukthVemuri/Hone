@@ -393,12 +393,10 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
         where n.nspname = 'public' and p.prosrc ~* 'insert\\s+into\\s+(public\\.)?clients\\y' order by 1`,
     )).rows.map((r) => r.proname);
     expect(fns).toEqual([
-      "consume_portal_signup_link",
       "create_public_appointment_for_new_client",
       "create_public_appointment_for_new_client_v2",
       "find_or_create_client_for_booking",
       "find_or_create_client_for_booking_payment_strict",
-      "start_first_visit_booking",
     ]);
     const s = await seedStudio("m1-insert-paths");
     const BAD = ["", "   ", "x".repeat(201)];
@@ -415,39 +413,6 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
       const g = await adminQuery(`select * from public.${fn}($1, $2, $3, $4)`, [s.studioId, `${fn}-ok@example.test`, "Valid Synthetic", null]);
       expect(g.rows[0].client_created_during_call).toBe(true);
     }
-    const clientCount = async () => (await adminQuery(`select count(*)::int as n from public.clients where studio_id = $1`, [s.studioId])).rows[0].n as number;
-    const before = await clientCount();
-    for (const name of BAD) {
-      const r = await adminQuery(
-        `select * from public.start_first_visit_booking($1, $2, null, now() + interval '2 days', $3, 'fv-bad@example.test', '+14165550100', $4, now() + interval '2 hours', null)`,
-        [s.studioId, randomUUID(), name, "a".repeat(64)],
-      );
-      expect(r.rows[0].result, `start_first_visit_booking ${JSON.stringify(name.slice(0, 5))}`).toBe("invalid_details");
-    }
-    expect(await clientCount()).toBe(before);
-  });
-  it("a Portal signup link refuses invalid names and creates a client with the verified name", async () => {
-    const studio = await seedStudio("m1-portal-signup-name");
-    await adminTx(async (q) => {
-      await q("select set_config('hone.admission_mode_studio_id', $1, true)", [studio.studioId]);
-      await q(`update public.studios set new_client_admission_mode = 'open', new_client_admission_mode_set_at = now() where id = $1`, [studio.studioId]);
-    });
-    const issueLink = (name: string) => {
-      const hash = (randomUUID() + randomUUID()).replaceAll("-", "");
-      return adminQuery(`insert into public.client_portal_signup_links (studio_id, token_hash, email_normalized, full_name, expires_at)
-        values ($1,$2,$3,$4,now() + interval '20 minutes') returning token_hash`,
-        [studio.studioId, hash, `portal-name-${hash.slice(0, 12)}@harness.local`, name]);
-    };
-    for (const name of ["", "   ", "x".repeat(201)]) {
-      await expect(issueLink(name)).rejects.toMatchObject({ code: "23514" });
-    }
-    const name = "Y".repeat(200);
-    const issued = await issueLink(` ${name} `);
-    const consumed = await adminQuery(`select * from public.consume_portal_signup_link($1)`, [issued.rows[0].token_hash]);
-    expect(consumed.rows[0]).toMatchObject({ result: "created", studio_id: studio.studioId });
-    const client = await adminQuery(`select name, name_revision, awaiting_first_booking from public.clients where studio_id = $1 and id = $2`,
-      [studio.studioId, consumed.rows[0].client_id]);
-    expect(client.rows).toEqual([{ name, name_revision: 1, awaiting_first_booking: true }]);
   });
   it("CD2: create_public_appointment_for_new_client and _v2 refuse a blank, spaces-only or over-200 name and write nothing; a valid name books", async () => {
     const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");

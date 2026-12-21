@@ -9,7 +9,6 @@ import {
 import {
   ASSIGNED_ELSEWHERE_RAISED,
   classifyAppointmentForStart,
-  sessionStartBillingPausedHref,
   sessionStartRefusalHref,
   type StartAppointmentLookup,
 } from "@/lib/sessions/session-start-refusal";
@@ -19,7 +18,6 @@ import type { Modality } from "@/lib/types/database";
 import { captureServerEvent } from "@/lib/analytics/server";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import { dbErrorCode } from "@/lib/logging/error-class";
-import { isBillingLockError } from "@/lib/subscriptions/lock-message";
 
 const COALESCE_MINUTES = 90;
 
@@ -108,7 +106,6 @@ export async function startSessionAction(formData: FormData): Promise<void> {
   rpcSpan.end();
 
   if (startErr) {
-    if (isBillingLockError(startErr)) redirect(sessionStartBillingPausedHref(clientId, appointmentId));
     if (appointmentId && mapSessionCommandError(startErr) === ASSIGNED_ELSEWHERE_RAISED) {
       redirect(sessionStartRefusalHref(clientId, appointmentId, "assigned_elsewhere"));
     }

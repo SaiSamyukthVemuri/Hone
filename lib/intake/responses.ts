@@ -18,7 +18,7 @@ export function sanitizeQuestionResponses(
   input: unknown,
   steps: ReadonlyArray<Step> = INTAKE_STEPS,
 ): Record<string, unknown> {
-  const allowed = new Set(steps.flatMap(s => s.questions.flatMap(q => q.key.startsWith("studio_") ? [q.key] : [q.key, `${q.key}_notes`])));
+  const allowed = new Set(steps.flatMap(s => s.questions.flatMap(q => [q.key, `${q.key}_notes`])));
   return whitelist(input, (key) => allowed.has(key));
 }
 
@@ -27,7 +27,7 @@ export function sanitizePractitionerAssistedAnswers(
   steps: ReadonlyArray<Step> = INTAKE_STEPS,
   ownedKeys: ReadonlySet<string> = CLIENT_OWNED_RESPONSE_KEYS,
 ): Record<string, unknown> {
-  const allowed = new Set(steps.flatMap(s => s.questions.flatMap(q => q.key.startsWith("studio_") ? [q.key] : [q.key, `${q.key}_notes`])));
+  const allowed = new Set(steps.flatMap(s => s.questions.flatMap(q => [q.key, `${q.key}_notes`])));
   return whitelist(
     input,
     (key) => allowed.has(key) && !ownedKeys.has(key),

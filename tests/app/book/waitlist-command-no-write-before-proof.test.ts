@@ -24,11 +24,6 @@ function resetTripwires() {
     smsCalls, conversions, analyticsEvents, practitionerNotifications,
   ]) a.length = 0;
 }
-const savedCard = vi.fn(async () => true);
-vi.mock("@/lib/booking/verify-saved-card", () => ({ verifySavedBookingCard: savedCard }));
-let enforceCards = false;
-let proofEmail: string | null = null;
-const proofs: unknown[] = [];
 const scenario = {
   existingClientOnFile: false,
   clientStudioId: STUDIO_ID,
@@ -108,11 +103,7 @@ function makeChain(table: string) {
 }
 const admin = {
   from: (table: string) => makeChain(table),
-  rpc: async (fn: string, args: unknown) => {
-    if (fn === "resolve_waitlist_invitation_recipient_identity") {
-      proofs.push(args);
-      return { data: [proofEmail ? { result: "resolved", email: proofEmail } : { result: "proof_invalid" }], error: null };
-    }
+  rpc: async (fn: string) => {
     if (fn === "waitlist_closed_invited_booking_enabled") {
       markerReads += 1;
       if (scenario.marker === "applied") return { data: true, error: null };
@@ -150,8 +141,6 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
 const authorizeCalls: unknown[] = [];
 let authorizeResult: "authorized" | "scope_refused" = "authorized";
 let consumeRefused = false;
-let v6StepsEnabled = false;
-let consumeCalls = 0;
 vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/waitlist-invitation")>();
@@ -168,15 +157,13 @@ vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
         invitation: { invitationId: "inv-1", entryId: "entry-1" },
       } as never;
     }),
-    consumeInvitationForBooking: vi.fn(async () => {
-      consumeCalls += 1;
-      return consumeRefused
+    consumeInvitationForBooking: vi.fn(async () =>
+      consumeRefused
         ? ({ kind: "capability_refused" } as never)
         : {
       kind: "redeemed",
       studioId: STUDIO_ID,
       entryId: "entry-1",
-    };
     }),
   };
 });
@@ -202,8 +189,6 @@ vi.mock("@/lib/booking/queries", () => ({
     send_confirmation_emails: true,
     show_treatment_time_to_clients: false,
     notify_practitioner_on_new_booking: false,
-    booking_steps_v6_enabled: v6StepsEnabled,
-    booking_all_card_mode: enforceCards ? "test" : null,
   }),
 }));
 vi.mock("@/lib/booking/slots", () => ({
@@ -266,10 +251,6 @@ const logged: string[] = [];
 let errSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   resetTripwires();
-  enforceCards = false;
-  proofEmail = null;
-  proofs.length = 0;
-  savedCard.mockReset();
   scenario.existingClientOnFile = false;
   scenario.clientStudioId = STUDIO_ID;
   scenario.clientSmsConsentAt = null;
@@ -282,8 +263,6 @@ beforeEach(() => {
   authorizeCalls.length = 0;
   authorizeResult = "authorized";
   consumeRefused = false;
-  v6StepsEnabled = false;
-  consumeCalls = 0;
   logged.length = 0;
   errSpy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => { logged.push(a.map(String).join(" ")); });
 });
@@ -470,95 +449,5 @@ describe("a booking that asks for texts needs a Canadian or US number", () => {
   it("the same number books when texts are not asked for", async () => {
     const r = await publicBookAppointmentAction(form({ phone: "+44 7700 900123" }));
     expect(r.ok).toBe(true);
-  });
-});
-describe("a waitlist invitation on a studio with the V6 booking steps on", () => {
-  beforeEach(() => {
-    v6StepsEnabled = true;
-    scenario.rpcResult = "created_and_converted";
-  });
-  afterEach(() => vi.unstubAllEnvs());
-  describe("mandatory cards", () => {
-    beforeEach(() => {
-      vi.stubEnv("WAITLIST_BOOKING_COMMAND", "1");
-      scenario.existingClientOnFile = true;
-      enforceCards = true;
-      proofEmail = "returning@example.test";
-    });
-    it.each([null, "other@example.test"])("refuses an unproven recipient before any card lookup (%s)", async email => {
-      proofEmail = email;
-      expect(await publicBookAppointmentAction(invitedForm())).toMatchObject({ ok: false, code: "invitation_refused" });
-      expect(savedCard).not.toHaveBeenCalled();
-      expect(consumeCalls).toBe(0);
-      expectNothingMutated();
-    });
-    it.each([false, true])("keeps the offer usable when no verified card exists (matched client %s)", async matched => {
-      scenario.existingClientOnFile = matched;
-      savedCard.mockResolvedValue(false);
-      expect(await publicBookAppointmentAction(invitedForm())).toMatchObject({ ok: false, code: "invitation_card_required" });
-      expect(savedCard).toHaveBeenCalledTimes(matched ? 1 : 0);
-      expect(consumeCalls).toBe(0);
-      expectNothingMutated();
-    });
-    it("forbids legacy consumption when atomic booking is unavailable", async () => {
-      vi.stubEnv("WAITLIST_BOOKING_COMMAND", "");
-      expect(await publicBookAppointmentAction(invitedForm())).toMatchObject({ ok: false });
-      expect(savedCard).not.toHaveBeenCalled();
-      expect(consumeCalls).toBe(0);
-      expectNothingMutated();
-    });
-    it("reuses the verified client's card and redeems the exact invitation once", async () => {
-      savedCard.mockResolvedValue(true);
-      expect(await publicBookAppointmentAction(invitedForm())).toMatchObject({ ok: true });
-      expect(proofs).toEqual([{ p_raw_token: INVITED.invitation_token, p_raw_capability: INVITED.invitation_capability }]);
-      expect(savedCard).toHaveBeenCalledWith(STUDIO_ID, CLIENT_ID, "test");
-      expect(rpcCalls).toEqual(["redeem_and_book_waitlist_invitation"]);
-      expect(consumeCalls).toBe(0);
-    });
-  });
-  it.each([["1"], [""]])("WAITLIST_BOOKING_COMMAND=%j: a valid invitation books its offered time through one redemption", async (flag) => {
-    vi.stubEnv("WAITLIST_BOOKING_COMMAND", flag);
-    const r = await publicBookAppointmentAction(invitedForm());
-    expect(r, JSON.stringify(r)).toMatchObject({ ok: true });
-    expect(authorizeCalls).toHaveLength(1);
-    expect(authorizeCalls[0]).toMatchObject({ rawToken: "raw-token", requestedServiceId: SERVICE_ID });
-    expect((authorizeCalls[0] as { requestedStartsAt: Date }).requestedStartsAt.toISOString()).toBe(START_ISO);
-    if (flag === "1") {
-      expect(rpcCalls).toEqual(["redeem_and_book_waitlist_invitation"]);
-      expect(consumeCalls).toBe(0);
-    } else {
-      expect(consumeCalls).toBe(1);
-      expect(rpcCalls).toEqual(["create_public_appointment_for_new_client"]);
-    }
-  });
-  it("an invitation that does not cover the requested time is refused before any write", async () => {
-    vi.stubEnv("WAITLIST_BOOKING_COMMAND", "1");
-    authorizeResult = "scope_refused";
-    const r = await publicBookAppointmentAction(invitedForm());
-    expect(r).toMatchObject({ ok: false, code: "invitation_refused" });
-    expect(consumeCalls).toBe(0);
-    expectNothingMutated();
-  });
-  it("a second use of a spent invitation books nothing", async () => {
-    vi.stubEnv("WAITLIST_BOOKING_COMMAND", "1");
-    scenario.rpcResult = "redeem_already_redeemed";
-    const r = await publicBookAppointmentAction(invitedForm());
-    expect(r.ok).toBe(false);
-    expect(rpcCalls).toEqual(["redeem_and_book_waitlist_invitation"]);
-    expect(confirmationEmails).toEqual([]);
-    expect(conversions).toEqual([]);
-  });
-  it.each([
-    ["no invitation", {}],
-    ["only the token", { invitation_token: "raw-token" }],
-    ["only the capability", { invitation_capability: "cap-under-test" }],
-    ["an existing-client form", { ...INVITED, client_type: "existing" }],
-  ] as Array<[string, Record<string, string>]>)("%s still goes to the booking steps, untouched", async (_label, extra) => {
-    vi.stubEnv("WAITLIST_BOOKING_COMMAND", "1");
-    const r = await publicBookAppointmentAction(form(extra));
-    expect(r).toMatchObject({ ok: false, code: "booking_steps_required" });
-    expect(authorizeCalls).toEqual([]);
-    expect(consumeCalls).toBe(0);
-    expectNothingMutated();
   });
 });

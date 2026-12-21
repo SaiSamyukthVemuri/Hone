@@ -7,6 +7,7 @@ import {
   buildCapiRequestBody,
   buildScheduleEvent,
   normalizeEmailForMeta,
+  normalizePhoneForMeta,
   safeServiceCategory,
   sha256Hex,
   type MetaTrackingConfig,
@@ -17,6 +18,12 @@ describe("normalization + hashing (Meta spec)", () => {
     expect(normalizeEmailForMeta("  Jane.Doe@GMAIL.com ")).toBe("jane.doe@gmail.com");
     expect(normalizeEmailForMeta("nope")).toBeNull();
     expect(normalizeEmailForMeta(null)).toBeNull();
+  });
+  it("normalizePhoneForMeta strips formatting + adds country code", () => {
+    expect(normalizePhoneForMeta("+1 (416) 555-1234")).toBe("14165551234");
+    expect(normalizePhoneForMeta("416-555-1234")).toBe("14165551234");
+    expect(normalizePhoneForMeta("")).toBeNull();
+    expect(normalizePhoneForMeta("123")).toBeNull();
   });
   it("sha256Hex matches a known vector (unsalted)", () => {
     const v = "jane.doe@gmail.com";
@@ -72,18 +79,14 @@ describe("buildScheduleEvent — event shape + safety", () => {
     expect(r.event.event_source_url).toBe("https://hone.care/book/willow-electrolysis");
     expect(r.event.custom_data).toEqual({ service_category: "electrolysis" });
   });
-  it("email is SHA-256 hashed, NEVER raw", () => {
+  it("email + phone are SHA-256 hashed, NEVER raw", () => {
     expect(r.event.user_data.em).toEqual([sha256Hex("jane.doe@gmail.com")]);
+    expect(r.event.user_data.ph).toEqual([sha256Hex("14165551234")]);
     const json = JSON.stringify(r.event);
     expect(json).not.toContain("Jane.Doe@Gmail.com");
     expect(json).not.toContain("jane.doe@gmail.com");
-    expect(r.event.user_data.em![0]).toMatch(/^[a-f0-9]{64}$/);
-  });
-  it("a phone in the input is never sent, hashed or raw", () => {
-    expect(r.event.user_data).not.toHaveProperty("ph");
-    const json = JSON.stringify(r.event);
-    expect(json).not.toContain(sha256Hex("14165551234"));
     expect(json).not.toContain("4165551234");
+    expect(r.event.user_data.em![0]).toMatch(/^[a-f0-9]{64}$/);
   });
   it("IP + UA pass through unhashed (per Meta spec) only when provided", () => {
     expect(r.event.user_data.client_ip_address).toBe("203.0.113.7");

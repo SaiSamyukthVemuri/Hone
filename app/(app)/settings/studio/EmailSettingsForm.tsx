@@ -52,9 +52,12 @@ const TOGGLES: ReadonlyArray<Toggle> = [
   },
   {
     key: "send_no_show_followup",
-    label: "Email clients who miss an appointment",
+    label: "Send follow-up email to no-shows",
     helper:
-      "Sends one email when you mark an appointment as a no-show. Undoing the mark never sends another.",
+      "Disabled until automatic no-show is re-enabled with end-time-aware lifecycle.",
+    forceOff: true,
+    forceOffReason:
+      "Disabled until automatic no-show is re-enabled with end-time-aware lifecycle.",
   },
   {
     key: "show_treatment_time_to_clients",
@@ -64,20 +67,7 @@ const TOGGLES: ReadonlyArray<Toggle> = [
   },
 ];
 
-const NO_SHOW_EMAIL_UNAVAILABLE =
-  "Not available yet. Hone will let you know when missed-appointment emails can be switched on.";
-
-function togglesFor(noShowEmailAvailable: boolean): ReadonlyArray<Toggle> {
-  if (noShowEmailAvailable) return TOGGLES;
-  return TOGGLES.map((t) =>
-    t.key === "send_no_show_followup"
-      ? { ...t, helper: NO_SHOW_EMAIL_UNAVAILABLE, forceOff: true, forceOffReason: NO_SHOW_EMAIL_UNAVAILABLE }
-      : t,
-  );
-}
-
 type Props = {
-  noShowEmailAvailable?: boolean;
   initial: Pick<
     Studio,
     | "send_confirmation_emails"
@@ -91,8 +81,7 @@ type Props = {
   >;
 };
 
-export function EmailSettingsForm({ initial, noShowEmailAvailable = false }: Props) {
-  const toggles = togglesFor(noShowEmailAvailable);
+export function EmailSettingsForm({ initial }: Props) {
   const [state, setState] = useState(initial);
   const [pending, startTransition] = useTransition();
   const [hint, setHint] = useState<string | null>(null);
@@ -112,7 +101,7 @@ export function EmailSettingsForm({ initial, noShowEmailAvailable = false }: Pro
     setHint(null);
     const fd = new FormData();
     for (const [k, v] of Object.entries(next)) {
-      const matchingToggle = toggles.find((tt) => tt.key === k);
+      const matchingToggle = TOGGLES.find((tt) => tt.key === k);
       if (matchingToggle?.forceOff) {
         fd.set(k, "false");
       } else {
@@ -140,7 +129,7 @@ export function EmailSettingsForm({ initial, noShowEmailAvailable = false }: Pro
         </p>
       </div>
       <ul className="flex flex-col divide-y divide-neutral-200 overflow-hidden rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-        {toggles.map((t) => {
+        {TOGGLES.map((t) => {
           const isForceOff = t.forceOff === true;
           const displayOn = isForceOff ? false : state[t.key];
           return (

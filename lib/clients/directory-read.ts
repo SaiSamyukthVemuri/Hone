@@ -33,8 +33,7 @@ export async function readDirectoryClients(
       let q = supabase
         .from("clients")
         .select(`${preferredNameColumn(includePreferred)}${DIRECTORY_CLIENT_COLUMNS}`)
-        .eq("studio_id", studioId)
-        .eq("awaiting_first_booking", false);
+        .eq("studio_id", studioId);
       q = archived ? q.not("archived_at", "is", null) : q.is("archived_at", null);
       if (afterId !== null) q = q.gt("id", afterId);
       return q.order("id", { ascending: true }).range(0, BLOCK - 1);
@@ -116,7 +115,7 @@ export async function readCurrentIntake(
 }
 
 type CountQuery = {
-  eq: (c: string, v: string | boolean) => CountQuery;
+  eq: (c: string, v: string) => CountQuery;
   is: (c: string, v: null) => CountQuery;
   not: (c: string, op: string, v: null) => CountQuery;
 } & PromiseLike<{ count: number | null; error: unknown }>;
@@ -130,7 +129,7 @@ export async function readDirectoryCount(
   archived: boolean,
 ): Promise<number | null> {
   try {
-    const base = supabase.from("clients").select("id", { count: "exact", head: true }).eq("studio_id", studioId).eq("awaiting_first_booking", false);
+    const base = supabase.from("clients").select("id", { count: "exact", head: true }).eq("studio_id", studioId);
     const res = await (archived ? base.not("archived_at", "is", null) : base.is("archived_at", null));
     return res.error || typeof res.count !== "number" ? null : res.count;
   } catch {

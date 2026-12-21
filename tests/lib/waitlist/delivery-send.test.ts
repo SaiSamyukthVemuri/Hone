@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -37,10 +37,6 @@ import type {
   ProviderPayload,
   WaitlistSendOutcome,
 } from "@/lib/email/new-client-waitlist-send";
-vi.mock("@/lib/email/render/published-snapshot", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/email/render/published-snapshot")>();
-  return { ...real, readPublishedSnapshot: async () => real.INACTIVE_SNAPSHOT };
-});
 
 // The email subject sweep appends a per-event reference (lib/email/subject-reference.ts):
 // the wording below is unchanged, and the reference is checked for its shape.

@@ -1,5 +1,4 @@
 import "server-only";
-import { redactCredentials } from "@/lib/logging/webhook-secret";
 import { safeLog } from "@/lib/logging/safe-log";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { routeOperatorOnly } from "@/lib/ops/operator-only";
@@ -57,25 +56,8 @@ export async function recordOpsAlertDurably(
   input: OpsAlertInput,
   opts: { signal?: AbortSignal | null } = {},
 ): Promise<boolean> {
-  return (await persistAndNotify(input, { signal: opts.signal ?? null, once: false })) === "persisted";
-}
-
-export type OpsAlertClaim = "claimed" | "already_claimed" | "unrecorded";
-
-// Constraint: for an event with a unique claim index, only the insert that wins it sends the critical email.
-export async function claimOpsAlertOnce(input: OpsAlertInput): Promise<OpsAlertClaim> {
-  const outcome = await persistAndNotify(input, { signal: null, once: true });
-  return outcome === "persisted" ? "claimed" : outcome === "duplicate" ? "already_claimed" : "unrecorded";
-}
-
-async function persistAndNotify(
-  input: OpsAlertInput,
-  opts: { signal: AbortSignal | null; once: boolean },
-): Promise<"persisted" | "duplicate" | "failed"> {
-  const signal = opts.signal;
+  const signal = opts.signal ?? null;
   let persisted = false;
-  const route = input.route == null ? null : redactCredentials(input.route);
-  let duplicate = false;
   const redacted = redactSafeDetails(input.safeDetails);
   const message = truncate(
     redactOpsAlertMessage(input.message),
@@ -93,7 +75,7 @@ async function persistAndNotify(
     stripe_event_id: input.stripeEventId ?? null,
     stripe_payment_intent_id: input.stripePaymentIntentId ?? null,
     manual_fee_attempt_id: input.manualFeeAttemptId ?? null,
-    route,
+    route: input.route ?? null,
     safe_details: redacted,
     timestamp: new Date().toISOString(),
   });
@@ -111,12 +93,11 @@ async function persistAndNotify(
       stripe_event_id: input.stripeEventId ?? null,
       stripe_payment_intent_id: input.stripePaymentIntentId ?? null,
       manual_fee_attempt_id: input.manualFeeAttemptId ?? null,
-      route,
+      route: input.route ?? null,
       safe_details: routed.safeDetails,
     });
     const { error } = await (signal ? insert.abortSignal(signal) : insert);
     persisted = !error;
-    duplicate = error?.code === "23505";
     if (error) {
       structuredConsoleLog({
         event: "ops_alert_insert_failed",
@@ -133,7 +114,6 @@ async function persistAndNotify(
     });
   }
 
-  if (opts.once && !persisted) return duplicate ? "duplicate" : "failed";
   if (input.severity === "critical") {
     try {
       await notifyCriticalOpsAlert({
@@ -145,7 +125,7 @@ async function persistAndNotify(
         clientId: input.clientId ?? null,
         stripeEventId: input.stripeEventId ?? null,
         stripePaymentIntentId: input.stripePaymentIntentId ?? null,
-        route,
+        route: input.route ?? null,
       });
     } catch {
       structuredConsoleLog({
@@ -155,5 +135,5 @@ async function persistAndNotify(
       });
     }
   }
-  return persisted ? "persisted" : duplicate ? "duplicate" : "failed";
+  return persisted;
 }

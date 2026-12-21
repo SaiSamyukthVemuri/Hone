@@ -70,12 +70,10 @@ let otherStudioId = "";
 let loginEmail = "";
 let loginPassword = "";
 async function insertIntake(studio: SeededStudio, responses: unknown, snapshot: unknown): Promise<string> {
-  const clientId = randomUUID();
-  await adminQuery(`insert into public.clients (id, studio_id, name) values ($1, $2, 'Client hon224 fixture')`, [clientId, studio.studioId]);
   const res = await adminQuery(
     `insert into public.client_intake_forms (studio_id, client_id, responses, questionnaire_snapshot, practitioner_notes)
      values ($1, $2, $3::jsonb, $4::jsonb, 'fixture review note') returning id`,
-    [studio.studioId, clientId, JSON.stringify(responses), snapshot === null ? null : JSON.stringify(snapshot)],
+    [studio.studioId, studio.clientId, JSON.stringify(responses), snapshot === null ? null : JSON.stringify(snapshot)],
   );
   return res.rows[0].id as string;
 }

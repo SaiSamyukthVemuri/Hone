@@ -1,5 +1,4 @@
 import { safeLog } from "@/lib/logging/safe-log";
-import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Client, Studio, SmsType } from "@/lib/types/database";
 import {
@@ -30,41 +29,18 @@ import {
   passesConsentGate,
   type ConsentGateInput,
 } from "./consent-gate";
-import { checkAppointmentSmsPermission, noteProviderOptOut } from "./consent-ledger-store";
-import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderRefusal, type StudioSenderResolution } from "./studio-sender";
-
-type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
-import { isSmsDestinationBlocked, noteSmsSendDestination } from "./destination-block";
-import {
-  claimAppointmentReminder,
-  recordAppointmentReminder,
-  reminderClaimIsCurrent,
-  type HeldReminderClaim,
-} from "@/lib/reminders/appointment-reminder-claim";
 
 type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
 
 async function phoneWideStopSkip(
   admin: SupabaseClient,
   normalizedPhone: string,
-  sender: string | null,
   read: PhoneSuppressionRead | undefined,
 ): Promise<"phone_opted_out" | "suppression_check_failed" | null> {
-  const answer = await (read ?? ((p: string) => lookupPhoneWideSuppression(admin, p, { scope: "appointment", sender })))(normalizedPhone);
+  const answer = await (read ?? ((p: string) => lookupPhoneWideSuppression(admin, p)))(normalizedPhone);
   if (!answer.ok) return "suppression_check_failed";
   return answer.suppressed ? "phone_opted_out" : null;
-}
-
-
-
-// Constraint: the alarm never changes the refusal; the consent gate already passed, so texting is on.
-async function alarmIfAllowlistRefused(studioId: string, refusal: StudioSenderRefusal): Promise<void> {
-  if (refusal !== "no_active_sender") return;
-  try {
-    const { alarmActiveStudioNotAllowlisted } = await import("./allowlist-alarm");
-    await alarmActiveStudioNotAllowlisted({ studioId, textingEnabled: true });
-  } catch {}
 }
 
 export type SmsSendResult =
@@ -96,7 +72,7 @@ function smsAttemptForLog(value: unknown): number | null {
 const SMS_LOG_FAILURES = new Set([
   "twilio_timeout", "twilio_network", "twilio_unreachable", "twilio_unreadable_success",
   "twilio_not_configured", "twilio_missing_sender", "twilio_invalid_sender",
-  "sms_fenced_non_production", "sms_destination_unsupported", "sms_destination_outside_sender_scope", "sms_render_failed", "reminder_claim_unavailable",
+  "sms_fenced_non_production", "sms_destination_unsupported", "sms_render_failed", "reminder_claim_unavailable",
   "sms_send_unknown", "sms_send_exception",
 ]);
 function smsFailureForLog(value: unknown): string {
@@ -109,9 +85,8 @@ function smsFailureForLog(value: unknown): string {
 }
 
 function logSmsDiagnostic(payload: string): void {
-  try { safeLog.error(payload); } catch {}
+  try { safeLog.error(payload); } catch { }
 }
-
 
 export async function claimSmsSend(
   admin: SupabaseClient,
@@ -197,7 +172,7 @@ async function readUnsentReminderAttemptNumber(
         event: "sms_reminder_attempt_read_failed", smsType,
         timestamp: new Date().toISOString(),
       }));
-    } catch {}
+    } catch { }
     return undefined;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
@@ -249,7 +224,6 @@ export function logSmsFailure(opts: {
   })();
 }
 
-
 type SendConfirmationInput = {
   admin: SupabaseClient;
   appointmentId: string;
@@ -264,7 +238,7 @@ type SendConfirmationInput = {
     | "send_2h_sms_reminders"
   > &
     ClientSelfServiceStudioFlags;
-  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
+  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at">;
   intakeUrl: string | null;
   manageUrl: string | null;
   phoneSuppression?: PhoneSuppressionRead;
@@ -288,9 +262,9 @@ export async function sendBookingConfirmationSmsToClient(
     smsType: "confirmation",
     studio: input.studio,
     client: input.client,
-    buildBody: (_phone, smsStudioName) =>
+    buildBody: () =>
       buildBookingConfirmationSms({
-        studioName: smsStudioName,
+        studioName: input.studio.name,
         startsAt: input.startsAt,
         timezone: input.timezone,
         intakeUrl: input.intakeUrl,
@@ -318,7 +292,7 @@ export type SendReminderInput = {
     | "send_2h_sms_reminders"
   > &
     ClientSelfServiceStudioFlags;
-  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
+  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at">;
   manageUrlFor: (startsAt: Date) => string | null;
   ledgerBudget?: LedgerBudget;
   phoneSuppression?: PhoneSuppressionRead;
@@ -338,9 +312,17 @@ export async function send2hReminderSmsToClient(
 }
 
 type ReminderClaim =
-  | { result: "claimed"; claim: HeldReminderClaim }
-  | { result: "not_claimed" | "not_confirmed" | "outside_window" | "not_found" | "invalid_input" | "already_delivered" }
+  | { result: "claimed"; startsAt: Date }
+  | { result: "not_claimed" | "not_confirmed" | "outside_window" | "not_found" | "invalid_input" }
   | { result: "unavailable" };
+
+const REMINDER_CLAIM_REFUSALS = new Set([
+  "not_claimed",
+  "not_confirmed",
+  "outside_window",
+  "not_found",
+  "invalid_input",
+]);
 
 async function claimReminderSmsSend(
   admin: SupabaseClient,
@@ -348,13 +330,30 @@ async function claimReminderSmsSend(
   smsType: "reminder_24h" | "reminder_2h",
   window: ReminderWindow,
 ): Promise<ReminderClaim> {
-  return claimAppointmentReminder(admin, {
-    appointmentId,
-    channel: "sms",
-    kind: smsType,
-    windowStartIso: window.startIso,
-    windowEndIso: window.endIso,
-  });
+  try {
+    const { data, error } = await admin.rpc("claim_reminder_sms_send", {
+      p_appointment_id: appointmentId,
+      p_sms_type: smsType,
+      p_window_start: window.startIso,
+      p_window_end: window.endIso,
+    });
+    if (error) return { result: "unavailable" };
+    const row = (Array.isArray(data) ? data[0] : data) as
+      | { result?: unknown; starts_at?: unknown }
+      | null;
+    if (row?.result === "claimed") {
+      const startsAt = new Date(String(row.starts_at));
+      return Number.isNaN(startsAt.getTime())
+        ? { result: "unavailable" }
+        : { result: "claimed", startsAt };
+    }
+    if (typeof row?.result === "string" && REMINDER_CLAIM_REFUSALS.has(row.result)) {
+      return { result: row.result } as ReminderClaim;
+    }
+    return { result: "unavailable" };
+  } catch {
+    return { result: "unavailable" };
+  }
 }
 
 async function sendReminder(
@@ -375,32 +374,9 @@ async function sendReminder(
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
-  const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
-  if (!sender.ok) {
-    await alarmIfAllowlistRefused(args.studio.id, sender.reason);
-    return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
-  }
-
-  const permission = await checkAppointmentSmsPermission(args.admin, {
-    studioId: args.studio.id,
-    phone: gate.normalizedPhone,
-    sender: sender.senderE164,
-    rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
-    rowConsentAt: args.client.sms_consent_at ?? null,
-    smsType,
-    appointmentId: args.appointmentId,
-  });
-  if (!permission.ok) {
-    return { ok: false, skipped: true, reason: permission.reason };
-  }
-
-  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, sender.senderE164, args.phoneSuppression);
+  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
   if (stopSkip) {
     return { ok: false, skipped: true, reason: stopSkip };
-  }
-
-  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to: gate.normalizedPhone, sender })) {
-    return { ok: false, skipped: true, reason: "destination_blocked" };
   }
 
   const claim = await claimReminderSmsSend(args.admin, args.appointmentId, smsType, args.window);
@@ -417,15 +393,14 @@ async function sendReminder(
   if (claim.result !== "claimed") {
     return { ok: false, skipped: true, reason: claim.result };
   }
-  const held = claim.claim;
-  const startsAt = held.startsAt;
+  const startsAt = claim.startsAt;
 
   let attempt: LedgeredAttempt;
   let intakeLinkIncluded = false;
   try {
     const build = smsType === "reminder_24h" ? build24hReminderSms : build2hReminderSms;
     const body = build({
-      studioName: await resolveStudioSmsName(args.admin, args.studio),
+      studioName: args.studio.name,
       startsAt,
       timezone: args.timezone,
       manageUrl: smsManageUrlFor(args.studio, args.manageUrlFor(startsAt)),
@@ -439,9 +414,7 @@ async function sendReminder(
       smsType,
       to: gate.normalizedPhone,
       body,
-      sender,
       budget: args.ledgerBudget,
-      checkClaim: () => reminderClaimIsCurrent(args.admin, held),
       mayDispatch: args.dispatchAllowed ? (nowMs) => args.dispatchAllowed!(nowMs, startsAt) : undefined,
     });
   } catch {
@@ -453,11 +426,10 @@ async function sendReminder(
   const result = attempt.result;
 
   const providerMayHaveIt = result.ok || result.attempt === "ambiguous";
-  await recordAppointmentReminder(args.admin, held, providerMayHaveIt);
+  await recordSmsResult(args.admin, args.appointmentId, smsType, providerMayHaveIt);
 
   await settleLedgerRow(args.admin, attempt, args.ledgerBudget);
 
-  if (attempt.claimSkip) return { ok: false, skipped: true, reason: attempt.claimSkip };
   if (!result.ok && result.error === SMS_QUIET_HOURS_DEFERRED) {
     safeLog.info(JSON.stringify({
       event: "sms_reminder_quiet_hours_deferred", smsType, appointment_id: args.appointmentId,
@@ -496,15 +468,13 @@ async function sendReminder(
   return { ok: false, error: result.error, retryable: result.retryable };
 }
 
-
 const LEDGER_PURPOSE: Record<SmsType, AppointmentSmsPurpose> = {
   confirmation: "appointment_confirmation",
   reminder_24h: "appointment_reminder_24h",
   reminder_2h: "appointment_reminder_2h",
 };
 
-type ReminderClaimSkip = "reminder_superseded" | "reminder_claim_unavailable";
-type LedgeredAttempt = { result: SendSmsResult; messageId: string | null; claimSkip?: ReminderClaimSkip };
+type LedgeredAttempt = { result: SendSmsResult; messageId: string | null };
 
 export const LEDGER_STEP_BOUND_MS = 5_000;
 
@@ -570,9 +540,7 @@ async function sendWithLedgerRow(args: {
   smsType: SmsType;
   to: string;
   body: string;
-  sender: ApprovedSender;
   budget?: LedgerBudget;
-  checkClaim?: () => ReturnType<typeof reminderClaimIsCurrent>;
   mayDispatch?: (nowMs: number) => boolean;
 }): Promise<LedgeredAttempt> {
   const messageId = await boundedLedgerStep(
@@ -586,17 +554,6 @@ async function sendWithLedgerRow(args: {
     null,
     args.budget,
   );
-  if (messageId) await noteSmsSendDestination(args.admin, { messageId, to: args.to, sender: args.sender });
-  // Constraint: the ledger can wait on storage while the appointment is moved or canceled.
-  const currency = args.checkClaim ? await args.checkClaim() : "current";
-  if (currency !== "current") {
-    const claimSkip = currency === "superseded" ? "reminder_superseded" : "reminder_claim_unavailable";
-    return {
-      result: { ok: false, error: claimSkip, retryable: currency === "unavailable", attempt: "none" },
-      messageId,
-      claimSkip,
-    };
-  }
   const nowMs = Date.now();
   if (args.mayDispatch && !args.mayDispatch(nowMs)) {
     return { result: { ok: false, error: SMS_QUIET_HOURS_DEFERRED, retryable: true, attempt: "none" }, messageId };
@@ -604,12 +561,8 @@ async function sendWithLedgerRow(args: {
   const result = await sendSmsSafely({
     to: args.to,
     body: args.body,
-    messagingServiceSid: args.sender.messagingServiceSid,
-    from: args.sender.senderE164,
-    destinations: smsDestinationScope(args.sender),
     statusCallbackUrl: messageId ? smsStatusCallbackUrl(messageId) : null,
   });
-  await noteProviderOptOut(args.admin, args.to, result, args.sender.senderE164);
   return { result, messageId };
 }
 
@@ -622,23 +575,20 @@ async function settleLedgerRow(
     const messageId = attempt.messageId;
     await boundedLedgerStep(
       "settle",
-      () => settleSmsMessage(admin, messageId, attempt.claimSkip
-        ? { outcome: "skipped", skipReason: attempt.claimSkip }
-        : settleOutcomeForSend(attempt.result)),
+      () => settleSmsMessage(admin, messageId, settleOutcomeForSend(attempt.result)),
       null,
       budget,
     );
   }
 }
 
-
 type SendOneArgs = {
   admin: SupabaseClient;
   appointmentId: string;
   smsType: SmsType;
   studio: ConsentGateInput["studio"];
-  client: Pick<Client, "phone" | "sms_consent_at" | "sms_opted_out_at"> & Pick<ConsentGateInput["client"], "sms_opt_out_source">;
-  buildBody: (normalizedPhone: string, smsStudioName: string) => string;
+  client: ConsentGateInput["client"];
+  buildBody: (normalizedPhone: string) => string;
   to: (normalizedPhone: string) => string;
   phoneSuppression?: PhoneSuppressionRead;
 };
@@ -658,32 +608,9 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
-  const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
-  if (!sender.ok) {
-    await alarmIfAllowlistRefused(args.studio.id, sender.reason);
-    return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
-  }
-
-  const permission = await checkAppointmentSmsPermission(args.admin, {
-    studioId: args.studio.id,
-    phone: gate.normalizedPhone,
-    sender: sender.senderE164,
-    rowStopAt: args.client.sms_opt_out_source === "twilio_stop" ? args.client.sms_opted_out_at : null,
-    rowConsentAt: args.client.sms_consent_at ?? null,
-    smsType: args.smsType,
-    appointmentId: args.appointmentId,
-  });
-  if (!permission.ok) {
-    return { ok: false, skipped: true, reason: permission.reason };
-  }
-
-  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, sender.senderE164, args.phoneSuppression);
+  const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
   if (stopSkip) {
     return { ok: false, skipped: true, reason: stopSkip };
-  }
-
-  if (await isSmsDestinationBlocked(args.admin, { studioId: args.studio.id, to: gate.normalizedPhone, sender })) {
-    return { ok: false, skipped: true, reason: "destination_blocked" };
   }
 
   const claimed = await claimSmsSend(args.admin, args.appointmentId, args.smsType);
@@ -700,7 +627,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   let attempt: LedgeredAttempt | null = null;
 
   try {
-    const body = args.buildBody(gate.normalizedPhone, await resolveStudioSmsName(args.admin, args.studio));
+    const body = args.buildBody(gate.normalizedPhone);
     const to = args.to(gate.normalizedPhone);
     attempt = await sendWithLedgerRow({
       admin: args.admin,
@@ -709,7 +636,6 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
       smsType: args.smsType,
       to,
       body,
-      sender,
     });
     const result = attempt.result;
     success = result.ok;

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@/lib/billing/prepared-charge-expiry", async (actual) => ({ ...(await actual<object>()), isPreparedChargeExpired: () => false, expireStalePreparedCharges: async () => ({ ok: true, expired: 0 }) }));
 
 // HON-255: a claim refused by 0477 (another chart of the visit holds card money) or any claim result the runner does not know
 // must never reach Stripe. The runner only proceeds on "claimed" or an "already_pending" being reconciled.

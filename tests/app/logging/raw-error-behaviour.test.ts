@@ -127,8 +127,7 @@ describe("Twilio inbound STOP webhook", () => {
       rpc: (fn: string) =>
         fn === "waitlist_prospect_suppression_candidates"
           ? hold.prospectSource.query()
-          :
-            Promise.resolve({ data: fn === "record_sms_keyword" ? "recorded" : null, error: null }),
+          : Promise.resolve({ data: null, error: null }),
     });
   });
   const stopRequest = () =>

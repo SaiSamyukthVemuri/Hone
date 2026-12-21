@@ -1,14 +1,12 @@
 "use client";
 
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { validateTreatmentImageUpload } from "@/lib/images/treatment-images";
 import { runUploadBatch, selectUploads, type SelectedUpload, type UploadFileResult } from "@/lib/images/upload-batch";
 import { canLabelPhotoAttachment } from "./photo-context";
 import { uploadTreatmentImageAction } from "./actions";
-import { PhotoDetailsFields, PhotoTextFields } from "./PhotoDetailsFields";
-import { photoDetailsFromRow, type PhotoDetails } from "./photo-details";
 
 export type SessionAttachOption = {
   id: string;
@@ -18,7 +16,6 @@ export type SessionAttachOption = {
 };
 
 type PhotoContextKind = "client" | "session" | "block";
-type UploadPhotoDetails = Omit<PhotoDetails, "kind"> & { kind?: PhotoDetails["kind"] };
 
 const CAPTURE_STAGE_SUMMARY = {
   before: "Labelled: Before treatment.",
@@ -28,21 +25,6 @@ const CAPTURE_STAGE_SUMMARY = {
 export function photoSessionDateLabel(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "session" : d.toLocaleDateString();
-}
-
-function SelectedPhotoPreview({ file }: { file: File }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!validateTreatmentImageUpload({ contentType: file.type, sizeBytes: file.size }).ok) return;
-    const next = URL.createObjectURL(file);
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
-  }, [file]);
-  if (!url) return null;
-  return (
-    /* eslint-disable-next-line @next/next/no-img-element */
-    <img alt="" src={url} className="size-16 shrink-0 rounded-md bg-surface-sunken object-cover" />
-  );
 }
 
 export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }: {
@@ -56,8 +38,6 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
   const [uploading, setUploading] = useState(false);
   const [fileResults, setFileResults] = useState<UploadFileResult[]>([]);
   const [retryPending, setRetryPending] = useState(false);
-  const [firstDraft, setFirstDraft] = useState(() => photoDetailsFromRow({}));
-  const [detailsByUpload, setDetailsByUpload] = useState<Record<string, UploadPhotoDetails>>({});
 
   const hasSessions = sessionOptions.length > 0;
   const [contextKind, setContextKind] = useState<PhotoContextKind>("client");
@@ -69,16 +49,10 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
   const canLabelUpload = canLabelPhotoAttachment(contextKind, ctxSession);
 
   function onPick(e: ChangeEvent<HTMLInputElement>) {
-    const picked = selectUploads(Array.from(e.target.files ?? []), () => crypto.randomUUID());
-    const first = picked[0];
-    if (!first) return;
     setError(null);
     setFileResults([]);
     setRetryPending(false);
-    setSelectedFiles(picked);
-    setDetailsByUpload(firstDraft.title || firstDraft.note ? { [first.uploadId]: { ...firstDraft, kind: undefined } } : {});
-    setFirstDraft(photoDetailsFromRow({}));
-    e.currentTarget.value = "";
+    setSelectedFiles(selectUploads(Array.from(e.target.files ?? []), () => crypto.randomUUID()));
   }
 
   async function onUpload(e: FormEvent<HTMLFormElement>) {
@@ -114,17 +88,7 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
       upload: (file) => {
         const fd = new FormData();
         for (const [k, val] of Object.entries(context)) fd.set(k, val);
-        const details = detailsByUpload[file.uploadId];
-        const batchStage = canLabelUpload ? captureStage : "";
-        if (details?.kind === undefined && batchStage) fd.set("captureStage", batchStage);
-        if (details) {
-          fd.set("photoTitle", details.title);
-          fd.set("photoNote", details.note);
-          fd.set("photoArea", details.area);
-          fd.set("photoSide", details.side);
-          fd.set("photoTakenOn", details.takenOn);
-          if (details.kind !== undefined || batchStage) fd.set("photoKind", details.kind ?? batchStage);
-        }
+        if (canLabelUpload && captureStage) fd.set("captureStage", captureStage);
         fd.set("uploadId", file.uploadId);
         fd.set("file", file.file);
         return uploadTreatmentImageAction(fd);
@@ -134,7 +98,6 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
     setUploading(false);
     onBusyChange?.(false);
     setSelectedFiles(outcome.retry);
-    setDetailsByUpload((current) => Object.fromEntries(outcome.retry.flatMap(({ uploadId }) => current[uploadId] ? [[uploadId, current[uploadId]]] : [])));
     setRetryPending(outcome.retry.length > 0);
     if (outcome.results.every((r) => r.status === "uploaded")) {
       setContextKind("client");
@@ -151,7 +114,7 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
           {hasSessions ? (
             <fieldset disabled={uploading} className="flex flex-col gap-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
               <legend className="px-1 text-xs font-medium text-neutral-500">
-                Attach photos to
+                Photo context
               </legend>
               <div className="flex flex-col gap-1.5 sm:flex-row sm:flex-wrap sm:gap-4">
                 {(
@@ -275,44 +238,6 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
             <p className="text-xs text-neutral-500">
               No sessions yet for this client: photos attach to the client.
             </p>
-          )}
-
-          {selectedFiles.length === 0 && (
-            <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2" disabled={uploading}>
-              <legend className="mb-2 text-xs text-fg-muted">Optional details for the first photo. You can edit each image before attaching.</legend>
-              <PhotoTextFields value={firstDraft} onChange={setFirstDraft} />
-            </fieldset>
-          )}
-          {selectedFiles.length > 0 && (
-            <div className="space-y-2" role="list" aria-label="Selected photos">
-              {selectedFiles.map(({ file, uploadId }) => (
-                <div key={uploadId} role="listitem" className="rounded-md border border-line p-3">
-                  <div className="flex items-center gap-3">
-                    <SelectedPhotoPreview file={file} />
-                    <p className="min-w-0 break-all text-sm font-medium text-fg">{file.name}</p>
-                    <Button type="button" className="ml-auto shrink-0" size="sm" variant="quiet" disabled={uploading}
-                      aria-label={`Remove ${file.name}`} onClick={() => setSelectedFiles((current) => current.filter((entry) => entry.uploadId !== uploadId))}>
-                      Remove
-                    </Button>
-                  </div>
-                  <fieldset className="mt-3 min-w-0" disabled={uploading}>
-                    <legend className="sr-only">Details for {file.name}</legend>
-                    <PhotoDetailsFields
-                      value={{ ...(detailsByUpload[uploadId] ?? photoDetailsFromRow({})), kind: detailsByUpload[uploadId]?.kind ?? "" }}
-                      onChange={(details) => setDetailsByUpload((current) => ({
-                        ...current, [uploadId]: { ...details, kind: current[uploadId]?.kind },
-                      }))}
-                      uploadKind={{
-                        value: detailsByUpload[uploadId]?.kind,
-                        onChange: (kind) => setDetailsByUpload((current) => ({
-                          ...current, [uploadId]: { ...(current[uploadId] ?? photoDetailsFromRow({})), kind },
-                        })),
-                      }}
-                    />
-                  </fieldset>
-                </div>
-              ))}
-            </div>
           )}
 
           <div className="flex flex-wrap items-center gap-3">

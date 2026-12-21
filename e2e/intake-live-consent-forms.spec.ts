@@ -10,9 +10,8 @@ import {
   sql,
   type E2eSeed,
 } from "./helpers/seed";
-import { TOTAL_STEPS } from "@/lib/intake/questions";
+import { INTAKE_STEPS, TOTAL_STEPS } from "@/lib/intake/questions";
 import { INTAKE_CONSENT_RESPONSES } from "@/lib/intake/consent-forms";
-import { answeredQuestionnaire } from "./helpers/intake-answers";
 
 // Live consent forms inside the client intake, proven in a real browser
 // against the real local database.
@@ -115,6 +114,21 @@ async function countSignatures(clientId: string): Promise<number> {
 
 // Every required, unconditional questionnaire answer, so the intake is
 // complete except for the consent phase under test.
+function answeredQuestionnaire(): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const step of INTAKE_STEPS) {
+    for (const q of step.questions) {
+      if (!q.required || q.conditional) continue;
+      if (q.type === "multi_select") out[q.key] = [q.options?.[0]?.value ?? "x"];
+      else if (q.type === "checkbox") out[q.key] = true;
+      else if (q.type === "single_select") out[q.key] = q.options?.[0]?.value ?? "x";
+      else if (q.type === "yes_no") out[q.key] = "no";
+      else if (q.type === "date") out[q.key] = "1990-01-01";
+      else out[q.key] = "provided";
+    }
+  }
+  return out;
+}
 
 // A draft parked on the last questionnaire step with everything answered, so
 // one "Continue" reaches the consent phase.

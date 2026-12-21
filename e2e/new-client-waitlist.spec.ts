@@ -577,11 +577,19 @@ test("an existing client at a waitlisted studio keeps the normal booking path", 
   const seed = await seedWaitlistStudio();
 
   await page.goto(`/book/${WAITLIST_SLUG}`);
-  // Returning clients can request their link on the landing page itself.
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Email" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Send secure link" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /join the new-client waitlist/i })).toHaveCount(0);
+  await page.getByRole("button", { name: /existing client/i }).click();
+
+  // Exactly what it was before this feature: the client-portal hand-off.
+  await expect(
+    page.getByRole("heading", { name: new RegExp(`already a ${seed.studioName} client`, "i") }),
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("link", { name: /sign in to client portal/i })).toBeVisible();
+
+  // No waitlist framing reaches an existing client.
+  await expect(
+    page.getByRole("heading", { name: /join the new-client waitlist/i }),
+  ).toHaveCount(0);
+  await expect(page.getByText(/waitlist/i)).toHaveCount(0);
 
   // ...and identifying as an existing client writes nothing to the waitlist.
   expect(await waitlistRows(seed.studioId)).toHaveLength(0);

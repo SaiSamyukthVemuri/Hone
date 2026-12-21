@@ -86,16 +86,6 @@ describe("Email notifications toggles, rendered", () => {
     const disabled = buttons.filter((b) => /\sdisabled(=|\s|>)/.test(b));
     expect(disabled).toHaveLength(2);
     expect(disabled.join(" ")).toMatch(/Automatically mark no-shows/);
-    expect(disabled.join(" ")).toMatch(/Email clients who miss an appointment/);
-    expect(html).toContain("Not available yet.");
-
-    const available = renderToStaticMarkup(
-      React.createElement(EmailSettingsForm, { initial: {} as never, noShowEmailAvailable: true }),
-    );
-    const availableDisabled = [...available.matchAll(/<button\b[^>]*>/g)]
-      .map((m) => m[0])
-      .filter((b) => /\sdisabled(=|\s|>)/.test(b));
-    expect(availableDisabled).toHaveLength(1);
-    expect(available).toContain("Sends one email when you mark an appointment as a no-show.");
+    expect(disabled.join(" ")).toMatch(/Send follow-up email to no-shows/);
   });
 });

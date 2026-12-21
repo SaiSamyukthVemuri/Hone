@@ -16,22 +16,16 @@ import {
   type PractitionerLite,
 } from "@/lib/appointments/check-practitioner";
 import { ReassignRow } from "./ReassignRow";
-import { renderRemovalReview } from "./RemovalReview";
 
 export const dynamic = "force-dynamic";
 const PAGE = 500;
 const MAX_PAGES = 20;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type SearchParams = { practitioner?: string | string[] };
-
-export default async function CheckPractitionerPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function CheckPractitionerPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") notFound();
 
   const supabase = await createClient();
-  const requested = (await searchParams).practitioner;
-  const leavingId = typeof requested === "string" && UUID_RE.test(requested) ? requested : null;
   const readPage = (page: number) =>
     readWithPreferredName((withPreferred) =>
       supabase
@@ -45,14 +39,27 @@ export default async function CheckPractitionerPage({ searchParams }: { searchPa
         .order("id")
         .range(page * PAGE, page * PAGE + PAGE - 1),
     );
-  const pracRes = await supabase.from("practitioners").select("id, role, active, display_name, email").eq("studio_id", studio.id);
-  if (pracRes.error) {
+  const pracPromise = supabase.from("practitioners").select("id, role, active, display_name, email").eq("studio_id", studio.id);
+  const pageData: unknown[] = [];
+  let apptError: unknown = null;
+  let complete = false;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const res = await readPage(page);
+    if (res.error) { apptError = res.error; break; }
+    const got = (res.data ?? []) as unknown[];
+    pageData.push(...got);
+    if (got.length < PAGE) { complete = true; break; }
+  }
+  const pracRes = await pracPromise;
+  const apptRes = { error: apptError, data: pageData };
+  if (apptRes.error || pracRes.error) {
     return (
       <p role="alert" className="text-sm text-neutral-600">
         We couldn&apos;t load this list. Please try again.
       </p>
     );
   }
+
   const practitioners: PractitionerLite[] = (pracRes.data ?? []).map((p) => ({
     id: p.id as string,
     role: p.role as string,
@@ -70,33 +77,6 @@ export default async function CheckPractitionerPage({ searchParams }: { searchPa
       return { id: p.id, displayName: (nameCount.get(l.name) ?? 0) > 1 && l.email ? `${l.name} (${l.email})` : l.name };
     })
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
-
-  const leaving = leavingId ? practitioners.find((p) => p.id === leavingId && p.role !== "owner") : undefined;
-  if (leaving) {
-    return renderRemovalReview({
-      studioId: studio.id,
-      person: { id: leaving.id, name: labelOf.get(leaving.id)!.name, active: leaving.active },
-      options,
-    });
-  }
-  const pageData: unknown[] = [];
-  let apptError: unknown = null;
-  let complete = false;
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const res = await readPage(page);
-    if (res.error) { apptError = res.error; break; }
-    const got = (res.data ?? []) as unknown[];
-    pageData.push(...got);
-    if (got.length < PAGE) { complete = true; break; }
-  }
-  const apptRes = { error: apptError, data: pageData };
-  if (apptRes.error) {
-    return (
-      <p role="alert" className="text-sm text-neutral-600">
-        We couldn&apos;t load this list. Please try again.
-      </p>
-    );
-  }
 
   type Row = {
     id: string;

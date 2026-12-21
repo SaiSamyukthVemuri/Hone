@@ -24,12 +24,21 @@ import {
 } from "@/lib/billing/payment-webhook-maintenance";
 import { ensureCardChangeNotification } from "@/lib/billing/card-change-notification";
 import { boundedErrorLabel, dbErrorCode, stripeErrorFields, thrownErrorClass } from "@/lib/logging/error-class";
-import { logInternalError as logInternal } from "@/lib/logging/internal-error-log";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const GENERIC_BAD_SIGNATURE = "Invalid signature.";
+
+function logInternal(event: string, detail: unknown) {
+  try {
+    console.error(
+      JSON.stringify({ event, detail, timestamp: new Date().toISOString() }),
+    );
+  } catch {
+    console.error(event, detail);
+  }
+}
 
 function getWebhookSecretOrFail(): string {
   const variable = webhookSecretVariable();

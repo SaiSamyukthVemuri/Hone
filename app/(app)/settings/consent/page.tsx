@@ -8,7 +8,6 @@ import {
 } from "@/components/settings/view-heading";
 import {
   createConsentTemplateAction,
-  setConsentTemplateBookingRequirementAction,
   setConsentTemplateLiveAction,
   setConsentTemplateStatusAction,
   updateConsentTemplateAction,
@@ -37,7 +36,6 @@ export default async function ConsentSettingsPage() {
         updateAction={updateConsentTemplateAction}
         setStatusAction={setConsentTemplateStatusAction}
         setLiveAction={setConsentTemplateLiveAction}
-        setBookingRequirementAction={setConsentTemplateBookingRequirementAction}
       />
     </section>
   );

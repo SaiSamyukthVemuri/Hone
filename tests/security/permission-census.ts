@@ -364,10 +364,6 @@ export function censusRpcs(root: string): RpcCall[] {
           const a = n.arguments[0];
           out.push({ name: a && (ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a)) ? a.text : "<dynamic>", file });
         }
-        if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "rpcAcrossStackSignatures") {
-          const a = n.arguments[1];
-          out.push({ name: a && (ts.isStringLiteral(a) || ts.isNoSubstitutionTemplateLiteral(a)) ? a.text : "<dynamic>", file });
-        }
         ts.forEachChild(n, visit);
       };
       visit(sf);
@@ -397,10 +393,7 @@ export const NOT_STAFF_CLASSES: Record<string, RegExp> = {
   portal: /^app\/portal\//,
   token_link: /\[token\]/,
   cron: /^app\/api\/cron\//,
-  webhook: /^app\/api\/(stripe|twilio)\/|^app\/api\/billing\/webhook\/route\.ts$/,
-  // Public sign-in establishes the actor before the app can resolve membership. existing-actions.ts (Sam, 6 Dec): the signed-in
-  // account's choice after picking a plan; it re-reads its OWN active owner row (RLS) before selecting that studio, nothing else.
-  signup: /^app\/signup\/(actions|existing-actions)\.ts$/,
+  webhook: /^app\/api\/(stripe|twilio)\//,
   oauth: /^app\/api\/google-calendar\//,
   // The front desk (lib/desk): a signed-in RECEPTIONIST by design, so it never reaches the practitioner-and-studio helper. Its one server action
   // re-reads the caller's active receptionist rows in the same request before it writes anything (a selected-studio cookie, nothing else).

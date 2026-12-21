@@ -3,10 +3,6 @@ import { execSync } from "node:child_process";
 import { sendWaitlistInvitationEmail } from "@/lib/waitlist/delivery/send";
 import { invitationExpiryLabel } from "@/lib/waitlist/invitation-deadline";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
-vi.mock("@/lib/email/render/published-snapshot", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/lib/email/render/published-snapshot")>();
-  return { ...real, readPublishedSnapshot: async () => real.INACTIVE_SNAPSHOT };
-});
 vi.mock("server-only", () => ({}));
 const STUDIO = { id: "11111111-1111-4111-8111-111111111111", name: "Willow Electrolysis", postcare_contact_email: "hello@willow.test", owner_email: "owner@willow.test" };
 const INVITATION_ID = "22222222-2222-4222-8222-222222222222";

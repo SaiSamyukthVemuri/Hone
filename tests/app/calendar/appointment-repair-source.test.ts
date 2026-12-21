@@ -48,11 +48,11 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
     expect(ACTIONS_CODE).not.toMatch(/\.delete\(/);
   });
 
-  it("touches exactly three tables, all read-only, all via .select() (practitioners: the 0527 replacement choice)", () => {
+  it("touches exactly two tables, both read-only, all via .select()", () => {
     const froms = (ACTIONS_CODE.match(/\.from\(\s*["'](\w+)["']\s*\)/g) ?? []).sort();
-    expect(froms).toEqual(['.from("appointment_audit")', '.from("appointments")', '.from("practitioners")']);
+    expect(froms).toEqual(['.from("appointment_audit")', '.from("appointments")']);
     expect(ACTIONS_CODE).toContain('.select("created_at")');
-    expect(ACTIONS_CODE).toContain('.select("status, starts_at, practitioner_id")');
+    expect(ACTIONS_CODE).toContain('.select("status")');
   });
 
   it("a visit with a live split bill is refused BEFORE the revert command, and the loader explains it (Codex P2 on #1827)", () => {

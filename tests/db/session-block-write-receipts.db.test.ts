@@ -1,14 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { adminQuery, adminTx, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
-
-// 0542 records who corrected an audited clinical field, so a fixture edit runs as a studio practitioner.
-const editAs = (userId: string, text: string, params: unknown[]) =>
-  adminTx(async (q) => {
-    await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: userId, role: "authenticated" })]);
-    return q(text, params);
-  });
+import { adminQuery, asUser, closePool, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 
 // ===========================================================================
 // 0301 WRITE RECEIPTS.
@@ -47,8 +40,7 @@ const version = async (blockId: string) =>
   (await adminQuery(`select updated_at::text as t from public.session_blocks where id = $1`, [blockId])).rows[0].t as string;
 const count = async (sql: string, p: unknown[]) => (await adminQuery(sql, p)).rows[0].n as number;
 /** A colleague edits the area: a plain UPDATE the way any other tab's save would, so updated_at moves. */
-const colleagueEdits = async (s: SeededStudio, blockId: string) =>
-  editAs((await seedMember(s, `colleague-${randomUUID().slice(0, 6)}`)).userId, `update public.session_blocks set block_notes = 'colleague' where id = $1`, [blockId]);
+const colleagueEdits = (blockId: string) => adminQuery(`update public.session_blocks set block_notes = 'colleague' where id = $1`, [blockId]);
 
 type IdentityReply = { updated_at: string; reused: boolean; machine_profile_id: string | null; studio_machine_id: string | null; machine_mode_key: string | null };
 const stamp = (s: SeededStudio, sessionId: string, blockId: string, machine: string, key: string, held: string | null, mode = "galvanic") =>
@@ -99,7 +91,7 @@ describe("(a) identity write: commit, lose the reply, recover", () => {
     const key = `rcpt-${randomUUID()}`;
     await stamp(s, sessionId, blockId, machine, key, await version(blockId));
     const ours = await version(blockId);
-    await colleagueEdits(s, blockId);
+    await colleagueEdits(blockId);
     const current = await version(blockId);
     expect(current).not.toBe(ours);
 
@@ -178,7 +170,7 @@ describe("(b) readings replay: commit, lose the reply, recover", () => {
     const key = `rcpt-rd-${randomUUID()}`;
     await submit(s, sessionId, blockId, machine, key, await version(blockId));
     const ours = await version(blockId);
-    await colleagueEdits(s, blockId);
+    await colleagueEdits(blockId);
     const current = await version(blockId);
 
     const replay = await submit(s, sessionId, blockId, machine, key, ours);

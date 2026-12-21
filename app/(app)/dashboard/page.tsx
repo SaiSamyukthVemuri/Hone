@@ -1,8 +1,6 @@
-import { StaffWelcome } from "@/components/onboarding/staff-welcome";
 import { Suspense } from "react";
 import { SummaryStrip } from "./summary-strip";
 import { dashboardRebookCalendarHref } from "@/lib/calendar/dashboard-rebook";
-import { EditAppointmentButton } from "@/app/(app)/calendar/EditAppointmentButton";
 import { getNextVisitsForRoster, type NextRosterVisit } from "@/lib/dashboard/next-visit-for-roster";
 import { computeTimeInsights, formatInsightHours, insightPeriod } from "@/lib/calendar/time-insights";
 import { getBoundaryCrossingAppointments } from "@/lib/calendar/boundary-appointments";
@@ -152,7 +150,6 @@ import { RowSafetyLines } from "./row-safety-lines";
 import { TodayPortalLinkButton } from "./TodayPortalLinkButton";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { getExpiringSterileItems } from "@/lib/record-keeping/queries";
-import { checkDisinfectantNotices } from "@/lib/notifications/disinfectant-alerts";
 import { getGettingStartedSignals } from "@/lib/onboarding/getting-started";
 import { buildOnboardingModel } from "@/lib/onboarding/steps";
 import { getOnboardingSignals } from "@/lib/onboarding/signals";
@@ -202,7 +199,7 @@ const DAY_NAV_DIVIDE = " border-l border-neutral-300 dark:border-neutral-700";
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string; day?: string | string[]; unpaid?: string; who?: string | string[]; setup?: string }>;
+  searchParams: Promise<{ period?: string; day?: string | string[]; unpaid?: string; who?: string | string[] }>;
 }) {
   const sp = await searchParams;
   const period: ReportingPeriod = isReportingPeriod(sp.period)
@@ -239,7 +236,7 @@ export default async function DashboardPage({
           ]);
           const model = buildOnboardingModel(signals, toPersisted(row));
 
-          const initialOpen = !model.isComplete && (!model.dismissed || sp.setup === "resume");
+          const initialOpen = !model.dismissed && !model.isComplete;
           return { model, initialOpen };
         })()
       : Promise.resolve(null),
@@ -298,9 +295,6 @@ export default async function DashboardPage({
   );
   const expiringSuppliesPromise = settleLater(
     timed("dashboard.supplies", () => getExpiringSterileItems(studio.id, todayLocal)),
-  );
-  const disinfectantNoticesPromise = settleLater(
-    timed("dashboard.disinfectants", () => checkDisinfectantNotices(supabase, studio.id, todayLocal)),
   );
   const gettingStartedSignalsPromise = settleLater(
     timed("dashboard.getting-started", () => getGettingStartedSignals(
@@ -571,15 +565,11 @@ export default async function DashboardPage({
         </Link>
       </header>
 
-      {practitioner.role === "practitioner" && <StaffWelcome role="practitioner" membershipId={practitioner.id} />}
-
       {onboarding && (
         <div className="min-w-0 lg:col-span-2">
           <OnboardingSurface
             model={onboarding.model}
             initialOpen={onboarding.initialOpen}
-            studioName={studio.name}
-            ownerName={practitioner.display_name ?? ""}
           />
         </div>
       )}
@@ -728,11 +718,6 @@ export default async function DashboardPage({
                   historyAsked={viewingToday}
                   isCurrent={currentAppointmentIdSet.has(appt.id)}
                   hasEnded={new Date(appt.ends_at).getTime() <= renderNow.getTime()}
-                  canEdit={
-                    appt.status === "confirmed" &&
-                    new Date(appt.starts_at).getTime() > renderNow.getTime() &&
-                    (isOwner || appt.practitioner?.id === practitioner.id)
-                  }
                   cardOnFile={resolveCardOnFileStatus(
                     cardOnFileLoad,
                     appt.client_id,
@@ -770,7 +755,6 @@ export default async function DashboardPage({
             upcomingVisitClients={upcomingVisitClientsPromise}
             followUpAssistant={followUpAssistantPromise}
             expiringSupplies={expiringSuppliesPromise}
-            disinfectantNotices={disinfectantNoticesPromise}
             isOwner={isOwner}
             todayLocal={todayLocal}
             practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}
@@ -792,7 +776,6 @@ export default async function DashboardPage({
             upcomingVisitClients={upcomingVisitClientsPromise}
             followUpAssistant={followUpAssistantPromise}
             expiringSupplies={expiringSuppliesPromise}
-            disinfectantNotices={disinfectantNoticesPromise}
             isOwner={isOwner}
             todayLocal={todayLocal}
             practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}
@@ -855,7 +838,6 @@ function AppointmentRow({
   historyAsked,
   isCurrent,
   hasEnded,
-  canEdit,
   cardOnFile,
   tz,
   timeFormat,
@@ -877,7 +859,6 @@ function AppointmentRow({
   historyAsked: boolean;
   isCurrent: boolean;
   hasEnded: boolean;
-  canEdit: boolean;
   cardOnFile: CardOnFileStatus | null;
   portalEnabled: boolean;
   tz: string;
@@ -1058,11 +1039,6 @@ function AppointmentRow({
             label: "Notes",
           }}
           intake={intakeAction}
-          edit={
-            canEdit ? (
-              <EditAppointmentButton appointmentId={appt.id} label="Edit" size="sm" />
-            ) : null
-          }
         />
         <div className="order-1 ml-[5.75rem] basis-full text-xs text-neutral-600 dark:text-neutral-400">
           <span className="font-medium">Upcoming session</span>{" · "}

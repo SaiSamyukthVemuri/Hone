@@ -28,8 +28,7 @@ describe("settings nav registry", () => {
     const items = await resolveSettingsNav(SETTINGS_NAV, { role: "owner", studio });
     const sections = buildSettingsOverview(items, { isOwner: true, googleCalendarEnabled: false });
     const tabs = sections.find((section) => section.name === "Payments & fees")?.links;
-    expect(tabs?.[1]).toMatchObject({ label: "Country & currency", href: "/settings/payments/country" });
-    expect(tabs?.[2]).toMatchObject({ label: "Taxes", href: "/settings/payments/taxes" });
+    expect(tabs?.[1]).toMatchObject({ label: "Taxes", href: "/settings/payments/taxes" });
     expect(enabled).toHaveBeenCalledWith(studio.id);
     expect(await hrefs("owner")).not.toContain("/settings/payments/taxes");
     enabled.mockClear();

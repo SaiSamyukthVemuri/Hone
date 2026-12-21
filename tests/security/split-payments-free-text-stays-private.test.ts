@@ -48,7 +48,6 @@ const HANDLERS = [
   "lib/billing/owner-recorded-payment-receipts.ts",
   "lib/billing/payment-receipt-view.ts",
   "lib/finance/statement-money-read.ts",
-  "lib/portal/receipts.ts",
   SESSION_TIMELINE_DATA,
 ];
 
@@ -97,15 +96,7 @@ describe("owner-written free text on money records stays private", () => {
       "lib/billing/visit-payments.ts",
       "lib/dashboard/other-money-forms.ts",
       "lib/finance/statement-money-read.ts",
-      "lib/practice-finance/repository.ts",
     ]);
-  });
-
-  it("Books' tax reader selects only amounts and tax columns from the ledger tables, never owner-written text", () => {
-    const books = read("lib/practice-finance/repository.ts");
-    const selects = [...books.matchAll(/from\("(payment_refunds|visit_external_payments|visit_bills)"\)\.select\("([^"]*)"/g)].map((m) => m[2] ?? "");
-    expect(selects).toEqual(["appointment_id, state, amount_cents", "appointment_id, status, legacy, amount_cents, reversed_tax_cents"]);
-    for (const cols of selects) expect(cols).not.toMatch(FREE_TEXT);
   });
 
   it("the owner receipt readers project payment evidence without owner-written text", () => {

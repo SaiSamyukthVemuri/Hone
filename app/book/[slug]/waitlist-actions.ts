@@ -36,11 +36,9 @@ import {
 import { hashFingerprint } from "@/lib/portal/tokens";
 import { waitlistJoinReference } from "@/lib/email/waitlist-reference";
 import { sendWaitlistJoinAckSms } from "@/lib/waitlist/delivery/join-ack-sms";
-import { offerWaitlistReconsentLink } from "@/lib/waitlist/sms-reconsent";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import type { Studio } from "@/lib/types/database";
 import { failureCode } from "@/lib/logging/error-class";
-
 
 export type { NewClientWaitlistResult };
 
@@ -87,14 +85,12 @@ async function sendClientAcknowledgement(
   submission: WaitlistSubmission,
   emailFingerprint: string | null,
   eventScope: string | null = null,
-  textsReconsentUrl: string | null = null,
 ): Promise<void> {
   try {
     const clientEmail = buildNewClientWaitlistClientEmail({
       studioName: studio.name,
       name: submission.name,
       joinReference: waitlistJoinReference(eventScope, submission),
-      textsReconsentUrl,
     });
     const clientSend = await sendWaitlistEmailIdempotent({
       studioIdentity: {
@@ -270,9 +266,7 @@ async function submitToDurableWaitlist(
       }
     }
 
-    const textsReconsentUrl =
-      smsConsent && entryId ? await offerWaitlistReconsentLink(admin, { studioId: studio.id, entryId }, new Date()) : null;
-    await sendClientAcknowledgement(studio, submission, emailFingerprint, entryId, textsReconsentUrl);
+    await sendClientAcknowledgement(studio, submission, emailFingerprint, entryId);
 
     logWaitlistEvent("new_client_waitlist_joined", {
       studioId: studio.id,

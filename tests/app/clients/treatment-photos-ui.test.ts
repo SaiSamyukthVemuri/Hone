@@ -7,7 +7,6 @@ function read(rel: string): string {
 const MANAGER = read(
   "app/(app)/clients/[id]/images/TreatmentImagesManager.tsx",
 ) + "\n" + read("app/(app)/clients/[id]/images/PhotoUploadForm.tsx");
-const DELETE_BUTTON = read("app/(app)/clients/[id]/images/DeletePhotoButton.tsx");
 const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
 const PROFILE_PAGE = read("app/(app)/clients/[id]/page.tsx");
 describe("navigation", () => {
@@ -50,14 +49,11 @@ describe("styled upload UI", () => {
   });
 });
 describe("gallery + empty state", () => {
-  it("renders a gallery grid with View and confirmed Delete actions", () => {
+  it("renders a gallery grid with View + Archive actions", () => {
     expect(MANAGER).toMatch(/grid/);
     expect(MANAGER).toMatch(/images\.map/);
     expect(MANAGER).toMatch(/View larger/);
-    expect(MANAGER).toMatch(/<DeletePhotoButton\s+clientId=\{clientId\}\s+imageId=\{img\.id\}/);
-    expect(DELETE_BUTTON).toMatch(/>\s*Delete\s*</);
-    expect(DELETE_BUTTON).toContain("Delete photo from gallery?");
-    expect(DELETE_BUTTON).toContain("onClick={remove}>Delete photo");
+    expect(MANAGER).toMatch(/>\s*Archive\s*</);
   });
   it("renders the empty state when there are no photos", () => {
     expect(MANAGER).toMatch(/No treatment photos yet/);
@@ -70,8 +66,8 @@ describe("UI-only: no storage/security change, no annotation/OCR/AI, no exposure
   it("the manager only calls the existing server actions (no storage internals)", () => {
     expect(MANAGER).toMatch(/uploadTreatmentImageAction/);
     expect(MANAGER).toMatch(/getTreatmentImageSignedUrlAction/);
-    expect(DELETE_BUTTON).toContain("await archiveTreatmentImageAction({ clientId, imageId })");
-    expect(MANAGER + DELETE_BUTTON).not.toMatch(/createAdminClient|storage\.from\(|getPublicUrl|\.createSignedUrl\(|\.upload\(/);
+    expect(MANAGER).toMatch(/archiveTreatmentImageAction/);
+    expect(MANAGER).not.toMatch(/createAdminClient|storage\.from\(|getPublicUrl|\.createSignedUrl\(|\.upload\(/);
   });
   it("the manager adds no annotation/drawing/canvas/OCR/AI/Jane", () => {
     expect(MANAGER).not.toMatch(/<canvas|getContext\(|toDataURL|tesseract|createWorker|\bOCR\b/i);

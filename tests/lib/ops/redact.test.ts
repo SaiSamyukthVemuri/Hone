@@ -204,17 +204,3 @@ describe("treatment-images alert call sites use generic messages (PR #285)", () 
     expect(IMG_ACTIONS).toMatch(/Treatment image signed-URL creation failed\./);
   });
 });
-
-describe("a Twilio MessageSid stays readable so an alert is actionable", () => {
-  const SID = `SM${"0123456789abcdef".repeat(2)}`;
-  it("keeps a message sid in details and in a message", () => {
-    expect(redactOpsAlertDetails({ twilio_message_sid: SID })).toEqual({ twilio_message_sid: SID });
-    expect(redactOpsAlertDetails({ twilio_message_sid: `MM${SID.slice(2)}` })).toEqual({ twilio_message_sid: `MM${SID.slice(2)}` });
-    expect(redactOpsAlertMessage(`STOP ${SID} failed`)).toBe(`STOP ${SID} failed`);
-  });
-  it("still redacts other long tokens, including sid-shaped ones that are not hex or not 34 characters", () => {
-    for (const v of [`SM${"Z".repeat(32)}`, `SM${"0".repeat(33)}`, `AC${"0".repeat(32)}`, "x".repeat(40)]) {
-      expect(redactOpsAlertDetails({ v }), v).toEqual({ v: REDACTED });
-    }
-  });
-});

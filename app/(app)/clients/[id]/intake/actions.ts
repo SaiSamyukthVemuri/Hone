@@ -1,7 +1,5 @@
 "use server";
 
-import { studioAnswerError } from "@/lib/intake/studio-questions";
-
 import { questionnaireForRow, QUESTIONNAIRE_UNAVAILABLE, type Questionnaire } from "@/lib/intake/questionnaire";
 import { isDeepStrictEqual } from "node:util";
 
@@ -19,7 +17,6 @@ import {
   stampIntakeLinkIssued,
 } from "@/lib/intake/queries";
 import { sendIntakeUpdateRequestToClient } from "@/lib/email/send-appointment";
-import { sendStudioContact, type SendStudioContact } from "@/lib/email/render/send-data";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import {
   findInvalidChoiceAnswers,
@@ -280,13 +277,13 @@ async function loadAuthorisedClient(
 }
 
 async function loadStudioForReissue(studioId: string): Promise<
-  | { ok: true; studio: { id: string; name: string; contact: SendStudioContact } }
+  | { ok: true; studio: { id: string; name: string } }
   | { ok: false; error: string }
 > {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("studios")
-    .select("*")
+    .select("id, name")
     .eq("id", studioId)
     .maybeSingle();
   if (error) {
@@ -296,8 +293,7 @@ async function loadStudioForReissue(studioId: string): Promise<
     return { ok: false, error: STUDIO_NOT_AVAILABLE };
   }
   if (!data) return { ok: false, error: STUDIO_NOT_AVAILABLE };
-  const row = data as { id: string; name: string };
-  return { ok: true, studio: { id: row.id, name: row.name, contact: sendStudioContact(data) } };
+  return { ok: true, studio: data as { id: string; name: string } };
 }
 
 export async function requestIntakeUpdateAction(
@@ -340,11 +336,9 @@ export async function requestIntakeUpdateAction(
     const studioRes = await loadStudioForReissue(auth.studioId);
     if (studioRes.ok) {
       const result = await sendIntakeUpdateRequestToClient({
-        studioId: auth.studioId,
         intakeId: created.id,
         clientEmail: auth.client.email,
         studioName: studioRes.studio.name,
-        studioContact: studioRes.studio.contact,
         intakeUrl: created.url,
       });
       emailSent = result.ok;
@@ -485,11 +479,9 @@ export async function resendIntakeEmailAction(
 
   const url = generateIntakeLinkUrl(intake.id, getRequiredAppOrigin());
   const result = await sendIntakeUpdateRequestToClient({
-    studioId: auth.studioId,
     intakeId: intake.id,
     clientEmail: auth.client.email,
     studioName: studioRes.studio.name,
-    studioContact: studioRes.studio.contact,
     intakeUrl: url,
   });
   if (!result.ok) {
@@ -613,8 +605,6 @@ export async function saveAssistedIntakeStepAction(payload: {
 
   const merged: Record<string, unknown> = { ...loaded.responses, ...answers };
 
-  const studioError = studioAnswerError(merged, loaded.catalogue.steps);
-  if (studioError) return { ok: false, error: studioError };
   const invalidChoices = findInvalidChoiceAnswers(merged, loaded.catalogue.steps).filter(
     (key) => Object.hasOwn(answers, key) && !isDeepStrictEqual(answers[key], loaded.responses[key]),
   );

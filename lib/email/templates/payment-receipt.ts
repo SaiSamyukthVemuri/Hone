@@ -4,7 +4,6 @@ import {
   type ReceiptFacts,
 } from "@/lib/billing/receipt-document";
 import { escapeHtml } from "@/lib/email/escape-html";
-import { receiptDetailRowsHtml } from "@/lib/billing/receipt-email-body";
 
 export type PaymentReceiptEmailInput = {
   studioName: string;
@@ -86,7 +85,14 @@ export function renderReceiptEmail(doc: ReceiptDocument): PaymentReceiptEmail {
   const text = lines.join("\n") + "\n";
 
   const contactH = doc.contact ? escapeHtml(doc.contact.email) : null;
-  const detailRowsHtml = receiptDetailRowsHtml(doc);
+  const detailRowsHtml = doc.detailRows
+    .map((r) => {
+      const value = r.monospace
+        ? `<span style="font-family:monospace; word-break:break-all;">${escapeHtml(r.value)}</span>`
+        : escapeHtml(r.value);
+      return `<strong>${escapeHtml(r.label)}:</strong> ${value}`;
+    })
+    .join("<br/>\n          ");
 
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8" /><title>${escapeHtml(doc.subject)}</title></head>

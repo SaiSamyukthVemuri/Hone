@@ -21,14 +21,3 @@ stable `browser e2e (local stack)` check **fails** with
 - Mark the PR ready for review when you want full verification; the
   `ready_for_review` run executes the required coverage on the same head.
 - The PR is **not mergeable** until all required coverage has passed.
-
-## Webhook output and handoffs
-
-Never return raw webhook destinations, headers, environment dumps or provider
-errors to a tool transcript, log, screenshot or engineering handoff.
-Pipe webhook inventory JSON directly into node scripts/webhook-summary.mjs
-within one shell call with tracing off, pipefail on and provider stderr
-suppressed. Check exit status and pagination. Use only the summary in handoffs.
-For connectors, project the same allowlisted fields before emitting anything.
-If raw output would be captured first, skip that path. Never pass credentials
-as command arguments.

@@ -1,8 +1,0 @@
-{
-  "pr": 2324,
-  "runtime": true,
-  "migrations": ["supabase/migrations/0511_aftercare_per_service_and_visit.sql"],
-  "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The service editor and visit aftercare controls read and write the 0511 columns, so 0511 must be applied before this deploys.",
-  "release_receipt": "01-ops/2324-release-receipt.json"
-}

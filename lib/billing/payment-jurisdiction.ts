@@ -86,4 +86,4 @@ export function accountCountryBlockingReason(
 }
 
 export const JURISDICTION_UNVERIFIED_REASON =
-  "The studio's payment country and currency could not be verified. If they are not set yet, the studio owner can set them in Settings, under Country & currency.";
+  "The studio's payment country and currency could not be verified. Refresh and try again.";

@@ -10,7 +10,6 @@ import {
 export type MobileVerificationTarget = {
   entryId: string;
   storedPhone: string | null;
-  studioId?: string;
 };
 
 export const VERIFICATION_REFUSALS = [
@@ -69,12 +68,9 @@ export async function startMobileVerification(
   }
 }
 
-export type MobileVerificationPromote = (target: MobileVerificationTarget) => Promise<"verified" | "refused" | "unavailable">;
-
 export async function checkMobileVerification(
   target: MobileVerificationTarget & { code: string },
   provider: MobileVerificationProvider = resolveMobileVerificationProvider(),
-  promote?: MobileVerificationPromote,
 ): Promise<CheckOutcome> {
   const e164 = destinationFor(target.storedPhone);
   if (!e164) return { ok: false, code: "no_destination" };
@@ -107,16 +103,6 @@ export async function checkMobileVerification(
     normalizePhoneForMatch(e164).length === 0
   ) {
     return { ok: false, code: "no_destination" };
-  }
-
-  if (promote) {
-    try {
-      const promoted = await promote({ entryId: target.entryId, storedPhone: target.storedPhone });
-      if (promoted === "verified") return { ok: true, verified: true };
-      return { ok: false, code: promoted === "refused" ? "no_destination" : "unavailable" };
-    } catch {
-      return { ok: false, code: "unavailable" };
-    }
   }
 
   try {

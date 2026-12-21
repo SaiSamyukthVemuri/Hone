@@ -842,7 +842,6 @@ export async function handlePaymentIntentPaymentFailed(
 
   if (attempt.status === "failed") {
     const cleanup = await closeDeclinedOriginalIntent(event, attempt, pi);
-    await handOffCardDeclineEmail(attempt, pi);
     return {
       eventType: event.type,
       attemptId: attempt.id,
@@ -935,25 +934,12 @@ export async function handlePaymentIntentPaymentFailed(
   }
 
   const cleanup = await closeDeclinedOriginalIntent(event, attempt, pi);
-  await handOffCardDeclineEmail(attempt, pi);
   return {
     eventType: event.type,
     attemptId: attempt.id,
     reconciledFromStatus: attempt.status,
     ...cleanup,
   };
-}
-
-// Constraint: the client email can never fail or change the reconciliation.
-async function handOffCardDeclineEmail(
-  attempt: { id: string; studio_id: string },
-  pi: Stripe.PaymentIntent,
-): Promise<void> {
-  try {
-    const { notifyClientOfCardDeclineSafely } = await import("@/lib/billing/card-declined-email");
-    await notifyClientOfCardDeclineSafely({ attemptId: attempt.id, studioId: attempt.studio_id, paymentIntent: pi as never });
-  } catch {
-  }
 }
 
 async function closeDeclinedOriginalIntent(
