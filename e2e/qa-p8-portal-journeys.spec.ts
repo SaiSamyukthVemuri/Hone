@@ -78,6 +78,12 @@ test.describe("QA Phase 8 portal journeys", () => {
   test("HON-142: a new client books inline with no email step and saves independent choices when confirming", async ({ page }) => {
     const seed = await seedE2eStudio();
     await sql(`update public.studios set booking_steps_v6_enabled = true, send_confirmation_sms = false where id = $1`, [seed.studioId]);
+    // The final signature is for treatment consent. Administrative agreements are signed before intake.
+    const [consent] = await sql<{ id: string; version: number }>(
+      `insert into public.consent_form_templates (studio_id, title, body, form_type, version, status, is_live)
+       values ($1, 'QA P8 treatment consent', 'Synthetic treatment consent.', 'treatment_consent', 3, 'active', true)
+       returning id, version`, [seed.studioId],
+    );
     const email = process.env.HONE_E2E_PORTAL_SIGNUP_MAILBOX;
     if (!email) throw new Error("The isolated synthetic mailbox is required.");
 
@@ -108,9 +114,14 @@ test.describe("QA Phase 8 portal journeys", () => {
     await page.getByLabel(/My health information is accurate/).check();
     const policy = page.getByLabel(/I accept the studio's booking policy/);
     if (await policy.count()) await policy.check();
+    await page.locator(`#finish-agree-${consent.id}`).check();
     await page.getByLabel("Type your name to sign").fill("QA P8 New Client");
     await page.getByRole("button", { name: "Confirm appointment" }).click();
     await expect(page.getByRole("heading", { name: "You're booked." })).toBeVisible();
+    expect(await sql(
+      `select template_version, signature_name, response from public.client_consent_signatures
+        where client_id = $1 and template_id = $2`, [clientId, consent.id],
+    )).toEqual([{ template_version: consent.version, signature_name: "QA P8 New Client", response: "accepted" }]);
     expect(await sql(
       `select c.sms_consent_at is not null as sms, a.referral_source, b.marketing_analytics_consent as marketing
          from public.appointments a join public.clients c on c.id = a.client_id
