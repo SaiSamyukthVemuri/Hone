@@ -1,5 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import Link from "next/link";
+import { Suspense } from "react";
+import { PortalPartPaid } from "./PortalPartPaid";
 import { listPortalReceipts, portalReceiptDownloadHref, portalReceiptHref } from "@/lib/portal/receipts";
 
 type Props = { kind: "receipts" | "forms"; studioId: string; clientId: string; timezone: string };
@@ -30,7 +32,9 @@ async function records({ kind, studioId, clientId }: Props): Promise<Row[]> {
 export async function PortalDocuments(props: Props) {
   const rows = await records(props).catch(() => null);
   const receipts = props.kind === "receipts";
-  return <section className="my-4 rounded-xl border border-line bg-surface p-5">
+  return <>
+  {receipts && <Suspense fallback={null}><PortalPartPaid studioId={props.studioId} clientId={props.clientId} timezone={props.timezone} /></Suspense>}
+  <section className="my-4 rounded-xl border border-line bg-surface p-5">
     <h3 className="font-serif text-xl">{receipts ? "Receipts" : "Completed forms"}</h3>
     {!rows ? <p role="status">Documents are temporarily unavailable. Please try again.</p>
       : rows.length === 0 ? <p className="mt-2 text-sm text-fg-muted">{receipts ? "No receipts yet." : "No completed forms yet."}</p>
@@ -46,5 +50,6 @@ export async function PortalDocuments(props: Props) {
           </div>
         </li>;
       })}</ul>}
-  </section>;
+  </section>
+  </>;
 }

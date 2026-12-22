@@ -32,6 +32,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "p_client_id: session.clientId",
   },
   {
+    path: "lib/portal/part-paid.ts",
+    purpose: "Show the signed-in portal client what they paid and what is left on their own part-paid visits.",
+    why: "Portal sessions have no Supabase identity, and service_role has no SELECT on the visit bills, external payments or refunds. The studio and client come only from the validated portal session; there is no browser input. The one read is list_client_part_paid_visits (0585), a read-only SQL command granted to service_role only, which scopes to that client of that studio and returns nothing for an archived client or a studio whose portal is off. Nothing is written.",
+    scopeGuard: "p_client_id: session.clientId",
+  },
+  {
     path: "lib/billing/appointment-card-guard.ts",
     purpose: "HON-255: read a visit's card charge attempts (and its charts, deleted ones included) so a second card charge, or deleting a chart that holds card money, is refused.",
     why: "Read-only. Called only after the owner-gated prepare action, the session-payment executor, or the delete action has resolved the studio server-side and proved the session is visible. A deleted chart's payment must still be seen, and a staff practitioner deleting a chart has no RLS read on payment attempts. Every query is scoped by the server-derived studio id and by the appointment or session id; it writes nothing and returns only a verdict.",

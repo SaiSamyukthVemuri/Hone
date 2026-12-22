@@ -183,6 +183,7 @@ export const BROWSER_GROUPS = {
       "statements-month-navigation.spec.ts",
       "owner-client-receipts.spec.ts",
       "unified-receipts.spec.ts",
+      "portal-part-paid.spec.ts",
       "print-layout.spec.ts",
       "authenticated-route-error-containment.spec.ts",
       "dat-002-read-failure-refusal.spec.ts",
