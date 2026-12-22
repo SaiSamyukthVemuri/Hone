@@ -16,11 +16,11 @@ const base: PracticeDashboardMetrics = {
   } as PracticeDashboardMetrics["actions"],
   chartedWithin24h: { completedCount: 0, chartedWithin24hCount: 0 },
 };
-async function render(metrics: PracticeDashboardMetrics, livemode = false): Promise<string> {
+async function render(metrics: PracticeDashboardMetrics): Promise<string> {
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { PracticeSnapshot } = await import("@/app/(app)/dashboard/practice-snapshot");
   return renderToStaticMarkup(
-    PracticeSnapshot({ metrics, livemode, selectedDay: "2026-10-20", todayLocal: "2026-10-20" }) as never,
+    PracticeSnapshot({ metrics, selectedDay: "2026-10-20", todayLocal: "2026-10-20" }) as never,
   );
 }
 describe("HON-44 the practice snapshot shows no money, and its read stays owner-only", () => {
