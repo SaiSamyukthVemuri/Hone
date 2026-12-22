@@ -171,7 +171,7 @@ export async function loadMachineSetupContext(input: {
   const inventory = await listStudioDevices(db, scope.studioId);
   const catalogue = await offeredCatalogue(db, scope.studioId, inventory.devices.map((d) => d.profileId));
 
-  // Constraint: a practitioner's last pick is never a default (Sam, 17 Dec); only one she sets on purpose would be.
+  // Constraint: a practitioner's last pick is never a default; only one set on purpose would be (HON-129).
   const remembered: MachineSetupContext["remembered"] = null;
   const rememberedUnavailable: MachineSetupContext["rememberedUnavailable"] = null;
   const persistence = DATABASE_PERSISTENCE;

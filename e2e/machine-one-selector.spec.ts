@@ -106,12 +106,9 @@ for (const device of [
         const next = await startSession(page, s.clientId);
         await page.getByTestId("add-settings-block-cta").click({ timeout: T });
         await openPanel(page);
-        const chosenOrSuggested = page.getByTestId("machine-chosen").or(page.getByTestId("machine-suggestion"));
-        await expect(chosenOrSuggested).toBeVisible({ timeout: T });
-        await expect(chosenOrSuggested).toContainText(which === "senior" ? "Senior" : "Junior");
-        if (await page.getByTestId("machine-suggestion").count()) {
-          await page.getByTestId("machine-suggestion-use").click();
-        }
+        await expect(page.getByTestId("machine-select"), "three machines and no studio default: an earlier visit's machine is not carried over").toHaveValue("", { timeout: T });
+        await page.getByTestId("machine-select").selectOption(unitId);
+        await expect(page.getByTestId("machine-chosen")).toContainText(which === "senior" ? "Senior" : "Junior", { timeout: T });
         await expect(page.getByTestId("machine-change")).toBeVisible({ timeout: T });
         expect((await blocksOf(next)).length, "nothing is written for the new visit until it is entered").toBe(0);
         await noOverflow(page);
@@ -375,13 +372,14 @@ for (const device of [
         expect((await blocksOf(sessionId)).length).toBe(1);
       });
     }
-    narrowOnly("a client last charted on xCell Pur starts the next session on xCell Pur (saved identity, and the older no-identity record)", async ({ page }) => {
+    narrowOnly("a client last charted on xCell Pur starts the next session with no machine chosen; a second area in the same visit stays on it", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
       let next = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await openPanel(page);
-      await expect(page.getByTestId("machine-select")).toHaveValue("legacy:xcell", { timeout: T });
+      await expect(page.getByTestId("machine-select"), "the older no-identity record does not choose for a new visit").toHaveValue("", { timeout: T });
+      await page.getByTestId("machine-select").selectOption("legacy:xcell");
       await expect(page.getByTestId("machine-legacy-chosen")).toBeVisible();
       await expect(page.getByLabel("Energy level (EL)")).toHaveValue("");
       expect((await blocksOf(next)).length, "nothing is written until she saves").toBe(0);
@@ -389,12 +387,15 @@ for (const device of [
       await page.getByLabel("Energy level (EL)").fill("5");
       await page.getByTestId("save-treatment-area").click({ timeout: T });
       await expect.poll(async () => (await blocksOf(next)).length, { timeout: T }).toBe(1);
+      await page.goto(`/clients/${s.clientId}/sessions/${next}`);
+      await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+      await openPanel(page);
+      await expect(page.getByTestId("machine-select"), "this visit's machine carries to its next area").toHaveValue("legacy:xcell", { timeout: T });
       await sql("update public.sessions set started_at=now()-interval '2 hours' where id=$1", [next]);
       next = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await openPanel(page);
-      await expect(page.getByTestId("machine-select")).toHaveValue("legacy:xcell", { timeout: T });
-      await expect(page.getByLabel("Energy level (EL)")).toHaveValue("");
+      await expect(page.getByTestId("machine-select")).toHaveValue("", { timeout: T });
       expect((await blocksOf(next)).length).toBe(0);
     });
     test("a SAVED xCell area with readings takes no native machine: the unit cannot be chosen, a forced pick writes nothing, the record is untouched", async ({ page }) => {

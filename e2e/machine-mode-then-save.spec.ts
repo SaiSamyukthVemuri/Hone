@@ -223,9 +223,9 @@ for (const which of ["senior", "junior"] as const) {
     });
   });
 }
-test.describe("a new session starts on the client's own last machine, 1280", () => {
+test.describe("an earlier visit's machine is not carried into a new session, 1280", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  test("client B on Junior, client X on xCell: X's next session is xCell, B's is Junior", async ({ page }) => {
+  test("client B on Junior, client X on xCell: with no studio default, each next session starts with no machine chosen", async ({ page }) => {
     const s = await seedStudio();
     await loginByMagicLink(page, s.member.email);
     const clientX = s.clientId;
@@ -246,10 +246,10 @@ test.describe("a new session starts on the client's own last machine, 1280", () 
     await startSession(page, clientX);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openPanel(page);
-    await expect(page.getByTestId("machine-select")).toHaveValue("legacy:xcell", { timeout: T });
+    await expect(page.getByTestId("machine-select")).toHaveValue("", { timeout: T });
     await startSession(page, clientB);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openPanel(page);
-    await expect(page.getByTestId("machine-select")).toHaveValue(s.junior, { timeout: T });
+    await expect(page.getByTestId("machine-select")).toHaveValue("", { timeout: T });
   });
 });
