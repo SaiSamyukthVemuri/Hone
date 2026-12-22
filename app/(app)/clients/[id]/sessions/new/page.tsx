@@ -96,7 +96,7 @@ export default async function NewSessionPage({
   const offerUnlinkedStart =
     refusal === "appointment_missing" || (refusal === "assigned_elsewhere" && assigneeInactive);
 
-  const [lastTreatment, pinnedNotes] = await Promise.all([
+  const [{ treatment: lastTreatment }, pinnedNotes] = await Promise.all([
     loadLastChartedTreatment({ studioId: studio.id, sessions: data.sessions }),
     getPinnedNotesForClient(studio.id, id).catch(() => null),
   ]);

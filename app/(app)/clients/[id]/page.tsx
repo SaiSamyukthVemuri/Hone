@@ -17,6 +17,7 @@ import {
 } from "@/lib/sessions/clinical-summary";
 import { TreatmentIntelligenceCard } from "@/components/treatment-intelligence-card";
 import { LastVisitCard } from "@/components/last-visit-card";
+import { ClinicalCautionBox } from "@/components/clinical-caution-box";
 import { ImportedTreatmentMemoryPanel, RememberToday } from "@/components/before-today-card";
 import { buildBeforeToday } from "@/lib/sessions/before-today";
 import { getImportedTreatmentMemoriesForClient } from "@/lib/imported-treatment-memory";
@@ -1291,20 +1292,6 @@ export default async function ClientCheatSheetPage({
       )}
       </div>
     </div>
-  );
-}
-
-function ClinicalCautionBox({ text, bare = false }: { text: string; bare?: boolean }) {
-  return (
-    <section
-      data-testid="profile-clinical-caution"
-      className={bare
-        ? "rounded-md border border-rose-300 bg-rose-50 px-3 py-2.5 dark:border-rose-700 dark:bg-rose-950/30"
-        : "rounded-lg border border-rose-300 bg-rose-50 p-4 dark:border-rose-700 dark:bg-rose-950/30"}
-    >
-      <h2 className="text-[13px] font-semibold text-rose-800 dark:text-rose-300">Clinical caution · Allergies</h2>
-      <p className="mt-1.5 whitespace-pre-wrap text-sm text-rose-900 dark:text-rose-100">{text}</p>
-    </section>
   );
 }
 
