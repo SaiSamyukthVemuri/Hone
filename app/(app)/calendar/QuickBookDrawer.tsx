@@ -162,6 +162,8 @@ export function QuickBookDrawer({
   const [loadingSlots, startLoadingSlots] = useTransition();
   const [booking, startBooking] = useTransition();
   const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
+  // Constraint: Keep both books exactly what the warning describes, not what the form says by then.
+  const askedRef = useRef<FormData | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -414,7 +416,7 @@ export function QuickBookDrawer({
     });
   }
 
-  function handleSubmit(sameDayAck: string | null = null) {
+  function handleSubmit() {
     if (!selectedClient || !serviceId) return;
     if (showSelector && !eligible.some((p) => p.id === target)) return;
     if (overrideEnabled) {
@@ -445,11 +447,23 @@ export function QuickBookDrawer({
       fd.set("starts_at", pickedSlot!.start);
     }
     if (notes.trim().length > 0) fd.set("notes", notes);
-    if (sameDayAck) fd.set(SAME_DAY_ACK_FIELD, sameDayAck);
+    send(fd);
+  }
+
+  function keepBoth(ack: string) {
+    const fd = askedRef.current;
+    if (!fd) return;
+    setError(null);
+    fd.set(SAME_DAY_ACK_FIELD, ack);
+    send(fd);
+  }
+
+  function send(fd: FormData) {
     const targetDate = draft!.localDate;
     startBooking(async () => {
       const r = await bookAppointmentForClientAction(fd);
       if (!r.ok && "sameDay" in r) {
+        askedRef.current = fd;
         setSameDay(r.sameDay);
         return;
       }
@@ -1004,7 +1018,7 @@ export function QuickBookDrawer({
         warning={sameDay}
         audience="staff"
         pending={booking}
-        onKeepBoth={(ack) => handleSubmit(ack)}
+        onKeepBoth={keepBoth}
         onChooseAnother={() => {
           setSameDay(null);
           setPickedSlot(null);

@@ -61,6 +61,8 @@ export function BookAppointment({
   const [loading, startLoading] = useTransition();
   const [booking, startBooking] = useTransition();
   const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
+  // Constraint: Keep both books exactly what the warning describes, not what the form says by then.
+  const askedRef = useRef<FormData | null>(null);
   const [overrideEnabled, setOverrideEnabled] = useState(false);
   const [overrideTime, setOverrideTime] = useState("");
   const [overrideConfirmed, setOverrideConfirmed] = useState(false);
@@ -173,7 +175,7 @@ export function BookAppointment({
     ? (eligible.find((p) => p.id === target)?.displayName ?? "")
     : currentPractitionerName;
 
-  function handleConfirm(sameDayAck: string | null = null) {
+  function handleConfirm() {
     if (!serviceId || !canConfirm) return;
     setError(null);
     const fd = new FormData();
@@ -189,10 +191,22 @@ export function BookAppointment({
       if (!pickedSlot) return;
       fd.set("starts_at", pickedSlot.start);
     }
-    if (sameDayAck) fd.set(SAME_DAY_ACK_FIELD, sameDayAck);
+    send(fd);
+  }
+
+  function keepBoth(ack: string) {
+    const fd = askedRef.current;
+    if (!fd) return;
+    setError(null);
+    fd.set(SAME_DAY_ACK_FIELD, ack);
+    send(fd);
+  }
+
+  function send(fd: FormData) {
     startBooking(async () => {
       const r = await bookAppointmentForClientAction(fd);
       if (!r.ok && "sameDay" in r) {
+        askedRef.current = fd;
         setSameDay(r.sameDay);
         return;
       }
@@ -429,7 +443,7 @@ export function BookAppointment({
         warning={sameDay}
         audience="staff"
         pending={booking}
-        onKeepBoth={(ack) => handleConfirm(ack)}
+        onKeepBoth={keepBoth}
         onChooseAnother={() => {
           setSameDay(null);
           setPickedSlot(null);
