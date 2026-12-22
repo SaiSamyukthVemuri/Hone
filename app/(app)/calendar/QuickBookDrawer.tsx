@@ -180,6 +180,7 @@ export function QuickBookDrawer({
       setPickedSlot(null);
       setNotes("");
       setError(null);
+      setSameDay(null);
       setEligible([]);
       setEligibleError(null);
       setTarget(initialTarget);
@@ -268,13 +269,13 @@ export function QuickBookDrawer({
   }, [open, selectedClient?.id, rebook]);
 
   useEffect(() => {
-    if (!open || sameDay) return;
+    if (!open || sameDay || booking) return;
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose, sameDay]);
+  }, [open, onClose, sameDay, booking]);
 
   useEffect(() => {
     if (!open || !draft || !serviceId || (showSelector && !target)) {
@@ -491,6 +492,7 @@ export function QuickBookDrawer({
       <button
         type="button"
         aria-label="Close drawer"
+        disabled={booking}
         onClick={onClose}
         className="absolute inset-0 bg-black/30 backdrop-blur-[1px]"
       />
@@ -513,6 +515,7 @@ export function QuickBookDrawer({
           <button
             type="button"
             onClick={onClose}
+            disabled={booking}
             aria-label="Close"
             className={buttonClasses({ variant: "secondary", size: "sm" })}
           >
@@ -982,6 +985,7 @@ export function QuickBookDrawer({
           <button
             type="button"
             onClick={onClose}
+            disabled={booking}
             className={buttonClasses({ variant: "secondary" })}
           >
             Cancel
