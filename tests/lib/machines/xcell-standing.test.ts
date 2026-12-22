@@ -38,6 +38,11 @@ describe("readXcellStanding (a studio with no live xCell unit)", () => {
   it("a retired xCell unit means the studio no longer has one, whatever it charted before", async () => {
     expect(await read(row, row)).toBe("none");
   });
+  it("any retired registered unit counts, not only a retired xCell: a retired Senior also means a saved xCell area proves nothing", async () => {
+    expect(await read(row, row)).toBe("none");
+    expect(db.calls).toContain("studio_machines.not:retired_at,is,null");
+    expect(db.calls.join(" ")).not.toMatch(/studio_machines\.\w+:machine_profile_id/);
+  });
   it("either read failing is unknown, never a yes or a no", async () => {
     expect(await read(failed, none)).toBe("unknown");
     expect(await read(row, failed)).toBe("unknown");
