@@ -31,7 +31,7 @@ export function VisitMoneyBlock({ summary, currency, testId = "visit-money", sta
           ))}
         </ul>
       )}
-      {refundStatusLabel(summary) ? <p data-testid={`${testId}-refund-status`}><StatusPill>{refundStatusLabel(summary)}</StatusPill></p> : null}
+      {refundStatusLabel(summary) ? <p><StatusPill><span data-testid={`${testId}-refund-status`}>{refundStatusLabel(summary)}</span></StatusPill></p> : null}
       {notFinalNote ? <p role="status" data-testid={`${testId}-not-final`} className="text-sm text-fg-muted">{notFinalNote}</p> : null}
     </div>
   );
