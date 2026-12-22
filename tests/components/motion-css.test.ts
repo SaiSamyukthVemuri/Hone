@@ -109,6 +109,106 @@ describe("base rules for controls", () => {
   });
 });
 
+describe("a keyboard user's focus ring", () => {
+  it("is there on the first frame of every shared control, not faded in with its shadow", () => {
+    const eased = declared("transition-duration").filter((d) => /^\.hone-transition-(press|ui)$/.test(d.selector) && d.at === "").map((d) => d.selector);
+    expect(eased.sort()).toEqual([".hone-transition-press", ".hone-transition-ui"]);
+    const instant = rule((r) => r.selector.includes(".hone-transition-ui:focus-visible"));
+    expect(instant.selector).toContain(".hone-transition-press:focus-visible");
+    expect(value(instant, "transition-duration")).toBe("0s");
+    expect(around(instant)).toBe("");
+  });
+});
+
+describe("a layer that opens", () => {
+  const ruleOf = (d: Declaration): string => {
+    let p: unknown = d.parent;
+    while (p && (p as Rule).type !== "rule") p = (p as Rule).parent;
+    return flat((p as Rule | undefined)?.selector ?? "");
+  };
+  const entering = (prop: string) => {
+    const found: Array<{ selector: string }> = [];
+    css.walkDecls(prop, (d) => { if (around(d).includes("@starting-style") && /data-motion|dialog/.test(ruleOf(d))) found.push({ selector: ruleOf(d) }); });
+    return found;
+  };
+  it("never enters smaller than it is, so a 44px control inside is 44px from its first frame", () => {
+    expect(entering("opacity").length).toBeGreaterThanOrEqual(2);
+    expect(entering("scale").map((d) => d.selector)).toEqual([]);
+  });
+  it("only a side drawer and a notice travel in: a dialog, sheet or menu is where it will stay before it can be pressed", () => {
+    const moved = entering("translate").map((d) => /data-motion="(\w+)"/.exec(d.selector)?.[1] ?? d.selector);
+    expect([...new Set(moved)].sort()).toEqual(["drawer", "toast"]);
+  });
+  it("reopened while it was still leaving, it is back at full size at once", () => {
+    const props = new Map(declared("transition-property").map((d) => [d.selector, d.value]));
+    expect(props.get('[data-presence="open"] :is([data-motion="panel"], [data-motion="menu"], [data-motion="sheet"])')).toBe("opacity");
+    expect(props.get(":where(dialog[open]):where(:not(.marketing-surface *))")).toBe("opacity");
+  });
+  it("takes no press while it leaves, which is the only time a dialog, sheet or menu moves", () => {
+    const inert = declared("pointer-events").filter((d) => d.value === "none").map((d) => d.selector);
+    expect(inert).toEqual(expect.arrayContaining(['[data-presence="closing"]', expect.stringContaining("dialog:not([open])")]));
+  });
+});
+
+describe("a choice that turns from dark on light to light on dark", () => {
+  // Easing both colours passes through grey words on a grey ground.
+  const colour = /(^|, )(color|background-color|all)(,|$)/;
+  const compiled = () => {
+    const out: Array<{ selector: string; eases: boolean; base: boolean }> = [];
+    css.walkDecls("transition-property", (d) => {
+      let selector = "";
+      for (let p = d.parent as Rule | undefined; p && (p.type as string) !== "root"; p = p.parent as Rule | undefined) {
+        if (p.type === "rule") selector = selector ? selector.replaceAll("&", flat(p.selector)) : flat(p.selector);
+      }
+      if (!/::|data-|dialog|hone-chart|group-open|focus/.test(selector)) out.push({ selector, eases: colour.test(flat(d.value)), base: around(d).includes("@layer base") });
+    });
+    return out;
+  };
+  // The last matching rule wins here: every base rule has zero specificity, and the shared classes sit outside the layers.
+  const eases = (html: string) => {
+    document.body.innerHTML = html;
+    const el = document.querySelector("[data-t]")!;
+    const hit = compiled().filter((r) => el.matches(r.selector));
+    return (hit.filter((r) => !r.base).at(-1) ?? hit.at(-1))?.eases;
+  };
+  it.each([
+    ["a toggle, chosen", '<button data-t aria-pressed="true">x</button>'],
+    ["a toggle, no longer chosen", '<button data-t aria-pressed="false">x</button>'],
+    ["the current page's button", '<nav><button data-t aria-current="page">x</button><button>y</button></nav>'],
+    ["the button that was current, which has no attribute left", '<nav><button aria-current="page">x</button><button data-t>y</button></nav>'],
+    ["a day in a calendar grid", '<button data-t role="gridcell" aria-selected="false">1</button>'],
+    ["a radio tile", '<label data-t><input type="radio">x</label>'],
+    ["a toggle with the shared 180ms class", '<button data-t aria-pressed="true" class="hone-transition-ui">x</button>'],
+    ["a toggle with the shared press class", '<button data-t aria-pressed="false" class="hone-transition-press">x</button>'],
+    ["a toggle with a Tailwind transition", '<button data-t aria-pressed="false" class="transition">x</button>'],
+    ["the same, colours only", '<button data-t aria-pressed="true" class="transition-colors">x</button>'],
+  ])("%s changes colour at once", (_, html) => expect(eases(html)).toBe(false));
+  it.each([
+    ["a button", "<button data-t>x</button>"],
+    ["a button with the shared press class", '<button data-t class="hone-transition-press">x</button>'],
+    ["a link", '<a data-t href="/x">x</a>'],
+    ["a tab whose words stay dark", '<button data-t role="tab" aria-selected="true" class="hone-transition-ui">x</button>'],
+  ])("%s still eases its hover colour", (_, html) => expect(eases(html)).toBe(true));
+});
+
+describe("content that replaces other content", () => {
+  const frames = () => {
+    const out: Array<{ name: string; props: Array<[string, string]> }> = [];
+    css.walkAtRules("keyframes", (k) => {
+      if (!k.params.startsWith("hone-swap-")) return;
+      const props: Array<[string, string]> = [];
+      k.walkDecls((d) => { props.push([d.prop, flat(d.value)]); });
+      out.push({ name: k.params, props });
+    });
+    return out;
+  };
+  it("is readable from its first frame: the ground behind it changes, the words are never faded", () => {
+    expect(frames().map((f) => f.name).sort()).toEqual(["hone-swap-even", "hone-swap-odd"]);
+    // visual-kit-tokens.test.ts holds every text colour to 4.5:1 on this ground.
+    for (const f of frames()) expect(f.props).toEqual([["background-color", "var(--color-surface-sunken)"]]);
+  });
+});
+
 describe("limits", () => {
   it("animates paint, not layout: native disclosure height is the only exception", () => {
     const layout = /(^|[\s,])(height|width|top|left|right|bottom|margin|padding|inset|grid-template-rows|max-height|all)(?=[\s,]|$)/;

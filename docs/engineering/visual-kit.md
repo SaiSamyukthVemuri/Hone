@@ -158,6 +158,9 @@ Use `seriesTone(index)` for parts that have no meaning of their own. Fold small 
 | `buttons` | a choice that redraws something on the page | `aria-pressed` |
 | `tabs` | panels with `role="tabpanel"` | `role="tab"`, one tab stop, arrow keys |
 
+Every segment is 44px high (`DESIGN.md` law 5). `compact` makes it 36px for a mouse or trackpad and leaves touch at 44px.
+Ask for it only in a dense toolbar or beside a chart, never for the tabs that move between pages. With `segmentClass`, pass `SEGMENT_COMPACT`.
+
 ## Switch and SwitchRow
 
 ```tsx
@@ -182,6 +185,7 @@ Off sends nothing, as a checkbox does. If your action needs the word "false", ke
 ```
 
 Use `kind="radio"` when a form sends the choice and `kind="button"` when the screen holds it. `disabledReason` disables the option and shows why.
+The radio is transparent and lies over the tick mark, as a plain radio would. The words beside it are its label. A press on either one chooses the option. Do not put another control inside an option.
 
 ## Empty, error and success
 

@@ -365,6 +365,7 @@ export default async function CalendarPage({
         capacityEnabled={studio.practitioner_capacity_enabled === true} viewer={{id: practitioner.id, name: practitioner.display_name}} />
       {multiPersonWeek && <SegmentedControl
         kind="links"
+        compact
         label="Week layout"
         className="self-start"
         current={byPractitioner ? "people" : "grid"}
