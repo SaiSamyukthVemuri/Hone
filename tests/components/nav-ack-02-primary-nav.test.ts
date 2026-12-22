@@ -205,7 +205,7 @@ describe("NAV-ACK-02 · adopting the contract changed nothing else", () => {
     // therefore `exact` and every other section owns its subtree.
     expect(code).toMatch(/href="\/dashboard"\s+match="exact"/);
     // Business is no longer a section link: it is the owner-only BusinessMenu, whose own current rule covers both of its pages.
-    expect(code).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu \/>\}/);
+    expect(code).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu showOutstanding=\{showOutstanding\} \/>\}/);
     expect(code).not.toMatch(/href="\/dashboard\/capacity"/);
     expect(code).toMatch(/href="\/clients"\s+match="section"/);
   });

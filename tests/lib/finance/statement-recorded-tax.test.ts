@@ -67,7 +67,7 @@ describe("one balance for a visit, from the tax recorded with it", () => {
     const page = renderToStaticMarkup(createElement(ClientStatementView, { document: doc, month: "2026-10", monthLabel: "October 2026", maxMonth: "2026-11", view: "history", notice: null, offDocumentWithMoney: 0, format: fmt } as never));
     const print = renderToStaticMarkup(createElement(StatementPrintView, { document: doc, offDocumentWithMoney: 0, backHref: "/back", format: fmt }));
     const billing = billingViewFromStatement(doc, fmt);
-    const balance = typeof s.owed === "number" ? `Balance due ${fmt(s.owed)}` : "Balance due is not shown yet.";
+    const balance = typeof s.owed === "number" ? `Balance owing ${fmt(s.owed)}` : "Balance owing is not shown yet.";
     const csv = { legacy: statementCsvLines(doc), v2: statementCsvLines(doc, 0, "v2") };
     expect(page).toContain(balance);
     expect(print).toContain(balance);
@@ -89,7 +89,7 @@ describe("one balance for a visit, from the tax recorded with it", () => {
     for (const out of [page, print]) {
       if (s.part) expect(out).toContain(s.part.text);
       expect(out.includes(">Part paid<")).toBe(Boolean(s.part));
-      expect(out.includes("Balance owing")).toBe(typeof s.owed === "number" && s.owed > 0);
+      expect(out.replaceAll(balance, "").includes("Balance owing"), "a visit row names a balance only when it has one").toBe(typeof s.owed === "number" && s.owed > 0);
       if (s.owed === "not_established") expect(out).toContain("Payment not confirmed");
     }
     expect(doc.totals.paidCents).toBe(s.collected);

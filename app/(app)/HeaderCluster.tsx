@@ -12,6 +12,7 @@ export function HeaderCluster({
   admin,
   canSwitchStudio,
   showWaitlist,
+  showOutstanding = false,
 }: {
   unreadPersisted: number;
   computedUnread: number;
@@ -21,6 +22,7 @@ export function HeaderCluster({
   admin: boolean;
   canSwitchStudio: boolean;
   showWaitlist: boolean;
+  showOutstanding?: boolean;
 }) {
   return (
     <>
@@ -46,6 +48,7 @@ export function HeaderCluster({
         role={role}
         canSwitchStudio={canSwitchStudio}
         showWaitlist={showWaitlist}
+        showOutstanding={showOutstanding}
       />
     </div>
     </>

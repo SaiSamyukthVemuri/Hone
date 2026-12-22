@@ -7,11 +7,12 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { resolveAuthoritativeSessionPaymentAmount } from "@/lib/billing/session-payment-amount";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { outstandingForAppointment } from "@/lib/billing/outstanding-balance";
-import { readRecordedTaxLines, type RecordedTaxLine } from "@/lib/billing/tax/recorded-sale-tax";
+import { partPaid, type PartPaid } from "@/lib/billing/part-paid";
+import { readRecordedTaxLines, taxOnRecordedFee, type RecordedTax, type RecordedTaxLine } from "@/lib/billing/tax/recorded-sale-tax";
 import type { UnpaidVisit } from "./needs-attention-model";
 import { readInChunks } from "./in-chunks";
 import { readOtherMoneyForms } from "./other-money-forms";
-import { billedOutstanding } from "@/lib/billing/visit-payments-core";
+import { billedOutstanding, billedPartPaid } from "@/lib/billing/visit-payments-core";
 import { readBilledVisits } from "@/lib/billing/billed-visits";
 
 export const UNPAID_DEFAULT_WINDOW_DAYS = 90;
@@ -22,10 +23,10 @@ export type UnpaidAttention = Omit<UnpaidVisit, "balance"> & {
 };
 
 export type UnpaidLoad =
-  | { ok: true; items: UnpaidAttention[]; notReturned: number; windowDays: number | null; unlisted: number }
+  | { ok: true; items: Array<UnpaidAttention & { partPaid: PartPaid | null }>; notReturned: number; windowDays: number | null; unlisted: number }
   | { ok: false };
 
-type ApptRow = {
+export type FinishedVisitRow = {
   id: string;
   client_id: string | null;
   service_id: string | null;
@@ -33,6 +34,19 @@ type ApptRow = {
   ends_at: string;
   status: string | null;
   clients: { name: string | null; preferred_name: string | null } | { name: string | null; preferred_name: string | null }[] | null;
+};
+
+export const FINISHED_VISIT_SELECT = "id, client_id, service_id, duration_minutes, ends_at, status, clients(name, preferred_name)";
+
+export type FinishedVisitOutcome = {
+  visit: FinishedVisitRow;
+  clientId: string;
+  clientName: string;
+  balance: { kind: "owed"; outstandingCents: number; currency: string } | { kind: "unverifiable" };
+  atCurrentPrice: boolean;
+  tax: RecordedTax | null;
+  settledCents: number;
+  partPaid: PartPaid | null;
 };
 
 export async function loadUnpaidAttention(opts: {
@@ -51,7 +65,7 @@ export async function loadUnpaidAttention(opts: {
 
   let q = supabase
     .from("appointments")
-    .select("id, client_id, service_id, duration_minutes, ends_at, status, clients(name, preferred_name)")
+    .select(FINISHED_VISIT_SELECT)
     .eq("studio_id", studioId)
     .eq("status", "completed")
     .lte("ends_at", nowIso)
@@ -64,8 +78,42 @@ export async function loadUnpaidAttention(opts: {
   }
   const { data: apptData, error: apptError } = await q;
   if (apptError) return { ok: false };
-  const appts = (apptData ?? []) as unknown as ApptRow[];
+  const appts = (apptData ?? []) as unknown as FinishedVisitRow[];
   if (appts.length === 0) return { ok: true, items: [], notReturned: 0, windowDays: opts.windowDays, unlisted: 0 };
+  const evaluated = await evaluateFinishedVisits(supabase, { studioId, studioTimezone: opts.studioTimezone, nowIso }, appts);
+  if (!evaluated.ok) return { ok: false };
+
+  const items: Extract<UnpaidLoad, { ok: true }>["items"] = [];
+  let seen = 0;
+  let unlisted = 0;
+  for (const o of evaluated.outcomes) {
+    if (o.balance.kind === "unverifiable") {
+      unlisted += 1;
+      continue;
+    }
+    seen += 1;
+    if (items.length >= UNPAID_ROW_CAP) continue;
+    items.push({
+      appointmentId: o.visit.id,
+      clientId: o.clientId,
+      clientName: o.clientName,
+      endsAt: o.visit.ends_at,
+      balance: o.balance,
+      partPaid: o.partPaid,
+    });
+  }
+  const examinedCapped = appts.length >= UNPAID_ROW_CAP * 3;
+  return { ok: true, items, notReturned: Math.max(0, seen - items.length) + (examinedCapped ? 1 : 0), windowDays: opts.windowDays, unlisted };
+}
+
+// Constraint: the dashboard and the outstanding list must read every balance through this one evaluator.
+export async function evaluateFinishedVisits(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  opts: { studioId: string; studioTimezone: string; nowIso: string },
+  appts: ReadonlyArray<FinishedVisitRow>,
+): Promise<{ ok: false } | { ok: true; outcomes: FinishedVisitOutcome[] }> {
+  const { studioId, nowIso } = opts;
+  if (appts.length === 0) return { ok: true, outcomes: [] };
   const ids = appts.map((a) => a.id);
   const livemode = inferStripeLivemode();
 
@@ -180,7 +228,7 @@ export async function loadUnpaidAttention(opts: {
   const studioCurrency = jurisdiction.jurisdiction.currency;
   const today = todayInTz(opts.studioTimezone);
 
-  const evaluate = (a: ApptRow) => {
+  const evaluate = (a: FinishedVisitRow) => {
     const bill = billed.get(a.id);
     if (bill && a.status === "completed" && Date.parse(a.ends_at) <= Date.parse(nowIso)) {
       const unprovenForms = [...(unproven.get(a.id) ?? [])].filter((f) => !(bill.cards && f === "deleted_session_charge"));
@@ -221,33 +269,32 @@ export async function loadUnpaidAttention(opts: {
     for (const [appt, forms] of other.forms) for (const f of forms) flag(appt, f);
   }
 
-  const items: UnpaidAttention[] = [];
-  let seen = 0;
-  let unlisted = 0;
+  const outcomes: FinishedVisitOutcome[] = [];
   for (const a of appts) {
     const result = evaluate(a);
     if (result.kind === "paid" || result.kind === "not_applicable") continue;
     const cards = cardsByAppt.get(a.id) ?? [];
     const firstCharged = cards.find((c) => c.status === "succeeded");
     if (!billed.has(a.id) && firstCharged && firstCharged.refundStatus !== "succeeded") continue;
-    if (result.kind === "amount_unavailable") {
-      unlisted += 1;
-      continue;
-    }
-    seen += 1;
-    if (items.length >= UNPAID_ROW_CAP) continue;
     const c = Array.isArray(a.clients) ? a.clients[0] : a.clients;
-    items.push({
-      appointmentId: a.id,
+    const quote = result.kind === "owed" ? result.quoteCents : 0;
+    const bill = billed.get(a.id);
+    const recorded = bill ? (bill.tax ?? null) : ((settlements.get(a.id) ?? []).map((s) => taxOnRecordedFee(quote, s))[0] ?? null);
+    const tax = recorded && recorded.taxCents > 0 ? recorded : null;
+    const totalCents = tax ? tax.subtotalCents + tax.taxCents : quote;
+    outcomes.push({
+      visit: a,
       clientId: a.client_id ?? `appointment:${a.id}`,
       clientName: c ? clientDisplayName({ name: c.name, preferred_name: c.preferred_name } as never) || "Client" : "Client deleted",
-      endsAt: a.ends_at,
       balance:
         result.kind === "owed"
           ? { kind: "owed", outstandingCents: result.outstandingCents, currency: result.currency.toLowerCase() }
-          : { kind: "unavailable" },
+          : { kind: "unverifiable" },
+      atCurrentPrice: !billed.has(a.id) && !settledQuote.has(a.id),
+      tax,
+      settledCents: result.kind === "owed" ? totalCents - result.outstandingCents : 0,
+      partPaid: result.kind !== "owed" ? null : bill ? billedPartPaid(bill, result.outstandingCents) : partPaid({ totalCents, owedCents: result.outstandingCents }),
     });
   }
-  const examinedCapped = appts.length >= UNPAID_ROW_CAP * 3;
-  return { ok: true, items, notReturned: Math.max(0, seen - items.length) + (examinedCapped ? 1 : 0), windowDays: opts.windowDays, unlisted };
+  return { ok: true, outcomes };
 }

@@ -66,6 +66,7 @@ export type AppointmentSettlement = {
   amountCents: number;
   quotedAmountCents: number | null;
   subtotalCents: number | null;
+  currency?: string | null;
   recordedAt: string;
   supersedesId: string | null;
 };

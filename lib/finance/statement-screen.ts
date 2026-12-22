@@ -1,5 +1,5 @@
 import { formatRecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
-import { balanceOwingText, PART_PAID_LABEL, partPaid, type PartPaid, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL } from "@/lib/billing/part-paid";
+import { BALANCE_OWING_LABEL, balanceOwingText, PART_PAID_LABEL, partPaid, type PartPaid, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL } from "@/lib/billing/part-paid";
 import { balanceBreakdown, feeBasisLabel, formatLocalDate, type BalanceDue, type DocumentVisit, type FeeItem, type StatementDocument, type UnknownReason, type VisitState, UNKNOWN_REASON_COPY } from "@/lib/finance/statement-document";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { foldForSearch } from "@/lib/clients/name-search";
@@ -153,12 +153,11 @@ export function moneyLineTexts(v: Pick<DocumentVisit | FeeItem, "lines">, fmt: (
     .map((l) => moneyLineText(l, fmt));
 }
 
-export const BALANCE_NOT_ESTABLISHED = "Balance due is not shown yet.";
 export const BALANCE_CLEARS_HINT =
   "It appears once every visit's payment is recorded: paid, waived, or noted as still owed against a recorded fee.";
 
-export function balanceText(b: BalanceDue, fmt: (cents: number) => string): { text: string; hint: string | null } {
-  return b.kind === "established" ? { text: `Balance due ${fmt(b.cents)}`, hint: null } : { text: BALANCE_NOT_ESTABLISHED, hint: BALANCE_CLEARS_HINT };
+export function balanceText(b: BalanceDue, fmt: (cents: number) => string, label: string = BALANCE_OWING_LABEL): { text: string; hint: string | null } {
+  return b.kind === "established" ? { text: `${label} ${fmt(b.cents)}`, hint: null } : { text: `${label} is not shown yet.`, hint: BALANCE_CLEARS_HINT };
 }
 
 export function scopeHeading(doc: Pick<StatementDocument, "scope">, monthLabel: string): string {

@@ -3,7 +3,6 @@ import type { VisitLedger } from "@/lib/billing/visit-payments-core";
 export const MONEY_LABELS = { collected: "Collected", refunded: "Refunded", net: "Net" } as const;
 export const STATEMENT_MONEY_LABELS = { collected: "Gross collected", refunded: "Refunded", net: "Net collected" } as const;
 export const REFUND_PENDING_LABEL = "Refund pending";
-export const BALANCE_DUE_LABEL = "Balance due";
 export const REFUND_STATUS_LABELS = { partial: "Partially refunded", full: "Fully refunded" } as const;
 export const NET_NOT_FINAL_PENDING = "Not counted in Refunded or Net until Stripe confirms it.";
 export const NET_NOT_FINAL_REVIEW = "A refund made in your Stripe dashboard is waiting for you to confirm it, so Net may change.";
