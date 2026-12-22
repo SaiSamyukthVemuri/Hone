@@ -132,9 +132,8 @@ describe("dashboard hierarchy — Today, then To do, then Birthdays", () => {
 
   it("the demoted Practice Snapshot still has a heading of its OWN", () => {
     // Its only h2 used to be "Action needed", which moved to To do. Without a
-    // replacement, a screen-reader user navigating by heading would find
-    // "Service value" and "Payments" as children of "Birthdays this month" —
-    // the preceding h2 — because heading level, not DOM nesting, defines the
+    // replacement, a screen-reader user navigating by heading would find its
+    // cards as children of "Birthdays this month" — the preceding h2 — because heading level, not DOM nesting, defines the
     // a11y outline.
     const snapshot = readFileSync(
       join(process.cwd(), "app/(app)/dashboard/practice-snapshot.tsx"),
@@ -151,10 +150,8 @@ describe("dashboard hierarchy — Today, then To do, then Birthdays", () => {
 
 describe("dashboard hierarchy — reporting and setup are DEMOTED, not deleted", () => {
   it("the Practice Snapshot sits below Birthdays", () => {
-    // It is reporting, not an action. The owner-only Financials route that will
-    // eventually own service value / payment posture does not exist yet, so the
-    // snapshot is demoted rather than removed — deleting the only surface that
-    // shows them before their replacement exists would destroy functionality.
+    // It is reporting, not an action. Its service value and payment figures now
+    // live in the owner-only Financials route; the appointment counts stay here.
     expect(at(BIRTHDAYS)).toBeLessThan(at(SNAPSHOT));
   });
 
@@ -410,7 +407,7 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
       "utf8",
     );
     // PracticeSnapshot never takes or renders `attention`...
-    expect(snapshot).toMatch(/export function PracticeSnapshot\(\{\s*\n\s*metrics,\s*\n\s*livemode/);
+    expect(snapshot).toMatch(/export function PracticeSnapshot\(\{\s*\n\s*metrics,\s*\n\s*selectedDay/);
     expect(DASH).not.toMatch(/<PracticeSnapshot[^/]*attention=/);
     // ...and ActionNeeded no longer exists at all — Part 2B retired it.
     expect(snapshot).not.toMatch(/export function ActionNeeded/);

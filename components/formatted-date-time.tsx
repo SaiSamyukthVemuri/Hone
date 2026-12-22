@@ -8,6 +8,7 @@ type Props = {
   iso: string;
   format?: Format;
   className?: string;
+  timeZone?: string;
 };
 
 function optionsFor(format: Format): Intl.DateTimeFormatOptions {
@@ -29,7 +30,19 @@ function optionsFor(format: Format): Intl.DateTimeFormatOptions {
   }
 }
 
-export function FormattedDateTime({ iso, format = "datetime", className }: Props) {
+function formatInZone(iso: string, format: Format, timeZone: string | undefined): string {
+  const date = new Date(iso);
+  if (!timeZone) return date.toLocaleString([], optionsFor(format));
+  const options: Intl.DateTimeFormatOptions =
+    format === "datetime" || format === "time" ? { ...optionsFor(format), timeZoneName: "short" } : optionsFor(format);
+  try {
+    return date.toLocaleString([], { ...options, timeZone });
+  } catch {
+    return date.toLocaleString([], options);
+  }
+}
+
+export function FormattedDateTime({ iso, format = "datetime", className, timeZone }: Props) {
   const [text, setText] = useState("");
 
   useEffect(() => {
@@ -37,8 +50,8 @@ export function FormattedDateTime({ iso, format = "datetime", className }: Props
       setText("");
       return;
     }
-    setText(new Date(iso).toLocaleString([], optionsFor(format)));
-  }, [iso, format]);
+    setText(formatInZone(iso, format, timeZone));
+  }, [iso, format, timeZone]);
 
   return (
     <span className={className} suppressHydrationWarning>
