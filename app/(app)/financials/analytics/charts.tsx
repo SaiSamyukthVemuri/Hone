@@ -1,6 +1,6 @@
 import { LineMark, LineReadout } from "@/components/charts/line-readout";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
-import { DATA_COLOR } from "@/components/ui/data-tone";
+import { DATA_COLOR, type DataTone } from "@/components/ui/data-tone";
 import { areaPathD, drawnValues, isolatedPoints, lineLayout, linePathD, niceAxis, segmentShares, truncateLabel } from "@/lib/business-analytics/chart-geometry";
 
 export type ChartPoint = { key: string; label: string; value: number };
@@ -29,6 +29,7 @@ export function LineChart({
   formatTick,
   maxLabelChars = 7,
   openData = false,
+  tone,
 }: {
   idPrefix: string;
   title: string;
@@ -42,7 +43,12 @@ export function LineChart({
   formatTick: (v: number) => string;
   maxLabelChars?: number;
   openData?: boolean;
+  tone?: DataTone;
 }) {
+  const lineTone = openData ? undefined : tone;
+  const previousTone: DataTone | undefined = lineTone ? "comparison" : undefined;
+  const ink = lineTone ? DATA_COLOR[lineTone] : INK;
+  const inkSoft = previousTone ? DATA_COLOR[previousTone] : INK_SOFT;
   const plotH = H - PAD.top - PAD.bottom;
   const max = Math.max(0, ...drawnValues(points.map((p) => p.value), points.length).map((v) => v ?? 0), ...drawnValues(previous ?? [], points.length).map((v) => v ?? 0));
   const axis = niceAxis(max, 4);
@@ -54,7 +60,7 @@ export function LineChart({
   const every = Math.max(1, Math.ceil(slots / 8));
   const titleId = `${idPrefix}-title`;
   const descId = `${idPrefix}-desc`;
-  const series = [{ name: currentName }, ...(previous ? [{ name: previousName, dashed: true }] : [])];
+  const series = [{ name: currentName, tone: lineTone }, ...(previous ? [{ name: previousName, dashed: true, tone: previousTone }] : [])];
   const onChart = (line: ReturnType<typeof lineLayout>, i: number) => {
     const at = line[i];
     return at ? ((PAD.top + at.y) / H) * 100 : null;
@@ -82,11 +88,11 @@ export function LineChart({
             </g>
           );
         })}
-        <path d={areaPathD(cur, plotH)} data-area="current" fill={INK} fillOpacity={0.06} stroke="none" />
-        {previous ? <path d={linePathD(prev)} fill="none" stroke={INK_SOFT} strokeWidth={2} strokeDasharray="5 3" strokeLinejoin="round" strokeLinecap="round" /> : null}
-        <path d={linePathD(cur)} fill="none" stroke={INK} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
-        {previous ? isolatedPoints(prev).map((p, i) => <circle key={`pp${i}`} data-isolated="previous" cx={p.x} cy={p.y} r={3.5} fill={INK_SOFT} />) : null}
-        {isolatedPoints(cur).map((p, i) => <circle key={`cp${i}`} data-isolated="current" cx={p.x} cy={p.y} r={3.5} fill={INK} />)}
+        <path d={areaPathD(cur, plotH)} data-area="current" fill={ink} fillOpacity={0.06} stroke="none" />
+        {previous ? <path d={linePathD(prev)} fill="none" stroke={inkSoft} strokeWidth={2} strokeDasharray="5 3" strokeLinejoin="round" strokeLinecap="round" /> : null}
+        <path d={linePathD(cur)} fill="none" stroke={ink} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
+        {previous ? isolatedPoints(prev).map((p, i) => <circle key={`pp${i}`} data-isolated="previous" cx={p.x} cy={p.y} r={3.5} fill={inkSoft} />) : null}
+        {isolatedPoints(cur).map((p, i) => <circle key={`cp${i}`} data-isolated="current" cx={p.x} cy={p.y} r={3.5} fill={ink} />)}
         {points.map((p, i) =>
           (i % every === 0 && (i === slots - 1 || slots - 1 - i >= Math.ceil(every / 2) + 1 || every === 1)) || i === slots - 1 ? (
             <text key={p.key} x={slots === 1 ? plotW / 2 : (i * plotW) / (slots - 1)} y={plotH + 18} textAnchor={slots === 1 ? "middle" : i === 0 ? "start" : i === slots - 1 ? "end" : "middle"} fontSize={11} fill={AXIS_TEXT}>
@@ -102,7 +108,7 @@ export function LineChart({
       {openData ? (
         <>
           <ul className="flex flex-wrap gap-4 text-xs text-fg-muted" aria-label="Chart key">
-            {series.map((s) => <li key={s.name} className="flex items-center gap-2"><LineMark dashed={s.dashed} />{s.name}</li>)}
+            {series.map((s) => <li key={s.name} className="flex items-center gap-2"><LineMark dashed={s.dashed} tone={s.tone} />{s.name}</li>)}
           </ul>
           {drawing}
         </>
@@ -146,7 +152,8 @@ export function LineChart({
   );
 }
 
-export function Donut({ idPrefix, title, centre, parts }: { idPrefix: string; title: string; centre: string; parts: ReadonlyArray<{ key: string; label: string; value: number; tone: "ink" | "soft" }> }) {
+export function Donut({ idPrefix, title, centre, parts }: { idPrefix: string; title: string; centre: string; parts: ReadonlyArray<{ key: string; label: string; value: number; tone: DataTone | "ink" | "soft" }> }) {
+  const color = (tone: DataTone | "ink" | "soft" | undefined) => (tone === "ink" ? INK : tone === undefined || tone === "soft" ? INK_SOFT : DATA_COLOR[tone]);
   const R = 52;
   const C = 2 * Math.PI * R;
   const shares = segmentShares(parts.map((p) => ({ key: p.key, value: p.value })));
@@ -157,7 +164,7 @@ export function Donut({ idPrefix, title, centre, parts }: { idPrefix: string; ti
         <title id={`${idPrefix}-title`}>{title}</title>
         <circle cx="70" cy="70" r={R} fill="none" stroke={GRID} strokeWidth="14" />
         {shares.map((s) => {
-          const tone = parts.find((p) => p.key === s.key)?.tone === "ink" ? INK : INK_SOFT;
+          const tone = color(parts.find((p) => p.key === s.key)?.tone);
           const dash = s.fraction * C;
           const el = <circle key={s.key} cx="70" cy="70" r={R} fill="none" stroke={tone} strokeWidth="14" strokeDasharray={`${dash} ${C - dash}`} strokeDashoffset={-offset} transform="rotate(-90 70 70)" />;
           offset += dash;
@@ -168,28 +175,11 @@ export function Donut({ idPrefix, title, centre, parts }: { idPrefix: string; ti
       <ul className="space-y-1 text-sm text-fg">
         {parts.map((p) => (
           <li key={p.key} className="flex items-center gap-2">
-            <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: p.tone === "ink" ? INK : INK_SOFT }} />
+            <span aria-hidden="true" className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: color(p.tone) }} />
             {p.value} {p.label}
           </li>
         ))}
       </ul>
     </div>
-  );
-}
-
-export function HBars({ rows, formatValue }: { rows: ReadonlyArray<{ key: string; label: string; value: number }>; formatValue: (v: number) => string }) {
-  const max = Math.max(0, ...rows.map((r) => r.value));
-  return (
-    <ul className="space-y-3">
-      {rows.map((r) => (
-        <li key={r.key} className="grid grid-cols-[minmax(0,7rem)_1fr_auto] items-center gap-3 text-sm">
-          <span className="truncate text-fg" title={r.label}>{r.label}</span>
-          <span aria-hidden="true" className="h-2.5 overflow-hidden rounded-full bg-line">
-            <span className="block h-full rounded-full bg-fg" style={{ width: max > 0 && r.value > 0 ? `${Math.max(2, (r.value / max) * 100)}%` : "0%" }} />
-          </span>
-          <span className="tabular-nums text-fg">{formatValue(r.value)}</span>
-        </li>
-      ))}
-    </ul>
   );
 }
