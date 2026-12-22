@@ -1,20 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-type Read = { table: string; columns: string; filters: Array<[string, string, unknown]> };
-const fixture = vi.hoisted(() => ({ reads: [] as Read[], rows: {} as Record<string, unknown[]>, fail: "", livemode: false }));
+type Read = { table: string; columns: string; filters: Array<[string, string, unknown]>; order: string[]; range: [number, number] };
+const fixture = vi.hoisted(() => ({ reads: [] as Read[], rows: {} as Record<string, unknown[]>, fail: "", failFrom: 0, livemode: false }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => fixture.livemode }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
-      const read: Read = { table, columns: "", filters: [] };
+      const read: Read = { table, columns: "", filters: [], order: [], range: [0, 999] };
       fixture.reads.push(read);
       const query: Record<string, unknown> = {
         select: (columns: string) => { read.columns = columns; return query; },
+        order: (column: string) => { read.order.push(column); return query; },
+        range: (from: number, to: number) => { read.range = [from, to]; return query; },
         then: (resolve: (v: unknown) => unknown) =>
           Promise.resolve(
-            fixture.fail === table
+            fixture.fail === table && read.range[0] >= fixture.failFrom
               ? { data: null, error: { message: "synthetic private row diagnostic" } }
-              : { data: fixture.rows[table] ?? [], error: null },
+              : { data: (fixture.rows[table] ?? []).slice(read.range[0], Math.min(read.range[1] + 1, read.range[0] + 1000)), error: null },
           ).then(resolve),
       };
       for (const op of ["eq", "gte", "lt"]) {
@@ -35,16 +37,17 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-06-11T12:00:00.000Z"));
   fixture.reads = [];
   fixture.fail = "";
+  fixture.failFrom = 0;
   fixture.livemode = false;
   fixture.rows = {
     appointments: [
-      { status: "completed", service: { price_cents: 6000 } },
-      { status: "completed", service: [{ price_cents: 12000 }] },
-      { status: "confirmed", service: { price_cents: 6000 } },
-      { status: "confirmed", service: { price_cents: 6000 } },
-      { status: "cancelled", service: { price_cents: 6000 } },
-      { status: "no_show", service: { price_cents: 6000 } },
-      { status: "completed", service: null },
+      { id: "a", status: "completed", service: { price_cents: 6000 } },
+      { id: "b", status: "completed", service: [{ price_cents: 12000 }] },
+      { id: "c", status: "confirmed", service: { price_cents: 6000 } },
+      { id: "d", status: "confirmed", service: { price_cents: 6000 } },
+      { id: "e", status: "cancelled", service: { price_cents: 6000 } },
+      { id: "f", status: "no_show", service: { price_cents: 6000 } },
+      { id: "g", status: "completed", service: null },
     ],
     payment_charge_attempts: [
       { id: "split", status: "succeeded", refund_status: null },
@@ -53,7 +56,7 @@ beforeEach(() => {
       { id: "ready", status: "ready", refund_status: null },
       { id: "failed", status: "failed", refund_status: "failed" },
     ],
-    payment_refunds: [{ attempt_id: "split" }, { attempt_id: "split" }, { attempt_id: null }, { attempt_id: "another-period" }],
+    payment_refunds: [{ id: "r1", attempt_id: "split" }, { id: "r2", attempt_id: "split" }, { id: "r3", attempt_id: null }, { id: "r4", attempt_id: "another-period" }],
   };
 });
 
@@ -96,18 +99,24 @@ describe("the loader", () => {
     expect(fixture.reads).toEqual([
       {
         table: "appointments",
-        columns: "status, service:services(price_cents)",
+        columns: "id, status, service:services(price_cents)",
         filters: [["eq", "studio_id", "studio-A"], ["gte", "starts_at", start], ["lt", "starts_at", end]],
+        order: ["starts_at", "id"],
+        range: [0, 999],
       },
       {
         table: "payment_charge_attempts",
         columns: "id, status, refund_status",
         filters: [["eq", "studio_id", "studio-A"], ["eq", "stripe_livemode", false], ["gte", "created_at", start], ["lt", "created_at", end]],
+        order: ["created_at", "id"],
+        range: [0, 999],
       },
       {
         table: "payment_refunds",
-        columns: "attempt_id",
+        columns: "id, attempt_id",
         filters: [["eq", "studio_id", "studio-A"], ["eq", "legacy", false], ["eq", "status", "succeeded"], ["gte", "requested_at", start]],
+        order: ["requested_at", "id"],
+        range: [0, 999],
       },
     ]);
   });
@@ -124,6 +133,21 @@ describe("the loader", () => {
   });
   it.each(["appointments", "payment_charge_attempts", "payment_refunds"])("a failed %s read is an error, never zero", async (table) => {
     fixture.fail = table;
+    await expect(load()).rejects.toThrow(/^Failed to load practice money figures$/);
+  });
+
+  const many = <T,>(n: number, row: (i: number) => T) => Array.from({ length: n }, (_, i) => row(i));
+  it("counts every visit, payment and refund when there are more than one answer can hold", async () => {
+    fixture.rows = {
+      appointments: many(1200, (i) => ({ id: "v" + i, status: "completed", service: { price_cents: 6500 } })),
+      payment_charge_attempts: many(2300, (i) => ({ id: "k" + i, status: "succeeded", refund_status: null })),
+      payment_refunds: many(1001, (i) => ({ id: "r" + i, attempt_id: "k" + i })),
+    };
+    expect(await load()).toMatchObject({ bookedValueCents: 7_800_000, completedValueCents: 7_800_000, charged: 2300, refunds: 1001 });
+  });
+  it.each(["appointments", "payment_charge_attempts", "payment_refunds"])("a %s read that fails after its first page is an error, never the first page alone", async (table) => {
+    fixture.rows[table] = many(1200, (i) => ({ id: "x" + i, status: "completed", service: null, refund_status: null, attempt_id: null }));
+    Object.assign(fixture, { fail: table, failFrom: 1 });
     await expect(load()).rejects.toThrow(/^Failed to load practice money figures$/);
   });
 });

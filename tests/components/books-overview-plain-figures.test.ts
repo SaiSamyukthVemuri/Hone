@@ -84,7 +84,7 @@ describe("balances from older visits", () => {
 
   it("more finished visits than it checks, all the recent ones paid: no zero, no nothing found, no every date", async () => {
     const k = studioKit(CHICAGO);
-    for (let n = 0; n < 6040; n += 1) { const id = "v" + n; k.visit(id, dayBefore("2026-12-30", Math.floor(n / 14)) + " " + day(7 + (n % 14)) + ":10", "s30"); k.settle(id, n >= 6000 ? "still_owes" : "paid_cash", 6500); }
+    for (let n = 0; n < 6100; n += 1) { const id = "v" + n; k.visit(id, dayBefore("2026-12-30", Math.floor(n / 14)) + " " + day(7 + (n % 14)) + ":10", "s30"); k.settle(id, n >= 6060 ? "still_owes" : "paid_cash", 6500); }
     Object.assign(h, { region: CHICAGO, rows: k.rows });
     const now = instant("2026-12-31 14:00", CHICAGO.timezone);
     vi.useFakeTimers({ now, toFake: ["Date"] });
@@ -240,10 +240,10 @@ describe("small points", () => {
     expect(p).not.toContain("No payments in these dates");
   });
 
-  it("a card payment that is still settling is not called no payments", async () => {
-    await open(CHICAGO, "2026-12-15 14:00", (k) => { k.visit("a", "2026-12-14 10:00"); k.card("a", 12000, { status: "pending_stripe", charged_at: null }); });
+  it("a card payment with a refund that is still settling is not called no payments", async () => {
+    await open(CHICAGO, "2026-12-15 14:00", (k) => { k.visit("a", "2026-12-14 10:00"); k.card("a", 12000, { refund_status: "pending_stripe", refund_amount_cents: 12000 }); });
     const p = text(panel("Money collected"));
-    expect(p).toContain("1 payment is not confirmed, so it is not counted yet.");
+    expect(p).toContain("1 payment is still settling, so it is not counted yet.");
     expect(p).not.toContain("No payments in these dates");
   });
 

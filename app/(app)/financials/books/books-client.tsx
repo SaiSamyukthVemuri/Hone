@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import type { OverviewReads, PracticeFinanceApi } from "@/components/practice-finance/api";
 import { PracticeFinanceApp } from "@/components/practice-finance/practice-finance-app";
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
@@ -9,8 +10,21 @@ import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 import { bulkCategorizeAction, discardReceiptAction, importBatchAction, importHistoryAction, reconcileCurrencyAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
 import { readOutstandingAction, readServiceBookAction } from "./overview-actions";
 
+const shownBefore = new WeakSet<OverviewReads>();
+const SETTLE_MS = 15_000;
+
 export function BooksClient({ data, reads, studioId }: { data: PracticeFinanceData; reads: OverviewReads; studioId: string }) {
   const [incomplete, setIncomplete] = useState<string | null>(null);
+  const router = useRouter();
+  const arrived = useRef(0);
+  useEffect(() => {
+    arrived.current = Date.now();
+    // Constraint: the browser's Back button brings back the page as it was left, so its figures are read again.
+    if (shownBefore.has(reads)) router.refresh();
+    return () => { shownBefore.add(reads); };
+  }, [reads, router]);
+  // Constraint: one refresh reads all of Books, so quick taps between the sections do not repeat it.
+  const onReturn = () => { if (Date.now() - arrived.current > SETTLE_MS) router.refresh(); };
   if (incomplete) return <section role="status">{incomplete}</section>;
   const api: PracticeFinanceApi = {
     loadServiceBook: (start, end) => readServiceBookAction(studioId, start, end),
@@ -70,5 +84,5 @@ export function BooksClient({ data, reads, studioId }: { data: PracticeFinanceDa
       return { ok: true };
     },
   };
-  return <PracticeFinanceApp data={data} api={api} reads={reads} />;
+  return <PracticeFinanceApp data={data} api={api} reads={reads} onReturn={onReturn} />;
 }

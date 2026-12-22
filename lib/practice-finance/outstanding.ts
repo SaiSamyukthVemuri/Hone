@@ -13,6 +13,7 @@ export type Outstanding = {
   readonly visits: readonly OwedVisit[];
   readonly unchecked: number;
   readonly complete: boolean;
+  readonly limit?: { readonly checked: number; readonly since: string };
 };
 
 export type OutstandingRead = { readonly status: "off" } | { readonly status: "failed" } | ({ readonly status: "ok" } & Outstanding);

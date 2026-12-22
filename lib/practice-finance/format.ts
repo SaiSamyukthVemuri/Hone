@@ -38,6 +38,13 @@ export function rangeLabel(p: { start: string; end: string }): string {
   return p.start.slice(0, 7) === p.end.slice(0, 7) ? `${dayLabel(p.start)} to ${Number(p.end.slice(8))}` : `${dayLabel(p.start)} to ${dayLabel(p.end)}`;
 }
 
+export function comparedLabels(a: { start: string; end: string }, b: { start: string; end: string }): readonly [string, string] {
+  const year = a.end.slice(0, 4);
+  if ([a.start, b.start, b.end].every((d) => d.startsWith(year))) return [rangeLabel(a), rangeLabel(b)];
+  const dated = (p: { start: string; end: string }) => (p.start.slice(0, 4) === p.end.slice(0, 4) ? `${rangeLabel(p)}, ${p.end.slice(0, 4)}` : `${shortDate(p.start)} to ${shortDate(p.end)}`);
+  return [dated(a), dated(b)];
+}
+
 export function columnLabel(c: { key: string; start: string; end: string; wholeMonth: boolean }): string {
   if (c.key === "total") return "Total";
   if (c.wholeMonth) return monthLabel(c.key);

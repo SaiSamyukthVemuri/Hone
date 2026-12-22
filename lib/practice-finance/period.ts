@@ -71,4 +71,21 @@ export function sameLastYear(p: Period): Period {
   return isWholeMonths(p) ? { start: shifted.start, end: monthEnd(shifted.end.slice(0, 7)) } : shifted;
 }
 
+export type Comparison = { readonly current: Period; readonly previous: Period | null; readonly lastYear: Period | null };
+
+const monthShift = (ym: string, n: number) => { const [y, m] = ym.split("-").map(Number) as [number, number]; const i = y * 12 + (m - 1) + n; return `${Math.floor(i / 12)}-${pad((i % 12) + 1)}`; };
+
+// Constraint: a running period is compared up to today, with as many days of the period before.
+export function comparisonFor(period: Period, today: string, preset: PeriodPreset = "custom"): Comparison {
+  if (period.start > today) return { current: period, previous: null, lastYear: null };
+  const months = preset === "this-quarter" ? 3 : preset === "this-year" ? 12 : null;
+  const ends = months ? monthEnd(monthShift(period.start.slice(0, 7), months - 1)) : period.end;
+  if (today >= ends) return { current: period, previous: previousPeriod(period), lastYear: sameLastYear(period) };
+  const current = { start: period.start, end: today };
+  const start = months ? monthStart(monthShift(period.start.slice(0, 7), 0 - months)) : previousPeriod(period).start;
+  const dayBefore = addDaysIso(period.start, -1);
+  const sameDays = addDaysIso(start, Math.round((Date.parse(today) - Date.parse(period.start)) / 86_400_000));
+  return { current, previous: { start, end: sameDays < dayBefore ? sameDays : dayBefore }, lastYear: sameLastYear(current) };
+}
+
 export const monthOfDate = (d: string) => d.slice(0, 7);

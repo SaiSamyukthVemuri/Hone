@@ -9,7 +9,7 @@ import { AHEAD_DAYS, SERVICE_SCOPES, VISIT_BUCKETS, aheadPeriod, aheadSpans, cen
 import { buildServiceBook, type VisitRow } from "@/lib/practice-finance/service-book-build";
 
 const row = (id: string, starts_at: string, status: string, price: number | null | "no-service" = 10000, over: Partial<VisitRow> = {}): VisitRow => ({
-  id, starts_at, status, duration_minutes: 60, client_id: "c-" + id, practitioner_id: "p1",
+  id, starts_at, ends_at: new Date(Date.parse(starts_at) + 3_600_000).toISOString(), status, duration_minutes: 60, client_id: "c-" + id, practitioner_id: "p1",
   clients: { name: "Client " + id, preferred_name: null }, service: price === "no-service" ? null : { name: "Electrolysis", price_cents: price }, ...over,
 });
 const build = (rows: readonly VisitRow[], now: string, timezone = "America/Toronto", period = overviewRange(localDateString(new Date(now), timezone))): ServiceBook => {
@@ -102,9 +102,9 @@ describe("every visit lands in exactly one bucket and every figure is the sum of
 describe("buckets and values", () => {
   const NOW = "2026-11-26T18:00:00Z";
 
-  it("a confirmed visit is upcoming until it starts, then past and not closed", () => {
-    const b = build([row("before", "2026-11-26T17:59:59Z", "confirmed"), row("at", "2026-11-26T18:00:00Z", "confirmed"), row("after", "2026-11-26T18:00:01Z", "confirmed")], NOW);
-    expect(b.visits.map((v) => [v.id, v.bucket])).toEqual([["before", "past_open"], ["at", "past_open"], ["after", "upcoming"]]);
+  it("a confirmed visit is upcoming until it ends, in progress included, then past and not closed", () => {
+    const b = build([row("before", "2026-11-26T16:59:59Z", "confirmed"), row("at", "2026-11-26T17:00:00Z", "confirmed"), row("after", "2026-11-26T17:00:01Z", "confirmed"), row("later", "2026-11-26T18:00:01Z", "confirmed")], NOW);
+    expect(b.visits.map((v) => [v.id, v.bucket])).toEqual([["before", "past_open"], ["at", "past_open"], ["after", "upcoming"], ["later", "upcoming"]]);
   });
 
   it("cancelled and no-show visits keep their value beside booked, never inside it", () => {

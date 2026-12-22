@@ -39,9 +39,9 @@ describe("Books Overview reads from the browser", () => {
     expect(h.book).not.toHaveBeenCalled();
   });
 
-  it("a year is allowed and a longer range is not", async () => {
+  it("a year is allowed, and a longer range is called too long, not too many visits", async () => {
     await readServiceBookAction("s1", "2026-01-01", "2026-12-31");
     expect(h.book).toHaveBeenCalledTimes(1);
-    expect(await readServiceBookAction("s1", "2025-01-01", "2026-12-31")).toEqual({ ok: false, reason: "too_many" });
+    expect(await readServiceBookAction("s1", "2025-01-01", "2026-12-31")).toEqual({ ok: false, reason: "too_long" });
   });
 });

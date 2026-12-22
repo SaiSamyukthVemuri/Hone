@@ -19,11 +19,11 @@ type Words = { readonly label: string; readonly why: string };
 
 function wordsFor(taxLabel: string): Record<MoneyStepKey, Words> {
   return {
-    booked: { label: GROUP.booked.label, why: "The list price of every visit in these dates that is not cancelled or a no-show." },
-    upcoming: { label: GROUP.upcoming.label, why: "These visits have not started yet." },
+    booked: { label: GROUP.booked.label, why: "Today's list price of every visit in these dates that is not cancelled or a no-show." },
+    upcoming: { label: GROUP.upcoming.label, why: "These visits are not over yet. One in progress now is counted here." },
     past_open: { label: GROUP.past_open.label, why: "These visits should be over, but they are still marked confirmed." },
     completed: { label: GROUP.completed.label, why: "The list price of every visit marked completed." },
-    price_changed: { label: "Price changed at the visit", why: "The price before tax recorded at the visit was not the price on your service list." },
+    price_changed: { label: "Different from today's list price", why: "The price before tax recorded at the visit is not the price on your service list today. You may have charged a different price, or the list price may have changed since." },
     tax: { label: `${taxLabel} charged`, why: "Sales tax is part of what a client pays, but it is not service value." },
     waived: { label: "Waived", why: "You chose not to charge this amount." },
     not_collected: { label: "Not collected yet", why: "The visit is completed, but this part of its price has no confirmed payment." },
@@ -34,7 +34,7 @@ function wordsFor(taxLabel: string): Record<MoneyStepKey, Words> {
     fees: { label: "Cancellation and no-show fees", why: "Fees are money collected, but they are not service value." },
     refunds: { label: "Refunds", why: "Money given back is taken off the visit it was paid for, even when the refund came later." },
     unmatched: { label: "Not matched to a visit", why: "Hone can't match this amount to a visit, so it can't explain it." },
-    collected: { label: "Net collected", why: "Payments taken less refunds, the same as Statements." },
+    collected: { label: "Net collected", why: "Payments taken, less every refund." },
     cancelled: { label: GROUP.cancelled.label, why: "Cancelled visits are never part of booked service value." },
     no_show: { label: GROUP.no_show.label, why: "No-shows are never part of booked service value. A fee you charged is in the steps above." },
   };
@@ -45,7 +45,7 @@ const LISTED: readonly MoneyStepKey[] = ["booked", "upcoming", "past_open", "com
 export function stepLines(step: MoneyStep, currency: string): VisitLine[] {
   const line = (r: StepRow, i: number): VisitLine => ({
     key: `${r.appointmentId ?? "none"}-${i}`, appointmentId: r.appointmentId, date: r.date, title: r.visit?.client ?? (r.appointmentId ? "Visit" : "No visit"),
-    detail: [r.visit && visitDetail(r.visit), r.from !== undefined && r.to !== undefined && (step.key === "price_changed" ? `list ${money(r.from, currency)}, recorded ${money(r.to, currency)}` : `due ${money(r.from, currency)}, paid ${money(r.to, currency)}`)].filter(Boolean).join(" · "),
+    detail: [r.visit && visitDetail(r.visit), r.from !== undefined && r.to !== undefined && (step.key === "price_changed" ? `today's list ${money(r.from, currency)}, recorded ${money(r.to, currency)}` : `due ${money(r.from, currency)}, paid ${money(r.to, currency)}`)].filter(Boolean).join(" · "),
     cents: LISTED.includes(step.key) && r.visit?.value.cents === null ? null : r.cents,
   });
   return step.rows.map(line).sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));

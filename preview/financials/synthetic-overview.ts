@@ -7,7 +7,7 @@ import { overviewRange, type RecordedPrice, type ServiceBookRead, type ServiceVi
 
 import type { SyntheticVisit } from "./synthetic";
 
-export type ReadMode = "Working" | "Failed" | "Loading";
+export type ReadMode = "Working" | "Failed" | "Loading" | "Long history";
 
 const CLIENTS = ["Wren Alder", "Juno Park", "Sol Marsh", "Indigo Hale", "Rue Castell", "Nova Quill", "Ash Verity", "Lark Dune", "Onyx Fenn", "Sage Orton", "Bay Winslow", "Fern Okada"];
 const FUTURE = [{ service: "Electrolysis 30 min", cents: 7500, minutes: 30 }, { service: "Electrolysis 60 min", cents: 13500, minutes: 60 }, { service: "Electrolysis 45 min", cents: 10500, minutes: 45 }, { service: "Patch test", cents: null, minutes: 15 }];
@@ -61,7 +61,7 @@ export function syntheticReads(data: PracticeFinanceData, paid: readonly Synthet
   const visits = syntheticServiceVisits(data, paid, multi).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
   const never = <T,>() => new Promise<T>(() => {});
   const service = (start: string, end: string): Promise<ServiceBookRead> => (mode === "Loading" ? never() : Promise.resolve(mode === "Failed" ? { ok: false, reason: "read_failed" } : { ok: true, book: { start, end, today: data.todayLocal, visits: visits.filter((v) => v.date >= start && v.date <= end) } }));
-  const owed = (): Promise<OutstandingRead> => (mode === "Loading" ? never() : Promise.resolve(mode === "Failed" ? { status: "failed" } : owedFrom(visits, data.revenue.entries)));
+  const owed = (): Promise<OutstandingRead> => (mode === "Loading" ? never() : Promise.resolve(mode === "Failed" ? { status: "failed" } : mode === "Long history" ? { status: "ok", visits: [], unchecked: 0, complete: false, limit: { checked: 6000, since: "2025-03-14" } } : owedFrom(visits, data.revenue.entries)));
   const first = overviewRange(data.todayLocal);
   return { reads: { service: service(first.start, first.end), owed: owed() }, loadServiceBook: service, loadOutstanding: owed };
 }

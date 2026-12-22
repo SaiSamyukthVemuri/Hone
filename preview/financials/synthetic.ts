@@ -106,7 +106,7 @@ export function revenueFrom(list: readonly SyntheticVisit[], taxKnown: boolean, 
   const visits: RevenueEntry[] = list.map((v) => {
     const net = v.cents - v.refund;
     return {
-      appointmentId: v.id, practitionerId: pid(v.practitioner), date: v.date, practitioner: v.practitioner, grossCollectedCents: v.cents, refundsCents: v.refund, netCollectedCents: net,
+      appointmentId: v.id, practitionerId: pid(v.practitioner), date: v.date, practitioner: v.practitioner, grossCollectedCents: v.cents, refundsCents: v.refund, listedApartCents: v.refund < v.cents ? v.refund : 0, netCollectedCents: net,
       waivedCents: 0, unresolvedCount: 0, treatmentMinutes: v.minutes, methods: { [v.method]: v.cents },
       taxCollectedCents: taxKnown ? inclusiveTaxMinor(v.cents, 13) - inclusiveTaxMinor(v.refund, 13) : null,
     };

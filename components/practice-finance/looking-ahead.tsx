@@ -12,7 +12,7 @@ import { AHEAD_DAYS, aheadPeriod, aheadSpans, sumOf, visitsIn, type AheadDays, t
 import { visitCount } from "./service-value";
 import { serviceLines, type OpenDrill } from "./visit-lines";
 
-const WHY = "Confirmed visits that have not started yet, at the price on your service list. None of this is money received.";
+const WHY = "Confirmed visits that are not over yet, at the price on your service list. None of this is money received.";
 
 export function LookingAhead({ book, currency, onOpen }: { book: ServiceBook; currency: string; onOpen: OpenDrill }) {
   const [days, setDays] = useState<AheadDays>(30);

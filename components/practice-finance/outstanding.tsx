@@ -36,22 +36,32 @@ function OwedVisitRow({ v, currency }: { v: OwedVisit; currency: string }) {
   );
 }
 
+function NotAllChecked({ owed, nothing }: { owed: Outstanding; nothing: boolean }) {
+  const so = nothing ? "so money may still be owed" : "so more may be owed";
+  if (!owed.limit) return <Notice tone="warning">Some finished visits could not be checked, {so}.</Notice>;
+  return <Notice tone="warning">This list checks your {owed.limit.checked.toLocaleString("en-US")} most recent finished visits, back to {shortDate(owed.limit.since)}. Older visits are not checked, {so}.</Notice>;
+}
+
+export function outstandingReach(owed: Outstanding): string {
+  return owed.complete ? "All dates" : owed.limit ? `Back to ${shortDate(owed.limit.since)}` : "Not every visit";
+}
+
 export function OutstandingBalances({ owed, revenue, currency }: { owed: Outstanding; revenue: RevenueBook; currency: string }) {
   const visits = useMemo(() => withPayments(owed.visits, revenue), [owed.visits, revenue]);
   const clients = useMemo(() => owedByClient(visits), [visits]);
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState(false);
-  const settled = owed.complete && owed.unchecked === 0;
+  const nothing = visits.length === 0;
   return (
     <div className="flex flex-col gap-3">
-      {visits.length === 0 && settled ? <SuccessState title="No unpaid visits" description="No completed visit has a balance left to pay." /> : (
+      {nothing && owed.complete && owed.unchecked === 0 ? <SuccessState title="No unpaid visits" description="No completed visit has a balance left to pay." /> : (
         <div>
           <span className="block text-xs text-fg-muted">Total outstanding</span>
-          <strong className="text-2xl font-semibold tabular-nums tracking-tight">{owed.complete ? "" : "At least "}{money(owedTotal(visits), currency)}</strong>
-          <span className="block text-xs text-fg-muted">{visits.length === 0 ? "No unpaid visits found" : `${visitCount(visits.length)}: ${mix(visits)}`}</span>
+          <strong className="text-2xl font-semibold tabular-nums tracking-tight">{nothing ? "Not known" : `${owed.complete ? "" : "At least "}${money(owedTotal(visits), currency)}`}</strong>
+          {nothing ? null : <span className="block text-xs text-fg-muted">{visitCount(visits.length)}: {mix(visits)}</span>}
         </div>
       )}
-      {owed.complete ? null : <Notice tone="warning">There are more completed visits than this list can check, so more may be owed.</Notice>}
+      {owed.complete ? null : <NotAllChecked owed={owed} nothing={nothing} />}
       {owed.unchecked > 0 ? <Notice tone="warning">The balance of {visitCount(owed.unchecked)} could not be worked out, so {owed.unchecked === 1 ? "it is" : "they are"} not in this total.</Notice> : null}
       {clients.length > 0 ? (
         <ul className="flex flex-col overflow-hidden rounded-lg border border-line">
@@ -82,8 +92,9 @@ export function OutstandingNote({ href }: { href: string | null }) {
     <>
       {href ? <PendingLink href={href} className={TEXT_BUTTON}>See balances still owed</PendingLink> : null}
       <Explain summary="Why aren't unpaid balances counted?">
-        Books uses money received, the same as Statements. Money owed is listed separately so it is never counted twice. This list covers every date, not only the period above.
+        Books counts money received. Money owed is listed separately so it is never counted twice. This list does not follow the dates chosen above.
         A balance includes the tax recorded at the visit. When no fee was recorded, it uses the client&apos;s current price before tax.
+        A visit paid by card without a bill is treated as paid here, even when the payment was less than the price. What is left on it shows under Not collected yet in How the numbers fit together.
       </Explain>
     </>
   );

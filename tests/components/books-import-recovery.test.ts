@@ -7,6 +7,7 @@ import type { PracticeFinanceApi } from "@/components/practice-finance/api";
 import { syntheticStudio } from "@/preview/financials/synthetic";
 
 const submit = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/financials/books/actions", () => ({ importBatchAction: submit }));
 let api: PracticeFinanceApi;
 vi.mock("@/components/practice-finance/practice-finance-app", () => ({

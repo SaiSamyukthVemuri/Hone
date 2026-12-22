@@ -13,7 +13,7 @@ import type { PracticeExpense, TaxPolicy } from "@/lib/practice-finance/expense"
 import type { ExternalIncome } from "@/lib/practice-finance/income";
 import { parseMoneyText } from "@/lib/practice-finance/money-text";
 import { buildOverview } from "@/lib/practice-finance/overview";
-import { monthEnd, monthStart, periodFor, sameLastYear, type PeriodPreset } from "@/lib/practice-finance/period";
+import { comparisonFor, monthEnd, monthStart, periodFor, sameLastYear, type PeriodPreset } from "@/lib/practice-finance/period";
 import { buildProfitability, DEFAULT_ASSUMPTIONS, type Assumptions } from "@/lib/practice-finance/profitability";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { hasUnpostedExpenses, type RecurringExpense } from "@/lib/practice-finance/recurring";
@@ -60,8 +60,9 @@ type SheetState =
   | { kind: "receipt" }
   | { kind: "drill"; incomplete: boolean; title: string; rows: DrillRow[]; total: number };
 
-export function PracticeFinanceApp({ data, api, reads, initialTab = "overview" }: { data: PracticeFinanceData; api: PracticeFinanceApi; reads: OverviewReads; initialTab?: PracticeFinanceTab }) {
+export function PracticeFinanceApp({ data, api, reads, initialTab = "overview", onReturn }: { data: PracticeFinanceData; api: PracticeFinanceApi; reads: OverviewReads; initialTab?: PracticeFinanceTab; onReturn?: () => void }) {
   const [tab, setTab] = useState<PracticeFinanceTab>(initialTab);
+  const showTab = (next: PracticeFinanceTab) => { if (next === "overview" && tab !== "overview") onReturn?.(); setTab(next); };
   const [section, setSection] = useState<Section>("list");
   const [preset, setPreset] = useState<PeriodPreset>("this-month");
   const [custom, setCustom] = useState({ start: `${data.todayLocal.slice(0, 8)}01`, end: data.todayLocal });
@@ -82,7 +83,7 @@ export function PracticeFinanceApp({ data, api, reads, initialTab = "overview" }
   const reportsPaused = currencyCheck.status !== "ok";
   const base = useMemo(() => ({ currency, revenue: data.revenue, expenses, categories, income }), [currency, data.revenue, expenses, categories, income]);
 
-  const overview = useMemo(() => buildOverview({ ...base, period, trendMonths: data.months }), [base, period, data.months]);
+  const overview = useMemo(() => buildOverview({ ...base, period, comparison: comparisonFor(period, data.todayLocal, preset), trendMonths: data.months }), [base, period, data.todayLocal, preset, data.months]);
   const pnl = useMemo(() => buildProfitAndLoss({ ...base, period }), [base, period]);
   const lastYear = useMemo(() => {
     const r = buildProfitAndLoss({ ...base, period: sameLastYear(period) });
@@ -129,7 +130,7 @@ export function PracticeFinanceApp({ data, api, reads, initialTab = "overview" }
         </div>
         <nav aria-label="Books sections" className="-mx-1 flex gap-1 overflow-x-auto px-1">
           {TABS.map((t) => (
-            <button key={t.key} type="button" aria-current={tab === t.key ? "page" : undefined} onClick={() => setTab(t.key)}
+            <button key={t.key} type="button" aria-current={tab === t.key ? "page" : undefined} onClick={() => showTab(t.key)}
               className={cx("shrink-0 rounded-md border px-4 text-sm", CONTROL_MIN_TOUCH, FOCUS_RING, tab === t.key ? "border-accent bg-accent text-on-accent" : "border-line-strong text-fg hover:bg-surface-sunken")}>
               {t.label}{t.key === "expenses" && inbox.length ? ` (${inbox.length} to review)` : ""}
             </button>

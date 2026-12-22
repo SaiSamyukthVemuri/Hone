@@ -19,7 +19,7 @@ import { serviceLines, type OpenDrill } from "./visit-lines";
 export const GROUP: Record<ValueGroup, { label: string; tone: DataTone; why: string }> = {
   booked: { label: "Booked service value", tone: "result", why: "Every visit on the calendar that is not cancelled or a no-show, at the price on your service list." },
   completed: { label: "Completed service value", tone: "positive", why: "Visits marked completed, at the price on your service list. What was charged can be different." },
-  upcoming: { label: "Still to happen", tone: "result", why: "Confirmed visits that have not started yet." },
+  upcoming: { label: "Still to happen", tone: "result", why: "Confirmed visits that are not over yet. One in progress now is counted here." },
   past_open: { label: "Past, still confirmed", tone: "attention", why: "These visits should be over but are still marked confirmed. Open each one and mark it completed, cancelled or no-show." },
   cancelled: { label: "Cancelled", tone: "neutral", why: "Cancelled visits, at the price on your service list. They are not part of booked service value." },
   no_show: { label: "No-show", tone: "neutral", why: "Visits marked no-show, at the price on your service list. They are not part of booked service value." },

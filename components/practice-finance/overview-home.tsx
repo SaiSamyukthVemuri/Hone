@@ -20,7 +20,7 @@ import type { OverviewReads, PracticeFinanceApi } from "./api";
 import { Collected } from "./collected";
 import { FitTogether } from "./fit-together";
 import { LookingAhead } from "./looking-ahead";
-import { OutstandingBalances, OutstandingNote } from "./outstanding";
+import { OutstandingBalances, OutstandingNote, outstandingReach } from "./outstanding";
 import { ServiceValue, ServiceValueSkeleton } from "./service-value";
 import { Sheet } from "./sheet";
 import { VisitLines, type VisitDrill } from "./visit-lines";
@@ -34,34 +34,41 @@ function Loaded<T>({ read, children }: { read: Promise<T>; children: (value: T) 
 function BookFailed({ what, reason, onRetry }: { what: string; reason: Extract<ServiceBookRead, { ok: false }>["reason"]; onRetry: () => void }) {
   if (reason === "refused") return <ErrorState title="Only the studio owner can see this" description="Reload the page if you switched studios in another tab." />;
   if (reason === "too_many") return <ErrorState title="There are too many visits to add up here" description="No total is shown, because it would leave some visits out." />;
+  if (reason === "too_long") return <ErrorState title="These dates are too long to add up here" description="Choose dates that cover one year or less." />;
   return <ErrorState title={`${what} couldn't be read`} description="This does not mean it is zero." retry={{ onRetry }} />;
 }
+
+type Again<T> = { readonly of: Promise<unknown>; readonly read: Promise<T> };
+const newest = <T,>(first: Promise<T>, again: Again<T> | null): Promise<T> => (again?.of === first ? again.read : first);
 
 function PanelSkeleton({ label, className }: { label: string; className: string }) {
   return <div role="status" aria-label={label} className={cx("flex flex-col gap-3", className)}><Skeleton className="h-8 w-40" /><Skeleton className="w-full flex-1" /></div>;
 }
 
 export function OverviewHome({ data, api, reads, period, overview, children }: { data: PracticeFinanceData; api: PracticeFinanceApi; reads: OverviewReads; period: Period; overview: Overview; children: ReactNode }) {
-  const [service, setService] = useState(reads.service);
-  const [owed, setOwed] = useState(reads.owed);
+  // Constraint: a second try belongs to the read it replaced, so new figures from the server always win.
+  const [serviceAgain, setServiceAgain] = useState<Again<ServiceBookRead> | null>(null);
+  const [owedAgain, setOwedAgain] = useState<Again<OutstandingRead> | null>(null);
+  const service = newest(reads.service, serviceAgain);
+  const owed = newest(reads.owed, owedAgain);
   const [drill, setDrill] = useState<VisitDrill | null>(null);
   const [open, setOpen] = useState(false);
   const [steps, setSteps] = useState(false);
-  const [asked, setAsked] = useState<{ start: string; end: string; read: Promise<ServiceBookRead> } | null>(null);
+  const [asked, setAsked] = useState<(Period & Again<ServiceBookRead>) | null>(null);
   const { currency, taxLabel } = data.studio;
   const today = data.todayLocal;
   const openDrill = useCallback((d: VisitDrill) => { setDrill(d); setOpen(true); }, []);
   const close = useCallback(() => setOpen(false), []);
   const readVisits = (p: Period) => api.loadServiceBook(p.start, p.end).catch((): ServiceBookRead => ({ ok: false, reason: "read_failed" }));
   const loaded = overviewRange(today);
-  const retryService = () => setService(readVisits(loaded));
+  const retryService = () => setServiceAgain({ of: reads.service, read: readVisits(loaded) });
   const inFirstRead = covers(loaded, period);
-  const askForSteps = () => { focusToggle.current = true; setAsked({ ...period, read: readVisits(period) }); setSteps(true); };
-  const stepsRead = inFirstRead ? service : asked && asked.start === period.start && asked.end === period.end ? asked.read : null;
+  const askForSteps = () => { focusToggle.current = true; setAsked({ ...period, of: reads.service, read: readVisits(period) }); setSteps(true); };
+  const stepsRead = inFirstRead ? service : asked && asked.of === reads.service && asked.start === period.start && asked.end === period.end ? asked.read : null;
   const paid = useMemo(() => revenueForPeriod(data.revenue, period), [data.revenue, period]);
   const focusToggle = useRef(false);
   const toggleRef = useCallback((el: HTMLDivElement | null) => { if (el && focusToggle.current) { focusToggle.current = false; el.querySelector("button")?.focus(); } }, []);
-  const retryOwed = () => setOwed(api.loadOutstanding().catch((): OutstandingRead => ({ status: "failed" })));
+  const retryOwed = () => setOwedAgain({ of: reads.owed, read: api.loadOutstanding().catch((): OutstandingRead => ({ status: "failed" })) });
   const withBook = (what: string, show: (book: ServiceBook) => ReactNode, read = service, onRetry = retryService) => (
     <Loaded read={read}>{(r) => (r.ok ? show(r.book) : <BookFailed what={what} reason={r.reason} onRetry={onRetry} />)}</Loaded>
   );
@@ -78,7 +85,7 @@ export function OverviewHome({ data, api, reads, period, overview, children }: {
 
       <Collected revenue={data.revenue} period={period} today={today} currency={currency} taxLabel={taxLabel} moneyIn={overview.ok ? overview.current : null} onOpen={openDrill} />
 
-      <Panel title="Outstanding payments" aside="All dates">
+      <Panel title="Outstanding payments" aside={<Suspense fallback={null}><Loaded read={owed}>{(r) => (r.status === "ok" ? outstandingReach(r) : null)}</Loaded></Suspense>}>
         <Suspense fallback={<PanelSkeleton label="Loading balances" className="h-64" />}>
           <Loaded read={owed}>{(r) => (r.status === "ok" ? <OutstandingBalances owed={r} revenue={data.revenue} currency={currency} />
             : r.status === "off" ? <p className="text-sm text-fg-muted">The list of balances still owed is not turned on for your studio yet. Unpaid visits are not counted as money collected.</p>

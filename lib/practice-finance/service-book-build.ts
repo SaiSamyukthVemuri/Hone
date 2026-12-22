@@ -9,6 +9,7 @@ type Embed<T> = T | readonly T[] | null | undefined;
 export type VisitRow = {
   readonly id: string;
   readonly starts_at: string;
+  readonly ends_at: string;
   readonly status: string;
   readonly duration_minutes: number | null;
   readonly client_id: string | null;
@@ -37,7 +38,7 @@ export function buildServiceBook(input: {
 }): ServiceBook | null {
   const visits: ServiceVisit[] = [];
   for (const r of input.rows) {
-    const bucket = bucketOf(r.status, r.starts_at, input.now);
+    const bucket = bucketOf(r.status, r.ends_at, input.now);
     if (!bucket) return null;
     const date = localDateString(new Date(r.starts_at), input.timezone);
     if (date < input.period.start || date > input.period.end) continue;

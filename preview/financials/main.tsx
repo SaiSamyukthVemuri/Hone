@@ -42,7 +42,7 @@ function Preview() {
         <Toggle label="Studio" value={studio} options={["Solo", "Two practitioners", "New studio"] as const} onChange={setStudio} />
         <Toggle label="Screen" value={width} options={["Desktop", "iPad", "Phone"] as const} onChange={setWidth} />
         <Toggle label="HST" value={tax} options={["Not separated yet", "Separated"] as const} onChange={setTax} />
-        <Toggle label="Reads" value={reads} options={["Working", "Failed", "Loading"] as const} onChange={setReads} />
+        <Toggle label="Reads" value={reads} options={["Working", "Failed", "Loading", "Long history"] as const} onChange={setReads} />
         <a className="text-xs underline underline-offset-4" download="willow-bookkeeping-synthetic.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(NOTION_SAMPLE_CSV)}`}>Sample Notion export (synthetic)</a>
       </header>
       {log.length > 0 ? <div role="status" aria-live="polite" className="px-4 pt-2 text-xs text-fg-muted">{log[0]}</div> : null}

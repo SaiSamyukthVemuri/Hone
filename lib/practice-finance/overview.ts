@@ -1,7 +1,7 @@
 import type { CategorySet } from "./categories";
 import type { PracticeExpense } from "./expense";
 import { incomeForPeriod, type ExternalIncome } from "./income";
-import { monthEnd, monthStart, previousPeriod, sameLastYear, type Period } from "./period";
+import { monthEnd, monthStart, previousPeriod, sameLastYear, type Comparison, type Period } from "./period";
 import { buildProfitAndLoss, changeBp, spendingCents, type PnlColumn, type ProfitAndLossResult } from "./profit-and-loss";
 import { practitionerKey } from "./profitability";
 import type { RevenueBook } from "./revenue";
@@ -13,6 +13,7 @@ export type Overview =
   | {
       readonly ok: true;
       readonly current: PnlColumn;
+      readonly compared: Comparison;
       readonly previous: PnlColumn | null;
       readonly lastYear: PnlColumn | null;
       readonly revenueChangeBp: number | null;
@@ -29,7 +30,7 @@ export type Overview =
       readonly unresolvedPayments: number;
     };
 
-export type OverviewInput = { currency: string; period: Period; revenue: RevenueBook; expenses: readonly PracticeExpense[]; trendMonths: readonly string[]; categories?: CategorySet; income?: readonly ExternalIncome[] };
+export type OverviewInput = { currency: string; period: Period; comparison?: Comparison; revenue: RevenueBook; expenses: readonly PracticeExpense[]; trendMonths: readonly string[]; categories?: CategorySet; income?: readonly ExternalIncome[] };
 
 // Constraint: a comparison is shown only when both periods have the same bottom-line basis (tax separated or not).
 export function buildOverview(input: OverviewInput): Overview {
@@ -37,10 +38,16 @@ export function buildOverview(input: OverviewInput): Overview {
   const cur = pnl(input.period);
   if (!cur.ok) return cur;
   const c = cur.total;
-  const same = (r: ProfitAndLossResult) => (r.ok && r.total.bottomLineKind === c.bottomLineKind ? r.total : null);
-  const prev = same(pnl(previousPeriod(input.period)));
-  const ly = same(pnl(sameLastYear(input.period)));
-  const net = c.netRevenueCents;
+  const against = input.comparison ?? { current: input.period, previous: previousPeriod(input.period), lastYear: sameLastYear(input.period) };
+  const measured = pnl(against.current);
+  const now = measured.ok ? measured.total : null;
+  const comparable = (p: Period | null) => {
+    const r = p && now ? pnl(p) : null;
+    return r?.ok && r.total.bottomLineKind === now!.bottomLineKind ? r.total : null;
+  };
+  const prev = comparable(against.previous);
+  const ly = comparable(against.lastYear);
+  const change = (then: PnlColumn | null, of: (x: PnlColumn) => number) => (now && then ? changeBp(of(now), of(then)) : null);
   const visits = cur.revenue.visits;
   const minutes = cur.entriesComplete ? cur.revenue.treatmentMinutes : null;
   const statementNetExTax = c.statementNetCents - (cur.revenue.taxCollectedCents ?? 0);
@@ -73,12 +80,13 @@ export function buildOverview(input: OverviewInput): Overview {
   return {
     ok: true,
     current: c,
+    compared: { current: against.current, previous: prev ? against.previous : null, lastYear: ly ? against.lastYear : null },
     previous: prev,
     lastYear: ly,
-    revenueChangeBp: prev ? changeBp(net, prev.netRevenueCents) : null,
-    expensesChangeBp: prev ? changeBp(spendingCents(c), spendingCents(prev)) : null,
-    bottomLineChangeBp: prev ? changeBp(c.bottomLineCents, prev.bottomLineCents) : null,
-    revenueYoyBp: ly ? changeBp(net, ly.netRevenueCents) : null,
+    revenueChangeBp: change(prev, (x) => x.netRevenueCents),
+    expensesChangeBp: change(prev, spendingCents),
+    bottomLineChangeBp: change(prev, (x) => x.bottomLineCents),
+    revenueYoyBp: change(ly, (x) => x.netRevenueCents),
     visits: cur.entriesComplete ? visits : null,
     averageVisitCents: cur.entriesComplete && visits > 0 ? Math.round(treatmentNet / visits) : null,
     revenuePerTreatmentHourCents: minutes !== null && minutes > 0 ? Math.round((treatmentNet * 60) / minutes) : null,

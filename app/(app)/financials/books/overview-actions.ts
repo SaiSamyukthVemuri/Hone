@@ -17,7 +17,7 @@ export async function readServiceBookAction(studioId: string, start: string, end
   // Security: only the owner of the studio this page was opened for may read its money.
   if (who.practitioner.role !== "owner" || studioId !== who.studio.id) return { ok: false, reason: "refused" };
   if (!isDate(start) || !isDate(end) || start > end) return { ok: false, reason: "read_failed" };
-  if (end > addDays(start, LONGEST_RANGE_DAYS)) return { ok: false, reason: "too_many" };
+  if (end > addDays(start, LONGEST_RANGE_DAYS)) return { ok: false, reason: "too_long" };
   const j = await getStudioPaymentJurisdiction(who.studio.id);
   return j.ok ? loadServiceBook(who, j.jurisdiction.currency, { start, end }) : { ok: false, reason: "read_failed" };
 }

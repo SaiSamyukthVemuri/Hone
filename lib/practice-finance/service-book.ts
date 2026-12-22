@@ -34,15 +34,16 @@ export type ServiceVisit = {
 };
 
 export type ServiceBook = Period & { readonly today: string; readonly visits: readonly ServiceVisit[] };
-export type ServiceBookRead = { readonly ok: true; readonly book: ServiceBook } | { readonly ok: false; readonly reason: "refused" | "read_failed" | "too_many" };
+export type ServiceBookRead = { readonly ok: true; readonly book: ServiceBook } | { readonly ok: false; readonly reason: "refused" | "read_failed" | "too_many" | "too_long" };
 
 export type ValueSum = { readonly cents: number; readonly visits: number; readonly unpriced: number };
 export type ServiceTotals = Readonly<Record<ValueGroup, ValueSum>>;
 
-export function bucketOf(status: string, startsAt: string, now: Date): VisitBucket | null {
+// Constraint: a visit is past only once it has ended, as in Outstanding payments and on the dashboard.
+export function bucketOf(status: string, endsAt: string, now: Date): VisitBucket | null {
   if (status === "completed" || status === "cancelled" || status === "no_show") return status;
   if (status !== "confirmed") return null;
-  return Date.parse(startsAt) > now.getTime() ? "upcoming" : "past_open";
+  return Date.parse(endsAt) > now.getTime() ? "upcoming" : "past_open";
 }
 
 // Constraint: booked and completed follow lib/finance/practice-money; cancelled and no-show stay outside.
