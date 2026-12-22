@@ -235,14 +235,13 @@ describe("lower row: Charting and the booking card, moved not duplicated (fideli
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
   const snap = readFileSync("app/(app)/dashboard/practice-snapshot.tsx", "utf8");
   const row = stack.slice(stack.indexOf('data-testid="dashboard-lower-row"'));
-  it("one lower row holds the charting card (owner: Charted within 24h; practitioner: their own figure) and the booking cards", () => {
-    expect(row).toMatch(/<PersonalChartingCard/);
+  it("one lower row holds the owner's Charted within 24h card and the booking cards", () => {
     expect(row).toMatch(/<ChartedWithin24hCard metrics=\{practiceMetrics\}/);
     expect(row).toMatch(/<SetupStateNotice state=\{setupCard\}/);
     expect(row).toMatch(/<BookingSetupCard readiness=\{readiness\}/);
   });
   it("each appears exactly once on the page (no duplicate)", () => {
-    for (const marker of ["<PersonalChartingCard", "<ChartedWithin24hCard", "<SetupStateNotice", "<BookingSetupCard"]) {
+    for (const marker of ["<ChartedWithin24hCard", "<SetupStateNotice", "<BookingSetupCard"]) {
       expect((stack.match(new RegExp(marker, "g")) ?? []).length, marker).toBe(1);
     }
     expect(snap).not.toMatch(/<Card title="Charted within 24h">[\s\S]*<Card title="Charted within 24h">/);
@@ -250,8 +249,18 @@ describe("lower row: Charting and the booking card, moved not duplicated (fideli
     expect((snap.match(/title="Charted within 24h"/g) ?? []).length).toBe(1);
     expect(snap.indexOf('title="Charted within 24h"')).toBeGreaterThan(snap.indexOf("export function ChartedWithin24hCard"));
   });
-  it("role gates unchanged: practitioners' charting card only for non-owners, studio-wide card only for owners", () => {
-    expect(row).toMatch(/\{!isOwner && personalCharting !== null && \(/);
+  it("the studio-wide charting card is for owners only", () => {
     expect(row).toMatch(/\{isOwner && practiceMetrics && <ChartedWithin24hCard/);
+  });
+  it("a practitioner's own charting figure is shown once, in the tiles, and is read only for them", () => {
+    const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
+    expect(page).toMatch(/isOwner\s*\?\s*Promise\.resolve\(null\)\s*:\s*(timed\("dashboard\.personal-charting", \(\) => )?getPersonalChartedWithin24h\(/);
+    expect(page.match(/personalChartingPromise/g)).toHaveLength(2);
+    expect(page).toMatch(/<PractitionerTiles [^\n]*charting=\{personalChartingPromise\}/);
+    expect(stack).not.toMatch(/personalCharting|Your charting/);
+  });
+  it("everything below the tiles, Today, Needs attention and birthdays is the owner's, so a practitioner waits for no empty placeholder", () => {
+    const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
+    expect(page).toMatch(/\{isOwner && \(\s*<Suspense[^>]*fallback=\{<SecondaryStackSkeleton \/>\}\s*>\s*<SecondaryStack\b/);
   });
 });

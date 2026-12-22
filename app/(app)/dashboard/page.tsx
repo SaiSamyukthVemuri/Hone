@@ -806,6 +806,7 @@ export default async function DashboardPage({
       />
       </div>
 
+      {isOwner && (
       <Suspense
         key={`${selectedDayLocal}:${period}:${rosterScope}`}
         fallback={<SecondaryStackSkeleton />}
@@ -814,7 +815,6 @@ export default async function DashboardPage({
           attentionSources={attentionSourcesPromise}
           staffManaged={staffManagedPromise}
           staffManagedRead={staffManagedReadPromise}
-          personalCharting={personalChartingPromise}
           bookingReadiness={bookingReadinessPromise}
           practiceMetrics={practiceMetricsPromise}
           gettingStartedSignals={gettingStartedSignalsPromise}
@@ -826,6 +826,7 @@ export default async function DashboardPage({
           who={whoParam}
         />
       </Suspense>
+      )}
     </div>
   );
 }

@@ -4,8 +4,6 @@ import { PendingContainerLink } from "@/components/pending-link";
 
 import type { NewClientReadiness } from "@/lib/booking/new-client-readiness";
 import { BookingSetupCard } from "./BookingSetupCard";
-import { PersonalChartingCard } from "./personal-charting-card";
-import type { ChartedWithin24hMetrics } from "@/lib/dashboard/practice-metrics";
 import { SetupStateNotice } from "./setup-state-notice";
 import { buildSetupCardState } from "@/lib/dashboard/setup-card-model";
 import { STAFF_MANAGED_UNKNOWN } from "@/lib/dashboard/staff-managed";
@@ -54,7 +52,6 @@ type AttentionSources = readonly [
 type Props = {
   attentionSources: Promise<AttentionSources>;
   staffManaged: Promise<boolean>;
-  personalCharting: Promise<ChartedWithin24hMetrics | typeof CHECK_UNAVAILABLE | null>;
   staffManagedRead: Promise<boolean | typeof STAFF_MANAGED_UNKNOWN>;
   bookingReadiness: Promise<NewClientReadiness | null>;
   practiceMetrics: Promise<Awaited<
@@ -130,7 +127,6 @@ export function DashboardBirthdays(props: {
 export async function SecondaryStack({
   staffManaged: staffManagedPromise,
   staffManagedRead: staffManagedReadPromise,
-  personalCharting: personalChartingPromise,
   bookingReadiness,
   practiceMetrics: practiceMetricsPromise,
   gettingStartedSignals: gettingStartedSignalsPromise,
@@ -142,7 +138,6 @@ export async function SecondaryStack({
   who = null,
 }: Props) {
   const staffManaged = await staffManagedPromise;
-  const personalCharting = await personalChartingPromise;
   const staffManagedUnknown = (await staffManagedReadPromise) === STAFF_MANAGED_UNKNOWN;
 
   const readiness = await bookingReadiness;
@@ -196,11 +191,6 @@ export async function SecondaryStack({
 
       <div data-testid="dashboard-lower-row" className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
         <div className="flex min-w-0 flex-col gap-4">
-        {!isOwner && personalCharting !== null && (
-          <PersonalChartingCard
-            metrics={personalCharting === CHECK_UNAVAILABLE ? null : personalCharting}
-          />
-        )}
           {isOwner && practiceMetrics && <ChartedWithin24hCard metrics={practiceMetrics} />}
         </div>
         <div className="flex min-w-0 flex-col gap-4">
