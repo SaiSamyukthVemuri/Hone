@@ -877,6 +877,14 @@ describe("a saved area that already holds xCell Pur readings takes no native mac
     expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
   });
 
+  it("an area that can switch to MultiPlex in place says how, and does not send the practitioner to a new area for it", async () => {
+    await mount({ blockId: "b1", savedIdentity: { profileId: null, deviceId: null, modeKey: null }, legacyReadingsLocked: true, convertOffered: true });
+    await open();
+    const note = host!.querySelector('[data-testid="machine-native-locked"]')!.textContent!;
+    expect(note).toContain("choose Thermolysis, then MultiPlex under Modality");
+    expect(note).not.toMatch(/new area to chart MultiPlex/);
+  });
+
   it("a native pick that gets through anyway (keyboard, script) is refused BEFORE anything is written, and the selector does not move", async () => {
     await mount({ blockId: "b1", savedIdentity: SAVED_LEGACY, legacyReadingsLocked: true });
     const sel = await choose("room-9");

@@ -41,6 +41,7 @@ export type MachineFirstSetupConnectedProps = {
   onBlockVersion?: (updatedAt: string) => void;
   legacyReadingsLocked?: boolean;
   convertFromLegacy?: boolean;
+  convertOffered?: boolean;
   parkStore?: { current: Map<string, import("./machine-setting-draft").ParkedSettingDraft> };
   load?: () => Promise<MachineSetupContext>;
   record?: MachineFirstSetupPanelRecord;
@@ -123,6 +124,7 @@ export function relayRecordResult(out: {
 export function MachineFirstSetupConnected({
   blockId: blockIdProp = null,
   convertFromLegacy = false,
+  convertOffered = false,
   parkStore,
   clientId,
   sessionId,
@@ -484,6 +486,7 @@ export function MachineFirstSetupConnected({
       modeHost={modeHost}
       nativeLocked={convertFromLegacy || (Boolean(blockId) && legacyReadingsLocked)}
       hideNativeLockedNote={convertFromLegacy}
+      convertOffered={convertOffered}
       parkStore={parkStore}
       savedDeviceId={blockId ? (savedIdentity?.deviceId ?? null) : null}
       savedModeKey={blockId ? (savedIdentity?.modeKey ?? null) : null}

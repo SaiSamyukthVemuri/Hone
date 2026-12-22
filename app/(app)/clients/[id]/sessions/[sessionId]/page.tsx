@@ -758,6 +758,7 @@ export default async function SessionDetailPage({
           multiplexOffer={multiplexOffer}
           convertClaims={convertClaims}
           convertClaimsOk={convertClaimsOk}
+          convertCheckFailed={electrolysisContext !== null && !convertClaimsOk}
           earlierReadings={earlierReadings}
           openMachineForNewArea={machineSwitches !== null}
           machineSwitches={machineSwitches}

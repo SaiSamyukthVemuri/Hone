@@ -575,7 +575,6 @@ export function BlockSetupForm({
   );
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
-  const [convertGeneration, setConvertGeneration] = useState(0);
   const [replacementToken, setReplacementToken] = useState<string | null>(null);
   const searchParams = useSearchParams();
   const [resumedSaveKey] = useState<string | null>(() =>
@@ -908,6 +907,7 @@ export function BlockSetupForm({
     }
   }
 
+  const [heldPassIds] = useState(livePassIds);
   const [heldVersion, setHeldVersion] = useHeldBlockVersion(block?.updated_at ?? null);
   const blockVersion = block ? heldVersion : null;
   const saveBlocked =
@@ -1064,10 +1064,9 @@ export function BlockSetupForm({
           sessionId,
           blockId: block.id,
           multiplexDeviceId: multiplexRoute.deviceId,
-          generation: convertGeneration,
           replacementToken,
           expectedUpdatedAt: blockVersion,
-          legacyPassIds: livePassIds ?? [],
+          legacyPassIds: heldPassIds ?? [],
           shared: {
             minutesPerformed: minutesNum,
             probeOptionKey: draft.probeKey || null,
@@ -1079,10 +1078,9 @@ export function BlockSetupForm({
             ...clinicalResponse,
           },
           initialSetup: chosen && handoffGroups.length > 0 ? { machineId: chosen.identity.deviceId as string, modeKey: chosen.identity.modeKey as string, idempotencyKey: CONVERT_KEY_PLACEHOLDER, groups: handoffGroups } : null,
-        }).catch(() => ({ ok: false as const, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true as const, unresolved: true as const, nextGeneration: undefined, replacementToken: undefined }));
+        }).catch(() => ({ ok: false as const, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true as const, unresolved: true as const, replacementToken: undefined }));
         if (!res.ok) {
           setError(res.error);
-          if (res.nextGeneration !== undefined) setConvertGeneration(res.nextGeneration);
           if (res.replacementToken) setReplacementToken(res.replacementToken);
           if (res.partial || res.unresolved) setLabelOnlyOpen(false);
           if (res.unresolved) {
@@ -1420,6 +1418,7 @@ export function BlockSetupForm({
         onIdentityWritePending={setIdentityWritePending}
         holdAutoSelect={convertEligible || convertEntered || identityless || autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
         convertFromLegacy={convertEligible}
+        convertOffered={identityless}
         parkStore={convertParkStore}
         openOnMount={!block && (openMachineForNewArea || Boolean(reuse?.machine.identity))}
         reuse={reuse?.machine ?? null}

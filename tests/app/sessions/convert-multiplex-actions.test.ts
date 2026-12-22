@@ -399,10 +399,10 @@ describe("convertAreaToMultiplexAction", () => {
     expect(r).toEqual({ ok: false, error: HAS_CAPTURES_KEPT });
     expect(h.blocks[OLD.id]!.deleted_at).toBeNull();
   });
-  it("W2: a keyed replay that answers with a DELETED new area retires NOTHING and offers a fresh key generation; the fresh press makes a new area", async () => {
+  it("W2: a keyed replay that answers with a DELETED new area retires NOTHING; the next press makes a new area", async () => {
     h.blocks["new-1"]!.deleted_at = "2026-12-01T20:00:00Z";
     const r = await convertAreaToMultiplexAction(INPUT);
-    expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: 1 });
+    expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED });
     expect(h.voidEntry).not.toHaveBeenCalled();
     expect(h.retireBlock).not.toHaveBeenCalled();
     expect(h.blocks[OLD.id]!.deleted_at, "the earlier area is unchanged").toBeNull();
@@ -411,20 +411,19 @@ describe("convertAreaToMultiplexAction", () => {
       h.claims.push({ idempotency_key: a.initialSetup?.idempotencyKey ?? a.createKey!, block_id: "new-2" });
       return { ok: true, block: { id: "new-2" } };
     });
-    await expect(convertAreaToMultiplexAction({ ...INPUT, generation: 1 })).resolves.toMatchObject({ ok: true });
+    await expect(convertAreaToMultiplexAction(INPUT)).resolves.toMatchObject({ ok: true });
     expect(h.create.mock.calls[1]![0].createKey).toBe(multiplexConvertKey(OLD.id, 1));
     expect(multiplexConvertKey(OLD.id, 1)).not.toBe(multiplexConvertKey(OLD.id));
   });
   it("a key reused after the area was edited gets a clear sentence and a fresh-attempt path that works whether or not any banner shows", async () => {
     h.create.mockResolvedValueOnce({ ok: false, error: "That save key was already used for a different machine choice." });
-    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_CHANGED, nextGeneration: 1 });
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: false, error: MULTIPLEX_CONVERT_CHANGED });
     expect(MULTIPLEX_CONVERT_CHANGED).toMatch(/Press Save again/);
   });
   it("Willow #1: a FAILED re-read of the new area is not 'deleted': partial, no fresh key, nothing retired", async () => {
     h.madeError = true;
     const r = await convertAreaToMultiplexAction(INPUT);
     expect(r).toEqual({ ok: false, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true, unresolved: true });
-    expect((r as { nextGeneration?: number }).nextGeneration, "no fresh key on an unreadable area").toBeUndefined();
     expect(h.voidEntry).not.toHaveBeenCalled();
     expect(h.retireBlock).not.toHaveBeenCalled();
   });
@@ -432,7 +431,6 @@ describe("convertAreaToMultiplexAction", () => {
     delete h.blocks["new-1"];
     const r = await convertAreaToMultiplexAction(INPUT);
     expect(r).toMatchObject({ ok: false, partial: true });
-    expect((r as { nextGeneration?: number }).nextGeneration).toBeUndefined();
   });
   it("the retire command FAILS (it rolled back): partial with a version, nothing voided or retired; the retry runs it again and finishes", async () => {
     h.rpcError = true;
@@ -983,7 +981,7 @@ describe("recovery after an interrupted Save: the replacement's version token", 
   it("the generation is derived on the SERVER (one past the highest claimed), never taken from the browser", async () => {
     h.claims = [{ idempotency_key: multiplexConvertKey(OLD.id, 4), block_id: "gone" }];
     h.blocks.gone = { ...NEW, id: "gone", deleted_at: "2026-12-01T00:00:00Z" };
-    await convertAreaToMultiplexAction({ ...INPUT, generation: 0 });
+    await convertAreaToMultiplexAction(INPUT);
     expect(h.create.mock.calls[0]![0].createKey).toBe(multiplexConvertKey(OLD.id, 5));
   });
   it("the lot length limit is measured on the TRIMMED lot", async () => {

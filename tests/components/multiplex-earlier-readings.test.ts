@@ -83,4 +83,11 @@ describe("Earlier readings before the switch (HON-8 option A)", () => {
     const s = section(html([NATIVE], { earlierReadings: { ok: false, byNewId: {} } }));
     expect(text(s ?? "")).toContain("could not be loaded");
   });
+  it("a FAILED check of which areas were switched is said once, not shown as an area with no earlier readings", () => {
+    const h = html([NATIVE], { convertClaims: [], convertClaimsOk: false, convertCheckFailed: true });
+    expect(section(h)).toBeNull();
+    expect(text(h)).toContain("Could not check for earlier readings on the MultiPlex areas. Reload to try again.");
+    expect(html([LEGACY_LIVE], { convertClaims: [], convertClaimsOk: false, convertCheckFailed: true }), "no MultiPlex area, nothing to say").not.toContain("Could not check for earlier readings");
+    expect(html([NATIVE], { convertClaims: [] })).not.toContain("Could not check for earlier readings");
+  });
 });

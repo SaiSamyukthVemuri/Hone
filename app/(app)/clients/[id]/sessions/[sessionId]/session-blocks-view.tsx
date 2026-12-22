@@ -38,6 +38,7 @@ import { BlockSetupForm } from "./block-setup-form";
 import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
 import { finishCarriedSplit, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
 import { pendingMultiplexConversions, type ConvertClaim } from "@/lib/machines/multiplex-convert";
+import { XCELL_MULTIPLEX_MODE_KEY } from "@/lib/machines/xcell-route";
 import { EARLIER_READINGS_TITLE, EARLIER_READINGS_UNAVAILABLE, earlierReadingGroups, type EarlierReadings } from "@/lib/machines/multiplex-earlier-readings";
 import { SimplifiedEntryForm } from "./simplified-entry-form";
 import { RemovePassButton } from "@/components/remove-pass-button";
@@ -95,6 +96,7 @@ type Props = {
   multiplexOffer?: { deviceId: string } | null;
   convertClaims?: ReadonlyArray<ConvertClaim>;
   convertClaimsOk?: boolean;
+  convertCheckFailed?: boolean;
   earlierReadings?: { ok: boolean; byNewId: Record<string, EarlierReadings> };
   openMachineForNewArea?: boolean;
   machineSwitches?: StudioMachineSettings | null;
@@ -116,6 +118,7 @@ export function SessionBlocksView({
   multiplexOffer = null,
   convertClaims = [],
   convertClaimsOk = false,
+  convertCheckFailed = false,
   earlierReadings = { ok: true, byNewId: {} },
   openMachineForNewArea = false,
   machineSwitches = null,
@@ -176,6 +179,11 @@ export function SessionBlocksView({
   return (
     <div className="flex flex-col gap-6">
       <SessionTreatmentTime blocks={blocks} />
+      {convertCheckFailed && blocks.some((b) => b.machine_mode_key === XCELL_MULTIPLEX_MODE_KEY) && (
+        <p role="status" data-testid="earlier-readings-unchecked" className="text-sm text-amber-700 dark:text-amber-400">
+          Could not check for earlier readings on the MultiPlex areas. Reload to try again.
+        </p>
+      )}
       {blocks.map((block) => (
         <BlockSection
           key={block.id}

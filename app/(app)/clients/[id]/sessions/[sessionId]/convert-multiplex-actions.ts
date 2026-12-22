@@ -37,7 +37,6 @@ export type ConvertToMultiplexResult =
       partial?: boolean;
       unresolved?: boolean;
       replacementToken?: string;
-      nextGeneration?: number;
     };
 
 type OldBlock = {
@@ -76,7 +75,7 @@ const READ_REFUSED = "This switch could not be read. Reload the chart. Nothing w
 const OUT_OF_DATE = "This page is out of date. Reload, then try again.";
 const validPassIds = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
 const ALREADY_SWITCHED = "This area changed in another tab. Reload the chart to see it. Nothing was changed.";
-const STALE_REFUSED ="This settings block was changed elsewhere. Reload the session and re-apply your edit.";
+const STALE_REFUSED = "This settings block was changed elsewhere. Reload the session and re-apply your edit.";
 const LOT_TOO_LONG = "The lot number is too long (120 characters at most). Nothing was changed.";
 const MULTIPLEX_CONVERT_MANY_GROUPS = "This MultiPlex area holds more than one set of readings, so the readings cannot be changed from this switch. Open the MultiPlex area and record them there. Nothing was changed.";
 const NO_AREA = "Choose a treatment area before saving treatment details.";
@@ -144,7 +143,6 @@ export async function convertAreaToMultiplexAction(input: {
   sessionId: string;
   blockId: string;
   multiplexDeviceId: string;
-  generation?: number;
   shared?: ConvertSharedFields;
   expectedUpdatedAt?: string | null;
   legacyPassIds: string[];
@@ -285,7 +283,7 @@ export async function convertAreaToMultiplexAction(input: {
   const key = multiplexConvertKey(old.id, generation);
   const created = await createWith(key);
   if (!created.ok) {
-    if (/already used|save key|retry key/i.test(created.error)) return { ok: false, error: MULTIPLEX_CONVERT_CHANGED, nextGeneration: generation + 1 };
+    if (/already used|save key|retry key/i.test(created.error)) return { ok: false, error: MULTIPLEX_CONVERT_CHANGED };
     return { ok: false, error: created.error, ...(created.unresolved ? { partial: true, unresolved: true } : {}) };
   }
   const newBlockId = created.block.id;
@@ -293,7 +291,7 @@ export async function convertAreaToMultiplexAction(input: {
   const { data: made, error: madeErr } = await supabase.from("session_blocks").select("id, deleted_at").eq("studio_id", studio.id).eq("id", newBlockId).maybeSingle();
   if (madeErr || !made) return { ok: false, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true, unresolved: true };
   if (made.deleted_at !== null) {
-    return { ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: generation + 1 };
+    return { ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED };
   }
 
   const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: old.id, expectedUpdatedAt: input.expectedUpdatedAt ?? null, expectedPassIds: input.legacyPassIds ?? [] });

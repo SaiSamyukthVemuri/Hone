@@ -104,6 +104,7 @@ export type MachineFirstSetupPanelProps = {
   initialLegacyChosen?: boolean;
   nativeLocked?: boolean;
   hideNativeLockedNote?: boolean;
+  convertOffered?: boolean;
   parkStore?: { current: Map<string, ParkedSettingDraft> };
   savedDeviceId?: string | null;
   savedModeKey?: string | null;
@@ -184,6 +185,7 @@ function MachineFirstSetupPanelImpl({
   initialLegacyChosen = false,
   nativeLocked = false,
   hideNativeLockedNote = false,
+  convertOffered = false,
   parkStore,
   savedDeviceId = null,
   savedModeKey = null,
@@ -545,7 +547,7 @@ function MachineFirstSetupPanelImpl({
       )}
       {scope && nativeLocked && !hideNativeLockedNote && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="machine-native-locked">
-          {xcellRouted ? "This area already has readings saved in the other xCell modes. Add a new area to chart MultiPlex." : "This area already has xCell Pur readings. Add a new area to chart another machine."}
+          {convertOffered ? "This area already has readings. To chart MultiPlex here, choose Thermolysis, then MultiPlex under Modality. Add a new area to chart another machine." : xcellRouted ? "This area already has readings saved in the other xCell modes. Add a new area to chart MultiPlex." : "This area already has xCell Pur readings. Add a new area to chart another machine."}
         </p>
       )}
 

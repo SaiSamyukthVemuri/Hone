@@ -50,14 +50,14 @@ afterAll(async () => {
     await closePool();
   }
 });
-async function legacyArea(passes = 2): Promise<{ id: string; version: string; passIds: string[] }> {
+async function legacyArea(passes = 2, inSession = sessionId): Promise<{ id: string; version: string; passIds: string[] }> {
   const id = randomUUID();
-  const { rows: [{ n }] } = await adminQuery(`select coalesce(max(sort_order),0)::int n from public.session_blocks where session_id=$1`, [sessionId]);
-  await adminQuery(`insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, mode) values ($1,$2,$3,$4,'Chin','left','thermo')`, [id, studio.studioId, sessionId, n + 1]);
+  const { rows: [{ n }] } = await adminQuery(`select coalesce(max(sort_order),0)::int n from public.session_blocks where session_id=$1`, [inSession]);
+  await adminQuery(`insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, mode) values ($1,$2,$3,$4,'Chin','left','thermo')`, [id, studio.studioId, inSession, n + 1]);
   const passIds: string[] = [];
   for (let i = 0; i < passes; i++) {
     const e = randomUUID();
-    await adminQuery(`insert into public.electrolysis_entries (id, session_id, block_id, area, areas, mode, thermolysis_intensity_percent, thermolysis_duration_seconds) values ($1,$2,$3,'Chin',array['Chin']::text[],'thermo',40,3)`, [e, sessionId, id]);
+    await adminQuery(`insert into public.electrolysis_entries (id, session_id, block_id, area, areas, mode, thermolysis_intensity_percent, thermolysis_duration_seconds) values ($1,$2,$3,'Chin',array['Chin']::text[],'thermo',40,3)`, [e, inSession, id]);
     passIds.push(e);
   }
   const { rows: [{ v }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') v from public.session_blocks where id=$1`, [id]);
@@ -91,6 +91,20 @@ describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
     const before = JSON.stringify(await stateOf(a.id));
     expect(await retire(studio.userId, { id: a.id, version: a.version, seen: a.passIds })).toBe("already_retired");
     expect(JSON.stringify(await stateOf(a.id))).toBe(before);
+  });
+  it("on a chart already marked complete, the switch leaves the completion in place and records one edit after it (0558)", async () => {
+    const { sessionId: done } = await seedSession(studio);
+    const a = await legacyArea(2, done);
+    await userQuery(studio.userId, `select public.complete_session_chart($1)`, [done]);
+    const { rows: [{ r }] } = await userQuery(studio.userId, RETIRE, [done, studio.clientId, a.id, a.version, a.passIds, REASON]);
+    expect(r).toBe("retired");
+    const { rows: [chart] } = await adminQuery(`select chart_completed_at is not null as complete from public.sessions where id=$1`, [done]);
+    expect(chart.complete).toBe(true);
+    const { rows: events } = await adminQuery(`select kind, actor_practitioner_id from public.session_chart_events where session_id=$1 order by created_at, id`, [done]);
+    expect(events).toEqual([
+      { kind: "completed", actor_practitioner_id: studio.practitionerId },
+      { kind: "edited_after_completion", actor_practitioner_id: studio.practitionerId },
+    ]);
   });
   it.each([
     ["a moved version", async (a: Awaited<ReturnType<typeof legacyArea>>) => ({ version: "2020-01-01T00:00:00+00:00", seen: a.passIds })],

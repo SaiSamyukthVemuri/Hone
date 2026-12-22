@@ -210,9 +210,9 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
     expect(switching()).toBe(true);
     await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(2);
-    expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0].generation).toBe(0);
+    expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0]).toEqual(convert.convertAreaToMultiplexAction.mock.calls[0]![0]);
   });
-  it("a lost answer does not claim success, freezes the draft, and Save again carries the SAME generation", async () => {
+  it("a lost answer does not claim success, freezes the draft, and Save again repeats the SAME request", async () => {
     convert.convertAreaToMultiplexAction.mockRejectedValueOnce(new Error("network"));
     await mount(BASE, READINGS);
     await choose("Multiplex");
@@ -222,7 +222,7 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
     expect(nav.refresh).not.toHaveBeenCalled();
     await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(2);
-    expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0].generation).toBe(0);
+    expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0]).toEqual(convert.convertAreaToMultiplexAction.mock.calls[0]![0]);
     expect(nav.refresh).toHaveBeenCalled();
   });
   it("an unfinished retire (partial) holds the draft and a second Save finishes it without a second area", async () => {
@@ -237,15 +237,15 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(2);
     expect(nav.refresh).toHaveBeenCalled();
   });
-  it("after the earlier new area was deleted, the next Save is a FRESH attempt (the next key generation)", async () => {
-    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED, nextGeneration: 1 });
+  it("after the earlier new area was deleted, Save again sends the same request (the server derives the fresh key)", async () => {
+    convert.convertAreaToMultiplexAction.mockResolvedValueOnce({ ok: false, error: MULTIPLEX_CONVERT_NEW_AREA_REMOVED });
     await mount(BASE, READINGS);
     await choose("Multiplex");
     await enterReadings();
     await press(save());
     expect(host!.textContent).toContain("was removed");
     await press(save());
-    expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0].generation).toBe(1);
+    expect(convert.convertAreaToMultiplexAction.mock.calls[1]![0]).toEqual(convert.convertAreaToMultiplexAction.mock.calls[0]![0]);
   });
   it("a late pass (another tab added one, so the retire is refused) shows the genuine changed-elsewhere error; nothing is claimed saved and the draft stays", async () => {
     const CHANGED = "This area changed elsewhere. Reload, then make changes in the new MultiPlex area.";
@@ -273,6 +273,24 @@ describe("a saved legacy area: MultiPlex swaps the form in place, with no panel 
     await choose("Multiplex");
     await press(save());
     expect(convert.convertAreaToMultiplexAction.mock.calls[0]![0].expectedUpdatedAt).toBe("2026-06-01T10:00:00.000Z");
+  });
+  it("sends the passes the form OPENED with: a page refresh that drops or adds one never re-approves the draft's older readings", async () => {
+    const form = (livePassIds: string[]) =>
+      createElement(ChartingVisitDraftProvider, null, createElement(ChartingVisitSaveProvider, null, createElement(BlockSetupForm, {
+        sessionId: "s1", clientId: "c1", previousBlock: null, block: BASE, firstEntry: READINGS, livePassIds,
+        initialAreas: [{ area: "Chin", side: "left" }], defaultMachineFrequency: null, onCancel: () => undefined,
+        multiplexOffer: null, multiplexConvertOffer: { deviceId: "unit-pur" },
+      } as never)));
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+    await act(async () => root!.render(form(["e1", "e2"])));
+    await choose("Multiplex");
+    await enterReadings();
+    await act(async () => root!.render(form(["e2", "e3"])));
+    await press(save());
+    const sent = convert.convertAreaToMultiplexAction.mock.calls[0]![0];
+    expect(sent.shared.readings.comments, "the draft still holds the first pass's note").toBe("first note");
+    expect(sent.legacyPassIds).toEqual(["e1", "e2"]);
   });
   it("a conversion mints NO create key and writes nothing to the URL (the next Add area shows no false recovery prompt)", async () => {
     const sync = vi.spyOn(window.history, "replaceState");
