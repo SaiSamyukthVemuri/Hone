@@ -92,6 +92,13 @@ describe("the visit opens at the missing field", () => {
     expect(focused.hasAttribute("data-area-choice")).toBe(true);
   });
 
+  it("a visit opened any other way still starts on the closed form in the current view", async () => {
+    await open(h(ChartingViewContext.Provider, { value: { view: "current", setView: vi.fn(), notice: null } },
+      h(SessionBlocksView as never, { sessionId: "s1", clientId: "c1", blocks: [], orphanEntries: [] } as never)));
+    expect(document.querySelector('[data-testid="add-settings-block-cta"]')).not.toBeNull();
+    expect(document.querySelector("[data-area-choice]")).toBeNull();
+  });
+
   it("the zone of a laser visit", async () => {
     const form = h(LogLaserEntryForm, { sessionId: "s1", clientId: "c1", lastEntry: null, treatmentCounts: {}, action: vi.fn() });
     const focused = await open(form, h(RevealOnOpen, { targetId: target("treatment_area", { modality: "laser" })!.targetId }));
