@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -80,7 +81,6 @@ describe("no checkout lease holder can outlive the lease", () => {
   });
 
   it("the server actions that create or expire a session are invoked only from those pages", () => {
-    const { execSync } = require("node:child_process") as typeof import("node:child_process");
     const users = (name: string) =>
       execSync(`grep -rlw ${name} app components lib || true`, { cwd: REPO, encoding: "utf8" }).split("\n").filter(Boolean).sort();
     expect(users("beginStudioCheckout")).toEqual(["app/(auth)/no-access/checkout-action.ts", "app/(auth)/no-access/page.tsx"]);
