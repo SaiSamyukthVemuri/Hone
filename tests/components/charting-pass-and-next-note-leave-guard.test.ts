@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => ({ replace: vi.fn(), push, refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/clients/c1/sessions/s1",
 }));
@@ -13,6 +14,9 @@ const { registeredGuardCount } = await import("@/lib/sessions/use-unsaved-guard"
 const { NextVisitNoteForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm");
 const { SimplifiedEntryForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form");
 const { ClinicalNotesSection } = await import("@/components/clinical-notes-section");
+const { ClientBudgetCard } = await import("@/components/client-budget-card");
+const { ProfileTabBar } = await import("@/components/profile-tab-bar");
+const { profileTabsFor } = await import("@/lib/clients/profile-tabs");
 const { LogLaserEntryForm } = await import("@/components/log-laser-entry-form");
 const { ChartingViewContext } = await import("@/components/charting-view-context");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -133,5 +137,85 @@ describe("a note whose draft autosaves", () => {
     await act(async () => [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add note")!.click());
     await type(host!.querySelector("textarea") as HTMLTextAreaElement, "Kept as a draft");
     expect(registeredGuardCount()).toBe(0);
+  });
+});
+
+describe("the profile's budget notes ask before leaving", () => {
+  const button = (name: string) => [...host!.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name)!;
+  const press = (name: string) => act(async () => button(name).click());
+  const open = async (extra: object = {}) => {
+    await mount(createElement(ClientBudgetCard, {
+      clientId: "c1", initial: { budgetLevel: null, budgetNotes: "Saved earlier" }, action: vi.fn(async () => ({ ok: true as const })), ...extra,
+    }));
+    await press("Edit budget");
+  };
+  const notes = () => host!.querySelector("textarea") as HTMLTextAreaElement;
+
+  it("typed notes open the Leave prompt on a nav link; opening the editor alone does not", async () => {
+    await open();
+    expect(registeredGuardCount()).toBe(0);
+    await type(notes(), "Prefers short visits");
+    expect(registeredGuardCount()).toBe(1);
+    const ev = await clickAwayLink();
+    expect(ev.defaultPrevented).toBe(true);
+    expect(document.body.textContent).toMatch(/Leave without saving\?/);
+    await press("Cancel");
+    expect(registeredGuardCount()).toBe(0);
+  });
+
+  it("a budget level alone asks, and a confirmed save stops asking", async () => {
+    await open();
+    await press("Somewhat limited");
+    expect(registeredGuardCount()).toBe(1);
+    await act(async () => host!.querySelector("form")!.requestSubmit());
+    expect(host!.textContent).toContain("Saved.");
+    expect(registeredGuardCount()).toBe(0);
+  });
+
+  it("a refused save keeps asking", async () => {
+    await open({ action: vi.fn(async () => ({ ok: false as const, error: "Could not save." })) });
+    await type(notes(), "Prefers short visits");
+    await act(async () => host!.querySelector("form")!.requestSubmit());
+    expect(host!.textContent).toContain("Could not save.");
+    expect(registeredGuardCount()).toBe(1);
+  });
+
+  it("does not ask when the draft autosaves", async () => {
+    const draftActions = { scope: "p:st", save: vi.fn(async () => ({ status: "ok", revision: 1, savedAt: "t" })), discard: vi.fn(async () => ({ ok: true })) };
+    await open({ draftActions });
+    await type(notes(), "Kept as a draft");
+    expect(registeredGuardCount()).toBe(0);
+  });
+});
+
+describe("switching client profile sections with unsaved notes", () => {
+  const profile = (notes: ReturnType<typeof createElement>) =>
+    createElement("div", null, createElement(ProfileTabBar, { active: "notes", tabs: profileTabsFor({ isOwner: true }) }), notes);
+  const budget = () =>
+    createElement(ClientBudgetCard, { clientId: "c1", initial: { budgetLevel: null, budgetNotes: "" }, action: vi.fn() as never });
+  const click = (name: string) =>
+    act(async () => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === name)!.click());
+
+  it.each([["budget notes", budget, "Edit budget"], ["a consultation note", chartNotes, "Add note"]] as const)("%s: a section tab waits for Leave, and Stay keeps the text", async (_, notes, edit) => {
+    push.mockClear();
+    await mount(profile(notes()));
+    await click(edit);
+    await type(host!.querySelector("textarea") as HTMLTextAreaElement, "Typed and not saved");
+    await click("Photos");
+    expect(push).not.toHaveBeenCalled();
+    await click("Stay");
+    expect((host!.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Typed and not saved");
+    expect(push).not.toHaveBeenCalled();
+    await click("Photos");
+    await click("Leave");
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push.mock.calls[0][0]).toContain("tab=photos");
+  });
+
+  it("nothing typed switches at once", async () => {
+    push.mockClear();
+    await mount(profile(budget()));
+    await click("Photos");
+    expect(push).toHaveBeenCalledTimes(1);
   });
 });
