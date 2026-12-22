@@ -109,8 +109,8 @@ export function CancelForm({
 
         <label className="flex flex-col gap-2">
           <span
-            className="text-[12px] font-medium uppercase"
-            style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+            className="text-[13px] font-medium"
+            style={{ color: "#6B6B6B" }}
           >
             Select a reason{" "}
             <span className="lowercase italic">optional</span>
@@ -124,8 +124,7 @@ export function CancelForm({
                   : (e.target.value as CancellationReasonValue),
               )
             }
-            className="w-full bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
+            className="min-h-12 w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
           >
             <option value="">Select a reason</option>
             {CANCELLATION_REASONS.map((r) => (
@@ -145,8 +144,8 @@ export function CancelForm({
 
         <label className="flex flex-col gap-2">
           <span
-            className="text-[12px] font-medium uppercase"
-            style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+            className="text-[13px] font-medium"
+            style={{ color: "#6B6B6B" }}
           >
             Anything else you want the studio to know?{" "}
             <span className="lowercase italic">optional</span>
@@ -156,8 +155,7 @@ export function CancelForm({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={CANCELLATION_NOTE_MAX_LENGTH}
-            className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
+            className="min-h-12 w-full resize-none rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
           />
           <span
             className="text-[12px] italic"
@@ -203,11 +201,10 @@ export function CancelForm({
         <button
           type="submit"
           disabled={pending || (requiresAcknowledgement && !acknowledged)}
-          className="px-8 py-4 text-[14px] font-medium uppercase disabled:opacity-50"
+          className="inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-[15px] font-medium disabled:opacity-50"
           style={{
             backgroundColor: "#0A0A0A",
             color: "#FAFAF7",
-            letterSpacing: "0.1em",
           }}
         >
           {pending ? "Cancelling…" : "Cancel appointment"}
@@ -273,11 +270,10 @@ export function CancellationNudge({
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <a
           href={rescheduleHref}
-          className="px-5 py-2.5 text-[13px] font-medium uppercase"
+          className="inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium"
           style={{
             backgroundColor: "#0A0A0A",
             color: "#FAFAF7",
-            letterSpacing: "0.1em",
           }}
         >
           Reschedule instead
@@ -319,11 +315,10 @@ export function CancelledSuccess({
           </p>
           <a
             href={`/book/${encodeURIComponent(waitlistBookingSlug)}`}
-            className="self-start px-6 py-3 text-[13px] font-medium uppercase"
+            className="self-start inline-flex min-h-12 items-center justify-center rounded-full px-6 py-3 text-[14px] font-medium"
             style={{
               backgroundColor: "#0A0A0A",
               color: "#FAFAF7",
-              letterSpacing: "0.1em",
             }}
           >
             Join the waitlist
@@ -332,11 +327,10 @@ export function CancelledSuccess({
       ) : portalHref ? (
         <a
           href={portalHref}
-          className="self-start px-6 py-3 text-[13px] font-medium uppercase"
+          className="self-start inline-flex min-h-12 items-center justify-center rounded-full px-6 py-3 text-[14px] font-medium"
           style={{
-            border: "1px solid #0A0A0A",
+            border: "1px solid #cfd0c8",
             color: "#0A0A0A",
-            letterSpacing: "0.1em",
           }}
         >
           Back to client portal

@@ -498,11 +498,7 @@ export function PublicBookForm({
           </button>
         </div>
         <div
-          className="flex flex-col gap-4 p-6"
-          style={{
-            backgroundColor: "#FAFAF7",
-            border: "1px solid #E5E2D9",
-          }}
+          className="flex flex-col gap-4 rounded-2xl border border-[#dedfd8] bg-white p-6"
         >
           <h2
             className="font-[var(--font-fraunces)] text-[22px] font-bold leading-tight md:text-[26px]"
@@ -517,11 +513,10 @@ export function PublicBookForm({
           {returningLogin ?? (
           <a
             href={`/portal/login?studio=${encodeURIComponent(slug)}`}
-            className="self-start px-6 py-3 text-[13px] font-medium uppercase"
+            className="self-start inline-flex min-h-12 items-center justify-center rounded-full px-6 py-3 text-[14px] font-medium"
             style={{
               backgroundColor: "#0A0A0A",
               color: "#FAFAF7",
-              letterSpacing: "0.1em",
             }}
           >
             Sign in to client portal
@@ -645,8 +640,7 @@ export function PublicBookForm({
             disabled={findingNext || submitting}
             value={serviceId}
             onChange={(e) => onService(e.target.value)}
-            className="w-full bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
+            className="min-h-12 w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
           >
             {groups.map((group) =>
               groups.length === 1 && group.modality === null ? (
@@ -675,8 +669,7 @@ export function PublicBookForm({
             min={minDate}
             max={maxDate}
             onChange={(e) => onDate(e.target.value)}
-            className="w-full bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
+            className="min-h-12 w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
           />
         </Field>
       </div>
@@ -714,8 +707,8 @@ export function PublicBookForm({
       )}
       <div className="flex flex-col gap-3">
         <span
-          className="text-[12px] font-medium uppercase"
-          style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           {`Available times for ${formatLocalDate(date)}`}
         </span>
@@ -729,12 +722,11 @@ export function PublicBookForm({
             <button
               type="button"
               onClick={() => setSlotsRetry((n) => n + 1)}
-              className="self-start px-3 py-1.5 text-xs font-medium uppercase"
+              className="self-start inline-flex min-h-11 items-center justify-center rounded-full bg-white px-4 py-1.5 text-sm font-medium"
               style={{
-                border: "1px solid #0A0A0A",
+                border: "1px solid #cfd0c8",
                 backgroundColor: "transparent",
                 color: "#0A0A0A",
-                letterSpacing: "0.1em",
               }}
             >
               Try again
@@ -756,12 +748,11 @@ export function PublicBookForm({
                   type="button"
                   onClick={onFindNext}
                   disabled={findingNext}
-                  className="px-3 py-1.5 text-xs font-medium uppercase disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center justify-center rounded-full bg-white px-4 py-1.5 text-sm font-medium disabled:opacity-50"
                   style={{
-                    border: "1px solid #0A0A0A",
+                    border: "1px solid #cfd0c8",
                     backgroundColor: "transparent",
                     color: "#0A0A0A",
-                    letterSpacing: "0.1em",
                   }}
                 >
                   {findingNext ? "Finding…" : "Next available"}
@@ -778,12 +769,11 @@ export function PublicBookForm({
                 type="button"
                 onClick={onPrevious}
                 disabled={findingNext}
-                className="self-start px-3 py-1.5 text-xs font-medium uppercase disabled:opacity-50"
+                className="self-start inline-flex min-h-11 items-center justify-center rounded-full bg-white px-4 py-1.5 text-sm font-medium disabled:opacity-50"
                 style={{
-                  border: "1px solid #0A0A0A",
+                  border: "1px solid #cfd0c8",
                   backgroundColor: "transparent",
                   color: "#0A0A0A",
-                  letterSpacing: "0.1em",
                 }}
               >
                 Back to previous result
@@ -800,12 +790,11 @@ export function PublicBookForm({
                     key={s.start}
                     type="button"
                     onClick={() => setPicked(s)}
-                    className={`px-4 py-2 text-sm transition ${
+                    className={`min-h-11 rounded-full border px-4 py-2 text-sm tabular-nums transition-colors ${
                       sel
-                        ? "bg-[#0A0A0A] text-[#FAFAF7]"
-                        : "bg-white text-[#0A0A0A] hover:bg-[#F5F2EB]"
+                        ? "border-[#171914] bg-[#171914] text-white"
+                        : "border-[#cfd0c8] bg-white text-[#171914] hover:border-[#171914]"
                     }`}
-                    style={{ border: "1px solid #0A0A0A" }}
                   >
                     {s.startLabel}
                   </button>
@@ -827,12 +816,11 @@ export function PublicBookForm({
                   type="button"
                   onClick={onFindNext}
                   disabled={findingNext}
-                  className="self-start px-3 py-1.5 text-xs font-medium uppercase disabled:opacity-50"
+                  className="self-start inline-flex min-h-11 items-center justify-center rounded-full bg-white px-4 py-1.5 text-sm font-medium disabled:opacity-50"
                   style={{
-                    border: "1px solid #0A0A0A",
+                    border: "1px solid #cfd0c8",
                     backgroundColor: "transparent",
                     color: "#0A0A0A",
-                    letterSpacing: "0.1em",
                   }}
                 >
                   {findingNext ? "Finding next day..." : "Next available day"}
@@ -844,12 +832,11 @@ export function PublicBookForm({
                 type="button"
                 onClick={onPrevious}
                 disabled={findingNext}
-                className="self-start px-3 py-1.5 text-xs font-medium uppercase disabled:opacity-50"
+                className="self-start inline-flex min-h-11 items-center justify-center rounded-full bg-white px-4 py-1.5 text-sm font-medium disabled:opacity-50"
                 style={{
-                  border: "1px solid #0A0A0A",
+                  border: "1px solid #cfd0c8",
                   backgroundColor: "transparent",
                   color: "#0A0A0A",
-                  letterSpacing: "0.1em",
                 }}
               >
                 Back to previous result
@@ -865,8 +852,7 @@ export function PublicBookForm({
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
-            className="w-full bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
+            className="min-h-12 w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
           />
         </Field>
         <Field label="Email" required>
@@ -875,8 +861,7 @@ export function PublicBookForm({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
-            className="w-full bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
+            className="min-h-12 w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
           />
         </Field>
       </div>
@@ -887,8 +872,7 @@ export function PublicBookForm({
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           required
-          className="w-full bg-transparent py-2 text-[16px] outline-none"
-          style={{ borderBottom: "1px solid #0A0A0A" }}
+          className="min-h-12 w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
         />
       </Field>
 
@@ -914,8 +898,7 @@ export function PublicBookForm({
                 rows={2}
                 value={areasWanted}
                 onChange={(e) => setAreasWanted(e.target.value)}
-                className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
-                style={{ borderBottom: "1px solid #0A0A0A" }}
+                className="min-h-12 w-full resize-none rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
               />
             </Field>
           )}
@@ -924,8 +907,7 @@ export function PublicBookForm({
               rows={3}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
-              style={{ borderBottom: "1px solid #0A0A0A" }}
+              className="min-h-12 w-full resize-none rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
             />
           </Field>
         </>
@@ -940,8 +922,7 @@ export function PublicBookForm({
             name="referral_source"
             value={referralSource}
             onChange={(e) => setReferralSource(e.target.value)}
-            className="w-full bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
+            className="min-h-12 w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
           >
             <option value="">Select an option (optional)</option>
             {REFERRAL_SOURCE_OPTIONS.map((opt) => (
@@ -957,11 +938,10 @@ export function PublicBookForm({
         <button
           type="submit"
           disabled={submitting}
-          className="px-8 py-4 text-[14px] font-medium uppercase disabled:opacity-50"
+          className="inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-[15px] font-medium disabled:opacity-50"
           style={{
             backgroundColor: "#0A0A0A",
             color: "#FAFAF7",
-            letterSpacing: "0.1em",
           }}
         >
           {verifyFirst
@@ -980,8 +960,8 @@ function BookingProgress({ progress }: { progress: PublicBookingProgress }) {
   return (
     <p
       data-testid="booking-progress"
-      className="text-[12px] font-medium uppercase"
-      style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+      className="text-[13px] font-medium"
+      style={{ color: "#6B6B6B" }}
     >
       {`Step ${progress.step} of ${progress.total}: ${progress.label}`}
     </p>
@@ -1030,9 +1010,9 @@ function ClientTypeChooser({
         <button
           type="button"
           onClick={() => onChoose("new")}
-          className="flex flex-col items-start gap-1 border border-[#0A0A0A] bg-[#FAFAF7] px-6 py-4 text-left text-[#0A0A0A] transition hover:bg-[#0A0A0A] hover:text-[#FAFAF7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] focus-visible:ring-offset-2"
+          className="flex flex-col items-start gap-1 rounded-2xl border border-[#cfd0c8] bg-white px-6 py-4 text-left text-[#0A0A0A] transition hover:bg-[#0A0A0A] hover:text-[#FAFAF7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] focus-visible:ring-offset-2"
         >
-          <span className="text-[15px] font-medium uppercase tracking-[0.1em]">
+          <span className="text-[16px] font-medium">
             I&rsquo;m a new client
           </span>
           <span className="text-[12px] opacity-80">
@@ -1042,9 +1022,9 @@ function ClientTypeChooser({
         <button
           type="button"
           onClick={() => onChoose("existing")}
-          className="flex flex-col items-start gap-1 border border-[#0A0A0A] bg-[#FAFAF7] px-6 py-4 text-left text-[#0A0A0A] transition hover:bg-[#0A0A0A] hover:text-[#FAFAF7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] focus-visible:ring-offset-2"
+          className="flex flex-col items-start gap-1 rounded-2xl border border-[#cfd0c8] bg-white px-6 py-4 text-left text-[#0A0A0A] transition hover:bg-[#0A0A0A] hover:text-[#FAFAF7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] focus-visible:ring-offset-2"
         >
-          <span className="text-[15px] font-medium uppercase tracking-[0.1em]">
+          <span className="text-[16px] font-medium">
             I&rsquo;m an existing client
           </span>
           <span className="text-[12px] opacity-80">
@@ -1071,15 +1051,14 @@ function Field({
   return (
     <label className="flex flex-col gap-2">
       <span
-        className="text-[12px] font-medium uppercase"
-        style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+        className="text-[13px] font-medium"
+        style={{ color: "#6B6B6B" }}
       >
         {label}
         {required && (
           <span
             aria-hidden
-            className="ml-1 text-red-600 normal-case"
-            style={{ letterSpacing: "0" }}
+            className="ml-1 text-red-600"
           >
             *
           </span>
@@ -1152,8 +1131,8 @@ function ConfirmationView({
     <div className="flex flex-col gap-8">
       <div>
         <span
-          className="text-[12px] font-medium uppercase"
-          style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           Confirmed
         </span>
@@ -1197,8 +1176,8 @@ function ConfirmationView({
 
       <div className="flex flex-col gap-3">
         <h3
-          className="text-[12px] font-medium uppercase"
-          style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           What happens next
         </h3>
@@ -1216,11 +1195,10 @@ function ConfirmationView({
       <div className="flex flex-col gap-3">
         <a
           href={confirmation.manageUrl}
-          className="self-start px-6 py-3 text-[13px] font-medium uppercase"
+          className="self-start inline-flex min-h-12 items-center justify-center rounded-full px-6 py-3 text-[14px] font-medium"
           style={{
             backgroundColor: "#0A0A0A",
             color: "#FAFAF7",
-            letterSpacing: "0.1em",
           }}
         >
           {copy.manageLabel}
@@ -1249,7 +1227,7 @@ function ConfirmationView({
             <p role="status">{linkStatus} Open it and confirm to continue.</p>
           ) : (
             <button type="button" disabled={sending} onClick={sendPortalLink}
-              className="min-h-12 rounded-full bg-[#171914] px-6 py-3 text-sm font-medium text-white disabled:opacity-60">
+              className="inline-flex min-h-12 items-center justify-center rounded-full bg-[#171914] px-6 py-3 text-sm font-medium text-white disabled:opacity-60">
               {sending ? "Sending…" : "Email me a secure portal link"}
             </button>
           )}
@@ -1277,8 +1255,8 @@ function ConfirmationRow({
   return (
     <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
       <dt
-        className="flex-none text-[11px] font-medium uppercase sm:w-20"
-        style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+        className="flex-none text-[13px] font-medium sm:w-20"
+        style={{ color: "#6B6B6B" }}
       >
         {label}
       </dt>

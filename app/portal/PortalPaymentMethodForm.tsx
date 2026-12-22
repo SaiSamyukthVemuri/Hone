@@ -164,11 +164,10 @@ export function PortalPaymentMethodForm({
           <button
             type="button"
             onClick={onClickAddCard}
-            className="self-start px-5 py-2 text-[12px] font-medium uppercase"
+            className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium"
             style={{
               backgroundColor: "#0A0A0A",
               color: "#FAFAF7",
-              letterSpacing: "0.1em",
             }}
           >
             {copy.idleButton}
@@ -403,11 +402,10 @@ function PaymentForm({
           type="button"
           onClick={onCheckAgain}
           disabled={phase === "rechecking"}
-          className="self-start px-5 py-2 text-[12px] font-medium uppercase disabled:opacity-50"
+          className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium disabled:opacity-50"
           style={{
             backgroundColor: "#0A0A0A",
             color: "#FAFAF7",
-            letterSpacing: "0.1em",
           }}
         >
           {phase === "rechecking" ? "Checking..." : "Check status again"}
@@ -444,11 +442,10 @@ function PaymentForm({
         <button
           type="submit"
           disabled={!stripe || !elements || submitting}
-          className="self-start px-5 py-2 text-[12px] font-medium uppercase disabled:opacity-50"
+          className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium disabled:opacity-50"
           style={{
             backgroundColor: "#0A0A0A",
             color: "#FAFAF7",
-            letterSpacing: "0.1em",
           }}
         >
           {phase === "finalizing"

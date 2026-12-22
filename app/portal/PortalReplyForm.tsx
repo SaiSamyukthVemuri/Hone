@@ -59,8 +59,8 @@ export function PortalReplyForm({
     >
       <label className="flex flex-col gap-1.5">
         <span
-          className="text-[11px] font-medium uppercase"
-          style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           Reply to {studioName}
         </span>
@@ -71,8 +71,7 @@ export function PortalReplyForm({
           maxLength={REPLY_BODY_MAX}
           placeholder="Type your reply"
           aria-label={`Reply to ${studioName}`}
-          className="w-full bg-transparent px-3 py-2 text-[14px] outline-none"
-          style={{ border: "1px solid #E5E2D9", backgroundColor: "#FFFFFF" }}
+          className="w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-3 text-[15px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
         />
         <span
           className="text-[11px] tabular-nums"
@@ -111,11 +110,10 @@ export function PortalReplyForm({
       <button
         type="submit"
         disabled={pending || body.trim().length === 0}
-        className="self-start px-5 py-2 text-[12px] font-medium uppercase disabled:opacity-50"
+        className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium disabled:opacity-50"
         style={{
           backgroundColor: "#0A0A0A",
           color: "#FAFAF7",
-          letterSpacing: "0.1em",
         }}
       >
         {pending ? "Sending..." : "Send reply"}
