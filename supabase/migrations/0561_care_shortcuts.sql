@@ -108,6 +108,11 @@ create trigger session_care_action_requests_one_writer
   before insert or update or delete on public.session_care_action_requests
   for each row execute function public.guard_care_shortcut_writer();
 
+-- 0558: care recorded or removed on a finished chart marks it edited, as every other chart table does.
+create trigger session_care_actions_note_chart_edit
+  after insert or update or delete on public.session_care_actions
+  for each row execute function public.note_chart_edited_after_completion('session_id');
+
 alter table public.studio_care_shortcuts enable row level security;
 alter table public.session_care_actions enable row level security;
 alter table public.session_care_action_requests enable row level security;

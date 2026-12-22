@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
+import { countVersion } from "./helpers/migration-state";
 
 const up = readFileSync("supabase/migrations/0561_care_shortcuts.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0561_care_shortcuts.down.sql", "utf8");
@@ -14,8 +14,12 @@ const COMMANDS = [
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 describe("0561 care shortcuts release contract", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0561")).toBe(true);
+  it("exists once, below the charting corrections that ship first", () => {
+    expect(countVersion("0561")).toBe(1);
+  });
+
+  it("marks a finished chart edited when care is recorded or removed on it, like every other chart table (0558)", () => {
+    expect(up).toMatch(/create trigger session_care_actions_note_chart_edit\s+after insert or update or delete on public\.session_care_actions\s+for each row execute function public\.note_chart_edited_after_completion\('session_id'\);/);
   });
 
   it("is apply-first and wraps both directions in a transaction with a lock timeout", () => {

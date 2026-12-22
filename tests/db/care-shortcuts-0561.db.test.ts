@@ -208,6 +208,21 @@ describe("0561 confirming, removing and retrying", () => {
     expect((await liveActions(sessionId)).map((r) => r.shortcut_id).sort()).toEqual([s1.shortcut_id, s2.shortcut_id].sort());
   });
 
+  it("care recorded or removed on a finished chart marks the chart edited, once per finish; before that it marks nothing (0558)", async () => {
+    const shortcut = (await createShortcut(a.userId, a.studioId, "Aloe applied after finishing")).shortcut_id!;
+    const { sessionId } = await seedSession(a);
+    const edits = async () =>
+      (await adminQuery(`select count(*)::int as n from public.session_chart_events where session_id = $1 and kind = 'edited_after_completion'`, [sessionId])).rows[0].n as number;
+    expect((await record(a.userId, a, sessionId, { add: [shortcut] })).result).toBe("saved");
+    await asUser(a.userId, (q: Q) => q(`select public.complete_session_chart($1)`, [sessionId]));
+    expect(await edits(), "care saved before finishing is part of the finished chart").toBe(0);
+    const [action] = await liveActions(sessionId);
+    expect((await record(a.userId, a, sessionId, { seen: [action.id], remove: [action.id] })).result).toBe("saved");
+    expect(await edits()).toBe(1);
+    expect((await record(a.userId, a, sessionId, { add: [shortcut] })).result).toBe("saved");
+    expect(await edits()).toBe(1);
+  });
+
   it("an archived shortcut is refused and nothing is written", async () => {
     const s = await createShortcut(a.userId, a.studioId, "Archived soon");
     const updated = await adminQuery(`select updated_at::text as updated_at from public.studio_care_shortcuts where id = $1`, [s.shortcut_id]);
