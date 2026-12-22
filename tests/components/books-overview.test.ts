@@ -198,10 +198,83 @@ describe("Books Overview: looking ahead", () => {
   });
 });
 
+describe("Books Overview: how the numbers fit together", () => {
+  const cents = (s: string) => Number(s.replace(/[$,.+]/g, ""));
+  const fit = () => panel("How the numbers fit together");
+  const stepRows = () => [...fit().querySelectorAll("ol > li")].map((li) => ({ key: li.getAttribute("data-step")!, el: li, cents: cents(text(li.querySelector("span > span:nth-child(2)")!)) }));
+
+  it("shows the three figures and one sentence first, and the steps after a tap", async () => {
+    const { data, book } = await mount();
+    const t = serviceTotals(visitsIn(book, scopePeriod(book.today, "month"))!);
+    const r = revenueForPeriod(data.revenue, scopePeriod(data.todayLocal, "month"));
+    if (!r.ok) throw new Error("not available");
+    expect(text(fit().querySelector("dl")!)).toBe(`Booked service value${money(t.booked.cents, "CAD")}Completed service value${money(t.completed.cents, "CAD")}Net collected${money(r.totals.netCollectedCents, "CAD")}`);
+    expect(text(fit())).toContain(`${money(t.booked.cents - t.completed.cents, "CAD")} of what is booked is not completed.`);
+    expect(fit().querySelector("ol")).toBeNull();
+    expect(button("Show the steps", fit()).getAttribute("aria-expanded")).toBe("false");
+    await click(button("Show the steps", fit()));
+    expect(button("Hide the steps", fit()).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("the steps on screen add up, and each opens visits that add up to it", async () => {
+    await mount();
+    await click(button("Show the steps", fit()));
+    const rows = stepRows();
+    const at = (key: string) => rows.find((r) => r.key === key)!.cents;
+    const between = (from: string, to: string) => rows.slice(rows.findIndex((r) => r.key === from) + 1, rows.findIndex((r) => r.key === to)).reduce((n, r) => n + r.cents, 0);
+    expect(at("booked") + between("booked", "completed")).toBe(at("completed"));
+    expect(at("completed") + between("completed", "collected")).toBe(at("collected"));
+    expect(rows.length).toBeGreaterThan(6);
+    for (const r of rows) {
+      await click(r.el.querySelector("button")!);
+      expect(text(dialog())).toContain(`adding up to ${money(r.cents, "CAD")}.`);
+      if (r.key === "price_changed") expect(text(dialog())).toMatch(/list \$[\d.]+, recorded \$/);
+      if (r.key === "not_collected") expect(text(dialog())).toMatch(/due \$[\d.]+, paid \$/);
+      await close();
+    }
+  });
+
+  it("reads other dates only when asked, once, and keeps the keyboard on the button", async () => {
+    const { data, visits } = syntheticStudio({ multi: true, taxKnown: true });
+    const load = vi.fn(syntheticReads(data, visits, true).loadServiceBook);
+    await mount({ api: { loadServiceBook: load } });
+    await choose("last-month");
+    expect(load).not.toHaveBeenCalled();
+    expect(text(fit())).not.toContain("$");
+    await click(button("Show the steps", fit()));
+    expect(load.mock.calls).toEqual([["2026-11-01", "2026-11-30"]]);
+    expect(stepRows().length).toBeGreaterThan(3);
+    expect(document.activeElement).toBe(button("Hide the steps", fit()));
+    await choose("this-month");
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed read of other dates says so and tries those dates again", async () => {
+    const load = vi.fn().mockResolvedValueOnce({ ok: false, reason: "read_failed" }).mockImplementation(syntheticReads(...((s) => [s.data, s.visits, true] as const)(syntheticStudio({ multi: true, taxKnown: true }))).loadServiceBook);
+    await mount({ api: { loadServiceBook: load } });
+    await choose("last-month");
+    await click(button("Show the steps", fit()));
+    expect(text(fit())).toContain("The steps couldn't be read");
+    expect(text(fit())).not.toContain("$");
+    await click(button("Try again", fit()));
+    expect(load.mock.calls).toEqual([["2026-11-01", "2026-11-30"], ["2026-11-01", "2026-11-30"]]);
+    expect(stepRows().length).toBeGreaterThan(3);
+  });
+
+  it("payments known only as a monthly total are not matched to visits", async () => {
+    const studio = syntheticStudio({ multi: true, taxKnown: true });
+    const month = studio.data.todayLocal.slice(0, 7);
+    const revenue = { entries: studio.data.revenue.entries.filter((e) => !e.date.startsWith(month)), months: studio.data.revenue.months.map((m) => (m.month === month ? { ...m, status: "month_only" as const } : m)) };
+    await mount({ studio: { ...studio, data: { ...studio.data, revenue } } });
+    expect(text(fit())).toContain("only known as a monthly total");
+    expect(text(fit())).not.toContain("$");
+  });
+});
+
 describe("Books Overview: loading, failed and empty", () => {
   it("what Books already had shows while the new sections load", async () => {
     await mount({ mode: "Loading" });
-    expect(host.querySelectorAll('[role="status"][aria-label^="Loading"]')).toHaveLength(3);
+    expect(host.querySelectorAll('[role="status"][aria-label^="Loading"]')).toHaveLength(4);
     for (const t of ["Net collected", "Money in", "Last 12 months"]) expect(text()).toContain(t);
     expect(text(service())).not.toContain("$");
   });

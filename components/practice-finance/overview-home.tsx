@@ -1,20 +1,24 @@
 "use client";
 
-import { Suspense, use, useCallback, useState, type ReactNode } from "react";
+import { Suspense, use, useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { PendingLink } from "@/components/pending-link";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
+import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/feedback-state";
 import { Panel } from "@/components/ui/panel";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
 import type { OutstandingRead } from "@/lib/practice-finance/outstanding";
+import { rangeLabel } from "@/lib/practice-finance/format";
 import type { Overview } from "@/lib/practice-finance/overview";
 import type { Period } from "@/lib/practice-finance/period";
-import { overviewRange, type ServiceBook, type ServiceBookRead } from "@/lib/practice-finance/service-book";
+import { revenueForPeriod } from "@/lib/practice-finance/revenue";
+import { covers, overviewRange, type ServiceBook, type ServiceBookRead } from "@/lib/practice-finance/service-book";
 
 import type { OverviewReads, PracticeFinanceApi } from "./api";
 import { Collected } from "./collected";
+import { FitTogether } from "./fit-together";
 import { LookingAhead } from "./looking-ahead";
 import { OutstandingBalances, OutstandingNote } from "./outstanding";
 import { ServiceValue, ServiceValueSkeleton } from "./service-value";
@@ -42,14 +46,24 @@ export function OverviewHome({ data, api, reads, period, overview, children }: {
   const [owed, setOwed] = useState(reads.owed);
   const [drill, setDrill] = useState<VisitDrill | null>(null);
   const [open, setOpen] = useState(false);
+  const [steps, setSteps] = useState(false);
+  const [asked, setAsked] = useState<{ start: string; end: string; read: Promise<ServiceBookRead> } | null>(null);
   const { currency, taxLabel } = data.studio;
   const today = data.todayLocal;
   const openDrill = useCallback((d: VisitDrill) => { setDrill(d); setOpen(true); }, []);
   const close = useCallback(() => setOpen(false), []);
-  const retryService = () => { const p = overviewRange(today); setService(api.loadServiceBook(p.start, p.end).catch((): ServiceBookRead => ({ ok: false, reason: "read_failed" }))); };
+  const readVisits = (p: Period) => api.loadServiceBook(p.start, p.end).catch((): ServiceBookRead => ({ ok: false, reason: "read_failed" }));
+  const loaded = overviewRange(today);
+  const retryService = () => setService(readVisits(loaded));
+  const inFirstRead = covers(loaded, period);
+  const askForSteps = () => { focusToggle.current = true; setAsked({ ...period, read: readVisits(period) }); setSteps(true); };
+  const stepsRead = inFirstRead ? service : asked && asked.start === period.start && asked.end === period.end ? asked.read : null;
+  const paid = useMemo(() => revenueForPeriod(data.revenue, period), [data.revenue, period]);
+  const focusToggle = useRef(false);
+  const toggleRef = useCallback((el: HTMLDivElement | null) => { if (el && focusToggle.current) { focusToggle.current = false; el.querySelector("button")?.focus(); } }, []);
   const retryOwed = () => setOwed(api.loadOutstanding().catch((): OutstandingRead => ({ status: "failed" })));
-  const withBook = (what: string, show: (book: ServiceBook) => ReactNode) => (
-    <Loaded read={service}>{(r) => (r.ok ? show(r.book) : <BookFailed what={what} reason={r.reason} onRetry={retryService} />)}</Loaded>
+  const withBook = (what: string, show: (book: ServiceBook) => ReactNode, read = service, onRetry = retryService) => (
+    <Loaded read={read}>{(r) => (r.ok ? show(r.book) : <BookFailed what={what} reason={r.reason} onRetry={onRetry} />)}</Loaded>
   );
 
   return (
@@ -78,6 +92,21 @@ export function OverviewHome({ data, api, reads, period, overview, children }: {
 
       <Panel title="Looking ahead">
         <Suspense fallback={<PanelSkeleton label="Loading scheduled visits" className="h-80" />}>{withBook("Scheduled value", (book) => <LookingAhead book={book} currency={currency} onOpen={openDrill} />)}</Suspense>
+      </Panel>
+
+      <Panel title="How the numbers fit together" aside={rangeLabel(period)}>
+        {!paid.ok ? <p className="text-sm text-fg-muted">Payments aren&apos;t available for all of these dates, so the steps can&apos;t be shown.</p>
+          : !paid.entriesComplete ? <p className="text-sm text-fg-muted">Some payments in these dates are only known as a monthly total, so they can&apos;t be matched to visits.</p>
+            : stepsRead === null ? (
+              <>
+                <p className="text-sm">See why booked service value, completed service value and net collected are different for these dates.</p>
+                <Button className="self-start" aria-expanded={false} onClick={askForSteps}>Show the steps</Button>
+              </>
+            ) : (
+              <Suspense key={`${period.start}:${period.end}`} fallback={<PanelSkeleton label="Loading the steps" className="h-40" />}>
+                {withBook("The steps", (book) => <FitTogether book={book} paid={paid} period={period} currency={currency} taxLabel={taxLabel} expanded={steps} onExpanded={setSteps} toggleRef={toggleRef} onOpen={openDrill} />, stepsRead, inFirstRead ? retryService : askForSteps)}
+              </Suspense>
+            )}
       </Panel>
 
       <Sheet open={open} title={drill?.title ?? ""} onClose={close} wide>{drill ? <VisitLines key={drill.title} drill={drill} currency={currency} /> : null}</Sheet>

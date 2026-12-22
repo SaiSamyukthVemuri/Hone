@@ -13,6 +13,7 @@ import { loadOverview } from "@/lib/business-analytics/server/overview-read";
 import { loadPracticeMoneyFigures } from "@/lib/finance/practice-money";
 import { loadStatementView } from "@/lib/finance/statement-read";
 import { COLLECTION_UNITS, collectionBuckets, defaultUnit, unitFits } from "@/lib/practice-finance/collections";
+import { buildMoneySteps, type MoneyStepKey } from "@/lib/practice-finance/money-steps";
 import { buildOverview } from "@/lib/practice-finance/overview";
 import { recordedPrices, type BillPriceRow, type SettlementPriceRow, type TaxRateRow } from "@/lib/practice-finance/recorded-price";
 import { readRevenueBook } from "@/lib/practice-finance/repository";
@@ -130,6 +131,44 @@ describe.each(REGIONS)("money collected over the synthetic month: %s", (_name, r
     expect(visit).toMatchObject({ date: "2026-11-26", netCollectedCents: 0 });
     expect(visit.refundsCents).toBe(visit.grossCollectedCents);
     expect(revenueForPeriod(book, { start: "2026-12-01", end: "2026-12-31" })).toMatchObject({ ok: true, totals: { refundsCents: 0 } });
+  });
+});
+
+describe.each(REGIONS)("the steps from booked to collected over the synthetic month: %s", (_name, region) => {
+  beforeEach(() => use(region));
+  const steps = async (period = NOVEMBER) => {
+    const r = revenueForPeriod(await revenueBook(), period);
+    if (!r.ok) throw new Error("not available");
+    return { net: r.totals.netCollectedCents, ...buildMoneySteps({ visits: serviceBook(period).visits, entries: r.entries, netCollectedCents: r.totals.netCollectedCents }) };
+  };
+
+  it("start at booked, pass completed, end on the Statement's net, and leave nothing unexplained", async () => {
+    for (const period of [NOVEMBER, { start: "2026-11-04", end: "2026-11-25" }, { start: "2026-10-31", end: "2026-11-01" }, { start: "2026-10-01", end: "2026-12-31" }]) {
+      const m = await steps(period);
+      const t = serviceTotals(serviceBook(period).visits);
+      let running = t.booked.cents;
+      for (const s of m.steps) {
+        if (s.kind === "step") { running += s.cents; expect(sum(s.rows.map((r) => r.cents))).toBe(s.cents); }
+        expect([s.key, s.runningCents]).toEqual([s.key, running]);
+      }
+      expect(running).toBe(m.net);
+      expect(m.steps.find((s) => s.key === "completed")!.cents).toBe(t.completed.cents);
+      expect(m.unexplained).toEqual({ cents: 0, rows: 0 });
+    }
+  });
+
+  it("each visit is under the reason that is true of it", async () => {
+    const m = await steps();
+    const why = (key: MoneyStepKey) => (m.steps.find((s) => s.key === key)?.rows ?? []).map((r) => r.appointmentId).sort();
+    expect(why("price_changed")).toEqual(["discount", "noPriceCard", "noPriceCash", "partRefundSplitCard", "refundedCash", "split", "voidThenTransfer"]);
+    expect(why("waived")).toEqual(["waived"]);
+    expect(why("not_collected")).toEqual(["partPaid", "settling", "stillOwes"]);
+    expect(why("above_price")).toEqual(["partRefundSplitCard", "tip"]);
+    expect(why("open_visits")).toEqual(["openPaid"]);
+    expect(why("fees")).toEqual(["noShowFee"]);
+    expect(why("refunds")).toEqual(["fullRefundSingleCard", "fullRefundSplitCard", "partRefundSplitCard", "refundedCash"]);
+    expect(why("tax").length > 0).toBe(region.rate > 0);
+    expect(m.asides.map((a) => a.key)).toEqual(["cancelled", "no_show"]);
   });
 });
 
