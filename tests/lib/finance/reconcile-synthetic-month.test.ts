@@ -13,6 +13,7 @@ vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({
 }));
 
 import { statementMoneySummary } from "@/lib/billing/visit-money";
+import { SOURCES_COLLECTED_NOTE } from "@/lib/business-analytics/copy";
 import { loadOverview } from "@/lib/business-analytics/server/overview-read";
 import { getPracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
 import { loadOwnerClientStatement } from "@/lib/finance/owner-client-statement";
@@ -95,6 +96,9 @@ describe.each([["Canadian studio, HST 13%", CA], ["US studio, no tax", US]] as c
     expect(s.all.collectedCents).toBe(b.grossCollectedCents - s.all.kinds.refunded_card_session.cents);
     expect(s.all.collectedCents - s.all.kinds.refunded_partial.cents).toBe(b.statementNetCents);
     expect(analytics).toBe(s.all.collectedCents);
+    expect(s.all.kinds.refunded_partial.cents).toBeGreaterThan(0);
+    expect(SOURCES_COLLECTED_NOTE).toContain("A refund on a split payment is not taken off.");
+    expect(SOURCES_COLLECTED_NOTE).not.toContain("excludes refunds");
   });
 
   it("a visit belongs to the studio's own month, late at night and on the day the clocks change", async () => {
