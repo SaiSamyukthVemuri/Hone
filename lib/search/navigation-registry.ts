@@ -389,6 +389,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 365,
   },
   {
+    id: "settings-care-shortcuts",
+    title: "Care shortcuts",
+    category: "Settings",
+    href: "/settings/care-shortcuts",
+    description: "Care your studio gives often, offered on every chart and recorded only when a practitioner saves it",
+    keywords: ["care shortcuts", "care provided", "new shortcut", "add shortcut", "shortcut", "shortcuts", "aftercare product", "post treatment", "hydraplus", "chart shortcut"],
+    visibility: "owner",
+    priority: 366,
+  },
+  {
     id: "settings-team",
     title: "Team",
     category: "Settings",

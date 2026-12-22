@@ -36,6 +36,7 @@ import {
   linkedPhotoLine,
   loadLinkedPhotoCounts,
 } from "@/lib/images/linked-photo-counts";
+import { loadCareProvidedLabels } from "@/lib/sessions/care-provided-history";
 
 const SECTION_TITLES = {
   sterile: "Sterile Items Records",
@@ -487,6 +488,10 @@ async function ProceduresPrint({
     const id = identities.byClient.get(r.clientId);
     return clinicalPacketName({ name: r.clientName, preferred_name: id?.preferred_name, legal_name: id?.legal_name });
   };
+  const careProvided = await loadCareProvidedLabels(
+    studioId,
+    records.map((r) => r.sessionId),
+  ).catch(() => null);
   const photoCounts = filter.clientId
     ? await loadLinkedPhotoCounts(
         studioId,
@@ -552,6 +557,11 @@ async function ProceduresPrint({
               </ul>
             )}
           </div>
+          {careProvided === null ? (
+            <FieldLine label="Care provided" value="Care provided could not be loaded" />
+          ) : careProvided.get(r.sessionId) ? (
+            <FieldLine label="Care provided" value={(careProvided.get(r.sessionId) ?? []).join(", ")} />
+          ) : null}
           <FieldLine
             label="Risks explained and aftercare information provided"
             value={
