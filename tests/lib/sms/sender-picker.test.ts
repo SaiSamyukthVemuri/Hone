@@ -294,10 +294,10 @@ describe("the consent wording keeps what the privacy review asked for (2.2)", ()
     const { version, wording } = pickerConsentFor(false);
     expect(version).toBe("sms_sender_owner_consent_v7");
     expect(wording.testText).toBe(
-      "Send one test text to my mobile. Message and data rates may apply. The test text comes from your new number and goes only to the mobile you verify, which must be your own. Texts to clients start once the phone carrier approves the number.",
+      "Send one test text to my mobile. Message and data rates may apply. Shown under the boxes: Client texts start once the phone carrier approves the number. Shown under Learn more: The test text comes from your new number and goes only to the mobile you verify, which must be your own.",
     );
     expect(wording.clientsOptIn).toBe(
-      "These details are right, and I only text clients who agreed. Your studio is the sender, and each text names it. Texts are only about appointments and your waitlist, never marketing. Clients agree on your booking form, on your waitlist form, or in a record you make of consent given outside Hone. When a client replies STOP, Hone stops texting them. Anyone who texts HELP to your number is shown your support contact, so don't use a personal mobile.",
+      "These details are right. I only text clients who agreed, and never for marketing. Shown under Learn more: Your studio is the sender, and each text names it. Texts are only about appointments and your waitlist. Clients agree on your booking form, on your waitlist form, or in a record you make of consent given outside Hone. When a client replies STOP, Hone stops texting them. Anyone who texts HELP to your number is shown your support contact.",
     );
   });
 });

@@ -111,7 +111,7 @@ export function TestNumberVerification({ setupResult = NOT_SUBMITTED, missing, o
   return (
     <div className="flex flex-col gap-3" data-picker-step="test-number">
       <div className="flex flex-col gap-1.5">
-        <FieldLabel label="Your mobile" required hint="We'll text a code to check it's you.">
+        <FieldLabel label="Your mobile" required hint="We'll text a code to check it's you. Message and data rates may apply.">
           <input
             ref={phoneInput}
             name="testDestination"

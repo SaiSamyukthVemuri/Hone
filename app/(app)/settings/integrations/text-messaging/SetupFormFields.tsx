@@ -3,7 +3,7 @@
 import { useId, type InputHTMLAttributes, type ReactNode } from "react";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import type { SetupField, SetupFieldErrors } from "@/lib/sms/sender-picker-copy";
-import { SETUP_CONSENT, type SetupPath } from "@/lib/sms/setup-consent";
+import { consentNotes, SETUP_CONSENT, type SetupPath } from "@/lib/sms/setup-consent";
 import { SMS_DISPLAY_NAME_MAX } from "@/lib/sms/sms-identity";
 import { buildBookingConfirmationSms } from "@/lib/sms/templates";
 
@@ -85,6 +85,7 @@ export function StudioDetailsFields({ details, onChange, errors, clear }: { deta
         label="Support email or phone"
         name="helpContact"
         required
+        hint="Clients can see this. Don't use a personal mobile."
         value={details.contact}
         error={errors.helpContact}
         onChange={(e) => {
@@ -124,6 +125,7 @@ export function ConsentFields({ path, ticks, onTick, errors, clear }: { path: Se
           {statement}
         </SetupCheckbox>
       ))}
+      {consentNotes(path).map((note) => <p key={note} data-testid="consent-note" className="text-sm text-fg-muted">{note}</p>)}
     </fieldset>
   );
 }

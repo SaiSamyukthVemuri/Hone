@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createOwnerConsentRecorder } from "@/lib/sms/owner-consent";
 import { pickerConsentFor } from "@/lib/sms/sender-picker-copy";
-import { consentDisclosures, SETUP_CONSENT, type SetupPath } from "@/lib/sms/setup-consent";
+import { consentDisclosures, consentNotes, SETUP_CONSENT, type SetupPath } from "@/lib/sms/setup-consent";
 import { SHARED_NUMBER_CONSENT_VERSION, SHARED_NUMBER_CONSENT_WORDING } from "@/lib/sms/shared-number-setup";
 
 const RECORDED: Record<SetupPath, { version: string; clientsOptIn: string; second: string }> = {
@@ -20,10 +20,22 @@ describe("HON-250: an owner consent's version names exactly one wording", () => 
   it.each(PATHS)("%s: the record is every word the owner was shown, within the writer's limit", (path) => {
     const { version, clientsOptIn, second } = RECORDED[path];
     expect(version).toMatch(/^sms_sender_owner_consent_v[0-9]{1,4}$/);
-    const shown = [SETUP_CONSENT[path].clientsOptIn.statement, SETUP_CONSENT[path].second.statement, ...consentDisclosures(path)];
+    const shown = [SETUP_CONSENT[path].clientsOptIn.statement, SETUP_CONSENT[path].second.statement, ...consentNotes(path), ...consentDisclosures(path)];
     for (const sentence of shown) expect(`${clientsOptIn} ${second}`).toContain(sentence);
-    expect(`${clientsOptIn} ${second}`.length).toBe(shown.join(" ").length);
+    const words = `${clientsOptIn} ${second}`.replaceAll("Shown under Learn more: ", "").replaceAll("Shown under the boxes: ", "");
+    expect(words.length).toBe(shown.join(" ").length);
     for (const text of [clientsOptIn, second]) expect(text.length).toBeLessThanOrEqual(2000);
+  });
+
+  it.each(PATHS)("%s: each text is the ticked sentence first, then plainly what sat inside Learn more", (path) => {
+    const parts = [[RECORDED[path].clientsOptIn, SETUP_CONSENT[path].clientsOptIn], [RECORDED[path].second, SETUP_CONSENT[path].second]] as const;
+    for (const [text, { statement, more }] of parts) {
+      const [ticked, behind, ...rest] = text.split(" Shown under Learn more: ");
+      expect(ticked.startsWith(statement)).toBe(true);
+      expect(behind).toBe(more.join(" "));
+      expect(rest).toEqual([]);
+    }
+    expect(RECORDED.dedicated.second).toContain("may apply. Shown under the boxes: Client texts start once the phone carrier approves the number. Shown under Learn more:");
   });
 
   it.each(PATHS)("%s: no disclosure the owner used to agree to is lost", (path) => {
@@ -31,15 +43,15 @@ describe("HON-250: an owner consent's version names exactly one wording", () => 
     expect(clientsOptIn).toMatch(/Your studio is the sender/);
     expect(clientsOptIn).toMatch(/only text clients who agreed/);
     expect(clientsOptIn).toMatch(/booking form.*waitlist form.*consent given outside Hone/);
-    expect(clientsOptIn).toMatch(/appointments and your waitlist, never marketing/);
+    expect(clientsOptIn).toMatch(/never for marketing\..*only about appointments and your waitlist/);
     expect(`${clientsOptIn} ${second}`).toMatch(/replies STOP/);
     expect(`${clientsOptIn} ${second}`).toMatch(/HELP/);
     expect(`${clientsOptIn} ${second}`).not.toMatch(/twilio|A2P|campaign|carrier's API|—/i);
   });
 
   it("the second statement says what is particular to each number", () => {
-    expect(RECORDED.shared.second).toMatch(/shared.*every studio using it.*Canadian mobiles only.*Hone reviews your request before any text goes out, and sends no test text/);
-    expect(RECORDED.dedicated.second).toMatch(/one test text to my mobile.*Message and data rates may apply.*must be your own.*once the phone carrier approves/);
+    expect(RECORDED.shared.second).toMatch(/shared and texts Canadian mobiles only.*every studio using it.*Hone reviews your request before any text goes out, and sends no test text/);
+    expect(RECORDED.dedicated.second).toMatch(/one test text to my mobile.*Message and data rates may apply.*once the phone carrier approves.*must be your own/);
     expect(RECORDED.toll_free.second).toMatch(/No texts go to clients until the phone carrier approves.*no test text.*still go out by email/);
     expect(RECORDED.toll_free.second).not.toMatch(/shared/i);
   });

@@ -4,7 +4,7 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PickerResume } from "@/lib/sms/sender-picker-copy";
-import { consentDisclosures, SETUP_CONSENT, type SetupPath } from "@/lib/sms/setup-consent";
+import { consentDisclosures, consentNotes, SETUP_CONSENT, type SetupPath } from "@/lib/sms/setup-consent";
 
 const calls = vi.hoisted(() => ({ search: vi.fn(), select: vi.fn(), retry: vi.fn(), send: vi.fn(), check: vi.fn(), request: vi.fn(), refresh: vi.fn() }));
 const DIR = "app/(app)/settings/integrations/text-messaging";
@@ -114,9 +114,33 @@ describe("what the owner agrees to", () => {
     const boxes = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     expect(boxes.map((b) => [b.name, b.checked, b.required])).toEqual([["consentClientsOptIn", false, true], [second, false, true]]);
     expect(boxes.map((b) => b.closest("label")!.textContent)).toEqual([SETUP_CONSENT[path].clientsOptIn.statement, SETUP_CONSENT[path].second.statement]);
+    expect([...host.querySelectorAll('[data-testid="consent-note"]')].map((p) => p.textContent)).toEqual(consentNotes(path));
     const more = host.querySelector<HTMLDetailsElement>('[data-testid="learn-more"]')!;
     expect(more.open).toBe(false);
     expect([...more.querySelectorAll("li")].map((li) => li.textContent)).toEqual(consentDisclosures(path));
+  });
+});
+
+describe("what the details step says without opening Learn more", () => {
+  const PUBLIC_CONTACT = "Clients can see this. Don't use a personal mobile.";
+  const AGREED = "These details are right. I only text clients who agreed, and never for marketing.";
+  it("the shared number: a public contact, Canadian mobiles only, and a STOP that reaches every studio", async () => {
+    await show(flow({ options: ["shared"] }));
+    await press("Continue");
+    expect(field("helpContact").closest("label")!.textContent).toContain(PUBLIC_CONTACT);
+    for (const line of [AGREED, "This number is shared and texts Canadian mobiles only. If a client replies STOP, texts from every studio using it stop for them."]) expect(visible()).toContain(line);
+    expect(visible()).not.toMatch(/carrier|rates may apply/);
+  });
+  it.each<[SetupPath, "CA" | "US", string]>([
+    ["dedicated", "CA", "Client texts start once the phone carrier approves the number."],
+    ["toll_free", "US", "No texts go to clients until the phone carrier approves this number."],
+  ])("%s: client texts wait for the phone carrier", async (path, country, line) => {
+    finds(path === "toll_free" ? TOLL_FREE : CANDIDATE);
+    await show(flow({ options: [path], country }));
+    await press("Find numbers");
+    await press("Continue");
+    for (const text of [PUBLIC_CONTACT, AGREED, line]) expect(visible()).toContain(text);
+    if (path === "dedicated") expect(field("testDestination").closest("label")!.textContent).toContain("Message and data rates may apply.");
   });
 });
 
