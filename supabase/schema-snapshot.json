@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 338,
+    "count": 339,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "d8ee9a5c12d72cd9c87e0d2a4212d75d5821712788da3860c3f17dda7c5553f7"
+    "sha256": "f8516f01c0f38a50fe6a0757a7b8d06998b69e3d3ec2aa3b7061e4c991fd0535"
   },
   "public": {
     "tables": [
@@ -218,6 +218,7 @@
       "apply_block_extra_fields",
       "apply_block_machine_identity",
       "appointment_actor_role",
+      "appointment_audit_actor_names",
       "appointment_audit_derive_trusted_fields",
       "appointment_buffer_conflict",
       "appointment_has_blocking_dependents",

@@ -45,6 +45,24 @@ const NO_SUCH_ROW = "00000000-0000-0000-0000-000000000000";
 const TABLES = ["appointments", "appointment_audit"] as const;
 const CLIENT_ROLES = ["anon", "authenticated"] as const;
 
+const AUDIT_COLUMN_GRANT_0519 = [
+  "action",
+  "actor_id",
+  "actor_practitioner_id",
+  "actor_receptionist_id",
+  "actor_role",
+  "actor_type",
+  "appointment_id",
+  "created_at",
+  "details",
+  "id",
+  "studio_id",
+] as const;
+const AUDIT_WITHHELD_0519 = ["actor_display_name"] as const;
+
+const columnGrantOnly = (table: string, role: string) =>
+  table === "appointment_audit" && role === "authenticated";
+
 /** Every verb 0172 revokes. SELECT is deliberately absent. */
 const REVOKED_VERBS = [
   "INSERT",
@@ -222,7 +240,16 @@ describe("0172 — SELECT is RETAINED on both tables for both browser roles", ()
           role,
           `public.${table}`,
         ]);
-        expect(r.rows[0].p).toBe(true);
+        expect(r.rows[0].p).toBe(!columnGrantOnly(table, role));
+        if (!columnGrantOnly(table, role)) return;
+        // Constraint: 0519 swaps authenticated's table SELECT for a column grant that withholds the staff name snapshot.
+        const cols = await adminQuery(
+          `select c, has_column_privilege($1, $2, c, 'SELECT') p
+             from unnest($3::text[]) c`,
+          [role, `public.${table}`, [...AUDIT_COLUMN_GRANT_0519, ...AUDIT_WITHHELD_0519]],
+        );
+        const readable = cols.rows.filter((x) => x.p).map((x) => x.c).sort();
+        expect(readable).toEqual([...AUDIT_COLUMN_GRANT_0519]);
       });
 
       it(`${table}: a ${role} SELECT statement is not refused at the privilege layer`, async () => {
@@ -552,10 +579,22 @@ describe("0172 — PUBLIC holds no grant, and the resulting ACL is exactly SELEC
           group by a.grantee`,
         [table],
       );
-      expect(r.rowCount, `${table}: both browser roles must still appear in the ACL`).toBe(2);
+      const tableRoles = CLIENT_ROLES.filter((role) => !columnGrantOnly(table, role));
+      expect(r.rows.map((row) => row.role).sort(), `${table}: browser roles in the table ACL`).toEqual([...tableRoles]);
       for (const row of r.rows) {
         expect(row.privs, `${table} ${row.role} must hold SELECT and nothing else`).toBe("SELECT");
       }
+      if (table !== "appointment_audit") return;
+      const cols = await adminQuery(
+        `select a.attname::text col, string_agg(x.privilege_type, ',' order by x.privilege_type) privs
+           from pg_attribute a
+           cross join lateral aclexplode(a.attacl) x
+          where a.attrelid = 'public.appointment_audit'::regclass
+            and x.grantee::regrole::text = 'authenticated'
+          group by a.attname`,
+      );
+      expect(cols.rows.map((row) => row.col).sort()).toEqual([...AUDIT_COLUMN_GRANT_0519]);
+      for (const row of cols.rows) expect(row.privs, `authenticated on ${row.col}`).toBe("SELECT");
     });
   }
 });
