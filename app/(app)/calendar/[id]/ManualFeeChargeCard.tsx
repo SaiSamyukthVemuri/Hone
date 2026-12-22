@@ -466,7 +466,7 @@ function ReadyPanel({
 
       <div className="flex flex-wrap items-center gap-3">
         <GuardedButton
-          onPress={runCharge}
+          onClick={runCharge}
           disabled={cancelPending}
           busy={chargePending}
           busyWords="Running…"
@@ -716,7 +716,7 @@ function FeeReceiptRefundControls({
           <GuardedButton
             words="Refund charge"
             busy={pending}
-            onPress={() => run(refundFeeAttemptAction)}
+            onClick={() => run(refundFeeAttemptAction)}
             className="rounded-md border border-emerald-400 px-3 py-1.5 text-xs font-medium hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-700 dark:hover:bg-emerald-900"
           />
         </>

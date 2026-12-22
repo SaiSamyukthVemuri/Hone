@@ -229,7 +229,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
           </p>
           {rv.settled && (
             <GuardedButton className={`${secondary} mt-2`} busy={busy} data-testid="split-review-confirm" words="Confirm this refund"
-              onPress={async () => { setBusy(true); try { apply(await resolveRefundReviewAction(form({ review_id: rv.id }))); } finally { setBusy(false); } }} />
+              onClick={async () => { setBusy(true); try { apply(await resolveRefundReviewAction(form({ review_id: rv.id }))); } finally { setBusy(false); } }} />
           )}
         </div>
       ))}
@@ -347,7 +347,7 @@ function PendingTransfer(props: { id: string; label: string; amount: string; bus
     <div className="rounded-md border border-neutral-300 p-3 dark:border-neutral-700" data-testid="split-pending-transfer">
       <p className="text-sm font-medium">{props.label} of {props.amount} is waiting for confirmation</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <GuardedButton className={primary} busy={props.busy} words={`Confirm ${props.amount} transfer received`} onPress={() => void props.onConfirm()} />
+        <GuardedButton className={primary} busy={props.busy} words={`Confirm ${props.amount} transfer received`} onClick={() => void props.onConfirm()} />
         <button type="button" className={secondary} disabled={props.busy} onClick={() => setVoiding((v) => !v)}>Cancel this transfer</button>
       </div>
       {voiding && (

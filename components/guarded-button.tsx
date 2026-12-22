@@ -7,14 +7,14 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "type" |
   words: string;
   busy?: boolean;
   busyWords?: string;
-  onPress: () => void;
+  onClick: () => void;
 };
 
-export function GuardedButton({ words, busy = false, busyWords, onPress, disabled, className = "", ...rest }: Props) {
+export function GuardedButton({ words, busy = false, busyWords, onClick, disabled, className = "", ...rest }: Props) {
   const press = usePressGuard(words, busy);
   return (
     <>
-      <button type="button" {...rest} {...press.buttonProps} disabled={disabled || busy} onClick={() => { if (press.accepts()) onPress(); }}
+      <button type="button" {...rest} {...press.buttonProps} disabled={disabled || busy} onClick={() => { if (press.accepts()) onClick(); }}
         className={`${className} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}>
         {busy && busyWords ? busyWords : words}
       </button>

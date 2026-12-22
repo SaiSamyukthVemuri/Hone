@@ -890,7 +890,7 @@ function ReadyPanel({
                 busy={executePending}
                 busyWords="Running charge..."
                 words={`Confirm card charge · ${charging}`}
-                onPress={() => {
+                onClick={() => {
                   setExecuteError(null);
                   setExecuteBlockingReasons([]);
                   setChangeError(null);
@@ -1331,7 +1331,7 @@ function RefundSubPanel({
                   busy={pending}
                   busyWords="Refunding charge..."
                   words={`Confirm: refund charge (${refundAmountFormatted})`}
-                  onPress={() => {
+                  onClick={() => {
                     setError(null);
                     const fd = new FormData();
                     fd.set("attempt_id", attempt.id);
