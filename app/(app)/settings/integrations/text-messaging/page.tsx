@@ -133,9 +133,9 @@ export default async function TextMessagingSetupPage() {
   }
 
   return (
-    <section className="flex flex-col gap-5" data-setup-view={view.kind}>
+    <section className="flex flex-col gap-10" data-setup-view={view.kind}>
       <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE} />
-      {content()}
+      <div className="flex flex-col gap-5">{content()}</div>
     </section>
   );
 }
