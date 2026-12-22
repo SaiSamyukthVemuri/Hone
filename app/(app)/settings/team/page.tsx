@@ -316,13 +316,13 @@ function PendingInvitations({
 function RoleBadge({ role }: { role: "owner" | "practitioner" | "receptionist" }) {
   return (
     <span
-      className={`rounded-sm px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider ${
+      className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
         role === "owner"
           ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900"
           : "border border-neutral-300 text-neutral-600 dark:border-neutral-700 dark:text-neutral-400"
       }`}
     >
-      {role}
+      {role.charAt(0).toUpperCase() + role.slice(1)}
     </span>
   );
 }

@@ -128,7 +128,7 @@ export async function BookingView({
               <span className="text-sm font-medium">
                 Time between appointments
               </span>
-              <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+              <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
                 Recommended: 15 min
               </span>
             </div>
