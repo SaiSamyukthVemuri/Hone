@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+
 import {
   isReportingPeriod,
   type ReportingPeriod,
@@ -7,6 +9,7 @@ import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 import { FinancialSpine } from "./financial-spine";
+import { PracticeFigures, PracticeFiguresPending } from "./practice-figures";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +18,7 @@ export const metadata = { title: "Financials" };
 export default async function FinancialsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string | string[] }>;
+  searchParams: Promise<{ period?: string | string[]; unpaid?: string | string[] }>;
 }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
 
@@ -33,5 +36,16 @@ export default async function FinancialsPage({
     );
   }
 
-  return <FinancialSpine briefing={view.briefing} showOutstanding={unpaidBalancesEnabled()} />;
+  return (
+    <FinancialSpine briefing={view.briefing} showOutstanding={unpaidBalancesEnabled()}>
+      <Suspense key={period} fallback={<PracticeFiguresPending />}>
+        <PracticeFigures
+          studio={{ id: studio.id, timezone: studio.timezone }}
+          viewerIsOwner={practitioner.role === "owner"}
+          period={period}
+          owedAll={sp.unpaid === "all"}
+        />
+      </Suspense>
+    </FinancialSpine>
+  );
 }

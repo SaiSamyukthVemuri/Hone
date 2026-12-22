@@ -5,9 +5,10 @@ import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL, isBusinessPath } from "@/lib/
 import { matchNavEntries, NAV_ENTRIES, NON_SEARCHABLE_ROUTES, type NavSearchContext } from "@/lib/search/navigation-registry";
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 describe("the Business menu's destinations", () => {
-  it("keeps Statements, Analytics and Books in Business", () => {
+  it("lists Financials, Statements, Analytics and Books in Business", () => {
     expect(BUSINESS_MENU_LABEL).toBe("Business");
     expect(BUSINESS_MENU_ITEMS.map((i) => [i.label, i.href])).toEqual([
+      ["Financials", "/financials"],
       ["Statements", "/financials/statement"],
       ["Analytics", "/financials/analytics"],
       ["Books", "/financials/books"],
@@ -23,7 +24,8 @@ describe("the Business menu's destinations", () => {
     expect(isBusinessPath("/financials/analytics/print")).toBe(true);
     expect(isBusinessPath("/financials/analytics-archive")).toBe(false);
     expect(isBusinessPath("/dashboard")).toBe(false);
-    expect(isBusinessPath("/financials")).toBe(false);
+    expect(isBusinessPath("/financials")).toBe(true);
+    expect(isBusinessPath("/financials/")).toBe(true);
     expect(isBusinessPath("/financials/statement-archive")).toBe(false);
     expect(isBusinessPath(null)).toBe(false);
   });
@@ -49,7 +51,12 @@ describe("global search advertises the statement to owners only", () => {
     expect(entry?.category).toBe("Navigation");
     expect(NAV_ENTRIES.find((e) => e.href === "/dashboard/capacity")?.visibility).toBe("owner");
     expect(NON_SEARCHABLE_ROUTES.some((r) => r.route === "/financials/statement")).toBe(false);
-    expect(NON_SEARCHABLE_ROUTES.some((r) => r.route === "/financials")).toBe(true);
+  });
+  it("an owner finds the service value and payments on Financials; a practitioner does not", () => {
+    for (const q of ["financials", "service value", "refunds", "payments"]) {
+      expect(matchNavEntries(q, OWNER).some((m) => m.entry.href === "/financials"), q).toBe(true);
+      expect(matchNavEntries(q, PRACTITIONER).some((m) => m.entry.href === "/financials"), q).toBe(false);
+    }
   });
   it("an owner finds it by name; a practitioner finds nothing for the same words", () => {
     expect(matchNavEntries("monthly statement", OWNER).some((m) => m.entry.href === "/financials/statement")).toBe(true);

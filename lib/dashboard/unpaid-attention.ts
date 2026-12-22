@@ -9,7 +9,7 @@ import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction
 import { outstandingForAppointment } from "@/lib/billing/outstanding-balance";
 import { partPaid, type PartPaid } from "@/lib/billing/part-paid";
 import { readRecordedTaxLines, taxOnRecordedFee, type RecordedTax, type RecordedTaxLine } from "@/lib/billing/tax/recorded-sale-tax";
-import type { UnpaidAttention } from "./needs-attention-model";
+import type { UnpaidVisit } from "./needs-attention-model";
 import { readInChunks } from "./in-chunks";
 import { readOtherMoneyForms } from "./other-money-forms";
 import { billedOutstanding, billedPartPaid } from "@/lib/billing/visit-payments-core";
@@ -17,6 +17,10 @@ import { readBilledVisits } from "@/lib/billing/billed-visits";
 
 export const UNPAID_DEFAULT_WINDOW_DAYS = 90;
 export const UNPAID_ROW_CAP = 200;
+
+export type UnpaidAttention = Omit<UnpaidVisit, "balance"> & {
+  balance: { kind: "owed"; outstandingCents: number; currency: string } | { kind: "unavailable" };
+};
 
 export type UnpaidLoad =
   | { ok: true; items: Array<UnpaidAttention & { partPaid: PartPaid | null }>; notReturned: number; windowDays: number | null; unlisted: number }
@@ -52,6 +56,7 @@ export async function loadUnpaidAttention(opts: {
   now: Date;
   windowDays: number | null;
   practitionerId?: string | null;
+  appointmentId?: string;
 }): Promise<UnpaidLoad> {
   if (!opts.viewerIsOwner) return { ok: false };
   const { studioId } = opts;
@@ -67,6 +72,7 @@ export async function loadUnpaidAttention(opts: {
     .order("ends_at", { ascending: false })
     .limit(UNPAID_ROW_CAP * 3);
   if (opts.practitionerId) q = q.eq("practitioner_id", opts.practitionerId);
+  if (opts.appointmentId) q = q.eq("id", opts.appointmentId);
   if (opts.windowDays !== null) {
     q = q.gte("ends_at", new Date(opts.now.getTime() - opts.windowDays * 86_400_000).toISOString());
   }
