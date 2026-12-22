@@ -93,6 +93,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     updateClientAction: "staff",
     archiveClientAction: "staff",
     unarchiveClientAction: "staff",
+    pauseClientAction: "staff",
+    resumeClientAction: "staff",
     addClientPricingAction: "owner(self)",
     deleteClientPricingAction: "owner(self)",
     addClientTagAction: "staff",

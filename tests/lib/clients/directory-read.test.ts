@@ -59,12 +59,13 @@ describe("directory reads", () => {
   it("clients: explicit columns, fixed error message with no values in it (S6)", async () => {
     expect(DIRECTORY_CLIENT_COLUMNS).toBe("id, name, pronouns, email, phone, archived_at");
     const { supabase, calls } = fake((c) => ({ data: c.ops.some(([m]) => m === "gt") ? [] : [{ id: "1", name: "N" }], error: null }));
-    expect(await readDirectoryClients(supabase, "s", false)).toEqual([{ id: "1", name: "N" }]);
+    expect(await readDirectoryClients(supabase, "s", "active")).toEqual([{ id: "1", name: "N" }]);
     expect(calls[0].cols).toContain(DIRECTORY_CLIENT_COLUMNS);
     expect(calls[0].cols).not.toContain("*");
     const failing = fake(() => ({ data: null, error: { code: "XX", message: "secret@example.test +1 555 0100" } }));
-    await expect(readDirectoryClients(failing.supabase, "s", false)).rejects.toThrow(/^Failed to load clients$/);
-    await expect(readDirectoryClients(failing.supabase, "s", true)).rejects.toThrow(/^Failed to load archived clients$/);
+    await expect(readDirectoryClients(failing.supabase, "s", "active")).rejects.toThrow(/^Failed to load clients$/);
+    await expect(readDirectoryClients(failing.supabase, "s", "archived")).rejects.toThrow(/^Failed to load archived clients$/);
+    await expect(readDirectoryClients(failing.supabase, "s", "paused")).rejects.toThrow(/^Failed to load paused clients$/);
   });
   it("next appointments: earliest confirmed future start per client; failure is null, not empty", async () => {
     const ok = fake(() => ({ data: [{ client_id: "a", starts_at: "2031-01-01T00:00:00Z" }, { client_id: "a", starts_at: "2030-07-01T00:00:00Z" }], error: null }));

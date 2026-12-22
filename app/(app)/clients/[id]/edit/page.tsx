@@ -10,7 +10,7 @@ import { clientDisplayName, type WithPreferredName } from "@/lib/clients/identit
 import { readLegalIdentity } from "@/lib/clients/legal-identity";
 import { LegalIdentityForm } from "@/components/legal-identity-form";
 import { createClient } from "@/lib/supabase/server";
-import { updateClientAction, unarchiveClientAction } from "../actions";
+import { pauseClientAction, resumeClientAction, updateClientAction, unarchiveClientAction } from "../actions";
 import { ArchiveClientControl } from "./ArchiveClientControl";
 import { UnarchiveClientForm } from "../../UnarchiveClientForm";
 
@@ -42,6 +42,7 @@ export default async function EditClientPage({
   };
 
   const isArchived = c.archived_at != null;
+  const isPaused = c.paused_at != null;
 
   const legal = await readLegalIdentity(await createClient(), id);
 
@@ -91,6 +92,28 @@ export default async function EditClientPage({
         <p className="rounded-lg border border-neutral-200 p-4 text-sm text-neutral-500 dark:border-neutral-800">
           The legal name could not be loaded right now. Reload the page to try again.
         </p>
+      )}
+
+      {!isArchived && (
+        <section id="client-pause" tabIndex={-1} className="flex scroll-mt-24 flex-col gap-3 border-t border-neutral-200 pt-6 dark:border-neutral-800">
+          <h2 className="text-base font-medium text-neutral-900 dark:text-neutral-100">
+            {isPaused ? "Paused client" : "Pause this client"}
+          </h2>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            {isPaused
+              ? "This client can still book, and stays off the rebooking list until you resume them."
+              : "For a client taking a break. They can still book and use the portal, and they stay off the rebooking list until resumed."}
+          </p>
+          <UnarchiveClientForm
+            action={isPaused ? resumeClientAction : pauseClientAction}
+            clientId={id}
+            variant="secondary"
+            busyLabel={isPaused ? "Resuming…" : "Pausing…"}
+            failureMessage={isPaused ? "Could not resume this client. Check your connection and try again." : "Could not pause this client. Check your connection and try again."}
+          >
+            {isPaused ? "Resume client" : "Pause client"}
+          </UnarchiveClientForm>
+        </section>
       )}
 
       <section id="client-archive" tabIndex={-1} className="flex scroll-mt-24 flex-col gap-3 border-t border-neutral-200 pt-6 dark:border-neutral-800">

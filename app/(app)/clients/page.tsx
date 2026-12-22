@@ -10,6 +10,7 @@ import {
   parseClientListView,
   type ClientListView,
 } from "@/lib/clients/list-view";
+import { CLIENT_STATUS_LABEL } from "@/lib/clients/status";
 import { isStaffRole, projectStaffRow } from "@/lib/clients/directory-rules";
 import {
   buildDirectoryRows,
@@ -65,9 +66,10 @@ export default async function ClientsPage({
   const clock = { nowIso, timeZone: studio.timezone };
   const none = <T,>() => Promise.resolve(new Map<string, T>());
 
-  const [source, otherViewCount, wholeNext, wholeIntake, wholeLastVisits] = await Promise.all([
-    readDirectoryClients(db, studio.id, archived),
-    readDirectoryCount(supabase as unknown as DirectoryCountSupabase, studio.id, !archived),
+  const otherViews = CLIENT_LIST_VIEWS.map((v) => v.value).filter((v) => v !== view);
+  const [source, otherViewCounts, wholeNext, wholeIntake, wholeLastVisits] = await Promise.all([
+    readDirectoryClients(db, studio.id, view),
+    Promise.all(otherViews.map((v) => readDirectoryCount(supabase as unknown as DirectoryCountSupabase, studio.id, v))),
     needAllNext ? readNextAppointments(db, studio.id, nowIso) : none<string>(),
     needAllIntake ? readCurrentIntake(db, studio.id) : none<"in_progress">(),
     needAllLastVisit
@@ -142,7 +144,9 @@ export default async function ClientsPage({
           <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
             {archived
               ? "Archived clients are hidden from active lists and booking pickers. Historical records are preserved."
-              : "Find a client and get back to their treatment history."}
+              : view === "paused"
+                ? "Clients taking a break. They can still book, and they stay off the rebooking list until resumed."
+                : "Find a client and get back to their treatment history."}
           </p>
         </div>
         <PendingLink
@@ -153,7 +157,7 @@ export default async function ClientsPage({
         </PendingLink>
       </div>
 
-      <ViewTabs current={view} counts={{ [view]: identityRows.length, [archived ? "active" : "archived"]: otherViewCount }} />
+      <ViewTabs current={view} counts={{ [view]: identityRows.length, ...Object.fromEntries(otherViews.map((v, i) => [v, otherViewCounts[i]])) }} />
 
       <DirectoryControls state={state} />
 
@@ -200,7 +204,8 @@ function ViewTabs({ current, counts }: { current: View; counts: Partial<Record<V
                 : "inline-flex min-h-11 items-center border-b-2 border-transparent text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
             }
           >
-            {tab.label}
+            {CLIENT_STATUS_LABEL[tab.value]}
+            <span className="ml-1 max-sm:sr-only"> clients</span>
             {typeof counts[tab.value] === "number" && (
               <span data-testid={`directory-count-${tab.value}`} className="ml-2 rounded-full bg-neutral-100 px-1.5 py-px text-[11px] font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
                 {counts[tab.value]}

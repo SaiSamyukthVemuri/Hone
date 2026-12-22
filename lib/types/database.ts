@@ -531,6 +531,8 @@ export type Client = {
   created_by: string | null;
   archived_at: string | null;
   archived_by: string | null;
+  paused_at: string | null;
+  paused_by: string | null;
   awaiting_first_booking: boolean;
   sms_consent_at: string | null;
   sms_consent_source: "public_booking" | "practitioner" | "import" | null;
