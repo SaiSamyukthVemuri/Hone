@@ -168,7 +168,7 @@ export function Controls({ params, options, action = OVERVIEW_PATH, hidden = [] 
 
 export function PageTitle() {
   return (
-    <h1 className="text-4xl font-semibold tracking-tight text-fg">{ANALYTICS_TITLE}</h1>
+    <h1 className="text-3xl font-semibold tracking-tight text-fg">{ANALYTICS_TITLE}</h1>
   );
 }
 

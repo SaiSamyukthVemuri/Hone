@@ -87,14 +87,14 @@ export function DirectoryResults({
   }
   if (data.directoryEmpty) {
     return (
-      <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-10 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
+      <div className="rounded-lg border border-neutral-200 bg-white px-5 py-10 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
         {archived ? "No archived clients." : "No clients yet."}
       </div>
     );
   }
   if (data.total === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-10 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
+      <div className="rounded-lg border border-neutral-200 bg-white px-5 py-10 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
         No clients match.{" "}
         {filtered && (
           <Link href={archived ? "/clients?view=archived" : "/clients"} className="underline">
@@ -128,12 +128,12 @@ export function DirectoryResults({
         </strong>
         <span className="text-neutral-600 dark:text-neutral-400"><span className="sr-only"> · </span>Showing {data.firstIndex}–{data.lastIndex}</span>
       </p>
-      <div className={`hidden gap-4 rounded-t-md border-y border-neutral-200 bg-neutral-50 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 lg:grid dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400 ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS}`} aria-hidden="true">
+      <div className={`hidden gap-4 rounded-t-lg border border-neutral-200 bg-white px-4 py-2.5 text-xs font-medium text-neutral-500 lg:grid dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400 ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS}`} aria-hidden="true">
         <span>Client</span>
         {archived ? <span>Archived on</span> : <><span>Last visit</span><span>Next appointment</span><span>Intake</span></>}
         <span />
       </div>
-      <ul className="divide-y divide-neutral-200 border-b border-t border-neutral-200 lg:-mt-3 lg:border-t-0 dark:divide-neutral-800 dark:border-neutral-800">
+      <ul className="divide-y divide-neutral-200 overflow-hidden rounded-lg border border-neutral-200 bg-white lg:-mt-3 lg:rounded-t-none lg:border-t-0 dark:divide-neutral-800 dark:border-neutral-800">
         {data.rows.map((row) => (
           <DirectoryRowView
             key={row.id}
@@ -221,7 +221,7 @@ function DirectoryRowView({
   const labelled = "text-[11px] font-medium uppercase tracking-wide text-neutral-500 lg:sr-only";
   return (
     <li id={`client-${row.id}`}>
-      <div className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-3 text-sm hover:bg-neutral-50 lg:gap-4 dark:hover:bg-neutral-900 ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS} ${selected ? "bg-neutral-50 dark:bg-neutral-900" : ""}`}>
+      <div className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm hover:bg-neutral-50 lg:gap-4 dark:hover:bg-neutral-900 ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS} ${selected ? "bg-neutral-50 dark:bg-neutral-900" : ""}`}>
         <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-3 lg:col-auto lg:row-auto">
           <ClientInitials name={row.displayName} />
           <div className="min-w-0">

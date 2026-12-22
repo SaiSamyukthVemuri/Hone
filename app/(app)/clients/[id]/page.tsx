@@ -786,7 +786,7 @@ export default async function ClientCheatSheetPage({
             <span
               aria-hidden
               data-testid="client-profile-avatar"
-              className="flex size-[46px] shrink-0 items-center justify-center rounded-full border border-line bg-surface-sunken text-base font-semibold text-fg-muted md:size-[52px] md:text-[19px]"
+              className="flex size-[46px] shrink-0 items-center justify-center rounded-full border border-line bg-surface text-base font-semibold text-fg-muted md:size-[52px] md:text-[19px]"
             >
               {clientAvatarInitials(clientDisplay)}
             </span>

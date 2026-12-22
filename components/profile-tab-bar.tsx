@@ -83,7 +83,7 @@ export function ProfileTabBar({ active, tabs }: Props) {
     <nav
       aria-label="Client profile sections"
       style={headerHeight > 0 ? { top: headerHeight } : undefined}
-      className="sticky top-14 z-20 -mx-1 border-b border-line bg-surface px-1 dark:bg-neutral-950"
+      className="sticky top-14 z-20 -mx-1 border-b border-line bg-canvas px-1 dark:bg-neutral-950"
     >
       <div
         ref={rowRef}

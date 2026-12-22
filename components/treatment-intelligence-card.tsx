@@ -109,7 +109,7 @@ export function TreatmentIntelligenceCard({
       {unavailable ? (
         <ClinicalUnavailableNotice testId="treatment-intelligence-unavailable" />
       ) : !intelligence.charted ? (
-        <p className="rounded-md border border-dashed border-neutral-300 px-4 py-6 text-sm text-neutral-500 dark:border-neutral-700">
+        <p className="rounded-md border border-neutral-200 px-4 py-6 text-sm text-neutral-500 dark:border-neutral-700">
           No charted treatment history yet.
         </p>
       ) : (
