@@ -64,7 +64,7 @@ export default async function UnfinishedVisitsPage({
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">Not finished</span>
-                  <Link href={`/clients/${r.clientId}/sessions/${r.sessionId}`} className="text-sm underline underline-offset-2">Finish visit</Link>
+                  <Link href={r.href} className="text-sm underline underline-offset-2">{r.sessionId ? "Finish visit" : "Open visit"}</Link>
                 </div>
               </li>
             ))}

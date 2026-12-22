@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
+import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
+import { CONTROL_COMPACT_FINE_POINTER, CONTROL_MIN_TOUCH } from "@/components/ui/control-base";
 import { useRouter } from "next/navigation";
 import type {
   AttentionClient,
@@ -23,6 +25,8 @@ function joinChecks(checks: ReadonlyArray<string>): string {
 
 const ACTION_CLASS =
   "shrink-0 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-neutral-100 dark:hover:bg-neutral-900";
+
+const ROW_ACTION_CLASS = `${ACTION_CLASS} ${CONTROL_MIN_TOUCH} ${CONTROL_COMPACT_FINE_POINTER}`;
 
 const BADGE: Record<AttentionItemKind, string> = {
   intake_review: "Intake",
@@ -65,7 +69,7 @@ function DismissButton({ api, identity, what }: { api: DismissApi; identity: { i
   );
 }
 
-function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
+function ClientCard({ card, api, onCollect }: { card: AttentionClient; api: DismissApi; onCollect: (appointmentId: string) => void }) {
   return (
     <li
       data-attention-client={card.clientId}
@@ -106,9 +110,21 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
               )}
             </div>
             <span className="flex flex-wrap items-center gap-2">
-              <PendingLink href={item.href} className={ACTION_CLASS}>
-                {item.actionLabel}
-              </PendingLink>
+              {item.checkoutAppointmentId ? (
+                <button
+                  type="button"
+                  data-testid="attention-collect"
+                  aria-label={`${item.actionLabel}: ${card.clientName}`}
+                  onClick={() => onCollect(item.checkoutAppointmentId!)}
+                  className={ROW_ACTION_CLASS}
+                >
+                  {item.actionLabel}
+                </button>
+              ) : (
+                <PendingLink href={item.href} className={ROW_ACTION_CLASS}>
+                  {item.actionLabel}
+                </PendingLink>
+              )}
               <DismissButton api={api} identity={itemIdentity(item)} what={`${card.clientName}, ${item.label}`} />
             </span>
           </li>
@@ -143,7 +159,7 @@ function StudioCard({ items, api }: { items: ReadonlyArray<DashboardTodoItem>; a
               )}
             </div>
             <span className="flex flex-wrap items-center gap-2">
-              <PendingLink href={item.action.href} className={ACTION_CLASS}>
+              <PendingLink href={item.action.href} className={ROW_ACTION_CLASS}>
                 {item.action.label}
               </PendingLink>
               <DismissButton api={api} identity={studioIdentity(item)} what={`${item.subject.label}, ${item.reason}`} />
@@ -199,16 +215,7 @@ function DismissedView({ rows, isOwner, restore, busy }: { rows: ReadonlyArray<D
   );
 }
 
-export function NeedsAttentionPanel({
-  needs,
-  dismissed = [],
-  isOwner = false,
-  dismissalsEnabled = false,
-  dismissalsUnavailable = false,
-  unpaid = null,
-  unpaidAll = false,
-  unpaidHrefs = { all: "?unpaid=all", recent: "?" },
-}: {
+type NeedsAttentionPanelProps = {
   needs: NeedsAttention;
   dismissed?: ReadonlyArray<DismissedRow>;
   isOwner?: boolean;
@@ -217,7 +224,29 @@ export function NeedsAttentionPanel({
   unpaid?: { windowDays: number | null; notReturned: number; unlisted: number } | null;
   unpaidAll?: boolean;
   unpaidHrefs?: { all: string; recent: string };
-}) {
+};
+
+export function NeedsAttentionPanel(props: NeedsAttentionPanelProps) {
+  const [collecting, setCollecting] = useState<string | null>(null);
+  return (
+    <>
+      <NeedsAttentionList {...props} onCollect={setCollecting} />
+      {collecting !== null && <CompletedVisitCheckout key={collecting} appointmentId={collecting} onClose={() => setCollecting(null)} />}
+    </>
+  );
+}
+
+function NeedsAttentionList({
+  needs,
+  dismissed = [],
+  isOwner = false,
+  dismissalsEnabled = false,
+  dismissalsUnavailable = false,
+  unpaid = null,
+  unpaidAll = false,
+  unpaidHrefs = { all: "?unpaid=all", recent: "?" },
+  onCollect,
+}: NeedsAttentionPanelProps & { onCollect: (appointmentId: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -348,7 +377,7 @@ export function NeedsAttentionPanel({
         className={`flex flex-col divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800 ${hasOverflow ? "h-[min(26rem,50dvh)] overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [&>li]:shrink-0" : "max-h-[min(26rem,50dvh)] overflow-y-auto [&>li]:shrink-0"}`}
       >
         {shownClients.map((card) => (
-          <ClientCard key={card.clientId} card={card} api={api} />
+          <ClientCard key={card.clientId} card={card} api={api} onCollect={onCollect} />
         ))}
         {studioPresent && <StudioCard items={needs.studioItems} api={api} />}
       </ul>

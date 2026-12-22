@@ -51,6 +51,7 @@ export type AttentionItem = {
   href: string;
   actionLabel: string;
   stamp?: string | null;
+  checkoutAppointmentId?: string;
 };
 
 export type AttentionClient = {
@@ -321,7 +322,8 @@ export function buildNeedsAttention(input: {
       label: u.balance.kind === "owed" ? "Visit not fully paid" : "Payment could not be checked",
       detail: null,
       href: `/calendar/${u.appointmentId}`,
-      actionLabel: "Open appointment",
+      actionLabel: "Collect",
+      checkoutAppointmentId: u.appointmentId,
       stamp: u.balance.kind === "owed" ? "owed" : null,
     });
   }

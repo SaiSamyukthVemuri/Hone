@@ -140,6 +140,7 @@ describe("an owner's dashboard shows no amount when the studio has money", () =>
     const el = await stack.NeedsAttentionSection(needsProps());
     const html = renderToStaticMarkup(el);
     expect(html).toContain("Visit not fully paid");
+    expect(html).toContain("Collect");
     expect(html).toContain("Dismissed (1)");
     expectNoMoney(html, "Needs attention");
     expectNoMoney(sentProps(el), "the data sent with Needs attention");
@@ -194,8 +195,8 @@ describe("control: a class name with a number in it hides nothing", () => {
 const ROOT = path.resolve(__dirname, "../..");
 const DASHBOARD = "app/(app)/dashboard";
 
-/** The checkout window opened on purpose for one client. Its row words are checked above. */
-const CHECKOUT = "components/appointment-checkout-cell.tsx";
+/** The checkout window opened on purpose for one client, from a visit row or from Collect. The words on the page before it opens are checked above. */
+const CHECKOUT = ["components/appointment-checkout-cell.tsx", "components/completed-visit-checkout.tsx"];
 /** Server modules that compare amounts to decide "paid" or "not fully paid". They send words and keys only. */
 const DECIDES_ON_THE_SERVER = ["lib/dashboard/other-money-forms.ts", "lib/dashboard/unpaid-attention.ts", "lib/dashboard/unpaid-dismissal.ts"];
 /** What dashboard files may take from the billing code: words, a rule and an on/off switch. */
@@ -250,7 +251,7 @@ function dashboardFiles(): string[] {
   const seen = new Set(sourceFiles(DASHBOARD));
   const queue = [...seen];
   for (let rel = queue.shift(); rel; rel = queue.shift()) {
-    if (rel === CHECKOUT) continue;
+    if (CHECKOUT.includes(rel)) continue;
     for (const specifier of scan(rel, readFileSync(path.join(ROOT, rel), "utf8")).imports) {
       const target = resolveLocal(specifier, rel);
       if (target && inScope(target) && !seen.has(target)) {
@@ -274,7 +275,7 @@ function offences(rel: string, source: string): string[] {
 
 describe("no dashboard source can bring studio money back", () => {
   const files = dashboardFiles();
-  const exempt = [CHECKOUT, ...DECIDES_ON_THE_SERVER];
+  const exempt = [...CHECKOUT, ...DECIDES_ON_THE_SERVER];
 
   it("reads the real dashboard: its page, its panels, its modules and its components", () => {
     for (const rel of [
