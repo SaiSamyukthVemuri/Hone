@@ -125,6 +125,8 @@ import {
   selectCurrentIntakeByClient,
   type TodayIntakeRow,
 } from "@/lib/dashboard/today-intake";
+import { OwnerTiles, PractitionerTiles } from "./dashboard-tiles";
+import { loadBookedTile, loadNoNextBookingTile, loadPeriodTiles } from "@/lib/dashboard/tile-figures";
 import { UnfinishedVisitsNote } from "./unfinished-visits-note";
 import { RosterScopeToggle } from "./roster-scope-toggle";
 import {
@@ -135,7 +137,7 @@ import {
   rosterScopeHrefs,
   rosterScopeParam,
 } from "@/lib/dashboard/roster-scope";
-import { UNFINISHED_VIEW_ALL_HREF } from "@/lib/dashboard/unfinished-visits";
+import { countUnfinishedVisits, UNFINISHED_VIEW_ALL_HREF } from "@/lib/dashboard/unfinished-visits";
 import { getMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
 import { currentAppointmentIds } from "@/lib/dashboard/current-appointment";
 import {
@@ -293,6 +295,12 @@ export default async function DashboardPage({
           () => CHECK_UNAVAILABLE,
         ),
   );
+  const tile = <T,>(read: Promise<T>): Promise<T | null> => read.catch(() => null);
+  const ownerTiles = isOwner
+    ? { period: tile(loadPeriodTiles(practitioner, studio, renderNow)), noNextBooking: tile(loadNoNextBookingTile(practitioner, studio, renderNow)) }
+    : null;
+  const bookedTilePromise = tile(loadBookedTile(practitioner, studio, rosterScope, renderNow));
+  const unfinishedTilePromise = isOwner ? null : tile(countUnfinishedVisits(studio.id, renderNow.toISOString(), practitioner.id));
   const followUpAssistantPromise = settleLater(
     timed("dashboard.followups", () => getMissingRecordsAssistant(studio.id, renderNow.toISOString(), { practitionerId: practitionerFilterForScope(rosterScope, practitioner.id) })),
   );
@@ -584,6 +592,14 @@ export default async function DashboardPage({
         </div>
       )}
 
+      <div className="min-w-0 lg:-order-2 lg:col-span-2">
+        {ownerTiles ? (
+          <OwnerTiles key={`tiles:${selectedDayLocal}:${period}:${rosterScope}`} mine={rosterScope === "mine"} {...ownerTiles} booked={bookedTilePromise} />
+        ) : (
+          <PractitionerTiles key={`tiles:${selectedDayLocal}:${period}:${rosterScope}`} booked={bookedTilePromise} charting={personalChartingPromise} unfinished={unfinishedTilePromise ?? Promise.resolve(null)} />
+        )}
+      </div>
+
       <section aria-label="Appointments" className="flex min-w-0 flex-col rounded-xl border border-neutral-200 dark:border-neutral-800">
         <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div>
@@ -807,6 +823,7 @@ export default async function DashboardPage({
       />
       </div>
 
+      {isOwner && (
       <Suspense
         key={`${selectedDayLocal}:${period}:${rosterScope}`}
         fallback={<SecondaryStackSkeleton />}
@@ -815,7 +832,6 @@ export default async function DashboardPage({
           attentionSources={attentionSourcesPromise}
           staffManaged={staffManagedPromise}
           staffManagedRead={staffManagedReadPromise}
-          personalCharting={personalChartingPromise}
           bookingReadiness={bookingReadinessPromise}
           practiceMetrics={practiceMetricsPromise}
           gettingStartedSignals={gettingStartedSignalsPromise}
@@ -827,6 +843,7 @@ export default async function DashboardPage({
           who={whoParam}
         />
       </Suspense>
+      )}
     </div>
   );
 }
@@ -1191,7 +1208,7 @@ function EmptyDayState({
   todayLocal: string;
 }) {
   return (
-    <div data-testid="dashboard-empty-day" className="flex flex-col items-start gap-3 rounded-lg border border-neutral-200 bg-white px-5 py-10 dark:border-neutral-700 dark:bg-neutral-900">
+    <div data-testid="dashboard-empty-day" className="flex flex-col items-start gap-3 rounded-b-xl bg-white px-5 py-10 dark:bg-neutral-900">
       <p className="text-lg font-medium">
         {emptyDayMessage(selectedDay, todayLocal)}
       </p>

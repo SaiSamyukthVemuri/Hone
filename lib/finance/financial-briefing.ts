@@ -23,6 +23,7 @@ export type FinancialBriefing = {
   readonly startLocal: string;
   readonly endLocalInclusive: string;
   readonly endLocalExclusive: string;
+  readonly todayLocal: string;
   readonly label: string;
   readonly calendar: CalendarCensus;
 };
@@ -63,6 +64,7 @@ export async function loadFinancialsView(
       startLocal: range.startLocal,
       endLocalInclusive: addDays(range.endLocalExclusive, -1),
       endLocalExclusive: range.endLocalExclusive,
+      todayLocal,
       label: range.label,
       calendar,
     },

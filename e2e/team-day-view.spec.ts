@@ -146,7 +146,7 @@ test.describe("desktop", () => {
       const h = header(page, p.id);
       await expect(h).toContainText(p.name);
       await expect(h).toHaveAttribute("data-color", new RegExp(p.color, "i"));
-      backgrounds.add(await h.evaluate((el) => getComputedStyle(el).backgroundColor));
+      backgrounds.add(await h.getByTestId("team-day-column-color").evaluate((el) => getComputedStyle(el).backgroundColor));
     }
     expect(backgrounds.size).toBe(5);
     await expect(header(page, byKey("bo").id)).toContainText("12:00 PM – 10:00 PM");

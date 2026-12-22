@@ -1,5 +1,8 @@
 @import "../../app/globals.css";
+@import "../app-fonts.css";
 @source "../../components/practice-finance";
 @source "../../components/ui";
+@source "../../components/charts";
+@source "../../components/pending-link.tsx";
 @source "../../components/confirm-dialog.tsx";
 @source "./";

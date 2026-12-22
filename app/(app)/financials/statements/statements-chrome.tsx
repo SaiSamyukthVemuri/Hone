@@ -1,7 +1,8 @@
 import { PendingGetForm, PendingSubmit } from "@/components/pending-get-form";
 import { PendingLink } from "@/components/pending-link";
 import { MonthPickerInput } from "./month-picker-input";
-import { CONTROL_MIN_TOUCH, FOCUS_RING, cx } from "@/components/ui/control-base";
+import { CONTROL_MIN_TOUCH, FOCUS_RING, PRESS_TRANSITION, cx } from "@/components/ui/control-base";
+import { SEGMENT_TRACK, segmentClass as sharedSegmentClass } from "@/components/ui/segmented-control";
 import { shiftYearMonth, STATEMENT_MIN_MONTH, type YearMonth } from "@/lib/finance/statement-period";
 import type { PillTone } from "@/lib/finance/statement-methods";
 import { STATEMENT_TABS, tabHref, type StatementsTab } from "@/lib/finance/statement-screen";
@@ -12,9 +13,8 @@ export const PILL_TONE: Record<PillTone, string> = {
   neutral: "bg-status-neutral-surface text-status-neutral-fg",
 };
 export const SUMMARY_TONE = "border border-line bg-surface";
-export const SEGMENT_GROUP = "inline-flex gap-0.5 rounded-[9px] border border-line bg-surface-sunken p-[3px]";
-export const segmentClass = (active: boolean) =>
-  cx("inline-flex items-center rounded-lg px-3 text-sm", CONTROL_MIN_TOUCH, FOCUS_RING, active ? "bg-white font-semibold text-fg shadow-[0_1px_4px_#0002]" : "text-fg hover:bg-white/60");
+export const SEGMENT_GROUP = SEGMENT_TRACK;
+export const segmentClass = (active: boolean) => sharedSegmentClass(active);
 
 export function StatementsTabs({ active, month }: { active: StatementsTab; month: YearMonth }) {
   return (
@@ -28,7 +28,7 @@ export function StatementsTabs({ active, month }: { active: StatementsTab; month
   );
 }
 
-const ARROW = cx("inline-flex w-9 items-center justify-center rounded-lg border border-line-strong bg-white text-fg hover:bg-surface-sunken", CONTROL_MIN_TOUCH, FOCUS_RING);
+const ARROW = cx("inline-flex w-9 items-center justify-center rounded-lg border border-line-strong bg-white text-fg hover:bg-surface-sunken active:bg-line", CONTROL_MIN_TOUCH, FOCUS_RING, PRESS_TRANSITION);
 const PICKER = cx("w-[185px] max-w-full rounded-lg border border-line-strong bg-white px-2 text-fg", CONTROL_MIN_TOUCH, FOCUS_RING);
 
 export function MonthControls({ base, month, maxMonth, extra = "" }: { base: string; month: YearMonth; maxMonth: YearMonth; extra?: string }) {

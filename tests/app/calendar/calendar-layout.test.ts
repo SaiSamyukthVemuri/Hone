@@ -28,11 +28,18 @@ describe("A. desktop — calendar body scrolls internally (not the whole page)",
 });
 
 describe("B. mobile — time rail stays visible while scrolling across days", () => {
-  it("the time rail is sticky-left with an opaque background + z above cards", () => {
-    expect(PAGE).toMatch(/className="sticky left-0 z-30 border-r border-neutral-200 bg-white/);
+  it("the time rail is sticky-left with an opaque background, above the cards and below the sticky header", () => {
+    const rails = [...PAGE.matchAll(/className="sticky left-0 z-\[(\d+)\] border-r border-neutral-200 bg-white/g)].map((m) => Number(m[1]));
+    expect(rails).toHaveLength(2);
+    const header = Number(PAGE.match(/className="sticky top-0 z-(\d+) grid grid-cols-\[60px/)?.[1]);
+    const card = Number(DAYCOL.match(/pointer-fine:right-\[var\(--appointment-lane-right\)\] z-(\d+)/)?.[1]);
+    for (const rail of rails) {
+      expect(rail).toBeGreaterThan(card);
+      expect(rail).toBeLessThan(header);
+    }
   });
   it("the header corner cell is sticky-left too (stays in the top-left corner)", () => {
-    expect(PAGE).toMatch(/<div className="sticky left-0 z-30 border-r[^"]*bg-neutral-50[^"]*" \/>/);
+    expect(PAGE).toMatch(/<div className="sticky left-0 z-30 border-r[^"]*bg-surface[^"]*" \/>/);
   });
   it("the sticky rail still establishes the positioning context for absolute hour labels", () => {
     // sticky (a positioned value) preserves the containing block; the hour-label

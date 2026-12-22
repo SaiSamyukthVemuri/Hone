@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { PendingButton } from "@/components/pending-button";
+import { SuccessCheck } from "@/components/ui/success-check";
 import { actionFailureMessage } from "@/lib/actions/action-result";
 
 type MarkAllResult = { ok: true; updated: number } | { ok: false; error: string };
@@ -39,7 +40,7 @@ export function MarkAllReadForm({ action, unreadCount }: { action: () => Promise
           <PendingButton variant="secondary" pending={pending}>Mark all read</PendingButton>
         </form>
       ) : null}
-      <p role={message?.kind === "error" ? "alert" : "status"} className="text-xs text-neutral-600 empty:hidden dark:text-neutral-400">{message?.text ?? ""}</p>
+      <p role={message?.kind === "error" ? "alert" : "status"} className={`flex items-center gap-1.5 text-xs empty:hidden ${message?.kind === "error" ? "text-danger-fg" : "text-fg-muted"}`}>{message?.kind === "ok" ? <SuccessCheck /> : null}{message?.text ?? ""}</p>
     </>
   );
 }

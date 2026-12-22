@@ -7,6 +7,7 @@ import { formatClockLabel, type TimeFormat } from "@/lib/booking/tz";
 import type { CalendarOpening } from "./CalendarFindTime";
 import { monthDayLabel } from "./calendar-format";
 import { HOUR_END, HOUR_START, ROW_HEIGHT_PX, ROW_MINUTES } from "./calendar-constants";
+import { DrawerLayer } from "./DrawerLayer";
 import { QuickBookDrawer } from "./QuickBookDrawer";
 
 export const OpeningContext = createContext<{
@@ -70,11 +71,11 @@ export function CalendarOpeningBooking({ date, clientId, viewer, capacityEnabled
   if (!service) return <p role="status">This service is no longer available. Choose another service.</p>;
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-info-surface px-4 py-3 text-sm text-info-fg">
         <span><strong>{opening.practitionerName}</strong> · {monthDayLabel(date)} · {label} · {service.name}</span>
         <Button size="sm" onClick={context.openBooking}>Book this time</Button>
       </div>
-      {context.booking && (
+      <DrawerLayer open={context.booking}>
         <QuickBookDrawer
           {...props}
           open
@@ -86,7 +87,7 @@ export function CalendarOpeningBooking({ date, clientId, viewer, capacityEnabled
           onClose={context.dismiss}
           onBooked={context.booked}
         />
-      )}
+      </DrawerLayer>
     </>
   );
 }

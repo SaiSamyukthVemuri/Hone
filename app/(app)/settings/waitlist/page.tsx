@@ -99,6 +99,12 @@ import { LIFECYCLE_NOTICE_COOKIE, lifecycleNoticeCopy } from "@/lib/waitlist/lif
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { PendingButton } from "@/components/pending-button";
+import { buttonClasses } from "@/components/ui/button";
+import { DISCLOSURE_CHEVRON, DISCLOSURE_ROW_FEEDBACK, UI_TRANSITION, cx } from "@/components/ui/control-base";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/feedback-state";
+import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
+import { SuccessCheck } from "@/components/ui/success-check";
 const EXPIRY_SUMMARY_PAGE = 1000;
 
 const SECTION_PAGE_SIZE = 100;
@@ -168,12 +174,36 @@ const ACTION_FORMS: Partial<
   close: closeUnbookedWaitlistInvitationAction,
 };
 
-function DenialCard({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-6 text-sm text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
-      {children}
-    </div>
-  );
+const ATTENTION_CLASS = "rounded-xl bg-warning-surface p-4 text-sm text-warning-fg";
+
+type RowState = { tone: StatusTone; label: string };
+
+function rowState(row: { status: WaitlistEntryStatus }, facts: {
+  next: boolean;
+  elapsed: boolean | undefined;
+  redeemed: boolean | undefined;
+  delivery: InvitationDeliveryState | undefined;
+  declined: boolean;
+}): RowState | null {
+  switch (row.status) {
+    case "waiting":
+      return facts.next ? { tone: "info", label: "Next" } : null;
+    case "claimed":
+      return { tone: "info", label: "Ready to invite" };
+    case "invited":
+      if (facts.elapsed === undefined || facts.redeemed === undefined) return null;
+      if (facts.redeemed) return { tone: "warning", label: "Needs booking" };
+      if (facts.elapsed) return { tone: "warning", label: "Deadline passed" };
+      if (facts.delivery === "refused") return { tone: "danger", label: "Email failed" };
+      if (facts.delivery === "unknown") return { tone: "warning", label: "Email not confirmed" };
+      return { tone: "info", label: "Invited" };
+    case "released":
+      return { tone: "neutral", label: facts.declined ? "Declined" : "Released" };
+    case "expired":
+      return { tone: "neutral", label: "Expired" };
+    default:
+      return null;
+  }
 }
 
 function daysWaiting(joinedAtIso: string, now: number): number {
@@ -202,8 +232,7 @@ function sectionHref(status: WaitlistEntryStatus, page = 1): string {
     : `${QUEUE_PATH}?section=${status}&page=${page}`;
 }
 
-const NAV_LINK_CLASS =
-  "inline-flex min-h-[44px] items-center rounded-md border border-neutral-300 px-3 py-2 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900";
+const NAV_LINK_CLASS = buttonClasses({ size: "sm" });
 
 export default async function WaitlistSettingsPage({
   searchParams,
@@ -270,10 +299,11 @@ export default async function WaitlistSettingsPage({
       }),
     );
     return (
-      <DenialCard>
-        The waitlist could not be loaded. Please refresh; if this continues,
-        contact support rather than assuming the list is empty.
-      </DenialCard>
+      <ErrorState
+        title="The waitlist could not be loaded."
+        description="Please refresh; if this continues, contact support rather than assuming the list is empty."
+        retry={{ href: QUEUE_PATH }}
+      />
     );
   }
 
@@ -558,12 +588,9 @@ export default async function WaitlistSettingsPage({
           role="status"
           data-testid="lifecycle-notice"
           data-tone={lifecycleNotice.tone}
-          className={
-            lifecycleNotice.tone === "success"
-              ? "rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-sm dark:border-emerald-700 dark:bg-emerald-950"
-              : "rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950"
-          }
+          className={cx("rounded-lg px-4 py-3 text-sm", lifecycleNotice.tone === "success" ? "bg-success-surface text-success-fg" : "bg-warning-surface text-warning-fg")}
         >
+          {lifecycleNotice.tone === "success" && <SuccessCheck className="mr-2 align-text-bottom" />}
           {lifecycleNotice.text}
           {lifecycleNotice.tone === "refusal" && " Nothing was changed. The list below is up to date."}
         </p>
@@ -575,39 +602,39 @@ export default async function WaitlistSettingsPage({
       <section
         data-testid="invitation-allowance"
         aria-label="Invitation allowance"
-        className="rounded-lg border border-line bg-neutral-50 px-4 pt-4 sm:px-6 sm:pt-5 dark:bg-neutral-900"
+        className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4"
       >
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <h2 className="text-base font-semibold">Consultation availability</h2>
-          <span className="text-sm text-fg-muted">Next {DEFAULT_BOOKING_WINDOW_DAYS} days</span>
+          <h2 className="text-sm font-semibold">Consultation availability</h2>
+          <span className="text-xs text-fg-muted">Next {DEFAULT_BOOKING_WINDOW_DAYS} days</span>
         </div>
         {allowance?.ok && allowanceText ? (
           <>
-            <div className="my-4 flex flex-wrap items-center gap-x-8 gap-y-2">
+            <div className="flex items-center gap-4">
               <div data-testid="allowance-headline" className="grid min-w-0 flex-1 grid-cols-2 gap-4">
                 <p className="sr-only">{allowanceText.headline}</p>
                 <div aria-hidden="true">
-                  <p className="text-3xl font-semibold tabular-nums sm:text-4xl">{allowance.fit}</p>
-                  <p className="mt-1 text-sm">Available appointments</p>
+                  <p className="text-xs text-fg-muted">Available appointments</p>
+                  <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{allowance.fit}</p>
                 </div>
-                <div aria-hidden="true" className="border-l border-line pl-4">
-                  <p className="text-3xl font-semibold tabular-nums sm:text-4xl">{allowance.open}</p>
-                  <p className="mt-1 text-sm">More {allowance.open === 1 ? "person" : "people"} you can invite</p>
+                <div aria-hidden="true">
+                  <p className="text-xs text-fg-muted">More {allowance.open === 1 ? "person" : "people"} you can invite</p>
+                  <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{allowance.open}</p>
                 </div>
               </div>
-              <WaitlistNavLink href="" className="inline-flex min-h-11 items-center rounded-md border border-line bg-surface px-3 text-sm font-medium underline-offset-4 hover:underline">Re-check</WaitlistNavLink>
+              <WaitlistNavLink href="" className={buttonClasses({ size: "sm" })}>Re-check</WaitlistNavLink>
             </div>
-            <p data-testid="allowance-note" className="mb-3 text-xs leading-relaxed text-fg-muted">
+            <p data-testid="allowance-note" className="text-xs leading-relaxed text-fg-muted">
               {allowanceService.name}. {allowanceText.note}
             </p>
           </>
         ) : (
-          <p data-testid="allowance-unavailable" className="my-4 text-sm text-fg-muted">
+          <p data-testid="allowance-unavailable" className="text-sm text-fg-muted">
             We couldn&rsquo;t check availability just now. <WaitlistNavLink className="underline" href="">Reload the page</WaitlistNavLink> to see how many people you can invite.
             Availability can change; invitations don&rsquo;t reserve appointments.
           </p>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-x-4 border-t border-line py-1">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 border-t border-line pt-1 -mb-2">
           <span data-testid="allowance-as-of" className="text-xs text-fg-muted">Checked at {allowanceAsOf}</span>
           <div className="[&_a]:inline-flex [&_a]:items-center [&_p]:sr-only"><OverInviteLink isOwner={practitioner.role === "owner"} /></div>
         </div>
@@ -643,7 +670,7 @@ export default async function WaitlistSettingsPage({
         <section
           role="note"
           data-testid="invites-closed-invited-only"
-          className="rounded-lg border border-neutral-200 bg-neutral-50 p-4 text-sm text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
+          className="rounded-xl bg-status-neutral-surface p-4 text-sm text-status-neutral-fg"
         >
           <p>{INVITE_CLOSED_INVITED_ONLY_COPY}</p>
         </section>
@@ -653,7 +680,7 @@ export default async function WaitlistSettingsPage({
         <section
           role="status"
           data-testid="invites-blocked-admission"
-          className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950"
+          className={ATTENTION_CLASS}
         >
           <p>
             {invitesBlockedCopy}{" "}
@@ -680,7 +707,7 @@ export default async function WaitlistSettingsPage({
           {(() => {
             if (attention.kind === "unknown") {
               return (
-                <p className="text-sm text-neutral-600 dark:text-neutral-400" role="status">
+                <p className="text-sm text-fg-muted" role="status">
                   We couldn&rsquo;t check whether any invitation was used without a booking.
                   Reload to try again.
                 </p>
@@ -691,7 +718,7 @@ export default async function WaitlistSettingsPage({
               <section
                 id={declineAnswersOn ? undefined : "follow-up"}
                 aria-labelledby="needs-attention-heading"
-                className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950"
+                className={ATTENTION_CLASS}
               >
                 <h2 id="needs-attention-heading" className="font-medium">
                   Needs your attention ({attention.total})
@@ -744,7 +771,7 @@ export default async function WaitlistSettingsPage({
             <section
               aria-labelledby="declined-heading"
               data-testid="declined-card"
-              className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950"
+              className={ATTENTION_CLASS}
             >
               <h2 id="declined-heading" className="font-medium">
                 Declined the offered times ({declined.total})
@@ -777,7 +804,7 @@ export default async function WaitlistSettingsPage({
           {replies.kind === "ok" && replies.n > 0 && (
             <section
               aria-labelledby="replies-heading"
-              className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950"
+              className={ATTENTION_CLASS}
             >
               <h2 id="replies-heading" className="font-medium">
                 Replies to review ({replies.n})
@@ -813,8 +840,8 @@ export default async function WaitlistSettingsPage({
       ) : null}
       </div>
       {!viewDeclined && !focusedStatus && waitingCount === 0 && (
-        <div data-workspace-section="waiting" className="flex-col rounded-lg border border-line p-6 text-sm text-fg-muted">
-          Nobody is waiting right now. New-client requests from your booking page will appear here.
+        <div data-workspace-section="waiting" className="flex-col">
+          <EmptyState title="Nobody is waiting right now." description="New-client requests from your booking page will appear here." />
         </div>
       )}
       {!viewDeclined && visibleSections.map(({ status, heading }) => {
@@ -825,7 +852,7 @@ export default async function WaitlistSettingsPage({
             const firstShown = group.from + 1;
             const lastShown = group.from + group.rows.length;
             const pastEnd = focused && group.rows.length === 0 && group.total > 0;
-            const rowGrid = "md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_10.5rem]";
+            const rowGrid = "md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_12.5rem]";
             const joinedDate = new Intl.DateTimeFormat("en-US", {
               month: "short", day: "numeric", year: "numeric", timeZone: studio.timezone,
             });
@@ -833,14 +860,14 @@ export default async function WaitlistSettingsPage({
             const hasNext = focused && lastShown < group.total;
             return (
               <section key={status} data-workspace-section={status} className="flex flex-col gap-3">
-                <h3 className="text-sm font-medium" data-testid={`waitlist-section-${status}`}>
+                <h3 className="text-sm font-semibold" data-testid={`waitlist-section-${status}`}>
                   {heading} <span className="tabular-nums">({group.total})</span>
                 </h3>
-                <p className="text-sm text-neutral-500">{STATUS_MEANING[status]}</p>
+                <p className="-mt-2 text-sm text-fg-muted">{STATUS_MEANING[status]}</p>
 
                 {focused ? (
                   pastEnd ? (
-                    <p className="text-sm text-neutral-500">
+                    <p className="text-sm text-fg-muted">
                       That page is past the end of this group, which holds{" "}
                       {group.total}.{" "}
                       <WaitlistNavLink
@@ -852,17 +879,17 @@ export default async function WaitlistSettingsPage({
                       </WaitlistNavLink>
                     </p>
                   ) : group.total === 0 ? (
-                    <p className="text-sm text-neutral-500">
+                    <p className="text-sm text-fg-muted">
                       Nobody is in this group right now.
                     </p>
                   ) : (
-                    <p className="text-sm text-neutral-500">
+                    <p className="text-sm text-fg-muted">
                       Showing {firstShown}–{lastShown} of {group.total}.
                     </p>
                   )
                 ) : (
                   group.rows.length < group.total && (
-                    <p className="text-sm text-neutral-500">
+                    <p className="text-sm text-fg-muted">
                       {
 }
                       Showing the first {group.rows.length} of {group.total}, in
@@ -879,12 +906,12 @@ export default async function WaitlistSettingsPage({
                 )}
 
                 {group.rows.length > 0 && (
-                  <div aria-hidden="true" className={`-mb-3 hidden gap-4 rounded-t-lg border border-line bg-surface-sunken px-4 py-2 text-xs font-medium text-fg-muted md:grid ${rowGrid}`}>
+                  <div aria-hidden="true" className={`-mb-3 hidden gap-4 rounded-t-xl border border-line bg-surface-sunken px-4 py-2 text-xs font-medium text-fg-muted md:grid ${rowGrid}`}>
                     <span>Person</span><span>Joined</span><span>Availability</span><span>Action</span>
                   </div>
                 )}
-                <ul className="divide-y divide-line overflow-clip rounded-lg border-line empty:hidden md:rounded-t-none [&:not(:empty)]:border">
-                  {group.rows.map((row) => {
+                <ul className="divide-y divide-line overflow-clip rounded-xl border-line bg-surface empty:hidden md:rounded-t-none [&:not(:empty)]:border">
+                  {group.rows.map((row, index) => {
                     const claim = joinedAtClaim(row.joined_at_provenance, row.joined_at);
                     const days = mayRenderAsWait(claim) ? daysWaiting(claim.joinedAt, now) : null;
                     const claimNote = joinedAtNote(claim);
@@ -897,6 +924,8 @@ export default async function WaitlistSettingsPage({
                       cycleByEntry === null ? undefined : cycle?.redeemed === true;
                     const directInvite = INVITE_TO_BOOK_STATUSES.includes(row.status)
                       && !invitesBlockedByAdmission && allowance?.ok === true && allowance.open > 0;
+                    const next = status === "waiting" && group.from === 0 && index === 0 && days !== null;
+                    const state = rowState(row, { next, elapsed, redeemed, delivery: deliveryByEntry.get(row.id), declined: declined.kind === "ok" && declined.ids.has(row.id) });
                     return (
                       <li
                         key={row.id}
@@ -906,8 +935,11 @@ export default async function WaitlistSettingsPage({
                         className="relative flex min-w-0 flex-col scroll-mt-20"
                       >
                         <LazyDetails className="peer/entry group/entry" data-testid="waitlist-entry-details" summary={
-                          <summary className={`grid min-h-12 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 text-sm hover:bg-surface-sunken focus-visible:outline-2 focus-visible:outline-inset [&::-webkit-details-marker]:hidden ${rowGrid}`}>
-                            <span className="min-w-0 break-words font-medium [overflow-wrap:anywhere]">{row.name}</span>
+                          <summary className={cx("grid min-h-14 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 text-sm [&::-webkit-details-marker]:hidden", DISCLOSURE_ROW_FEEDBACK, rowGrid)}>
+                            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                              <span className="min-w-0 break-words font-medium [overflow-wrap:anywhere]">{row.name}</span>
+                              {state && <StatusPill tone={state.tone}>{state.label}</StatusPill>}
+                            </span>
                             <span className="col-start-1 row-start-2 min-w-0 text-xs text-fg-muted md:col-auto md:row-auto md:text-sm">
                               {days === null ? "Join date unknown" : (
                                 <>
@@ -921,29 +953,29 @@ export default async function WaitlistSettingsPage({
                               <span className="sr-only">Availability: </span>
                               {preferenceByEntry === null ? "Unavailable" : availability ? AVAILABILITY_PREFERENCE_LABEL[availability.preference] : "Not stated"}
                             </span>
-                            <span className={`col-start-2 row-start-1 text-sm md:col-auto md:row-auto ${directInvite ? "pr-16" : ""}`}>
+                            <span className={cx("col-start-2 flex items-center gap-1 text-xs text-fg-muted md:col-auto md:row-auto md:text-sm", directInvite ? "row-start-3 md:pr-20" : "row-start-1")}>
                               <span>View details</span>
                               <span className="sr-only"> for {row.name}</span>
-                              <span aria-hidden="true" className="ml-1 inline-block text-lg leading-none group-open/entry:rotate-90">›</span>
+                              <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className={cx("size-4 shrink-0 group-open/entry:rotate-90", UI_TRANSITION)}><path d="m6 3.5 4.5 4.5L6 12.5" /></svg>
                             </span>
                           </summary>
                           }>
                           <div className="flex flex-col gap-3 border-t border-line bg-surface-sunken px-4 py-4 sm:flex-row sm:items-start sm:justify-between">
                         <div className="flex min-w-0 flex-1 flex-col gap-1">
-                          <p className="text-sm break-all text-neutral-600 dark:text-neutral-400">
+                          <p className="text-sm break-all text-fg-muted">
                             {row.email}
                           </p>
                           {row.phone && (
-                            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+                            <p className="text-sm text-fg-muted">
                               {row.phone}
                             </p>
                           )}
                           {days === null ? (
-                            <p className="text-sm text-neutral-500" data-testid="joined-unknown">
+                            <p className="text-sm text-fg-muted" data-testid="joined-unknown">
                               {UNKNOWN_JOINED_AT_COPY}
                             </p>
                           ) : (
-                            <p className="text-sm text-neutral-500" data-testid="joined-known">
+                            <p className="text-sm text-fg-muted" data-testid="joined-known">
                               Joined {localLongDate(new Date(row.joined_at), studio.timezone)}
                               {claimNote && (
                                 <span data-testid="joined-note"> ({claimNote})</span>
@@ -953,7 +985,7 @@ export default async function WaitlistSettingsPage({
                             </p>
                           )}
                           {origin && (
-                            <p className="text-sm text-neutral-500" data-testid="entry-origin">
+                            <p className="text-sm text-fg-muted" data-testid="entry-origin">
                               {origin}
                             </p>
                           )}
@@ -993,7 +1025,7 @@ export default async function WaitlistSettingsPage({
                                 <p
                                   data-testid="row-invitation-expiry"
                                   data-state={e.kind}
-                                  className="text-sm text-neutral-500"
+                                  className="text-sm text-fg-muted"
                                 >
                                   {e.kind === "open"
                                     ? `Expires ${e.label}, in ${e.remaining}.`
@@ -1006,7 +1038,7 @@ export default async function WaitlistSettingsPage({
                               <p
                                 data-testid="row-delivery-outcome"
                                 data-disposition={deliveryByEntry.get(row.id)}
-                                className="text-sm text-neutral-500"
+                                className="text-sm text-fg-muted"
                               >
                                 {
                                   INVITATION_DELIVERY_COPY[
@@ -1020,7 +1052,7 @@ export default async function WaitlistSettingsPage({
                           {(row.status === "invited" || row.status === "released" || row.status === "expired") && (
                             <p
                               data-testid="row-status-meaning"
-                              className="text-sm text-neutral-500"
+                              className="text-sm text-fg-muted"
                             >
                               {statusMeaning(row.status, {
                                 invitationElapsed: elapsed,
@@ -1070,7 +1102,7 @@ export default async function WaitlistSettingsPage({
                                   {help && (
                                     <span
                                       data-testid={`waitlist-action-help-${action}`}
-                                      className="mt-1 block text-xs leading-snug text-neutral-500"
+                                      className="mt-1 block text-xs leading-snug text-fg-muted"
                                     >
                                       {help}
                                     </span>
@@ -1081,7 +1113,7 @@ export default async function WaitlistSettingsPage({
                           )}
 
                           {row.status === "invited" && cycleByEntry === null && (
-                            <span className="text-xs text-neutral-500">
+                            <span className="text-xs text-fg-muted">
                               This invitation&apos;s current state could not be
                               checked, so no action is offered for it. Refresh to
                               try again.
@@ -1090,7 +1122,7 @@ export default async function WaitlistSettingsPage({
 
                           {actionAvailability("remove", row.status).available && (
                           <details>
-                            <summary className="min-h-[44px] cursor-pointer list-none rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-700 select-none hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900">
+                            <summary className={buttonClasses({ fullWidth: true, className: "list-none select-none [&::-webkit-details-marker]:hidden" })}>
                               Remove
                             </summary>
                             <form
@@ -1098,7 +1130,7 @@ export default async function WaitlistSettingsPage({
                               className="mt-2 flex flex-col gap-2"
                             >
                               <input type="hidden" name="entry_id" value={row.id} />
-                              <p className="text-sm break-words text-neutral-500">
+                              <p className="text-sm break-words text-fg-muted">
                                 Take {row.name} off the waitlist? This cannot be
                                 undone from here.{declineAnswersOn && " Removing also erases any answers they gave."}
                               </p>
@@ -1118,7 +1150,7 @@ export default async function WaitlistSettingsPage({
                               data-testid="row-invite"
                               summary={
                               <summary className={directInvite
-                                ? "absolute right-3 top-1 flex min-h-11 cursor-pointer list-none items-center rounded-md px-2 text-sm font-medium underline underline-offset-4 hover:bg-surface-sunken [&::-webkit-details-marker]:hidden"
+                                ? buttonClasses({ variant: next ? "primary" : "secondary", size: "sm", className: "absolute! right-3 top-1.5 cursor-pointer list-none pointer-fine:top-3 [&::-webkit-details-marker]:hidden" })
                                 : "mx-4 mb-3 flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-2 rounded-md border border-line px-3 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden"}>
                                 <span className={directInvite ? "sr-only" : ""}>Invite to book</span>
                                 {directInvite && <span aria-hidden="true">Invite</span>}
@@ -1180,9 +1212,12 @@ export default async function WaitlistSettingsPage({
               </section>
             );
           })}
-      <details className="rounded-xl border border-line bg-surface px-4">
-        <summary className="cursor-pointer py-4 text-sm font-semibold">Invitation results <span className="ml-2 font-normal text-fg-muted">Last {SUMMARY_PERIOD_DAYS} days</span></summary>
-        <div className="pb-4"><InvitationBookingSummary summary={bookingSummary} timeZone={studio.timezone} /></div>
+      <details className="group rounded-xl border border-line bg-surface">
+        <summary className={cx("flex min-h-14 cursor-pointer list-none items-center gap-2 rounded-xl px-4 text-sm font-semibold [&::-webkit-details-marker]:hidden", DISCLOSURE_ROW_FEEDBACK)}>
+          Invitation results <span className="font-normal text-fg-muted">Last {SUMMARY_PERIOD_DAYS} days</span>
+          <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" className={cx("ml-auto size-4 shrink-0 text-fg-muted", DISCLOSURE_CHEVRON)}><path d="m3.5 6 4.5 4.5L12.5 6" /></svg>
+        </summary>
+        <div className="px-4 pb-4"><InvitationBookingSummary summary={bookingSummary} timeZone={studio.timezone} /></div>
       </details>
       </WorkspaceQueue>
       </div>

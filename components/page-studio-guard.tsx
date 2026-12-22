@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Presence } from "@/components/motion/presence";
 import { PAGE_STUDIO_CHANNEL, PAGE_STUDIO_HEADER, PAGE_STUDIO_PARAM, studioSwitchedMessage } from "@/lib/studio/page-studio";
 
 export type PageStudioStatus = { switched: boolean; studioName: string | null };
@@ -92,45 +93,47 @@ export function PageStudioGuard({ studioId, studioName, checkAction, switchBackA
     };
   }, [studioId, studioName, recheck]);
 
-  if (!switchedTo) return null;
-  const other = switchedTo.name;
+  const other = switchedTo?.name ?? null;
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-neutral-950/60 p-4" data-testid="page-studio-switched">
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="page-studio-switched-title"
-        className="w-full max-w-md rounded-lg bg-white p-6 text-neutral-900 shadow-xl dark:bg-neutral-900 dark:text-neutral-100"
-      >
-        <p id="page-studio-switched-title" className="text-base font-semibold">
-          {studioSwitchedMessage(other)}.
-        </p>
-        <div className="mt-5 flex flex-wrap gap-3">
-          <button
-            type="button"
-            autoFocus
-            onClick={() => window.location.reload()}
-            className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-neutral-900"
-          >
-            Reload in {other ?? "the other studio"}
-          </button>
-          <form
-            action={switchBackAction}
-            onSubmit={() => {
-              setSwitchedTo(null);
-              channelRef.current?.postMessage({ studioId, studioName });
-            }}
-          >
-            <input type="hidden" name="studio_id" value={studioId} />
+    <Presence open={switchedTo !== null}>
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-neutral-950/60 p-4" data-testid="page-studio-switched" data-motion="backdrop">
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="page-studio-switched-title"
+          data-motion="panel"
+          className="w-full max-w-md rounded-lg bg-white p-6 text-neutral-900 shadow-xl dark:bg-neutral-900 dark:text-neutral-100"
+        >
+          <p id="page-studio-switched-title" className="text-base font-semibold">
+            {studioSwitchedMessage(other)}.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-3">
             <button
-              type="submit"
-              className="inline-flex min-h-11 items-center rounded-md border border-neutral-300 px-4 text-sm font-medium dark:border-neutral-700"
+              type="button"
+              autoFocus
+              onClick={() => window.location.reload()}
+              className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white dark:bg-white dark:text-neutral-900"
             >
-              Switch back to {studioName ?? "this studio"}
+              Reload in {other ?? "the other studio"}
             </button>
-          </form>
+            <form
+              action={switchBackAction}
+              onSubmit={() => {
+                setSwitchedTo(null);
+                channelRef.current?.postMessage({ studioId, studioName });
+              }}
+            >
+              <input type="hidden" name="studio_id" value={studioId} />
+              <button
+                type="submit"
+                className="inline-flex min-h-11 items-center rounded-md border border-neutral-300 px-4 text-sm font-medium dark:border-neutral-700"
+              >
+                Switch back to {studioName ?? "this studio"}
+              </button>
+            </form>
+          </div>
         </div>
       </div>
-    </div>
+    </Presence>
   );
 }

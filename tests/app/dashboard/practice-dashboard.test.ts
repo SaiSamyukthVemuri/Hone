@@ -139,17 +139,12 @@ describe("service value wording (live payments disabled)", () => {
       /Values are based on booked service prices, not collected live\s*\n?\s*payments\./,
     );
   });
-  it("never says revenue/sales/income/you made (outside the allowed status lines)", () => {
+  it("never says revenue/sales/income/you made", () => {
     expect(SNAPSHOT).not.toMatch(/You made/i);
     expect(SNAPSHOT).not.toMatch(/\bSales\b/i);
     expect(SNAPSHOT).not.toMatch(/\bIncome\b/i);
     expect(SNAPSHOT).not.toMatch(/Net revenue/i);
-    const revenueUses = SNAPSHOT.match(/revenue/gi) ?? [];
-    expect(revenueUses.length).toBe(2);
-    expect(SNAPSHOT).toMatch(/Collected revenue.*Not enabled yet/s);
-    expect(SNAPSHOT).toMatch(
-      /Collected revenue will appear after live payments are enabled\./,
-    );
+    expect(SNAPSHOT).not.toMatch(/revenue/i);
   });
   it("payments card: the Live payments state is mode-aware; test metrics stay explicit", () => {
     expect(SNAPSHOT).toMatch(/label="Live payments" value=\{livemode \? "On" : "Off"\}/);
@@ -165,8 +160,6 @@ describe("service value wording (live payments disabled)", () => {
     expect(SNAPSHOT).toMatch(/livemode \? "Payments charged" : "Test payments charged"/);
     expect(SNAPSHOT).toMatch(/livemode \? "Refunds" : "Test refunds"/);
     expect(SNAPSHOT).toMatch(/\{!livemode && <Stat label="Test payments" value="Available" \/>\}/);
-    expect(SNAPSHOT).toMatch(/\{!livemode && \(\s*\n?\s*<Stat label="Collected revenue" value="Not enabled yet" \/>/);
-    expect(SNAPSHOT).toMatch(/Collected revenue will appear after live payments are enabled\./);
   });
 });
 describe("action metrics + Today section", () => {

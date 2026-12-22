@@ -337,7 +337,8 @@ async function loadClassifier(): Promise<(files: string[]) => { docs_only: boole
 // claim the receipt makes. Nothing is taken on trust:
 //
 //   (a) it is a two-parent merge whose subject is GitHub's
-//       "Merge pull request #N from ...", or a one-parent squash merge made by
+//       "Merge pull request #N from ..." (or, when GitHub is the committer, a
+//       custom title ending "(#N)"), or a one-parent squash merge made by
 //       GitHub (committer `GitHub <noreply@github.com>`) whose subject ends
 //       "(#N)" and is not a revert (the receipt is then bound the
 //       same way, and runtime and migrations are recomputed against its parent);
@@ -442,14 +443,15 @@ async function mergeFacts(
   if (parents === null) return null;
   const subject = g("log", "-1", "--format=%s", c);
   if (subject === null) return null;
-  const pr =
-    parents.length === 2
-      ? subject.match(MERGE_SUBJECT)?.[1]
-      : parents.length === 1
-        ? subject.match(SQUASH_SUBJECT)?.[1]
-        : undefined;
   const firstParent = parents[0] ?? null;
   const committer = g("log", "-1", "--format=%cn <%ce>", c);
+  const titled = subject.match(SQUASH_SUBJECT)?.[1];
+  const pr =
+    parents.length === 2
+      ? (subject.match(MERGE_SUBJECT)?.[1] ?? (committer === GITHUB_COMMITTER ? titled : undefined))
+      : parents.length === 1
+        ? titled
+        : undefined;
   const files = firstParent ? g("diff", "--name-only", "--no-renames", firstParent, c) : null;
   if (files === null) return null;
   const list = files.split("\n").filter(Boolean);
@@ -4516,7 +4518,7 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     run(["commit", "-qm", "baseline"]);
     let n = 0;
     /** Merge a PR branch carrying `files` into prod as GitHub would title it. */
-    const land = (pr: number, files: Record<string, string>, opts: { at?: number; mv?: [string, string]; rm?: string[] } = {}) => {
+    const land = (pr: number, files: Record<string, string>, opts: { at?: number; mv?: [string, string]; rm?: string[]; subject?: string; committer?: { name: string; email: string } } = {}) => {
       const br = `b${++n}`;
       clock += 60;
       run(["checkout", "-q", "-b", br, "prod"]);
@@ -4529,7 +4531,7 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
       run(["add", "-A"]);
       run(["commit", "-qm", br], opts.at);
       run(["checkout", "-q", "prod"]);
-      run(["merge", "-q", "--no-ff", br, "-m", `Merge pull request #${pr} from x/${br}`], opts.at);
+      run(["merge", "-q", "--no-ff", br, "-m", opts.subject ?? `Merge pull request #${pr} from x/${br}`], opts.at, opts.committer);
       return head();
     };
     /** A direct, single-parent commit on prod (what branch protection forbids). */
@@ -4812,6 +4814,22 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
       const xr = x.head();
       expect((await coveredSince(x.g, xr, x.squash(77, { "app/page.tsx": "v2\n", [file(77)]: receipt(77, true) }, { subject }), [])).ok).toBe(false);
     }
+  });
+
+  it("S5b. a merge commit GitHub made under a custom \"title (#N)\" is covered; the same title from anyone else, or a revert, is not", async () => {
+    const GITHUB = { name: "GitHub", email: "noreply@github.com" };
+    const covered = async (opts: { subject?: string; committer?: { name: string; email: string } }) => {
+      const r = receiptRepo();
+      const recorded = r.head();
+      const prod = r.land(79, { "app/page.tsx": "v2\n", [file(79)]: receipt(79, true) }, opts);
+      return (await coveredSince(r.g, recorded, prod, [])).ok;
+    };
+    expect(await covered({ subject: "Record the policy (#79)", committer: GITHUB })).toBe(true);
+    expect(await covered({ subject: "Record the policy (#79)" })).toBe(false);
+    expect(await covered({ subject: 'Revert "title (#79)"', committer: GITHUB })).toBe(false);
+    expect(await covered({ subject: 'Revert the policy (#79)', committer: GITHUB })).toBe(false);
+    expect(await covered({ subject: "Record the policy (#80)", committer: GITHUB })).toBe(false);
+    expect(await covered({ subject: "Record the policy", committer: GITHUB })).toBe(false);
   });
 
   it("S6. a squash with no receipt is refused; a late receipt naming its exact SHA covers it only when correct", async () => {

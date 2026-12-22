@@ -75,7 +75,7 @@ function badgeText(paymentState: string): string | null {
   const html = renderToStaticMarkup(
     createElement(AppointmentCheckoutCell, { appointmentId: "appt_test", status: "completed", paymentState } as never) as ReactNode,
   );
-  const m = html.match(/data-testid="appointment-payment-[a-z_]+"[^>]*>(?:<span[^>]*>[^<]*<\/span>)?([^<]*)<\/span>/);
+  const m = html.match(/data-testid="appointment-payment-[a-z_]+"[^>]*>(?:<[^>]*>)*([^<]+)</);
   return m ? m[1].trim() : null;
 }
 const cases: Case[] = [];

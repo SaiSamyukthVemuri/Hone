@@ -1,7 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { CONTROL_MIN_TOUCH, FOCUS_RING, cx } from "@/components/ui/control-base";
+import { CONTROL_MIN_TOUCH, DISCLOSURE_ROW_FEEDBACK, FOCUS_RING, PRESS_TRANSITION, cx } from "@/components/ui/control-base";
+import { DataDot } from "@/components/ui/data-dot";
+import { DATA_COLOR, type DataTone } from "@/components/ui/data-tone";
 
 import { MonthControls, PILL_TONE, SUMMARY_TONE } from "../statements/statements-chrome";
 
@@ -46,6 +48,9 @@ import { FINDER_TOO_MANY, STATEMENT_READ_UNAVAILABLE } from "@/lib/finance/state
 
 import { ClientFinder } from "../statements/client-finder";
 import type { ClientsViewProps } from "../statements/clients-view";
+
+const METHOD_TONES: readonly DataTone[] = ["positive", "result", "comparison", "attention", "neutral"];
+const methodTone = (i: number): DataTone => METHOD_TONES[Math.min(i, METHOD_TONES.length - 1)]!;
 
 const UNAVAILABLE: Record<string, string> = {
   read_failed: "The statement could not be read, so nothing is shown. No figure is guessed. Try again.",
@@ -111,10 +116,10 @@ function SummaryCard({ bucket, visitCount, monthLabel, studioName, format }: { b
         {methods ? (
           <>
             <div className="my-3 flex h-[7px] overflow-hidden rounded-lg bg-line" aria-hidden="true">
-              {methods.map((m, i) => <span key={m.kind} className="h-full bg-fg" style={{ width: `${(m.cents / bucket.collectedCents) * 100}%`, opacity: 1 - i * 0.22 }} />)}
+              {methods.map((m, i) => <span key={m.kind} className="h-full" style={{ width: `${(m.cents / bucket.collectedCents) * 100}%`, background: DATA_COLOR[methodTone(i)] }} />)}
             </div>
             <ul className="space-y-1 text-fg">
-              {methods.map((m) => <li key={m.kind} className="flex justify-between gap-3"><span>{SHORT_METHOD_LABEL[m.kind] ?? m.label}</span><span className="tabular-nums">{splitCurrency(format(m.cents)).amount}</span></li>)}
+              {methods.map((m, i) => <li key={m.kind} className="flex items-center gap-2"><DataDot tone={methodTone(i)} /><span>{SHORT_METHOD_LABEL[m.kind] ?? m.label}</span><span className="ml-auto tabular-nums">{splitCurrency(format(m.cents)).amount}</span></li>)}
             </ul>
           </>
         ) : bucket.collectedCents === 0 ? (
@@ -148,7 +153,7 @@ function VisitRow({ v, view, format }: { v: Row; view: OkView; format: (c: numbe
   const serviceText = info?.minutes ? `${info.minutes} min` : info?.serviceName ?? "";
   return (
     <details className="group border-t border-line first:border-t-0">
-      <summary className={cx(LINE_GRID, "cursor-pointer list-none [&::-webkit-details-marker]:hidden", FOCUS_RING)}>
+      <summary className={cx(LINE_GRID, "cursor-pointer list-none [&::-webkit-details-marker]:hidden", DISCLOSURE_ROW_FEEDBACK)}>
         <span>
           <time dateTime={ymd}>{shortDate(ymd)}</time>
           <span className="block text-xs text-fg-muted">{localTimeString12h(when, view.timezone)}</span>
@@ -194,7 +199,7 @@ function VisitRow({ v, view, format }: { v: Row; view: OkView; format: (c: numbe
   );
 }
 
-const PAGER_LINK = cx("inline-flex items-center rounded-lg border border-line-strong bg-white px-3 text-sm text-fg hover:bg-surface-sunken", CONTROL_MIN_TOUCH, FOCUS_RING);
+const PAGER_LINK = cx("inline-flex items-center rounded-lg border border-line-strong bg-white px-3 text-sm text-fg hover:bg-surface-sunken active:bg-line", CONTROL_MIN_TOUCH, FOCUS_RING, PRESS_TRANSITION);
 const PAGER_OFF = cx("inline-flex items-center rounded-lg border border-line-strong bg-white px-3 text-sm text-fg opacity-35", CONTROL_MIN_TOUCH);
 
 export function StatementView({

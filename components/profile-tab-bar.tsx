@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type KeyboardEvent } from "react";
-import { PRESS_TRANSITION, cx } from "./ui/control-base";
+import { NAV_ROW_FOCUS, PRESS_TRANSITION, UI_TRANSITION, cx, tabIndicatorClass } from "./ui/control-base";
 import { useAppHeaderHeight } from "./use-app-header-height";
 import type { ProfileTab } from "./profile-tab";
 
@@ -104,11 +104,7 @@ export function ProfileTabBar({ active, tabs }: Props) {
               onClick={() => pick(tab.value)}
               aria-current={isActive ? "page" : undefined}
               aria-busy={isPendingTarget || undefined}
-              className={`relative min-h-[44px] flex-none pb-2 pt-2 text-[13px] transition ${
-                isActive
-                  ? "font-semibold text-neutral-900 dark:text-neutral-100"
-                  : "font-medium text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
-              }`}
+              className={cx("relative min-h-[44px] flex-none rounded-sm pb-2 pt-2 text-[13px]", UI_TRANSITION, NAV_ROW_FOCUS, isActive ? "font-semibold text-fg" : "font-medium text-fg-muted hover:text-fg")}
             >
               <span
                 className={cx(PRESS_TRANSITION, isPendingTarget && "opacity-0")}
@@ -126,9 +122,7 @@ export function ProfileTabBar({ active, tabs }: Props) {
               )}
               <span
                 aria-hidden
-                className={`absolute -bottom-px left-0 right-0 h-0.5 ${
-                  isActive ? "bg-neutral-900 dark:bg-neutral-100" : "bg-transparent"
-                }`}
+                className={cx("absolute -bottom-px left-0 right-0 h-0.5 dark:bg-neutral-100", tabIndicatorClass(isActive))}
               />
             </button>
           );

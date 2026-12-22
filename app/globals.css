@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./motion.css";
 
 /* Force Tailwind 4's `dark:` variant to a class-based selector that is
  * not currently applied anywhere. Without this, Tailwind v4's default
@@ -164,6 +165,25 @@
   --color-danger-solid-active: oklch(44.4% 0.177 26.899); /* red-800 */
 }
 
+/* Data colours, taken from Books and named by meaning (DESIGN.md, "Colour
+ * meanings"). The solid paints dots, lines, bars and segments. The -fg step is
+ * the same hue for words, for the five solids that fall under 4.5:1 on a page
+ * surface; the comparison solid already passes. A word or shape always goes
+ * with the colour. `static` because charts read these from inline styles. */
+@theme static {
+  --color-data-positive: #138466; /* money in, done, on track */
+  --color-data-positive-fg: #0f7055;
+  --color-data-attention: #d99a1e; /* needs a person, spending, near a limit */
+  --color-data-attention-fg: #855609;
+  --color-data-negative: #d6484b; /* over, failed, overdue, refused */
+  --color-data-negative-fg: #b8343a;
+  --color-data-result: #4f6fca; /* result, target, information, booked */
+  --color-data-result-fg: #3f5fbb;
+  --color-data-comparison: #7a5bc2; /* comparison, second series */
+  --color-data-neutral: #9aa0a6; /* nothing to do, the rest */
+  --color-data-neutral-fg: #5f6864;
+}
+
 /* Cards and controls are white on the canvas. Most of the app spells its boxes
  * by hand as a rounded neutral border with no fill, which reads as an outline
  * drawn on the page. `:where()` keeps this at zero specificity in the base
@@ -221,9 +241,7 @@
 :root {
   --hone-duration-press: 120ms; /* acknowledgement — must feel instant */
   --hone-duration-ui: 180ms; /* ordinary visual state change */
-  /* Reserved for the Drawer/Sheet primitive in UI2. Declared here so overlay
-   * timing is decided once, with the other two, rather than invented later. */
-  --hone-duration-overlay: 240ms;
+  --hone-duration-overlay: 240ms; /* dialogs, sheets and drawers opening */
 }
 
 /* Shared transitions for components/ui/*. Scoped to marker classes rather than
@@ -245,7 +263,7 @@
    * used these markers carries either property, so no shipped control changes
    * appearance from this line alone. */
   transition-property: color, background-color, border-color, box-shadow,
-    opacity, scale, transform;
+    opacity, scale, transform, rotate, translate;
   transition-timing-function: ease-out;
 }
 .hone-transition-press {
@@ -259,6 +277,16 @@
  * state change. 1ms (not 0) so transitionend still fires for anything that
  * ever listens for it. The skeleton stops pulsing entirely. */
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --hone-duration-press: 1ms;
+    --hone-duration-ui: 1ms;
+    --hone-duration-overlay: 1ms;
+  }
+  .marketing-surface {
+    --hone-duration-press: 120ms;
+    --hone-duration-ui: 180ms;
+    --hone-duration-overlay: 240ms;
+  }
   .hone-transition-press,
   .hone-transition-ui {
     transition-duration: 1ms;

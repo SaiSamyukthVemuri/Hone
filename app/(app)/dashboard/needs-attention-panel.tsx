@@ -3,7 +3,6 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
-import { StatusPill } from "@/components/ui/status-pill";
 import { useRouter } from "next/navigation";
 import type {
   AttentionClient,
@@ -14,6 +13,9 @@ import { cardHasReaction } from "@/lib/dashboard/attention-card";
 import type { DashboardTodoItem } from "@/lib/dashboard/todo-model";
 import { itemIdentity, studioIdentity, type DismissedRow } from "@/lib/dashboard/needs-attention-visibility";
 import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
+import { FOCUS_RING, INTERACTIVE_ROW, PRESS_TRANSITION, cx } from "@/components/ui/control-base";
+import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
+import { SuccessCheck } from "@/components/ui/success-check";
 import { dismissAttentionAction, restoreAttentionAction } from "./attention-actions";
 
 export const NEEDS_ATTENTION_COMPACT_COUNT = 6;
@@ -23,8 +25,12 @@ function joinChecks(checks: ReadonlyArray<string>): string {
   return `${checks.slice(0, -1).join(", ")} and ${checks[checks.length - 1]}`;
 }
 
-const ACTION_CLASS =
-  "shrink-0 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-neutral-100 dark:hover:bg-neutral-900";
+const ACTION_CLASS = cx(
+  "inline-flex min-h-[44px] shrink-0 items-center rounded-md border border-line bg-surface px-3 text-xs font-medium text-fg pointer-fine:min-h-8",
+  "hover:border-line-strong hover:bg-surface-sunken active:bg-line",
+  FOCUS_RING,
+  PRESS_TRANSITION,
+);
 
 const BADGE: Record<AttentionItemKind, string> = {
   intake_review: "Intake",
@@ -39,8 +45,18 @@ const BADGE: Record<AttentionItemKind, string> = {
   unpaid: "Unpaid",
 };
 
-const BADGE_CLASS =
-  "inline-flex shrink-0 items-center rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300";
+const BADGE_TONE: Record<AttentionItemKind, StatusTone> = {
+  intake_review: "warning",
+  intake_incomplete: "warning",
+  unfinished: "warning",
+  charting: "warning",
+  chart_open: "warning",
+  aftercare: "warning",
+  probe_lot: "warning",
+  record_details: "neutral",
+  treatment_memory: "neutral",
+  unpaid: "warning",
+};
 
 export function hiddenCardsLabel(hiddenClients: number, hiddenReaction: number): string {
   const clients = `${hiddenClients} more ${hiddenClients === 1 ? "client" : "clients"}`;
@@ -60,7 +76,7 @@ function DismissButton({ api, identity, what }: { api: DismissApi; identity: { i
       aria-label={`Dismiss reminder: ${what}`}
       disabled={api.busy}
       onClick={() => api.dismiss(identity.itemKey, identity.instanceToken)}
-      className={`${ACTION_CLASS} min-h-[36px] disabled:opacity-50`}
+      className={`${ACTION_CLASS} disabled:cursor-not-allowed disabled:opacity-50`}
     >
       Dismiss
     </button>
@@ -83,11 +99,11 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
         <Link
           href={`/clients/${card.clientId}`}
-          className="min-w-0 max-w-full break-words font-medium text-neutral-900 [overflow-wrap:anywhere] hover:underline dark:text-neutral-100"
+          className="min-w-0 max-w-full break-words font-medium text-fg [overflow-wrap:anywhere] hover:underline"
         >
           {card.clientName}
         </Link>
-        <span className="flex flex-wrap items-center gap-2 text-xs text-neutral-500">
+        <span className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
           {card.sharesNameWithAnotherClient && (
             <span data-testid="needs-attention-same-name">Same name as another client</span>
           )}
@@ -95,27 +111,27 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
           {card.items.length > 1 && <span>{card.items.length} items</span>}
         </span>
       </div>
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col gap-0.5">
         {card.items.map((item) => (
           <li
             key={item.id}
             data-attention-issue={item.kind}
-            className="flex flex-wrap items-start justify-between gap-2"
+            className={cx("-mx-2 flex flex-wrap items-start justify-between gap-2 rounded-lg px-2 py-1.5", INTERACTIVE_ROW)}
           >
             <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
               <span className="flex flex-wrap items-center gap-2">
-                <span className={BADGE_CLASS}>{BADGE[item.kind]}</span>
-                <span className="min-w-0 break-words text-sm text-neutral-700 dark:text-neutral-300">
+                <StatusPill tone={BADGE_TONE[item.kind]}>{BADGE[item.kind]}</StatusPill>
+                <span className="min-w-0 break-words text-sm text-fg">
                   {item.label}
                 </span>
               </span>
               {item.kind === "unpaid" && (
-                <span data-testid="attention-unpaid-amount" className="break-words text-sm font-medium text-neutral-900 dark:text-neutral-100">
+                <span data-testid="attention-unpaid-amount" className="break-words text-sm font-medium text-fg">
                   {unpaidLine(item)}
                 </span>
               )}
               {item.detail && (
-                <span className="break-words text-xs text-neutral-500">{item.detail}</span>
+                <span className="break-words text-xs text-fg-muted">{item.detail}</span>
               )}
             </div>
             <span className="flex flex-wrap items-center gap-2">
@@ -134,30 +150,30 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
 function StudioCard({ items, api }: { items: ReadonlyArray<DashboardTodoItem>; api: DismissApi }) {
   return (
     <li data-attention-studio className="flex flex-col gap-2 px-4 py-3">
-      <span className="font-medium text-neutral-900 dark:text-neutral-100">Studio</span>
-      <ul className="flex flex-col gap-2">
+      <span className="font-medium text-fg">Studio</span>
+      <ul className="flex flex-col gap-0.5">
         {items.map((item) => (
           <li
             key={item.id}
             data-todo-id={item.id}
             data-todo-kind={item.kind}
-            className="flex flex-wrap items-start justify-between gap-2"
+            className={cx("-mx-2 flex flex-wrap items-start justify-between gap-2 rounded-lg px-2 py-1.5", INTERACTIVE_ROW)}
           >
             <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-              <span className="break-words text-sm text-neutral-700 dark:text-neutral-300">
+              <span className="break-words text-sm text-fg">
                 {item.kind === "disinfectant_due" && (
                   <StatusPill tone={item.tone === "urgent" ? "danger" : "warning"} className="mr-2 align-middle">
                     {item.tone === "urgent" ? "Overdue" : "Due today"}
                   </StatusPill>
                 )}
-                <span className="font-medium text-neutral-900 dark:text-neutral-100">
+                <span className="font-medium text-fg">
                   {item.subject.label}
                 </span>
                 {" · "}
                 {item.reason}
               </span>
               {item.detail && (
-                <span className="break-words text-xs text-neutral-500">{item.detail}</span>
+                <span className="break-words text-xs text-fg-muted">{item.detail}</span>
               )}
             </div>
             <span className="flex flex-wrap items-center gap-2">
@@ -189,22 +205,22 @@ function DismissedView({ rows, isOwner, restore, busy }: { rows: ReadonlyArray<D
         {open ? "Hide dismissed" : `Dismissed (${rows.length})`}
       </button>
       {open && (
-        <ul id="attention-dismissed-list" className="flex flex-col divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-          <li className="px-4 py-2 text-xs text-neutral-500">
+        <ul id="attention-dismissed-list" className="flex flex-col divide-y divide-line rounded-lg border border-line">
+          <li className="px-4 py-2 text-xs text-fg-muted">
             Dismissing only hides a reminder for you. It does not change anything that is owed, paid or set up.
           </li>
           {rows.map((r) => (
             <li key={r.itemKey} data-dismissed-key={r.itemKey} className="flex flex-wrap items-start justify-between gap-2 px-4 py-3">
               <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-                <span className="break-words text-sm font-medium text-neutral-900 [overflow-wrap:anywhere] dark:text-neutral-100">{r.who}</span>
-                <span className="break-words text-sm text-neutral-700 dark:text-neutral-300">{r.label}</span>
+                <span className="break-words text-sm font-medium text-fg [overflow-wrap:anywhere]">{r.who}</span>
+                <span className="break-words text-sm text-fg">{r.label}</span>
               </div>
               <span className="flex flex-wrap items-center gap-2">
                 <PendingLink href={r.href} className={ACTION_CLASS}>
                   {r.actionLabel}
                 </PendingLink>
                 {isOwner && (
-                  <button type="button" data-testid="attention-restore" disabled={busy} onClick={() => restore(r.itemKey)} className={`${ACTION_CLASS} min-h-[36px] disabled:opacity-50`}>
+                  <button type="button" data-testid="attention-restore" disabled={busy} onClick={() => restore(r.itemKey)} className={`${ACTION_CLASS} disabled:cursor-not-allowed disabled:opacity-50`}>
                     Restore
                   </button>
                 )}
@@ -258,7 +274,7 @@ export function NeedsAttentionPanel({
   const dismissedView = isOwner && dismissalsEnabled ? <DismissedView rows={dismissed} isOwner={!dismissalsUnavailable} restore={restore} busy={pending} /> : null;
   const unpaidNote =
     isOwner && unpaid ? (
-      <p data-testid="needs-attention-unpaid-window" className="text-xs text-neutral-500">
+      <p data-testid="needs-attention-unpaid-window" className="text-xs text-fg-muted">
         {unpaid.windowDays === null
           ? "Unpaid appointments: all finished appointments with a balance."
           : `Unpaid appointments: finished in the last ${unpaid.windowDays} days.`}{" "}
@@ -275,19 +291,19 @@ export function NeedsAttentionPanel({
       </p>
     ) : null;
   const errorNote = actionError ? (
-    <p role="alert" data-testid="attention-action-error" className="text-sm text-neutral-700 dark:text-neutral-300">
+    <p role="alert" data-testid="attention-action-error" className="text-sm text-fg">
       {actionError}
     </p>
   ) : null;
   const dismissalsNote = isOwner && dismissalsEnabled && dismissalsUnavailable ? (
-    <p data-testid="attention-dismissals-unavailable" className="text-xs text-neutral-500">
+    <p data-testid="attention-dismissals-unavailable" className="text-xs text-fg-muted">
       Could not read your dismissed reminders just now, so every reminder is shown and Dismiss is off. Reload to try again.
     </p>
   ) : null;
 
   const windowNote =
     needs.detailsWindow !== null ? (
-      <p data-testid="needs-attention-window" className="text-xs text-neutral-500">
+      <p data-testid="needs-attention-window" className="text-xs text-fg-muted">
         Checks the studio&apos;s most recent {needs.detailsWindow} charted
         sessions for missing client or operator details.
       </p>
@@ -298,7 +314,7 @@ export function NeedsAttentionPanel({
       <p
         role="status"
         data-testid="needs-attention-unavailable"
-        className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+        className="rounded-lg bg-warning-surface px-3 py-2 text-sm text-warning-fg"
       >
         Could not check {joinChecks(needs.unavailableChecks)} just now, so
         this list may be incomplete. Reload to try again.
@@ -318,7 +334,7 @@ export function NeedsAttentionPanel({
       return (
         <div className="flex flex-col gap-2">
           {unavailableNote}
-          <p data-testid="needs-attention-capped" className="text-sm text-neutral-600 dark:text-neutral-400">
+          <p data-testid="needs-attention-capped" className="text-sm text-fg-muted">
             Older items beyond this list are not included, so this may not be
             everything.
           </p>
@@ -338,9 +354,12 @@ export function NeedsAttentionPanel({
     }
     return (
       <div className="flex flex-col gap-2">
-        <p className="rounded-lg bg-surface-sunken px-4 py-6 text-sm text-neutral-500 dark:bg-neutral-900">
-          Nothing needs attention right now. Finished work drops off this list
-          automatically.
+        <p className="flex items-center gap-3 rounded-lg bg-success-surface px-4 py-4 text-sm text-success-fg">
+          <SuccessCheck />
+          <span>
+            Nothing needs attention right now. Finished work drops off this list
+            automatically.
+          </span>
         </p>
         {windowNote}
         {tail}
@@ -364,7 +383,7 @@ export function NeedsAttentionPanel({
         id="needs-attention-list"
         tabIndex={hasOverflow ? 0 : undefined}
         aria-label="Clients needing attention"
-        className={`-mx-3 flex flex-col divide-y divide-neutral-200 border-y border-neutral-200 sm:-mx-4 dark:divide-neutral-800 dark:border-neutral-800 ${hasOverflow ? "h-[min(26rem,50dvh)] overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [&>li]:shrink-0" : "max-h-[min(26rem,50dvh)] overflow-y-auto [&>li]:shrink-0"}`}
+        className={`-mx-3 flex flex-col divide-y divide-line border-y border-line sm:-mx-4 ${hasOverflow ? "h-[min(26rem,50dvh)] overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [&>li]:shrink-0" : "max-h-[min(26rem,50dvh)] overflow-y-auto [&>li]:shrink-0"}`}
       >
         {shownClients.map((card) => (
           <ClientCard key={card.clientId} card={card} api={api} />
@@ -387,7 +406,7 @@ export function NeedsAttentionPanel({
         </button>
       )}
       {needs.notReturnedCount > 0 && (
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs text-fg-muted">
           Older items beyond this list are not included.
         </p>
       )}

@@ -37,6 +37,24 @@ Aim for two lines or fewer per helper at its intended width. Move optional
 explanations into a disclosure. Keep essential warnings, consent, clinical
 instructions and payment details visible in full. Never truncate to fit.
 
+## Visual benchmark
+
+The owner chose Books as the visual and interaction benchmark for all of Hone on 22 Dec 2026.
+The visual kit (contract 4b) carries it to the other screens. A colour has one meaning everywhere:
+
+| Colour | Means |
+|---|---|
+| Green | Money in, done, on track |
+| Amber | Needs a person, spending, near a limit |
+| Red | Over, failed, overdue, refused |
+| Blue | Result, target, information, booked |
+| Purple | Comparison, a second series |
+| Grey | Nothing to do |
+
+A word or a shape always goes with the colour. Rose stays reserved for clinical cautions (LAW 11).
+Practitioner and service colours stay data (LAW 10). In a list of categories, such as spending by
+category, the same colours only tell the parts apart.
+
 ## How to read this file
 
 | Tag | Meaning | May an agent act on it? |
@@ -134,20 +152,21 @@ beside them.
 | 2d | **NAV-ACK-SHELL-HANDOFF** — the *transient-surface* case of 2c, and **bounded to `app/(app)/MobileMenu.tsx` + `app/(app)/GlobalSearch.tsx`**. Where a navigation control lives inside a panel that **intentionally unmounts on activation**, the acknowledgement is hosted on that **same surface's persistent retained root**, driven by a `useTransition()` that outlives the panel | LAW 4 |
 | 3 | `components/ui/section-label.tsx` — `SectionLabel` | LAW 1 |
 | 4 | `components/ui/status-pill.tsx` — `StatusPill`; primitive owns shape, caller owns meaning | LAW 9 |
+| 4b | **The visual kit**: tiles, panels, segmented control, switch, options and states in `components/ui/`, and the charts in `components/charts/`, drawn with the `--color-data-*` tokens. Usage: [docs/engineering/visual-kit.md](docs/engineering/visual-kit.md) | LAW 4, 5, 6, 9 |
 | 5 | `components/ui/field.tsx` | LAW 4, 6 |
 | 6 | `components/ui/skeleton.tsx` | LAW 4, 13 |
 | 7 | `components/confirm-dialog.tsx` — `ConfirmDialog` | LAW 4, 7 |
-| 8 | `app/globals.css` duration scale — `--hone-duration-press: 120ms`, `--hone-duration-ui: 180ms`, `--hone-duration-overlay: 240ms` | LAW 14 |
-| 8b | **Ordinary state change is expressed in CSS transitions**, and no animation library is installed. This is the current mechanism for LAW 12, not the law itself | LAW 12 |
+| 8 | `app/globals.css` duration scale — `--hone-duration-press: 120ms`, `--hone-duration-ui: 180ms`, `--hone-duration-overlay: 240ms`, all `ease-out`. Tailwind's own `transition*` utilities resolve to the 180ms one. Reduced motion turns all three into 1ms; the public website keeps its own timing | LAW 13, 14 |
+| 8b | **The motion layer**: `app/motion.css` (controls, sections, overlays, content swaps, success tick, chart marks), `components/motion/` (`Presence`, `ContentSwap`) and the motion exports of `components/ui/`. CSS transitions, no animation library. Usage: [docs/engineering/motion.md](docs/engineering/motion.md); limits: *Motion* below. This is the current mechanism for LAW 12, not the law itself | LAW 12, 13 |
 | 9 | `pointer-fine:` for density; `focus-visible:` not `focus:`; `outline-hidden` not `outline-none` | LAW 3, 6 |
 | 10 | `dark:` is remapped to a `.dark` class that is never applied — automatic dark mode is **off by pilot decision** | LAW 16 |
 | 11 | **App-shell header contract** (Sam, 23 Nov 2026; sequencing: the sidebar is last). The header's right-hand cluster is an ordered list of **slots, one owner file each**: search = `app/(app)/GlobalSearch.tsx`; notifications = `app/(app)/NotificationsBell.tsx`; account = `app/(app)/AccountMenu.tsx` plus the account sections of `MobileMenu.tsx`; primary navigation = the nav block of `layout.tsx`, `PrimaryNavLink.tsx`, `BusinessMenu.tsx` and the navigation section of `MobileMenu.tsx`. `layout.tsx` is composition only (it resolves data and renders `HeaderCluster`); changing slot **order, spacing or the `lg` boundary** is a shell-owner change. **Every header control renders twice** (desktop and compact), so anything that must exist once per page (a key listener, a subscription, a toast host) lives in a provider mounted once above both containers (`SearchProvider`, `NotificationsProvider`), never inside a control. Width budget at `lg` (1024 px, owner, Waitlist link, 12-character name): search up to 192 px but it **yields first** (floor 112 px), bell 44 px, account button 156 px and never shrinks; the page never scrolls sideways and the account button never clips (pinned by `e2e/header-cluster-fit.spec.ts`). 2c and 2d stay the only per-control navigation-acknowledgement mechanisms, beside NAV-SPEED-01's one shell-wide progress bar (`app/(app)/NavigationProgress.tsx`, `aria-hidden`, presentation only, never a replacement for 2c/2d): a surface that closes on press hosts the acknowledgement on its persistent trigger, input or drawer toggle, and no new mechanism is added for a sidebar, toast or team directory. Layers: header 30, header dropdowns and sheets 40, toasts 45, drawer or command overlay 48, `ConfirmDialog` 50, navigation progress bar 50 (a 2 px `pointer-events-none` strip at the top edge, so it never takes input from a dialog). One shortcut registry in the shell: Cmd/Ctrl+K is reserved for search; a shortcut never fires in an editable field (except the search input) or while a dialog is open, and Escape closes only the topmost surface and returns focus to its trigger | LAW 2, 4, 6, 13, 14, 16 |
 
 Three notes an agent will otherwise get wrong:
 
-- **`--hone-duration-overlay` is declared and unspent.** It is reserved for the
-  drawer/sheet primitive so overlay timing is decided once. Spend it; do not
-  introduce a second overlay duration.
+- **`--hone-duration-overlay` is for a dialog, sheet or drawer opening.** Menus
+  and every exit use `--hone-duration-ui`. Do not introduce a second overlay
+  duration.
 - **Contract 1 satisfies LAW 5 only partially, and is marked so deliberately.**
   `CONTROL_MIN_TOUCH` guarantees **height and not width**, so a square icon
   control can satisfy it and still be too narrow; and `buttonClasses`' `sm` size
@@ -169,46 +188,34 @@ Three notes an agent will otherwise get wrong:
 
 ---
 
-## `[PILOT]` — MOTION-01
+## `[CONTRACT]` — Motion
 
-> **The overlay enter/exit contract, piloted on ONE drawer (`QuickBookDrawer`),
-> including a ruling on gesture dismissal.**
+**Adopted across the signed-in app, booking and the client portal by owner
+decision, 22 Dec 2026**, with Books as the reference. This replaces the MOTION-01
+pilot and answers its first question: `@starting-style` plus a small presence
+component is enough for enter and exit. Its second question stays closed for now:
+overlays close by button, backdrop or Escape, not by a swipe, so nothing here needs
+gesture physics or a dependency.
 
-**The deliverable is a ruling, not a migration.** It must answer, on one real
-surface:
+The limits, which are what LAW 12 to 14 mean in this layer:
 
-1. Is `@starting-style` plus a small presence hook sufficient for enter *and*
-   exit? *(Expected: yes.)*
-2. Does phone dismissal need real gesture physics — velocity, damping,
-   interruptibility — or does an edge-anchored transition plus a correctly sized
-   control suffice? *(Genuinely open.)*
+- **Only a real control reacts.** Hover exists only where a pointer can hover; touch
+  gets a pressed state. Static content, disabled controls, and anything dragged or
+  placed by hand on the calendar get nothing.
+- **Paint, not layout.** Animate transform, scale, opacity, colour, border colour and
+  shadow. **One exception, granted:** a native `<details>` may animate its own height,
+  through `::details-content` in `app/motion.css` and nowhere else. Where a browser
+  cannot do that, the section fades in.
+- **Nothing moves on first page load.** No page entrance, stagger, bounce or count-up.
+- **Motion never holds anything up.** A closing layer is inert, is no longer a modal and
+  has given focus back on its first frame. No clinical, payment or save action waits for
+  a transition.
+- **A tick means the server said yes**, and the words stay beside it.
+- **Cautions and warnings never animate** (LAW 11).
+- **Print and the public website are untouched.**
 
-Question 2 is the only thing in this product that could justify **the first
-animation dependency in its history**. It is also what decides whether a
-third-party bottom-sheet earns adoption: if CSS suffices, that candidate weakens
-to a correctness argument already covered elsewhere; if physics is genuinely
-needed, MOTION-01's implementation becomes the acceptance criteria. **Either way
-the ruling survives its own code.**
-
-**Binding sequencing — MOTION-01 must not start until the control-geometry debt
-on the drawer's dismissal affordance is resolved.** *(That work is **proposed**
-as UX-04 and is **not scheduled** — see authority item 7. The prerequisite is the
-unresolved geometry, not a slice on a plan.)* The drawer close controls are undersized today. Specifying motion
-against a dismissal affordance already scheduled to be resized would fix the
-wrong geometry and be re-specified immediately.
-
-**Non-goals, explicitly:** no stagger, **no _decorative_ entrance animation**
-(page and content entrances stay out of scope — **the overlay's own enter
-transition is the deliverable, not a non-goal**), no dashboard motion, no
-route-transition motion, no library installed to answer question 1, no migration
-of the other overlays.
-
-*This line previously read "no entrance animation", which excluded the very thing
-MOTION-01 exists to test. The contradiction was inherited from the audit, found
-by review there, and is corrected in both documents.*
-
-The audit records two further motion *candidates*. They are **not** pilots and
-**not** scheduled; do not start them.
+The drawers' undersized close controls are a separate, still open geometry debt
+(UX-04, authority item 7).
 
 ---
 
@@ -222,8 +229,8 @@ contract remains the existing SectionLabel adoption slice and convergence-stop
 architecture; this authorization does **not** revive the removed general
 class-expression evaluator or authorize UX-03+.
 
-**UX-03 … UX-11 remain PROPOSED and NOT SCHEDULED**, and MOTION-01 remains a
-**PILOT, not adopted**, with its sequencing constraint intact.
+**UX-03 … UX-11 remain PROPOSED and NOT SCHEDULED.** Motion is no longer part of
+that question: the owner adopted it on 22 Dec 2026 (*Motion*, above).
 
 The canonical roadmap §23.6 remains the product-priority/release home; this
 section records the design-program authority so the two documents do not issue
@@ -364,16 +371,6 @@ None of these is decided. None may be smuggled into a polish PR.
    because identity-return is where the Fraunces decision (item 1) would land and
    it should not be buried inside a density slice. Mapping: A→01, B→02, C→03,
    D→04, E→05, F→06, G→07, H→08, I→09, J→10 + 11.*
-8. Does MOTION-01 run, and when?
-9. **Is an explicit exception to the transform/opacity-only motion rule granted
-   for the `<details>` disclosure transition?** The audit proposes
-   `interpolate-size: allow-keywords` + `::details-content` + `transition:
-   height` for the 42 `<details>` across 25 files — the highest-frequency
-   spatial break in the product. **`transition: height` animates a
-   layout-and-paint property**, which the approved motion direction forbids, and
-   the native disclosure path has no `transform`/`opacity` equivalent — so it
-   cannot be resolved by technique. Until granted, that work is **not** ordinary
-   stylesheet work.
 
 ---
 
@@ -381,7 +378,8 @@ None of these is decided. None may be smuggled into a polish PR.
 
 - Add a design dependency because a component would be convenient.
 - Introduce Fraunces into the authenticated app (item 1 above).
-- Start MOTION-01 while the drawer's control geometry is still unresolved.
+- Invent a duration, an entrance or an animation library beside the motion layer
+  (contracts 8 and 8b).
 - Treat the audit's proposals as approved work, or its sequence as scheduled.
 - Hand-roll a control beside an existing primitive because copying the
   neighbouring line is cheaper than importing.

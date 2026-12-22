@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, createElement as h } from "react";
+import { accessibleName } from "@/tests/helpers/accessible-name";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -36,7 +37,7 @@ afterEach(() => {
 });
 
 const buttons = () => [...host.querySelectorAll<HTMLButtonElement>("button")];
-const button = (label: string) => buttons().find(b => b.textContent === label);
+const button = (label: string) => buttons().find(b => accessibleName(b) === label);
 const click = (el: HTMLElement | undefined) => act(async () => { el!.click(); });
 
 async function openCheckout(cardOnFile: "card_on_file" | "no_card" = "card_on_file") {
