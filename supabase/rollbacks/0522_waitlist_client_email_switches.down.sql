@@ -1,5 +1,5 @@
--- Rollback of 0522 (HON-311). Refuses while any studio has either waitlist client email switched on, then drops both switch
--- columns. Writes no data. The 0514 claim rows for these emails stay; they hold ids and state only.
+-- Rollback of 0522 (HON-311). Refuses while any studio has either waitlist client email switched on, then drops the
+-- emails' reads and both switch columns. Writes no data. The 0514 claim rows for these emails stay; they hold ids and state only.
 begin;
 set local lock_timeout = '5s';
 
@@ -14,6 +14,10 @@ begin
   end if;
 end;
 $$;
+
+drop function public.list_waitlist_invitations_to_remind(timestamptz, timestamptz, timestamptz, timestamptz, uuid, integer);
+drop function public.read_waitlist_entry_for_client_email(uuid, uuid);
+drop function public.read_waitlist_invitation_for_client_email(uuid, uuid);
 
 alter table public.studios
   drop column send_waitlist_invitation_reminder_email,

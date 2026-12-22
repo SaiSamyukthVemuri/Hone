@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 
+import { FOCUS_RING } from "@/components/ui/control-base";
 import { setWaitlistClientEmailAction } from "@/app/(app)/settings/waitlist/client-emails-actions";
 
 type Key = "send_waitlist_invitation_reminder_email" | "send_waitlist_withdrawn_email";
@@ -60,7 +61,7 @@ function Toggle({ k, title, body, initial, active }: { k: Key; title: string; bo
           aria-pressed={on}
           aria-label={title}
           data-testid={`waitlist-client-email-${k}`}
-          className={`relative h-6 w-11 shrink-0 rounded-full transition disabled:opacity-50 ${
+          className={`relative h-6 w-11 shrink-0 rounded-full transition before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[''] disabled:opacity-50 ${FOCUS_RING} ${
             on ? "bg-neutral-900 dark:bg-white" : "bg-neutral-300 dark:bg-neutral-700"
           }`}
         >
@@ -73,8 +74,8 @@ function Toggle({ k, title, body, initial, active }: { k: Key; title: string; bo
       </div>
       <div className="flex items-center gap-3 text-xs">
         {on && !active && <span className="text-neutral-500">Saved. Not sent until Hone turns these emails on.</span>}
-        {hint && <span className="text-green-600 dark:text-green-400">{hint}</span>}
-        {error && <span className="text-red-700">{error}</span>}
+        {hint && <span role="status" className="text-green-600 dark:text-green-400">{hint}</span>}
+        {error && <span role="alert" className="text-red-700">{error}</span>}
       </div>
     </div>
   );

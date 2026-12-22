@@ -128,8 +128,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/waitlist/client-notices.ts",
     purpose: "HON-311: the waitlist invitation reminder and the withdrawn/removed notice to a prospect, off unless HONE_WAITLIST_CLIENT_EMAILS_ENABLED is exactly true and the studio's own 0522 switch is on.",
-    why: "Runs from the unscheduled cron sweep (no user session) and after the owner's own release or remove succeeded (studio resolved server-side). Reads the studio, the invitation, its entry and that entry's withdrawal followups, every query scoped by the studio id, and calls only the two service-role claim commands of 0514. Writes no business row; a failure never changes the release or removal.",
-    scopeGuard: "[\"studio_id\", studioId]",
+    why: "Runs from the unscheduled cron sweep (no user session) and after the owner's own release or remove succeeded (studio resolved server-side). Reads the studio row by id and, through 0522's read-only functions, one invitation or entry of that studio; the sweep's list returns ids only, and each id is then read again under its own studio. Calls only the two service-role claim commands of 0514. Writes no business row; a failure never changes the release or removal.",
+    scopeGuard: "p_studio_id: studioId",
   },
   {
     path: "lib/waitlist/decline-owner-email.ts",

@@ -3,6 +3,6 @@
   "runtime": true,
   "migrations": ["supabase/migrations/0522_waitlist_client_email_switches.sql"],
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The waitlist settings page and both waitlist emails read the 0522 switch columns; apply 0522 before this application change ships (without it both switches read as off, saving one returns a calm refusal, and nothing is sent).",
+  "deploy_before_apply_reason": "The waitlist settings page and both waitlist emails read the 0522 switch columns, and the emails read the waitlist only through the 0522 functions; apply 0522 (after 0514) before this application change ships (without it both switches read as off, saving one returns a calm refusal, and nothing is sent).",
   "release_receipt": "01-ops/2343-release-receipt.json"
 }

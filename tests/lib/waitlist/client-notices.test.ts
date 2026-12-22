@@ -3,6 +3,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   REMINDER_MIN_AGE_MS,
+  REMINDER_SWEEP_BUDGET_MS,
+  REMINDER_SWEEP_PAGE,
   REMINDER_WINDOW_MS,
   runWaitlistInvitationReminderSweep,
   sendWaitlistInvitationReminder,
@@ -27,34 +29,74 @@ let claims: Map<string, string>;
 let suppress: Map<string, number>;
 let claimError: unknown;
 let rpcLog: string[];
+let readLog: string[];
+let readError: unknown;
 let sent: Array<{ eventScope: string; to: string; subject: string; text: string; html: string }>;
 let afterClaim: (() => void) | null;
+
+// Like the real database: service_role holds nothing on the waitlist tables, so the emails read them only through 0522's three
+// functions, which this fake mirrors (studio-scoped, switch and claim aware, paged by expiry then id).
+const SERVICE_ROLE_DENIED = new Set(["new_client_waitlist_entries", "new_client_waitlist_invitations", "waitlist_followups"]);
+const TERMINAL = ["redeemed_at", "expired_at", "released_at", "declined_at", "closed_at"];
+const invitationsOf = (entryId: unknown, studioId: unknown) => tables.new_client_waitlist_invitations.filter((i) => i.entry_id === entryId && i.studio_id === studioId);
+const askedToLeave = (entryId: unknown, studioId: unknown) =>
+  tables.waitlist_followups.some((f) => f.entry_id === entryId && f.studio_id === studioId && f.kind === "withdrawal");
+const reads: Record<string, (a: Record<string, unknown>) => Row[]> = {
+  read_waitlist_invitation_for_client_email: (a) => {
+    const i = tables.new_client_waitlist_invitations.find((x) => x.id === a.p_invitation_id && x.studio_id === a.p_studio_id);
+    const e = i && tables.new_client_waitlist_entries.find((x) => x.id === i.entry_id && x.studio_id === i.studio_id);
+    if (!i || !e) return [];
+    return [{ ...i, superseded: invitationsOf(i.entry_id, i.studio_id).some((n) => n.id !== i.id && String(n.issued_at) >= String(i.issued_at)),
+      entry_status: e.status, entry_email: e.email, withdrawal_requested: askedToLeave(i.entry_id, i.studio_id) }];
+  },
+  read_waitlist_entry_for_client_email: (a) => {
+    const e = tables.new_client_waitlist_entries.find((x) => x.id === a.p_entry_id && x.studio_id === a.p_studio_id);
+    if (!e) return [];
+    const own = invitationsOf(e.id, e.studio_id);
+    return [{ ...e, redeemed: own.some((i) => i.redeemed_at), withdrawal_requested: askedToLeave(e.id, e.studio_id),
+      withdrawn_invitation_id: own.find((i) => i.released_at && i.released_at === e.released_at)?.id ?? null }];
+  },
+  list_waitlist_invitations_to_remind: (a) => {
+    const at = (r: Row) => `${r.expires_at}|${r.id}`;
+    return tables.new_client_waitlist_invitations
+      .filter((i) => TERMINAL.every((c) => !i[c]) && i.delivery_disposition && i.delivery_disposition !== "refused")
+      .filter((i) => String(i.expires_at) > String(a.p_expires_after) && String(i.expires_at) <= String(a.p_expires_by) && String(i.issued_at) <= String(a.p_issued_by))
+      .filter((i) => tables.studios.some((s) => s.id === i.studio_id && s.send_waitlist_invitation_reminder_email === true))
+      .filter((i) => tables.new_client_waitlist_entries.some((e) => e.id === i.entry_id && e.status === "invited"))
+      .filter((i) => claims.get(`waitlist_invitation_reminder/invitation:${i.id}`) !== "sent")
+      .filter((i) => a.p_after_id === null || at(i) > `${a.p_after_expires_at}|${a.p_after_id}`)
+      .sort((x, y) => (at(x) < at(y) ? -1 : 1))
+      .slice(0, Number(a.p_limit))
+      .map((i) => ({ id: i.id, studio_id: i.studio_id, expires_at: i.expires_at }));
+  },
+};
 
 function fakeAdmin() {
   return {
     from(table: string) {
       const filters: Array<(r: Row) => boolean> = [];
       let columns = "";
-      const rows = () => (tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
       const q: Record<string, unknown> = {
         select: (c: string) => { columns = c; return q; },
         eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return q; },
-        is: (c: string, v: unknown) => { filters.push((r) => (r[c] ?? null) === v); return q; },
-        gt: (c: string, v: string) => { filters.push((r) => String(r[c]) > v); return q; },
-        lte: (c: string, v: string) => { filters.push((r) => String(r[c]) <= v); return q; },
-        limit: () => Promise.resolve({ data: rows(), error: null }),
         maybeSingle: () => {
+          if (SERVICE_ROLE_DENIED.has(table)) {
+            return Promise.resolve({ data: null, error: { code: "42501", message: `permission denied for table ${table}` } });
+          }
           if (table === "studios" && studioColumnsMissing && /send_waitlist_/.test(columns)) {
             const col = /send_waitlist_\w+/.exec(columns)![0];
             return Promise.resolve({ data: null, error: { code: "42703", message: `column studios.${col} does not exist` } });
           }
-          return Promise.resolve({ data: rows()[0] ?? null, error: null });
+          return Promise.resolve({ data: (tables[table] ?? []).find((x) => filters.every((f) => f(x))) ?? null, error: null });
         },
-        then: (f: (v: unknown) => unknown, r?: (e: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(f, r),
       };
       return q;
     },
     rpc(name: string, a: Record<string, unknown>) {
+      if (reads[name]) {
+        readLog.push(name);
+        return Promise.resolve(readError ? { data: null, error: readError } : { data: reads[name](a), error: null });
+      }
       rpcLog.push(name);
       const key = `${a.p_template_key}/${a.p_dedupe_key}`;
       if (name === "claim_client_email_send") {
@@ -93,7 +135,8 @@ function rememberSuppression() {
 function invitation(over: Row = {}): Row {
   return {
     id: INV, studio_id: STUDIO, entry_id: ENTRY, issued_at: iso(-60 * H), expires_at: iso(12 * H),
-    redeemed_at: null, expired_at: null, released_at: null, declined_at: null, closed_at: null, ...over,
+    redeemed_at: null, expired_at: null, released_at: null, declined_at: null, closed_at: null,
+    delivery_disposition: "accepted", ...over,
   };
 }
 
@@ -109,6 +152,8 @@ beforeEach(() => {
   suppress = new Map();
   claimError = null;
   rpcLog = [];
+  readLog = [];
+  readError = null;
   sent = [];
   afterClaim = null;
 });
@@ -122,9 +167,10 @@ describe("waitlist client emails: ship disabled", () => {
     for (const env of [{}, { HONE_WAITLIST_CLIENT_EMAILS_ENABLED: "1" }] as unknown as NodeJS.ProcessEnv[]) {
       expect(await remind(env)).toBe("disabled");
       expect(await sendWaitlistWithdrawnNotice({ studioId: STUDIO, entryId: ENTRY, action: "release" }, deps(env))).toBe("disabled");
-      expect(await runWaitlistInvitationReminderSweep(deps(env))).toEqual({ activated: false, considered: 0, outcomes: {} });
+      expect(await runWaitlistInvitationReminderSweep(deps(env))).toEqual({ activated: false, considered: 0, outcomes: {}, complete: true });
     }
     expect(rpcLog).toEqual([]);
+    expect(readLog).toEqual([]);
     expect(sent).toEqual([]);
   });
 
@@ -225,9 +271,77 @@ describe("invitation reminder", () => {
   it("the sweep reminds each due invitation once, across repeated runs", async () => {
     const first = await runWaitlistInvitationReminderSweep(deps());
     const second = await runWaitlistInvitationReminderSweep(deps());
-    expect(first).toEqual({ activated: true, considered: 1, outcomes: { sent: 1 } });
-    expect(second.outcomes).toEqual({ duplicate: 1 });
+    expect(first).toEqual({ activated: true, considered: 1, outcomes: { sent: 1 }, complete: true });
+    expect(second).toEqual({ activated: true, considered: 0, outcomes: {}, complete: true });
     expect(sent).toHaveLength(1);
+  });
+
+  const many = (count: number, studioId = STUDIO, prefix = "a") => {
+    for (let n = 0; n < count; n += 1) {
+      const id = `${prefix}${String(n).padStart(4, "0")}`;
+      tables.new_client_waitlist_invitations.push(invitation({ id: `inv-${id}`, entry_id: `entry-${id}`, studio_id: studioId, expires_at: iso(2 * H) }));
+      tables.new_client_waitlist_entries.push({ id: `entry-${id}`, studio_id: studioId, status: "invited", email: `${id}@example.invalid`, released_at: null, removed_at: null });
+    }
+  };
+
+  it("more due invitations than one page are all reminded in one run, once each", async () => {
+    many(REMINDER_SWEEP_PAGE * 2 + 5);
+    const run = await runWaitlistInvitationReminderSweep(deps());
+    expect(run).toEqual({ activated: true, considered: REMINDER_SWEEP_PAGE * 2 + 6, outcomes: { sent: REMINDER_SWEEP_PAGE * 2 + 6 }, complete: true });
+    expect(new Set(sent.map((m) => m.to)).size).toBe(sent.length);
+  });
+
+  it("a page full of people who cannot be reminded does not hold back the next one", async () => {
+    many(REMINDER_SWEEP_PAGE);
+    for (const e of tables.new_client_waitlist_entries.slice(1)) tables.waitlist_followups.push({ id: `f-${e.id}`, studio_id: STUDIO, entry_id: e.id, kind: "withdrawal" });
+    const run = await runWaitlistInvitationReminderSweep(deps());
+    expect(run.outcomes).toEqual({ client_requested: REMINDER_SWEEP_PAGE, sent: 1 });
+    expect(sent.map((m) => m.to)).toEqual(["prospect@example.invalid"]);
+  });
+
+  it("studios with the switch off take no place in the page", async () => {
+    const other = "99999999-9999-4999-8999-999999999999";
+    tables.studios.push({ ...tables.studios[0], id: other, send_waitlist_invitation_reminder_email: false });
+    many(REMINDER_SWEEP_PAGE + 1, other);
+    const run = await runWaitlistInvitationReminderSweep(deps());
+    expect(run).toMatchObject({ considered: 1, outcomes: { sent: 1 } });
+  });
+
+  it("a run that reaches its time budget stops, says so, and the next run finishes without repeating anyone", async () => {
+    many(4);
+    let t = 0;
+    const first = await runWaitlistInvitationReminderSweep(deps(), () => (t += REMINDER_SWEEP_BUDGET_MS / 3));
+    expect(first.complete).toBe(false);
+    expect(first.considered).toBeGreaterThan(0);
+    const second = await runWaitlistInvitationReminderSweep(deps());
+    expect(second.complete).toBe(true);
+    expect(sent).toHaveLength(5);
+    expect(new Set(sent.map((m) => m.to)).size).toBe(5);
+  });
+
+  it("an invitation whose own email was refused or never sent is not reminded: there is no email to point to", async () => {
+    for (const delivery_disposition of ["refused", null]) {
+      tables.new_client_waitlist_invitations = [invitation({ delivery_disposition })];
+      expect(await remind()).toBe("not_delivered");
+      expect((await runWaitlistInvitationReminderSweep(deps())).considered).toBe(0);
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it("another studio cannot remind about this invitation", async () => {
+    const other = "99999999-9999-4999-8999-999999999999";
+    tables.studios.push({ ...tables.studios[0], id: other });
+    expect(await sendWaitlistInvitationReminder({ studioId: other, invitationId: INV }, deps())).toBe("read_failed");
+    expect(await sendWaitlistWithdrawnNotice({ studioId: other, entryId: ENTRY, action: "release" }, deps())).toBe("read_failed");
+    expect(sent).toEqual([]);
+  });
+
+  it("a refused read sends nothing and claims nothing", async () => {
+    readError = { code: "42501", message: "permission denied" };
+    expect(await remind()).toBe("read_failed");
+    await expect(runWaitlistInvitationReminderSweep(deps())).rejects.toThrow("waitlist_reminder_sweep_read_failed");
+    expect(rpcLog).toEqual([]);
+    expect(sent).toEqual([]);
   });
 });
 

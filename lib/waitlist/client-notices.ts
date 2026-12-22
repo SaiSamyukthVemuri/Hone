@@ -31,6 +31,7 @@ export type WaitlistNoticeOutcome =
   | "stale"
   | "not_due"
   | "superseded"
+  | "not_delivered"
   | "booked"
   | "client_requested"
   | "no_recipient"
@@ -46,7 +47,6 @@ type Query = {
   select: (c: string) => Query;
   eq: (c: string, v: unknown) => Query;
   maybeSingle: () => PromiseLike<Result<Row | null>>;
-  then: PromiseLike<Result<Row[] | null>>["then"];
 };
 export type WaitlistNoticeAdmin = {
   from: (table: string) => Query;
@@ -83,23 +83,17 @@ async function readStudioWithSwitch(admin: WaitlistNoticeAdmin, studioId: string
   return resolveStudioSetting(data as never, key) ? data : "off";
 }
 
-async function readOne(admin: WaitlistNoticeAdmin, table: string, columns: string, filters: Array<[string, unknown]>): Promise<Row | null> {
-  let q = admin.from(table).select(columns);
-  for (const [c, v] of filters) q = q.eq(c, v);
-  const { data, error } = await q.maybeSingle();
-  if (error) throw new ReadFailed(table);
-  return data;
+// Security: service_role holds nothing on the waitlist tables; 0522's studio-scoped reads are the only way in.
+async function firstRow(read: PromiseLike<{ data: unknown; error: unknown }>): Promise<Row | null> {
+  const { data, error } = await read;
+  if (error || !Array.isArray(data)) throw new ReadFailed("waitlist");
+  return (data[0] as Row | undefined) ?? null;
 }
 
-async function readMany(admin: WaitlistNoticeAdmin, table: string, columns: string, filters: Array<[string, unknown]>): Promise<Row[]> {
-  let q = admin.from(table).select(columns);
-  for (const [c, v] of filters) q = q.eq(c, v);
-  const { data, error } = await q;
-  if (error || !Array.isArray(data)) throw new ReadFailed(table);
-  return data;
+async function readInvitation(admin: WaitlistNoticeAdmin, studioId: string, invitationId: string): Promise<Row | null> {
+  return firstRow(admin.rpc("read_waitlist_invitation_for_client_email", { p_studio_id: studioId, p_invitation_id: invitationId }));
 }
 
-const INVITATION_COLUMNS = "id, studio_id, entry_id, issued_at, expires_at, redeemed_at, expired_at, released_at, declined_at, closed_at";
 const TERMINAL = ["redeemed_at", "expired_at", "released_at", "declined_at", "closed_at"] as const;
 
 const ms = (v: unknown) => (typeof v === "string" ? Date.parse(v) : Number.NaN);
@@ -114,11 +108,6 @@ function dayLabel(iso: unknown, timezone: unknown): string | null {
   } catch {
     return null;
   }
-}
-
-async function hasWithdrawalRequest(admin: WaitlistNoticeAdmin, studioId: string, entryId: string): Promise<boolean> {
-  const rows = await readMany(admin, "waitlist_followups", "id", [["studio_id", studioId], ["entry_id", entryId], ["kind", "withdrawal"]]);
-  return rows.length > 0;
 }
 
 async function claimSendRecord(
@@ -164,20 +153,18 @@ export async function sendWaitlistInvitationReminder(
   try {
     const studio = await readStudioWithSwitch(admin, studioId, "send_waitlist_invitation_reminder_email");
     if (studio === "off") return "studio_switch_off";
-    const inv = await readOne(admin, "new_client_waitlist_invitations", INVITATION_COLUMNS, [["id", invitationId], ["studio_id", studioId]]);
+    const inv = await readInvitation(admin, studioId, invitationId);
     if (!inv) return "read_failed";
     if (inv.redeemed_at) return "booked";
     if (!invitationLiveAt(inv, now) || ms(inv.expires_at) - now < REMINDER_MIN_LEFT_MS) return "stale";
     if (ms(inv.expires_at) - now > REMINDER_WINDOW_MS || now - ms(inv.issued_at) < REMINDER_MIN_AGE_MS) return "not_due";
-    const entryId = String(inv.entry_id);
-    const siblings = await readMany(admin, "new_client_waitlist_invitations", "id, issued_at", [["entry_id", entryId], ["studio_id", studioId]]);
-    if (siblings.some((s) => s.id !== inv.id && ms(s.issued_at) >= ms(inv.issued_at))) return "superseded";
-    const entry = await readOne(admin, "new_client_waitlist_entries", "id, status, email", [["id", entryId], ["studio_id", studioId]]);
-    if (!entry) return "read_failed";
-    if (entry.status === "converted") return "booked";
-    if (entry.status !== "invited") return "stale";
-    if (await hasWithdrawalRequest(admin, studioId, entryId)) return "client_requested";
-    const to = typeof entry.email === "string" ? entry.email.trim() : "";
+    if (inv.superseded !== false) return "superseded";
+    // Constraint: the reminder points to the invitation email, so one that was refused or never sent gets no reminder.
+    if (inv.delivery_disposition !== "accepted" && inv.delivery_disposition !== "unknown") return "not_delivered";
+    if (inv.entry_status === "converted") return "booked";
+    if (inv.entry_status !== "invited") return "stale";
+    if (inv.withdrawal_requested !== false) return "client_requested";
+    const to = typeof inv.entry_email === "string" ? inv.entry_email.trim() : "";
     if (!to.includes("@")) return "no_recipient";
 
     const email = buildWaitlistInvitationReminderEmail({
@@ -191,8 +178,8 @@ export async function sendWaitlistInvitationReminder(
       studioId, templateKey: WAITLIST_REMINDER_TEMPLATE_KEY, dedupeKey: `invitation:${invitationId}`, suppressKey: null, suppressSeconds: null,
     }, async () => {
       // Constraint: re-read after the claim; an invitation redeemed, declined or withdrawn meanwhile is never reminded.
-      const again = await readOne(admin, "new_client_waitlist_invitations", INVITATION_COLUMNS, [["id", invitationId], ["studio_id", studioId]]);
-      if (!again || !invitationLiveAt(again, now)) return false;
+      const again = await readInvitation(admin, studioId, invitationId);
+      if (!again || !invitationLiveAt(again, now) || again.entry_status !== "invited" || again.withdrawal_requested !== false) return false;
       const r = await deps.send({ studioId, eventScope: `${WAITLIST_REMINDER_TEMPLATE_KEY}/${invitationId}`, to, ...email, studioIdentity: studioEmailIdentity(studio as never) });
       return r.ok === true;
     });
@@ -212,26 +199,23 @@ export async function sendWaitlistWithdrawnNotice(
   try {
     const studio = await readStudioWithSwitch(admin, studioId, "send_waitlist_withdrawn_email");
     if (studio === "off") return "studio_switch_off";
-    const entry = await readOne(admin, "new_client_waitlist_entries", "id, status, email, released_at, removed_at", [["id", entryId], ["studio_id", studioId]]);
+    const entry = await firstRow(admin.rpc("read_waitlist_entry_for_client_email", { p_studio_id: studioId, p_entry_id: entryId }));
     if (!entry) return "read_failed";
     const expected = action === "release" ? "released" : "removed";
     if (entry.status === "converted") return "booked";
     if (entry.status !== expected) return "stale";
-    const invitations = await readMany(admin, "new_client_waitlist_invitations", INVITATION_COLUMNS, [["entry_id", entryId], ["studio_id", studioId]]);
-    if (invitations.some((i) => i.redeemed_at)) return "booked";
-    if (await hasWithdrawalRequest(admin, studioId, entryId)) return "client_requested";
+    if (entry.redeemed !== false) return "booked";
+    if (entry.withdrawal_requested !== false) return "client_requested";
     const to = typeof entry.email === "string" ? entry.email.trim() : "";
     if (!to.includes("@")) return "no_recipient";
 
     const at = action === "release" ? entry.released_at : entry.removed_at;
-    const withdrawn = action === "release"
-      ? invitations.find((i) => typeof i.released_at === "string" && ms(i.released_at) === ms(at))
-      : undefined;
+    const withdrawnId = action === "release" && typeof entry.withdrawn_invitation_id === "string" ? entry.withdrawn_invitation_id : null;
     const email = buildWaitlistWithdrawnEmail({
       studioName: typeof studio.name === "string" ? studio.name : "",
-      kind: withdrawn ? "invitation_withdrawn" : "removed_from_waitlist",
+      kind: withdrawnId ? "invitation_withdrawn" : "removed_from_waitlist",
       studioContactEmail: studioClientContactEmail(studio as never),
-      reference: withdrawn ? emailWaitlistReference(String(withdrawn.id)) : emailWaitlistReference(`entry:${entryId}`),
+      reference: withdrawnId ? emailWaitlistReference(withdrawnId) : emailWaitlistReference(`entry:${entryId}`),
     });
     const stamp = Number.isFinite(ms(at)) ? ms(at) : "once";
     const dedupeKey = `entry:${entryId}:${action}:${stamp}`;
@@ -273,33 +257,48 @@ export async function sendWaitlistWithdrawnNoticeSafely(args: { studioId: string
   }
 }
 
-export const REMINDER_SWEEP_LIMIT = 200;
+export const REMINDER_SWEEP_PAGE = 200;
+export const REMINDER_SWEEP_BUDGET_MS = 40_000;
 
-export async function runWaitlistInvitationReminderSweep(deps?: WaitlistNoticeDeps): Promise<{ activated: boolean; considered: number; outcomes: Record<string, number> }> {
-  if (!waitlistClientEmailsActivated(deps?.env)) return { activated: false, considered: 0, outcomes: {} };
+export async function runWaitlistInvitationReminderSweep(
+  deps?: WaitlistNoticeDeps,
+  clock: () => number = Date.now,
+): Promise<{ activated: boolean; considered: number; outcomes: Record<string, number>; complete: boolean }> {
+  if (!waitlistClientEmailsActivated(deps?.env)) return { activated: false, considered: 0, outcomes: {}, complete: true };
   const d = deps ?? (await defaultDeps());
   const now = (d.now ?? (() => new Date()))().getTime();
-  type SweepQuery = {
-    select: (c: string) => SweepQuery; is: (c: string, v: null) => SweepQuery; gt: (c: string, v: string) => SweepQuery;
-    lte: (c: string, v: string) => SweepQuery; limit: (n: number) => PromiseLike<Result<Row[] | null>>;
-  };
-  let q = (d.admin.from("new_client_waitlist_invitations") as unknown as SweepQuery).select("id, studio_id");
-  for (const c of TERMINAL) q = q.is(c, null);
-  const { data, error } = await q
-    .gt("expires_at", new Date(now + REMINDER_MIN_LEFT_MS).toISOString())
-    .lte("expires_at", new Date(now + REMINDER_WINDOW_MS).toISOString())
-    .limit(REMINDER_SWEEP_LIMIT);
-  if (error || !Array.isArray(data)) throw new Error("waitlist_reminder_sweep_read_failed");
+  const stopAt = clock() + REMINDER_SWEEP_BUDGET_MS;
   const outcomes: Record<string, number> = {};
-  for (const row of data) {
-    if (typeof row.id !== "string" || typeof row.studio_id !== "string") continue;
-    let o: WaitlistNoticeOutcome | "error";
-    try {
-      o = await sendWaitlistInvitationReminder({ studioId: row.studio_id, invitationId: row.id }, d);
-    } catch {
-      o = "error";
+  let considered = 0;
+  let after: { expiresAt: string; id: string } | null = null;
+  for (;;) {
+    const page = await listDue(d.admin, now, after);
+    for (const row of page) {
+      if (clock() >= stopAt) return { activated: true, considered, outcomes, complete: false };
+      let o: WaitlistNoticeOutcome | "error";
+      try {
+        o = await sendWaitlistInvitationReminder({ studioId: row.studioId, invitationId: row.id }, d);
+      } catch {
+        o = "error";
+      }
+      considered += 1;
+      outcomes[o] = (outcomes[o] ?? 0) + 1;
     }
-    outcomes[o] = (outcomes[o] ?? 0) + 1;
+    if (page.length < REMINDER_SWEEP_PAGE) return { activated: true, considered, outcomes, complete: true };
+    const last = page[page.length - 1];
+    after = { expiresAt: last.expiresAt, id: last.id };
   }
-  return { activated: true, considered: data.length, outcomes };
+}
+
+async function listDue(admin: WaitlistNoticeAdmin, now: number, after: { expiresAt: string; id: string } | null) {
+  const { data, error } = await admin.rpc("list_waitlist_invitations_to_remind", {
+    p_expires_after: new Date(now + REMINDER_MIN_LEFT_MS).toISOString(),
+    p_expires_by: new Date(now + REMINDER_WINDOW_MS).toISOString(),
+    p_issued_by: new Date(now - REMINDER_MIN_AGE_MS).toISOString(),
+    p_after_expires_at: after?.expiresAt ?? null,
+    p_after_id: after?.id ?? null,
+    p_limit: REMINDER_SWEEP_PAGE,
+  });
+  if (error || !Array.isArray(data)) throw new Error("waitlist_reminder_sweep_read_failed");
+  return (data as Row[]).map((r) => ({ id: String(r.id), studioId: String(r.studio_id), expiresAt: String(r.expires_at) }));
 }

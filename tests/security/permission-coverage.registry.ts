@@ -741,6 +741,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
   "claim_first_visit_stripe_customer",
+  "list_waitlist_invitations_to_remind",
+  "read_waitlist_entry_for_client_email",
+  "read_waitlist_invitation_for_client_email",
   "reserve_first_visit_card",
   "booking_card_requirement_met",
   "all_booking_card_ready",
@@ -993,6 +996,9 @@ export const RPC_NAMES: readonly string[] = [
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_first_visit_stripe_customer: "--sD",
+  list_waitlist_invitations_to_remind: "--sD",
+  read_waitlist_entry_for_client_email: "--sD",
+  read_waitlist_invitation_for_client_email: "--sD",
   reserve_first_visit_card: "--sD",
   booking_card_requirement_met: "--sD",
   all_booking_card_ready: "--sD",
